@@ -58,6 +58,8 @@ param(
 
     [System.Security.SecureString]$CivitaiToken,
 
+    [System.Security.SecureString]$HuggingFaceToken,
+
     [switch]$AllowExistingRaidFormat,
 
     [switch]$SkipModelDownloads,
@@ -300,6 +302,11 @@ if (-not $SkipGuestConfiguration) {
     )) {
         throw 'CivitaiToken is required for model downloads. Pass a SecureString or use -SkipModelDownloads.'
     }
+    if (-not $SkipModelDownloads -and (
+        $null -eq $HuggingFaceToken -or $HuggingFaceToken.Length -eq 0
+    )) {
+        throw 'HuggingFaceToken is required for private model downloads. Pass a SecureString or use -SkipModelDownloads.'
+    }
 
     $script:Wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
     if ($null -eq $script:Wsl) {
@@ -484,6 +491,22 @@ if (-not $SkipGuestConfiguration) {
             }
         }
 
+        $huggingFaceTokenWsl = $null
+        if (-not $SkipModelDownloads) {
+            $huggingFaceTokenWsl = "$wslCredentialDirectory/huggingface-token"
+            $huggingFaceTokenPlaintext = ConvertFrom-ProtectedString -Value $HuggingFaceToken
+            try {
+                $huggingFaceTokenPlaintext | & $script:Wsl.Source --exec sh -c `
+                    'umask 077; cat > "$1"' sh $huggingFaceTokenWsl
+                if ($LASTEXITCODE -ne 0) {
+                    throw 'Could not stage the Hugging Face token in WSL.'
+                }
+            }
+            finally {
+                $huggingFaceTokenPlaintext = $null
+            }
+        }
+
         $sshCommonArgs = @(
             '-o StrictHostKeyChecking=accept-new'
             "-o UserKnownHostsFile=$knownHostsWsl"
@@ -515,6 +538,9 @@ if (-not $SkipGuestConfiguration) {
         }
         if ($civitaiTokenWsl) {
             $workerHost.civitai_token_file = $civitaiTokenWsl
+        }
+        if ($huggingFaceTokenWsl) {
+            $workerHost.huggingface_token_file = $huggingFaceTokenWsl
         }
 
         $inventory = @{

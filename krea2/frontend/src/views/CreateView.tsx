@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   Check,
   CircleAlert,
   Dices,
@@ -113,7 +114,9 @@ import type {
   Job,
   LoraCollectionItem,
   LoraSelection,
+  PerformanceMode,
   StructureControlMode,
+  VariationMode,
   VisualRelayMode,
   ServiceStatus,
   SizePresetOption,
@@ -293,6 +296,14 @@ function CreateViewComponent({
     initialOverrides,
     initialStudioFormState,
   );
+  const latestOverridesRef = useRef(overrides);
+  latestOverridesRef.current = overrides;
+  const standardSamplingRef = useRef({
+    steps: values.steps,
+    cfg: values.cfg,
+    sampler: values.sampler,
+    scheduler: values.scheduler,
+  });
   const [defaults, setDefaults] = useState<GenerationDefaults | null>(null);
   const [options, setOptions] = useState<ComposerOptions | null>(null);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
@@ -322,7 +333,7 @@ function CreateViewComponent({
       new Set(
         initialRemix
           ? STUDIO_SETTINGS_GROUPS
-          : ["upscale"],
+          : ["intent", "upscale"],
       ),
   );
   const [attempted, setAttempted] = useState(false);
@@ -369,6 +380,28 @@ function CreateViewComponent({
   const [structureUploadBusy, setStructureUploadBusy] = useState(false);
   const [structureUploadError, setStructureUploadError] =
     useState<string | null>(null);
+  const initialStyleReference =
+    initialRemix?.styleReference ??
+    initialDraft?.styleReference ??
+    { enabled: false, references: [] };
+  const [styleReferenceEnabled, setStyleReferenceEnabled] = useState(
+    initialStyleReference.enabled,
+  );
+  const [styleReferences, setStyleReferences] = useState<IdentityReference[]>(
+    initialStyleReference.references,
+  );
+  const [styleReferenceUploadBusy, setStyleReferenceUploadBusy] =
+    useState(false);
+  const [styleReferenceUploadError, setStyleReferenceUploadError] =
+    useState<string | null>(null);
+  const [
+    unavailableStyleReferenceIds,
+    setUnavailableStyleReferenceIds,
+  ] = useState<ReadonlySet<string>>(() => new Set());
+  const styleReferenceRestoreRef =
+    useRef<Partial<GenerationFormValues> | null>(null);
+  const styleReferenceGuidanceRestoreRef =
+    useRef<VisualGuidanceSource | null>(null);
   const recipeDataReady = defaults !== null && recipesLoaded;
   const [descriptionDialog, setDescriptionDialog] = useState<
     ImageDescriptionSession & { open: boolean }
@@ -385,6 +418,33 @@ function CreateViewComponent({
   const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
   latestVisualGuidanceSourceRef.current = visualGuidanceSource;
   const structureControlCapability = options?.structure_control;
+  const styleReferenceCapability = options?.style_reference;
+  const styleReferenceAvailable =
+    styleReferenceCapability?.available === true;
+  const {
+    styleReferenceCharacterPaths,
+    styleReferenceCompatiblePaths,
+  } = useMemo(
+    () => {
+      const characterPaths = new Set<string>();
+      const compatiblePaths = new Set<string>();
+      for (const collection of options?.lora_collections ?? []) {
+        for (const item of collection.items) {
+          if (collection.kind === "character") {
+            characterPaths.add(item.path);
+            compatiblePaths.add(item.path);
+          } else if (item.compatibility.style_reference === true) {
+            compatiblePaths.add(item.path);
+          }
+        }
+      }
+      return {
+        styleReferenceCharacterPaths: characterPaths,
+        styleReferenceCompatiblePaths: compatiblePaths,
+      };
+    },
+    [options?.lora_collections],
+  );
   const structureControlModes = useMemo(() => {
     if (!structureControlCapability?.available) return [];
     const modes = structureControlCapability.modes ?? [{
@@ -419,11 +479,23 @@ function CreateViewComponent({
         identityEnabled: false,
         structureControlAvailable,
         structureControlReference: activeStructureReference,
+        styleReferenceAvailable,
+        styleReferenceEnabled,
+        styleReferences,
+        unavailableStyleReferenceIds,
+        characterPaths: styleReferenceCharacterPaths,
+        styleReferenceCompatiblePaths,
       }),
     [
       locale,
       structureControlAvailable,
       activeStructureReference,
+      styleReferenceAvailable,
+      styleReferenceEnabled,
+      styleReferenceCharacterPaths,
+      styleReferenceCompatiblePaths,
+      styleReferences,
+      unavailableStyleReferenceIds,
       queueEachLine,
       values,
     ],
@@ -525,6 +597,10 @@ function CreateViewComponent({
       structureControl: {
         reference: structureReference,
       },
+      styleReference: {
+        enabled: styleReferenceEnabled,
+        references: styleReferences,
+      },
       visualGuidance: {
         source: visualGuidanceSource,
         lastSource: lastVisualGuidanceSourceRef.current,
@@ -535,6 +611,8 @@ function CreateViewComponent({
     overrides,
     selectedRecipeId,
     structureReference,
+    styleReferenceEnabled,
+    styleReferences,
     visualGuidanceSource,
     onDraftChange,
   ]);
@@ -578,6 +656,24 @@ function CreateViewComponent({
     api
       .defaults(controller.signal)
       .then((response) => {
+        const hydratedDefaults = formFromDefaults(
+          INITIAL_GENERATION_FORM,
+          response,
+        );
+        const hydratedValues = {
+          ...hydratedDefaults,
+          ...latestOverridesRef.current,
+        };
+        standardSamplingRef.current = {
+          steps:
+            hydratedValues.performanceMode === "standard" &&
+              hydratedValues.variationMode === "stable"
+              ? hydratedValues.steps
+              : String(DEFAULT_COMPOSER_STEPS),
+          cfg: hydratedValues.cfg,
+          sampler: hydratedValues.sampler,
+          scheduler: hydratedValues.scheduler,
+        };
         setConfigurationError(null);
         setDefaults(response);
         setOptions(response.options);
@@ -589,7 +685,7 @@ function CreateViewComponent({
         }
         dispatchForm({
           type: "hydrate-defaults",
-          values: formFromDefaults(INITIAL_GENERATION_FORM, response),
+          values: hydratedDefaults,
           visualRelayPresets: response.options.visual_relay_presets,
         });
       })
@@ -648,6 +744,302 @@ function CreateViewComponent({
     [],
   );
 
+  const setStyleReferenceMode = useCallback(
+    (enabled: boolean) => {
+      if (enabled) {
+        if (!styleReferenceAvailable) {
+          setStyleReferenceUploadError(
+            c("Style Reference is unavailable on this worker."),
+          );
+          return;
+        }
+        styleReferenceRestoreRef.current = {
+          performanceMode: values.performanceMode,
+          variationMode: values.variationMode,
+          steps: values.steps,
+          cfg: values.cfg,
+          negativeGuidanceStrength: values.negativeGuidanceStrength,
+          anatomyReview: values.anatomyReview,
+          visualRelayMode: values.visualRelayMode,
+          loras: values.loras,
+          enhancementPreset: values.enhancementPreset,
+          enhancementRevision: values.enhancementRevision,
+          tiledRedrawEnabled: values.tiledRedrawEnabled,
+          colorMatchEnabled: values.colorMatchEnabled,
+        };
+        styleReferenceGuidanceRestoreRef.current = visualGuidanceSource;
+        dispatchForm({
+          type: "patch-fields",
+          values: {
+            performanceMode: "standard",
+            variationMode: "stable",
+            steps: "8",
+            cfg: "1",
+            negativeGuidanceStrength: "0",
+            anatomyReview: false,
+            visualRelayMode: "off",
+            loras: values.loras.filter(({ name }) =>
+              styleReferenceCompatiblePaths.has(name)
+            ),
+            enhancementPreset: values.tiledRedrawEnabled
+              ? "custom"
+              : values.enhancementPreset,
+            enhancementRevision: values.tiledRedrawEnabled
+              ? ""
+              : values.enhancementRevision,
+            tiledRedrawEnabled: false,
+            colorMatchEnabled: false,
+          },
+        });
+        setVisualGuidanceSource("off");
+      } else {
+        if (styleReferenceRestoreRef.current) {
+          dispatchForm({
+            type: "patch-fields",
+            values: styleReferenceRestoreRef.current,
+          });
+        }
+        if (styleReferenceGuidanceRestoreRef.current !== null) {
+          setVisualGuidanceSource(
+            styleReferenceGuidanceRestoreRef.current,
+          );
+        }
+        styleReferenceRestoreRef.current = null;
+        styleReferenceGuidanceRestoreRef.current = null;
+      }
+      setStyleReferenceEnabled(enabled);
+      setStyleReferenceUploadError(null);
+      setSubmitError(null);
+    },
+    [
+      c,
+      styleReferenceAvailable,
+      styleReferenceCompatiblePaths,
+      values,
+      visualGuidanceSource,
+    ],
+  );
+
+  const uploadStyleReference = async (
+    event: ChangeEvent<HTMLInputElement>,
+    replaceIndex?: number,
+  ) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (!styleReferenceCapability?.available) {
+      setStyleReferenceUploadError(
+        c("Style Reference is unavailable on this worker."),
+      );
+      return;
+    }
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setStyleReferenceUploadError(
+        c("Choose a PNG, JPEG, or WebP image."),
+      );
+      return;
+    }
+    if (file.size > styleReferenceCapability.max_upload_bytes) {
+      setStyleReferenceUploadError(
+        c("Image must be at most {size}.", {
+          size: formatBytes(styleReferenceCapability.max_upload_bytes),
+        }),
+      );
+      return;
+    }
+    if (replaceIndex === undefined && styleReferences.length >= 2) {
+      setStyleReferenceUploadError(
+        c("Style Reference accepts at most two images."),
+      );
+      return;
+    }
+    setStyleReferenceUploadBusy(true);
+    setStyleReferenceUploadError(null);
+    try {
+      const response = await api.uploadStyleReference(file);
+      if (
+        styleReferences.some(
+          (reference, index) =>
+            index !== replaceIndex &&
+            reference.id === response.reference.id,
+        )
+      ) {
+        setStyleReferenceUploadError(
+          c("Choose a different second reference image."),
+        );
+        return;
+      }
+      setStyleReferences((current) => {
+        if (replaceIndex === undefined) {
+          return [...current, response.reference].slice(0, 2);
+        }
+        return current.map((reference, index) =>
+          index === replaceIndex ? response.reference : reference
+        );
+      });
+      if (!styleReferenceEnabled) {
+        setStyleReferenceMode(true);
+      }
+      setTouched((current) => {
+        const next = new Set(current);
+        next.delete("styleReference");
+        return next;
+      });
+    } catch (error) {
+      setStyleReferenceUploadError(errorMessage(error));
+    } finally {
+      setStyleReferenceUploadBusy(false);
+    }
+  };
+
+  const removeStyleReference = (index: number) => {
+    setStyleReferences((current) =>
+      current.filter((_reference, candidate) => candidate !== index)
+    );
+    setStyleReferenceUploadError(null);
+    setSubmitError(null);
+  };
+
+  const setStyleReferencePreviewAvailable = useCallback(
+    (referenceId: string, available: boolean) => {
+      setUnavailableStyleReferenceIds((current) => {
+        const unavailable = current.has(referenceId);
+        if (
+          (available && !unavailable) ||
+          (!available && unavailable)
+        ) {
+          return current;
+        }
+        const next = new Set(current);
+        if (available) {
+          next.delete(referenceId);
+        } else {
+          next.add(referenceId);
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const swapStyleReferences = () => {
+    setStyleReferences((current) =>
+      current.length === 2 ? [current[1], current[0]] : current
+    );
+    setSubmitError(null);
+  };
+
+  const restoreStandardModes = useCallback(() => {
+    dispatchForm({
+      type: "patch-fields",
+      values: {
+        performanceMode: "standard",
+        variationMode: "stable",
+        ...standardSamplingRef.current,
+      },
+    });
+    setSubmitError(null);
+  }, []);
+
+  const selectPerformanceMode = useCallback(
+    (mode: PerformanceMode) => {
+      if (
+        mode === "fast" &&
+        values.performanceMode === "standard" &&
+        values.variationMode === "stable"
+      ) {
+        standardSamplingRef.current = {
+          steps: values.steps,
+          cfg: values.cfg,
+          sampler: values.sampler,
+          scheduler: values.scheduler,
+        };
+      }
+      dispatchForm({
+        type: "patch-fields",
+        values: mode === "fast"
+          ? {
+              performanceMode: "fast",
+              variationMode: "stable",
+              steps: "4",
+              cfg: "1",
+              sampler: "euler",
+              scheduler: "simple",
+              negativeGuidanceStrength: "0",
+              visualRelayMode: "off",
+            }
+          : {
+              performanceMode: "standard",
+              ...(values.performanceMode === "fast"
+                ? standardSamplingRef.current
+                : {}),
+            },
+      });
+      if (mode === "fast") {
+        setVisualGuidanceSource("off");
+      }
+      setSubmitError(null);
+    },
+    [
+      values.cfg,
+      values.performanceMode,
+      values.sampler,
+      values.scheduler,
+      values.steps,
+      values.variationMode,
+    ],
+  );
+
+  const selectVariationMode = useCallback(
+    (mode: VariationMode) => {
+      if (
+        mode === "explore" &&
+        values.performanceMode === "standard" &&
+        values.variationMode === "stable"
+      ) {
+        standardSamplingRef.current = {
+          steps: values.steps,
+          cfg: values.cfg,
+          sampler: values.sampler,
+          scheduler: values.scheduler,
+        };
+      }
+      dispatchForm({
+        type: "patch-fields",
+        values: mode === "explore"
+          ? {
+              performanceMode: "standard",
+              variationMode: "explore",
+              steps: "8",
+              cfg: "1",
+              sampler: "euler",
+              scheduler: "simple",
+              negativeGuidanceStrength: "0",
+              visualRelayMode: "off",
+              loras: [],
+            }
+          : {
+              variationMode: "stable",
+              ...(values.variationMode === "explore"
+                ? standardSamplingRef.current
+                : {}),
+            },
+      });
+      if (mode === "explore") {
+        setVisualGuidanceSource("off");
+      }
+      setSubmitError(null);
+    },
+    [
+      values.cfg,
+      values.performanceMode,
+      values.sampler,
+      values.scheduler,
+      values.steps,
+      values.variationMode,
+    ],
+  );
+
   useEffect(() => {
     if (values.visualRelayMode === "off") return;
     lastVisualRelayModeRef.current = values.visualRelayMode;
@@ -656,6 +1048,21 @@ function CreateViewComponent({
       setVisualGuidanceSource("generated");
     }
   }, [values.visualRelayMode, visualGuidanceSource]);
+
+  useEffect(() => {
+    if (
+      visualGuidanceSource !== "off" &&
+      (values.performanceMode !== "standard" ||
+        values.variationMode !== "stable")
+    ) {
+      restoreStandardModes();
+    }
+  }, [
+    restoreStandardModes,
+    values.performanceMode,
+    values.variationMode,
+    visualGuidanceSource,
+  ]);
 
   useEffect(() => {
     if (!options || visualGuidanceSource === "off") return;
@@ -1111,7 +1518,19 @@ function CreateViewComponent({
   };
 
   const setLoras = (update: (stack: LoraSelection[]) => LoraSelection[]) => {
-    dispatchForm({ type: "update-loras", update });
+    const loras = update(values.loras);
+    dispatchForm({
+      type: "patch-fields",
+      values: {
+        loras,
+        ...(loras.length > 0 && values.variationMode === "explore"
+          ? {
+              variationMode: "stable" as const,
+              ...standardSamplingRef.current,
+            }
+          : {}),
+      },
+    });
     setSubmitError(null);
   };
 
@@ -1142,15 +1561,52 @@ function CreateViewComponent({
       stylePaths.has(entry.name) ||
       (!characterPaths.has(entry.name) && !controlPaths.has(entry.name)),
   );
-  const unusedStyles = styleItems.filter(
+  const activeStyleItems = styleReferenceEnabled
+    ? styleItems.filter((item) =>
+      styleReferenceCompatiblePaths.has(item.path)
+    )
+    : styleItems;
+  const activeControlGroups = styleReferenceEnabled
+    ? controlGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) =>
+          styleReferenceCompatiblePaths.has(item.path)
+        ),
+      }))
+      .filter((group) => group.items.length > 0)
+    : controlGroups;
+  const activeImageControlGroups = styleReferenceEnabled
+    ? imageControlGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) =>
+          styleReferenceCompatiblePaths.has(item.path)
+        ),
+      }))
+      .filter((group) => group.items.length > 0)
+    : imageControlGroups;
+  const unusedStyles = activeStyleItems.filter(
     (item) => !stack.some((entry) => entry.name === item.path),
   );
   const triggerBuckets = loraTriggerBuckets(stack, semanticItemsByPath);
 
-  const setLoraTriggers = (path: string, triggers: string[]) => {
+  const setLoraTriggers = (
+    path: string,
+    triggers: string[],
+    triggerDisabled = false,
+  ) => {
     setLoras((current) =>
       current.map((entry) =>
-        entry.name === path ? { ...entry, triggers } : entry,
+        entry.name === path
+          ? {
+              ...entry,
+              triggers,
+              ...(triggerDisabled
+                ? { trigger_disabled: true }
+                : { trigger_disabled: undefined }),
+            }
+          : entry,
       ),
     );
   };
@@ -1286,6 +1742,9 @@ function CreateViewComponent({
   const applyRecipe = (recipeId: string, restoreFocus = false) => {
     const recipe = recipes.find((item) => item.id === recipeId);
     if (!recipe) return;
+    const defaultDecodeVae = defaults
+      ? formFromDefaults(INITIAL_GENERATION_FORM, defaults).decodeVae
+      : undefined;
     recipeSelectionEstablishedRef.current = true;
     setSelectedRecipeId(recipeId);
     setConfirmingRecipeAction(null);
@@ -1298,13 +1757,20 @@ function CreateViewComponent({
         latestValuesRef.current,
         recipe,
         visualRelayPresets,
+        defaultDecodeVae,
       ),
       ...(recipe.id === originalRecipeId &&
       restoredSeedRef.current !== null
         ? { seed: restoredSeedRef.current }
         : {}),
     };
-    if (recipeValues.visualRelayMode !== "off") {
+    if (
+      recipeValues.performanceMode !== "standard" ||
+      recipeValues.variationMode !== "stable"
+    ) {
+      setVisualGuidanceSource("off");
+      setStructureReference(null);
+    } else if (recipeValues.visualRelayMode !== "off") {
       lastVisualRelayModeRef.current = recipeValues.visualRelayMode;
       lastVisualGuidanceSourceRef.current = "generated";
       setVisualGuidanceSource("generated");
@@ -1632,7 +2098,19 @@ function CreateViewComponent({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (structureUploadBusy) {
+    if (structureUploadBusy || styleReferenceUploadBusy) {
+      return;
+    }
+    if (styleReferenceEnabled && styleReferences.length === 0) {
+      setStyleReferenceUploadError(
+        c("Add one or two Style Reference images."),
+      );
+      setOpenSettings((current) => new Set(current).add("style"));
+      window.requestAnimationFrame(() => {
+        formRef.current
+          ?.querySelector<HTMLInputElement>("#style-reference-add")
+          ?.focus();
+      });
       return;
     }
     if (
@@ -1656,6 +2134,12 @@ function CreateViewComponent({
       identityEnabled: false,
       structureControlAvailable,
       structureControlReference: activeStructureReference,
+      styleReferenceAvailable,
+      styleReferenceEnabled,
+      styleReferences,
+      unavailableStyleReferenceIds,
+      characterPaths: styleReferenceCharacterPaths,
+      styleReferenceCompatiblePaths,
     });
     if (nextPlan.payloads.length === 0) {
       revealInvalidSettings(nextPlan.validation.errors);
@@ -1758,6 +2242,10 @@ function CreateViewComponent({
     displayedError("height");
   const structureError =
     structureUploadError ?? displayedError("structureControl");
+  const styleReferenceError =
+    styleReferenceUploadError ??
+    displayedError("styleReference") ??
+    (styleReferenceEnabled ? displayedError("loras") : undefined);
   const basePromptError = displayedError("prompt");
   const promptError =
     basePromptError && queueEachLine && promptQueue.invalidLine !== null
@@ -1771,7 +2259,12 @@ function CreateViewComponent({
     : status && !status.ready && status.state !== "running"
       ? c("The service is not ready yet. Prompts will queue until it recovers.")
       : null;
-  const stepsValue = clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS);
+  const minimumSteps =
+    values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS;
+  const stepsValue =
+    values.performanceMode === "fast"
+      ? 4
+      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS);
   const stepsHint =
     stepsValue === DEFAULT_COMPOSER_STEPS
       ? c("8 is the tuned default for this pipeline.")
@@ -1812,6 +2305,8 @@ function CreateViewComponent({
   // The seed is no longer an input: new work is always random, and only a
   // remix can pin one, which is worth saying out loud.
   const modelChoices = options?.models ?? [];
+  const decodeVaeChoices = options?.decode_vaes ??
+    (values.decodeVae ? [values.decodeVae] : []);
   const modelHint = options
     ? c(
         modelChoices.length === 1
@@ -1860,8 +2355,14 @@ function CreateViewComponent({
             : "{count} controls",
           { count: activeImageControlCount },
         );
-  const styleSummary =
-    styleStack.length === 0
+  const styleSummary = styleReferenceEnabled
+    ? c(
+        styleReferences.length === 1
+          ? "{count} style reference"
+          : "{count} style references",
+        { count: styleReferences.length },
+      )
+    : styleStack.length === 0
       ? c("Base model")
       : c(styleStack.length === 1 ? "{count} style" : "{count} styles", {
           count: styleStack.length,
@@ -1876,10 +2377,28 @@ function CreateViewComponent({
         : c("Negative guidance off");
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
+  const semanticSampling =
+    values.performanceMode === "fast"
+      ? {
+          steps: 4,
+          label: c("Fast"),
+          hint: c(
+            "Fixed 4-step distilled rendering for lower latency.",
+          ),
+        }
+      : values.variationMode === "explore"
+        ? {
+            steps: 8,
+            label: c("Explore"),
+            hint: c(
+              "Uses the SDA adapter only during the first two steps to increase variation across seeds.",
+            ),
+          }
+        : null;
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
     if (group === "character") return characterItems.length > 0;
-    if (group === "human") return controlItems.length > 0;
-    if (group === "image") return imageControlItems.length > 0;
+    if (group === "human") return activeControlGroups.length > 0;
+    if (group === "image") return activeImageControlGroups.length > 0;
     return true;
   });
   const allVisibleSettingsOpen = visibleSettingsGroups.every((group) =>
@@ -1910,7 +2429,9 @@ function CreateViewComponent({
     structureControlSourceAvailable ||
     generatedVisualRelayModes.length > 0;
   const visualGuidanceEligible =
-    visualGuidanceSupported && !values.tiledRedrawEnabled;
+    visualGuidanceSupported &&
+    !values.tiledRedrawEnabled &&
+    !styleReferenceEnabled;
   const imagePipelineSummary = `${
     selectedSize?.ratio ?? c("Custom")
   } · ${c(selectedEnhancementPreset?.label ?? "Custom")}${
@@ -1942,7 +2463,11 @@ function CreateViewComponent({
               defaultRecipeId,
               recipeDirty,
               hasUnsavedRecipeChanges,
-              busy: recipeBusy || structureUploadBusy,
+              busy:
+                recipeBusy ||
+                structureUploadBusy ||
+                styleReferenceUploadBusy ||
+                styleReferenceEnabled,
               ready: recipeDataReady,
               menuOpen: recipeMenuOpen,
             }}
@@ -2010,6 +2535,28 @@ function CreateViewComponent({
                       available.includes(trigger),
                     );
                     if (item.trigger_policy === "required_one") {
+                      if (entry.trigger_disabled) {
+                        return [
+                          <Tooltip
+                            label={item.label}
+                            placement="top"
+                            key={entry.name}
+                          >
+                            <button
+                              type="button"
+                              className="prompt-trigger-restore"
+                              aria-label={c("Add trigger for {label}", {
+                                label: item.label,
+                              })}
+                              onClick={() =>
+                                setLoraTriggers(entry.name, [available[0]])
+                              }
+                            >
+                              {c("Add trigger")}
+                            </button>
+                          </Tooltip>,
+                        ];
+                      }
                       return [
                         available.length === 1 ? (
                           <Tooltip
@@ -2017,12 +2564,19 @@ function CreateViewComponent({
                             placement="top"
                             key={entry.name}
                           >
-                            <span
+                            <button
+                              type="button"
                               className="prompt-trigger-tag"
-                              tabIndex={0}
+                              aria-label={c("Remove trigger {trigger}", {
+                                trigger: available[0],
+                              })}
+                              onClick={() =>
+                                setLoraTriggers(entry.name, [], true)
+                              }
                             >
                               {available[0]}
-                            </span>
+                              <X size={12} aria-hidden="true" />
+                            </button>
                           </Tooltip>
                         ) : (
                           <Tooltip
@@ -2030,24 +2584,38 @@ function CreateViewComponent({
                             placement="top"
                             key={entry.name}
                           >
-                            <div className="prompt-trigger-select">
-                              <Select
-                                id={`prompt-trigger-${item.id}`}
-                                compact
-                                ariaLabel={c("Prompt concept for {label}", {
+                            <div className="prompt-trigger-required">
+                              <div className="prompt-trigger-select">
+                                <Select
+                                  id={`prompt-trigger-${item.id}`}
+                                  compact
+                                  ariaLabel={c("Prompt concept for {label}", {
+                                    label: item.label,
+                                  })}
+                                  value={active[0] ?? ""}
+                                  placeholder={c("Required trigger")}
+                                  onChange={(trigger) =>
+                                    setLoraTriggers(entry.name, [trigger])
+                                  }
+                                  options={available.map((trigger) => ({
+                                    value: trigger,
+                                    label: trigger.split(",", 1)[0],
+                                    hint: trigger,
+                                  }))}
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                className="prompt-trigger-remove"
+                                aria-label={c("Remove trigger for {label}", {
                                   label: item.label,
                                 })}
-                                value={active[0] ?? ""}
-                                placeholder={c("Required trigger")}
-                                onChange={(trigger) =>
-                                  setLoraTriggers(entry.name, [trigger])
+                                onClick={() =>
+                                  setLoraTriggers(entry.name, [], true)
                                 }
-                                options={available.map((trigger) => ({
-                                  value: trigger,
-                                  label: trigger.split(",", 1)[0],
-                                  hint: trigger,
-                                }))}
-                              />
+                              >
+                                <X size={12} aria-hidden="true" />
+                              </button>
                             </div>
                           </Tooltip>
                         ),
@@ -2239,9 +2807,14 @@ function CreateViewComponent({
                   disabled={
                     submitting ||
                     structureUploadBusy ||
+                    styleReferenceUploadBusy ||
                     defaults === null
                   }
-                  aria-busy={submitting || structureUploadBusy}
+                  aria-busy={
+                    submitting ||
+                    structureUploadBusy ||
+                    styleReferenceUploadBusy
+                  }
                 >
                   {submitting ? (
                     <LoaderCircle
@@ -2297,6 +2870,134 @@ function CreateViewComponent({
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
               <SettingsSection
+                id="settings-intent"
+                title={c("Render behavior")}
+                summary={`${c(
+                  values.performanceMode === "fast" ? "Fast" : "Standard",
+                )} · ${c(
+                  values.variationMode === "explore" ? "Explore" : "Stable",
+                )}`}
+                open={openSettings.has("intent")}
+                onToggle={() => toggleSettings("intent")}
+              >
+                <div className="advanced-grid">
+                  <Field
+                    id="performance-mode"
+                    label={c("Performance")}
+                    groupLabel
+                    error={displayedError("performanceMode")}
+                    hint={c(
+                      "Standard preserves recipe sampling; Fast uses a fixed four-step distilled program.",
+                    )}
+                    className="field--wide"
+                  >
+                    <div
+                      id="performance-mode"
+                      className="segmented segmented--tight"
+                      role="group"
+                      aria-labelledby="performance-mode-label"
+                    >
+                      {(["standard", "fast"] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`segmented__option ${
+                            values.performanceMode === mode ? "is-active" : ""
+                          }`}
+                          aria-pressed={values.performanceMode === mode}
+                          disabled={styleReferenceEnabled}
+                          onClick={() => selectPerformanceMode(mode)}
+                        >
+                          {c(mode === "fast" ? "Fast" : "Standard")}
+                          <small>
+                            {c(mode === "fast" ? "4-step" : "Full quality")}
+                          </small>
+                        </button>
+                      ))}
+                    </div>
+                  </Field>
+                  <Field
+                    id="variation-mode"
+                    label={c("Variation")}
+                    groupLabel
+                    error={displayedError("variationMode")}
+                    hint={c(
+                      "Stable preserves the selected style; Explore uses the base model and increases variation across seeds.",
+                    )}
+                    className="field--wide"
+                  >
+                    <div
+                      id="variation-mode"
+                      className="segmented segmented--tight"
+                      role="group"
+                      aria-labelledby="variation-mode-label"
+                    >
+                      {(["stable", "explore"] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`segmented__option ${
+                            values.variationMode === mode ? "is-active" : ""
+                          }`}
+                          aria-pressed={values.variationMode === mode}
+                          disabled={styleReferenceEnabled}
+                          onClick={() => selectVariationMode(mode)}
+                        >
+                          {c(mode === "explore" ? "Explore" : "Stable")}
+                          <small>
+                            {c(
+                              mode === "explore"
+                                ? "More variety"
+                                : "Repeatable style",
+                            )}
+                          </small>
+                        </button>
+                      ))}
+                    </div>
+                  </Field>
+                  <Field
+                    id="decode-vae"
+                    label={c("Decode VAE")}
+                    inline
+                    error={displayedError("decodeVae")}
+                    hint={c(
+                      "Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.",
+                    )}
+                    className="field--wide"
+                  >
+                    {options ? (
+                      <Select
+                        id="decode-vae"
+                        compact
+                        invalid={Boolean(displayedError("decodeVae"))}
+                        describedBy={controlDescription(
+                          "decode-vae",
+                          displayedError("decodeVae"),
+                          c(
+                            "Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.",
+                          ),
+                        )}
+                        value={values.decodeVae ?? ""}
+                        onChange={(value) => setField("decodeVae", value)}
+                        options={decodeVaeChoices.map((name) => ({
+                          value: name,
+                          label:
+                            name === "qwen_image_vae.safetensors"
+                              ? c("Qwen Image VAE (recommended)")
+                              : name.replace(/\.[^.]+$/, ""),
+                          hint: /\.[^.]+$/.exec(name)?.[0],
+                        }))}
+                      />
+                    ) : (
+                      <p className="field__hint">
+                        {c("Loading decode VAEs…")}
+                      </p>
+                    )}
+                  </Field>
+                </div>
+              </SettingsSection>
+
+              <SettingsSection
                 id="settings-upscale"
                 title={c("Image pipeline")}
                 summary={imagePipelineSummary}
@@ -2346,6 +3047,7 @@ function CreateViewComponent({
                     <Select
                       id="pipeline-preset"
                       compact
+                      disabled={styleReferenceEnabled}
                       value={values.enhancementPreset}
                       invalid={Boolean(
                         displayedError("tiledRedrawEnabled"),
@@ -2934,6 +3636,217 @@ function CreateViewComponent({
                   onToggle={() => toggleSettings("style")}
                 >
                   <div className="advanced-grid">
+                    {(styleReferenceAvailable || styleReferenceEnabled) && (
+                      <>
+                        <Field
+                          id="style-reference-enabled"
+                          label={c("Style reference")}
+                          inline
+                          error={styleReferenceError}
+                          hint={c(
+                            "Use one or two images to carry visual language, texture, palette, and lighting into a new composition.",
+                          )}
+                          className="field--wide"
+                        >
+                          <label
+                            className="field__switch"
+                            htmlFor="style-reference-enabled"
+                          >
+                            <input
+                              id="style-reference-enabled"
+                              type="checkbox"
+                              checked={styleReferenceEnabled}
+                              disabled={
+                                styleReferenceUploadBusy ||
+                                (
+                                  !styleReferenceAvailable &&
+                                  !styleReferenceEnabled
+                                )
+                              }
+                              onChange={(event) =>
+                                setStyleReferenceMode(
+                                  event.currentTarget.checked,
+                                )
+                              }
+                              aria-describedby={controlDescription(
+                                "style-reference-enabled",
+                                styleReferenceError,
+                                c(
+                                  "Use one or two images to carry visual language, texture, palette, and lighting into a new composition.",
+                                ),
+                              )}
+                            />
+                            <span>
+                              {c(styleReferenceEnabled ? "On" : "Off")}
+                            </span>
+                          </label>
+                        </Field>
+                        {styleReferenceEnabled && (
+                          <div className="style-reference field--wide">
+                            <p className="field__hint">
+                              {c(
+                                "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.",
+                              )}
+                            </p>
+                            {styleReferences.length > 0 && (
+                              <div className="style-reference__list">
+                                {styleReferences.map((reference, index) => (
+                                  <div
+                                    className="structure-control__card"
+                                    key={`${reference.id}-${index}`}
+                                  >
+                                    <img
+                                      src={
+                                        reference.thumbnail_url ??
+                                        reference.url
+                                      }
+                                      onLoad={() =>
+                                        setStyleReferencePreviewAvailable(
+                                          reference.id,
+                                          true,
+                                        )
+                                      }
+                                      onError={(event) => {
+                                        if (
+                                          reference.thumbnail_url &&
+                                          event.currentTarget.dataset
+                                            .fallback !== "source"
+                                        ) {
+                                          event.currentTarget.dataset
+                                            .fallback = "source";
+                                          event.currentTarget.src =
+                                            reference.url;
+                                          return;
+                                        }
+                                        setStyleReferencePreviewAvailable(
+                                          reference.id,
+                                          false,
+                                        );
+                                      }}
+                                      alt={c(
+                                        "Style reference {number} preview",
+                                        { number: index + 1 },
+                                      )}
+                                    />
+                                    <div className="structure-control__details">
+                                      <strong>
+                                        {c("Reference {number}", {
+                                          number: index + 1,
+                                        })}
+                                      </strong>
+                                      <span>
+                                        {unavailableStyleReferenceIds.has(
+                                          reference.id,
+                                        )
+                                          ? c(
+                                              "Reference unavailable · replace or remove",
+                                            )
+                                          : reference.width &&
+                                              reference.height
+                                          ? `${reference.width} × ${reference.height}`
+                                          : c("Ready")}
+                                      </span>
+                                    </div>
+                                    <div className="style-reference__actions">
+                                      <label className="button button--secondary button--small">
+                                        {c("Replace")}
+                                        <input
+                                          className="sr-only"
+                                          type="file"
+                                          accept="image/png,image/jpeg,image/webp"
+                                          disabled={styleReferenceUploadBusy}
+                                          onChange={(event) =>
+                                            void uploadStyleReference(
+                                              event,
+                                              index,
+                                            )
+                                          }
+                                        />
+                                      </label>
+                                      <button
+                                        type="button"
+                                        className="icon-button"
+                                        onClick={() =>
+                                          removeStyleReference(index)
+                                        }
+                                        disabled={styleReferenceUploadBusy}
+                                        aria-label={c(
+                                          "Remove style reference {number}",
+                                          { number: index + 1 },
+                                        )}
+                                        title={c(
+                                          "Remove style reference {number}",
+                                          { number: index + 1 },
+                                        )}
+                                      >
+                                        <X aria-hidden="true" size={15} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <div className="style-reference__footer">
+                              {styleReferences.length < 2 && (
+                                <label className="button button--secondary button--small">
+                                  <ImagePlus size={14} aria-hidden="true" />
+                                  {c(
+                                    styleReferences.length === 0
+                                      ? "Choose reference"
+                                      : "Add second reference",
+                                  )}
+                                  <input
+                                    id="style-reference-add"
+                                    className="sr-only"
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp"
+                                    disabled={styleReferenceUploadBusy}
+                                    aria-invalid={Boolean(
+                                      styleReferenceError,
+                                    )}
+                                    onChange={(event) =>
+                                      void uploadStyleReference(event)
+                                    }
+                                  />
+                                </label>
+                              )}
+                              {styleReferences.length === 2 && (
+                                <button
+                                  type="button"
+                                  className="button button--secondary button--small"
+                                  onClick={swapStyleReferences}
+                                  disabled={styleReferenceUploadBusy}
+                                >
+                                  <ArrowLeftRight
+                                    size={14}
+                                    aria-hidden="true"
+                                  />
+                                  {c("Swap order")}
+                                </button>
+                              )}
+                              {styleReferenceUploadBusy && (
+                                <span
+                                  className="structure-control__uploading"
+                                  role="status"
+                                >
+                                  <LoaderCircle
+                                    aria-hidden="true"
+                                    className="spin"
+                                    size={14}
+                                  />
+                                  {c("Uploading reference…")}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {(
+                      !styleReferenceEnabled ||
+                      activeStyleItems.length > 0 ||
+                      styleStack.length > 0
+                    ) && (
                     <Field
                       id="style-stack"
                       label={c("Style stack")}
@@ -3078,6 +3991,7 @@ function CreateViewComponent({
                           )}
                       </div>
                     </Field>
+                    )}
                   </div>
                 </SettingsSection>
               {characterItems.length > 0 && (
@@ -3119,7 +4033,7 @@ function CreateViewComponent({
                 </SettingsSection>
               )}
 
-              {controlItems.length > 0 && (
+              {activeControlGroups.length > 0 && (
                 <SettingsSection
                   id="settings-human"
                   title={c("Human controls")}
@@ -3129,7 +4043,7 @@ function CreateViewComponent({
                 >
                   <div className="semantic-controls">
                     <SemanticControlGroupList
-                      groups={controlGroups}
+                      groups={activeControlGroups}
                       idPrefix="human-control"
                       stack={stack}
                       onStrengthChange={setSemanticStrength}
@@ -3138,7 +4052,7 @@ function CreateViewComponent({
                 </SettingsSection>
               )}
 
-              {imageControlItems.length > 0 && (
+              {activeImageControlGroups.length > 0 && (
                 <SettingsSection
                   id="settings-image"
                   title={c("Image")}
@@ -3148,7 +4062,7 @@ function CreateViewComponent({
                 >
                   <div className="semantic-controls">
                     <SemanticControlGroupList
-                      groups={imageControlGroups}
+                      groups={activeImageControlGroups}
                       idPrefix="image-control"
                       stack={stack}
                       onStrengthChange={setSemanticStrength}
@@ -3160,15 +4074,28 @@ function CreateViewComponent({
               <SettingsSection
                 id="settings-sampling"
                 title={c("Sampling")}
-                summary={`${c("{count} steps", { count: stepsValue })} · ${values.sampler || c("loading")} / ${values.scheduler || c("loading")} · CFG ${values.cfg || c("loading")}`}
+                summary={`${c("{count} steps", {
+                  count: semanticSampling?.steps ?? stepsValue,
+                })} · ${semanticSampling ? "euler / simple · CFG 1" : `${values.sampler || c("loading")} / ${values.scheduler || c("loading")} · CFG ${values.cfg || c("loading")}`}`}
                 open={openSettings.has("sampling")}
                 onToggle={() => toggleSettings("sampling")}
               >
+                {semanticSampling && (
+                  <p className="field__hint">
+                    {c("{mode} uses a fixed sampling program.", {
+                      mode: semanticSampling.label,
+                    })}{" "}
+                    {c(
+                      "Switch to Standard and Stable to edit these advanced controls.",
+                    )}
+                  </p>
+                )}
                 <div className="advanced-grid">
                   <Field id="sampler" label={c("Sampler")} inline>
                     <Select
                       id="sampler"
                       compact
+                      disabled={semanticSampling !== null}
                       value={values.sampler}
                       onChange={(value) =>
                         setField(
@@ -3187,6 +4114,7 @@ function CreateViewComponent({
                     <Select
                       id="scheduler"
                       compact
+                      disabled={semanticSampling !== null}
                       value={values.scheduler}
                       onChange={(value) =>
                         setField(
@@ -3213,6 +4141,10 @@ function CreateViewComponent({
                       inputMode="decimal"
                       min="0.01"
                       step="0.1"
+                      disabled={
+                        semanticSampling !== null ||
+                        styleReferenceEnabled
+                      }
                       value={values.cfg}
                       onChange={(event) => setField("cfg", event.target.value)}
                       onBlur={() => touch("cfg")}
@@ -3237,9 +4169,13 @@ function CreateViewComponent({
                     id="steps"
                     className="slider"
                     type="range"
-                    min={MIN_COMPOSER_STEPS}
+                    min={minimumSteps}
                     max={MAX_COMPOSER_STEPS}
                     step={1}
+                    disabled={
+                      semanticSampling !== null ||
+                      styleReferenceEnabled
+                    }
                     value={stepsValue}
                     onChange={(event) => setField("steps", event.target.value)}
                     aria-invalid={Boolean(displayedError("steps"))}
@@ -3250,7 +4186,7 @@ function CreateViewComponent({
                     )}
                   />
                   <div className="slider__scale" aria-hidden="true">
-                    <span>{MIN_COMPOSER_STEPS}</span>
+                    <span>{minimumSteps}</span>
                     <span>{c("Faster · Finer")}</span>
                     <span>{MAX_COMPOSER_STEPS}</span>
                   </div>

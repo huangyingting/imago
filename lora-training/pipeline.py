@@ -13,6 +13,7 @@ import math
 import os
 import re
 import signal
+import shutil
 import struct
 import subprocess
 import sys
@@ -536,7 +537,10 @@ def load_config(path: Path) -> Config:
     )
     boolean(training, "adaptive_learning_rate", True)
     boolean(training, "auto_recaption", False)
+    boolean(training, "manage_inference_service", False)
     boolean(preview, "enabled", True)
+    if number(training, "minimum_free_disk_gib", 40) < 1:
+        raise PipelineError("[training].minimum_free_disk_gib must be at least 1")
 
     return Config(
         path=path,
@@ -690,6 +694,8 @@ keep_last_states = 2
 seed = 42
 compile_blocks = "auto"
 minimum_free_vram_gib = 48
+minimum_free_disk_gib = 40
+manage_inference_service = false
 
 [preview]
 enabled = true
@@ -709,6 +715,8 @@ root = {toml_string(workspace.parent / "tools" / "OneTrainer")}
 base_model = {toml_string(workspace.parent / "models" / "Krea-2-Raw")}
 epochs = 31
 backup_every_epochs = 1
+rolling_backup = true
+rolling_backup_count = 8
 """
         if backend == "onetrainer"
         else ""
@@ -2022,7 +2030,7 @@ def bootstrap_onetrainer(config: Config, *, dry_run: bool) -> None:
         )
     if not config.onetrainer_python.is_file():
         run_command(
-            ["bash", "install.sh"],
+            ["bash", "./install.sh"],
             cwd=config.onetrainer_root,
             log_path=config.workspace / "logs" / "bootstrap-onetrainer.log",
             dry_run=dry_run,
@@ -2086,7 +2094,8 @@ def fetch_models(config: Config, *, dry_run: bool) -> None:
             "repo,revision,destination=sys.argv[1:]\n"
             "snapshot_download(repo_id=repo,revision=revision,local_dir=destination)\n"
             "root=Path(destination)\n"
-            "files=[p for p in root.rglob('*') if p.is_file() and '.cache' not in p.parts]\n"
+            "files=[p for p in root.rglob('*') if p.is_file() and '.cache' not in p.parts "
+            "and p.name != '.krea2pipe-source.json']\n"
             "manifest={'schema':1,'repository':repo,'revision':revision,"
             "'files':{str(p.relative_to(root)):{'size':p.stat().st_size} for p in files}}\n"
             "(root/'.krea2pipe-source.json').write_text(json.dumps(manifest,indent=2)+'\\n')\n"
@@ -2103,6 +2112,10 @@ def fetch_models(config: Config, *, dry_run: bool) -> None:
             cwd=config.onetrainer_root,
             log_path=None if dry_run else config.workspace / "logs" / "krea2-base.log",
             dry_run=dry_run,
+            env={
+                **os.environ,
+                "HF_HUB_DISABLE_XET": os.environ.get("HF_HUB_DISABLE_XET", "1"),
+            },
         )
     if not dry_run:
         errors = verify_models(config)
@@ -2219,6 +2232,28 @@ def accelerator_report(config: Config, *, enforce_availability: bool) -> dict[st
         "errors": errors,
         "gpu": gpu,
         "production_service": service_state,
+    }
+
+
+def storage_report(config: Config) -> dict[str, Any]:
+    path = config.workspace
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    usage = shutil.disk_usage(path)
+    free_gib = usage.free / (1024**3)
+    minimum_free = number(config.training, "minimum_free_disk_gib", 40)
+    errors = []
+    if free_gib < minimum_free:
+        errors.append(
+            f"only {free_gib:.1f} GiB is free on the training filesystem at {path}; "
+            f"configured minimum is {minimum_free:.1f} GiB"
+        )
+    return {
+        "errors": errors,
+        "path": str(path),
+        "total_gib": usage.total / (1024**3),
+        "free_gib": free_gib,
+        "minimum_free_gib": minimum_free,
     }
 
 
@@ -2447,6 +2482,8 @@ def validate(
         enforce_availability=require_free_gpu,
     )
     errors.extend(accelerator["errors"])
+    storage = storage_report(config)
+    errors.extend(storage["errors"])
     return {
         "ok": not errors,
         "errors": errors,
@@ -2454,6 +2491,7 @@ def validate(
         "dataset": report,
         "gpu": accelerator["gpu"],
         "production_service": accelerator["production_service"],
+        "storage": storage,
     }
 
 
@@ -2465,6 +2503,7 @@ def assert_valid(report: dict[str, Any]) -> None:
 
 
 def caption_images(config: Config, *, overwrite: bool, dry_run: bool) -> int:
+    import_source_captions(config, dry_run=dry_run)
     found = images(config)
     selected = [
         image
@@ -2553,6 +2592,61 @@ def caption_images(config: Config, *, overwrite: bool, dry_run: bool) -> int:
             }
         )
     return len(selected)
+
+
+def import_source_captions(config: Config, *, dry_run: bool) -> int:
+    if not boolean(config.preparation, "enabled", True):
+        return 0
+    report = load_preparation_report(
+        config.generated / "preparation-report.json"
+    )
+    if report is None or report.get("status") != "complete":
+        return 0
+    imported = 0
+    for item in report.get("selected", []):
+        if not isinstance(item, dict):
+            continue
+        source_value = item.get("source")
+        output_value = item.get("output")
+        if not isinstance(source_value, str) or not isinstance(output_value, str):
+            continue
+        source = Path(source_value).expanduser().resolve()
+        output = managed_image_path(config, output_value)
+        if output is None:
+            continue
+        destination = caption_path(output)
+        if destination.is_file() and destination.read_text(
+            encoding="utf-8"
+        ).strip():
+            continue
+        sidecar = source.with_suffix(".txt")
+        if not sidecar.is_file():
+            continue
+        raw = sidecar.read_text(encoding="utf-8").strip()
+        if not raw:
+            continue
+        lines = [
+            line.strip()
+            for line in raw.splitlines()
+            if line.strip()
+        ]
+        normalized = "\n".join(
+            line
+            if line.startswith(config.trigger)
+            else f"{config.trigger}, {line}"
+            for line in lines
+        )
+        if not normalized:
+            continue
+        if not dry_run:
+            atomic_write(destination, normalized + "\n")
+        imported += 1
+    if imported:
+        print(
+            f"Reused {imported} existing source captions; "
+            "only missing captions will be generated."
+        )
+    return imported
 
 
 def automatic_epochs(config: Config, image_count: int) -> int:
@@ -2759,10 +2853,14 @@ def write_onetrainer_configs(config: Config) -> dict[str, Any]:
     }
     epochs = integer(config.onetrainer, "epochs", 31)
     backup_every = integer(config.onetrainer, "backup_every_epochs", 1)
+    rolling_backup = boolean(config.onetrainer, "rolling_backup", True)
+    rolling_backup_count = integer(config.onetrainer, "rolling_backup_count", 8)
     if epochs < 1:
         raise PipelineError("[onetrainer].epochs must be positive")
     if backup_every < 1:
         raise PipelineError("[onetrainer].backup_every_epochs must be positive")
+    if rolling_backup_count < 2:
+        raise PipelineError("[onetrainer].rolling_backup_count must be at least 2")
     training = {
         "__version": 11,
         "training_method": "LORA",
@@ -2820,11 +2918,13 @@ def write_onetrainer_configs(config: Config) -> dict[str, Any]:
         "backup_after": backup_every,
         "backup_after_unit": "EPOCH",
         "backup_before_save": True,
-        "rolling_backup": False,
+        "rolling_backup": rolling_backup,
+        "rolling_backup_count": rolling_backup_count,
         "save_every": 0,
         "save_every_unit": "NEVER",
         "sample_after": 0,
         "sample_after_unit": "NEVER",
+        "samples": [],
         "save_filename_prefix": f"{config.name}-",
     }
     atomic_json(config.onetrainer_concepts_path, [concept])
@@ -3015,18 +3115,18 @@ def onetrainer_meta_progress(path: Path) -> tuple[int, int, int] | None:
     return global_step, epoch, epoch_step
 
 
-def latest_onetrainer_backup(
+def valid_onetrainer_backups(
     config: Config,
     *,
     validate_optimizer: bool = True,
-) -> Path | None:
+) -> list[tuple[tuple[int, int, int], Path]]:
     expected = write_onetrainer_configs(config)
     backup_root = config.onetrainer_workspace / "backup"
     if not backup_root.is_dir():
-        return None
+        return []
     paths = [path for path in backup_root.iterdir() if path.is_dir()]
     if not paths:
-        return None
+        return []
     contract_path = config.onetrainer_workspace / "pipeline-contract.json"
     try:
         saved_contract = json.loads(contract_path.read_text(encoding="utf-8"))
@@ -3053,6 +3153,7 @@ def latest_onetrainer_backup(
         key=lambda item: item[0],
         reverse=True,
     )
+    valid: list[tuple[tuple[int, int, int], Path]] = []
     for _, path in ranked:
         progress = onetrainer_backup_progress(
             config,
@@ -3061,8 +3162,20 @@ def latest_onetrainer_backup(
             validate_optimizer=validate_optimizer,
         )
         if progress is not None:
-            return path
-    return None
+            valid.append((progress, path))
+    return valid
+
+
+def latest_onetrainer_backup(
+    config: Config,
+    *,
+    validate_optimizer: bool = True,
+) -> Path | None:
+    backups = valid_onetrainer_backups(
+        config,
+        validate_optimizer=validate_optimizer,
+    )
+    return backups[0][1] if backups else None
 
 
 def onetrainer_training_command(

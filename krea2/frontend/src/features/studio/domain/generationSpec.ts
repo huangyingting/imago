@@ -8,7 +8,7 @@ import type {
   RecipeSettings,
 } from "../../../types/api";
 
-export const STUDIO_GENERATION_SPEC_VERSION = 1 as const;
+export const STUDIO_GENERATION_SPEC_VERSION = 2 as const;
 
 export interface StudioGenerationSpec {
   version: typeof STUDIO_GENERATION_SPEC_VERSION;
@@ -21,6 +21,8 @@ export interface StudioGenerationSpec {
     height: string;
   };
   mode: {
+    performance: GenerationFormValues["performanceMode"];
+    variation: GenerationFormValues["variationMode"];
     kind: GenerationFormValues["visualRelayMode"];
     visualRelay: {
       source: { selectorId: string; prefix: string };
@@ -29,6 +31,7 @@ export interface StudioGenerationSpec {
   };
   render: {
     model: string;
+    decodeVae?: string;
     seed: string;
     sampling: {
       steps: string;
@@ -109,6 +112,8 @@ export function generationSpecFromForm(
       height: values.height,
     },
     mode: {
+      performance: values.performanceMode,
+      variation: values.variationMode,
       kind: values.visualRelayMode,
       visualRelay: {
         source: {
@@ -123,6 +128,7 @@ export function generationSpecFromForm(
     },
     render: {
       model: values.model,
+      decodeVae: values.decodeVae,
       seed: values.seed,
       sampling: {
         steps: values.steps,
@@ -199,7 +205,10 @@ export function generationFormFromSpec(
     width: spec.canvas.width,
     height: spec.canvas.height,
     model: spec.render.model,
+    decodeVae: spec.render.decodeVae ?? "",
     seed: spec.render.seed,
+    performanceMode: spec.mode.performance,
+    variationMode: spec.mode.variation,
     visualRelayMode: spec.mode.kind,
     visualRelaySourcePreset: spec.mode.visualRelay.source.selectorId,
     visualRelaySourcePrefix: spec.mode.visualRelay.source.prefix,
@@ -304,10 +313,15 @@ export function jobSubmissionFromGenerationSpec(
       seed: seed.toLowerCase() === "random"
         ? "random"
         : BigInt(seed),
+      performance_mode: spec.mode.performance,
+      variation_mode: spec.mode.variation,
       width: Number(spec.canvas.width),
       height: Number(spec.canvas.height),
       steps: Number(spec.render.sampling.steps),
       model: spec.render.model.trim(),
+      ...(spec.render.decodeVae?.trim()
+        ? { decode_vae: spec.render.decodeVae.trim() }
+        : {}),
       negative_prompt: spec.prompt.negative.trim(),
       negative_guidance_strength:
         Number(spec.conditioning.negativeGuidance.strength),
@@ -350,6 +364,9 @@ export function recipeSettingsFromGenerationSpec(
       steps:
         submission.params?.steps ?? Number(spec.render.sampling.steps),
       model: submission.params?.model ?? spec.render.model,
+      ...(submission.params?.decode_vae
+        ? { decode_vae: submission.params.decode_vae }
+        : {}),
       negative_prompt:
         submission.params?.negative_prompt ?? spec.prompt.negative,
       negative_guidance_strength:
@@ -382,10 +399,19 @@ export function generationSpecFromJobSubmission(
   values.prompt = submission.prompt;
   if (params) {
     if (params.seed !== undefined) values.seed = String(params.seed);
+    if (params.performance_mode !== undefined) {
+      values.performanceMode = params.performance_mode;
+    }
+    if (params.variation_mode !== undefined) {
+      values.variationMode = params.variation_mode;
+    }
     if (params.width !== undefined) values.width = String(params.width);
     if (params.height !== undefined) values.height = String(params.height);
     if (params.steps !== undefined) values.steps = String(params.steps);
     if (params.model !== undefined) values.model = params.model;
+    if (params.decode_vae !== undefined) {
+      values.decodeVae = params.decode_vae;
+    }
     if (params.negative_prompt !== undefined) {
       values.negativePrompt = params.negative_prompt;
     }

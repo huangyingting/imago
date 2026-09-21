@@ -16,6 +16,120 @@
       "target_axis": "style.v0id-cinematic-mood"
     },
     {
+      "id": "frosted-gothic",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "trigger_strategy": "selected-one",
+      "strength_protocol": "off-default",
+      "target_axis": "style.frosted-gothic",
+      "applicability": {
+        "adult_only": true
+      }
+    },
+    {
+      "id": "dunhuang-murals",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.dunhuang-murals"
+    },
+    {
+      "id": "ray-surreal",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-surreal"
+    },
+    {
+      "id": "ray-niji",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-niji"
+    },
+    {
+      "id": "ray-lotus-blossoms",
+      "profile": "style.cinematic@1",
+      "effect_mode": "amplify",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-lotus-blossoms"
+    },
+    {
+      "id": "ray-cinematic-film",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-cinematic-film"
+    },
+    {
+      "id": "ray-fujifilm",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-fujifilm"
+    },
+    {
+      "id": "krea2-midjourney",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.krea2-midjourney"
+    },
+    {
+      "id": "yfg-fwshn",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "trigger_strategy": "selected-one",
+      "strength_protocol": "off-default",
+      "target_axis": "style.yfg-fwshn"
+    },
+    {
+      "id": "cyberpunk-krea2",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.cyberpunk-realism"
+    },
+    {
+      "id": "gemlight-beyond-the-veil",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "trigger_strategy": "selected-one",
+      "strength_protocol": "off-default",
+      "target_axis": "style.gemlight-beyond-the-veil"
+    },
+    {
+      "id": "gemlight-aurelia-mirage",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "trigger_strategy": "selected-one",
+      "strength_protocol": "off-default",
+      "target_axis": "style.gemlight-aurelia-mirage"
+    },
+    {
+      "id": "gemlight-emerald-reverie",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "trigger_strategy": "selected-one",
+      "strength_protocol": "off-default",
+      "target_axis": "style.gemlight-emerald-reverie"
+    },
+    {
+      "id": "gemlight-opaldream",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.gemlight-opaldream"
+    },
+    {
+      "id": "kreafactory",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "trigger_strategy": "selected-one",
+      "strength_protocol": "off-default",
+      "target_axis": "style.kreafactory"
+    },
+    {
       "id": "commercial-photography",
       "profile": "style.cinematic@1",
       "trigger_strategy": "selected-one",

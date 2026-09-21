@@ -258,8 +258,10 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `text_encoders/qwen3vl_4b_fp8_scaled.safetensors` | Optional scaled-E4M3 Qwen3-VL-4B encoder |
 | `text_encoders/qwen3-vl-4b-heretic_int8.safetensors` | Optional INT8 ConvRot Qwen3-VL-4B encoder |
 | `vae/qwen_image_vae.safetensors` | VAE |
+| `vae/Wan2.1_VAE.pth` | Optional Wan2.1 final-image decode VAE |
 | `loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors` | Default LoRA (strength 0.5) |
 | `loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors` | Optional internal identity-edit adapter |
+| `loras/_internal/ostris-krea2-style-reference__v1.0.0.safetensors` | Internal Ostris Style Reference protocol adapter |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
 | `upscale_models/1xSkinContrast-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
@@ -916,6 +918,80 @@ loaded lazily only when edit mode is enabled, so text-to-image startup and VRAM
 behavior are unchanged. Attribution and the retained Apache-2.0 license are
 listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
+### Style Reference
+
+Style Reference transfers the visual language of one or two uploaded images
+without treating either image as an identity or depth input. Studio exposes it
+inline in the Style section and preserves image order. It retains the selected
+Krea 2 checkpoint, sampler, and scheduler while adding the internal Ostris
+protocol adapter at strength 1 and enforcing eight steps, CFG 1, Standard
+performance, Stable variation, batch size 1, and no KV cache. One enabled LoRA
+whose validated `.krea2-collection.json` declares `kind: "character"` may stay
+active. Additional published LoRAs may stay active only when their item
+compatibility declares `style_reference: true`; collection-level flags do
+not opt items in, so future additions require their own evaluation. All
+retained adapters preserve their strengths and trigger buckets and are merged
+in stack order before Ostris. A second character, an unregistered LoRA, or a
+published LoRA without that explicit capability is rejected. The normal
+16-adapter request limit still applies.
+
+All 76 deployed character LoRAs match Moody Krea 2 Mix V5's targets and tensor
+shapes. Controlled H100 probes additionally cover full-matrix LoKR, rank-32
+LoRA, and rank-48 LoRA characters combined with Style Reference. Each
+combination retained character identity without load failures or structural
+artifacts. Strong identity adapters can reduce the visible style-transfer
+effect at strength 1; this is weighting competition, not execution
+incompatibility. Full-matrix LoKR support still requires BF16/FP16 foundation
+weights and does not extend to packed FP8/INT8 checkpoints. Separate probes
+cover both Krea 2 Turbo and Moody Krea 2 Mix V5; Moody retains its normal
+ER-SDE/simple sampling path.
+
+All 36 deployed Loraholic adapters are explicitly approved: 27 Human controls,
+7 Image controls, and the Wetness and Candid styles. They are 256-target
+rank-1 through rank-8 LoRAs whose targets and tensor shapes fully match Moody
+V5 and overlap the Ostris adapter. H100 comparisons confirmed that Hair length,
+Brightness, and Candid remain directionally effective alone and together with
+a character plus Style Reference. The combined stack remained stable and kept
+the reference's palette and geometry; sampling stayed near 5.1 seconds with
+the same 26.37 GiB peak allocation as the baseline.
+
+Upload each image through `POST /v1/identity-references`, then submit its opaque
+managed id in order:
+
+```json
+{
+  "prompt": "A glass observatory at dusk",
+  "style_reference": {
+    "images": [
+      "32-character-first-reference-id",
+      "32-character-optional-second-id"
+    ]
+  }
+}
+```
+
+The request is mutually exclusive with Identity Edit and Structure Control.
+Fast, Explore, Visual Relay, negative guidance, seed variance, prompt-adherence
+shaping, anatomy review, tiled redraw, ColorMatch, and LoRAs without explicit
+Style Reference compatibility are also excluded. SeedVR2, Blend, final cleanup,
+and tonal balance remain available. Queue snapshots retain the ordered managed
+ids, compatible LoRA stack, and trigger buckets across restarts and protect
+active reference files from pruning. Generation metadata records each id,
+prepared filename, SHA-256 digest, protocol, adapter identities, and immutable
+execution-plan fingerprint; Gallery can therefore show provenance and restore
+available references for remixing.
+
+References are transient job inputs, not recipe-owned settings. Studio disables
+recipe management while the mode is active, stores the current references in
+the tab draft, and excludes them from saved recipes. Compare and MCP remain
+direct-text-only and do not expose Style Reference.
+
+Internally Qwen3-VL sees labeled `Picture N:` inputs, while the DiT appends
+their clean VAE tokens after the noisy target. Reference tokens use independent
+RoPE frames, remain conditioned at timestep zero, and are removed from the
+denoiser output. The Qwen view is capped at `384 × 384` total pixels and the
+VAE view at one megapixel; neither path upscales a small source.
+
 ### Where the time went
 
 Baseline official SeedVR inference took **88 s / 62.8 GB**. Six optimizations
@@ -1102,11 +1178,14 @@ reconciliation runs every five minutes by default to recover from missed events
 or unsupported filesystems. Set `reconcile-interval = 0` for a finite run that
 consumes the current files and exits.
 
-The source index uses schema 5. A transactional migration preserves existing
-completion records while adding pinned file-level profile routing. Dispatch
-walks files in path order without repeatedly scanning completed prompt
-history; completion and reset transactions maintain the pending index across
-source views.
+The source index uses schema 6. A transactional migration preserves existing
+completion records and rejected-input state while adding pinned file-level
+profile routing. Source prompts whose effective text exceeds the supported
+length are durably rejected with an explicit error, allowing later valid
+prompts and the loopback service to continue instead of restart-looping.
+Dispatch walks files in path order without repeatedly scanning completed
+prompt history; completion and reset transactions maintain the pending index
+across source views.
 
 Each indexed file receives a persistent random identity. Same-filesystem
 renames retain it through device/inode matching; Git-style moves that recreate
@@ -1378,6 +1457,7 @@ catalog root, so probe images never appear in Gallery or the labelling API.
 | `service-mode` | `false` | Run the API alongside source/theme processing. The deployment installer changes this to `true`. CLI `--prompt` and `--reset-status` never start the API. |
 | `api-host` | `"127.0.0.1"` | Numeric loopback IPv4 or IPv6 address. Hostnames and non-loopback addresses are rejected. |
 | `api-port` | `8787` | Unused TCP port from 1 to 65535. The installer preserves an existing custom port. |
+| `decode-vae` | `"qwen_image_vae.safetensors"` | VAE used for final pixel decoding. Studio and submitted jobs may select another compatible checkpoint without changing the Qwen VAE used for image/reference encoding. |
 | `job-output-dir` | `"job-output"` | Server-controlled root for submitted-job images. Source/theme images continue to use `output-dir`. |
 | `idle-output-dir` | `"idle-output"` | Separate catalogued root for lowest-priority generated idle images. |
 | `default-recipe-id` | `"default"` | Stable internal id of the immutable Original recipe. The active default recipe is selected in Studio and persisted in `recipes.json`. |
@@ -1388,6 +1468,17 @@ local proxy if another trust boundary is needed. Source service mode requires
 `reconcile-interval > 0` so watching stays active. When a finite theme reaches
 `prompt-count`, generation becomes idle but the API continues running.
 
+Every request must carry exactly one `Host` authority matching the configured
+numeric loopback address and listening port. This prevents a browser from
+crossing the unauthenticated local API boundary through DNS rebinding. A
+reverse proxy must replace the upstream authority, for example:
+
+```caddyfile
+reverse_proxy 127.0.0.1:8787 {
+	header_up Host 127.0.0.1:8787
+}
+```
+
 Open `http://127.0.0.1:8787/` for the bundled Krea2 Studio interface. It
 provides responsive Studio, Gallery, and Compare workspaces over the same-origin API,
 including advanced generation overrides, live worker progress, durable recent
@@ -1397,7 +1488,7 @@ configuration matrices and LoRA strength sweeps. Studio reads
 have applied, so the form shows real numbers instead of "Default" placeholders.
 Recipe-aware discard actions restore the selected recipe, while temporary
 settings can be discarded back to the active default. The workspace
-organizes its right-side inspector as Image pipeline, Model, Sampling,
+organizes its right-side inspector as Render behavior, Image pipeline, Model, Sampling,
 Style, Image, Character, Human controls, Negative prompt, and Delivery &
 safety. Base steps and CFG are part of Sampling, while negative text and its
 negative-guidance strength and lead steps have their own section immediately
@@ -1406,7 +1497,18 @@ preset, calculated final size, conditional blend status, and Visual guidance.
 Visual guidance is shown only when the selected output processing does not use
 tiled redraw; choosing a tiled-redraw preset turns active guidance off before
 hiding its controls. Stage parameters, precision, memory, and fallback choices
-remain service-managed. The workspace
+remain service-managed. Render behavior exposes two product-level choices
+instead of another sampler
+matrix: **Performance** is Standard or Fast, and **Variation** is Stable or
+Explore. Fast selects a fixed four-step distilled Euler/simple kernel. Explore
+selects Standard performance, removes the inherited creative stack, and uses
+an eight-step Euler/simple program with SDA active only for the first two
+steps. Choosing Fast or Explore turns reference guidance off and disables the
+fixed sampling controls; both modes reject tiled redraw because it would add a
+second diffusion pass with a different schedule. Choosing a style or reference
+returns to a compatible Standard/Stable path. Drafts, recipes, queue reuse, metadata Remix, and recipe
+fingerprints preserve both semantic fields.
+The workspace
 retains unsaved prompt and configuration edits through navigation
 and reloads within the browser tab; this draft is kept in session storage,
 not on the server or shared across tabs. Edits stay local to the composer and
@@ -1431,9 +1533,11 @@ are green and unlocked outer segments are amber. Active uncommon controls
 remain visible. All visual styles, including entries marked sensitive in
 metadata, share the same Style picker. Each enabled LoRA owns an ordered
 trigger bucket shown above the prompt: required alternatives select exactly
-one, optional triggers are explicit toggles, and removing a LoRA removes only
-its bucket. The user's prompt is never rewritten; validated buckets are
-prepended only when the render is encoded.
+one by default, but their removable tag can intentionally disable the
+automatic trigger without disabling the LoRA. Optional triggers are explicit
+toggles, and removing a LoRA removes only its bucket. The user's prompt is
+never rewritten; validated buckets are prepended only when the render is
+encoded.
 Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
 The configured job output root and subfolder remain service-managed and are not
 shown in Studio. Saving Studio defaults also persists the selected image format.
@@ -1654,6 +1758,19 @@ remain available. Retry preserves the original
 reference ids; recipes intentionally store creative settings rather than
 personal reference images.
 
+Style Reference is a separate inline workflow in Studio's **Style** section.
+It accepts one required and one optional managed image, shows upload progress,
+dimensions, replacement and removal actions, and lets two inputs be reordered.
+Enabling it retains the selected Krea 2 checkpoint, sampler, and scheduler
+while normalizing incompatible inherited settings to the eight-step, CFG-1
+execution contract before submission. One selected character remains available
+with its triggers. Studio also keeps only Style, Human control, and Image
+control adapters carrying the server-published compatibility flag, and hides
+unapproved choices while the mode is active. Disabling it restores the prior
+form settings during the mounted session; after a reload the draft still
+restores the references and validated Style Reference settings. Concrete images
+never enter recipes.
+
 Studio groups generated-reference Visual Relay and uploaded references under
 **Visual guidance** inside **Image pipeline**, next to **Output processing**,
 because both affect the same image path. Guidance appears only for compatible
@@ -1763,9 +1880,10 @@ row appears in the same **Image pipeline** section; presets without that
 stage omit the row entirely.
 There are no manual width and height fields; a remix carrying a size this
 deployment no longer offers gets its own **Custom** entry rather than leaving
-the control looking unset. **Steps** is a
-slider over the 6-12 band this pipeline is tuned for, defaulting to 8. There is
-no seed field at all, because a fresh random seed is what an interactive
+the control looking unset. Standard **Steps** use a slider over the 6-12 band
+this pipeline is tuned for, defaulting to 8; Fast stores its fixed four-step
+distilled contract in recipes. There is no seed field at all, because a fresh
+random seed is what an interactive
 composer almost always wants; a remix that carries an exact seed says so in a
 small status strip with a **Randomize** action, so reproducibility stays
 available without occupying the rail. Independently collapsible, framed sections separate **Image pipeline**,
@@ -2056,10 +2174,12 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | Job parameter | Accepted value |
 | --- | --- |
 | `seed` | Base-generation unsigned 64-bit integer or `"random"` |
+| `performance_mode` | `standard` or `fast`; Fast is a fixed direct-text Euler/simple four-step distillation kernel |
+| `variation_mode` | `stable` or `explore`; Explore requires Standard, no creative LoRAs or references, and gates SDA to the first two of eight Euler/simple steps |
 | `width`, `height` | Supplied together, multiples of 8, each at most 4096, base image at most 16,777,216 pixels |
 | `steps` | Integer from 1 through 100 |
 | `model` | Existing model ID under `diffusion_models`, not a path |
-| `loras` | Ordered array of at most 16 `{"name", "strength", "triggers"}` objects; each name is an existing ID under `loras`, strength is finite with magnitude at most 10, and `triggers` is that LoRA's validated string bucket. `required_one` metadata requires exactly one published trigger; `optional` accepts an explicit subset. An empty array disables every inherited adapter. |
+| `loras` | Ordered array of at most 16 `{"name", "strength", "triggers", "trigger_disabled"}` objects; each name is an existing ID under `loras`, strength is finite with magnitude at most 10, and `triggers` is that LoRA's validated string bucket. `required_one` metadata requires exactly one published trigger unless the object explicitly supplies `triggers: []` with `trigger_disabled: true`; `optional` accepts an explicit subset. A top-level empty array disables every inherited adapter. |
 | `negative_prompt` | String up to 32,768 characters; an empty string clears the service default |
 | `negative_guidance_strength` | Number from 0 through 1 |
 | `negative_guidance_steps` | Integer from 1 through 100 |
@@ -2126,7 +2246,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
 | `GET /v1/status` | Process instance ID, active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
-| `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity and structure-control availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
+| `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity, Style Reference, and structure-control availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
 | `PUT /v1/defaults` | Select a saved `recipe_id` as the default and apply it to subsequent submitted and source/theme renders without mutating either recipe |
 | `GET /v1/recipes` | List prompt-free recipes plus the active `default_recipe_id` and immutable `original_recipe_id` under the state directory |
 | `POST /v1/recipes` | Save a named recipe containing a complete validated generation setup; the positive prompt is intentionally excluded |
@@ -2138,7 +2258,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
-| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, managed `identity.subject` / `identity.scene` ids or one `control` (`image`, `type: "depth"`, `strength`), and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
+| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, one mutually exclusive managed conditioning request (`identity`, depth `control`, or one/two ordered `style_reference.images` ids), and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `DELETE /v1/jobs/{id}` | Cancel a still-queued job; HTTP 409 once it is running or finished |
@@ -2146,7 +2266,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /v1/images?limit=50&cursor=ID&q=TEXT&origin=job&favorite=true` | Newest-first catalog plus filtered `total` and the catalog-wide `favorites` count; `q` matches paths and embedded prompt/model metadata, `origin` accepts `job` or `source`, and `favorite=true` narrows to saved images |
 | `GET /v1/images/resolve?path=…` | Resolve an absolute workflow result path to its exact catalog image |
 | `POST /v1/images/describe` | Describe one raw PNG, JPEG, or WebP upload with resident Qwen3-VL-4B; returns an editable generation prompt and image dimensions |
-| `POST /v1/identity-references` | Validate and preprocess one raw PNG, JPEG, or WebP managed input for Identity Edit or structure control; persist it under the state directory and return its opaque id, prepared dimensions, and preview URL |
+| `POST /v1/identity-references` | Validate and preprocess one raw PNG, JPEG, or WebP managed input for Identity Edit, Style Reference, or structure control; persist it under the state directory and return its opaque id, prepared dimensions, and preview URL |
 | `GET /v1/identity-references` | Return up to 24 most recently uploaded prepared references |
 | `GET /v1/identity-references/{id}` | Return one prepared local managed reference by opaque id |
 | `GET /v1/identity-references/{id}/thumbnail` | Return a cached 128 px WebP picker thumbnail for one prepared reference |
@@ -2179,12 +2299,23 @@ IDENTITY_ID="$(
     http://127.0.0.1:8787/v1/identity-references |
   python -c 'import json,sys; print(json.load(sys.stdin)["reference"]["id"])'
 )"
+STYLE_ID="$(
+  curl -sS -H 'Content-Type: image/png' --data-binary @style.png \
+    http://127.0.0.1:8787/v1/identity-references |
+  python -c 'import json,sys; print(json.load(sys.stdin)["reference"]["id"])'
+)"
 curl -X POST http://127.0.0.1:8787/v1/jobs \
   -H 'Content-Type: application/json' \
   --data "{
     \"prompt\":\"Create a photo of this person at a night market\",
     \"identity\":{\"subject\":\"$IDENTITY_ID\"},
     \"params\":{\"width\":1408,\"height\":1408}
+  }"
+curl -X POST http://127.0.0.1:8787/v1/jobs \
+  -H 'Content-Type: application/json' \
+  --data "{
+    \"prompt\":\"A glass observatory at dusk\",
+    \"style_reference\":{\"images\":[\"$STYLE_ID\"]}
   }"
 curl 'http://127.0.0.1:8787/v1/jobs?limit=20'
 curl -X POST http://127.0.0.1:8787/v1/jobs \
@@ -2252,10 +2383,10 @@ Consecutive `status` frames are coalesced so a slow reader receives the latest
 state rather than a backlog, and the server accepts at most 8 concurrent
 streams, answering further attempts with HTTP 503 `too_many_streams`.
 Job states are `queued`, `running`, `succeeded`, and `failed`. Job requests
-must be UTF-8 JSON no larger than 64 KiB, contain only `prompt`, `params`, and
-`output`, and use a non-empty prompt of at most 32,768 characters. Submission
-can temporarily return HTTP 503 while a deployment health check is in
-progress.
+must be UTF-8 JSON no larger than 64 KiB, contain only `prompt`, `params`,
+`enhancement`, one of `identity`, `control`, or `style_reference`, and `output`,
+and use a non-empty prompt of at most 32,768 characters. Submission can
+temporarily return HTTP 503 while a deployment health check is in progress.
 
 The catalog is derived from complete PNG, JPEG, and WebP files beneath
 `output-dir`, `job-output-dir`, and `idle-output-dir`, so manual additions and
@@ -2513,7 +2644,9 @@ intermediate contains two forms of metadata:
   prompt, `prompt.positive` records the effective trigger-prefixed prompt, each
   LoRA records its owned trigger bucket, plus model identifiers, resolved seeds, base dimensions,
   sampler and scheduler, tiled redraw, ColorMatch, SeedVR2, blend, dtype, batch index,
-  image stage, output dimensions, and software versions.
+  image stage, output dimensions, and software versions. Schema 11 also embeds
+  the complete immutable execution plan, capability revisions, adapter roles
+  and lifecycles, denoise phases, and canonical plan fingerprint.
 
 PNG stores these as `parameters` and `krea2pipe` text chunks. JPEG and WebP
 store the parameters in EXIF `UserComment` and the JSON manifest in EXIF

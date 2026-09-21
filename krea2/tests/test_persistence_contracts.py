@@ -1,9 +1,9 @@
 from krea2pipe import jobs, recipes
 
 
-def test_persistent_schema_versions_are_unchanged():
+def test_persistent_storage_schema_versions_are_unchanged():
     assert jobs.SubmittedJobQueue._SCHEMA_VERSION == 2
-    assert jobs.JOB_REQUEST_SCHEMA_VERSION == 10
+    assert jobs.JOB_REQUEST_SCHEMA_VERSION == 12
     assert recipes.RECIPE_STORE_VERSION == 1
 
 

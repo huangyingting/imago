@@ -27,7 +27,7 @@ from PIL.PngImagePlugin import PngInfo
 from safetensors.torch import save_file
 
 from krea2pipe import favorites as favorites_module
-from krea2pipe import http_api, metadata, visual_relay
+from krea2pipe import http_api, jobs as jobs_module, metadata, visual_relay
 from krea2pipe.cli import build_config_parser
 from krea2pipe.comparisons import (
     COMPARISON_STORE_VERSION,
@@ -105,6 +105,61 @@ def _request(
             response.headers.get_content_type(),
             response.read(),
         )
+
+
+@pytest.mark.parametrize(
+    ("authority", "host", "port", "expected"),
+    [
+        ("127.0.0.1:8787", "127.0.0.1", 8787, True),
+        ("[::1]:8787", "::1", 8787, True),
+        ("[0:0:0:0:0:0:0:1]:8787", "::1", 8787, True),
+        ("localhost:8787", "127.0.0.1", 8787, False),
+        ("attacker.example:8787", "127.0.0.1", 8787, False),
+        ("127.0.0.1:8788", "127.0.0.1", 8787, False),
+        ("127.0.0.1", "127.0.0.1", 8787, False),
+        (" 127.0.0.1:8787", "127.0.0.1", 8787, False),
+        ("127.0.0.1:8787/path", "127.0.0.1", 8787, False),
+    ],
+)
+def test_request_authority_must_match_bound_loopback(
+    authority,
+    host,
+    port,
+    expected,
+):
+    assert (
+        http_api._matches_server_authority(authority, host, port)
+        is expected
+    )
+
+
+def test_http_api_rejects_missing_foreign_and_duplicate_host_headers(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        accepted = f"{host}:{port}"
+        for authorities in (
+            (),
+            (f"attacker.example:{port}",),
+            ("localhost:" + str(port),),
+            (accepted, accepted),
+        ):
+            connection = HTTPConnection(host, port, timeout=5)
+            connection.putrequest("GET", "/v1/images", skip_host=True)
+            for authority in authorities:
+                connection.putheader("Host", authority)
+            connection.endheaders()
+            response = connection.getresponse()
+            assert response.status == HTTPStatus.MISDIRECTED_REQUEST
+            response.read()
+            connection.close()
+
+        assert _request(
+            f"http://{accepted}",
+            "/v1/images",
+        )[0] == HTTPStatus.OK
 
 
 def test_image_catalog_lists_only_safe_supported_images(tmp_path):
@@ -584,9 +639,24 @@ def test_http_api_rejects_a_truncated_put_body(tmp_path):
     assert payload["error"]["code"] == "invalid_request"
 
 
-def test_http_api_guards_identity_submission_through_queue_commit(
+@pytest.mark.parametrize(
+    "conditioning",
+    [
+        {"identity": {"subject": "0" * 32}},
+        {
+            "control": {
+                "image": "0" * 32,
+                "type": "depth",
+                "strength": 1,
+            },
+        },
+        {"style_reference": {"images": ["0" * 32]}},
+    ],
+)
+def test_http_api_guards_managed_reference_submission_through_queue_commit(
     tmp_path,
     monkeypatch,
+    conditioning,
 ):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
@@ -640,7 +710,7 @@ def test_http_api_guards_identity_submission_through_queue_commit(
                 data=json.dumps(
                     {
                         "prompt": "portrait",
-                        "identity": {"subject": "0" * 32},
+                        **conditioning,
                     }
                 ).encode(),
                 headers={"Content-Type": "application/json"},
@@ -2399,6 +2469,92 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
         assert json.loads(body)["error"]["code"] == "invalid_job"
 
 
+def test_http_api_uploads_and_queues_ordered_style_references(
+    tmp_path,
+    monkeypatch,
+):
+    runtime = RuntimeStatus("source")
+    state = tmp_path / "state"
+    catalog = ImageCatalog(tmp_path / "output", state)
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+    monkeypatch.setattr(
+        jobs_module,
+        "validate_style_reference_models",
+        lambda _cfg: None,
+    )
+
+    with (
+        SubmittedJobQueue(state) as jobs,
+        HttpApiServer(
+            "127.0.0.1",
+            0,
+            catalog,
+            runtime,
+            submitted_jobs=jobs,
+            job_config=config,
+            identity_references=IdentityReferenceStore(
+                state,
+                jobs.active_reference_ids,
+            ),
+        ) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        reference_ids = []
+        for color in ("navy", "gold"):
+            upload = BytesIO()
+            Image.new("RGB", (800, 600), color).save(upload, format="PNG")
+            code, _content_type, body = _request(
+                base,
+                "/v1/identity-references",
+                method="POST",
+                data=upload.getvalue(),
+                headers={"Content-Type": "image/png"},
+            )
+            assert code == HTTPStatus.CREATED
+            reference_ids.append(
+                json.loads(body)["reference"]["id"]
+            )
+
+        code, _content_type, body = _request(
+            base,
+            "/v1/jobs",
+            method="POST",
+            data=json.dumps(
+                {
+                    "prompt": "A pavilion in this visual language",
+                    "style_reference": {"images": reference_ids},
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.ACCEPTED
+        submitted = json.loads(body)["job"]
+        assert submitted["request"]["style_reference"] == {
+            "images": reference_ids,
+        }
+        assert jobs.active_reference_ids() == set(reference_ids)
+
+        render = jobs.get(submitted["id"]).render_config(config)
+        assert render.style_reference_ids == tuple(reference_ids)
+        assert render.style_reference_images == tuple(
+            str(
+                Path(state)
+                / "identity-references"
+                / f"{reference_id}.png"
+            )
+            for reference_id in reference_ids
+        )
+
+        claimed = jobs.claim_next()
+        assert claimed is not None
+        jobs.complete(claimed.job_id, ["style-reference.png"])
+        assert jobs.active_reference_ids() == set()
+
+
 def test_http_api_publishes_the_generation_defaults(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
@@ -2433,6 +2589,8 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert payload["params"]["height"] == 1024
         assert payload["params"]["steps"] == 9
         assert payload["params"]["seed"] == 100
+        assert payload["params"]["performance_mode"] == "standard"
+        assert payload["params"]["variation_mode"] == "stable"
         assert payload["params"]["sampler"] == "er_sde"
         assert payload["params"]["visual_relay_mode"] == "off"
         assert (
@@ -2590,6 +2748,27 @@ def test_http_api_crud_for_generation_recipes(tmp_path):
         assert updated["params"]["steps"] == 11
         assert updated["params"]["loras"] == updated_payload["params"]["loras"]
 
+        fast_payload = _recipe_payload("Portrait · Fast")
+        fast_payload["params"].update({
+            "performance_mode": "fast",
+            "steps": 4,
+            "cfg": 1,
+            "sampler": "euler",
+            "scheduler": "simple",
+            "anatomy_review": False,
+        })
+        code, _content_type, body = _request(
+            base,
+            f"/v1/recipes/{recipe_id}",
+            method="PUT",
+            data=json.dumps(fast_payload).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.OK
+        updated = json.loads(body)["recipe"]
+        assert updated["params"]["performance_mode"] == "fast"
+        assert updated["params"]["steps"] == 4
+
         code, _content_type, _body = _request(
             base,
             f"/v1/recipes/{recipe_id}",
@@ -2710,6 +2889,36 @@ def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert "between 6 and 12" in json.loads(body)["error"]["message"]
 
+        invalid = _recipe_payload("Too few Standard steps")
+        invalid["params"]["steps"] = 4
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes",
+            method="POST",
+            data=json.dumps(invalid).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert "between 6 and 12" in json.loads(body)["error"]["message"]
+
+        invalid = _recipe_payload("Wrong Fast steps")
+        invalid["params"].update({
+            "performance_mode": "fast",
+            "steps": 6,
+        })
+        code, _content_type, body = _request(
+            base,
+            "/v1/recipes",
+            method="POST",
+            data=json.dumps(invalid).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert code == HTTPStatus.BAD_REQUEST
+        assert (
+            json.loads(body)["error"]["message"]
+            == "params.steps must be 4 when performance_mode is fast"
+        )
+
         invalid = _recipe_payload("Unknown sampler")
         invalid["params"]["sampler"] = "not-a-sampler"
         code, _content_type, body = _request(
@@ -2809,6 +3018,29 @@ def test_recipe_store_bootstraps_one_stable_original(tmp_path):
     assert resolved.steps == config.steps
 
 
+def test_recipe_store_migrates_decode_vae_from_existing_config(tmp_path):
+    state = tmp_path / "state"
+    config = WorkflowConfig(decode_vae_name="Wan2.1_VAE.pth")
+    store = RecipeStore(state, initial_config=config)
+    store.initialize(config)
+    path = state / "recipes.json"
+    payload = json.loads(path.read_text())
+    for recipe in payload["recipes"]:
+        recipe["params"].pop("decode_vae")
+    path.write_text(json.dumps(payload))
+
+    reopened = RecipeStore(state, initial_config=config)
+    reopened.initialize(config)
+
+    assert reopened.get_default().settings["params"]["decode_vae"] == (
+        "Wan2.1_VAE.pth"
+    )
+    persisted = json.loads(path.read_text())
+    assert {
+        recipe["params"]["decode_vae"] for recipe in persisted["recipes"]
+    } == {"Wan2.1_VAE.pth"}
+
+
 def test_recipe_store_rejects_missing_configured_original(tmp_path):
     state = tmp_path / "state"
     first = RecipeStore(state)
@@ -2826,20 +3058,24 @@ def test_recipe_store_rejects_missing_configured_original(tmp_path):
 
 def test_recipe_store_reopens_owned_trigger_buckets(tmp_path):
     payload = _recipe_payload()
-    payload["params"]["loras"][0]["triggers"] = [
-        "fine grain",
-        "editorial",
-    ]
+    payload["params"]["loras"][0].update(
+        {
+            "triggers": [],
+            "trigger_disabled": True,
+        }
+    )
     state = tmp_path / "state"
 
     created = RecipeStore(state).create(payload)
     reopened = RecipeStore(state).list()
 
     assert reopened[1] == created
-    assert reopened[1].as_json()["params"]["loras"][0]["triggers"] == [
-        "fine grain",
-        "editorial",
-    ]
+    assert reopened[1].as_json()["params"]["loras"][0] == {
+        "name": payload["params"]["loras"][0]["name"],
+        "strength": payload["params"]["loras"][0]["strength"],
+        "triggers": [],
+        "trigger_disabled": True,
+    }
 
 
 def test_recipe_store_requires_version_and_stable_metadata(
@@ -3176,6 +3412,9 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     (model_root / "loras").mkdir(parents=True)
     for name in ("beta.safetensors", "alpha.safetensors", "notes.txt"):
         (model_root / "diffusion_models" / name).write_bytes(b"")
+    (model_root / "vae").mkdir()
+    for name in ("qwen.safetensors", "Wan2.1_VAE.pth", "notes.txt"):
+        (model_root / "vae" / name).write_bytes(b"")
     for name in ("grain.safetensors", "put_loras_here"):
         (model_root / "loras" / name).write_bytes(b"")
     girlslike = model_root / "loras" / "characters"
@@ -3255,6 +3494,14 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     options = json.loads(body)["options"]
     # Only real weight files are offered, in a stable order.
     assert options["models"] == ["alpha.safetensors", "beta.safetensors"]
+    assert options["decode_vaes"] == [
+        "qwen.safetensors",
+        "Wan2.1_VAE.pth",
+    ]
+    defaults = json.loads(body)
+    assert defaults["params"]["decode_vae"] == (
+        "qwen_image_vae.safetensors"
+    )
     assert "loras" not in options
     assert options["lora_collections"] == [
         {
@@ -3294,6 +3541,12 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     }
     assert options["identity_edit"]["available"] is True
     assert options["identity_edit"]["max_upload_bytes"] == 20 * 1024 * 1024
+    assert options["style_reference"] == {
+        "available": False,
+        "min_images": 1,
+        "max_images": 2,
+        "max_upload_bytes": 20 * 1024 * 1024,
+    }
     assert options["structure_control"]["available"] is False
     assert options["structure_control"]["compatible_models"] == []
     assert [

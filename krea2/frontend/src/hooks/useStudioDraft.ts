@@ -72,6 +72,21 @@ function isDraft(value: unknown): value is GenerationDraft {
     return false;
   }
   if (
+    "styleReference" in value &&
+    (
+      typeof value.styleReference !== "object" ||
+      value.styleReference === null ||
+      !("enabled" in value.styleReference) ||
+      typeof value.styleReference.enabled !== "boolean" ||
+      !("references" in value.styleReference) ||
+      !Array.isArray(value.styleReference.references) ||
+      value.styleReference.references.length > 2 ||
+      !value.styleReference.references.every(isIdentityReference)
+    )
+  ) {
+    return false;
+  }
+  if (
     "visualGuidance" in value &&
     (
       typeof value.visualGuidance !== "object" ||
@@ -93,6 +108,12 @@ function isDraft(value: unknown): value is GenerationDraft {
     return false;
   }
   return Object.entries(value.values).every(([field, entry]) => {
+    if (field === "performanceMode") {
+      return entry === "standard" || entry === "fast";
+    }
+    if (field === "variationMode") {
+      return entry === "stable" || entry === "explore";
+    }
     if (field === "structureControlType") {
       return entry === "depth";
     }
@@ -107,7 +128,10 @@ function isDraft(value: unknown): value is GenerationDraft {
           "strength" in lora && typeof lora.strength === "number" &&
           Number.isFinite(lora.strength) &&
           "triggers" in lora && Array.isArray(lora.triggers) &&
-          lora.triggers.every((trigger: unknown) => typeof trigger === "string"),
+          lora.triggers.every((trigger: unknown) => typeof trigger === "string") &&
+          (!("trigger_disabled" in lora) ||
+            (typeof lora.trigger_disabled === "boolean" &&
+              !(lora.trigger_disabled && lora.triggers.length > 0))),
         )
       );
     }

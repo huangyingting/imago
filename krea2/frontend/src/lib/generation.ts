@@ -10,7 +10,9 @@ import type {
   StructureControlType,
   LoraSelection,
   OutputFormat,
+  PerformanceMode,
   VisualRelayMode,
+  VariationMode,
   Sampler,
   Scheduler,
 } from "../types/api";
@@ -88,11 +90,14 @@ export const VISUAL_RELAY_MODES: readonly VisualRelayMode[] = [
 
 export interface GenerationFormValues {
   prompt: string;
+  performanceMode: PerformanceMode;
+  variationMode: VariationMode;
   width: string;
   height: string;
   steps: string;
   seed: string;
   model: string;
+  decodeVae?: string;
   negativePrompt: string;
   cfg: string;
   sampler: "" | Sampler;
@@ -212,7 +217,8 @@ export type GenerationField =
   | keyof GenerationFormValues
   | "dimensions"
   | "identity"
-  | "structureControl";
+  | "structureControl"
+  | "styleReference";
 export type VisualGuidanceSource = "off" | "generated" | "reference";
 export type ActiveVisualGuidanceSource = Exclude<
   VisualGuidanceSource,
@@ -228,6 +234,10 @@ export interface GenerationDraft {
   };
   structureControl?: {
     reference: IdentityReference | null;
+  };
+  styleReference?: {
+    enabled: boolean;
+    references: IdentityReference[];
   };
   visualGuidance?: {
     source: VisualGuidanceSource;
@@ -247,6 +257,12 @@ export interface GenerationValidationContext {
   identityEnabled?: boolean;
   structureControlAvailable?: boolean;
   structureControlReference?: IdentityReference | null;
+  styleReferenceAvailable?: boolean;
+  styleReferenceEnabled?: boolean;
+  styleReferences?: IdentityReference[];
+  unavailableStyleReferenceIds?: ReadonlySet<string>;
+  characterPaths?: ReadonlySet<string>;
+  styleReferenceCompatiblePaths?: ReadonlySet<string>;
 }
 
 export interface GenerationSettingsValidation {
@@ -264,6 +280,10 @@ export interface GenerationRemix {
   structureControl?: {
     reference: IdentityReference;
   };
+  styleReference?: {
+    enabled: boolean;
+    references: IdentityReference[];
+  };
 }
 
 export interface PendingGenerationRemix extends GenerationRemix {
@@ -272,11 +292,14 @@ export interface PendingGenerationRemix extends GenerationRemix {
 
 export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   prompt: "",
+  performanceMode: "standard",
+  variationMode: "stable",
   width: "",
   height: "",
   steps: String(DEFAULT_COMPOSER_STEPS),
   seed: "random",
   model: "",
+  decodeVae: "",
   negativePrompt: "",
   cfg: "",
   sampler: "",
@@ -452,6 +475,17 @@ function compatibleModel(value: unknown): string | null {
     : null;
 }
 
+function managedReferenceFromId(value: unknown): IdentityReference | null {
+  if (typeof value !== "string" || !/^[0-9a-f]{32}$/.test(value)) {
+    return null;
+  }
+  return {
+    id: value,
+    url: `/v1/identity-references/${value}`,
+    thumbnail_url: `/v1/identity-references/${value}/thumbnail`,
+  };
+}
+
 function compatibleLoras(value: unknown): LoraSelection[] | null {
   if (
     !Array.isArray(value) ||
@@ -461,7 +495,10 @@ function compatibleLoras(value: unknown): LoraSelection[] | null {
         typeof entry.name === "string" &&
         typeof entry.strength === "number" &&
         Array.isArray(entry.triggers) &&
-        entry.triggers.every((trigger) => typeof trigger === "string"),
+        entry.triggers.every((trigger) => typeof trigger === "string") &&
+        (entry.trigger_disabled === undefined ||
+          typeof entry.trigger_disabled === "boolean") &&
+        !(entry.trigger_disabled && entry.triggers.length > 0),
     )
   ) {
     return null;
@@ -513,6 +550,12 @@ export function generationRemixFromMetadata(
   const prompt = isRecord(data.prompt) ? data.prompt : null;
   const base = isRecord(data.base) ? data.base : null;
   const models = isRecord(data.models) ? data.models : null;
+  const executionPlan = isRecord(data.execution_plan)
+    ? data.execution_plan
+    : null;
+  const planIntent = isRecord(executionPlan?.intent)
+    ? executionPlan.intent
+    : null;
   const positive =
     typeof prompt?.user === "string"
       ? prompt.user.trim()
@@ -533,6 +576,18 @@ export function generationRemixFromMetadata(
     tonalBalance: false,
     visualRelayMode: "off",
   };
+  if (
+    planIntent?.performance === "standard" ||
+    planIntent?.performance === "fast"
+  ) {
+    values.performanceMode = planIntent.performance;
+  }
+  if (
+    planIntent?.variation === "stable" ||
+    planIntent?.variation === "explore"
+  ) {
+    values.variationMode = planIntent.variation;
+  }
   if (
     typeof prompt?.negative === "string" &&
     prompt.negative.length <= MAX_PROMPT_LENGTH
@@ -578,6 +633,10 @@ export function generationRemixFromMetadata(
   const model = compatibleModel(models?.diffusion);
   if (model !== null) {
     values.model = model;
+  }
+  const decodeVae = compatibleModel(models?.decode_vae);
+  if (decodeVae !== null) {
+    values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(models?.loras);
   if (loras !== null) {
@@ -753,9 +812,34 @@ export function generationRemixFromMetadata(
     values.negativeGuidanceSteps = String(guidanceSteps);
   }
 
+  const styleReferenceData = isRecord(base?.style_reference)
+    ? base.style_reference
+    : null;
+  const styleReferenceRecords = Array.isArray(
+    styleReferenceData?.references,
+  )
+    ? styleReferenceData.references
+        .map((entry) =>
+          isRecord(entry) ? managedReferenceFromId(entry.id) : null,
+        )
+        .filter(
+          (entry): entry is IdentityReference => entry !== null,
+        )
+    : [];
+
   return {
     source,
     values: normalizeImportedVisualRelayCompatibility(values),
+    ...(styleReferenceData?.enabled === true &&
+    styleReferenceRecords.length >= 1 &&
+    styleReferenceRecords.length <= 2
+      ? {
+          styleReference: {
+            enabled: true,
+            references: styleReferenceRecords,
+          },
+        }
+      : {}),
   };
 }
 
@@ -777,6 +861,11 @@ export function jobResubmission(job: Job): JobSubmission | null {
   }
   if (job.request.control) {
     submission.control = { ...job.request.control };
+  }
+  if (job.request.style_reference) {
+    submission.style_reference = {
+      images: [...job.request.style_reference.images],
+    };
   }
   const requested = job.request.params;
   if (requested) {
@@ -822,6 +911,10 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const effective = job.effective?.params;
   const values: Partial<GenerationFormValues> = {
     prompt,
+    performanceMode:
+      requested?.performance_mode ?? effective?.performance_mode ?? "standard",
+    variationMode:
+      requested?.variation_mode ?? effective?.variation_mode ?? "stable",
     // Experimental anatomy screening must never be re-enabled implicitly.
     anatomyReview: false,
     finalCleanup: false,
@@ -946,6 +1039,12 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   if (model !== null) {
     values.model = model;
   }
+  const decodeVae = compatibleModel(
+    requested?.decode_vae ?? effective?.decode_vae,
+  );
+  if (decodeVae !== null) {
+    values.decodeVae = decodeVae;
+  }
   const loras = compatibleLoras(requested?.loras ?? effective?.loras);
   if (loras !== null) {
     values.loras = loras;
@@ -961,6 +1060,11 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   }
   const identity = job.request.identity;
   const control = job.request.control;
+  const styleReferences = job.request.style_reference?.images
+    .map(managedReferenceFromId)
+    .filter(
+      (reference): reference is IdentityReference => reference !== null,
+    ) ?? [];
   if (
     control?.type === "depth" &&
     (control.mode === undefined ||
@@ -1001,6 +1105,13 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
           },
         }
       : undefined,
+    styleReference:
+      styleReferences.length >= 1 && styleReferences.length <= 2
+        ? {
+            enabled: true,
+            references: styleReferences,
+          }
+        : undefined,
   };
 }
 
@@ -1105,6 +1216,18 @@ function validateLoras(
         `${MAX_LORA_STRENGTH}.`;
       return null;
     }
+    if (
+      entry.trigger_disabled !== undefined &&
+      typeof entry.trigger_disabled !== "boolean"
+    ) {
+      errors.loras = "LoRA trigger_disabled must be a boolean.";
+      return null;
+    }
+    if (entry.trigger_disabled && entry.triggers.length > 0) {
+      errors.loras =
+        `${name} cannot disable automatic triggers and select a trigger.`;
+      return null;
+    }
     const triggers = new Set<string>();
     for (const trigger of entry.triggers) {
       const normalized = trigger.trim();
@@ -1123,6 +1246,7 @@ function validateLoras(
     name: entry.name.trim(),
     strength: entry.strength,
     triggers: entry.triggers.map((trigger) => trigger.trim()),
+    ...(entry.trigger_disabled ? { trigger_disabled: true } : {}),
   }));
 }
 
@@ -1349,6 +1473,16 @@ function validateEnhancement(
 }
 
 const ZH_GENERATION_ERRORS: Record<string, string> = {
+  "Fast performance and Explore variation cannot be combined.":
+    "快速性能与探索变化不能同时启用。",
+  "Explore variation uses the base model without LoRAs.":
+    "探索变化仅使用基础模型，不支持 LoRA。",
+  "Fast and Explore are available only for direct text generation.":
+    "快速与探索模式仅支持直接文本生成。",
+  "Fast and Explore do not support tiled redraw.":
+    "快速与探索模式不支持分块重绘。",
+  "Fast and Explore do not support negative guidance.":
+    "快速与探索模式不支持负向引导。",
   "Output subdirectory must be at most 1,024 characters.":
     "输出子目录最多可包含 1,024 个字符。",
   "Use a relative path with forward slashes.": "请使用以正斜杠分隔的相对路径。",
@@ -1398,6 +1532,32 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "结构控制不能与身份编辑同时使用。",
   "Structure-controlled target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.":
     "结构控制目标不能超过 4,300,000 像素；如需更大输出，请使用 SeedVR2。",
+  "Style Reference is unavailable on this worker.":
+    "此工作节点暂不支持风格参考。",
+  "Add one or two Style Reference images.":
+    "请添加一张或两张风格参考图。",
+  "Upload the Style Reference images again.":
+    "请重新上传风格参考图。",
+  "A Style Reference image is no longer available; replace or remove it.":
+    "一张风格参考图已不可用；请替换或移除。",
+  "Style Reference images must be different.":
+    "两张风格参考图不能相同。",
+  "Style Reference cannot be combined with another image-guidance mode.":
+    "风格参考不能与其他图像引导模式同时使用。",
+  "Style Reference uses Standard performance and Stable variation.":
+    "风格参考使用标准性能与稳定变化。",
+  "Style Reference requires exactly 8 base-render steps.":
+    "风格参考要求基础渲染严格使用 8 步。",
+  "Style Reference requires CFG 1.":
+    "风格参考要求 CFG 为 1。",
+  "Style Reference supports one character and only LoRAs explicitly marked compatible in the worker catalog.":
+    "风格参考支持一个角色，并且仅可同时使用工作节点清单中明确标记为兼容的 LoRA。",
+  "Style Reference does not support negative guidance.":
+    "风格参考不支持负向引导。",
+  "Style Reference does not support anatomy review.":
+    "风格参考不支持人体结构审查。",
+  "Style Reference does not support tiled redraw.":
+    "风格参考不支持分块重绘。",
   "Enter a prompt to generate an image.": "请输入用于生成图像的提示词。",
   [`Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`]:
     `提示词最多可包含 ${MAX_PROMPT_LENGTH.toLocaleString()} 个字符。`,
@@ -1553,6 +1713,16 @@ export function validateGenerationForm(
     errors.prompt = `Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`;
   }
 
+  params.performance_mode = values.performanceMode;
+  params.variation_mode = values.variationMode;
+  if (
+    values.performanceMode === "fast" &&
+    values.variationMode === "explore"
+  ) {
+    errors.performanceMode =
+      "Fast performance and Explore variation cannot be combined.";
+  }
+
   const widthRaw = values.width.trim();
   const heightRaw = values.height.trim();
   if (!widthRaw || !heightRaw) {
@@ -1597,9 +1767,11 @@ export function validateGenerationForm(
       errors,
     );
     if (steps !== null) {
-      if (steps < MIN_COMPOSER_STEPS || steps > MAX_COMPOSER_STEPS) {
+      const minimumSteps =
+        values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS;
+      if (steps < minimumSteps || steps > MAX_COMPOSER_STEPS) {
         errors.steps =
-          `Steps must be between ${MIN_COMPOSER_STEPS} and ` +
+          `Steps must be between ${minimumSteps} and ` +
           `${MAX_COMPOSER_STEPS}.`;
       } else {
         params.steps = steps;
@@ -1644,6 +1816,20 @@ export function validateGenerationForm(
       errors.model = "Use a checkpoint ID or filename, not a path.";
     } else {
       params.model = model;
+    }
+  }
+  const decodeVae = values.decodeVae?.trim() ?? "";
+  if (decodeVae) {
+    if (
+      decodeVae.length > 255 ||
+      decodeVae === "." ||
+      decodeVae === ".." ||
+      decodeVae.includes("/") ||
+      decodeVae.includes("\\")
+    ) {
+      errors.decodeVae = "Use a checkpoint ID or filename, not a path.";
+    } else {
+      params.decode_vae = decodeVae;
     }
   }
 
@@ -1768,6 +1954,13 @@ export function validateGenerationForm(
       errors.negativePrompt =
         "Add a negative prompt when negative guidance is enabled.";
     }
+    if (
+      values.performanceMode === "fast" ||
+      values.variationMode === "explore"
+    ) {
+      errors.negativeGuidanceStrength =
+        "Fast and Explore do not support negative guidance.";
+    }
   }
 
   if (values.visualRelayMode !== "off") {
@@ -1882,6 +2075,118 @@ export function validateGenerationForm(
   if (loras !== null) {
     params.loras = loras;
   }
+  const styleReferenceEnabled = context.styleReferenceEnabled === true;
+  const styleReferences = context.styleReferences ?? [];
+  if (styleReferenceEnabled) {
+    if (!context.styleReferenceAvailable) {
+      errors.styleReference =
+        "Style Reference is unavailable on this worker.";
+    } else if (
+      styleReferences.length < 1 ||
+      styleReferences.length > 2
+    ) {
+      errors.styleReference = "Add one or two Style Reference images.";
+    } else if (
+      styleReferences.some(
+        (reference) => !/^[0-9a-f]{32}$/.test(reference.id),
+      )
+    ) {
+      errors.styleReference = "Upload the Style Reference images again.";
+    } else if (
+      styleReferences.some((reference) =>
+        context.unavailableStyleReferenceIds?.has(reference.id)
+      )
+    ) {
+      errors.styleReference =
+        "A Style Reference image is no longer available; replace or remove it.";
+    } else if (
+      new Set(styleReferences.map((reference) => reference.id)).size !==
+      styleReferences.length
+    ) {
+      errors.styleReference =
+        "Style Reference images must be different.";
+    }
+    if (
+      context.identityEnabled ||
+      control !== undefined ||
+      visualRelayMode !== "off"
+    ) {
+      errors.styleReference =
+        "Style Reference cannot be combined with another image-guidance mode.";
+    }
+    if (
+      values.performanceMode !== "standard" ||
+      values.variationMode !== "stable"
+    ) {
+      errors.performanceMode =
+        "Style Reference uses Standard performance and Stable variation.";
+    }
+    if (values.steps !== "8") {
+      errors.steps = "Style Reference requires exactly 8 base-render steps.";
+    }
+    if (cfg !== 1) {
+      errors.cfg = "Style Reference requires CFG 1.";
+    }
+    if (
+      loras !== null &&
+      (
+        loras.filter(({ name }) => context.characterPaths?.has(name))
+          .length > 1 ||
+        loras.some(
+          ({ name }) =>
+            !context.styleReferenceCompatiblePaths?.has(name),
+        )
+      )
+    ) {
+      errors.loras =
+        "Style Reference supports one character and only LoRAs explicitly " +
+        "marked compatible in the worker catalog.";
+    }
+    if (guidanceStrength !== null && guidanceStrength > 0) {
+      errors.negativeGuidanceStrength =
+        "Style Reference does not support negative guidance.";
+    }
+    if (values.anatomyReview) {
+      errors.anatomyReview =
+        "Style Reference does not support anatomy review.";
+    }
+    if (values.tiledRedrawEnabled) {
+      errors.tiledRedrawEnabled =
+        "Style Reference does not support tiled redraw.";
+    }
+  }
+  if (
+    values.variationMode === "explore" &&
+    loras !== null &&
+    loras.length > 0
+  ) {
+    errors.loras = "Explore variation uses the base model without LoRAs.";
+  }
+  if (
+    (values.performanceMode === "fast" ||
+      values.variationMode === "explore") &&
+    visualRelayMode !== null &&
+    visualRelayMode !== "off"
+  ) {
+    errors.visualRelayMode =
+      "Fast and Explore are available only for direct text generation.";
+  }
+  if (
+    (values.performanceMode === "fast" ||
+      values.variationMode === "explore") &&
+    control !== undefined
+  ) {
+    errors.structureControl =
+      "Fast and Explore are available only for direct text generation.";
+  }
+  if (
+    (values.performanceMode === "fast" ||
+      values.variationMode === "explore") &&
+    values.tiledRedrawEnabled
+  ) {
+    errors.tiledRedrawEnabled =
+      "Fast and Explore do not support tiled redraw.";
+  }
 
   const subdir = validateOutputSubdir(values.outputSubdir, errors);
   if (!OUTPUT_FORMATS.includes(values.outputFormat)) {
@@ -1899,6 +2204,13 @@ export function validateGenerationForm(
       prompt,
       params,
       ...(control ? { control } : {}),
+      ...(styleReferenceEnabled
+        ? {
+            style_reference: {
+              images: styleReferences.map((reference) => reference.id),
+            },
+          }
+        : {}),
       enhancement: enhancement!,
       output: {
         subdir: subdir ?? "",
@@ -1963,10 +2275,15 @@ export function validateGenerationSettings(
     settings: {
       params: {
         seed: params.seed ?? "random",
+        performance_mode: values.performanceMode,
+        variation_mode: values.variationMode,
         width: params.width ?? Number(values.width),
         height: params.height ?? Number(values.height),
         steps: params.steps ?? Number(values.steps),
         model: values.model.trim(),
+        ...(values.decodeVae?.trim()
+          ? { decode_vae: values.decodeVae.trim() }
+          : {}),
         negative_prompt: values.negativePrompt.trim(),
         negative_guidance_strength:
           params.negative_guidance_strength ??

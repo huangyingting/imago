@@ -24,8 +24,13 @@ from azure_client import (
     build_credential,
 )
 from blob_state_store import BlobStateStore
-from function_app import load_function_config, monitor_timer
+from function_app import (
+    load_function_config,
+    management_test_notification,
+    monitor_timer,
+)
 from infra import prepare_parameters
+from notifications import NotificationError
 from service_config import vm_state_key
 from state_store import StateStore, StateStoreError
 
@@ -2236,6 +2241,69 @@ class FunctionAppTests(unittest.TestCase):
         self.assertIs(run_once.call_args.args[2], state)
         self.assertEqual(run_once.call_args.args[3], controls)
 
+    def test_timer_reconciles_notifications_after_monitor_cycle(self):
+        timer = SimpleNamespace(past_due=False)
+        state = Mock()
+        notifier = Mock()
+        control_store = Mock()
+        control_store.get_vm_control.return_value = {
+            "mode": "managed",
+            "generation": 1,
+        }
+        config = valid_config()
+
+        with (
+            patch("function_app.load_function_config", return_value=config),
+            patch("function_app.build_blob_state_store", return_value=state),
+            patch(
+                "function_app.build_blob_control_store",
+                return_value=control_store,
+            ),
+            patch("function_app.build_containment_notifier", return_value=notifier),
+            patch("function_app.run_once") as run_once,
+        ):
+            monitor_timer(timer)
+
+        run_once.assert_called_once()
+        notifier.reconcile.assert_called_once_with(config, state)
+
+    def test_notification_failure_does_not_fail_monitor_cycle(self):
+        timer = SimpleNamespace(past_due=False)
+        notifier = Mock()
+        notifier.reconcile.side_effect = NotificationError("email unavailable")
+        control_store = Mock()
+        control_store.get_vm_control.return_value = {
+            "mode": "managed",
+            "generation": 1,
+        }
+
+        with (
+            patch("function_app.load_function_config", return_value=valid_config()),
+            patch("function_app.build_blob_state_store", return_value=Mock()),
+            patch(
+                "function_app.build_blob_control_store",
+                return_value=control_store,
+            ),
+            patch("function_app.build_containment_notifier", return_value=notifier),
+            patch("function_app.run_once"),
+        ):
+            monitor_timer(timer)
+
+    def test_notification_test_route_sends_configured_email(self):
+        notifier = Mock()
+        notifier.send_test.return_value = {
+            "id": "operation-one",
+            "status": "Succeeded",
+        }
+
+        with patch(
+            "function_app.build_containment_notifier", return_value=notifier
+        ):
+            response = management_test_notification(Mock())
+
+        self.assertEqual(response.status_code, 200)
+        notifier.send_test.assert_called_once_with()
+
 
 class DeploymentParameterTests(unittest.TestCase):
     @staticmethod
@@ -2291,6 +2359,23 @@ class DeploymentParameterTests(unittest.TestCase):
         self.assertNotIn("Microsoft.Insights/", template)
         self.assertNotIn("Microsoft.OperationalInsights/", template)
         self.assertNotIn("APPLICATIONINSIGHTS_", template)
+
+    def test_template_configures_managed_identity_email_notifications(self):
+        template = self._read_project_file("infra", "main.bicep")
+
+        self.assertIn("Microsoft.Communication/emailServices@", template)
+        self.assertIn("Microsoft.Communication/communicationServices@", template)
+        self.assertIn("name: 'AzureManagedDomain'", template)
+        self.assertIn("domainManagement: 'AzureManaged'", template)
+        self.assertIn("KREA2_EMAIL_RECIPIENTS: notificationRecipients", template)
+        self.assertIn("ythuang@microsoft.com", template)
+        self.assertNotIn("ythuang@mcirosoft.com", template)
+        self.assertIn("resource communicationEmailOwner", template)
+        self.assertNotIn("connectionString", template)
+
+        for script_name in ("deploy.sh", "deploy.ps1"):
+            script = self._read_project_file("infra", script_name)
+            self.assertIn("notifications.py", script)
 
     def test_deployment_refreshes_identity_storage_binding(self):
         deploy_script = self._read_project_file("infra", "deploy.sh")

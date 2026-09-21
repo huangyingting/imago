@@ -57,6 +57,7 @@ export interface LoraSelection {
   name: string;
   strength: number;
   triggers: string[];
+  trigger_disabled?: boolean;
 }
 
 export interface ComposerChoiceOption<T extends string = string> {
@@ -174,12 +175,18 @@ export interface EnhancementSettings {
   blend: BlendSettings;
 }
 
+export type PerformanceMode = "standard" | "fast";
+export type VariationMode = "stable" | "explore";
+
 export interface JobSubmitParams {
   seed?: number | bigint | "random";
+  performance_mode?: PerformanceMode;
+  variation_mode?: VariationMode;
   width?: number;
   height?: number;
   steps?: number;
   model?: string;
+  decode_vae?: string;
   negative_prompt?: string;
   negative_guidance_strength?: number;
   negative_guidance_steps?: number;
@@ -206,6 +213,10 @@ export interface ImageControlReference {
   strength: number;
 }
 
+export interface StyleReferenceRequest {
+  images: string[];
+}
+
 export interface JobSubmission {
   prompt: string;
   params?: JobSubmitParams;
@@ -215,6 +226,7 @@ export interface JobSubmission {
     scene?: string;
   };
   control?: ImageControlReference;
+  style_reference?: StyleReferenceRequest;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -235,6 +247,7 @@ export interface JobRequest {
     scene?: string;
   };
   control?: ImageControlReference;
+  style_reference?: StyleReferenceRequest;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -244,10 +257,13 @@ export interface JobRequest {
 export interface EffectiveJob {
   params: {
     seed: number | string;
+    performance_mode?: PerformanceMode;
+    variation_mode?: VariationMode;
     width: number;
     height: number;
     steps: number;
     model: string;
+    decode_vae?: string;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -307,6 +323,7 @@ export interface SizePresetOption {
 export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
+  decode_vaes?: string[];
   lora_collections: LoraCollection[];
   visual_relay_modes: ComposerChoiceOption<VisualRelayMode>[];
   visual_relay_presets?: {
@@ -316,6 +333,12 @@ export interface ComposerOptions {
   identity_edit: {
     available: boolean;
     sizes: SizePresetOption[];
+    max_upload_bytes: number;
+  };
+  style_reference?: {
+    available: boolean;
+    min_images: number;
+    max_images: number;
     max_upload_bytes: number;
   };
   structure_control?: {
@@ -378,10 +401,13 @@ export interface GenerationDefaults {
   prompt: string;
   params: {
     seed: number | string;
+    performance_mode?: PerformanceMode;
+    variation_mode?: VariationMode;
     width: number;
     height: number;
     steps: number;
     model: string;
+    decode_vae?: string;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -409,10 +435,13 @@ export interface GenerationDefaults {
 export interface RecipeSettings {
   params: {
     seed: number | bigint | "random";
+    performance_mode?: PerformanceMode;
+    variation_mode?: VariationMode;
     width: number;
     height: number;
     steps: number;
     model: string;
+    decode_vae?: string;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;

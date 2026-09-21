@@ -26,7 +26,7 @@ def test_describe_image_uses_qwen_as_a_prompt_writer(monkeypatch):
     monkeypatch.setattr(
         workflow,
         "_conditioning_pipeline",
-        lambda _cfg: Pipeline(),
+        lambda _cfg, _plan=None: Pipeline(),
     )
     cfg = workflow.WorkflowConfig(
         text_encoder_model_name="qwen3vl_4b_bf16.safetensors"

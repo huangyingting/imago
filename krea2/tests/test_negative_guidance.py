@@ -49,7 +49,11 @@ def minimal_workflow_config(**changes):
 def prepare_workflow(monkeypatch, pipeline):
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
-    monkeypatch.setattr(workflow, "_cached_pipeline", lambda _cfg: pipeline)
+    monkeypatch.setattr(
+        workflow,
+        "_cached_pipeline",
+        lambda _cfg, _plan=None: pipeline,
+    )
 
 
 def test_weighted_negative_prompt_uses_positive_magnitudes():

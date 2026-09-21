@@ -14,15 +14,17 @@ from PIL import Image
 
 from . import __version__, enhancers, visual_relay
 from .anatomy_review import AnatomyVerdict
+from .planning import STYLE_REFERENCE_ADAPTER
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
 if TYPE_CHECKING:
+    from .planning import ExecutionPlan
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 12
 READABLE_SCHEMA_VERSIONS = frozenset(
-    {2, 3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION}
+    {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, SCHEMA_VERSION}
 )
 PNG_KEY = "krea2pipe"
 
@@ -55,6 +57,7 @@ def build_generation_manifest(
     width: int,
     height: int,
     *,
+    execution_plan: ExecutionPlan | None = None,
     edit_reference_ids: Mapping[str, Mapping[str, str]] | None = None,
     edit_mask_id: Mapping[str, str] | None = None,
     rendered_prompt: str | None = None,
@@ -86,7 +89,7 @@ def build_generation_manifest(
                 else None
             ),
         }
-    return {
+    manifest = {
         "schema": SCHEMA,
         "schema_version": SCHEMA_VERSION,
         "profile": {
@@ -107,6 +110,9 @@ def build_generation_manifest(
             "diffusion": _model_id(cfg.dit_model_name),
             "text_encoder": _model_id(cfg.text_encoder_model_name),
             "vae": _model_id(cfg.vae_name),
+            "decode_vae": _model_id(
+                cfg.decode_vae_name or cfg.vae_name
+            ),
             "loras": [
                 {
                     "name": _model_id(name),
@@ -225,6 +231,37 @@ def build_generation_manifest(
                     if cfg.edit_subject_boost_mask is not None
                     else None
                 ),
+            },
+            "style_reference": {
+                "enabled": cfg.style_reference_enabled,
+                "protocol": (
+                    "ostris-krea2-style-reference"
+                    if cfg.style_reference_enabled
+                    else None
+                ),
+                "adapter": (
+                    {
+                        "name": _model_id(STYLE_REFERENCE_ADAPTER),
+                        "strength": 1.0,
+                    }
+                    if cfg.style_reference_enabled
+                    else None
+                ),
+                "references": [
+                    (
+                        dict(
+                            edit_reference_ids[
+                                f"style-reference-{index}"
+                            ]
+                        )
+                        if edit_reference_ids is not None
+                        else input_id(image)
+                    )
+                    for index, image in enumerate(
+                        cfg.style_reference_images,
+                        start=1,
+                    )
+                ],
             },
             "visual_relay": {
                 "enabled": cfg.visual_relay_mode != "off",
@@ -395,6 +432,9 @@ def build_generation_manifest(
             "quality": cfg.quality,
         },
     }
+    if execution_plan is not None:
+        manifest["execution_plan"] = execution_plan.as_json()
+    return manifest
 
 
 def manifest_for_image(

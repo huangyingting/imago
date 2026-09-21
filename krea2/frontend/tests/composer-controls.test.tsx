@@ -61,6 +61,10 @@ const OPTIONS: ComposerOptions = {
     },
   ],
   models: ["krea2-flux.safetensors", "turbo.safetensors"],
+  decode_vaes: [
+    "qwen_image_vae.safetensors",
+    "Wan2.1_VAE.pth",
+  ],
   lora_collections: [{
     schema: 1,
     id: "styles",
@@ -227,6 +231,7 @@ const DEFAULTS: GenerationDefaults = {
     height: 2048,
     steps: 8,
     model: "krea2-flux.safetensors",
+    decode_vae: "qwen_image_vae.safetensors",
     negative_prompt: "blurry",
     negative_guidance_strength: 0,
     negative_guidance_steps: 5,
@@ -382,6 +387,89 @@ describe("Composer model selection", () => {
 });
 
 describe("Composer feature exposure", () => {
+  it("resolves Fast and Explore into compatible generation programs", async () => {
+    const harness = await mount();
+    const performanceButtons = [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '[aria-labelledby="performance-mode-label"] button',
+      ),
+    ];
+    const variationButtons = [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '[aria-labelledby="variation-mode-label"] button',
+      ),
+    ];
+    const fast = performanceButtons.find((button) =>
+      button.textContent?.startsWith("Fast")
+    );
+    const standard = performanceButtons.find((button) =>
+      button.textContent?.startsWith("Standard")
+    );
+    const explore = variationButtons.find((button) =>
+      button.textContent?.startsWith("Explore")
+    );
+    const stable = variationButtons.find((button) =>
+      button.textContent?.startsWith("Stable")
+    );
+
+    await harness.act(() => fast?.click());
+    expect(fast?.getAttribute("aria-pressed")).toBe("true");
+    expect(stable?.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled,
+    ).toBe(true);
+
+    await harness.act(() => explore?.click());
+    expect(standard?.getAttribute("aria-pressed")).toBe("true");
+    expect(explore?.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      harness.container.querySelector("#settings-style-heading")?.textContent,
+    ).toContain("Base model");
+
+    await harness.act(() => stable?.click());
+    expect(
+      harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled,
+    ).toBe(false);
+    harness.unmount();
+  });
+
+  it("restores hydrated sampling when a Fast service default is disabled", async () => {
+    const harness = await mount({
+      ...DEFAULTS,
+      params: {
+        ...DEFAULTS.params,
+        performance_mode: "fast",
+        variation_mode: "stable",
+        steps: 4,
+        cfg: 1,
+        sampler: "euler",
+        scheduler: "simple",
+      },
+    });
+    const standard = [
+      ...harness.container.querySelectorAll<HTMLButtonElement>(
+        '[aria-labelledby="performance-mode-label"] button',
+      ),
+    ].find((button) => button.textContent?.startsWith("Standard"));
+    expect(
+      harness.container.querySelector<HTMLInputElement>("#steps")?.value,
+    ).toBe("4");
+
+    await harness.act(() => standard?.click());
+
+    expect(
+      harness.container.querySelector<HTMLInputElement>("#steps")?.value,
+    ).toBe("8");
+    expect(
+      harness.container.querySelector<HTMLInputElement>("#cfg")?.value,
+    ).toBe("1");
+    expect(
+      harness.container.querySelector<HTMLButtonElement>("#sampler")
+        ?.textContent,
+    ).toContain("euler");
+    harness.unmount();
+  });
+
   it("places Visual guidance inside Image pipeline before Model", async () => {
     const harness = await mount();
     const sections = [
@@ -396,7 +484,8 @@ describe("Composer feature exposure", () => {
       )
       .map((section) => section.getAttribute("aria-labelledby"));
 
-    expect(sections.slice(0, 3)).toEqual([
+    expect(sections.slice(0, 4)).toEqual([
+      "settings-intent-heading",
       "settings-upscale-heading",
       "settings-model-heading",
       "settings-sampling-heading",
@@ -606,7 +695,10 @@ describe("Composer LoRA stack", () => {
       step: 0.1,
       default_visible: true,
       sensitive: false,
-      compatibility: { base_models: ["krea2"] },
+      compatibility: {
+        base_models: ["krea2"],
+        style_reference: true,
+      },
     });
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
@@ -615,6 +707,12 @@ describe("Composer LoRA stack", () => {
       params: { ...DEFAULTS.params, loras: [] },
       options: {
         ...DEFAULTS.options,
+        style_reference: {
+          available: true,
+          min_images: 1,
+          max_images: 2,
+          max_upload_bytes: 20 * 1024 * 1024,
+        },
         lora_collections: [
           {
             schema: 1,
@@ -681,6 +779,15 @@ describe("Composer LoRA stack", () => {
             description: "Visual styles",
             items: [
               item("atmospheric", "Atmospheric photography", style, 0.5),
+              {
+                ...item(
+                  "unapproved",
+                  "Unapproved style",
+                  "styles/unapproved__v1.0.0.safetensors",
+                  0.5,
+                ),
+                compatibility: { base_models: ["krea2"] },
+              },
             ],
           },
         ],
@@ -697,6 +804,7 @@ describe("Composer LoRA stack", () => {
         .map((section) => section.getAttribute("aria-labelledby"))
         .slice(0, 8),
     ).toEqual([
+      "settings-intent-heading",
       "settings-upscale-heading",
       "settings-model-heading",
       "settings-sampling-heading",
@@ -704,7 +812,6 @@ describe("Composer LoRA stack", () => {
       "settings-image-heading",
       "settings-character-heading",
       "settings-human-heading",
-      "settings-negative-heading",
     ]);
     await openMenu(harness, "character");
     expect(menuOptions()).toContain("IULeejieun");
@@ -772,6 +879,32 @@ describe("Composer LoRA stack", () => {
       { name: imageControl, strength: 1, triggers: [] },
       { name: style, strength: 0.5, triggers: [] },
     ]);
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "Unapproved style");
+    expect(harness.container.textContent).toContain("Unapproved style");
+    const styleReferenceToggle =
+      harness.container.querySelector<HTMLInputElement>(
+        "#style-reference-enabled",
+      )!;
+    await harness.act(() => styleReferenceToggle.click());
+    expect(
+      harness.container.querySelector(
+        "#settings-character-heading",
+      )?.textContent,
+    ).toContain("IU");
+    expect(harness.container.querySelector("#style-stack")).not.toBeNull();
+    expect(harness.container.querySelector("#settings-human")).not.toBeNull();
+    expect(harness.container.querySelector("#settings-image")).not.toBeNull();
+    expect(harness.container.textContent).not.toContain("Unapproved style");
+    expect(harness.container.textContent).toContain(
+      "compatible Style, Human, or Image adapters can remain active",
+    );
+
+    await harness.act(() => styleReferenceToggle.click());
+    expect(harness.container.querySelector("#style-stack")).not.toBeNull();
+    expect(harness.container.querySelector("#settings-human")).not.toBeNull();
+    expect(harness.container.querySelector("#settings-image")).not.toBeNull();
+    expect(harness.container.textContent).toContain("Unapproved style");
     harness.unmount();
   });
 
@@ -1113,6 +1246,21 @@ describe("Composer LoRA stack", () => {
     await chooseOption(harness, "windowspy");
     expect(triggerTags?.textContent).toContain("windowspy");
     expect(triggerTags?.textContent).not.toContain("downblouse");
+    await harness.act(() => {
+      triggerTags
+        ?.querySelector<HTMLButtonElement>(".prompt-trigger-remove")
+        ?.click();
+    });
+    expect(triggerTags?.textContent).toContain("添加触发词");
+    expect(triggerTags?.textContent).not.toContain("windowspy");
+    await harness.act(() => {
+      triggerTags
+        ?.querySelector<HTMLButtonElement>(".prompt-trigger-restore")
+        ?.click();
+    });
+    expect(triggerTags?.textContent).toContain("downblouse");
+    await openMenu(harness, "prompt-trigger-voyespy");
+    await chooseOption(harness, "windowspy");
     await promptAndSubmit(harness);
 
     expect(submit.mock.calls[0]?.[0]?.prompt).toBe("a quiet street");
@@ -1125,7 +1273,7 @@ describe("Composer LoRA stack", () => {
     harness.unmount();
   });
 
-  it("never inspects or mutates user-authored text while using trigger buckets", async () => {
+  it("removes and restores a required trigger without changing the LoRA or prompt", async () => {
     const path = "characters/girlslike-iu__v1.0.0.safetensors";
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
@@ -1174,6 +1322,12 @@ describe("Composer LoRA stack", () => {
         setNativeValue(prompt, "fooLeejieunbar, leejieun, a quiet street");
       }
       harness.container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Remove trigger Leejieun"]',
+        )
+        ?.click();
+      await Promise.resolve();
+      harness.container
         .querySelector<HTMLButtonElement>(".button--generate")
         ?.click();
       await Promise.resolve();
@@ -1183,8 +1337,21 @@ describe("Composer LoRA stack", () => {
       "fooLeejieunbar, leejieun, a quiet street",
     );
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
-      { name: path, strength: 1, triggers: ["Leejieun"] },
+      {
+        name: path,
+        strength: 1,
+        triggers: [],
+        trigger_disabled: true,
+      },
     ]);
+    expect(
+      harness.container.querySelector(".prompt-trigger-tag"),
+    ).toBeNull();
+    const restore = harness.container.querySelector<HTMLButtonElement>(
+      '[aria-label="Add trigger for IU"]',
+    );
+    expect(restore?.textContent).toBe("Add trigger");
+    await harness.act(() => restore?.click());
     expect(
       harness.container.querySelector(".prompt-trigger-tag")?.textContent,
     ).toBe("Leejieun");
@@ -1722,6 +1889,27 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
+  it("selects a decode-only VAE and submits it with the job", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>("#settings-model-heading")
+        ?.click();
+    });
+    await openMenu(harness, "decode-vae");
+    await chooseOption(harness, "Wan2.1_VAE");
+    await promptAndSubmit(harness);
+
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      model: "krea2-flux.safetensors",
+      decode_vae: "Wan2.1_VAE.pth",
+    });
+    harness.unmount();
+  });
+
   it("retains edits and submits them while every configuration section is collapsed", async () => {
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
@@ -2001,6 +2189,7 @@ describe("Composer rail density", () => {
           section.querySelector(".settings-section__title > span")?.textContent,
       );
     expect(sections).toEqual([
+      "Render behavior",
       "Image pipeline",
       "Model",
       "Sampling",

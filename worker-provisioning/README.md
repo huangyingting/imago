@@ -78,6 +78,7 @@ Deploy from PowerShell, choosing the region and VM size:
 
 ```powershell
 $civitaiToken = Read-Host 'Civitai API token' -AsSecureString
+$huggingFaceToken = Read-Host 'Hugging Face read token' -AsSecureString
 
 .\worker-provisioning\infra\deploy.ps1 `
   -SubscriptionId '<subscription-id>' `
@@ -87,7 +88,8 @@ $civitaiToken = Read-Host 'Civitai API token' -AsSecureString
   -VmSize 'Standard_NC24ads_A100_v4' `
   -SshPublicKeyFile "$HOME\.ssh\id_ed25519.pub" `
   -SshSourceAddressPrefix '<your-public-ip>/32' `
-  -CivitaiToken $civitaiToken
+  -CivitaiToken $civitaiToken `
+  -HuggingFaceToken $huggingFaceToken
 ```
 
 Spot capacity and the selected VM size must be available in the chosen region.
@@ -262,32 +264,32 @@ The playbook also installs:
   unprivileged `caddy` account with state under `/var/lib/caddy`. Ansible does
   not create, validate, or start `/etc/caddy/Caddyfile`; that configuration is
   intentionally owned by the operator.
-- ComfyUI at `/data/ComfyUI`, updated to its remote default branch on every
-  provisioning run, with its Python environment at
+- ComfyUI at `/data/ComfyUI`, pinned to the reviewed blueprint-worker commit,
+  with its Python environment at
   `/data/ComfyUI/.venv` and current official NVIDIA PyTorch wheels from the
   CUDA 13.0 (`cu130`) index. `/data/ComfyUI/run.sh` activates that environment
   and starts ComfyUI only on `127.0.0.1:8080`. Direct public access is not
   supported. The hardened, enabled `comfy.service` starts only after all custom
   nodes and model downloads have completed.
 - Twenty-one custom-node repositories under `/data/ComfyUI/custom_nodes`, each
-  updated to its remote default branch on every provisioning run. Recursive Git
-  submodules are initialized at the revisions recorded by the current
-  superproject, and every checkout is verified against its requested `origin`
-  and `origin/HEAD`. Existing local modifications are never force-reset. When a
-  repository has a
+  pinned to the reviewed blueprint-worker commit. Recursive Git submodules are
+  initialized at the revisions recorded by the pinned superproject, and every
+  checkout is verified against its requested `origin` and revision. Existing
+  local modifications are never force-reset. When a repository has a
   root-level `requirements.txt`, its packages are installed into the shared
   `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
-- One hundred thirty-nine pinned model and LoRA assets under
-  `/data/ComfyUI/models`. The 17 model assets include Moody Krea 2 Mix V5 and
+- One hundred forty-three pinned model and LoRA weights plus 15 versioned
+  catalog sidecars under `/data/ComfyUI/models`. The 17 model assets include
+  Moody Krea 2 Mix V5 and
   V7, Krea 2 Turbo BF16, the Qwen image VAE and text encoders, depth control
   and preprocessing assets, four image upscalers, and the three SeedVR2 files.
-  The 122 LoRAs include the internal
-  identity-edit adapter plus complete versioned catalogs for 66 GirlsLike
-  characters, 27 human controls, seven image controls, ten independent
-  characters, and eleven styles. The style catalog retains the
-  permission-confirmed KreaKult V2 entry and the locally validated V0id
-  cinematic-mood adapter in addition to the VM02 inventory.
-  Together the binary assets require 132,740,755,672 bytes (about 123.6 GiB),
+  The 126 LoRAs include the internal identity-edit, style-reference,
+  four-step distillation, and SDA diversity adapters plus complete versioned
+  character, human-control, image-control, independent-character, and style
+  catalogs. The style catalog retains the permission-confirmed KreaKult V2
+  entry and the locally validated V0id cinematic-mood adapter in addition to
+  the VM02 inventory.
+  Together the binary assets require 134,333,887,232 bytes (about 125.1 GiB),
   excluding temporary and application files. Provisioning removes the
   superseded `loras/authorized-styles` collection only after the replacement
   weight, catalog, and compatible service are installed.
@@ -306,8 +308,8 @@ Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name
 only after its exact byte size and SHA-256 match `models.yml`.
 Existing final files are revalidated and retained until a verified replacement
-is ready, and secrets are suppressed from Ansible output. Fifty-five assets
-require Civitai authentication; the other 83 are public downloads pinned to
+is ready, and secrets are suppressed from Ansible output. Fifty-seven assets
+require Civitai authentication; the other 86 are public downloads pinned to
 immutable source revisions.
 
 On the first CUDA installation, Ansible reboots the VM and reconnects before
@@ -394,10 +396,8 @@ Guest automation runs in this order:
   administrator login shell.
 7. Build pinned Caddy with caddy-security and install its hardened systemd
   service; enable it without creating or starting a Caddyfile.
-8. Update ComfyUI to its remote default branch and verify PyTorch can access
-  CUDA.
-9. Update and verify the 21 ComfyUI custom-node repositories against their
-  remote default branches.
+8. Check out the reviewed ComfyUI commit and verify PyTorch can access CUDA.
+9. Check out and verify the reviewed commits for all 21 ComfyUI custom nodes.
 10. Download and verify the pinned ComfyUI model and LoRA assets.
 11. Install, enable, and start `comfy.service` on loopback TCP 8080.
 12. Update the persistent `/data/krea2-source` monorepo checkout to its remote

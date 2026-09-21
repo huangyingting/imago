@@ -77,19 +77,24 @@
         quiet: true
       when: not installed_model_asset_valid | bool
 
-    - name: "Create temporary Civitai header file | {{ model_asset.name }}"
+    - name: "Create temporary model authorization header | {{ model_asset.name }}"
       ansible.builtin.tempfile:
         state: file
-        suffix: .civitai-headers
+        suffix: .model-headers
       register: model_header_file
       when:
         - not installed_model_asset_valid | bool
-        - model_asset.authentication | default('') == 'civitai'
+        - model_asset.authentication | default('') in ['civitai', 'huggingface']
 
-    - name: "Write temporary Civitai authorization header | {{ model_asset.name }}"
+    - name: "Write temporary model authorization header | {{ model_asset.name }}"
       ansible.builtin.copy:
         content: >-
-          Authorization: Bearer {{ lookup('ansible.builtin.file', civitai_token_file) | trim }}
+          Authorization: Bearer {{ lookup(
+            'ansible.builtin.file',
+            huggingface_token_file
+            if model_asset.authentication == 'huggingface'
+            else civitai_token_file
+          ) | trim }}
         dest: "{{ model_header_file.path }}"
         owner: "{{ worker_admin_user }}"
         group: "{{ worker_admin_user }}"
@@ -97,7 +102,7 @@
       no_log: true
       when:
         - not installed_model_asset_valid | bool
-        - model_asset.authentication | default('') == 'civitai'
+        - model_asset.authentication | default('') in ['civitai', 'huggingface']
 
     - name: "Download model with resume support | {{ model_asset.name }}"
       become: true
@@ -206,13 +211,13 @@
         mode: '0644'
 
   always:
-    - name: "Remove temporary Civitai header file | {{ model_asset.name }}"
+    - name: "Remove temporary model authorization header | {{ model_asset.name }}"
       ansible.builtin.file:
         path: "{{ model_header_file.path }}"
         state: absent
       no_log: true
       when:
-        - model_asset.authentication | default('') == 'civitai'
+        - model_asset.authentication | default('') in ['civitai', 'huggingface']
         - model_header_file is defined
         - model_header_file.path is defined
 ...

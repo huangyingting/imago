@@ -45,7 +45,7 @@
     {
       "id": "zoom",
       "trigger_words": [],
-      "guidance": "Negative values: Closer; positive values: Wider; 0: off.",
+      "guidance": "Negative values: Wider; positive values: Closer; 0: off.",
       "source": {
         "url": "https://civitai.com/models/2717832?modelVersionId=3153611",
         "sha256": "65404882e6c41d23219bac2894a0916d4b02fd61d6a16ff25174258ca1f6f1dc",
@@ -56,9 +56,9 @@
           "label": "镜头远近",
           "description": "镜头远近控制。",
           "category": "取景与构图",
-          "guidance": "负值：更近；正值：更远；0：关闭。",
-          "low_label": "更近",
-          "high_label": "更远"
+          "guidance": "负值：更远；正值：更近；0：关闭。",
+          "low_label": "更远",
+          "high_label": "更近"
         }
       }
     },

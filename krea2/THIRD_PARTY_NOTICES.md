@@ -13,6 +13,11 @@ boundaries only. They are not Krea2Pipe APIs or runtime stage names.
   `86f886dac23013d88996e3a2e99093ba44d322fb` — Apache-2.0 and copyright
   2026 lbouaraba. The retained license is
   `src/krea2pipe/third_party/identity-edit.Apache-2.0.txt`.
+- Style-reference conditioning derived from
+  `ostris/ComfyUI-Krea2-Ostris-Edit` at
+  `7756566160c4a1b24bb1bd9f0ff3ced1a83d7547` — MIT and copyright 2026
+  Ostris, LLC. The retained license is
+  `src/krea2pipe/third_party/ostris-style-reference.MIT.txt`.
 - Prompt-adherence activation shaping derived from
   `capitan01R/ComfyUI-Krea2T-Enhancer` at
   `6666ffb729b2afc8ecdffd3cb6f121555ec948cb` — MIT and copyright 2026
@@ -61,6 +66,15 @@ Model artifact provenance:
 | `qwen3vl_4b_fp8_scaled.safetensors` | <https://huggingface.co/AlperKTS/Krea2_FP8> |
 | `Krea2-Turbo-int8-ConvRot.safetensors` | <https://huggingface.co/lilcheaty/Krea2-INT8-ConvRot> |
 | `qwen3-vl-4b-heretic_int8.safetensors` | <https://huggingface.co/DreamFast/Qwen3-VL-4b-Heretic-ComfyUI> |
+| `krea2-turbo-distill-4step__v1.0.0.safetensors` | <https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA> |
+| `krea2-turbo-sda__v1.0.0.safetensors` | <https://huggingface.co/F16/krea2-turbo-sda> |
+
+The four-step distillation and SDA adapters are derivatives of Krea 2 Turbo
+and are subject to the Krea 2 Community License Agreement and Krea Acceptable
+Use Policy. They are not official Krea products and are not endorsed by
+Krea.ai, Inc. The four-step adapter modifies Krea 2 Turbo through distillation
+to a four-step schedule; its upstream notice is retained at
+`src/krea2pipe/third_party/krea2-distill.NOTICE.txt`.
 
 ## Optional validation
 

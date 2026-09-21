@@ -42,7 +42,16 @@ from .anatomy_review import (
     AnatomyVerdict,
 )
 from .image_ops import image_dimensions
-from .pipeline import Krea2Models, Krea2Pipeline, SharedModels
+from .pipeline import (
+    Krea2Models,
+    Krea2Pipeline,
+    RuntimeAdapterWindow,
+    SharedModels,
+)
+from .planning import (
+    ExecutionPlan,
+    resolve_execution_plan,
+)
 from .profiles import (
     CONFIG_SCHEMA,
     DEFAULT_ENHANCEMENT_PRESET,
@@ -125,6 +134,7 @@ class WorkflowConfig:
     dit_model_name: str = "moodyKrea2Mix_v50BF16.safetensors"
     text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
     vae_name: str = "qwen_image_vae.safetensors"
+    decode_vae_name: str | None = None
     loras: list[tuple[str, float]] = field(
         default_factory=lambda: [
             (
@@ -164,6 +174,10 @@ class WorkflowConfig:
     structure_control_mode: str = "fast"
     structure_control_strength: float = 1.0
 
+    # --- style reference ---
+    style_reference_images: tuple[str, ...] = ()
+    style_reference_ids: tuple[str, ...] = ()
+
     # --- resolution ---
     aspect_ratio: str = "1:1"
     megapixels: float = 4.0
@@ -174,6 +188,8 @@ class WorkflowConfig:
 
     # --- base sampling ---
     seed: int = 1099257494857840
+    performance_mode: str = "standard"
+    variation_mode: str = "stable"
     steps: int = 8
     cfg: float = 1.0
     sampler_name: str = "er_sde"
@@ -342,6 +358,20 @@ class WorkflowConfig:
             )
         return resolved
 
+    def resolve_lora_kinds(self) -> dict[str, str]:
+        """Return manifest-owned semantic kinds for configured LoRAs."""
+
+        return {
+            name: entry.kind
+            for name, entry in self.resolve_lora_catalog().items()
+        }
+
+    def resolve_lora_catalog(self) -> dict[str, loaders.LoraCatalogEntry]:
+        """Return trusted catalog contracts for configured LoRAs."""
+
+        selected = {name for name, _strength in self.resolve_loras()}
+        return loaders.lora_catalog_entries(selected, self.model_root)
+
     def resolve_lora_trigger_buckets(self) -> tuple[LoraTriggerBucket, ...]:
         by_name = {
             bucket.name: bucket
@@ -373,6 +403,10 @@ class WorkflowConfig:
     def structure_control_enabled(self) -> bool:
         return self.structure_control_image is not None
 
+    @property
+    def style_reference_enabled(self) -> bool:
+        return bool(self.style_reference_images)
+
     def with_identity_references(
         self,
         subject: str | os.PathLike,
@@ -399,6 +433,57 @@ class WorkflowConfig:
             edit_scene_image=None,
             edit_subject_boost_mask=None,
             structure_control_image=None,
+            style_reference_images=(),
+            style_reference_ids=(),
+        )
+
+    def with_style_references(
+        self,
+        images: tuple[str | os.PathLike, ...],
+        reference_ids: tuple[str, ...] = (),
+    ) -> WorkflowConfig:
+        """Apply the validated Ostris Style Reference policy to one render."""
+
+        catalog = self.resolve_lora_catalog()
+        compatible_names = {
+            name
+            for name, entry in catalog.items()
+            if (
+                entry.kind == "character"
+                or entry.style_reference_compatible
+            )
+        }
+        return replace(
+            self,
+            loras=[
+                (name, strength)
+                for name, strength in self.loras
+                if name in compatible_names
+            ],
+            lora_trigger_buckets=tuple(
+                bucket
+                for bucket in self.lora_trigger_buckets
+                if bucket.name in compatible_names
+            ),
+            style_reference_images=tuple(os.fspath(image) for image in images),
+            style_reference_ids=reference_ids,
+            performance_mode="standard",
+            variation_mode="stable",
+            steps=8,
+            cfg=1.0,
+            batch_size=1,
+            visual_relay_mode="off",
+            structure_control_image=None,
+            edit_subject_image=None,
+            edit_scene_image=None,
+            edit_subject_boost_mask=None,
+            seed_variance_strength=0.0,
+            prompt_adherence_strength=0.0,
+            prompt_adherence_text_scale=1.0,
+            negative_guidance_strength=0.0,
+            anatomy_review=False,
+            run_tiled_redraw=False,
+            run_color_match=False,
         )
 
     def with_structure_control(
@@ -467,6 +552,7 @@ class WorkflowResult:
 class _WorkflowOutput:
     result: WorkflowResult
     config: WorkflowConfig
+    plan: ExecutionPlan
     reference_ids: dict[str, dict[str, str]]
     edit_mask_id: dict[str, str] | None
     rendered_prompt: str
@@ -610,13 +696,26 @@ class _InferenceCoordinator:
 _INFERENCE_COORDINATOR = _InferenceCoordinator()
 
 
-def _model_config(cfg: WorkflowConfig) -> Krea2Models:
+def _model_config(
+    cfg: WorkflowConfig,
+    plan: ExecutionPlan | None = None,
+) -> Krea2Models:
+    resolved = plan or resolve_execution_plan(cfg)
+    foundation = resolved.render.foundation
     return Krea2Models(
         model_root=cfg.model_root,
-        dit_model_name=cfg.dit_model_name,
-        text_encoder_model_name=cfg.text_encoder_model_name,
-        vae_name=cfg.vae_name,
-        loras=tuple(cfg.resolve_loras()),
+        dit_model_name=foundation.model,
+        text_encoder_model_name=foundation.text_encoder,
+        vae_name=foundation.vae,
+        decode_vae_name=foundation.decode_vae,
+        loras=tuple(
+            (adapter.model, adapter.strength)
+            for adapter in foundation.static_adapters
+        ),
+        runtime_loras=tuple(
+            (adapter.adapter_id, adapter.model, adapter.strength)
+            for adapter in foundation.runtime_adapters
+        ),
         device=cfg.device,
         dtype=cfg.dtype,
         fp8_backend=cfg.fp8_backend,
@@ -624,8 +723,11 @@ def _model_config(cfg: WorkflowConfig) -> Krea2Models:
     )
 
 
-def _cached_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
-    models = _model_config(cfg)
+def _cached_pipeline(
+    cfg: WorkflowConfig,
+    plan: ExecutionPlan | None = None,
+) -> Krea2Pipeline:
+    models = _model_config(cfg, plan)
     pipe = _PIPELINES.get(models)
     if pipe is None:
         previous = next(iter(_PIPELINES.values()), None)
@@ -652,6 +754,20 @@ def _conditioning_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
     if current.config.text_encoder_key == models.text_encoder_key:
         return current
     return Krea2Pipeline(models, shared_models=_SHARED_MODELS)
+
+
+def _runtime_adapter_windows(
+    plan: ExecutionPlan,
+) -> tuple[RuntimeAdapterWindow, ...]:
+    return tuple(
+        RuntimeAdapterWindow(
+            adapter_id,
+            phase.start_step,
+            phase.end_step,
+        )
+        for phase in plan.render.denoise.phases
+        for adapter_id in phase.active_runtime_adapters
+    )
 
 
 def _cached_upscale_model(model_name: str, device: str, model_root: str):
@@ -818,6 +934,7 @@ def _load_input_mask(path: str) -> LoadedInput:
 
 def _run_nondiffusion_enhancements(
     cfg: WorkflowConfig,
+    plan: ExecutionPlan,
     image: Tensor,
     stages: dict[str, Tensor],
     timings: dict[str, float],
@@ -826,7 +943,8 @@ def _run_nondiffusion_enhancements(
     height: int,
 ) -> Tensor:
     """Run the shared post-diffusion stages for direct and relay generation."""
-    if cfg.run_seedvr2:
+    finish_ids = {stage.stage_id for stage in plan.finish}
+    if "seedvr2" in finish_ids:
         say(f"[5/8] SeedVR2 -> {cfg.seedvr2.resolution}px")
         with _stage(timings, "seedvr2", cfg, width, height):
             from .seedvr2 import seedvr2_upscale
@@ -837,7 +955,11 @@ def _run_nondiffusion_enhancements(
         say("[5/8] SeedVR2 skipped")
         seed_out = image
 
-    if cfg.run_blend and cfg.run_seedvr2 and cfg.blend_factor != 0:
+    if (
+        "blend" in finish_ids
+        and "seedvr2" in finish_ids
+        and cfg.blend_factor != 0
+    ):
         target_width, target_height, _ = image_dimensions(seed_out)
         refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
         say(
@@ -870,7 +992,7 @@ def _run_nondiffusion_enhancements(
         say("[6/8] blend skipped")
         final = seed_out
 
-    if cfg.run_final_cleanup:
+    if "cleanup" in finish_ids:
         say(f"[7/8] edge-aware final cleanup @ {cfg.final_cleanup_strength:g}")
         with _stage(timings, "final_cleanup", cfg, width, height):
             final = final_cleanup.finish(
@@ -881,7 +1003,7 @@ def _run_nondiffusion_enhancements(
     else:
         say("[7/8] edge-aware final cleanup skipped")
 
-    if cfg.run_tonal_balance:
+    if "tonal-balance" in finish_ids:
         say(
             "[8/8] neutral tonal balance "
             f"{cfg.tonal_balance_black_percentile:g}–"
@@ -902,6 +1024,7 @@ def _run_nondiffusion_enhancements(
 
 def _run_visual_relay_workflow(
     cfg: WorkflowConfig,
+    plan: ExecutionPlan,
     say: Callable[[str], None],
     timings: dict[str, float],
     width: int,
@@ -914,7 +1037,7 @@ def _run_visual_relay_workflow(
     gc.collect()
     torch.cuda.empty_cache()
 
-    models = replace(_model_config(cfg), compile_blocks=False)
+    models = replace(_model_config(cfg, plan), compile_blocks=False)
     pipe = Krea2Pipeline(models, shared_models=_SHARED_MODELS)
     prompt = cfg.resolve_effective_prompt()
     control_path = loaders.require_model(
@@ -983,6 +1106,7 @@ def _run_visual_relay_workflow(
     say("[4/8] ColorMatch skipped")
     final = _run_nondiffusion_enhancements(
         cfg,
+        plan,
         base,
         stages,
         timings,
@@ -1013,6 +1137,7 @@ def _run_visual_relay_workflow(
             seed=cfg.seed,
         ),
         cfg,
+        plan,
         {},
         None,
         relay.target_prompt,
@@ -1021,6 +1146,7 @@ def _run_visual_relay_workflow(
 
 def _run_structure_control_workflow(
     cfg: WorkflowConfig,
+    plan: ExecutionPlan,
     say: Callable[[str], None],
     timings: dict[str, float],
     width: int,
@@ -1034,7 +1160,7 @@ def _run_structure_control_workflow(
     torch.cuda.empty_cache()
 
     source = _load_input_image(cfg.structure_control_image)
-    models = replace(_model_config(cfg), compile_blocks=False)
+    models = replace(_model_config(cfg, plan), compile_blocks=False)
     pipe = Krea2Pipeline(models, shared_models=_SHARED_MODELS)
     prompt = cfg.resolve_effective_prompt()
     control_path = loaders.require_model(
@@ -1104,6 +1230,7 @@ def _run_structure_control_workflow(
     say("[4/8] ColorMatch skipped")
     final = _run_nondiffusion_enhancements(
         cfg,
+        plan,
         base,
         stages,
         timings,
@@ -1134,6 +1261,7 @@ def _run_structure_control_workflow(
             seed=cfg.seed,
         ),
         cfg,
+        plan,
         {},
         None,
         prompt,
@@ -1155,6 +1283,10 @@ def run_workflow(config: WorkflowConfig | None = None,
         _load_input_image(cfg.edit_scene_image) if cfg.edit_scene_image else None,
         _load_input_mask(cfg.edit_subject_boost_mask)
         if cfg.edit_enabled and cfg.edit_subject_boost_mask else None,
+        tuple(
+            _load_input_image(image)
+            for image in cfg.style_reference_images
+        ),
     )
     with _INFERENCE_COORDINATOR.acquire():
         output = _run_workflow(cfg, progress, inputs=inputs)
@@ -1167,7 +1299,16 @@ def run_workflow(config: WorkflowConfig | None = None,
 
 def _run_workflow(config: WorkflowConfig | None = None,
                   progress: Callable[[str], None] | None = None, *,
-                  inputs: tuple[LoadedInput | None, LoadedInput | None, LoadedInput | None],
+                  inputs: tuple[
+                      LoadedInput | None,
+                      LoadedInput | None,
+                      LoadedInput | None,
+                      tuple[LoadedInput, ...],
+                  ] | tuple[
+                      LoadedInput | None,
+                      LoadedInput | None,
+                      LoadedInput | None,
+                  ],
                   ) -> _WorkflowOutput:
     """Execute the pipeline and return the final image plus intermediates."""
     cfg = config or WorkflowConfig()
@@ -1176,46 +1317,80 @@ def _run_workflow(config: WorkflowConfig | None = None,
             cfg.edit_subject_image,
             cfg.edit_scene_image,
         )
+    plan = resolve_execution_plan(cfg)
+    denoise = plan.render.denoise
+    cfg = replace(
+        cfg,
+        dit_model_name=plan.render.foundation.model,
+        steps=denoise.steps,
+        sampler_name=denoise.sampler,
+        scheduler=denoise.scheduler,
+        cfg=denoise.cfg,
+    )
     accel.tune_backends()
     say = progress or (lambda msg: logger.info("%s", msg))
     timings: dict[str, float] = {}
     stages: dict[str, Tensor] = {}
+    finish_ids = {stage.stage_id for stage in plan.finish}
 
     width, height = cfg.resolve_size()
     say(f"base resolution: {width}x{height}")
-    if cfg.structure_control_enabled:
+    if plan.render.strategy == "structure-control":
         return _run_structure_control_workflow(
             cfg,
+            plan,
             say,
             timings,
             width,
             height,
         )
-    if cfg.visual_relay_mode != "off":
+    if plan.render.strategy == "visual-relay":
         return _run_visual_relay_workflow(
             cfg,
+            plan,
             say,
             timings,
             width,
             height,
         )
 
-    pipe = _cached_pipeline(cfg)
-    loaded_subject, loaded_scene, loaded_mask = inputs
-    loaded_references = [
-        reference
-        for reference in (loaded_scene, loaded_subject)
-        if reference is not None
-    ]
+    pipe = _cached_pipeline(cfg, plan)
+    loaded_subject, loaded_scene, loaded_mask = inputs[:3]
+    loaded_style_references = inputs[3] if len(inputs) == 4 else ()
+    loaded_references = (
+        list(loaded_style_references)
+        if cfg.style_reference_enabled
+        else [
+            reference
+            for reference in (loaded_scene, loaded_subject)
+            if reference is not None
+        ]
+    )
     references = [reference.tensor for reference in loaded_references]
-    reference_ids = {
-        role: reference.identifier
-        for role, reference in (
-            ("scene", loaded_scene),
-            ("subject", loaded_subject),
-        )
-        if reference is not None
-    }
+    if cfg.style_reference_enabled:
+        reference_ids = {
+            f"style-reference-{index}": {
+                **reference.identifier,
+                **(
+                    {"id": cfg.style_reference_ids[index - 1]}
+                    if cfg.style_reference_ids
+                    else {}
+                ),
+            }
+            for index, reference in enumerate(
+                loaded_style_references,
+                start=1,
+            )
+        }
+    else:
+        reference_ids = {
+            role: reference.identifier
+            for role, reference in (
+                ("scene", loaded_scene),
+                ("subject", loaded_subject),
+            )
+            if reference is not None
+        }
     reference_cache_keys = tuple(
         reference.identifier["sha256"] for reference in loaded_references
     )
@@ -1226,7 +1401,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     # ``import transformers`` that the text encoder triggers.
     prefetch = (
         (lambda: None)
-        if cfg.edit_enabled
+        if cfg.edit_enabled or cfg.style_reference_enabled
         else _prefetch(lambda: pipe.dit)
     )
 
@@ -1237,9 +1412,17 @@ def _run_workflow(config: WorkflowConfig | None = None,
         negative_branch_required = bool(
             cfg.cfg != 1.0
             or cfg.negative_guidance_strength
-            or (cfg.run_tiled_redraw and cfg.tiled_redraw_cfg != 1.0)
+            or ("tiled-redraw" in finish_ids and cfg.tiled_redraw_cfg != 1.0)
         )
-        if cfg.edit_enabled:
+        if cfg.style_reference_enabled:
+            cond = pipe.encode_style_references(
+                prompt,
+                references,
+                reference_keys=reference_cache_keys,
+            )
+            rendered_prompt = prompt
+            negative_cond = None
+        elif cfg.edit_enabled:
             cond = pipe.encode_grounded(
                 prompt,
                 references,
@@ -1285,7 +1468,23 @@ def _run_workflow(config: WorkflowConfig | None = None,
             f"{cfg.negative_guidance_strength:g} for the first "
             f"{min(cfg.negative_guidance_steps, cfg.steps)} steps"
         )
-    if cfg.edit_enabled:
+    if cfg.style_reference_enabled:
+        say(
+            f"preparing {len(references)} style reference"
+            f"{'s' if len(references) != 1 else ''}"
+        )
+        with _stage(
+            timings,
+            "style_reference_source_encode",
+            cfg,
+            width,
+            height,
+        ):
+            source_latents = pipe.prepare_style_reference_sources(
+                references,
+                reference_keys=reference_cache_keys,
+            )
+    elif cfg.edit_enabled:
         say(
             f"preparing {len(references)} edit reference"
             f"{'s' if len(references) != 1 else ''}"
@@ -1312,7 +1511,18 @@ def _run_workflow(config: WorkflowConfig | None = None,
     def _sample_base(seed: int) -> Tensor:
         """Render one base candidate; only the seed changes between attempts."""
         latent = pipe.empty_latent(width, height, cfg.batch_size)
-        if cfg.edit_enabled:
+        if cfg.style_reference_enabled:
+            samples = pipe.sample_style_reference(
+                cond,
+                source_latents,
+                latent,
+                seed,
+                cfg.steps,
+                cfg.sampler_name,
+                cfg.scheduler,
+                source_cache_key=reference_cache_keys,
+            )
+        elif cfg.edit_enabled:
             samples = pipe.sample_edit(
                 cond,
                 source_latents,
@@ -1350,10 +1560,15 @@ def _run_workflow(config: WorkflowConfig | None = None,
                     cfg.negative_guidance_strength
                 ),
                 negative_guidance_steps=cfg.negative_guidance_steps,
+                runtime_adapter_windows=_runtime_adapter_windows(plan),
             )
         return pipe.vae_decode(samples)
 
-    review = cfg.resolve_anatomy_review() if cfg.anatomy_review else None
+    review = (
+        cfg.resolve_anatomy_review()
+        if any(gate.gate_id == "anatomy" for gate in plan.reviews)
+        else None
+    )
     attempts = review.attempts if review else 1
     verdicts: list[AnatomyVerdict] = []
     seed = cfg.seed
@@ -1394,7 +1609,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     cfg = replace(cfg, seed=seed)
     stages["base"] = base
 
-    if cfg.run_tiled_redraw:
+    if "tiled-redraw" in finish_ids:
         bw, bh, _ = image_dimensions(base)
         tile_w = tiled_redraw.calculate_tile_dimension(
             bw,
@@ -1449,7 +1664,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
         upscaled = base
     stages["tiled_redraw"] = upscaled
 
-    if cfg.run_color_match:
+    if "color-match" in finish_ids:
         say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
         with _stage(timings, "color_match", cfg, width, height):
             matched = color_match.color_match(
@@ -1467,6 +1682,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
 
     final = _run_nondiffusion_enhancements(
         cfg,
+        plan,
         matched,
         stages,
         timings,
@@ -1488,7 +1704,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
             stages=stages, timings=timings, seed=seed,
             anatomy_verdicts=verdicts,
         ),
-        cfg, reference_ids, edit_mask_id, rendered_prompt,
+        cfg, plan, reference_ids, edit_mask_id, rendered_prompt,
     )
 
 
@@ -1509,6 +1725,7 @@ def _save_workflow(output: _WorkflowOutput) -> None:
         )
         manifest = metadata.build_generation_manifest(
             cfg, result.prompt, width, height,
+            execution_plan=output.plan,
             edit_reference_ids=output.reference_ids,
             edit_mask_id=output.edit_mask_id,
             rendered_prompt=output.rendered_prompt,

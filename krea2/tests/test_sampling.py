@@ -493,6 +493,14 @@ def test_apply_lora_honours_alpha():
             "transformer.text_fusion.layerwise_blocks.0.ff.gate",
             "txtfusion.layerwise_blocks.0.mlp.gate",
         ),
+        (
+            "diffusion_model.txtfusion.layerwise.blocks.0.mlp.gate",
+            "txtfusion.layerwise_blocks.0.mlp.gate",
+        ),
+        (
+            "diffusion_model.txtfusion.refiner.blocks.1.attn.wq",
+            "txtfusion.refiner_blocks.1.attn.wq",
+        ),
     ],
 )
 def test_diffusers_lora_targets_normalize_to_native_modules(source, target):
@@ -517,6 +525,91 @@ def test_apply_lora_accepts_diffusers_transformer_keys():
 
     assert patched == 1
     assert torch.allclose(model.first.weight, before + up @ down, atol=1e-6)
+
+
+def test_apply_lora_accepts_legacy_comfy_unet_keys():
+    model = torch.nn.Module()
+    model.txtfusion = torch.nn.Module()
+    model.txtfusion.layerwise_blocks = torch.nn.ModuleList([
+        torch.nn.Module()
+    ])
+    block = model.txtfusion.layerwise_blocks[0]
+    block.attn = torch.nn.Module()
+    block.attn.wq = torch.nn.Linear(4, 6, bias=False)
+    before = block.attn.wq.weight.detach().clone()
+    down = torch.randn(2, 4)
+    up = torch.randn(6, 2)
+
+    patched = lora.apply_lora(
+        model,
+        {
+            (
+                "lora_unet_txtfusion_layerwise_blocks_0_attn_wq."
+                "lora_down.weight"
+            ): down,
+            (
+                "lora_unet_txtfusion_layerwise_blocks_0_attn_wq."
+                "lora_up.weight"
+            ): up,
+        },
+        strength=1.0,
+    )
+
+    assert patched == 1
+    assert torch.allclose(
+        block.attn.wq.weight,
+        before + up @ down,
+        atol=1e-6,
+    )
+
+
+def test_runtime_lora_uses_a_shared_gate_without_mutating_the_weight():
+    model = torch.nn.Module()
+    model.layer = torch.nn.Linear(3, 2, bias=False)
+    before = model.layer.weight.detach().clone()
+    inputs = torch.randn(4, 3)
+    baseline = model.layer(inputs)
+    down = torch.randn(1, 3)
+    up = torch.randn(2, 1)
+    gate = torch.tensor(0.0)
+
+    patched = lora.apply_lora(
+        model,
+        {
+            "diffusion_model.layer.lora_A.weight": down,
+            "diffusion_model.layer.lora_B.weight": up,
+        },
+        strength=0.75,
+        runtime_gate=gate,
+        adapter_id="test.adapter",
+    )
+
+    assert patched == 1
+    assert torch.equal(model.layer.weight, before)
+    assert torch.allclose(model.layer(inputs), baseline)
+    gate.fill_(1)
+    assert torch.allclose(
+        model.layer(inputs),
+        baseline + 0.75 * ((inputs @ down.T) @ up.T),
+        atol=1e-6,
+    )
+
+
+def test_runtime_lora_rejects_lokr():
+    model = torch.nn.Module()
+    model.layer = torch.nn.Linear(4, 4, bias=False)
+
+    with pytest.raises(RuntimeError, match="runtime-gated LoKR"):
+        lora.apply_lora(
+            model,
+            {
+                "diffusion_model.layer.lokr_w1": torch.ones(2, 2),
+                "diffusion_model.layer.lokr_w2": torch.ones(2, 2),
+            },
+            strength=1.0,
+            runtime_gate=torch.tensor(0.0),
+            adapter_id="test.adapter",
+        )
 
 
 @pytest.mark.parametrize("strength", [-0.75, 0.75])

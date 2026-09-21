@@ -230,7 +230,11 @@ def gated_workflow(monkeypatch):
     def run(pipeline: ReviewPipeline, **overrides):
         monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
         monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
-        monkeypatch.setattr(workflow, "_cached_pipeline", lambda _cfg: pipeline)
+        monkeypatch.setattr(
+            workflow,
+            "_cached_pipeline",
+            lambda _cfg, _plan=None: pipeline,
+        )
         cfg = workflow.WorkflowConfig(
             prompt="A portrait.",
             seed=1234,
@@ -367,7 +371,11 @@ def test_workflow_reports_the_retry_in_its_progress_messages(monkeypatch):
     messages: list[str] = []
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
-    monkeypatch.setattr(workflow, "_cached_pipeline", lambda _cfg: pipeline)
+    monkeypatch.setattr(
+        workflow,
+        "_cached_pipeline",
+        lambda _cfg, _plan=None: pipeline,
+    )
 
     workflow.run_workflow(
         workflow.WorkflowConfig(

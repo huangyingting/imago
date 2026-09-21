@@ -13,6 +13,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Off 0": "关闭 0",
   "Automatic prompt trigger": "自动提示词触发短语",
   "Choose one required prompt trigger": "请选择一个必需的提示词触发短语",
+  "Choose one automatic prompt trigger": "请选择一个自动提示词触发短语",
   "Optional trigger": "可选触发短语",
   "Optional triggers": "可选触发短语",
   "Automatic LoRA triggers": "自动 LoRA 触发词",
@@ -22,8 +23,13 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Available triggers": "可选触发词",
   "Enable {trigger}": "启用触发词 {trigger}",
   "Disable {trigger}": "停用触发词 {trigger}",
+  "Remove trigger {trigger}": "移除触发词 {trigger}",
+  "Remove trigger for {label}": "移除{label}的触发词",
+  "Add trigger": "添加触发词",
+  "Add trigger for {label}": "为{label}添加触发词",
   "Trigger: {trigger}": "触发短语：{trigger}",
   "Concept trigger required": "需要选择概念触发短语",
+  "Trigger added by default": "默认添加触发词",
   Other: "其他",
   "Could not load {surface} configuration: {error}":
     "无法加载{surface}配置：{error}",
@@ -74,6 +80,31 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Pick a framing; the long side is always 2048.":
     "请选择画幅；长边固定为 2048。",
   "Structure reference": "结构参考图",
+  "Style reference": "风格参考",
+  "Style Reference is unavailable on this worker.":
+    "此工作节点暂不支持风格参考。",
+  "Use one or two images to carry visual language, texture, palette, and lighting into a new composition.":
+    "使用一张或两张图片，将视觉语言、质感、色调和光线带入新的构图。",
+  "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.":
+    "风格参考会保留当前模型、采样器与调度器，并使用 8 步和 CFG 1；可继续启用一个角色及清单标记兼容的风格、人物或图像适配器，较强适配器可能弱化风格迁移。",
+  "Style Reference accepts at most two images.":
+    "风格参考最多接受两张图片。",
+  "Choose a different second reference image.":
+    "请选择另一张不同的第二参考图。",
+  "Add one or two Style Reference images.":
+    "请添加一张或两张风格参考图。",
+  "Style reference {number} preview":
+    "风格参考图 {number} 预览",
+  "Reference {number}": "参考图 {number}",
+  Ready: "已就绪",
+  Replace: "替换",
+  "Remove style reference {number}":
+    "移除风格参考图 {number}",
+  "Choose reference": "选择参考图",
+  "Add second reference": "添加第二张参考图",
+  "Swap order": "交换顺序",
+  "{count} style reference": "{count} 张风格参考图",
+  "{count} style references": "{count} 张风格参考图",
   "Visual guidance": "视觉引导",
   "Enable visual guidance": "启用视觉引导",
   "Guidance source": "引导来源",
@@ -123,6 +154,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Generated reference · {mode}": "系统生成参考图 · {mode}",
   "Two-stage · {mode}": "二阶段 · {mode}",
   "Reference image · choose an image": "参考图 · 请选择图片",
+  "Reference unavailable · replace or remove":
+    "参考图不可用 · 请替换或移除",
   "Off · generate directly": "关闭 · 直接生成",
   unknown: "未知",
   "Structure reference is unavailable on this worker.":
@@ -136,6 +169,11 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "{count} base models are available on this machine.":
     "本机可用 {count} 个基础模型。",
   "Choose a base model": "请选择基础模型",
+  "Decode VAE": "解码 VAE",
+  "Qwen Image VAE (recommended)": "Qwen Image VAE（推荐）",
+  "Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.":
+    "仅控制最终像素解码；图像与参考图编码仍固定使用 Qwen Image VAE。",
+  "Loading decode VAEs…": "正在加载解码 VAE…",
   "Filename or model ID only; paths are not accepted.":
     "只能使用文件名或模型 ID，不接受路径。",
   "Adapter stack full at {count}.": "适配器堆栈已达到 {count} 个上限。",
@@ -225,6 +263,30 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Generate: "生成",
   "Generation settings": "生成设置",
   "Generation setup": "生成设置",
+  "Render behavior": "渲染行为",
+  Performance: "性能",
+  Variation: "变化程度",
+  Standard: "标准",
+  Fast: "快速",
+  Stable: "稳定",
+  Explore: "探索",
+  "Full quality": "完整质量",
+  "4-step": "4 步",
+  "More variety": "更多变化",
+  "Repeatable style": "稳定风格",
+  "Standard preserves recipe sampling; Fast uses a fixed four-step distilled program.":
+    "标准模式保留配方采样设置；快速模式使用固定的四步蒸馏程序。",
+  "Stable preserves the selected style; Explore uses the base model and increases variation across seeds.":
+    "稳定模式保留所选风格；探索模式使用基础模型并提高不同种子之间的变化。",
+  "Fixed 4-step distilled rendering for lower latency.":
+    "使用固定的 4 步蒸馏渲染来降低延迟。",
+  "Uses the SDA adapter only during the first two steps to increase variation across seeds.":
+    "仅在前两步使用 SDA 适配器，提高不同种子之间的变化。",
+  "Standard and Stable preserve the recipe's model, styles, and advanced sampling.":
+    "标准与稳定模式会保留配方中的模型、风格和高级采样设置。",
+  "{mode} uses a fixed sampling program.": "{mode}使用固定的采样程序。",
+  "Switch to Standard and Stable to edit these advanced controls.":
+    "切换到标准与稳定模式后可编辑这些高级控制。",
   "Image pipeline": "图像流程",
   "Output processing": "输出处理",
   "Choose how the generated image is processed before delivery.":
@@ -293,7 +355,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.":
     "使用视觉模型检查基础渲染；发现明显人体结构错误时会更换种子重试或中止。",
   "Visual Relay": "视觉中继",
-  Fast: "快速转换",
   Fidelity: "高保真转换",
   "Generates an intermediate first, then translates it to the target medium. Selecting it removes an uploaded reference.":
     "先生成中间图，再转译为目标媒介；选择此项会移除当前上传的参考图。",
