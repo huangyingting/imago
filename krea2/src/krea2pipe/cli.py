@@ -51,6 +51,7 @@ from .labels import LabelStore
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .mcp_server import McpHttpServer, loopback_http_url
 from .output_paths import IDLE_OUTPUT_DIRECTORY
+from .planning import PERFORMANCE_MODES, VARIATION_MODES
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .profiles import (
     DEFAULT_PROFILE,
@@ -284,10 +285,12 @@ class IdleJobScheduler:
             mode=0o600,
         )
 
-    def _adopt_existing(
+    def adopt_existing(
         self,
         idle_queue: jobs.IdleJobQueue,
     ) -> None:
+        """Reconcile persisted scheduler state with the durable idle queue."""
+
         if self._adopted_existing:
             return
         self._adopted_existing = True
@@ -376,7 +379,7 @@ class IdleJobScheduler:
         """Atomically append one random prompt if the idle lane is empty."""
 
         now = time.time()
-        self._adopt_existing(idle_queue)
+        self.adopt_existing(idle_queue)
         if now < self._next_eligible_at:
             return False
         if not self._last_job_finished(idle_queue, now):
@@ -603,6 +606,18 @@ def build_config_parser() -> argparse.ArgumentParser:
     g = p.add_argument_group("sampling")
     g.add_argument("--seed", type=_seed_argument, default="random",
                    help="integer seed or 'random' (chosen once at startup)")
+    g.add_argument(
+        "--performance-mode",
+        default=d.performance_mode,
+        choices=sorted(PERFORMANCE_MODES),
+        help="semantic performance intent: standard or fast",
+    )
+    g.add_argument(
+        "--variation-mode",
+        default=d.variation_mode,
+        choices=sorted(VARIATION_MODES),
+        help="semantic variation intent: stable or explore",
+    )
     g.add_argument("--steps", type=int, default=d.steps,
                    help="base Krea 2 diffusion steps")
     g.add_argument("--cfg", type=float, default=d.cfg,
@@ -774,7 +789,13 @@ def build_config_parser() -> argparse.ArgumentParser:
         help="Qwen text encoder under model-root/text_encoders",
     )
     g.add_argument("--vae", dest="vae_name", default=d.vae_name,
-                   help="Qwen Image VAE under model-root/vae")
+                   help="Qwen Image VAE used for encoding under model-root/vae")
+    g.add_argument(
+        "--decode-vae",
+        dest="decode_vae_name",
+        default=d.decode_vae_name,
+        help="VAE used for final image decoding under model-root/vae",
+    )
     g.add_argument("--fp8-backend", default=d.fp8_backend,
                    choices=WEIGHT_ONLY_FP8_BACKENDS,
                    help="Krea2 DiT/Qwen weight-only FP8 execution: auto uses "
@@ -1147,6 +1168,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         dit_model_name=args.dit_model_name,
         text_encoder_model_name=args.text_encoder_model_name,
         vae_name=args.vae_name,
+        decode_vae_name=args.decode_vae_name,
         fp8_backend=args.fp8_backend,
         int8_backend=args.int8_backend,
         loras=loras,
@@ -1161,6 +1183,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         width=args.width,
         height=args.height,
         seed=_resolve_seed(args.seed, "seed"),
+        performance_mode=args.performance_mode,
+        variation_mode=args.variation_mode,
         steps=args.steps,
         cfg=args.cfg,
         sampler_name=sampler_name,
@@ -1483,20 +1507,30 @@ def _render_pending(
     pending: int | None = None
     if announce_empty:
         total, done, pending = queue.counts()
+        failed = queue.failure_count()
         print(
-            f"{total} prompts, {done} already rendered, {pending} to go",
+            f"{total} prompts, {done} rendered, {failed} rejected, "
+            f"{pending} to go",
             flush=True,
         )
         if runtime is not None:
-            runtime.set_queue(total=total, completed=done, pending=pending)
+            queue_status = {
+                "total": total,
+                "completed": done,
+                "pending": pending,
+            }
+            if failed:
+                queue_status["failed"] = failed
+            runtime.set_queue(
+                **queue_status,
+            )
     rendered = 0
     while (
         not _shutdown_requested(stop_event)
         and (prompt := queue.next_pending()) is not None
     ):
-        rendered += 1
         queue_status = (
-            f"{pending - rendered + 1} pending"
+            f"{pending - rendered} pending"
             if pending is not None
             else "source queue"
         )
@@ -1531,6 +1565,23 @@ def _render_pending(
                 seed=(current_cfg.seedvr2.seed + offset) & MAX_SEEDVR2,
             ),
         )
+        try:
+            render_cfg.resolve_effective_prompt()
+        except ValueError as exc:
+            queue.reject(prompt, str(exc))
+            if pending is not None:
+                pending -= 1
+            logger.error(
+                "source prompt %s:%d rejected: %s",
+                prompt.file,
+                prompt.line,
+                exc,
+            )
+            if runtime is not None:
+                runtime.job_failed(exc)
+                _update_source_status(queue, runtime)
+            continue
+        rendered += 1
         if runtime is not None:
             current = {
                 "source": "file",
@@ -1728,7 +1779,16 @@ def _update_source_status(
     if runtime is None:
         return
     total, completed, pending = queue.counts()
-    runtime.set_queue(total=total, completed=completed, pending=pending)
+    queue_status = {
+        "total": total,
+        "completed": completed,
+        "pending": pending,
+    }
+    failure_count = getattr(queue, "failure_count", None)
+    failed = failure_count() if failure_count is not None else 0
+    if failed:
+        queue_status["failed"] = failed
+    runtime.set_queue(**queue_status)
 
 
 def _reconcile_source_with_priority(
@@ -2495,6 +2555,7 @@ def main(argv: list[str] | None = None) -> int:
                         recovered_idle,
                     )
                 if idle_scheduler is not None:
+                    idle_scheduler.adopt_existing(idle_queue)
                     _update_idle_status(idle_queue, runtime)
                 stack.enter_context(
                     HttpApiServer(

@@ -231,7 +231,7 @@ def test_source_queue_rejects_an_older_version(tmp_path):
     with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
         db.execute("PRAGMA user_version=1")
 
-    with pytest.raises(batch.SourceQueueSchemaError, match=r"schema 1.*expected 5"):
+    with pytest.raises(batch.SourceQueueSchemaError, match=r"schema 1.*expected 6"):
         batch.SourceQueue(source, state)
 
 
@@ -251,7 +251,7 @@ def test_source_queue_migrates_legacy_database_and_v2_tables(tmp_path):
         assert queue.path == current
         assert queue.counts() == (2, 1, 1)
         assert queue.next_pending().text == "two"
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 6
         tables = {
             row["name"]
             for row in queue._db.execute(
@@ -382,7 +382,7 @@ def test_source_queue_v2_migration_is_atomic(tmp_path, monkeypatch):
 
     with batch.SourceQueue(source, state) as queue:
         assert queue.counts() == (1, 0, 1)
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 6
 
 
 def test_source_queue_rejects_current_and_legacy_database_conflict(tmp_path):
@@ -429,7 +429,7 @@ def test_source_queue_initializes_schema_atomically(tmp_path, monkeypatch):
         }
 
     with batch.SourceQueue(source, state) as queue:
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 6
 
 
 def test_source_queue_state_survives_deleted_image_output(tmp_path):
@@ -465,7 +465,7 @@ def test_compact_source_queue_does_not_store_large_prompt_text(tmp_path):
         queue._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         queue._db.execute("VACUUM")
         assert queue.counts() == (1000, 1000, 0)
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 6
         columns = {
             row["name"]
             for row in queue._db.execute("PRAGMA table_info(source_prompts)")
@@ -551,7 +551,7 @@ def test_source_queue_migrates_v4_profile_columns_without_requeueing(tmp_path):
             for row in queue._db.execute("PRAGMA table_info(source_files)")
         }
         assert {"profile_name", "profile_revision"} <= columns
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 6
 
 
 def test_source_queue_migration_reindexes_existing_profile_directives(tmp_path):
@@ -985,6 +985,28 @@ def test_source_queue_survives_restart(tmp_path):
     with batch.SourceQueue(source, state) as resumed:
         resumed.reconcile()
         assert resumed.counts() == (2, 2, 0)
+
+
+def test_source_queue_persists_and_resets_rejected_prompts(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("invalid\nvalid\n")
+    state = tmp_path / "state"
+
+    with batch.SourceQueue(source, state) as queue:
+        queue.reconcile()
+        queue.reject(queue.next_pending(), "prompt is too long")
+
+        assert queue.failure_count() == 1
+        assert queue.counts() == (2, 0, 1)
+        assert queue.next_pending().text == "valid"
+
+    with batch.SourceQueue(source, state) as resumed:
+        assert resumed.failure_count() == 1
+        assert resumed.next_pending().text == "valid"
+        assert resumed.reset() == 1
+        assert resumed.failure_count() == 0
+        assert resumed.counts() == (2, 0, 2)
+        assert resumed.next_pending().text == "invalid"
 
 
 def test_source_queue_reset_clears_active_completion_state(tmp_path):

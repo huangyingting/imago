@@ -2,6 +2,11 @@ import type { GenerationField } from "../../../lib/generation";
 
 export const STUDIO_SETTINGS_SECTIONS = [
   {
+    group: "intent",
+    id: "settings-intent",
+    fields: ["performanceMode", "variationMode"],
+  },
+  {
     group: "upscale",
     id: "settings-upscale",
     fields: [
@@ -37,13 +42,21 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "visualRelayTargetPrefix",
     ],
   },
-  { group: "model", id: "settings-model", fields: ["model"] },
+  {
+    group: "model",
+    id: "settings-model",
+    fields: ["model", "decodeVae"],
+  },
   {
     group: "sampling",
     id: "settings-sampling",
     fields: ["steps", "sampler", "scheduler", "cfg"],
   },
-  { group: "style", id: "settings-style", fields: ["loras"] },
+  {
+    group: "style",
+    id: "settings-style",
+    fields: ["styleReference", "loras"],
+  },
   { group: "image", id: "settings-image", fields: ["loras"] },
   { group: "character", id: "settings-character", fields: ["loras"] },
   { group: "human", id: "settings-human", fields: ["loras"] },

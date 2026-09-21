@@ -18,7 +18,7 @@ export function loraMetadataHint(
       item.trigger_policy === "required_one"
         ? item.trigger_words.length === 1
           ? composerText(locale, "Automatic prompt trigger")
-          : composerText(locale, "Choose one required prompt trigger")
+          : composerText(locale, "Choose one automatic prompt trigger")
         : composerText(
             locale,
             item.trigger_words.length === 1
@@ -45,7 +45,7 @@ export function styleOptionHint(
 ): string | undefined {
   const trigger =
     item.trigger_policy === "required_one" && item.trigger_words?.length
-      ? composerText(locale, "Concept trigger required")
+      ? composerText(locale, "Trigger added by default")
       : undefined;
   return [item.category, trigger].filter(Boolean).join(" · ") || undefined;
 }

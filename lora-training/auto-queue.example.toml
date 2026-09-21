@@ -1,0 +1,21 @@
+[queue]
+inbox = "/data/krea2-training/inbox"
+training_root = "/data/krea2-training"
+state_directory = "/data/krea2-training/auto-queue"
+user = "azureuser"
+poll_seconds = 30
+settle_seconds = 120
+retry_seconds = 300
+maximum_source_images = 500
+epochs = 31
+rolling_backup_count = 8
+pipeline_python = "/usr/bin/python3.12"
+
+[evaluation]
+krea_executable = "/data/krea2/releases/release-b/.venv/bin/krea2pipe"
+model_root = "/data/ComfyUI/models"
+diffusion_model = "moodyKrea2Mix_v50BF16.safetensors"
+text_encoder = "qwen3vl_4b_bf16.safetensors"
+vae = "qwen_image_vae.safetensors"
+strength = 1.2
+seed = 424242

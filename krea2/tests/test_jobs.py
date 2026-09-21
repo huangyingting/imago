@@ -27,6 +27,7 @@ from krea2pipe.jobs import (
     JobImageControl,
     JobLora,
     JobParameters,
+    JobStyleReferences,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     SubmittedJobQueue,
 )
@@ -577,6 +578,161 @@ def test_submitted_job_snapshots_durable_structure_control(
     assert render.structure_control_strength == 0.85
 
 
+def test_submitted_job_snapshots_style_references(
+    tmp_path,
+    monkeypatch,
+):
+    state = tmp_path / "state"
+    reference_store = IdentityReferenceStore(state)
+    references = []
+    for color in ("navy", "gold"):
+        data = BytesIO()
+        Image.new("RGB", (800, 600), color).save(data, format="PNG")
+        references.append(
+            reference_store.put(data.getvalue(), "image/png")
+        )
+    config = WorkflowConfig(
+        job_output_dir=str(tmp_path / "jobs"),
+        width=1_024,
+        height=1_024,
+        loras=[("inherited-style.safetensors", 0.5)],
+        sampler_name="er_sde",
+        scheduler="beta",
+    )
+    monkeypatch.setattr(
+        jobs_module,
+        "validate_style_reference_models",
+        lambda _cfg: None,
+    )
+
+    with SubmittedJobQueue(state) as queue:
+        submitted = queue.submit(
+            {
+                "prompt": "a quiet editorial portrait",
+                "style_reference": {
+                    "images": [
+                        reference.reference_id
+                        for reference in references
+                    ],
+                },
+            },
+            config,
+            reference_store.resolve,
+        )
+        assert submitted.as_json()["request"]["style_reference"] == {
+            "images": [
+                reference.reference_id
+                for reference in references
+            ],
+        }
+        assert queue.active_reference_ids() == {
+            reference.reference_id for reference in references
+        }
+
+    with SubmittedJobQueue(state) as queue:
+        restored = queue.get(submitted.job_id)
+        render = restored.render_config(config)
+
+    assert render.style_reference_images == tuple(
+        str(reference.path) for reference in references
+    )
+    assert render.style_reference_ids == tuple(
+        reference.reference_id for reference in references
+    )
+    assert render.style_reference_enabled is True
+    assert render.dit_model_name == "moodyKrea2Mix_v50BF16.safetensors"
+    assert render.loras == []
+    assert render.sampler_name == "er_sde"
+    assert render.scheduler == "beta"
+    assert render.steps == 8
+    assert render.cfg == 1
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ([], "JSON object"),
+        ({}, "must be an array"),
+        ({"images": []}, "one or two"),
+        ({"images": ["a", "b", "c"]}, "one or two"),
+        ({"images": ["a", "a"]}, "unique"),
+        ({"images": ["a"], "strength": 1}, "unknown style_reference"),
+    ],
+)
+def test_style_reference_rejects_invalid_json(payload, message):
+    with pytest.raises(InvalidJobRequest, match=message):
+        JobStyleReferences.from_json(payload)
+
+
+def test_style_reference_rejects_another_conditioning_mode(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match="mutually exclusive"):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "identity": {"subject": "a"},
+                    "style_reference": {"images": ["b"]},
+                },
+                WorkflowConfig(),
+                lambda reference_id: reference_id,
+            )
+
+
+def test_style_reference_normalizes_inherited_tiled_redraw(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        jobs_module,
+        "validate_style_reference_models",
+        lambda _cfg: None,
+    )
+    config = WorkflowConfig(
+        run_tiled_redraw=True,
+        run_color_match=True,
+    )
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit(
+            {
+                "prompt": "portrait",
+                "style_reference": {"images": ["a" * 32]},
+            },
+            config,
+            lambda _reference_id: "style.png",
+        )
+
+    assert submitted.enhancement is not None
+    assert submitted.enhancement.tiled_redraw.enabled is False
+    assert submitted.enhancement.color_match.enabled is False
+    render = submitted.render_config(config)
+    assert render.run_tiled_redraw is False
+    assert render.run_color_match is False
+
+
+def test_style_reference_rejects_explicit_tiled_redraw(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        jobs_module,
+        "validate_enhancement_models",
+        lambda _cfg: None,
+    )
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match="no tiled redraw"):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "style_reference": {"images": ["a" * 32]},
+                    "enhancement": {
+                        "tiled_redraw": {"enabled": True},
+                    },
+                },
+                WorkflowConfig(),
+                lambda _reference_id: "style.png",
+            )
+
+
 @pytest.mark.parametrize(
     ("payload", "message"),
     [
@@ -695,12 +851,72 @@ def test_job_can_enable_neutral_tonal_balancing():
     assert parameters.as_json()["tonal_balance"] is True
 
 
+def test_job_can_select_a_decode_only_vae(tmp_path):
+    model_root = tmp_path / "models"
+    decoder = model_root / "vae" / "Wan2.1_VAE.pth"
+    decoder.parent.mkdir(parents=True)
+    decoder.touch()
+    parameters = JobParameters.from_json(
+        {"decode_vae": "Wan2.1_VAE.pth"}
+    )
+
+    rendered = parameters.apply_recipe(
+        WorkflowConfig(model_root=str(model_root)),
+        "sharper decode",
+        validate_model=True,
+    )
+
+    assert rendered.vae_name == "qwen_image_vae.safetensors"
+    assert rendered.decode_vae_name == "Wan2.1_VAE.pth"
+    assert parameters.as_json() == {"decode_vae": "Wan2.1_VAE.pth"}
+    assert (
+        JobParameters.effective_json(rendered)["decode_vae"]
+        == "Wan2.1_VAE.pth"
+    )
+
+
 def test_job_rejects_non_boolean_tonal_balance_setting():
     with pytest.raises(
         InvalidJobRequest,
         match="params.tonal_balance must be a boolean",
     ):
         JobParameters.from_json({"tonal_balance": 1})
+
+
+def test_job_parameters_preserve_semantic_generation_modes():
+    parameters = JobParameters.from_json(
+        {
+            "performance_mode": "fast",
+            "variation_mode": "stable",
+        }
+    )
+
+    rendered = parameters.apply_recipe(
+        WorkflowConfig(loras=[], run_seedvr2=False, run_blend=False),
+        "fast portrait",
+    )
+
+    assert rendered.performance_mode == "fast"
+    assert rendered.variation_mode == "stable"
+    assert parameters.as_json() == {
+        "performance_mode": "fast",
+        "variation_mode": "stable",
+    }
+    assert JobParameters.effective_json(rendered)["performance_mode"] == "fast"
+    assert JobParameters.effective_json(rendered)["steps"] == 4
+    assert JobParameters.effective_json(rendered)["sampler"] == "euler"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("performance_mode", "turbo"),
+        ("variation_mode", "random"),
+    ],
+)
+def test_job_rejects_unknown_semantic_generation_mode(name, value):
+    with pytest.raises(InvalidJobRequest, match=f"params.{name} must be one of"):
+        JobParameters.from_json({name: value})
 
 
 def test_job_parameters_apply_visual_relay_settings():
@@ -1319,6 +1535,54 @@ def test_idle_scheduler_preserves_cancel_backoff_across_restart(
         assert not restarted_again.submit_next(base, queue)
         clock[0] += 1
         assert restarted_again.submit_next(base, queue)
+
+
+def test_idle_scheduler_adopts_recovered_job_before_render(
+    tmp_path,
+    monkeypatch,
+):
+    class Generator:
+        random = SimpleNamespace(getrandbits=lambda _bits: 123)
+
+        @staticmethod
+        def generate(_count):
+            yield "idle prompt"
+
+    clock = [1_000.0]
+    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
+    monkeypatch.setattr(cli.time, "time", lambda: clock[0])
+    monkeypatch.setattr(cli.time, "time_ns", lambda: int(clock[0] * 1_000_000_000))
+    state = tmp_path / "state"
+    base = WorkflowConfig(
+        output_dir=str(tmp_path / "source"),
+        job_output_dir=str(tmp_path / "jobs"),
+    )
+
+    with IdleJobQueue(state) as queue:
+        scheduler = cli.IdleJobScheduler(7, state, tmp_path / "idle-output")
+        assert scheduler.submit_next(base, queue)
+        recovered = queue.list_recent(limit=1)[0][0]
+        (state / cli.IDLE_STATE_FILE).write_text(
+            json.dumps(
+                {
+                    "schema": 2,
+                    "queue_database": IDLE_JOB_QUEUE_DATABASE_NAME,
+                    "last_job_id": "f" * 32,
+                    "last_job_sequence": recovered.sequence + 1,
+                    "terminal_job_id": None,
+                    "consecutive_failures": 0,
+                    "next_eligible_at": 0,
+                }
+            )
+        )
+
+        restarted = cli.IdleJobScheduler(7, state, tmp_path / "idle-output")
+        restarted.adopt_existing(queue)
+        claimed = queue.claim_next()
+        assert claimed is not None
+        queue.complete(claimed.job_id, ["recovered.png"])
+
+        assert restarted.submit_next(base, queue)
 
 
 def test_idle_scheduler_adopts_a_newer_job_after_submission_crash(
@@ -2355,11 +2619,100 @@ def _write_trigger_collection(model_root, policy="required_one"):
     return "characters/portrait-character__v1.0.0.safetensors"
 
 
+def _write_style_reference_compatible_control(model_root):
+    collection = model_root / "loras" / "human-controls"
+    collection.mkdir(parents=True)
+    filename = "loraholic-hair-length__v1.0.0.safetensors"
+    (collection / filename).touch()
+    (collection / ".krea2-collection.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "id": "human-controls",
+                "label": "Human controls",
+                "kind": "control",
+                "selection": "sliders",
+                "description": "Semantic controls.",
+                "items": [
+                    {
+                        "id": "hair-length",
+                        "label": "Hair length",
+                        "path": filename,
+                        "version": "1.0.0",
+                        "description": "Hair-length control.",
+                        "default_strength": 0,
+                        "min_strength": -2,
+                        "max_strength": 2,
+                        "low_label": "Shorter",
+                        "high_label": "Longer",
+                        "compatibility": {"style_reference": True},
+                    }
+                ],
+            }
+        )
+    )
+    return f"human-controls/{filename}"
+
+
+def test_style_reference_snapshots_catalogued_character_and_control(
+    tmp_path,
+    monkeypatch,
+):
+    model_root = tmp_path / "models"
+    character = _write_trigger_collection(model_root)
+    control = _write_style_reference_compatible_control(model_root)
+    base = WorkflowConfig(
+        model_root=str(model_root),
+        job_output_dir=str(tmp_path / "jobs"),
+        loras=[],
+    )
+    monkeypatch.setattr(
+        jobs_module,
+        "validate_style_reference_models",
+        lambda _cfg: None,
+    )
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit(
+            {
+                "prompt": "a styled portrait",
+                "params": {
+                    "loras": [{
+                        "name": character,
+                        "strength": 0.8,
+                        "triggers": ["alice"],
+                    }, {
+                        "name": control,
+                        "strength": 1.5,
+                        "triggers": [],
+                    }],
+                },
+                "style_reference": {"images": ["a" * 32]},
+            },
+            base,
+            lambda _reference_id: "style.png",
+        )
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        render = queue.get(submitted.job_id).render_config(base)
+
+    assert render.loras == [(character, 0.8), (control, 1.5)]
+    assert render.lora_trigger_buckets == (
+        LoraTriggerBucket(character, ("alice",)),
+        LoraTriggerBucket(control, ()),
+    )
+
+
 def test_job_parameters_round_trip_a_lora_stack():
     original = JobParameters.from_json(
         {
             "loras": [
-                {"name": "a.safetensors", "strength": 1.0, "triggers": []}
+                {
+                    "name": "a.safetensors",
+                    "strength": 1.0,
+                    "triggers": [],
+                    "trigger_disabled": True,
+                }
             ]
         }
     )
@@ -2426,6 +2779,31 @@ def test_an_absent_lora_stack_inherits_the_service_adapters():
     cfg = JobParameters().apply(base, "p", "")
 
     assert cfg.resolve_loras() == base.resolve_loras()
+
+
+def test_explore_clears_only_an_inherited_lora_stack():
+    base = WorkflowConfig(job_output_dir="/tmp/jobs")
+
+    cfg = JobParameters(variation_mode="explore").apply_recipe(
+        base,
+        "varied portrait",
+    )
+
+    assert cfg.variation_mode == "explore"
+    assert cfg.resolve_loras() == []
+
+
+def test_explore_rejects_an_explicit_lora_stack():
+    base = WorkflowConfig(job_output_dir="/tmp/jobs", loras=[])
+
+    with pytest.raises(
+        InvalidJobRequest,
+        match="cannot be combined with creative",
+    ):
+        JobParameters(
+            variation_mode="explore",
+            loras=(JobLora("style.safetensors", 0.5, ()),),
+        ).apply_recipe(base, "varied portrait")
 
 
 def test_job_acceptance_enforces_published_lora_trigger_policy(tmp_path):
@@ -2496,6 +2874,42 @@ def test_job_acceptance_enforces_published_lora_trigger_policy(tmp_path):
             },
             base,
         )
+        disabled = queue.submit(
+            {
+                "prompt": "portrait",
+                "params": {
+                    "loras": [
+                        {
+                            "name": name,
+                            "strength": 1,
+                            "triggers": [],
+                            "trigger_disabled": True,
+                        }
+                    ]
+                },
+            },
+            base,
+        )
+        with pytest.raises(
+            InvalidJobRequest,
+            match="cannot disable automatic triggers and select a trigger",
+        ):
+            queue.submit(
+                {
+                    "prompt": "portrait",
+                    "params": {
+                        "loras": [
+                            {
+                                "name": name,
+                                "strength": 1,
+                                "triggers": ["alicia"],
+                                "trigger_disabled": True,
+                            }
+                        ]
+                    },
+                },
+                base,
+            )
         with pytest.raises(InvalidJobRequest, match="unknown request field"):
             queue.submit(
                 {
@@ -2528,6 +2942,10 @@ def test_job_acceptance_enforces_published_lora_trigger_policy(tmp_path):
     assert accepted.parameters.loras == (
         JobLora(name, 1.0, ("alicia",)),
     )
+    assert disabled.parameters.loras == (
+        JobLora(name, 1.0, (), True),
+    )
+    assert disabled.parameters.as_json()["loras"][0]["trigger_disabled"] is True
     assert comparison_job.parameters.loras == (
         JobLora(name, 1.0, ()),
     )
@@ -2636,7 +3054,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 10
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 12
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None

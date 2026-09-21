@@ -38,6 +38,7 @@ flowchart TB
     subgraph Policy
         CFG[config.py]
         PROF[profiles.py]
+        PLAN[planning.py]
         VAL[validation.py]
     end
 
@@ -71,11 +72,14 @@ flowchart TB
     API --> JOBS
     PY --> FLOW
     CFG --> PROF
+    PROF --> PLAN
     CFG --> VAL
+    VAL --> PLAN
     CLI --> BATCH
     CLI --> FLOW
     BATCH --> FLOW
-    JOBS --> FLOW
+    JOBS --> PLAN
+    PLAN --> FLOW
     FLOW --> PIPE
     FLOW --> EDIT
     FLOW --> STAGES
@@ -144,6 +148,11 @@ The public override layer is deliberately narrower than TOML. It maps
 allowlisted generation fields onto the already-resolved service configuration;
 operational paths other than the relative job subdirectory are never accepted
 from clients. `"random"` seeds become concrete before the SQLite transaction.
+Job request schema 11 added optional `performance_mode` and `variation_mode`
+intent fields. Schema 12 adds the ordered `style_reference.images` contract.
+Readers remain compatible with older records; missing intent fields resolve to
+`standard` and `stable`, and existing SQLite rows are never rewritten or
+migrated for either change.
 
 `RuntimeStatus` is a lock-protected snapshot shared between the worker and HTTP
 threads. Its state machine is:
@@ -188,9 +197,67 @@ Model keys are `dit-model` and `text-encoder-model`.
 Identity Edit accepts only role-based `edit-subject-*` and `edit-scene-*`
 keys, which propagate unchanged into the workflow.
 
-Three profiles are exposed publicly: `fast`, `balanced`, and
-`maximum-detail`. Identity Edit is an independent layer that can be enabled on
-`fast` or `balanced`; the tiled-redraw profile rejects it.
+### Intent, policy, and execution plans
+
+`planning.py` is the boundary between product intent and runtime mechanics:
+
+```text
+GenerationIntent
+    -> PolicyResolver
+    -> immutable ExecutionPlan
+    -> workflow executor
+    -> artifacts + provenance
+```
+
+The intent has two independent semantic axes. Performance is `standard` or
+`fast`; variation is `stable` or `explore`. Conditioning capabilities such as
+Identity Edit, Depth Control, and Style Reference are separate typed inputs,
+not extra values on either axis. Profiles still choose deployment defaults and
+enhancement policy, while the resolver compiles the exact foundation model,
+conditioning protocol, adapter lifecycle, denoise program, finish stages,
+review gates, and delivery contract. The plan has a canonical SHA-256
+fingerprint and is written to every generated artifact.
+
+Adapters occupy typed roles rather than one undifferentiated stack:
+
+| Role | Lifecycle | Example |
+| --- | --- | --- |
+| Creative | Static merge | User-selected style |
+| Character | Static merge | Manifest-catalogued character identity |
+| Style/Control | Static merge | Capability-approved creative or semantic LoRA |
+| Protocol | Static merge | Four-step distillation or Ostris Style Reference |
+| Scheduled | Runtime-gated side adapter | SDA during steps `[0, 2)` |
+| Reference control | Capability-owned | Depth or identity protocol |
+
+Fast is a fixed Euler/simple four-step direct-text kernel. Explore is a fixed
+Euler/simple eight-step direct-text kernel that evaluates one shared sigma
+schedule and activates SDA only for the first two steps. Explore excludes
+creative LoRAs; Fast and Explore exclude tiled redraw, reference workflows, negative
+guidance, seed variance, and prompt-adherence shaping until those combinations
+are independently validated. The resolver rejects conflicts before model or
+GPU work. Executors consume the plan and do not select models, schedulers,
+steps, or fallbacks.
+
+Conditioning ownership remains explicit:
+
+| Capability | Input | Resolved execution | Main exclusions |
+| --- | --- | --- | --- |
+| Direct text | Prompt | Profile/default model and selected semantic axes | None beyond the selected plan |
+| Identity Edit | Subject plus optional scene | Identity protocol over a compatible non-tiled profile | Other reference protocols, tiled redraw |
+| Depth Control | One managed image | Fast or fidelity depth protocol | Other reference protocols, Visual Relay, guidance shaping, tiled redraw |
+| Style Reference | One or two ordered managed images, optionally one catalogued character and approved LoRAs | Selected Krea 2 checkpoint and sampling schedule, retained stack then Ostris static adapter, 8 steps, CFG 1 | Unapproved/unregistered LoRAs, multiple characters, Fast/Explore, other references, guidance shaping, tiled redraw, ColorMatch |
+
+Style Reference images are transient job-owned inputs. They are stored in the
+existing managed-reference store and retained while a job is queued or running,
+but never become recipe data. The request envelope and generation manifest use
+schema 12; the submitted-job SQLite schema remains version 2 and needs no data
+migration. Compare and MCP intentionally remain direct-text-only.
+
+Five service profiles are exposed publicly: `fast`, `balanced`,
+`maximum-detail`, `visual-relay`, and `visual-relay-4k`. Semantic Fast
+performance is an intent axis within compatible direct-text profiles, not the
+same concept as the historical `fast` service bundle. Identity Edit is an
+independent layer that can be enabled on compatible non-tiled profiles.
 
 ### Validation and preflight
 
@@ -204,8 +271,16 @@ Validation is split so inexpensive errors fail first:
 | Output | writable state/source-output/job-output/idle-output/probe-output directories and service port |
 
 Disabled stages do not require their models. Identity Edit cannot be combined
-with tiled redraw, and exact width/height must be supplied together as multiples of
-eight.
+with tiled redraw. Style Reference availability requires the selected Krea 2
+checkpoint, Ostris protocol adapter, a Qwen checkpoint containing vision
+weights, and the image VAE. Character classification and non-character
+`style_reference` capability flags are owned by validated server-side LoRA
+collection manifests rather than request data, publishers, or path naming.
+Compatibility is explicit per item so a future collection addition is not
+authorized before its own evaluation. Every selected adapter is required during
+model preflight. The policy rejects incompatible modes before GPU work and
+preflight checks every resolved reference file. Exact width/height must be
+supplied together as multiples of eight.
 
 ## Queue and state architecture
 
@@ -220,6 +295,7 @@ eight.
 | `.krea2pipe-idle-generation.json` | Idle retry and generator ownership state | Atomic replace |
 | `.krea2pipe-theme-progress.json` | Theme index and resolved seeds | Atomic replace |
 | `recipes.json` | Immutable Original recipe, named recipes, and active default pointer | Atomic replace |
+| `identity-references/` | Content-addressed managed images shared by Identity, Depth, and Style Reference jobs | Protected while queued/running |
 | `thumbnails/` | Derived WebP cache | Disposable |
 
 Source/theme, submitted-job, and generated idle images use separate configured

@@ -212,7 +212,7 @@ async function mount() {
 }
 
 describe("studio shell", () => {
-  it("unifies visual guidance and uploads/removes a depth reference", async () => {
+  it("supports visual guidance and one or two Style References", async () => {
     let harness = await mount();
     expect(harness.container.querySelector("#settings-structure")).toBeNull();
     expect(
@@ -232,6 +232,269 @@ describe("studio shell", () => {
         structure_control: STRUCTURE_CONTROL,
       },
     });
+
+    {
+      vi.mocked(api.defaults).mockResolvedValue({
+        ...DEFAULTS,
+        options: {
+          ...DEFAULTS.options,
+          models: [
+            ...DEFAULTS.options.models,
+            "krea2_turbo_bf16.safetensors",
+          ],
+          style_reference: {
+            available: true,
+            min_images: 1,
+            max_images: 2,
+            max_upload_bytes: 20 * 1024 * 1024,
+          },
+        },
+      });
+      const ids = ["a".repeat(32), "b".repeat(32)];
+      const upload = vi.spyOn(api, "uploadStyleReference")
+        .mockResolvedValueOnce({
+          reference: {
+            id: ids[0],
+            url: `/v1/identity-references/${ids[0]}`,
+            thumbnail_url:
+              `/v1/identity-references/${ids[0]}/thumbnail`,
+            width: 1200,
+            height: 800,
+          },
+        })
+        .mockResolvedValueOnce({
+          reference: {
+            id: ids[1],
+            url: `/v1/identity-references/${ids[1]}`,
+            thumbnail_url:
+              `/v1/identity-references/${ids[1]}/thumbnail`,
+            width: 900,
+            height: 1200,
+          },
+        })
+        .mockResolvedValueOnce({
+          reference: {
+            id: ids[1],
+            url: `/v1/identity-references/${ids[1]}`,
+            thumbnail_url:
+              `/v1/identity-references/${ids[1]}/thumbnail`,
+            width: 900,
+            height: 1200,
+          },
+        });
+      const submit = vi.spyOn(api, "submitJob").mockResolvedValue({
+        job: {
+          id: "style-job",
+          state: "queued",
+          request: { prompt: "Styled scene" },
+          attempts: 0,
+          created_at: "",
+          started_at: null,
+          finished_at: null,
+          result: null,
+          error: null,
+          url: "/v1/jobs/style-job",
+        },
+      });
+      let harness = await mount();
+      await harness.act(() =>
+        harness.container
+          .querySelector<HTMLButtonElement>("#settings-style-heading button")
+          ?.click()
+      );
+      const toggle = harness.container.querySelector<HTMLInputElement>(
+        "#style-reference-enabled",
+      )!;
+      await harness.act(() => toggle.click());
+
+      expect(toggle.checked).toBe(true);
+      expect(harness.container.querySelector("#style-stack")).toBeNull();
+      expect(
+        harness.container.querySelector<HTMLButtonElement>(
+          '[aria-labelledby="performance-mode-label"] button',
+        )?.disabled,
+      ).toBe(true);
+
+      const uploadFile = async (name: string) => {
+        const input = harness.container.querySelector<HTMLInputElement>(
+          "#style-reference-add",
+        )!;
+        const file = new File(["pixels"], name, { type: "image/png" });
+        Object.defineProperty(input, "files", {
+          configurable: true,
+          value: [file],
+        });
+        await harness.act(async () => {
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+          await Promise.resolve();
+        });
+        return file;
+      };
+
+      const first = await uploadFile("first.png");
+      expect(upload).toHaveBeenNthCalledWith(1, first);
+      expect(harness.container.textContent).toContain("1200 × 800");
+      const second = await uploadFile("second.png");
+      expect(upload).toHaveBeenNthCalledWith(2, second);
+      expect(
+        harness.container.querySelectorAll(
+          ".style-reference__list .structure-control__card",
+        ),
+      ).toHaveLength(2);
+      const firstPreview =
+        harness.container.querySelector<HTMLImageElement>(
+          ".style-reference__list img",
+        )!;
+      await harness.act(() => {
+        firstPreview.dispatchEvent(new Event("error"));
+      });
+      expect(firstPreview.src.endsWith(
+        `/v1/identity-references/${ids[0]}`,
+      )).toBe(true);
+      expect(harness.container.textContent).not.toContain(
+        "Reference unavailable · replace or remove",
+      );
+      await harness.act(() => {
+        firstPreview.dispatchEvent(new Event("error"));
+      });
+      expect(harness.container.textContent).toContain(
+        "Reference unavailable · replace or remove",
+      );
+      const unavailablePrompt =
+        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!;
+      await harness.act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        )?.set?.call(unavailablePrompt, "Styled scene");
+        unavailablePrompt.dispatchEvent(
+          new Event("input", { bubbles: true }),
+        );
+      });
+      await harness.act(async () => {
+        harness.container
+          .querySelector<HTMLButtonElement>(".button--generate")
+          ?.click();
+        await Promise.resolve();
+      });
+      expect(submit).not.toHaveBeenCalled();
+      await harness.act(() => {
+        firstPreview.dispatchEvent(new Event("load"));
+      });
+      expect(harness.container.textContent).not.toContain(
+        "Reference unavailable · replace or remove",
+      );
+      const replacement = harness.container.querySelector<HTMLInputElement>(
+        ".style-reference__list .structure-control__card input[type=file]",
+      )!;
+      const duplicate = new File(["duplicate"], "duplicate.png", {
+        type: "image/png",
+      });
+      Object.defineProperty(replacement, "files", {
+        configurable: true,
+        value: [duplicate],
+      });
+      await harness.act(async () => {
+        replacement.dispatchEvent(new Event("change", { bubbles: true }));
+        await Promise.resolve();
+      });
+      expect(upload).toHaveBeenNthCalledWith(3, duplicate);
+      expect(harness.container.textContent).toContain(
+        "Choose a different second reference image.",
+      );
+      expect(
+        [...harness.container.querySelectorAll<HTMLImageElement>(
+          ".style-reference__list img",
+        )].map((image) => image.src),
+      ).toEqual([
+        expect.stringContaining(ids[0]),
+        expect.stringContaining(ids[1]),
+      ]);
+
+      const swap = [...harness.container.querySelectorAll<HTMLButtonElement>(
+        ".style-reference__footer button",
+      )].find((button) => button.textContent?.includes("Swap order"))!;
+      await harness.act(() => swap.click());
+      const prompt = harness.container.querySelector<HTMLTextAreaElement>(
+        "#prompt",
+      )!;
+      await harness.act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        )?.set?.call(prompt, "Styled scene");
+        prompt.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await harness.act(async () => {
+        harness.container
+          .querySelector<HTMLButtonElement>(".button--generate")
+          ?.click();
+        await Promise.resolve();
+      });
+
+      expect(submit.mock.calls[0]?.[0]).toMatchObject({
+        prompt: "Styled scene",
+        style_reference: { images: [ids[1], ids[0]] },
+        params: {
+          performance_mode: "standard",
+          variation_mode: "stable",
+          model: "base.safetensors",
+          steps: 8,
+          cfg: 1,
+          sampler: "er_sde",
+          scheduler: "simple",
+          loras: [],
+        },
+      });
+
+      window.dispatchEvent(new Event("pagehide"));
+      harness.unmount();
+      harness = await mount();
+      await harness.act(() =>
+        harness.container
+          .querySelector<HTMLButtonElement>("#settings-style-heading button")
+          ?.click()
+      );
+      expect(
+        harness.container.querySelector<HTMLInputElement>(
+          "#style-reference-enabled",
+        )?.checked,
+      ).toBe(true);
+      expect(
+        harness.container.querySelectorAll(
+          ".style-reference__list .structure-control__card",
+        ),
+      ).toHaveLength(2);
+      harness.unmount();
+      vi.mocked(api.defaults).mockResolvedValue({
+        ...DEFAULTS,
+        options: {
+          ...DEFAULTS.options,
+          style_reference: {
+            available: false,
+            min_images: 1,
+            max_images: 2,
+            max_upload_bytes: 20 * 1024 * 1024,
+          },
+        },
+      });
+      harness = await mount();
+      await harness.act(() =>
+        harness.container
+          .querySelector<HTMLButtonElement>("#settings-style-heading button")
+          ?.click()
+      );
+      const unavailableToggle =
+        harness.container.querySelector<HTMLInputElement>(
+          "#style-reference-enabled",
+        )!;
+      expect(unavailableToggle.checked).toBe(true);
+      expect(unavailableToggle.disabled).toBe(false);
+      await harness.act(() => unavailableToggle.click());
+      expect(unavailableToggle.checked).toBe(false);
+      harness.unmount();
+      window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
+    }
     const id = "a".repeat(32);
     let finishUpload:
       | ((value: Awaited<ReturnType<typeof api.uploadStructureReference>>) => void)
@@ -367,6 +630,90 @@ describe("studio shell", () => {
       harness.container.querySelector("input#structure-reference"),
     ).not.toBeNull();
     expect(guidanceSwitch.checked).toBe(true);
+    harness.unmount();
+  });
+
+  it("restores uploaded visual guidance after Style Reference is disabled", async () => {
+    const referenceId = "d".repeat(32);
+    window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify({
+      recipeId: "default",
+      values: {
+        model: "base.safetensors",
+        visualRelayMode: "off",
+        structureControlType: "depth",
+        structureControlMode: "fast",
+        structureControlStrength: "1",
+      },
+      structureControl: {
+        reference: {
+          id: referenceId,
+          url: `/v1/identity-references/${referenceId}`,
+          thumbnail_url:
+            `/v1/identity-references/${referenceId}/thumbnail`,
+          width: 1200,
+          height: 800,
+        },
+      },
+      styleReference: { enabled: false, references: [] },
+      visualGuidance: {
+        source: "reference",
+        lastSource: "reference",
+        lastRelayMode: "fast",
+      },
+    }));
+    vi.mocked(api.defaults).mockResolvedValue({
+      ...DEFAULTS,
+      options: {
+        ...DEFAULTS.options,
+        models: [
+          ...DEFAULTS.options.models,
+          "krea2_turbo_bf16.safetensors",
+        ],
+        style_reference: {
+          available: true,
+          min_images: 1,
+          max_images: 2,
+          max_upload_bytes: 20 * 1024 * 1024,
+        },
+      },
+    });
+
+    const harness = await mount();
+    expect(
+      harness.container.querySelector<HTMLInputElement>(
+        "#visual-guidance-enabled",
+      )?.checked,
+    ).toBe(true);
+    expect(
+      harness.container.querySelector<HTMLImageElement>(
+        ".structure-control__card img",
+      )?.src,
+    ).toContain(referenceId);
+
+    await harness.act(() =>
+      harness.container
+        .querySelector<HTMLButtonElement>("#settings-style-heading button")
+        ?.click()
+    );
+    const styleToggle = harness.container.querySelector<HTMLInputElement>(
+      "#style-reference-enabled",
+    )!;
+    await harness.act(() => styleToggle.click());
+    expect(
+      harness.container.querySelector("#visual-guidance-enabled"),
+    ).toBeNull();
+
+    await harness.act(() => styleToggle.click());
+    expect(
+      harness.container.querySelector<HTMLInputElement>(
+        "#visual-guidance-enabled",
+      )?.checked,
+    ).toBe(true);
+    expect(
+      harness.container.querySelector<HTMLImageElement>(
+        ".structure-control__card img",
+      )?.src,
+    ).toContain(referenceId);
     harness.unmount();
   });
 

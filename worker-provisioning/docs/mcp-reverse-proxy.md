@@ -99,6 +99,16 @@ Caddy overwrites `X-Auth-Realm`, checks the `mcp/client` role, disables browser
 redirects, strips `X-Api-Key`, `X-Auth-Realm`, and `Authorization`, and rewrites
 the upstream `Host` to the loopback authority accepted by the MCP SDK.
 
+The same Krea2 site normally proxies Studio and `/v1/*` to the loopback REST
+listener. Its catch-all proxy must also replace the upstream `Host` so the REST
+listener's DNS-rebinding guard accepts only its configured local authority:
+
+```caddyfile
+reverse_proxy 127.0.0.1:8787 {
+	header_up Host 127.0.0.1:8787
+}
+```
+
 ## Rotate or revoke
 
 Use a new 24-character ID for every rotation. Reusing an existing ID does not

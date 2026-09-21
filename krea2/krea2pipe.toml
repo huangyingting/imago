@@ -163,6 +163,7 @@ seed = "random"
 # Absolute model-library root containing diffusion_models, text_encoders, vae, loras,
 # upscale_models, and SEEDVR2
 model-root = "/data/ComfyUI/models"
+decode-vae = "qwen_image_vae.safetensors"
 
 # --- Tiled redraw ---
 # Integer seed or 'random' (chosen once at startup)

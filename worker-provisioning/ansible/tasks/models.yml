@@ -44,7 +44,7 @@
       - model_asset.destination is match('^[A-Za-z0-9._ /-]+$')
       - model_asset.size_bytes | int > 0
       - model_asset.sha256 is match('^[0-9a-f]{64}$')
-      - model_asset.authentication | default('') in ['', 'civitai']
+      - model_asset.authentication | default('') in ['', 'civitai', 'huggingface']
     fail_msg: "Invalid model manifest entry: {{ model_asset.name | default('unnamed') }}"
     quiet: true
   loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"
@@ -130,6 +130,50 @@
       0400 or 0600.
     quiet: true
   when: civitai_token_file_status is not skipped
+
+- name: Require a controller-side Hugging Face token file
+  ansible.builtin.assert:
+    that:
+      - huggingface_token_file is defined
+      - huggingface_token_file | length > 0
+    fail_msg: >-
+      A Hugging Face token file is required for private model downloads. Pass
+      HuggingFaceToken to deploy.ps1 or set huggingface_token_file in the
+      ignored inventory.
+    quiet: true
+  when: >-
+    (comfyui_model_assets + comfyui_lora_assets)
+    | selectattr('authentication', 'defined')
+    | selectattr('authentication', 'equalto', 'huggingface')
+    | list
+    | length > 0
+
+- name: Inspect the controller-side Hugging Face token file
+  become: false
+  ansible.builtin.stat:
+    path: "{{ huggingface_token_file }}"
+    get_checksum: false
+  delegate_to: localhost
+  register: huggingface_token_file_status
+  when: >-
+    (comfyui_model_assets + comfyui_lora_assets)
+    | selectattr('authentication', 'defined')
+    | selectattr('authentication', 'equalto', 'huggingface')
+    | list
+    | length > 0
+
+- name: Require a protected Hugging Face token file
+  ansible.builtin.assert:
+    that:
+      - huggingface_token_file_status.stat.exists
+      - huggingface_token_file_status.stat.isreg
+      - huggingface_token_file_status.stat.mode in ['0400', '0600']
+      - huggingface_token_file_status.stat.size | int > 0
+    fail_msg: >-
+      huggingface_token_file must be a non-empty controller-side file with
+      mode 0400 or 0600.
+    quiet: true
+  when: huggingface_token_file_status is not skipped
 
 - name: Create the ComfyUI model root
   ansible.builtin.file:
