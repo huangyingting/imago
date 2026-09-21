@@ -1257,6 +1257,34 @@ class RaidContractTests(unittest.TestCase):
             else:
                 self.assertNotIn("trigger_policy", sources[item_id])
 
+    def test_style_metadata_documents_specialty_aware_capabilities(self):
+        metadata = json.loads(
+            STYLE_METADATA_PATH.read_text(encoding="utf-8")
+        )
+        sources = {item["id"]: item for item in metadata["items"]}
+
+        self.assertEqual(len(sources), 30)
+        for source in sources.values():
+            self.assertTrue(source["guidance"])
+            self.assertTrue(
+                source["translations"]["zh-CN"]["guidance"]
+            )
+
+        expected_capabilities = {
+            "atmospheric-photography": "visible sun shafts",
+            "v0id": "lighting effect",
+            "krea2-midjourney": "aluminum robot",
+            "candid": "spontaneous action",
+            "kreakult": "non-human ruins",
+            "gemlight-beyond-the-veil": "black organic/root architecture",
+            "gemlight-aurelia-mirage": "monumental glass orbs",
+            "gemlight-emerald-reverie": "recommended Gemlight default",
+            "gemlight-opaldream": "bright aquatic opal",
+            "wetness": "bidirectional material control",
+        }
+        for item_id, capability in expected_capabilities.items():
+            self.assertIn(capability, sources[item_id]["guidance"])
+
     def test_lora_evaluation_contracts_are_complete_and_installed(self):
         expected = {
             "characters": ("girlslike", 0),
