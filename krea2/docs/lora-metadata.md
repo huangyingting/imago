@@ -209,6 +209,13 @@ by full SHA-256. Every character has one required name trigger in
 uses 1.0 in showcase images, and warns that values above 2.0 can visibly
 distort faces.
 
+Two private externally trained adapters are published in
+[`huangyingting/krea2-character-lokrs`](https://huggingface.co/huangyingting/krea2-character-lokrs):
+Azhua WAXA V1 defaults to 1.3, and Huangyangtiantian WAXA C1 defaults to 0.7.
+Their matched-seed probe sheets and metrics are stored beside the weights.
+Azhua has substantial clothing leakage at higher strengths; Huangyangtiantian
+is cleanest near 0.7 and becomes artifact-prone at 1.3.
+
 Ten independent character adapters from Civitai are enabled after matched
 ten-scenario identity probes: Nana: Ming Zhu (0.85), Zixuan: Golden Magnolia
 (1.0), BSS Mila (1.0), Vivian: Shanghai Noir (1.0), Xiao Xi: Hangzhou Morning
