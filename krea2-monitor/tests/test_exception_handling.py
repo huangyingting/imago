@@ -1658,6 +1658,29 @@ class RuntimeSafetyTests(unittest.TestCase):
         self.assertTrue(state.data["cloud_recovery_issued"])
         self.assertEqual(state.data["recovery_started_at"], 1000)
 
+    def test_inactive_service_gets_one_cloud_recovery(self):
+        controller = Mock()
+        controller.get_power_state.return_value = PowerState("PowerState/running")
+        state = FakeState()
+
+        with (
+            patch("monitor.VmController", return_value=controller),
+            patch("monitor.check_service_state", return_value="inactive"),
+            patch("monitor.restart_service", return_value=True) as restart_service,
+            patch("monitor.time.time", return_value=1000),
+        ):
+            monitor.process_vm(
+                self.vm_config,
+                self.global_config,
+                self.credential_cache,
+                self.credentials,
+                state,
+            )
+
+        restart_service.assert_called_once_with(controller, "krea2")
+        self.assertTrue(state.data["cloud_recovery_issued"])
+        self.assertEqual(state.data["recovery_started_at"], 1000)
+
     def test_second_failed_state_locks_out_before_deallocation(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
