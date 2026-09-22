@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import os
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Literal
 
 
 DEPLOYMENT_MARKER_ENV = "KREA2PIPE_DEPLOY_MARKER"
 DEPLOYMENT_JOURNAL_ENV = "KREA2PIPE_DEPLOY_JOURNAL"
+MCP_DEPLOYMENT_PROTOCOL_VERSION = "2025-11-25"
 DeploymentPhase = Literal["drain", "starting", "legacy", "malformed"]
 
 
@@ -85,3 +90,85 @@ def deployment_transaction_abandoned(journal: Path | None) -> bool:
     if len(parts) != 2 or parts[0] != "transaction-active":
         return True
     return _pid_state(parts[1]) != "live"
+
+
+def probe_mcp_endpoint(
+    url: str,
+    *,
+    startup_timeout: float = 15.0,
+    request_timeout: float = 2.0,
+    retry_interval: float = 0.25,
+) -> None:
+    """Verify MCP initialization, allowing its listener time to start."""
+    if startup_timeout <= 0:
+        raise ValueError("startup_timeout must be positive")
+    if request_timeout <= 0:
+        raise ValueError("request_timeout must be positive")
+    if retry_interval <= 0:
+        raise ValueError("retry_interval must be positive")
+
+    body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": MCP_DEPLOYMENT_PROTOCOL_VERSION,
+                "capabilities": {},
+                "clientInfo": {
+                    "name": "krea2-deployment-probe",
+                    "version": "1",
+                },
+            },
+        }
+    ).encode()
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    deadline = time.monotonic() + startup_timeout
+    last_error: BaseException | None = None
+
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("MCP endpoint did not become ready") from last_error
+        try:
+            with urllib.request.urlopen(
+                request,
+                timeout=min(request_timeout, remaining),
+            ) as response:
+                status = response.status
+                result = json.load(response)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in {404, 408, 425, 429, 500, 502, 503, 504}:
+                raise RuntimeError(
+                    f"MCP endpoint rejected initialization with HTTP {exc.code}"
+                ) from exc
+            last_error = exc
+        except (OSError, urllib.error.URLError) as exc:
+            last_error = exc
+        else:
+            if status != 200:
+                raise RuntimeError(
+                    f"MCP endpoint returned unexpected HTTP status {status}"
+                )
+            if (
+                not isinstance(result, dict)
+                or result.get("id") != 1
+                or not isinstance(result.get("result"), dict)
+            ):
+                raise RuntimeError(
+                    "MCP endpoint returned an invalid initialization response"
+                )
+            return
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("MCP endpoint did not become ready") from last_error
+        time.sleep(min(retry_interval, remaining))

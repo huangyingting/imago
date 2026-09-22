@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import subprocess
+import urllib.error
 from pathlib import Path
+
+import pytest
+
+from krea2pipe import deployment
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,9 +103,7 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert "loopback_http_url(args.mcp_host, args.mcp_port)" in script
     assert "urllib.request.urlopen" in script
     assert "health check failed" in script
-    assert '"method": "initialize"' in script
-    assert '"protocolVersion": "2025-11-25"' in script
-    assert '"Accept": "application/json, text/event-stream"' in script
+    assert "from krea2pipe.deployment import probe_mcp_endpoint" in script
     assert '"${MCP_URL}"' in script
     assert "MCP check failed" in script
     assert '"${APP_HOME}/bin/uv" sync' in script
@@ -112,6 +116,80 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'install -m 0644 <(render_unit) "${UNIT_PATH}"' in script
     assert 'sources = ["/data/krea2/prompts/**/*.txt"]' in script
     assert "systemctl enable --now" in script
+
+
+class _McpProbeResponse:
+    status = 200
+
+    def __init__(self, body: dict[str, object]) -> None:
+        self._body = json.dumps(body).encode()
+
+    def __enter__(self) -> _McpProbeResponse:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def read(self, _size: int = -1) -> bytes:
+        return self._body
+
+
+def test_mcp_deployment_probe_retries_until_listener_is_ready(monkeypatch):
+    attempts = 0
+
+    def open_probe(request, *, timeout):
+        nonlocal attempts
+        attempts += 1
+        assert request.full_url == "http://127.0.0.1:8790/mcp"
+        assert 0 < timeout <= 2
+        payload = json.loads(request.data)
+        assert payload["method"] == "initialize"
+        assert (
+            payload["params"]["protocolVersion"]
+            == deployment.MCP_DEPLOYMENT_PROTOCOL_VERSION
+        )
+        if attempts == 1:
+            raise urllib.error.URLError("listener is still starting")
+        return _McpProbeResponse(
+            {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {}}}
+        )
+
+    monkeypatch.setattr(deployment.urllib.request, "urlopen", open_probe)
+    monkeypatch.setattr(deployment.time, "sleep", lambda _seconds: None)
+
+    deployment.probe_mcp_endpoint(
+        "http://127.0.0.1:8790/mcp",
+        startup_timeout=1,
+    )
+
+    assert attempts == 2
+
+
+def test_mcp_deployment_probe_does_not_retry_invalid_protocol_response(
+    monkeypatch,
+):
+    attempts = 0
+
+    def open_probe(_request, *, timeout):
+        nonlocal attempts
+        attempts += 1
+        assert timeout > 0
+        return _McpProbeResponse(
+            {"jsonrpc": "2.0", "id": 1, "error": {"code": -32600}}
+        )
+
+    monkeypatch.setattr(deployment.urllib.request, "urlopen", open_probe)
+
+    with pytest.raises(
+        RuntimeError,
+        match="invalid initialization response",
+    ):
+        deployment.probe_mcp_endpoint(
+            "http://127.0.0.1:8790/mcp",
+            startup_timeout=1,
+        )
+
+    assert attempts == 1
 
 
 def test_upgrade_stages_before_stop_and_switches_current_atomically():

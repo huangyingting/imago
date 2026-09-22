@@ -1232,43 +1232,12 @@ while True:
         systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
         rollback_deployment "${SERVICE_NAME}.service health check failed."
     fi
-    if [[ -n "${MCP_URL}" ]] && ! timeout 15 runuser -u "${SERVICE_USER}" -- env \
+    if [[ -n "${MCP_URL}" ]] && ! timeout 20 runuser -u "${SERVICE_USER}" -- env \
         HOME="${APP_HOME}" \
         "${STAGED_RELEASE}/.venv/bin/python" \
-        -c 'import json
-import sys
-import urllib.request
-
-body = json.dumps(
-    {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": "2025-11-25",
-            "capabilities": {},
-            "clientInfo": {
-                "name": "krea2-deployment-probe",
-                "version": "1",
-            },
-        },
-    }
-).encode()
-request = urllib.request.Request(
-    sys.argv[1],
-    data=body,
-    headers={
-        "Accept": "application/json, text/event-stream",
-        "Content-Type": "application/json",
-    },
-    method="POST",
-)
-with urllib.request.urlopen(request, timeout=10) as response:
-    result = json.load(response)
-if response.status != 200 or result.get("id") != 1:
-    raise SystemExit(1)
-if not isinstance(result.get("result"), dict):
-    raise SystemExit(1)' \
+        -c 'import sys
+from krea2pipe.deployment import probe_mcp_endpoint
+probe_mcp_endpoint(sys.argv[1])' \
         "${MCP_URL}"; then
         systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
         rollback_deployment "${SERVICE_NAME}.service MCP check failed."
