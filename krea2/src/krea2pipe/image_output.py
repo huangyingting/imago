@@ -7,6 +7,7 @@ import os
 import socket
 import tempfile
 from collections.abc import Mapping
+from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,9 @@ from . import metadata as image_metadata
 from .image_ops import tensor_to_pil
 
 logger = logging.getLogger(__name__)
+
+_JPEG_MAX_EXIF_BYTES = 65_531
+_JPEG_PROMPT_TRUNCATION_SUFFIX = "... [truncated for JPEG EXIF]"
 
 
 def _sanitize(name: str) -> str:
@@ -53,6 +57,145 @@ def resolve_output_target(
             f"output subdirectory escapes output-dir: {target_dir}"
         ) from exc
     return target_dir, basename
+
+
+def _truncate_text(value: str, limit: int) -> str:
+    if len(value) <= limit:
+        return value
+    if limit <= len(_JPEG_PROMPT_TRUNCATION_SUFFIX):
+        return _JPEG_PROMPT_TRUNCATION_SUFFIX[:limit]
+    return value[: limit - len(_JPEG_PROMPT_TRUNCATION_SUFFIX)] + (
+        _JPEG_PROMPT_TRUNCATION_SUFFIX
+    )
+
+
+def _truncate_manifest_prompt(
+    manifest: Mapping[str, Any],
+    limit: int,
+) -> dict[str, Any]:
+    truncated = deepcopy(manifest)
+    prompt = truncated.get("prompt")
+    if isinstance(prompt, dict):
+        for key in ("positive", "user", "negative", "rendered_positive"):
+            value = prompt.get(key)
+            if isinstance(value, str):
+                prompt[key] = _truncate_text(value, limit)
+        expansion = prompt.get("expansion")
+        if isinstance(expansion, dict):
+            for key in ("theme", "system_prompt"):
+                value = expansion.get(key)
+                if isinstance(value, str):
+                    expansion[key] = _truncate_text(value, limit)
+    image = truncated.get("image")
+    if isinstance(image, dict):
+        image["metadata_truncated"] = True
+    return truncated
+
+
+def _truncate_a1111_prompts(parameters: str, limit: int) -> str:
+    positive, separator, remainder = parameters.partition("\nNegative prompt: ")
+    if not separator:
+        return _truncate_text(parameters, limit)
+    negative, steps_separator, settings = remainder.partition("\nSteps: ")
+    return (
+        f"{_truncate_text(positive, limit)}{separator}"
+        f"{_truncate_text(negative, limit)}"
+        f"{steps_separator}{settings}"
+    )
+
+
+def _build_exif(
+    manifest_text: str | None,
+    parameters: str | None,
+) -> bytes:
+    import piexif
+    import piexif.helper
+
+    exif: dict[str, dict[int, bytes]] = {}
+    if manifest_text:
+        exif["0th"] = {
+            piexif.ImageIFD.ImageDescription:
+                manifest_text.encode("utf-8")
+        }
+    if parameters:
+        exif["Exif"] = {
+            piexif.ExifIFD.UserComment:
+                piexif.helper.UserComment.dump(
+                    parameters,
+                    encoding="unicode",
+                )
+        }
+    return piexif.dump(exif)
+
+
+def _jpeg_exif(
+    manifest: Mapping[str, Any] | None,
+    parameters: str | None,
+) -> bytes:
+    manifest_text = (
+        image_metadata.encode_manifest(manifest)
+        if manifest is not None
+        else None
+    )
+    encoded = _build_exif(manifest_text, parameters)
+    if len(encoded) <= _JPEG_MAX_EXIF_BYTES:
+        return encoded
+
+    prompt_lengths = [len(parameters or "")]
+    if manifest is not None:
+        prompt = manifest.get("prompt")
+        if isinstance(prompt, Mapping):
+            prompt_lengths.extend(
+                len(value)
+                for value in prompt.values()
+                if isinstance(value, str)
+            )
+            expansion = prompt.get("expansion")
+            if isinstance(expansion, Mapping):
+                prompt_lengths.extend(
+                    len(value)
+                    for value in expansion.values()
+                    if isinstance(value, str)
+                )
+
+    low = 0
+    high = max(prompt_lengths, default=0)
+    best: bytes | None = None
+    best_limit = 0
+    while low <= high:
+        limit = (low + high) // 2
+        truncated_manifest = (
+            _truncate_manifest_prompt(manifest, limit)
+            if manifest is not None
+            else None
+        )
+        truncated_parameters = (
+            _truncate_a1111_prompts(parameters, limit)
+            if parameters is not None
+            else None
+        )
+        candidate = _build_exif(
+            image_metadata.encode_manifest(truncated_manifest)
+            if truncated_manifest is not None
+            else None,
+            truncated_parameters,
+        )
+        if len(candidate) <= _JPEG_MAX_EXIF_BYTES:
+            best = candidate
+            best_limit = limit
+            low = limit + 1
+        else:
+            high = limit - 1
+
+    if best is None:
+        raise ValueError(
+            "JPEG metadata exceeds the EXIF size limit after prompt truncation"
+        )
+    logger.warning(
+        "truncated embedded prompt metadata to %d characters for JPEG EXIF",
+        best_limit,
+    )
+    return best
 
 
 def save_image_batch(
@@ -94,17 +237,19 @@ def save_image_batch(
             )
             collision += 1
         image_file = tensor_to_pil(image, index)
+        image_manifest = None
         manifest_text = None
         if generation_manifest is not None:
+            image_manifest = image_metadata.manifest_for_image(
+                generation_manifest,
+                stage=image_stage,
+                batch_index=index,
+                width=image.shape[2],
+                height=image.shape[1],
+                image_format=extension,
+            )
             manifest_text = image_metadata.encode_manifest(
-                image_metadata.manifest_for_image(
-                    generation_manifest,
-                    stage=image_stage,
-                    batch_index=index,
-                    width=image.shape[2],
-                    height=image.shape[1],
-                    image_format=extension,
-                )
+                image_manifest
             )
         descriptor, temporary = tempfile.mkstemp(
             prefix=f".{basename}-",
@@ -142,24 +287,11 @@ def save_image_batch(
                     "quality": quality,
                 }
                 if metadata or manifest_text:
-                    import piexif
-                    import piexif.helper
-
-                    exif: dict[str, dict[int, bytes]] = {}
-                    if manifest_text:
-                        exif["0th"] = {
-                            piexif.ImageIFD.ImageDescription:
-                                manifest_text.encode("utf-8")
-                        }
-                    if metadata:
-                        exif["Exif"] = {
-                            piexif.ExifIFD.UserComment:
-                                piexif.helper.UserComment.dump(
-                                    metadata,
-                                    encoding="unicode",
-                                )
-                        }
-                    save_options["exif"] = piexif.dump(exif)
+                    save_options["exif"] = (
+                        _jpeg_exif(image_manifest, metadata)
+                        if image_format == "JPEG"
+                        else _build_exif(manifest_text, metadata)
+                    )
                 image_file.save(
                     temporary,
                     format=image_format,
