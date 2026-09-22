@@ -250,6 +250,80 @@ def test_save_image_jpeg_with_metadata(tmp_path):
         assert "a prompt".encode("utf-16-be") in img.info.get("exif", b"")
 
 
+def test_save_image_jpeg_truncates_oversized_prompt_metadata(tmp_path, caplog):
+    import piexif
+    import piexif.helper
+
+    from krea2pipe.workflow import WorkflowConfig
+
+    prompt = "highly detailed subject " * 1_000
+    cfg = WorkflowConfig(prompt=prompt)
+    manifest = metadata.build_generation_manifest(cfg, prompt, 64, 64)
+    parameters = image_output.build_a1111_parameters(
+        prompt, "", cfg.steps, cfg.sampler_name, cfg.cfg, cfg.seed,
+        64, 64, cfg.dit_model_name,
+    )
+
+    (path,) = image_output.save_image_batch(
+        torch.rand(1, 64, 64, 3),
+        str(tmp_path),
+        "large-metadata",
+        extension="jpg",
+        metadata=parameters,
+        generation_manifest=manifest,
+    )
+
+    restored = metadata.read_generation_manifest(path)
+    assert restored is not None
+    assert restored["prompt"]["positive"].endswith(
+        image_output._JPEG_PROMPT_TRUNCATION_SUFFIX
+    )
+    assert restored["prompt"]["user"].endswith(
+        image_output._JPEG_PROMPT_TRUNCATION_SUFFIX
+    )
+    assert restored["image"]["metadata_truncated"] is True
+    exif = piexif.load(path)
+    assert len(exif["0th"][piexif.ImageIFD.ImageDescription]) < len(
+        metadata.encode_manifest(manifest)
+    )
+    user_comment = piexif.helper.UserComment.load(
+        exif["Exif"][piexif.ExifIFD.UserComment]
+    )
+    assert image_output._JPEG_PROMPT_TRUNCATION_SUFFIX in user_comment
+    assert manifest["prompt"]["positive"] == prompt
+    assert parameters.startswith(prompt)
+    assert "truncated embedded prompt metadata" in caplog.text
+
+
+def test_save_image_png_keeps_oversized_prompt_metadata(tmp_path):
+    from PIL import Image
+    from krea2pipe.workflow import WorkflowConfig
+
+    prompt = "highly detailed subject " * 1_000
+    cfg = WorkflowConfig(prompt=prompt)
+    manifest = metadata.build_generation_manifest(cfg, prompt, 64, 64)
+    parameters = image_output.build_a1111_parameters(
+        prompt, "", cfg.steps, cfg.sampler_name, cfg.cfg, cfg.seed,
+        64, 64, cfg.dit_model_name,
+    )
+
+    (path,) = image_output.save_image_batch(
+        torch.rand(1, 16, 16, 3),
+        str(tmp_path),
+        "large-metadata",
+        extension="png",
+        metadata=parameters,
+        generation_manifest=manifest,
+    )
+
+    with Image.open(path) as image:
+        assert image.info["parameters"] == parameters
+    restored = metadata.read_generation_manifest(path)
+    assert restored is not None
+    assert restored["prompt"]["positive"] == prompt
+    assert "metadata_truncated" not in restored["image"]
+
+
 @pytest.mark.parametrize("extension", ["jpg", "webp"])
 def test_metadata_is_written_during_initial_encoding(tmp_path, monkeypatch, extension):
     import piexif
