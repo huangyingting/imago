@@ -288,6 +288,12 @@ async function openSection(harness: RenderHarness, id: string) {
   if (toggle?.getAttribute("aria-expanded") === "false") {
     await harness.act(() => toggle.click());
   }
+  if (id === "settings-generation") {
+    const advanced = harness.container.querySelector<HTMLButtonElement>("#generation-advanced-toggle");
+    if (advanced?.getAttribute("aria-expanded") === "false") {
+      await harness.act(() => advanced.click());
+    }
+  }
 }
 
 async function chooseSelectOption(
@@ -624,7 +630,7 @@ describe("Studio recipes", () => {
 
   it("reveals invalid settings before opening the recipe editor", async () => {
     const { harness } = await mount();
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     const cfg = harness.container.querySelector<HTMLInputElement>("#cfg")!;
     await harness.act(() => {
       setNativeValue(cfg, "invalid");
@@ -775,7 +781,7 @@ describe("Studio recipes", () => {
 
     await chooseRecipe(harness);
     await openSection(harness, "settings-upscale");
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     expect(harness.container.querySelector("#size-preset")?.textContent)
       .toContain("2:3");
 
@@ -835,7 +841,7 @@ describe("Studio recipes", () => {
   it("closes the switch dialog before focusing invalid recipe settings", async () => {
     const { harness } = await mount();
     await chooseRecipe(harness);
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     const cfg = harness.container.querySelector<HTMLInputElement>("#cfg")!;
     await harness.act(() => {
       setNativeValue(cfg, "invalid");
@@ -856,7 +862,7 @@ describe("Studio recipes", () => {
 
   it("closes Save copy & switch before focusing invalid settings", async () => {
     const { harness } = await mount();
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     const cfg = harness.container.querySelector<HTMLInputElement>("#cfg")!;
     await harness.act(() => {
       setNativeValue(cfg, "invalid");
@@ -882,7 +888,7 @@ describe("Studio recipes", () => {
     vi.spyOn(api, "updateRecipe").mockReturnValue(pendingUpdate.promise);
     const { harness } = await mount();
     await chooseRecipe(harness);
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     await harness.act(() => {
       setNativeValue(
         harness.container.querySelector<HTMLInputElement>("#steps")!,
@@ -939,7 +945,7 @@ describe("Studio recipes", () => {
     );
     const { harness } = await mount();
     await chooseRecipe(harness);
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     await harness.act(() => {
       setNativeValue(
         harness.container.querySelector<HTMLInputElement>("#steps")!,
@@ -999,7 +1005,7 @@ describe("Studio recipes", () => {
       params: { ...DEFAULT_RECIPE.params, steps: 9 },
     };
     const { harness } = await mount();
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     await harness.act(() => {
       setNativeValue(
         harness.container.querySelector<HTMLInputElement>("#steps")!,
@@ -1043,7 +1049,7 @@ describe("Studio recipes", () => {
 
   it("restores recipe focus after cancelling Save copy & switch", async () => {
     const { harness } = await mount();
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     await harness.act(() => {
       setNativeValue(
         harness.container.querySelector<HTMLInputElement>("#steps")!,
@@ -1078,7 +1084,7 @@ describe("Studio recipes", () => {
       recipe: copy,
     });
     const { harness } = await mount();
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     await harness.act(() => {
       setNativeValue(
         harness.container.querySelector<HTMLInputElement>("#steps")!,
@@ -1535,7 +1541,7 @@ describe("Studio recipes", () => {
     ).toContain("Choose recipe");
     expect(harness.container.querySelector(".recipe-bar__state")?.textContent)
       .toContain("Temporary");
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     expect(
       harness.container.querySelector<HTMLInputElement>("#steps")?.value,
     ).toBe(String(RECIPE.params.steps));

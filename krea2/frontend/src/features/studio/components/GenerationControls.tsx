@@ -1,0 +1,225 @@
+import { Dices } from "lucide-react";
+
+import { Select } from "../../../components/Select";
+import {
+  DEFAULT_COMPOSER_STEPS,
+  MAX_COMPOSER_STEPS,
+  MIN_COMPOSER_STEPS,
+  SAMPLERS,
+  SCHEDULERS,
+  clampSteps,
+  type GenerationField,
+  type GenerationFormValues,
+} from "../../../lib/generation";
+import type { ComposerOptions } from "../../../types/api";
+import type { ComposerTranslate } from "../text";
+import { StudioDisclosure } from "./StudioDisclosure";
+import { StudioField as Field, studioControlDescription as description } from "./StudioField";
+
+interface Props {
+  values: GenerationFormValues;
+  options: ComposerOptions | null;
+  styleReferenceEnabled: boolean;
+  onFieldChange: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
+  onPerformanceChange: (mode: GenerationFormValues["performanceMode"]) => void;
+  onVariationChange: (mode: GenerationFormValues["variationMode"]) => void;
+  onRandomizeSeed: () => void;
+  onBlur: (field: GenerationField) => void;
+  errorFor: (field: GenerationField) => string | undefined;
+  text: ComposerTranslate;
+}
+
+const ADVANCED_FIELDS = ["sampler", "scheduler", "cfg", "decodeVae"] as const;
+
+export function GenerationControls({
+  values, options, styleReferenceEnabled, onFieldChange, onPerformanceChange,
+  onVariationChange, onRandomizeSeed, onBlur, errorFor, text: c,
+}: Props) {
+  const fixedMode = values.performanceMode === "fast" ? "Fast"
+    : values.variationMode === "explore" ? "Explore" : null;
+  const steps = fixedMode === "Fast" ? 4 : fixedMode === "Explore" ? 8
+    : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS);
+  const minimumSteps = fixedMode === "Fast" ? 4 : MIN_COMPOSER_STEPS;
+  const samplingLocked = fixedMode !== null;
+  const modelChoices = options?.models ?? [];
+  const decodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
+  const modelHint = options
+    ? c(modelChoices.length === 1
+      ? "{count} base model is available on this machine."
+      : "{count} base models are available on this machine.", { count: modelChoices.length })
+    : c("Filename or model ID only; paths are not accepted.");
+  const stepsHint = fixedMode
+    ? c("{mode} uses a fixed sampling program.", { mode: c(fixedMode) })
+    : styleReferenceEnabled
+      ? c("Style Reference fixes steps and CFG; other sampling controls remain available.")
+      : steps === DEFAULT_COMPOSER_STEPS
+        ? c("8 is the tuned default for this pipeline.")
+        : c(steps < DEFAULT_COMPOSER_STEPS
+          ? "Fewer steps render sooner with looser detail."
+          : "More steps sharpen detail and take longer.");
+
+  return (
+    <div className="generation-settings">
+      <Field
+        id="performance-mode" label={c("Performance")} groupLabel inline
+        error={errorFor("performanceMode")}
+        hint={c("Standard preserves recipe sampling; Fast uses a fixed four-step distilled program.")}
+      >
+        <div
+          id="performance-mode" className="segmented segmented--tight"
+          role="group" aria-labelledby="performance-mode-label"
+          aria-describedby={description("performance-mode", errorFor("performanceMode"),
+            c("Standard preserves recipe sampling; Fast uses a fixed four-step distilled program."))}
+        >
+          {(["standard", "fast"] as const).map((mode) => (
+            <button
+              key={mode} type="button"
+              className={`segmented__option ${values.performanceMode === mode ? "is-active" : ""}`}
+              aria-pressed={values.performanceMode === mode}
+              disabled={styleReferenceEnabled}
+              onClick={() => onPerformanceChange(mode)}
+            >
+              {c(mode === "fast" ? "Fast" : "Standard")}
+            </button>
+          ))}
+        </div>
+      </Field>
+      <Field
+        id="variation-mode" label={c("Variation")} groupLabel inline
+        error={errorFor("variationMode")}
+        hint={c("Stable preserves the selected style; Explore uses the base model and increases variation across seeds.")}
+      >
+        <div
+          id="variation-mode" className="segmented segmented--tight"
+          role="group" aria-labelledby="variation-mode-label"
+          aria-describedby={description("variation-mode", errorFor("variationMode"),
+            c("Stable preserves the selected style; Explore uses the base model and increases variation across seeds."))}
+        >
+          {(["stable", "explore"] as const).map((mode) => (
+            <button
+              key={mode} type="button"
+              className={`segmented__option ${values.variationMode === mode ? "is-active" : ""}`}
+              aria-pressed={values.variationMode === mode}
+              disabled={styleReferenceEnabled}
+              onClick={() => onVariationChange(mode)}
+            >
+              {c(mode === "explore" ? "Explore" : "Stable")}
+            </button>
+          ))}
+        </div>
+      </Field>
+      <Field id="model" label={c("Model")} inline error={errorFor("model")} hint={modelHint}>
+        {options ? (
+          <Select
+            id="model" compact
+            invalid={Boolean(errorFor("model"))}
+            describedBy={description("model", errorFor("model"), modelHint)}
+            value={values.model}
+            onChange={(value) => onFieldChange("model", value)}
+            options={modelChoices.map((name) => ({
+              value: name, label: name.replace(/\.[^.]+$/, ""),
+              hint: /\.[^.]+$/.exec(name)?.[0],
+            }))}
+          />
+        ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
+      </Field>
+      <Field id="steps" label={c("Base render steps")} inline error={errorFor("steps")} hint={stepsHint}>
+        <div className="generation-settings__steps">
+          <input
+            id="steps" className="slider" type="range"
+            min={minimumSteps} max={MAX_COMPOSER_STEPS} step={1}
+            disabled={samplingLocked || styleReferenceEnabled}
+            value={steps}
+            onChange={(event) => onFieldChange("steps", event.target.value)}
+            onBlur={() => onBlur("steps")}
+            aria-invalid={Boolean(errorFor("steps"))}
+            aria-describedby={description("steps", errorFor("steps"), stepsHint)}
+          />
+          <output htmlFor="steps">{steps}</output>
+        </div>
+      </Field>
+      {(fixedMode || styleReferenceEnabled) && (
+        <p className="generation-settings__mode-note" role="status">
+          {fixedMode
+            ? c("{mode}: {steps} steps, euler / simple, CFG 1. Controlled by mode.", {
+              mode: c(fixedMode), steps,
+            })
+            : c("Style Reference fixes steps and CFG; other sampling controls remain available.")}
+        </p>
+      )}
+      {values.seed && values.seed !== "random" && (
+        <p className="seed-note" role="status">
+          <Dices size={15} aria-hidden="true" />
+          <span>{c("Seed {seed} restored from the source.", { seed: values.seed })}</span>
+          <button type="button" onClick={onRandomizeSeed}>{c("Randomize")}</button>
+        </p>
+      )}
+      <StudioDisclosure
+        id="generation-advanced" title={c("Advanced settings")}
+        forceOpen={ADVANCED_FIELDS.some((field) => Boolean(errorFor(field)))}
+      >
+        {samplingLocked && (
+          <p className="generation-settings__mode-note">
+            {c("Switch to Standard and Stable to edit these advanced controls.")}
+          </p>
+        )}
+        <Field id="sampler" label={c("Sampler")} inline error={errorFor("sampler")}>
+          <Select
+            id="sampler" compact disabled={samplingLocked}
+            value={values.sampler}
+            invalid={Boolean(errorFor("sampler"))}
+            describedBy={description("sampler", errorFor("sampler"))}
+            onChange={(value) => onFieldChange("sampler", value as GenerationFormValues["sampler"])}
+            options={SAMPLERS.map((sampler) => ({ value: sampler, label: sampler }))}
+          />
+        </Field>
+        <Field id="scheduler" label={c("Scheduler")} inline error={errorFor("scheduler")}>
+          <Select
+            id="scheduler" compact disabled={samplingLocked}
+            value={values.scheduler}
+            invalid={Boolean(errorFor("scheduler"))}
+            describedBy={description("scheduler", errorFor("scheduler"))}
+            onChange={(value) => onFieldChange("scheduler", value as GenerationFormValues["scheduler"])}
+            options={SCHEDULERS.map((scheduler) => ({ value: scheduler, label: scheduler }))}
+          />
+        </Field>
+        <Field
+          id="cfg" label="CFG" inline error={errorFor("cfg")}
+          hint={c("Must be 1 when negative guidance is enabled.")}
+        >
+          <input
+            id="cfg" type="number" inputMode="decimal" min="0.01" step="0.1"
+            disabled={samplingLocked || styleReferenceEnabled}
+            value={values.cfg}
+            onChange={(event) => onFieldChange("cfg", event.target.value)}
+            onBlur={() => onBlur("cfg")}
+            placeholder={c("Required")}
+            aria-invalid={Boolean(errorFor("cfg"))}
+            aria-describedby={description("cfg", errorFor("cfg"), c("Must be 1 when negative guidance is enabled."))}
+          />
+        </Field>
+        <Field
+          id="decode-vae" label={c("Decode VAE")} inline error={errorFor("decodeVae")}
+          hint={c("Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.")}
+        >
+          {options ? (
+            <Select
+              id="decode-vae" compact
+              invalid={Boolean(errorFor("decodeVae"))}
+              describedBy={description("decode-vae", errorFor("decodeVae"),
+                c("Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding."))}
+              value={values.decodeVae ?? ""}
+              onChange={(value) => onFieldChange("decodeVae", value)}
+              options={decodeVaeChoices.map((name) => ({
+                value: name,
+                label: name === "qwen_image_vae.safetensors"
+                  ? c("Qwen Image VAE (recommended)") : name.replace(/\.[^.]+$/, ""),
+                hint: /\.[^.]+$/.exec(name)?.[0],
+              }))}
+            />
+          ) : <p className="field__hint">{c("Loading decode VAEs…")}</p>}
+        </Field>
+      </StudioDisclosure>
+    </div>
+  );
+}

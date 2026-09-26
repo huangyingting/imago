@@ -315,6 +315,9 @@ async function mount(
         .querySelector<HTMLButtonElement>(".advanced__toggle")
         ?.click();
     });
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>("#generation-advanced-toggle")?.click();
+    });
   }
   return harness;
 }
@@ -424,10 +427,18 @@ describe("Composer feature exposure", () => {
     expect(
       harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled,
     ).toBe(true);
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("4");
+    expect(harness.container.querySelector('.generation-settings__steps output')?.textContent).toBe("4");
+    expect(harness.container.querySelector(".generation-settings__mode-note")?.textContent)
+      .toContain("Fast: 4 steps, euler / simple, CFG 1. Controlled by mode.");
+    expect(harness.container.querySelector<HTMLButtonElement>("#decode-vae")?.disabled).toBe(false);
 
     await harness.act(() => explore?.click());
     expect(standard?.getAttribute("aria-pressed")).toBe("true");
     expect(explore?.getAttribute("aria-pressed")).toBe("true");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("8");
+    expect(harness.container.querySelector(".generation-settings__mode-note")?.textContent)
+      .toContain("Explore: 8 steps");
     expect(
       harness.container.querySelector("#settings-style-heading")?.textContent,
     ).toContain("Base model");
@@ -476,7 +487,7 @@ describe("Composer feature exposure", () => {
     harness.unmount();
   });
 
-  it("places Visual guidance inside Image pipeline before Model", async () => {
+  it("places Image pipeline and enhancements after base generation", async () => {
     const harness = await mount();
     const sections = [
       ...harness.container.querySelectorAll(
@@ -490,12 +501,10 @@ describe("Composer feature exposure", () => {
       )
       .map((section) => section.getAttribute("aria-labelledby"));
 
-    expect(sections.slice(0, 5)).toEqual([
-      "settings-intent-heading",
+    expect(sections.slice(0, 3)).toEqual([
+      "settings-generation-heading",
       "settings-upscale-heading",
       "settings-finishing-heading",
-      "settings-model-heading",
-      "settings-sampling-heading",
     ]);
     expect(
       harness.container
@@ -809,13 +818,11 @@ describe("Composer LoRA stack", () => {
             Number(getComputedStyle(right).order),
         )
         .map((section) => section.getAttribute("aria-labelledby"))
-        .slice(0, 9),
+        .slice(0, 7),
     ).toEqual([
-      "settings-intent-heading",
+      "settings-generation-heading",
       "settings-upscale-heading",
       "settings-finishing-heading",
-      "settings-model-heading",
-      "settings-sampling-heading",
       "settings-style-heading",
       "settings-image-heading",
       "settings-character-heading",
@@ -2047,22 +2054,28 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
-  it("starts with framing and keeps secondary settings collapsed", async () => {
+  it("starts with generation essentials and framing while advanced controls stay collapsed", async () => {
     const harness = await mount(DEFAULTS, false);
     expect(harness.container.querySelector("#size-preset")).not.toBeNull();
-    expect(harness.container.querySelector("#model")).toBeNull();
+    expect(harness.container.querySelector("#model")).not.toBeNull();
+    expect(harness.container.querySelector("#steps")).not.toBeNull();
     expect(harness.container.querySelector("#negative-prompt")).toBeNull();
-    expect(harness.container.querySelector("#settings-sampling-content")?.hasAttribute("hidden")).toBe(true);
+    expect(harness.container.querySelector("#generation-advanced")?.hasAttribute("hidden")).toBe(true);
     expect(harness.container.querySelector("#settings-negative-content")?.hasAttribute("hidden")).toBe(true);
-    expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
+    expect(harness.container.querySelector("#settings-generation-heading")?.textContent)
       .toContain("8 steps");
-    expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
+    expect(harness.container.querySelector("#settings-generation-heading")?.textContent)
       .toContain("CFG 1");
     expect(harness.container.querySelector("#settings-steps")).toBeNull();
-    expect(
-      harness.container.querySelector("#settings-model-content")
-        ?.hasAttribute("hidden"),
-    ).toBe(true);
+    expect(harness.container.querySelector("#settings-model")).toBeNull();
+    expect(harness.container.querySelector("#settings-sampling")).toBeNull();
+    expect(harness.container.querySelector("#settings-intent")).toBeNull();
+    for (const id of ["performance-mode", "variation-mode", "model", "steps"]) {
+      expect(harness.container.querySelector(`#settings-generation #${id}`)).not.toBeNull();
+    }
+    for (const id of ["sampler", "scheduler", "cfg", "decode-vae"]) {
+      expect(harness.container.querySelector(`#generation-advanced #${id}`)).not.toBeNull();
+    }
     expect(harness.container.querySelector("#settings-upscale-heading")?.textContent)
       .toContain("1:1 · SeedVR2 + Blend · 4096 × 4096");
     harness.unmount();
@@ -2073,11 +2086,6 @@ describe("Configuration sections", () => {
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
 
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>("#settings-model-heading")
-        ?.click();
-    });
     await openMenu(harness, "decode-vae");
     await chooseOption(harness, "Wan2.1_VAE");
     await promptAndSubmit(harness);
@@ -2085,6 +2093,39 @@ describe("Configuration sections", () => {
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
       model: "krea2-flux.safetensors",
       decode_vae: "Wan2.1_VAE.pth",
+    });
+    harness.unmount();
+  });
+
+  it("keeps advanced edits while collapsing the disclosure and switching fixed modes", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const harness = await mount(DEFAULTS, false);
+    const advanced = harness.container.querySelector<HTMLButtonElement>("#generation-advanced-toggle")!;
+    expect(advanced.getAttribute("aria-expanded")).toBe("false");
+    await harness.act(() => advanced.click());
+    expect(harness.container.querySelector<HTMLElement>("#generation-advanced")?.hidden).toBe(false);
+    await harness.act(() => {
+      setNativeValue(harness.container.querySelector<HTMLInputElement>("#cfg")!, "2");
+      setNativeValue(harness.container.querySelector<HTMLInputElement>("#steps")!, "10");
+    });
+    await openMenu(harness, "decode-vae");
+    await chooseOption(harness, "Wan2.1_VAE");
+    await harness.act(() => advanced.click());
+    expect(harness.container.querySelector<HTMLElement>("#generation-advanced")?.hidden).toBe(true);
+    const performance = [...harness.container.querySelectorAll<HTMLButtonElement>("#performance-mode button")];
+    await harness.act(() => performance.find((button) => button.textContent === "Fast")!.click());
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(true);
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("1");
+    expect(harness.container.querySelector("#decode-vae")?.textContent).toContain("Wan2.1_VAE");
+    await harness.act(() => performance.find((button) => button.textContent === "Standard")!.click());
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("10");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(false);
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("2");
+    expect(advanced.getAttribute("aria-expanded")).toBe("false");
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      steps: 10, cfg: 2, decode_vae: "Wan2.1_VAE.pth",
+      performance_mode: "standard", variation_mode: "stable",
     });
     harness.unmount();
   });
@@ -2101,7 +2142,7 @@ describe("Configuration sections", () => {
       harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
     });
     expect(harness.container.querySelector("#cfg")).toBeNull();
-    expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
+    expect(harness.container.querySelector("#settings-generation-heading")?.textContent)
       .toContain("CFG 2");
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params?.cfg).toBe(2);
@@ -2236,10 +2277,17 @@ describe("Configuration sections", () => {
       window.requestAnimationFrame(() => resolve()),
     ));
     expect(submit).not.toHaveBeenCalled();
-    expect(harness.container.querySelector("#settings-sampling-content")?.hasAttribute("hidden"))
+    expect(harness.container.querySelector("#settings-generation-content")?.hasAttribute("hidden"))
+      .toBe(false);
+    expect(harness.container.querySelector("#generation-advanced")?.hasAttribute("hidden"))
       .toBe(false);
     expect(harness.container.querySelectorAll('.settings-section__toggle[aria-expanded="true"]'))
       .toHaveLength(1);
+    expect(document.activeElement?.id).toBe("cfg");
+    await harness.act(() => {
+      setNativeValue(harness.container.querySelector<HTMLInputElement>("#cfg")!, "1");
+    });
+    expect(harness.container.querySelector<HTMLElement>("#generation-advanced")?.hidden).toBe(false);
     expect(document.activeElement?.id).toBe("cfg");
     harness.unmount();
   });
@@ -2263,7 +2311,7 @@ describe("Configuration sections", () => {
         )
         ?.click();
     });
-    expect(harness.container.querySelector("#settings-sampling-heading")?.textContent)
+    expect(harness.container.querySelector("#settings-generation-heading")?.textContent)
       .toContain("CFG 1");
     expect(harness.container.querySelector("#cfg")).toBeNull();
     harness.unmount();
@@ -2390,11 +2438,9 @@ describe("Composer rail density", () => {
           section.querySelector(".settings-section__title > span")?.textContent,
       );
     expect(sections).toEqual([
-      "Render behavior",
+      "Base generation",
       "Image pipeline",
       "Image enhancements",
-      "Model",
-      "Sampling",
       "Style",
       "Negative prompt",
       "Generation checks",
@@ -2405,16 +2451,8 @@ describe("Composer rail density", () => {
         .querySelector("#size-preset")
         ?.closest("#settings-upscale-content"),
     ).not.toBeNull();
-    // The slider and the free-text areas keep the full rail width.
-    for (const id of ["steps", "negative-prompt"]) {
-      expect(
-        harness.container
-          .querySelector(`#${id}`)
-          ?.closest(".field")
-          ?.classList.contains("field--inline"),
-        id,
-      ).toBe(false);
-    }
+    expect(harness.container.querySelector("#steps")?.closest(".field--inline")).not.toBeNull();
+    expect(harness.container.querySelector("#negative-prompt")?.closest(".field--inline")).toBeNull();
     harness.unmount();
   });
 
@@ -2435,7 +2473,7 @@ describe("Composer rail density", () => {
       "Steps using negative guidance",
     ]);
     expect(
-      harness.container.querySelector("#settings-sampling-content #cfg"),
+      harness.container.querySelector("#generation-advanced #cfg"),
     ).not.toBeNull();
     harness.unmount();
   });
@@ -2549,7 +2587,7 @@ describe("Composer negative prompt group", () => {
     }
     expect(group?.querySelector("#cfg")).toBeNull();
     expect(
-      harness.container.querySelector("#settings-sampling-content #cfg"),
+      harness.container.querySelector("#generation-advanced #cfg"),
     ).not.toBeNull();
     harness.unmount();
   });
