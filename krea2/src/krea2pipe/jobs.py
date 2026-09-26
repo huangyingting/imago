@@ -102,6 +102,42 @@ _DTYPES = {
     "float16": torch.float16,
     "float32": torch.float32,
 }
+_MULTI_BACKEND_CONFIG_DEFAULTS = {
+    "assistant_model_name": None,
+    "backend_id": None,
+    "bundle_id": None,
+    "component_bindings": [],
+    "output_alpha": False,
+    "reference_edit_images": [],
+    "reference_edit_roles": [],
+    "reference_edit_ids": [],
+    "reference_edit_mask": None,
+    "reference_edit_mask_kind": "mask",
+}
+
+
+def _multi_backend_replay_reason(request: dict[str, Any]) -> str | None:
+    if "program" in request or "accepted_program" in request:
+        return "Image-program replay requires arch/multi-backend."
+    backend = request.get("backend")
+    if isinstance(backend, dict) and backend.get("backend_id") not in (None, "krea2"):
+        return "This job's model backend requires arch/multi-backend."
+    if request.get("edit") is not None:
+        return "Reference-edit replay requires arch/multi-backend."
+    params = request.get("params")
+    if isinstance(params, dict) and set(params) & {
+        "assistant_model", "bundle_id", "components",
+        "composition_revision", "output_alpha",
+    }:
+        return "This job's component selection requires arch/multi-backend."
+    config = request.get("config")
+    if isinstance(config, dict):
+        for name, default in _MULTI_BACKEND_CONFIG_DEFAULTS.items():
+            if name in config and (
+                type(config[name]) is not type(default) or config[name] != default
+            ):
+                return f"This job's {name} setting requires arch/multi-backend."
+    return None
 
 
 def _uses_legacy_snapshot_semantics(
@@ -1741,6 +1777,16 @@ def _restore_config(
     if not isinstance(snapshot, dict):
         raise SubmittedJobSchemaError("invalid submitted-job config snapshot")
     values = dict(snapshot)
+    # Neutral feature-branch fields do not change Krea2 rendering. Keep the
+    # stored snapshot intact for feature-branch readers.
+    for name, default in _MULTI_BACKEND_CONFIG_DEFAULTS.items():
+        if name not in values:
+            continue
+        if type(values[name]) is not type(default) or values[name] != default:
+            raise SubmittedJobSchemaError(
+                f"submitted-job config field {name} requires arch/multi-backend"
+            )
+        values.pop(name)
     for control, default in dlss5_runtime.LEGACY_CONTROLS.items():
         values.setdefault(f"dlss5_{control}", default)
     unknown = set(values) - {field.name for field in fields(WorkflowConfig)}
@@ -1842,6 +1888,8 @@ class SubmittedJob:
     result_paths: tuple[str, ...]
     error: str | None
     request_schema_version: int | None = None
+    replay_unavailable_reason: str | None = None
+    archived_request: dict[str, Any] | None = None
 
     @staticmethod
     def _timestamp(value: int | None) -> str | None:
@@ -1869,6 +1917,15 @@ class SubmittedJob:
             request["output"] = {"subdir": self.output_subdir}
             if self.output_format:
                 request["output"]["format"] = self.output_format
+        if self.archived_request is not None:
+            request = {
+                key: self.archived_request[key]
+                for key in (
+                    "prompt", "params", "enhancement", "identity", "control",
+                    "style_reference", "output", "backend", "program", "edit",
+                )
+                if key in self.archived_request
+            }
         response = {
             "id": self.job_id,
             "state": self.state,
@@ -1885,6 +1942,8 @@ class SubmittedJob:
             "error": self.error,
             "url": f"/v1/jobs/{self.job_id}",
         }
+        if self.replay_unavailable_reason is not None:
+            response["replay_unavailable_reason"] = self.replay_unavailable_reason
         if self.config_snapshot is not None:
             cfg = _restore_config(
                 self.config_snapshot,
@@ -1918,6 +1977,8 @@ class SubmittedJob:
 
     def render_config(self, base: WorkflowConfig) -> WorkflowConfig:
         """Return the immutable submitted render config, or upgrade a v1 job."""
+        if self.replay_unavailable_reason is not None:
+            raise InvalidJobRequest(self.replay_unavailable_reason)
         if self.config_snapshot is not None:
             snapshot = _restore_config(
                 self.config_snapshot,
@@ -3034,6 +3095,16 @@ class SubmittedJobQueue:
             raise SubmittedJobSchemaError(
                 f"unsupported submitted-job request schema {schema_version}"
             )
+        replay_reason = _multi_backend_replay_reason(request)
+        archived_request = None
+        if replay_reason is not None:
+            if row["state"] not in {"succeeded", "failed"}:
+                raise SubmittedJobSchemaError(replay_reason)
+            archived_request = request
+            request = {
+                "prompt": request["prompt"],
+                "output": request.get("output"),
+            }
         raw_parameters = request.get("params")
         if (
             schema_version != JOB_REQUEST_SCHEMA_VERSION
@@ -3122,6 +3193,8 @@ class SubmittedJobQueue:
             ),
             error=row["error"],
             request_schema_version=schema_version,
+            replay_unavailable_reason=replay_reason,
+            archived_request=archived_request,
         )
 
 

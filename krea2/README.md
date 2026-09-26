@@ -2308,6 +2308,13 @@ It preserves a configured API port and changes an explicit finite
 source watcher remains persistent.
 
 Deployment validates an inactive release before stopping the old service.
+The SQLite queue schema remains version 2 across `main` and
+`arch/multi-backend`. Main reads neutral feature-branch snapshot fields without
+rewriting stored jobs. Completed jobs that require another backend, explicit
+component bindings, or image programs remain visible with their original
+results and a read-only replay notice. Their retry/Remix actions are unavailable
+on main; pending jobs requiring those features must finish on
+`arch/multi-backend` before switching branches.
 Every installer-managed model, state, output, probe, and log path must resolve
 to a strict descendant of `/data`; `/data` itself and paths outside that mount
 are rejected before ownership or sandbox changes. The shared
