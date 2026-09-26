@@ -37,7 +37,7 @@ const EXPECTED_ENHANCEMENT = {
     resolution: 4096,
   },
   dlss5: {
-    enabled: false, intensity: 0.5, style: 0, tone: 1.5,
+    enabled: false, position: "final", intensity: 0.5, style: 0, tone: 1.5,
     structure: 1, skin: -1, auto_mask: true, seed: 0,
   },
   preset: "seedvr2-blend",
@@ -160,6 +160,7 @@ describe("validateGenerationForm", () => {
       modelUpscaleModel: "upscale.pth",
       modelUpscaleResolution: "3072",
       dlss5Enabled: true,
+      dlss5Position: "final",
       dlss5Intensity: "0.7",
       dlss5Tone: "1",
       dlss5Seed: "generation",
@@ -167,6 +168,7 @@ describe("validateGenerationForm", () => {
   });
 
   it.each([
+    ["dlss5Position", ""], ["dlss5Position", "after-upscale"],
     ["dlss5Style", "-1"], ["dlss5Style", "3"], ["dlss5Style", "0.5"],
     ["dlss5Tone", "-0.1"], ["dlss5Tone", "2.1"], ["dlss5Tone", ""],
     ["dlss5Structure", "-1"], ["dlss5Structure", "NaN"],
@@ -190,12 +192,13 @@ describe("validateGenerationForm", () => {
       .toBe(seed === "generation" ? seed : Number(seed));
   });
 
-  it("remixes every explicit DLSS control from current image metadata", () => {
+  it.each(["before-upscale", "final"])("remixes every explicit DLSS control at %s", (position) => {
     const remix = generationRemixFromMetadata({
-      schema_version: 14,
+      schema_version: 15,
       prompt: { user: "image" },
       stages: {
         dlss5: {
+          position,
           enabled: true, intensity: 0.7, style: 2, tone: 0.8,
           structure: 1.3, skin: 0.2, auto_mask: false,
           configured_seed: 42, seed: 42,
@@ -203,10 +206,26 @@ describe("validateGenerationForm", () => {
       },
     }, "image.png");
     expect(remix?.values).toMatchObject({
+      dlss5Position: position,
       dlss5Enabled: true, dlss5Intensity: "0.7", dlss5Style: "2",
       dlss5Tone: "0.8", dlss5Structure: "1.3", dlss5Skin: "0.2",
       dlss5AutoMask: false, dlss5Seed: "42",
     });
+  });
+
+  it("validates the actual DLSS input size before or after upscaling", () => {
+    const form = {
+      ...COMPLETE_FORM, prompt: "image", width: "32", height: "64",
+      dlss5Enabled: true, modelUpscaleEnabled: true, modelUpscaleResolution: "128",
+      seedvr2Enabled: false, blendEnabled: false,
+    };
+    expect(validateGenerationForm({ ...form, dlss5Position: "final" }).errors).toEqual({});
+    const early = validateGenerationForm({ ...form, dlss5Position: "before-upscale" });
+    expect(early.errors.dlss5Enabled).toContain("each input side");
+    expect(early.payload).toBeNull();
+    expect(validateGenerationForm({
+      ...form, dlss5Position: "before-upscale", dlss5Intensity: "0",
+    }).errors).toEqual({});
   });
 
   it("submits a decode-only VAE independently of the diffusion model", () => {
@@ -1124,6 +1143,18 @@ describe("identity job reuse", () => {
     );
   });
 
+  it.each(["before-upscale", "final", undefined])("preserves DLSS order %s in Retry and Remix", (position) => {
+    const item = structuredClone(identityJob);
+    item.request.enhancement = {
+      ...EXPECTED_ENHANCEMENT,
+      dlss5: { ...EXPECTED_ENHANCEMENT.dlss5, enabled: true, position },
+    };
+    const retry = jobResubmission(item);
+    expect(retry?.enhancement?.dlss5?.position).toBe(position ?? "final");
+    const remix = generationRemixFromJob(item);
+    expect(remix?.values.dlss5Position).toBe(position ?? "final");
+  });
+
   it("reopens Identity Edit with prepared reference previews", () => {
     const remix = generationRemixFromJob(identityJob);
 
@@ -1229,6 +1260,7 @@ describe("generationRemixFromMetadata", () => {
         prompt: "a quiet observatory at dusk",
         modelUpscaleEnabled: false,
         dlss5Enabled: false,
+        dlss5Position: "final",
         negativePrompt: "text, watermark",
         width: "1344",
         height: "768",
@@ -1348,6 +1380,7 @@ describe("generationRemixFromMetadata", () => {
       prompt: "safe prompt",
       modelUpscaleEnabled: false,
       dlss5Enabled: false,
+      dlss5Position: "final",
       anatomyReview: false,
       finalCleanup: false,
       finalCleanupStrength: "0.4",

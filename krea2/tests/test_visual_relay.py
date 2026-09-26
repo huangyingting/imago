@@ -12,6 +12,26 @@ from krea2pipe import metadata, visual_relay, workflow
 from krea2pipe.workflow import WorkflowConfig
 
 
+@pytest.fixture
+def dlss_upscale_order(monkeypatch):
+    from krea2pipe import dlss5, upscale
+
+    calls = []
+
+    def enhance(image, **_kwargs):
+        calls.append(("dlss5", image.shape))
+        return image + 0.1
+
+    def resize(_model, image, *_args, **_kwargs):
+        calls.append(("upscale", image.shape))
+        return image.repeat_interleave(2, 1).repeat_interleave(2, 2) * 0.5
+
+    monkeypatch.setattr(dlss5, "enhance", enhance)
+    monkeypatch.setattr(upscale, "upscale_to_resolution", resize)
+    monkeypatch.setattr(workflow, "_cached_upscale_model", lambda *_args: object())
+    return calls
+
+
 def test_source_dimensions_preserve_aspect_ratio_and_model_alignment():
     assert visual_relay.source_dimensions(2048, 2048) == (1024, 1024)
     assert visual_relay.source_dimensions(2048, 1024) == (1024, 512)
@@ -52,7 +72,8 @@ def test_validate_depth_model_requires_the_complete_snapshot(tmp_path):
         raise AssertionError("incomplete depth model was accepted")
 
 
-def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch):
+@pytest.mark.parametrize("position", ["before-upscale", "final"])
+def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_upscale_order, position):
     image = torch.full((1, 64, 64, 3), 0.75)
     source = torch.full((1, 32, 32, 3), 0.25)
     depth = torch.full((1, 32, 32, 3), 0.5)
@@ -92,6 +113,10 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch):
         loras=[],
         run_seedvr2=False,
         run_blend=False,
+        run_model_upscale=True,
+        model_upscale_resolution=128,
+        run_dlss5=True,
+        dlss5_position=position,
         save=False,
         device="cpu",
     )
@@ -106,7 +131,15 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch):
     assert output.rendered_prompt == "target prefix, one prompt"
     assert output.result.stages["relay_source"] is source
     assert output.result.stages["relay_depth"] is depth
-    assert torch.equal(output.result.image, image)
+    assert output.result.base_image is image
+    assert output.result.image.shape == (1, 128, 128, 3)
+    if position == "before-upscale":
+        assert dlss_upscale_order == [("dlss5", image.shape), ("upscale", image.shape)]
+        expected = 0.425
+    else:
+        assert dlss_upscale_order == [("upscale", image.shape), ("dlss5", (1, 128, 128, 3))]
+        expected = 0.475
+    assert torch.allclose(output.result.image, torch.full_like(output.result.image, expected))
 
 
 def test_manifest_records_both_relay_prompts_and_atomic_fidelity():
@@ -149,8 +182,9 @@ def test_manifest_records_both_relay_prompts_and_atomic_fidelity():
     ]
 
 
+@pytest.mark.parametrize("position", ["before-upscale", "final"])
 def test_workflow_uses_uploaded_image_directly_for_structure_control(
-    monkeypatch,
+    monkeypatch, dlss_upscale_order, position,
 ):
     source = torch.full((1, 32, 48, 3), 0.25)
     depth = torch.full((1, 32, 48, 3), 0.5)
@@ -205,6 +239,10 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
         loras=[],
         run_seedvr2=False,
         run_blend=False,
+        run_model_upscale=True,
+        model_upscale_resolution=128,
+        run_dlss5=True,
+        dlss5_position=position,
         save=False,
         device="cpu",
     )
@@ -223,7 +261,15 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     assert output.rendered_prompt == cfg.prompt
     assert output.result.stages["control_source"] is source
     assert output.result.stages["control_depth"] is depth
-    assert torch.equal(output.result.image, image)
+    assert output.result.base_image is image
+    assert output.result.image.shape == (1, 128, 128, 3)
+    if position == "before-upscale":
+        assert dlss_upscale_order == [("dlss5", image.shape), ("upscale", image.shape)]
+        expected = 0.425
+    else:
+        assert dlss_upscale_order == [("upscale", image.shape), ("dlss5", (1, 128, 128, 3))]
+        expected = 0.475
+    assert torch.allclose(output.result.image, torch.full_like(output.result.image, expected))
 
 
 def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):

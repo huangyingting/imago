@@ -250,8 +250,9 @@ Conditioning ownership remains explicit:
 Style Reference images are transient job-owned inputs. They are stored in the
 existing managed-reference store and retained while a job is queued or running,
 but never become recipe data. Schema 12 introduced this protocol. The request
-envelope and generation manifest now use schema 14 for recipe-owned DLSS5NR
-conditioning and an independent finishing seed. Schema 13 introduced optional
+envelope and generation manifest now use schema 15 for DLSS placement. Schema 14
+introduced recipe-owned DLSS5NR conditioning and an independent finishing seed.
+Schema 13 introduced optional
 direct model upscaling and DLSS5NR finishing; old requests remain readable,
 with the new stages disabled when absent and historical DLSS controls preserved.
 The submitted-job SQLite schema remains version 2 and
@@ -265,9 +266,15 @@ independent layer that can be enabled on compatible non-tiled profiles.
 
 `finish.model-upscale` is an alternative to tiled redraw/SeedVR2/blend, using
 Spandrel followed by an aspect-preserving Lanczos resize. `finish.dlss5` is
-independent and always last, after cleanup and tonal balance. The MIT-licensed
+independent, with `enhancement.dlss5.position` selecting `final` (the default,
+after cleanup and tonal balance) or `before-upscale`. Early placement runs on the
+accepted base image after anatomy review, before any tiled redraw, model upscale,
+or SeedVR2/blend, including relay and image-conditioned generation. It preserves
+the raw base intermediate and runs exactly once. The ordered execution plan and
+image manifest record the placement. Older Krea2 settings lacking placement keep
+`final`; no submitted-job SQLite migration is needed. The MIT-licensed
 DLSS5NR graph is ported locally and runs one image at a time. Style, intensity,
-tone, structure, skin response, automatic mask, and seed are recipe-owned and
+tone, structure, skin response, automatic mask, seed, and placement are recipe-owned and
 exposed in Studio. New defaults use bright-natural (0 / 0.5 / 1.5 / 1 / -1 /
 automatic / seed 0); old snapshots and recipes retain natural conditioning
 and generation-derived seeds. The visible `model-upscale` preset only selects

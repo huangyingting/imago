@@ -711,6 +711,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         auto_mask=cfg.dlss5_auto_mask,
     )
     dlss5.parse_seed(cfg.dlss5_seed)
+    if cfg.dlss5_position not in dlss5.POSITIONS:
+        raise ValueError("dlss5-position must be 'before-upscale' or 'final'")
     if cfg.run_dlss5 and torch.device(cfg.device).type not in {"cpu", "cuda"}:
         raise ValueError("DLSS 5 requires a CPU or CUDA device")
     if cfg.run_seedvr2:
@@ -789,8 +791,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             model_upscale_enabled=cfg.run_model_upscale,
             model_upscale_resolution=cfg.model_upscale_resolution,
         )
+        if cfg.dlss5_position == "before-upscale":
+            output_size = cfg.resolve_size()
         if min(output_size) < 33:
-            raise ValueError("DLSS 5 needs at least 33 pixels on each output side")
+            raise ValueError("DLSS 5 needs at least 33 pixels on each input side")
     resolve_execution_plan(cfg)
 
 

@@ -1,4 +1,4 @@
-"""Same-resolution DLSS5NR finishing using locally supplied weights."""
+"""Same-resolution DLSS5NR enhancement using locally supplied weights."""
 
 from __future__ import annotations
 
@@ -21,7 +21,9 @@ logger = logging.getLogger(__name__)
 MODEL_DIRECTORY = "DLSS5NR"
 MODEL_NAME = "dlss5nr.safetensors"
 CONFIG_NAME = "config.json"
+POSITIONS = ("before-upscale", "final")
 LEGACY_CONTROLS = {
+    "position": "final",
     "intensity": 1.0,
     "style": 0,
     "tone": 1.0,

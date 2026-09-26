@@ -276,10 +276,20 @@ def test_workflow_accepts_a_passing_first_render(gated_workflow):
     assert result.seed == 1234
 
 
-def test_workflow_retries_a_flagged_render_with_a_fresh_seed(gated_workflow):
+def test_workflow_retries_a_flagged_render_with_a_fresh_seed(gated_workflow, monkeypatch):
     pipeline = ReviewPipeline(FLAG, "VERIFICATION: CONFIRMED", PASS)
+    enhanced_seeds = []
 
-    result = gated_workflow(pipeline, anatomy_review=True)
+    def enhance(image, **kwargs):
+        assert pipeline.reviews == 3
+        enhanced_seeds.append(kwargs["seed"])
+        return image
+
+    monkeypatch.setattr(workflow.dlss5, "enhance", enhance)
+    result = gated_workflow(
+        pipeline, anatomy_review=True, run_dlss5=True,
+        dlss5_position="before-upscale", dlss5_seed="generation",
+    )
 
     assert pipeline.seeds == [1234, retry_seed(1234, 1)]
     assert [verdict.flagged for verdict in result.anatomy_verdicts] == [
@@ -287,6 +297,7 @@ def test_workflow_retries_a_flagged_render_with_a_fresh_seed(gated_workflow):
         False,
     ]
     assert result.seed == retry_seed(1234, 1)
+    assert enhanced_seeds == [result.seed]
 
 
 def test_workflow_does_not_retry_an_unconfirmed_flag(gated_workflow):
@@ -298,14 +309,19 @@ def test_workflow_does_not_retry_an_unconfirmed_flag(gated_workflow):
     assert result.anatomy_verdicts[0].flagged is False
 
 
-def test_workflow_aborts_once_every_attempt_is_confirmed_flagged(gated_workflow):
+def test_workflow_aborts_once_every_attempt_is_confirmed_flagged(gated_workflow, monkeypatch):
     pipeline = ReviewPipeline(
         FLAG, "VERIFICATION: CONFIRMED", FLAG, "VERIFICATION: CONFIRMED"
+    )
+    monkeypatch.setattr(
+        workflow.dlss5, "enhance",
+        lambda *_args, **_kwargs: pytest.fail("DLSS ran on a rejected image"),
     )
 
     with pytest.raises(AnatomyReviewRejected) as raised:
         gated_workflow(
-            pipeline, anatomy_review=True, anatomy_review_attempts=2
+            pipeline, anatomy_review=True, anatomy_review_attempts=2,
+            run_dlss5=True, dlss5_position="before-upscale",
         )
 
     assert len(raised.value.verdicts) == 2

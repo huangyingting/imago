@@ -115,6 +115,7 @@ _RECIPE_OWNED_CONFIG_KEYS = frozenset(
         "model-upscale-model",
         "model-upscale-resolution",
         "run-dlss5",
+        "dlss5-position",
         "dlss5-intensity",
         "dlss5-style",
         "dlss5-tone",

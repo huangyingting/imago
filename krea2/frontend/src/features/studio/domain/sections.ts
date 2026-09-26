@@ -56,6 +56,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "finalCleanupStrength",
       "tonalBalance",
       "dlss5Enabled",
+      "dlss5Position",
       "dlss5Intensity",
       "dlss5Style",
       "dlss5Tone",
