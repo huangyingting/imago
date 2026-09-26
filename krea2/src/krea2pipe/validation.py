@@ -17,10 +17,12 @@ from safetensors import SafetensorError, safe_open
 from . import (
     blend,
     color_match,
+    dlss5,
     enhancers,
     final_cleanup,
     image_output,
     loaders,
+    resolution,
     sampling,
     tonal_balance,
     visual_relay,
@@ -277,6 +279,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ),
         ("color-match-strength", cfg.color_match_strength),
         ("blend-factor", cfg.blend_factor),
+        ("dlss5-intensity", cfg.dlss5_intensity),
         ("final-cleanup-strength", cfg.final_cleanup_strength),
         ("tonal-balance-black-percentile", cfg.tonal_balance_black_percentile),
         ("tonal-balance-white-percentile", cfg.tonal_balance_white_percentile),
@@ -288,6 +291,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("run-color-match", cfg.run_color_match),
         ("run-seedvr2", cfg.run_seedvr2),
         ("run-blend", cfg.run_blend),
+        ("run-model-upscale", cfg.run_model_upscale),
+        ("run-dlss5", cfg.run_dlss5),
         ("final-cleanup", cfg.run_final_cleanup),
         ("tonal-balance", cfg.run_tonal_balance),
         ("save", cfg.save),
@@ -688,6 +693,18 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError("tiled redraw mask blur must be non-negative")
         if cfg.tiled_redraw_tile_padding < 0:
             raise ValueError("tiled redraw tile padding must be non-negative")
+    if cfg.run_model_upscale:
+        _string(cfg.model_upscale_name, "model-upscale-model")
+        _integer(cfg.model_upscale_resolution, "model-upscale-resolution")
+        if not 64 <= cfg.model_upscale_resolution <= 4096:
+            raise ValueError("model-upscale-resolution must be between 64 and 4096")
+        if cfg.run_seedvr2 or cfg.run_tiled_redraw or cfg.run_blend:
+            raise ValueError(
+                "model upscale cannot be combined with tiled redraw, SeedVR2, or blend"
+            )
+    dlss5.validate_intensity(cfg.dlss5_intensity)
+    if cfg.run_dlss5 and torch.device(cfg.device).type not in {"cpu", "cuda"}:
+        raise ValueError("DLSS 5 requires a CPU or CUDA device")
     if cfg.run_seedvr2:
         _integer(cfg.seedvr2.resolution, "seedvr2-resolution")
         _integer(cfg.seedvr2.max_resolution, "seedvr2-max-resolution")
@@ -753,6 +770,19 @@ def validate_settings(cfg: WorkflowConfig) -> None:
                 "Fast performance and Explore variation do not support "
                 "prompt-adherence shaping"
             )
+    if cfg.run_dlss5 and cfg.dlss5_intensity > 0:
+        output_size = resolution.expected_output_dimensions(
+            *cfg.resolve_size(),
+            tiled_redraw_enabled=cfg.run_tiled_redraw,
+            tiled_redraw_upscale_by=cfg.tiled_redraw_upscale_by,
+            seedvr2_enabled=cfg.run_seedvr2,
+            seedvr2_resolution=cfg.seedvr2.resolution,
+            seedvr2_max_resolution=cfg.seedvr2.max_resolution,
+            model_upscale_enabled=cfg.run_model_upscale,
+            model_upscale_resolution=cfg.model_upscale_resolution,
+        )
+        if min(output_size) < 33:
+            raise ValueError("DLSS 5 needs at least 33 pixels on each output side")
     resolve_execution_plan(cfg)
 
 
@@ -1102,6 +1132,12 @@ def validate_models(cfg: WorkflowConfig) -> None:
 
 def validate_enhancement_models(cfg: WorkflowConfig) -> None:
     """Ensure every resource referenced by enabled enhancement stages exists."""
+    if cfg.run_dlss5:
+        dlss5.require_models(cfg.model_root)
+    if cfg.run_model_upscale:
+        _required_model(
+            cfg, "upscale_models", cfg.model_upscale_name, "direct upscale model"
+        )
     if cfg.run_tiled_redraw:
         _required_model(
             cfg,

@@ -61,6 +61,8 @@ class SupportsPlanning(Protocol):
     run_blend: bool
     run_final_cleanup: bool
     run_tonal_balance: bool
+    run_model_upscale: bool
+    run_dlss5: bool
     anatomy_review: bool
     extension: str
     quality: int
@@ -192,10 +194,12 @@ CAPABILITIES = {
             for name, description in (
                 ("tiled-redraw", "Tiled latent redraw"),
                 ("color-match", "Base-to-redraw color matching"),
+                ("model-upscale", "Direct model upscale to the output size"),
                 ("seedvr2", "SeedVR2 neural upscaling"),
                 ("blend", "Conventional detail blend"),
                 ("cleanup", "Edge-aware final cleanup"),
                 ("tonal-balance", "Neutral final tonal balance"),
+                ("dlss5", "DLSS5NR final same-resolution enhancement"),
             )
         ),
     )
@@ -607,10 +611,12 @@ def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
     enabled = (
         ("tiled-redraw", cfg.run_tiled_redraw),
         ("color-match", cfg.run_color_match),
+        ("model-upscale", cfg.run_model_upscale),
         ("seedvr2", cfg.run_seedvr2),
         ("blend", cfg.run_blend),
         ("cleanup", cfg.run_final_cleanup),
         ("tonal-balance", cfg.run_tonal_balance),
+        ("dlss5", cfg.run_dlss5),
     )
     return tuple(
         FinishStagePlan(stage_id)

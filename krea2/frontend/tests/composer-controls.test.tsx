@@ -1731,6 +1731,67 @@ describe("Composer multiline prompt queue", () => {
 });
 
 describe("Configuration sections", () => {
+  it("appends DLSS after any pipeline and submits its intensity", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+    const toggle = harness.container.querySelector<HTMLInputElement>("#dlss5-enabled");
+    expect(toggle?.checked).toBe(false);
+    expect(harness.container.querySelector("#dlss5-intensity")).toBeNull();
+    await harness.act(() => toggle?.click());
+    const intensity = harness.container.querySelector<HTMLInputElement>("#dlss5-intensity");
+    expect(intensity).not.toBeNull();
+    await harness.act(() => setNativeValue(intensity!, "0.7"));
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
+      preset: "custom",
+      seedvr2: { enabled: true },
+      blend: { enabled: true },
+      dlss5: { enabled: true, intensity: 0.7 },
+    });
+    harness.unmount();
+  });
+
+  it("selects the direct upscale plus DLSS recipe without diffusion stages", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const defaults = structuredClone(DEFAULTS);
+    defaults.options.enhancement!.presets.push({
+      id: "model-upscale-dlss5",
+      label: "Model upscale + DLSS 5",
+      description: "Upscale directly to 4K, then enhance with DLSS5NR",
+      revision: 1,
+      settings: {
+        ...ENHANCEMENT,
+        preset: "model-upscale-dlss5",
+        seedvr2: { ...ENHANCEMENT.seedvr2, enabled: false },
+        blend: { ...ENHANCEMENT.blend, enabled: false },
+        model_upscale: {
+          enabled: true, model: "4xNomosWebPhoto_RealPLKSR.pth", resolution: 4096,
+        },
+        dlss5: { enabled: true, intensity: 1 },
+      },
+    });
+    const harness = await mount(defaults);
+    await openMenu(harness, "pipeline-preset");
+    await chooseOption(harness, "Model upscale + DLSS 5");
+    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.checked).toBe(true);
+    expect(harness.container.querySelector("#model-upscale-model")).not.toBeNull();
+    expect(harness.container.querySelector("#pipeline-blend-summary")).toBeNull();
+    const target = harness.container.querySelector<HTMLInputElement>("#model-upscale-resolution");
+    await harness.act(() => setNativeValue(target!, "3072"));
+    expect(harness.container.querySelector(".pipeline-summary")?.textContent).toContain("3072");
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
+      seedvr2: { enabled: false },
+      blend: { enabled: false },
+      tiled_redraw: { enabled: false },
+      model_upscale: { enabled: true, resolution: 3072 },
+      dlss5: { enabled: true, intensity: 1 },
+    });
+    harness.unmount();
+  });
+
   it("applies and submits a versioned enhancement preset", async () => {
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);

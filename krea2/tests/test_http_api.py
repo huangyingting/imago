@@ -3592,6 +3592,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     )
     enhancement = options["enhancement"]
     assert [preset["id"] for preset in enhancement["presets"]] == [
+        "model-upscale-dlss5",
         "base-only",
         "seedvr2",
         "seedvr2-blend",

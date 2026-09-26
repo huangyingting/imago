@@ -8,11 +8,22 @@ import torch
 from torch import Tensor
 from tqdm.auto import tqdm
 
-from .image_ops import count_upscale_tiles, tiled_upscale
+from .image_ops import count_upscale_tiles, resize_bhwc, tiled_upscale
+from .resolution import longest_side_dimensions
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_TILE = 1024
+
+
+def upscale_to_resolution(
+    model, image: Tensor, resolution: int, *, device: str = "cuda"
+) -> Tensor:
+    width, height = longest_side_dimensions(
+        image.shape[2], image.shape[1], resolution
+    )
+    hires = upscale_with_model(model, image, device=device)
+    return resize_bhwc(hires, "lanczos", width, height, "disabled")
 
 
 def _stitch_device(image: Tensor, scale: float, device: str) -> str:

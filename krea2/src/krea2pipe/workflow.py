@@ -23,6 +23,7 @@ from . import (
     anatomy_review as anatomy,
     blend,
     color_match,
+    dlss5,
     enhancers,
     final_cleanup,
     image_description,
@@ -33,6 +34,7 @@ from . import (
     resolution,
     tonal_balance,
     tiled_redraw,
+    upscale,
     visual_relay,
 )
 from .anatomy_review import (
@@ -149,6 +151,11 @@ class WorkflowConfig:
     blend_refiner_model_name: str | None = (
         "1xSkinContrast-SuperUltraCompact.pth"
     )
+    model_upscale_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
+    model_upscale_resolution: int = 4096
+    run_model_upscale: bool = False
+    run_dlss5: bool = False
+    dlss5_intensity: float = 1.0
 
     # --- visual relay ---
     visual_relay_mode: str = "off"
@@ -594,7 +601,12 @@ def _oom_message(stage: str, cfg: WorkflowConfig, width: int, height: int) -> st
             "reduce batch-size, seedvr2-resolution, or seedvr2-max-resolution; "
             "a smaller SeedVR2 VAE tile can also reduce peak memory"
         )
-    elif stage in {"tiled_redraw", "blend"}:
+    elif stage == "dlss5":
+        advice = (
+            "reduce the final output resolution or disable DLSS 5; "
+            "DLSS5NR processes each image as one full field"
+        )
+    elif stage in {"tiled_redraw", "blend", "model_upscale"}:
         advice = (
             "reduce batch-size, the base resolution/megapixels, or the upscale factor; "
             f"you can also disable the {stage} stage"
@@ -944,6 +956,18 @@ def _run_nondiffusion_enhancements(
 ) -> Tensor:
     """Run the shared post-diffusion stages for direct and relay generation."""
     finish_ids = {stage.stage_id for stage in plan.finish}
+    if "model-upscale" in finish_ids:
+        say(f"Model upscale -> {cfg.model_upscale_resolution}px longest side")
+        with _stage(timings, "model_upscale", cfg, width, height):
+            image = upscale.upscale_to_resolution(
+                _cached_upscale_model(
+                    cfg.model_upscale_name, cfg.device, cfg.model_root
+                ),
+                image,
+                cfg.model_upscale_resolution,
+                device=cfg.device,
+            )
+        stages["model_upscale"] = image
     if "seedvr2" in finish_ids:
         say(f"[5/8] SeedVR2 -> {cfg.seedvr2.resolution}px")
         with _stage(timings, "seedvr2", cfg, width, height):
@@ -1019,6 +1043,18 @@ def _run_nondiffusion_enhancements(
         stages["tonal_balance"] = final
     else:
         say("[8/8] neutral tonal balance skipped")
+
+    if "dlss5" in finish_ids:
+        say(f"DLSS 5 final enhancement @ {cfg.dlss5_intensity:g}")
+        with _stage(timings, "dlss5", cfg, width, height):
+            final = dlss5.enhance(
+                final,
+                model_root=cfg.model_root,
+                device=cfg.device,
+                intensity=cfg.dlss5_intensity,
+                seed=cfg.seed,
+            )
+        stages["dlss5"] = final
     return final
 
 

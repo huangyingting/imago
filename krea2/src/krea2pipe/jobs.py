@@ -70,7 +70,7 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 12
+JOB_REQUEST_SCHEMA_VERSION = 13
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
@@ -107,7 +107,7 @@ _DTYPES = {
 def _uses_legacy_snapshot_semantics(
     schema_version: int | None,
 ) -> bool:
-    return schema_version not in {11, JOB_REQUEST_SCHEMA_VERSION}
+    return schema_version not in {11, 12, JOB_REQUEST_SCHEMA_VERSION}
 
 
 class InvalidJobRequest(ValueError):
@@ -469,6 +469,11 @@ def _apply_enhancement_values(
         blend_refiner_model_name=values["blend-refiner-model"] or None,
         blend_factor=values["blend-factor"],
         blend_mode=values["blend-mode"],
+        run_model_upscale=values["run-model-upscale"],
+        model_upscale_name=values["model-upscale-model"],
+        model_upscale_resolution=values["model-upscale-resolution"],
+        run_dlss5=values["run-dlss5"],
+        dlss5_intensity=values["dlss5-intensity"],
     )
 
 
@@ -526,6 +531,25 @@ class JobBlend:
 
 
 @dataclass(frozen=True)
+class JobModelUpscale:
+    enabled: bool = False
+    model: str = "4xNomosWebPhoto_RealPLKSR.pth"
+    resolution: int = 4096
+
+    def as_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class JobDLSS5:
+    enabled: bool = False
+    intensity: float = 1.0
+
+    def as_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
 class JobEnhancement:
     """Normalized per-job configuration for the fixed enhancement pipeline."""
 
@@ -535,12 +559,20 @@ class JobEnhancement:
     color_match: JobColorMatch
     seedvr2: JobSeedVR2
     blend: JobBlend
+    model_upscale: JobModelUpscale = JobModelUpscale()
+    dlss5: JobDLSS5 = JobDLSS5()
 
     @classmethod
     def _from_config(cls, cfg: WorkflowConfig) -> JobEnhancement:
         return cls(
             preset=cfg.enhancement_preset,
             revision=cfg.enhancement_revision,
+            model_upscale=JobModelUpscale(
+                cfg.run_model_upscale,
+                cfg.model_upscale_name,
+                cfg.model_upscale_resolution,
+            ),
+            dlss5=JobDLSS5(cfg.run_dlss5, cfg.dlss5_intensity),
             tiled_redraw=JobTiledRedraw(
                 enabled=cfg.run_tiled_redraw,
                 upscale_model=cfg.upscale_model_name,
@@ -601,6 +633,8 @@ class JobEnhancement:
             "color_match",
             "seedvr2",
             "blend",
+            "model_upscale",
+            "dlss5",
         }
         if unknown:
             raise InvalidJobRequest(
@@ -685,10 +719,56 @@ class JobEnhancement:
             ),
         )
 
+        model_upscale = _stage(
+            value.get("model_upscale"),
+            "model_upscale",
+            frozenset({"enabled", "model", "resolution"}),
+        )
+        dlss5 = _stage(
+            value.get("dlss5"),
+            "dlss5",
+            frozenset({"enabled", "intensity"}),
+        )
+
         current = cls.from_config(configured)
         normalized = cls(
             preset=preset,
             revision=revision,
+            model_upscale=JobModelUpscale(
+                enabled=(
+                    _boolean(
+                        model_upscale["enabled"],
+                        "enhancement.model_upscale.enabled",
+                    )
+                    if "enabled" in model_upscale
+                    else current.model_upscale.enabled
+                ),
+                model=(
+                    _model_id(
+                        model_upscale["model"],
+                        "enhancement.model_upscale.model",
+                    )
+                    if "model" in model_upscale else current.model_upscale.model
+                ),
+                resolution=(
+                    _integer(
+                        model_upscale["resolution"],
+                        "enhancement.model_upscale.resolution",
+                    )
+                    if "resolution" in model_upscale
+                    else current.model_upscale.resolution
+                ),
+            ),
+            dlss5=JobDLSS5(
+                enabled=(
+                    _boolean(dlss5["enabled"], "enhancement.dlss5.enabled")
+                    if "enabled" in dlss5 else current.dlss5.enabled
+                ),
+                intensity=(
+                    _number(dlss5["intensity"], "enhancement.dlss5.intensity")
+                    if "intensity" in dlss5 else current.dlss5.intensity
+                ),
+            ),
             tiled_redraw=JobTiledRedraw(
                 enabled=(
                     _boolean(tiled["enabled"], "enhancement.tiled_redraw.enabled")
@@ -876,6 +956,8 @@ class JobEnhancement:
 
     def _stage_json(self) -> dict[str, Any]:
         return {
+            "model_upscale": self.model_upscale.as_json(),
+            "dlss5": self.dlss5.as_json(),
             "tiled_redraw": self.tiled_redraw.as_json(),
             "color_match": self.color_match.as_json(),
             "seedvr2": self.seedvr2.as_json(),
@@ -892,6 +974,11 @@ class JobEnhancement:
     def as_profile_values(self) -> dict[str, Any]:
         """Return TOML-facing overrides for UI-managed enhancement defaults."""
         return {
+            "run-model-upscale": self.model_upscale.enabled,
+            "model-upscale-model": self.model_upscale.model,
+            "model-upscale-resolution": self.model_upscale.resolution,
+            "run-dlss5": self.dlss5.enabled,
+            "dlss5-intensity": self.dlss5.intensity,
             "run-tiled-redraw": self.tiled_redraw.enabled,
             "upscale-model": self.tiled_redraw.upscale_model,
             "tiled-redraw-upscale-by": self.tiled_redraw.upscale_by,
@@ -925,6 +1012,11 @@ class JobEnhancement:
             base,
             enhancement_preset=self.preset,
             enhancement_revision=self.revision or 0,
+            run_model_upscale=self.model_upscale.enabled,
+            model_upscale_name=self.model_upscale.model,
+            model_upscale_resolution=self.model_upscale.resolution,
+            run_dlss5=self.dlss5.enabled,
+            dlss5_intensity=self.dlss5.intensity,
             run_tiled_redraw=self.tiled_redraw.enabled,
             upscale_model_name=self.tiled_redraw.upscale_model,
             tiled_redraw_upscale_by=self.tiled_redraw.upscale_by,
@@ -1744,6 +1836,8 @@ class SubmittedJob:
                 seedvr2_enabled=cfg.run_seedvr2,
                 seedvr2_resolution=cfg.seedvr2.resolution,
                 seedvr2_max_resolution=cfg.seedvr2.max_resolution,
+                model_upscale_enabled=cfg.run_model_upscale,
+                model_upscale_resolution=cfg.model_upscale_resolution,
             )
             response["effective"] = {
                 "params": JobParameters.effective_json(cfg),
@@ -2868,6 +2962,7 @@ class SubmittedJobQueue:
             9,
             10,
             11,
+            12,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(
@@ -2908,7 +3003,7 @@ class SubmittedJobQueue:
             )
         elif (
             config_snapshot is not None
-            and schema_version in {11, JOB_REQUEST_SCHEMA_VERSION}
+            and schema_version in {11, 12, JOB_REQUEST_SCHEMA_VERSION}
         ):
             enhancement = JobEnhancement.from_config(
                 _restore_config(config_snapshot)

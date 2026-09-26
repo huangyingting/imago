@@ -56,6 +56,15 @@ def resolve_dimensions(
     return width, height
 
 
+def longest_side_dimensions(
+    width: int, height: int, resolution: int
+) -> tuple[int, int]:
+    if min(width, height, resolution) <= 0:
+        raise ValueError("image dimensions and target resolution must be positive")
+    scale = resolution / max(width, height)
+    return max(1, round(width * scale)), max(1, round(height * scale))
+
+
 def expected_output_dimensions(
     width: int,
     height: int,
@@ -65,6 +74,8 @@ def expected_output_dimensions(
     seedvr2_enabled: bool,
     seedvr2_resolution: int,
     seedvr2_max_resolution: int,
+    model_upscale_enabled: bool = False,
+    model_upscale_resolution: int = 4096,
 ) -> tuple[int, int]:
     """Resolve the final pixel dimensions of the configured image pipeline."""
     if width <= 0 or height <= 0:
@@ -74,6 +85,10 @@ def expected_output_dimensions(
             raise ValueError("tiled redraw scale must be positive")
         width = round(width * tiled_redraw_upscale_by / 8) * 8
         height = round(height * tiled_redraw_upscale_by / 8) * 8
+    if model_upscale_enabled:
+        width, height = longest_side_dimensions(
+            width, height, model_upscale_resolution
+        )
     if not seedvr2_enabled:
         return width, height
     if seedvr2_resolution <= 0 or seedvr2_max_resolution <= 0:
