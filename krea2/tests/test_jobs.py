@@ -33,7 +33,11 @@ from krea2pipe.jobs import (
     SubmittedJobQueue,
 )
 from krea2pipe.anatomy_review import AnatomyReviewRejected, AnatomyVerdict
-from krea2pipe.workflow import LoraTriggerBucket, WorkflowConfig
+from krea2pipe.workflow import (
+    LoraTriggerBucket,
+    PipelineOutOfMemoryError,
+    WorkflowConfig,
+)
 
 
 def test_submitted_job_queue_claims_fifo_and_records_results(tmp_path):
@@ -2516,6 +2520,30 @@ def test_submitted_job_reports_an_anatomy_rejection_as_its_error(
 
     assert job.state == "failed"
     assert "three attached arms" in job.error
+
+
+def test_submitted_job_oom_fails_only_the_job(
+    tmp_path,
+    monkeypatch,
+):
+    base = WorkflowConfig(
+        output_dir=str(tmp_path / "source"),
+        job_output_dir=str(tmp_path / "jobs"),
+    )
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit({"prompt": "large render"}, base)
+        monkeypatch.setattr(
+            cli,
+            "_render",
+            lambda _cfg, _runtime=None: (_ for _ in ()).throw(
+                PipelineOutOfMemoryError("CUDA out of memory during dlss5")
+            ),
+        )
+        assert cli._render_next_submitted(base, queue)
+        job = queue.get(submitted.job_id)
+
+    assert job.state == "failed"
+    assert "CUDA out of memory during dlss5" in job.error
 
 
 def test_cancelling_a_queued_job_removes_it_and_announces_it(tmp_path):

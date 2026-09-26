@@ -1247,6 +1247,37 @@ def test_source_worker_rejects_oversized_prompt_and_continues(
     assert "rejected: effective prompt must be at most" in caplog.text
 
 
+def test_source_worker_rejects_oom_prompt_and_continues(
+    tmp_path,
+    monkeypatch,
+):
+    from krea2pipe import batch
+    from krea2pipe.workflow import PipelineOutOfMemoryError, WorkflowConfig
+
+    source = tmp_path / "prompts.txt"
+    source.write_text("oversized render\nvalid prompt\n")
+    rendered = []
+
+    def render(cfg):
+        rendered.append(cfg.prompt)
+        if cfg.prompt == "oversized render":
+            raise PipelineOutOfMemoryError("CUDA out of memory during dlss5")
+        return SimpleNamespace(paths=["image.jpg"])
+
+    monkeypatch.setattr(cli, "_render", render)
+    cfg = WorkflowConfig(output_dir=str(tmp_path / "output"))
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        assert cli._render_pending(cfg, queue, max_prompts=1) == 1
+        assert queue.failure_count() == 1
+        assert queue.counts() == (2, 0, 1)
+        assert cli._render_pending(cfg, queue, max_prompts=1) == 1
+        assert queue.counts() == (2, 1, 0)
+
+    assert rendered == ["oversized render", "valid prompt"]
+
+
 def test_source_worker_finishes_current_prompt_before_shutdown(
     tmp_path,
     monkeypatch,

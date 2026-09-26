@@ -104,6 +104,11 @@ def _load_model(
     return DLSS5NR(weights, config, device=device)
 
 
+def release_model() -> None:
+    """Drop the cached DLSS model and release its accelerator allocations."""
+    _load_model.cache_clear()
+
+
 @torch.inference_mode()
 def enhance(
     image: Tensor,
