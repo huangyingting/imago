@@ -801,20 +801,36 @@ def _cached_upscale_model(model_name: str, device: str, model_root: str):
     return model
 
 
+def _release_cached_models(*, release_dlss: bool = True) -> None:
+    _PIPELINES.clear()
+    _SHARED_MODELS.clear()
+    _UPSCALERS.clear()
+    with _INPUT_CACHE_LOCK:
+        _INPUT_CACHE.clear()
+    from .seedvr2 import release_upscaler
+
+    release_upscaler()
+    visual_relay.release_depth_model()
+    if release_dlss:
+        dlss5.release_model()
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+def _release_finished_enhancement_models() -> None:
+    """Release completed enhancement stages without evicting the base pipeline."""
+    _UPSCALERS.clear()
+    from .seedvr2 import release_upscaler
+
+    release_upscaler()
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
 def release_models() -> None:
     """Drop every cached model and free the VRAM they hold."""
     with _INFERENCE_COORDINATOR.acquire():
-        _PIPELINES.clear()
-        _SHARED_MODELS.clear()
-        _UPSCALERS.clear()
-        with _INPUT_CACHE_LOCK:
-            _INPUT_CACHE.clear()
-        from .seedvr2 import release_upscaler
-
-        release_upscaler()
-        visual_relay.release_depth_model()
-        gc.collect()
-        torch.cuda.empty_cache()
+        _release_cached_models()
 
 
 def expand_theme(config: WorkflowConfig, theme: str, seed: int) -> str:
@@ -1056,19 +1072,25 @@ def _run_nondiffusion_enhancements(
 
     if "dlss5" in finish_ids:
         say(f"DLSS 5 final enhancement @ {cfg.dlss5_intensity:g}")
-        with _stage(timings, "dlss5", cfg, width, height):
-            final = dlss5.enhance(
-                final,
-                model_root=cfg.model_root,
-                device=cfg.device,
-                intensity=cfg.dlss5_intensity,
-                style=cfg.dlss5_style,
-                tone=cfg.dlss5_tone,
-                structure=cfg.dlss5_structure,
-                skin=cfg.dlss5_skin,
-                auto_mask=cfg.dlss5_auto_mask,
-                seed=cfg.resolve_dlss5_seed(),
-            )
+        _release_finished_enhancement_models()
+        try:
+            with _stage(timings, "dlss5", cfg, width, height):
+                final = dlss5.enhance(
+                    final,
+                    model_root=cfg.model_root,
+                    device=cfg.device,
+                    intensity=cfg.dlss5_intensity,
+                    style=cfg.dlss5_style,
+                    tone=cfg.dlss5_tone,
+                    structure=cfg.dlss5_structure,
+                    skin=cfg.dlss5_skin,
+                    auto_mask=cfg.dlss5_auto_mask,
+                    seed=cfg.resolve_dlss5_seed(),
+                )
+        finally:
+            dlss5.release_model()
+            gc.collect()
+            torch.cuda.empty_cache()
         stages["dlss5"] = final
     return final
 
@@ -1340,7 +1362,11 @@ def run_workflow(config: WorkflowConfig | None = None,
         ),
     )
     with _INFERENCE_COORDINATOR.acquire():
-        output = _run_workflow(cfg, progress, inputs=inputs)
+        try:
+            output = _run_workflow(cfg, progress, inputs=inputs)
+        except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError):
+            _release_cached_models()
+            raise
     _save_workflow(output)
     result = output.result
     say = progress or (lambda msg: logger.info("%s", msg))

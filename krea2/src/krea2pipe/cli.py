@@ -1413,8 +1413,9 @@ def _render_next_submitted(
     except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError) as exc:
         submitted_jobs.fail(job.job_id, exc)
         if runtime is not None:
-            runtime.fail(exc)
-        raise
+            runtime.job_failed(exc)
+        logger.error("%s job %s ran out of CUDA memory: %s", source, job.job_id, exc)
+        return True
     except AnatomyReviewRejected as exc:
         # An expected outcome of the gate, not a fault: report it without a traceback.
         submitted_jobs.fail(job.job_id, exc)
@@ -1641,6 +1642,22 @@ def _render_pending(
                     f"no output was saved for {prompt.file}:{prompt.line}"
                 )
             queue.mark(prompt)
+        except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError) as exc:
+            queue.reject(prompt, str(exc))
+            if pending is not None:
+                pending -= 1
+            if runtime is not None:
+                runtime.job_failed(exc)
+                _update_source_status(queue, runtime)
+            logger.error(
+                "source prompt %s:%d ran out of CUDA memory: %s",
+                prompt.file,
+                prompt.line,
+                exc,
+            )
+            if max_prompts is not None and rendered >= max_prompts:
+                break
+            continue
         except BaseException as exc:
             if runtime is not None:
                 runtime.fail(exc)

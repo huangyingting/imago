@@ -183,6 +183,13 @@ def test_dlss_is_last_after_upscale_cleanup_and_tonal_balance(monkeypatch):
     monkeypatch.setattr(upscale, "upscale_to_resolution", direct)
     monkeypatch.setattr(workflow.final_cleanup, "finish", finish("cleanup"))
     monkeypatch.setattr(workflow.tonal_balance, "finish", finish("tonal"))
+    releases = []
+    monkeypatch.setattr(
+        workflow,
+        "_release_finished_enhancement_models",
+        lambda: releases.append("enhancements"),
+    )
+    monkeypatch.setattr(dlss5, "release_model", lambda: releases.append("dlss"))
     monkeypatch.setattr(dlss5, "enhance", finish("dlss"))
     stages, timings = {}, {}
     result = workflow._run_nondiffusion_enhancements(
@@ -190,6 +197,7 @@ def test_dlss_is_last_after_upscale_cleanup_and_tonal_balance(monkeypatch):
         stages, timings, lambda _message: None, 64, 96,
     )
     assert calls == ["upscale", "cleanup", "tonal", "dlss"]
+    assert releases == ["enhancements", "dlss"]
     assert result.shape == (1, 192, 128, 3)
     assert torch.allclose(result, torch.full_like(result, 0.3))
     assert list(stages) == ["model_upscale", "final_cleanup", "tonal_balance", "dlss5"]
