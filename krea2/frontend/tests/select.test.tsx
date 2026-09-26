@@ -89,6 +89,26 @@ describe("Select", () => {
     view.unmount();
   });
 
+  it("carries trigger density to the portal and updates it after resizing", async () => {
+    const view = render(
+      <Select id="compact" compact value="" options={OPTIONS} onChange={vi.fn()} />,
+    );
+    const control = trigger(view.container);
+    control.style.minHeight = "28px";
+    control.style.fontSize = "11px";
+    control.style.paddingBlock = "4px";
+    await view.act(() => control.click());
+    const menu = document.querySelector<HTMLElement>(".select__menu")!;
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu.style.getPropertyValue("--menu-control-height")).toBe("28px");
+    expect(menu.style.getPropertyValue("--menu-control-font-size")).toBe("11px");
+    expect(menu.style.getPropertyValue("--menu-control-padding-block")).toBe("4px");
+    control.style.minHeight = "44px";
+    await view.act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(menu.style.getPropertyValue("--menu-control-height")).toBe("44px");
+    view.unmount();
+  });
+
   it("commits the option chosen with the keyboard", async () => {
     const view = render(<Harness />);
     await view.act(() => {

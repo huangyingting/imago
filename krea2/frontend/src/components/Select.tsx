@@ -100,6 +100,11 @@ export function Select({
     if (!trigger || !menu) {
       return;
     }
+    // The portal sits outside the composer's inherited control density.
+    const style = getComputedStyle(trigger);
+    menu.style.setProperty("--menu-control-height", style.minHeight);
+    menu.style.setProperty("--menu-control-font-size", style.fontSize);
+    menu.style.setProperty("--menu-control-padding-block", style.paddingBlock);
     const rect = trigger.getBoundingClientRect();
     const below = window.innerHeight - rect.bottom - 12;
     const above = rect.top - 12;
