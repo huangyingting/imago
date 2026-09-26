@@ -34,7 +34,7 @@ class QueueServiceTests(unittest.TestCase):
                 .replace("/data/krea2-training", str(root / "training"))
                 .replace("/data/ComfyUI/models", str(root / "models"))
                 .replace(
-                    "/data/krea2/releases/release-b/.venv/bin/krea2pipe",
+                    "/data/krea2/current/.venv/bin/krea2pipe",
                     str(root / "krea2pipe"),
                 )
             )

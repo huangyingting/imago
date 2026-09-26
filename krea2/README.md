@@ -118,6 +118,8 @@ seeds tend to reproduce the composition that was just rejected. Set it to `1`
 to gate without ever retrying. When every attempt has been rejected,
 `anatomy-review-on-reject` decides between `abort` (fail the render, the
 default) and `keep` (upscale the last candidate anyway).
+An aborted source prompt is recorded as rejected, so the worker continues
+with the next prompt and does not retry the same rejection after a restart.
 
 Every verdict is recorded in the saved image's generation manifest under
 `base.anatomy_review`, and the seed the accepted render actually used is the
@@ -2810,8 +2812,10 @@ run from mutating the same queue/progress state concurrently.
 Each stage logs elapsed time and peak allocated CUDA memory. A CUDA allocation
 failure identifies the failed stage, current batch and base resolution, and
 the relevant settings to reduce. The application deliberately does not
-silently split a batch because doing so can change numerical results; the
-active prompt remains pending and can be retried after adjusting the config.
+silently split a batch because doing so can change numerical results.
+An exhausted CUDA-memory retry fails the active job or rejects the source
+prompt without stopping the worker. Failed-frame tensors are released before
+DLSS retries with streamed blocks or evicts completed enhancement caches.
 Color-transfer failures and output errors are also fatal rather than producing
 a success-shaped fallback.
 

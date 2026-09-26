@@ -1,6 +1,7 @@
 from dataclasses import replace
 import json
 import os
+import weakref
 
 import pytest
 import torch
@@ -216,18 +217,26 @@ def test_dlss_full_block_oom_falls_back_to_streaming(monkeypatch, tmp_path):
     source = torch.zeros(8, 8, 32)
     expected = (source + 1, source + 2)
     calls = []
+    failed_buffers = []
 
     def full(*_args):
         calls.append("full")
+        buffer = torch.zeros(16)
+        failed_buffers.append(weakref.ref(buffer))
         raise torch.cuda.OutOfMemoryError("allocation failed")
 
     def streamed(*_args):
+        assert failed_buffers[0]() is None
         calls.append("streamed")
         return expected
 
+    def empty_cache():
+        assert failed_buffers[0]() is None
+        calls.append("empty")
+
     monkeypatch.setattr(model, "_full_block", full)
     monkeypatch.setattr(model, "_streamed_window_block", streamed)
-    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: calls.append("empty"))
+    monkeypatch.setattr(torch.cuda, "empty_cache", empty_cache)
 
     actual = model._block(source, 0, 8, 8, (0, 0))
 
@@ -241,18 +250,29 @@ def test_dlss_retries_after_releasing_completed_enhancement_models(
     cfg = config(run_dlss5=True)
     plan = resolve_execution_plan(cfg)
     calls = []
+    failed_buffers = []
+    release_finished = workflow._release_finished_enhancement_models
 
     def enhance(image, **_kwargs):
         calls.append("dlss")
         if calls.count("dlss") == 1:
+            buffer = torch.zeros(16)
+            failed_buffers.append(weakref.ref(buffer))
             raise torch.cuda.OutOfMemoryError("allocation failed")
+        assert failed_buffers[0]() is None
         return image + 0.1
 
+    def release():
+        release_finished()
+        assert failed_buffers[0]() is None
+        calls.append("release")
+
     monkeypatch.setattr(dlss5, "enhance", enhance)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     monkeypatch.setattr(
         workflow,
         "_release_finished_enhancement_models",
-        lambda: calls.append("release"),
+        release,
     )
 
     result = workflow._run_nondiffusion_enhancements(

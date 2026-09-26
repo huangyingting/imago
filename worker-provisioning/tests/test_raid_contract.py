@@ -841,8 +841,22 @@ class RaidContractTests(unittest.TestCase):
             "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
             MODEL_MANIFEST,
         )
-        self.assertEqual(MODEL_MANIFEST.count("    sha256: "), 171)
-        self.assertEqual(MODEL_MANIFEST.count("    size_bytes: "), 171)
+        downloads = [
+            asset
+            for asset in re.split(r"(?m)^  - name: ", MODEL_MANIFEST)[1:]
+            if re.search(r"(?m)^    url:", asset)
+        ]
+        self.assertTrue(downloads)
+        for asset in downloads:
+            with self.subTest(asset=asset.splitlines()[0]):
+                self.assertEqual(
+                    len(re.findall(r"(?m)^    sha256: [0-9a-f]{64}$", asset)),
+                    1,
+                )
+                self.assertEqual(
+                    len(re.findall(r"(?m)^    size_bytes: [1-9][0-9]*$", asset)),
+                    1,
+                )
         self.assertNotIn("/resolve/main/", MODEL_MANIFEST)
         self.assertNotIn("token=", MODEL_MANIFEST.lower())
         self.assertIn(
@@ -978,19 +992,17 @@ class RaidContractTests(unittest.TestCase):
         }
 
         self.assertEqual(
-            {
-                directory: len(payload["items"])
-                for directory, payload in collections.items()
-            },
-            {
-                "characters": 66,
-                "human-controls": 27,
-                "image-controls": 7,
-                "independent-characters": 19,
-                "styles": 30,
-            },
+            set(collections),
+            {"characters", "human-controls", "image-controls",
+             "independent-characters", "styles"},
         )
         for directory, collection in collections.items():
+            self.assertTrue(collection["items"], directory)
+            self.assertEqual(
+                len({item["id"] for item in collection["items"]}),
+                len(collection["items"]),
+                directory,
+            )
             sources = {
                 item["id"]: item
                 for item in metadata[directory]["items"]

@@ -9,6 +9,7 @@ import tomllib
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -1247,35 +1248,70 @@ def test_source_worker_rejects_oversized_prompt_and_continues(
     assert "rejected: effective prompt must be at most" in caplog.text
 
 
-def test_source_worker_rejects_oom_prompt_and_continues(
+@pytest.mark.parametrize("rejection", ["oom", "anatomy"])
+@pytest.mark.parametrize("max_prompts", [None, 1])
+def test_source_worker_persists_rejection_and_continues(
     tmp_path,
     monkeypatch,
+    caplog,
+    capsys,
+    rejection,
+    max_prompts,
 ):
     from krea2pipe import batch
+    from krea2pipe.anatomy_review import AnatomyReviewRejected, AnatomyVerdict
     from krea2pipe.workflow import PipelineOutOfMemoryError, WorkflowConfig
 
+    caplog.set_level("INFO")
     source = tmp_path / "prompts.txt"
-    source.write_text("oversized render\nvalid prompt\n")
+    source.write_text("rejected render\nvalid prompt\n")
     rendered = []
+    error = (
+        AnatomyReviewRejected([
+            AnatomyVerdict(1, 0, True, "RESULT: FLAG\nSevere anatomy defect"),
+        ])
+        if rejection == "anatomy"
+        else PipelineOutOfMemoryError("CUDA out of memory during dlss5")
+    )
+    runtime = Mock(spec=cli.RuntimeStatus)
 
-    def render(cfg):
+    def render(cfg, _runtime):
         rendered.append(cfg.prompt)
-        if cfg.prompt == "oversized render":
-            raise PipelineOutOfMemoryError("CUDA out of memory during dlss5")
+        if cfg.prompt == "rejected render":
+            raise error
         return SimpleNamespace(paths=["image.jpg"])
 
     monkeypatch.setattr(cli, "_render", render)
-    cfg = WorkflowConfig(output_dir=str(tmp_path / "output"))
+    cfg = WorkflowConfig(output_dir=str(tmp_path / "output"), anatomy_review=True)
 
     with batch.SourceQueue(source, tmp_path / "state") as queue:
         queue.reconcile()
-        assert cli._render_pending(cfg, queue, max_prompts=1) == 1
+        assert cli._render_pending(
+            cfg, queue, max_prompts=max_prompts, runtime=runtime,
+            announce_empty=True,
+        ) == (1 if max_prompts else 2)
         assert queue.failure_count() == 1
-        assert queue.counts() == (2, 0, 1)
-        assert cli._render_pending(cfg, queue, max_prompts=1) == 1
+        assert queue.counts() == ((2, 0, 1) if max_prompts else (2, 1, 0))
+
+    with batch.SourceQueue(source, tmp_path / "state") as queue:
+        queue.reconcile()
+        assert queue.failure_count() == 1
+        assert cli._render_pending(
+            cfg, queue, max_prompts=max_prompts, runtime=runtime,
+            announce_empty=True,
+        ) == (1 if max_prompts else 0)
         assert queue.counts() == (2, 1, 0)
 
-    assert rendered == ["oversized render", "valid prompt"]
+    assert rendered == ["rejected render", "valid prompt"]
+    runtime.job_failed.assert_called_once_with(error)
+    runtime.fail.assert_not_called()
+    runtime.complete.assert_called_once_with(["image.jpg"])
+    runtime.set_queue.assert_any_call(total=2, completed=0, pending=1, failed=1)
+    output = capsys.readouterr().out
+    assert "=== [2 pending]" in output
+    assert "=== [1 pending]" in output
+    assert str(error) in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
 
 
 def test_source_worker_finishes_current_prompt_before_shutdown(

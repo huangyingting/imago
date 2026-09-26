@@ -4,6 +4,7 @@ import importlib.util
 import json
 import sys
 import tempfile
+import tomllib
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,7 +37,7 @@ class AutoQueueTests(unittest.TestCase):
             .replace("/data/krea2-training", str(self.root / "training"))
             .replace("/data/ComfyUI/models", str(self.root / "models"))
             .replace(
-                "/data/krea2/releases/release-b/.venv/bin/krea2pipe",
+                "/data/krea2/current/.venv/bin/krea2pipe",
                 str(self.root / "krea2pipe"),
             ),
             encoding="utf-8",
@@ -50,6 +51,37 @@ class AutoQueueTests(unittest.TestCase):
         self.assertEqual(self.config.rolling_backup_count, 8)
         self.assertEqual(self.config.epochs, 31)
         self.assertEqual(self.config.settle_seconds, 120)
+
+    def test_evaluation_defaults_use_the_active_release(self):
+        for source in (
+            auto_queue.config_template("trainer"),
+            (ROOT / "auto-queue.example.toml").read_text(encoding="utf-8"),
+        ):
+            self.assertEqual(
+                tomllib.loads(source)["evaluation"]["krea_executable"],
+                "/data/krea2/current/.venv/bin/krea2pipe",
+            )
+
+    def test_evaluation_executable_follows_release_switches_without_reloading(self):
+        current = self.root / "current"
+        relative_executable = Path(".venv/bin/krea2pipe")
+        for slot in ("release-a", "release-b"):
+            executable = self.root / slot / relative_executable
+            executable.parent.mkdir(parents=True)
+            executable.write_text(slot)
+        current.symlink_to(self.root / "release-a", target_is_directory=True)
+        self.config_path.write_text(
+            self.config_path.read_text().replace(
+                str(self.root / "krea2pipe"),
+                str(Path("current") / relative_executable),
+            ),
+        )
+        config = auto_queue.load_config(self.config_path)
+        self.assertEqual(config.krea_executable, current / relative_executable)
+        self.assertEqual(config.krea_executable.read_text(), "release-a")
+        current.unlink()
+        current.symlink_to(self.root / "release-b", target_is_directory=True)
+        self.assertEqual(config.krea_executable.read_text(), "release-b")
 
     def test_ready_marker_enqueues_folder_without_waiting(self):
         folder = self.config.inbox / "My Character"

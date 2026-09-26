@@ -139,6 +139,12 @@ Automatic identity scores are useful for repeatable checkpoint selection, but
 they do not measure every kind of prompt drift or aesthetic artifact. Review
 the generated comparison sheet before publishing a real-person adapter.
 
+Checkpoint evaluation defaults to `/data/krea2/current/.venv/bin/krea2pipe`.
+The queue preserves this symlink path so later evaluations follow the active
+inference release after a deployment, without restarting the training queue.
+For an existing config pinned to a release slot, update
+`evaluation.krea_executable` to this path.
+
 Inspect the queue without changing it:
 
 ```bash

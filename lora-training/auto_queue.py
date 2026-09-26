@@ -53,11 +53,14 @@ def utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def absolute(value: object, name: str, *, base: Path) -> Path:
+def absolute(
+    value: object, name: str, *, base: Path, resolve_symlinks: bool = True,
+) -> Path:
     if not isinstance(value, str) or not value.strip():
         raise pipeline.PipelineError(f"{name} must be a non-empty path")
     path = Path(os.path.expandvars(value)).expanduser()
-    return path.resolve() if path.is_absolute() else (base / path).resolve()
+    path = path if path.is_absolute() else base / path
+    return path.resolve() if resolve_symlinks else path.absolute()
 
 
 def text(value: object, name: str) -> str:
@@ -135,6 +138,7 @@ def load_config(path: Path) -> QueueConfig:
             evaluation.get("krea_executable"),
             "evaluation.krea_executable",
             base=base,
+            resolve_symlinks=False,
         ),
         model_root=absolute(
             evaluation.get("model_root"),
@@ -735,7 +739,7 @@ rolling_backup_count = 8
 pipeline_python = "/usr/bin/python3.12"
 
 [evaluation]
-krea_executable = "/data/krea2/releases/release-b/.venv/bin/krea2pipe"
+krea_executable = "/data/krea2/current/.venv/bin/krea2pipe"
 model_root = "/data/ComfyUI/models"
 diffusion_model = "moodyKrea2Mix_v50BF16.safetensors"
 text_encoder = "qwen3vl_4b_bf16.safetensors"

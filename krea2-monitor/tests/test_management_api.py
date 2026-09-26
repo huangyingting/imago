@@ -7,6 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import azure.functions as func
 from azure.core.exceptions import ResourceModifiedError, ResourceNotFoundError
 
 import monitor
@@ -105,9 +106,7 @@ class BlobControlStoreTests(unittest.TestCase):
     def test_missing_blob_defaults_to_managed_and_is_created_on_first_write(self):
         blob_client = Mock()
         blob_client.download_blob.side_effect = ResourceNotFoundError("missing")
-        blob_client.get_blob_properties.return_value = SimpleNamespace(
-            etag='"new-etag"'
-        )
+        blob_client.upload_blob.return_value = {"etag": '"new-etag"'}
 
         with patch("control_store.BlobClient", return_value=blob_client):
             store = BlobControlStore(
@@ -143,9 +142,7 @@ class BlobControlStoreTests(unittest.TestCase):
         downloader.properties = SimpleNamespace(etag='"old-etag"')
         blob_client = Mock()
         blob_client.download_blob.return_value = downloader
-        blob_client.get_blob_properties.return_value = SimpleNamespace(
-            etag='"new-etag"'
-        )
+        blob_client.upload_blob.return_value = {"etag": '"new-etag"'}
 
         with patch("control_store.BlobClient", return_value=blob_client):
             store = BlobControlStore(
@@ -179,9 +176,7 @@ class BlobControlStoreTests(unittest.TestCase):
         downloader.properties = SimpleNamespace(etag='"old-etag"')
         blob_client = Mock()
         blob_client.download_blob.return_value = downloader
-        blob_client.get_blob_properties.return_value = SimpleNamespace(
-            etag='"new-etag"'
-        )
+        blob_client.upload_blob.return_value = {"etag": '"new-etag"'}
 
         stable_key = vm_state_key(valid_config()["vms"][0])
         with patch("control_store.BlobClient", return_value=blob_client):
@@ -352,42 +347,73 @@ class RuntimeControlTests(unittest.TestCase):
         self.assertEqual(state.data["control_generation_applied"], 1)
 
     def test_suspended_deallocation_is_applied_once(self):
-        controller = Mock()
-        controller.get_power_state.return_value = PowerState("PowerState/running")
-        controller.stop.return_value = True
-        state = FakeState()
-        control = control_record(
-            mode="suspended",
-            desired_power="deallocated",
-            reason="maintenance",
-        )
-
-        with patch("monitor.VmController", return_value=controller):
-            self.process(state, control)
-            self.process(state, control)
-
-        controller.stop.assert_called_once_with(deallocate=True)
-        self.assertEqual(state.data["last_power_state"], "PowerState/deallocated")
-        self.assertEqual(state.data["control_generation_applied"], 1)
-
-    def test_failed_suspended_deallocation_remains_pending(self):
-        controller = Mock()
-        controller.get_power_state.return_value = PowerState("PowerState/running")
-        controller.stop.return_value = False
-        state = FakeState()
-
-        with patch("monitor.VmController", return_value=controller):
-            self.process(
-                state,
-                control_record(
+        for power in ("running", "stopped", "deallocated"):
+            with self.subTest(power=power):
+                controller = Mock()
+                controller.get_power_state.return_value = PowerState(
+                    f"PowerState/{power}",
+                )
+                controller.stop.return_value = True
+                state = FakeState()
+                control = control_record(
                     mode="suspended",
                     desired_power="deallocated",
                     reason="maintenance",
-                ),
-            )
+                )
 
-        controller.stop.assert_called_once_with(deallocate=True)
-        self.assertEqual(state.data["control_generation_applied"], 0)
+                with patch("monitor.VmController", return_value=controller):
+                    self.process(state, control)
+                    self.process(state, control)
+
+                if power == "deallocated":
+                    controller.stop.assert_not_called()
+                else:
+                    controller.stop.assert_called_once_with(deallocate=True)
+                controller.get_power_state.assert_called_once_with()
+                self.assertEqual(
+                    state.data["last_power_state"], "PowerState/deallocated",
+                )
+                self.assertEqual(state.data["control_generation_applied"], 1)
+
+    def test_failed_suspended_deallocation_remains_pending(self):
+        for power in ("running", "stopped"):
+            with self.subTest(power=power):
+                controller = Mock()
+                controller.get_power_state.return_value = PowerState(
+                    f"PowerState/{power}",
+                )
+                controller.stop.return_value = False
+                state = FakeState()
+                control = control_record(
+                    mode="suspended",
+                    desired_power="deallocated",
+                    reason="maintenance",
+                )
+                with patch("monitor.VmController", return_value=controller):
+                    self.process(state, control)
+                    self.process(state, control)
+                self.assertEqual(controller.stop.call_count, 2)
+                controller.stop.assert_called_with(deallocate=True)
+                self.assertEqual(state.data["control_generation_applied"], 0)
+
+    def test_unconfirmed_suspended_deallocation_waits_for_a_known_state(self):
+        for power in (None, "unknown", "starting", "stopping", "deallocating"):
+            with self.subTest(power=power):
+                controller = Mock()
+                controller.get_power_state.return_value = (
+                    PowerState(f"PowerState/{power}") if power else None
+                )
+                state = FakeState()
+                control = control_record(
+                    mode="suspended", desired_power="deallocated",
+                    reason="maintenance",
+                )
+                with patch("monitor.VmController", return_value=controller):
+                    self.process(state, control)
+                    self.process(state, control)
+                controller.stop.assert_not_called()
+                self.assertEqual(controller.get_power_state.call_count, 2)
+                self.assertEqual(state.data["control_generation_applied"], 0)
 
     def test_operator_observe_suppresses_job_gated_start(self):
         controller = Mock()
@@ -821,6 +847,10 @@ class ManagementApiTests(unittest.TestCase):
 
 
 class ManagementDeploymentContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.functions = app.get_functions()
+
     @staticmethod
     def read_project_file(*parts):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -828,16 +858,29 @@ class ManagementDeploymentContractTests(unittest.TestCase):
             return source.read()
 
     def test_function_routes_require_platform_function_key(self):
-        source = self.read_project_file("function_app.py")
-
-        self.assertEqual(source.count("auth_level=func.AuthLevel.FUNCTION"), 7)
-        self.assertIn('route="v1/vms"', source)
-        self.assertIn('route="v1/vms/{name}/control"', source)
-        self.assertIn('route="v1/vms/{name}/commands"', source)
-        self.assertIn('route="v1/commands/{command_id}"', source)
+        routes = set()
+        for function in self.functions:
+            for binding in function.get_bindings():
+                definition = binding.get_dict_repr()
+                if definition["type"] == "httpTrigger":
+                    routes.add(definition["route"])
+                    self.assertEqual(
+                        definition["authLevel"], func.AuthLevel.FUNCTION,
+                        definition["route"],
+                    )
+        self.assertEqual(routes, {
+            "v1/notifications/test",
+            "v1/vms",
+            "v1/vms/{name}/control",
+            "v1/vms/{name}/unlock-recovery",
+            "v1/vms/{name}/enable",
+            "v1/vms/{name}/commands",
+            "v1/commands",
+            "v1/commands/{command_id}",
+        })
 
     def test_function_input_bindings_match_python_parameters(self):
-        for function in app.get_functions():
+        for function in self.functions:
             parameters = set(
                 inspect.signature(function.get_user_function()).parameters
             )

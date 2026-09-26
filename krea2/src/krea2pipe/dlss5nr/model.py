@@ -413,15 +413,16 @@ class DLSS5NR(torch.nn.Module):
         except torch.cuda.OutOfMemoryError:
             if not can_stream:
                 raise
-            torch.cuda.empty_cache()
-            return self._streamed_window_block(
-                x,
-                block,
-                width,
-                height,
-                phase,
-                ffn_skip,
-            )
+        # Leave the handler first so failed-frame tensors are no longer live.
+        torch.cuda.empty_cache()
+        return self._streamed_window_block(
+            x,
+            block,
+            width,
+            height,
+            phase,
+            ffn_skip,
+        )
 
     def _full_block(
         self,
