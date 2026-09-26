@@ -211,12 +211,22 @@ def _enhancement(**updates: Any) -> dict[str, Any]:
 
 
 _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
+    "model-upscale": {
+        1: EnhancementPreset(
+            name="model-upscale",
+            revision=1,
+            label="Model upscale",
+            description="Upscale with a dedicated model, without diffusion redraw",
+            values=_enhancement(**{"run-model-upscale": True}),
+        ),
+    },
     "model-upscale-dlss5": {
         1: EnhancementPreset(
             name="model-upscale-dlss5",
             revision=1,
             label="Model upscale + DLSS 5",
             description="Upscale directly to 4K, then enhance with DLSS5NR",
+            listed=False,
             values=_enhancement(
                 **{
                     "run-model-upscale": True,
@@ -232,6 +242,7 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
             revision=2,
             label="Model upscale + DLSS 5",
             description="Upscale directly to 4K, then enhance with DLSS5NR",
+            listed=False,
             values=_enhancement(
                 **{"run-model-upscale": True, "run-dlss5": True},
             ),

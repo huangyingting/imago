@@ -177,6 +177,9 @@ const DLSS5_LEGACY_FORM = {
 export function restoreLegacyDlss5Draft(
   values: Partial<GenerationFormValues>,
 ): Partial<GenerationFormValues> {
+  if (values.enhancementPreset === "model-upscale-dlss5") {
+    values = { ...values, enhancementPreset: "model-upscale", enhancementRevision: "1" };
+  }
   if (
     (values.dlss5Enabled !== undefined || values.dlss5Intensity !== undefined) &&
     values.dlss5Style === undefined && values.dlss5Tone === undefined &&
@@ -186,6 +189,19 @@ export function restoreLegacyDlss5Draft(
     return { ...DLSS5_LEGACY_FORM, ...values };
   }
   return values;
+}
+
+export function dlss5FormValues(values: GenerationFormValues) {
+  return {
+    dlss5Enabled: values.dlss5Enabled,
+    dlss5Intensity: values.dlss5Intensity,
+    dlss5Style: values.dlss5Style,
+    dlss5Tone: values.dlss5Tone,
+    dlss5Structure: values.dlss5Structure,
+    dlss5Skin: values.dlss5Skin,
+    dlss5AutoMask: values.dlss5AutoMask,
+    dlss5Seed: values.dlss5Seed,
+  };
 }
 
 interface OutputSizeValues {
@@ -446,8 +462,10 @@ export function generationFormFromEnhancement(
   | "dlss5Seed"
 > {
   return {
-    enhancementPreset: enhancement.preset,
-    enhancementRevision: enhancement.revision === undefined
+    enhancementPreset: enhancement.preset === "model-upscale-dlss5"
+      ? "model-upscale" : enhancement.preset,
+    enhancementRevision: enhancement.preset === "model-upscale-dlss5"
+      ? "1" : enhancement.revision === undefined
       ? ""
       : String(enhancement.revision),
     tiledRedrawEnabled: enhancement.tiled_redraw.enabled,
