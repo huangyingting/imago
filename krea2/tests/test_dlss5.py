@@ -4,9 +4,10 @@ import os
 
 import pytest
 import torch
+from safetensors.torch import save_file
 
 from krea2pipe import dlss5, jobs, metadata, resolution, upscale, workflow
-from krea2pipe.dlss5nr import geometry_from_valid
+from krea2pipe.dlss5nr import DLSS5NR, geometry_from_valid
 from krea2pipe.dlss5nr.preprocess import make_features
 from krea2pipe.jobs import InvalidJobRequest, JobEnhancement
 from krea2pipe.planning import CAPABILITIES, resolve_execution_plan
@@ -127,6 +128,84 @@ def test_enhance_batches_sequentially_preserving_alpha_and_wrapping_seed(
     ]
 
 
+@pytest.mark.parametrize("channels,quantized", [(32, False), (64, True)])
+def test_streamed_window_block_matches_full_block(
+    tmp_path,
+    channels,
+    quantized,
+):
+    generator = torch.Generator().manual_seed(17)
+    heads = channels // 32
+    weights = {
+        "blocks.0.ffn.expand": torch.randn(channels, 128, generator=generator) * 0.01,
+        "blocks.0.ffn.contract": torch.randn(128, channels, generator=generator) * 0.01,
+        "blocks.0.ffn.scale": torch.randn(channels, generator=generator) * 0.01,
+        "blocks.0.attn.qkv": torch.randn(channels, channels * 3, generator=generator) * 0.01,
+        "blocks.0.attn.head_scale": torch.ones(heads),
+        "blocks.0.attn.prior": torch.zeros(heads, 64, 64),
+        "blocks.0.attn.projection": torch.randn(channels, channels, generator=generator) * 0.01,
+        "blocks.0.attn.scale": torch.randn(channels, generator=generator) * 0.01,
+    }
+    path = tmp_path / "weights.safetensors"
+    save_file(weights, path)
+    model = DLSS5NR(
+        path,
+        device="cpu",
+        dtype=torch.float32,
+        quantize_activations=quantized,
+        block_chunk_windows=2,
+    )
+    source = torch.randn(16, 16, channels, generator=generator)
+
+    expected, expected_raw = model._block(source, 0, 16, 16, (4, 4))
+    actual, actual_raw = model._streamed_window_block(
+        source,
+        0,
+        16,
+        16,
+        (4, 4),
+        None,
+    )
+
+    assert torch.allclose(actual, expected, atol=1e-6, rtol=1e-5)
+    assert torch.allclose(actual_raw, expected_raw, atol=1e-6, rtol=1e-5)
+
+
+def test_dlss_retries_after_releasing_completed_enhancement_models(
+    monkeypatch,
+):
+    cfg = config(run_dlss5=True)
+    plan = resolve_execution_plan(cfg)
+    calls = []
+
+    def enhance(image, **_kwargs):
+        calls.append("dlss")
+        if calls.count("dlss") == 1:
+            raise torch.cuda.OutOfMemoryError("allocation failed")
+        return image + 0.1
+
+    monkeypatch.setattr(dlss5, "enhance", enhance)
+    monkeypatch.setattr(
+        workflow,
+        "_release_finished_enhancement_models",
+        lambda: calls.append("release"),
+    )
+
+    result = workflow._run_nondiffusion_enhancements(
+        cfg,
+        plan,
+        torch.zeros(1, 96, 64, 3),
+        {},
+        {},
+        lambda _message: None,
+        64,
+        96,
+    )
+
+    assert calls == ["dlss", "release", "dlss"]
+    assert torch.allclose(result, torch.full_like(result, 0.1))
+
+
 def test_direct_upscale_preserves_ratio_and_configured_device(monkeypatch):
     devices = []
 
@@ -183,13 +262,6 @@ def test_dlss_is_last_after_upscale_cleanup_and_tonal_balance(monkeypatch):
     monkeypatch.setattr(upscale, "upscale_to_resolution", direct)
     monkeypatch.setattr(workflow.final_cleanup, "finish", finish("cleanup"))
     monkeypatch.setattr(workflow.tonal_balance, "finish", finish("tonal"))
-    releases = []
-    monkeypatch.setattr(
-        workflow,
-        "_release_finished_enhancement_models",
-        lambda: releases.append("enhancements"),
-    )
-    monkeypatch.setattr(dlss5, "release_model", lambda: releases.append("dlss"))
     monkeypatch.setattr(dlss5, "enhance", finish("dlss"))
     stages, timings = {}, {}
     result = workflow._run_nondiffusion_enhancements(
@@ -197,7 +269,6 @@ def test_dlss_is_last_after_upscale_cleanup_and_tonal_balance(monkeypatch):
         stages, timings, lambda _message: None, 64, 96,
     )
     assert calls == ["upscale", "cleanup", "tonal", "dlss"]
-    assert releases == ["enhancements", "dlss"]
     assert result.shape == (1, 192, 128, 3)
     assert torch.allclose(result, torch.full_like(result, 0.3))
     assert list(stages) == ["model_upscale", "final_cleanup", "tonal_balance", "dlss5"]

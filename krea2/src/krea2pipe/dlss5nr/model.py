@@ -153,6 +153,8 @@ class DLSS5NR(torch.nn.Module):
         dtype: torch.dtype | None = None,
         quantize_activations: bool = False,
         attention_chunk_head_windows: int = 32768,
+        block_chunk_windows: int = 2048,
+        block_stream_threshold_bytes: int = 512 * 1024**2,
     ) -> None:
         super().__init__()
         self.device_ = torch.device(device)
@@ -167,7 +169,13 @@ class DLSS5NR(torch.nn.Module):
         self.quantize_activations = quantize_activations
         if attention_chunk_head_windows < 1:
             raise ValueError("attention_chunk_head_windows must be positive")
+        if block_chunk_windows < 1:
+            raise ValueError("block_chunk_windows must be positive")
+        if block_stream_threshold_bytes < 0:
+            raise ValueError("block_stream_threshold_bytes must not be negative")
         self.attention_chunk_head_windows = attention_chunk_head_windows
+        self.block_chunk_windows = block_chunk_windows
+        self.block_stream_threshold_bytes = block_stream_threshold_bytes
         self.mm_weights: dict[str, torch.Tensor] = {}
         self.fp8_scale = torch.ones((), dtype=torch.float32, device=self.device_)
         self.window_key_order = torch.tensor(
@@ -378,6 +386,23 @@ class DLSS5NR(torch.nn.Module):
         ffn_skip: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         p, c = f"blocks.{block}", x.shape[-1]
+        expanded_channels = self.weights.get(f"{p}.ffn.expand").shape[-1]
+        expanded_bytes = (
+            x.numel() // c * expanded_channels * x.element_size()
+        )
+        if (
+            self.device_.type == "cuda"
+            and self.weights.ndim(f"{p}.ffn.expand") == 2
+            and expanded_bytes >= self.block_stream_threshold_bytes
+        ):
+            return self._streamed_window_block(
+                x,
+                block,
+                width,
+                height,
+                phase,
+                ffn_skip,
+            )
         skip = x if ffn_skip is None else ffn_skip
         if f"{p}.ffn.initial" in self.weights.keys:
             y = self.publish(self.mm(x, f"{p}.ffn.initial")).reshape(*x.shape[:-1], 8, 64)
@@ -420,6 +445,98 @@ class DLSS5NR(torch.nn.Module):
             f"{p}.attn.projection",
             attn_skip,
             self.weights.get(f"{p}.attn.scale"),
+        )
+        return self.publish(raw), raw
+
+    def _streamed_window_block(
+        self,
+        x: torch.Tensor,
+        block: int,
+        width: int,
+        height: int,
+        phase: tuple[int, int],
+        ffn_skip: torch.Tensor | None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        p, c = f"blocks.{block}", x.shape[-1]
+        heads = c // 32
+        sx, sy = phase
+        pad_r = ((width + sx + 7) // 8) * 8 - (width + sx)
+        pad_b = ((height + sy + 7) // 8) * 8 - (height + sy)
+
+        def windows(value: torch.Tensor) -> torch.Tensor:
+            padded = F.pad(
+                value.permute(2, 0, 1),
+                (sx, pad_r, sy, pad_b),
+            ).permute(1, 2, 0)
+            ph, pw = padded.shape[:2]
+            return (
+                padded.reshape(ph // 8, 8, pw // 8, 8, c)
+                .permute(0, 2, 1, 3, 4)
+                .reshape(-1, 64, c)
+            )
+
+        x_windows = windows(x)
+        skip_windows = (
+            x_windows
+            if ffn_skip is None or ffn_skip is x
+            else windows(ffn_skip)
+        )
+        output = torch.empty_like(x_windows)
+        scale = self.weights.get(f"{p}.attn.head_scale").reshape(
+            1, heads, 1, 1
+        )
+        prior = self.weights.get(f"{p}.attn.prior").unsqueeze(0)
+        ffn_scale = self.weights.get(f"{p}.ffn.scale")
+        attn_scale = self.weights.get(f"{p}.attn.scale")
+
+        for start in range(0, x_windows.shape[0], self.block_chunk_windows):
+            stop = min(start + self.block_chunk_windows, x_windows.shape[0])
+            source = x_windows[start:stop]
+            skip = skip_windows[start:stop]
+            y = self.publish(
+                mp_cubic_silu(self.mm(source, f"{p}.ffn.expand"))
+            )
+            ffn_raw = self.mm_residual(
+                y,
+                f"{p}.ffn.contract",
+                skip,
+                ffn_scale,
+            )
+            ffn = self.publish(ffn_raw)
+            qkv = _window_qkv_layout(self.mm(ffn, f"{p}.attn.qkv"), c)
+            q, k, v = qkv.permute(0, 2, 3, 1, 4).unbind(2)
+            q = mp_half_tree_normalize(q)
+            q = self.publish(
+                (q.to(torch.float16) * scale.to(torch.float16)).to(q.dtype)
+            )
+            k = self.publish(mp_half_tree_normalize(k))
+            v = self.publish(v)
+            logits = (
+                torch.matmul(
+                    self.half(q),
+                    self.half(k).transpose(-1, -2),
+                )
+                + prior
+            )
+            scores = self._window_softmax(logits)
+            attended = torch.matmul(
+                self.half(scores),
+                self.half(v),
+            ).permute(0, 2, 1, 3).reshape(stop - start, 64, c)
+            attn_skip = ffn if c >= 64 else ffn_raw
+            output[start:stop] = self.mm_residual(
+                self.publish(attended),
+                f"{p}.attn.projection",
+                attn_skip,
+                attn_scale,
+            )
+
+        ph = ((height + sy + 7) // 8) * 8
+        pw = ((width + sx + 7) // 8) * 8
+        raw = (
+            output.reshape(ph // 8, pw // 8, 8, 8, c)
+            .permute(0, 2, 1, 3, 4)
+            .reshape(ph, pw, c)[sy : sy + height, sx : sx + width]
         )
         return self.publish(raw), raw
 

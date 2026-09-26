@@ -1072,25 +1072,31 @@ def _run_nondiffusion_enhancements(
 
     if "dlss5" in finish_ids:
         say(f"DLSS 5 final enhancement @ {cfg.dlss5_intensity:g}")
-        _release_finished_enhancement_models()
+        def enhance_with_dlss() -> Tensor:
+            return dlss5.enhance(
+                final,
+                model_root=cfg.model_root,
+                device=cfg.device,
+                intensity=cfg.dlss5_intensity,
+                style=cfg.dlss5_style,
+                tone=cfg.dlss5_tone,
+                structure=cfg.dlss5_structure,
+                skin=cfg.dlss5_skin,
+                auto_mask=cfg.dlss5_auto_mask,
+                seed=cfg.resolve_dlss5_seed(),
+            )
+
         try:
             with _stage(timings, "dlss5", cfg, width, height):
-                final = dlss5.enhance(
-                    final,
-                    model_root=cfg.model_root,
-                    device=cfg.device,
-                    intensity=cfg.dlss5_intensity,
-                    style=cfg.dlss5_style,
-                    tone=cfg.dlss5_tone,
-                    structure=cfg.dlss5_structure,
-                    skin=cfg.dlss5_skin,
-                    auto_mask=cfg.dlss5_auto_mask,
-                    seed=cfg.resolve_dlss5_seed(),
-                )
-        finally:
-            dlss5.release_model()
-            gc.collect()
-            torch.cuda.empty_cache()
+                final = enhance_with_dlss()
+        except PipelineOutOfMemoryError:
+            logger.warning(
+                "DLSS 5 exhausted CUDA memory with enhancement models "
+                "resident; releasing completed enhancement stages and retrying"
+            )
+            _release_finished_enhancement_models()
+            with _stage(timings, "dlss5", cfg, width, height):
+                final = enhance_with_dlss()
         stages["dlss5"] = final
     return final
 
