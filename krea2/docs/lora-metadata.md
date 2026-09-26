@@ -17,6 +17,22 @@ trigger or guidance text is embedded in Python or TypeScript.
 
 ## Schema 1
 
+Character items also expose a weight slider, using `default_strength`,
+`min_strength`, `max_strength`, and `step` directly. Changing the weight does
+not replace the selected character or reset its trigger bucket; zero disables
+its rendering contribution without removing the selection.
+
+Krea2 catalogs verify tensor targets and shapes, not just filenames or
+collection labels. When `compatibility.base_models`, `compatibility.families`,
+or `compatibility.backends` is declared, each must include `"krea2"`.
+Without those declarations, recognizable Krea2 tensor pairs are still required.
+An optional `format` must be `native_diffusion_model`, `peft_transformer`,
+`kohya_lora_unet`, or `lokr`; optional `targets` must be `["dit"]`.
+Conflicting declarations, unsupported targets, incomplete pairs, and mismatched
+shapes exclude that item from Studio and Compare and reject direct job
+selection. Invalid collection/metadata structure still rejects the whole
+collection, as before.
+
 Control items in `.krea2-collection.json` use `min_strength` and
 `max_strength` as the validated full range. `recommended_min_strength` and
 `recommended_max_strength` define the safer range shown when Studio first

@@ -795,6 +795,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
 
 
 def _required_model(cfg: WorkflowConfig, kind: str, name: str, label: str) -> Path:
+    if kind == "diffusion_models":
+        return Path(loaders.require_krea2_model(name, cfg.model_root))
     return Path(loaders.require_model(kind, name, cfg.model_root, label))
 
 
@@ -1085,11 +1087,8 @@ def validate_models(cfg: WorkflowConfig) -> None:
         if not root.is_dir():
             raise FileNotFoundError(f"model-root directory not found: {root}")
 
-    _required_model(
-        cfg,
-        "diffusion_models",
-        foundation.model,
-        "Krea 2 checkpoint",
+    dit = _required_model(
+        cfg, "diffusion_models", foundation.model, "Krea 2 checkpoint",
     )
     text_encoder = _required_model(
         cfg,
@@ -1102,10 +1101,11 @@ def validate_models(cfg: WorkflowConfig) -> None:
     for adapter in adapters:
         if adapter.strength:
             _required_model(
-                cfg,
-                "loras",
-                adapter.model,
+                cfg, "loras", adapter.model,
                 f"{adapter.role} adapter {adapter.model!r}",
+            )
+            loaders.require_krea2_lora(
+                adapter.model, cfg.model_root, model_path=dit,
             )
     if cfg.edit_enabled:
         _required_input_file(cfg.edit_subject_image, "edit subject image")

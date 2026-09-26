@@ -2724,7 +2724,7 @@ textarea:focus-visible {
 
 .generation-settings__steps {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 24px;
+  grid-template-columns: minmax(0, 1fr) minmax(24px, max-content);
   align-items: center;
   gap: 8px;
 }

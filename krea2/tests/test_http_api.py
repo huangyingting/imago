@@ -25,6 +25,7 @@ import torch
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 from safetensors.torch import save_file
+from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
 from krea2pipe import favorites as favorites_module
 from krea2pipe import http_api, jobs as jobs_module, metadata, visual_relay
@@ -1661,7 +1662,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
     models = model_root / "diffusion_models"
     models.mkdir(parents=True)
     for name in ("base.safetensors", "target.safetensors"):
-        (models / name).touch()
+        write_krea2_checkpoint(models / name)
     catalog = ImageCatalog(output, state, job_output)
     config = WorkflowConfig(
         output_dir=str(output),
@@ -2322,10 +2323,7 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
     )
     dit = model_root / "diffusion_models" / config.dit_model_name
     dit.parent.mkdir(parents=True)
-    save_file(
-        {"model.blocks.0.attn.wq.weight": torch.zeros(1, 1)},
-        dit,
-    )
+    write_krea2_checkpoint(dit)
     control_model = (
         model_root / "controlnet" / config.visual_relay_control_name
     )
@@ -3153,6 +3151,9 @@ def test_http_api_persists_default_selection_without_mutating_original(
     parser = build_config_parser()
     config_file.write_text(render_config_template(parser))
     config = WorkflowConfig(
+        model_root=write_model_root(
+            tmp_path / "models", ["grain.safetensors", "detail.safetensors"],
+        ),
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
         prompt="Independent service prompt",
@@ -3182,6 +3183,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
         )
         payload = _recipe_payload()
         payload["params"]["final_cleanup"] = True
+        payload["enhancement"] = {"preset": "base-only", "revision": 1}
         payload["params"]["final_cleanup_strength"] = 0.55
         payload["params"]["tonal_balance"] = True
         code, _content_type, body = _request(
@@ -3260,6 +3262,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
 
         replacement = _recipe_payload()
         replacement["params"]["steps"] = 11
+        replacement["enhancement"] = {"preset": "base-only", "revision": 1}
         replacement["output"] = {"subdir": "new-default", "format": "png"}
         assert _request(
             base,
@@ -3327,11 +3330,15 @@ def test_http_api_selects_defaults_without_a_writable_config(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     config = WorkflowConfig(
+        model_root=write_model_root(
+            tmp_path / "models", ["grain.safetensors", "detail.safetensors"],
+        ),
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
         prompt="Independent service prompt",
     )
     payload = _recipe_payload()
+    payload["enhancement"] = {"preset": "base-only", "revision": 1}
 
     with HttpApiServer(
         "127.0.0.1",
@@ -3411,7 +3418,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     (model_root / "diffusion_models").mkdir(parents=True)
     (model_root / "loras").mkdir(parents=True)
     for name in ("beta.safetensors", "alpha.safetensors", "notes.txt"):
-        (model_root / "diffusion_models" / name).write_bytes(b"")
+        write_krea2_checkpoint(model_root / "diffusion_models" / name)
     (model_root / "vae").mkdir()
     for name in ("qwen.safetensors", "Wan2.1_VAE.pth", "notes.txt"):
         (model_root / "vae" / name).write_bytes(b"")
@@ -3419,9 +3426,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         (model_root / "loras" / name).write_bytes(b"")
     girlslike = model_root / "loras" / "characters"
     girlslike.mkdir(parents=True)
-    (
-        girlslike / "girlslike-character__v1.0.0.safetensors"
-    ).write_bytes(b"")
+    write_krea2_lora(girlslike / "girlslike-character__v1.0.0.safetensors")
     (girlslike / ".krea2-collection.json").write_text(
         json.dumps(
             {
@@ -3633,6 +3638,7 @@ def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path, strength):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     config = WorkflowConfig(
+        model_root=write_model_root(tmp_path / "models", ["grain.safetensors"]),
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
     )

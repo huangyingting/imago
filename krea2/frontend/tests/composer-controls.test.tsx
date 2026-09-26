@@ -831,6 +831,18 @@ describe("Composer LoRA stack", () => {
     await openMenu(harness, "character");
     expect(menuOptions()).toContain("IULeejieun");
     await chooseOption(harness, "IU");
+    const characterWeight = harness.container.querySelector<HTMLInputElement>(
+      "#character-weight",
+    )!;
+    expect(characterWeight.classList.contains("slider")).toBe(true);
+    expect(characterWeight.min).toBe("-1");
+    expect(characterWeight.max).toBe("1");
+    expect(characterWeight.step).toBe("0.1");
+    expect(characterWeight.value).toBe("1");
+    await harness.act(() => setNativeValue(characterWeight, "0.7"));
+    expect(
+      harness.container.querySelector('output[for="character-weight"]')?.textContent,
+    ).toBe("0.7");
     const imageSlider = harness.container.querySelector<HTMLInputElement>(
       "#image-control-brightness",
     );
@@ -876,7 +888,7 @@ describe("Composer LoRA stack", () => {
     await promptAndSubmit(harness);
 
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
-      { name: character, strength: 1, triggers: ["Leejieun"] },
+      { name: character, strength: 0.7, triggers: ["Leejieun"] },
       { name: control, strength: 0.6, triggers: [] },
       { name: imageControl, strength: 1, triggers: [] },
       { name: style, strength: 0.5, triggers: [] },
@@ -890,7 +902,7 @@ describe("Composer LoRA stack", () => {
     });
     await promptAndSubmit(harness);
     expect(submit.mock.calls[1]?.[0]?.params?.loras).toEqual([
-      { name: character, strength: 1, triggers: ["Leejieun"] },
+      { name: character, strength: 0.7, triggers: ["Leejieun"] },
       { name: imageControl, strength: 1, triggers: [] },
       { name: style, strength: 0.5, triggers: [] },
     ]);
@@ -910,6 +922,13 @@ describe("Composer LoRA stack", () => {
     expect(harness.container.querySelector("#style-stack")).not.toBeNull();
     expect(harness.container.querySelector("#settings-human")).not.toBeNull();
     expect(harness.container.querySelector("#settings-image")).not.toBeNull();
+    expect(harness.container.querySelector<HTMLInputElement>("#character-weight")?.value)
+      .toBe("0.7");
+    await harness.act(() => setNativeValue(characterWeight, "0"));
+    expect(harness.container.querySelector("#character")).not.toBeNull();
+    expect(harness.container.querySelector<HTMLInputElement>("#character-weight")?.value)
+      .toBe("0");
+    await harness.act(() => setNativeValue(characterWeight, "0.4"));
     expect(harness.container.textContent).not.toContain("Unapproved style");
     expect(harness.container.textContent).toContain(
       "compatible Style, Human, or Image adapters can remain active",

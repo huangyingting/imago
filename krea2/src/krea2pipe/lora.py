@@ -41,6 +41,12 @@ _DIFFUSERS_EXACT_TARGETS = {
     "transformer.txt_in.linear_1": "txtmlp.1",
     "transformer.txt_in.linear_2": "txtmlp.3",
 }
+ADAPTER_SUFFIXES = (
+    (".lora_A.weight", "A"), (".lora_B.weight", "B"),
+    (".lora_down.weight", "A"), (".lora_up.weight", "B"),
+    (".lokr_w1", "W1"), (".lokr_w2", "W2"),
+    (".alpha", "alpha"),
+)
 
 
 def load_lora_file(path: str) -> dict[str, torch.Tensor]:
@@ -120,10 +126,7 @@ def apply_lora(
 
     pairs: dict[str, dict[str, torch.Tensor]] = {}
     for key, value in lora.items():
-        for suffix, slot in ((".lora_A.weight", "A"), (".lora_B.weight", "B"),
-                             (".lora_down.weight", "A"), (".lora_up.weight", "B"),
-                             (".lokr_w1", "W1"), (".lokr_w2", "W2"),
-                             (".alpha", "alpha")):
+        for suffix, slot in ADAPTER_SUFFIXES:
             if key.endswith(suffix):
                 source = key[: -len(suffix)]
                 base = legacy_targets.get(

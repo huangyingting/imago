@@ -9,6 +9,7 @@ import pytest
 import torch
 from PIL import Image
 from safetensors.torch import save_file
+from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
 from krea2pipe import batch, cli, jobs as jobs_module
 from krea2pipe.comparisons import (
@@ -327,7 +328,7 @@ def test_submitted_job_snapshots_normalized_parameters_and_output(
     model_root = tmp_path / "models"
     model = model_root / "diffusion_models" / "alternate.safetensors"
     model.parent.mkdir(parents=True)
-    model.touch()
+    write_krea2_checkpoint(model)
     base = WorkflowConfig(
         model_root=str(model_root),
         output_dir=str(tmp_path / "source-output"),
@@ -2631,10 +2632,11 @@ def test_job_parameters_carry_a_lora_stack():
 
 
 def _write_trigger_collection(model_root, policy="required_one"):
+    write_model_root(model_root)
     collection = model_root / "loras" / "characters"
     collection.mkdir(parents=True)
     filename = "portrait-character__v1.0.0.safetensors"
-    (collection / filename).touch()
+    write_krea2_lora(collection / filename)
     (collection / ".krea2-collection.json").write_text(
         json.dumps(
             {
@@ -2682,7 +2684,7 @@ def _write_style_reference_compatible_control(model_root):
     collection = model_root / "loras" / "human-controls"
     collection.mkdir(parents=True)
     filename = "loraholic-hair-length__v1.0.0.safetensors"
-    (collection / filename).touch()
+    write_krea2_lora(collection / filename)
     (collection / ".krea2-collection.json").write_text(
         json.dumps(
             {
@@ -2803,8 +2805,11 @@ def test_job_parameters_reject_invalid_trigger_buckets(triggers, message):
         )
 
 
-def test_job_parameters_apply_a_lora_stack_in_listed_order():
-    base = WorkflowConfig(job_output_dir="/tmp/jobs")
+def test_job_parameters_apply_a_lora_stack_in_listed_order(tmp_path):
+    base = WorkflowConfig(
+        model_root=write_model_root(tmp_path / "models", ["a.safetensors", "b.safetensors"]),
+        job_output_dir=str(tmp_path / "jobs"),
+    )
 
     cfg = JobParameters(
         loras=(
@@ -2868,6 +2873,7 @@ def test_explore_rejects_an_explicit_lora_stack():
 def test_job_acceptance_enforces_published_lora_trigger_policy(tmp_path):
     model_root = tmp_path / "models"
     name = _write_trigger_collection(model_root)
+    write_krea2_lora(model_root / "loras/plain.safetensors")
     base = WorkflowConfig(
         model_root=str(model_root),
         job_output_dir=str(tmp_path / "jobs"),

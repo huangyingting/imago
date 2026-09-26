@@ -93,7 +93,8 @@ from .labels import (
     select_batch,
 )
 from .loaders import (
-    available_lora_collections,
+    available_krea2_lora_collections,
+    available_krea2_models,
     available_models,
 )
 from .metadata import manifest_from_image, read_generation_manifest
@@ -170,7 +171,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     mode is active and drops any manual copy, so offering it as a style
     adapter would only invite a selection the pipeline overrides.
     """
-    lora_collections = available_lora_collections(cfg.model_root)
+    lora_collections = available_krea2_lora_collections(cfg.model_root)
     presets = []
     for option in enhancement_preset_options():
         base_profile_name = option.get("base_profile")
@@ -216,10 +217,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         )
     except OSError:
         seedvr2_models = []
-    diffusion_models = available_models(
-        "diffusion_models",
-        cfg.model_root,
-    )
+    diffusion_models = available_krea2_models(cfg.model_root)
     decode_vaes = available_models("vae", cfg.model_root)
     structure_control_models_by_mode = {
         mode: [

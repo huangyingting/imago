@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import torch
 from safetensors.torch import save_file
+from model_fixtures import write_krea2_checkpoint, write_krea2_lora
 
 from krea2pipe import validation, workflow
 from krea2pipe.cli import _configure_logging
@@ -25,7 +26,10 @@ def _minimal_model_root(tmp_path):
     for directory, name in files:
         path = tmp_path / directory / name
         path.parent.mkdir(parents=True)
-        path.touch()
+        if directory == "diffusion_models":
+            write_krea2_checkpoint(path)
+        else:
+            path.touch()
     return WorkflowConfig(
         model_root=str(tmp_path),
         dit_model_name="dit.safetensors",
@@ -545,7 +549,7 @@ def _edit_preflight_config(tmp_path):
     cfg.edit_lora_name = "identity.safetensors"
     lora = tmp_path / "loras" / cfg.edit_lora_name
     lora.parent.mkdir()
-    save_file({"placeholder": torch.zeros(1)}, lora)
+    write_krea2_lora(lora)
     return cfg, tmp_path / "text_encoders" / "text.safetensors"
 
 

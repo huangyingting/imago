@@ -24,7 +24,7 @@ from typing import Any
 import torch
 from safetensors.torch import load_file
 
-from . import accel
+from . import accel, compatibility
 from .int8 import ConvRotSpec
 from .models.dit import Krea2Config, SingleStreamDiT
 from .models.vae import WanVAE
@@ -207,6 +207,19 @@ def available_models(
         suffixes,
         recursive=recursive,
     )
+
+
+def available_krea2_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
+    """List only positively recognized Krea2 diffusion checkpoints."""
+    models = []
+    for name in available_models("diffusion_models", model_root):
+        try:
+            require_krea2_model(name, model_root)
+        except (OSError, ValueError) as exc:
+            logger.warning("excluding incompatible diffusion model %s: %s", name, exc)
+        else:
+            models.append(name)
+    return models
 
 
 def _manifest_string(
@@ -421,6 +434,9 @@ def _parse_lora_collection(
         if not isinstance(compatibility, dict):
             raise ValueError(f"{prefix}.compatibility must be an object")
         item["compatibility"] = compatibility
+        for optional in ("format", "targets"):
+            if optional in raw:
+                item[optional] = raw[optional]
         if kind == "control" and (
             "low_label" not in item or "high_label" not in item
         ):
@@ -692,6 +708,28 @@ def lora_catalog_entries(
     return result
 
 
+def available_krea2_lora_collections(
+    model_root: str = DEFAULT_MODEL_ROOT,
+) -> list[dict[str, Any]]:
+    """Filter validated collections by both declarations and tensor structure."""
+    collections = []
+    for collection in available_lora_collections(model_root):
+        items = []
+        for item in collection["items"]:
+            try:
+                compatibility.validate_lora_metadata(item)
+                compatibility.validate_krea2_lora(
+                    resolve_model("loras", item["path"], model_root),
+                )
+            except (OSError, ValueError) as exc:
+                logger.warning("excluding incompatible LoRA %s: %s", item["path"], exc)
+            else:
+                items.append(item)
+        if items:
+            collections.append({**collection, "items": items})
+    return collections
+
+
 def lora_collection_kinds(
     names: Iterable[str],
     model_root: str = DEFAULT_MODEL_ROOT,
@@ -715,6 +753,44 @@ def require_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT,
         )
     if not os.access(path, os.R_OK):
         raise PermissionError(f"{label} is not readable: {path}")
+    return path
+
+
+def require_krea2_model(
+    name: str, model_root: str = DEFAULT_MODEL_ROOT,
+) -> str:
+    path = require_model("diffusion_models", name, model_root, "Krea 2 checkpoint")
+    compatibility.krea2_checkpoint_shapes(path)
+    return path
+
+
+def require_krea2_lora(
+    name: str,
+    model_root: str = DEFAULT_MODEL_ROOT,
+    *,
+    model_path: str | Path | None = None,
+) -> str:
+    path = require_model("loras", name, model_root, f"LoRA {name!r}")
+    lora_root = Path(normalize_model_root(model_root)) / "loras"
+    model_path_in_catalog = Path(path)
+    manifest = model_path_in_catalog.parent / LORA_COLLECTION_MANIFEST
+    if (
+        model_path_in_catalog.parent.parent == lora_root
+        and manifest.is_file()
+    ):
+        collection = _parse_lora_collection(manifest, lora_root)
+        metadata = manifest.with_name(LORA_COLLECTION_METADATA)
+        if metadata.is_file():
+            _apply_lora_collection_metadata(metadata, collection)
+        for item in collection["items"]:
+            if lora_root / item["path"] == model_path_in_catalog:
+                compatibility.validate_lora_metadata(item)
+                break
+    targets = (
+        compatibility.krea2_checkpoint_shapes(model_path)
+        if model_path is not None else None
+    )
+    compatibility.validate_krea2_lora(path, targets)
     return path
 
 
@@ -795,7 +871,7 @@ def load_dit(
         resolve_int8_backend,
     )
 
-    path = require_model("diffusion_models", name, model_root, "Krea 2 checkpoint")
+    path = require_krea2_model(name, model_root)
     logger.info("loading diffusion model %s", path)
     sd = load_state_dict(path, prefix="model.diffusion_model.")
     # Some community Krea2 files carry two documented non-model payload
