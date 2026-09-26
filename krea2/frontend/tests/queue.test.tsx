@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { IdleLane, SourceLane } from "../src/components/SourceLane";
 import { QueuePanel } from "../src/components/QueuePanel";
 import { api } from "../src/lib/api";
+import { generationRemixFromJob, jobResubmission } from "../src/lib/generation";
 import type { Job, ServiceStatus } from "../src/types/api";
 import { render } from "./harness";
 
@@ -155,6 +156,40 @@ describe("SourceLane", () => {
 });
 
 describe("QueuePanel", () => {
+  it("keeps feature-branch history visible without offering unsupported replay", async () => {
+    const archived = job({
+      state: "failed",
+      replay_unavailable_reason: "Image-program replay requires arch/multi-backend.",
+      effective: undefined,
+    });
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [], counts: { queued: 0, running: 0, succeeded: 0, failed: 1 },
+      next_cursor: null,
+    });
+    expect(jobResubmission(archived)).toBeNull();
+    expect(generationRemixFromJob(archived)).toBeNull();
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[archived]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+        onRemix={() => {}}
+      />,
+    );
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".job-row__summary")?.click();
+    });
+    expect(harness.container.textContent).toContain(archived.request.prompt);
+    expect(harness.container.textContent).toContain(archived.replay_unavailable_reason);
+    expect(harness.container.querySelector('[aria-label="Retry"]')).toBeNull();
+    expect(harness.container.querySelector('[aria-label="Reuse prompt"]')).toBeNull();
+    expect(harness.container.querySelector('[aria-label="Open image"]')).not.toBeNull();
+    harness.unmount();
+    load.mockRestore();
+  });
+
   it("restores toolbar focus when a confirmed queue drains naturally", async () => {
     function DrainingQueue() {
       const [queued, setQueued] = useState(1);
