@@ -1037,6 +1037,7 @@ class JobEnhancement:
 
     def _matching_json(self) -> dict[str, Any]:
         payload = self._stage_json()
+        payload.pop("dlss5")
         payload["tiled_redraw"].pop("seed")
         payload["seedvr2"].pop("seed")
         return payload

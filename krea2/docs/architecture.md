@@ -270,8 +270,12 @@ DLSS5NR graph is ported locally and runs one image at a time. Style, intensity,
 tone, structure, skin response, automatic mask, and seed are recipe-owned and
 exposed in Studio. New defaults use bright-natural (0 / 0.5 / 1.5 / 1 / -1 /
 automatic / seed 0); old snapshots and recipes retain natural conditioning
-and generation-derived seeds. The `model-upscale-dlss5` preset and service
-profile revision 2 select bright-natural; revision 1 stays reproducible.
+and generation-derived seeds. The visible `model-upscale` preset only selects
+upscaling. DLSS is an independent addon and is excluded from processing-preset
+matching, while all its settings remain in recipes and request snapshots.
+Studio preserves the addon when switching processing methods. The hidden
+`model-upscale-dlss5` compatibility preset and service profile retain their
+original revision-specific defaults.
 Its weights stay outside
 the package under `model-root/DLSS5NR`. Neither new stage is enabled in existing
 profiles or historical custom recipes.

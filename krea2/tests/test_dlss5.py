@@ -10,7 +10,7 @@ from krea2pipe.dlss5nr import geometry_from_valid
 from krea2pipe.dlss5nr.preprocess import make_features
 from krea2pipe.jobs import InvalidJobRequest, JobEnhancement
 from krea2pipe.planning import CAPABILITIES, resolve_execution_plan
-from krea2pipe.profiles import resolve_profile
+from krea2pipe.profiles import enhancement_preset_options, resolve_profile
 from krea2pipe.recipes import RecipeStore
 from krea2pipe.validation import validate_enhancement_models, validate_settings
 
@@ -201,7 +201,8 @@ def test_preset_and_explicit_final_dlss_round_trip():
     preset = JobEnhancement.from_json({"preset": "model-upscale-dlss5"}, base)
     cfg = preset.apply(base, validate_resources=False)
     assert cfg.run_model_upscale and cfg.run_dlss5
-    assert preset.revision == 2
+    assert preset.preset == "model-upscale"
+    assert preset.revision == 1
     assert preset.dlss5.as_json() == dict(
         enabled=True, intensity=0.5, style=0, tone=1.5, structure=1,
         skin=-1, auto_mask=True, seed=0,
@@ -230,6 +231,24 @@ def test_revision_one_keeps_the_original_natural_preset():
         assert profile["dlss5-intensity"] == intensity
         assert profile["dlss5-tone"] == tone
         assert profile["dlss5-seed"] == seed
+
+
+def test_visible_processing_presets_do_not_bundle_dlss():
+    options = enhancement_preset_options()
+    assert "model-upscale" in {item["id"] for item in options}
+    assert "model-upscale-dlss5" not in {item["id"] for item in options}
+    for option in options:
+        plain = JobEnhancement.from_json({"preset": option["id"]}, config())
+        assert not plain.dlss5.enabled
+        enhanced = JobEnhancement.from_json({
+            "preset": option["id"],
+            "dlss5": {"enabled": True, "intensity": 0.7, "tone": 1.8, "seed": 31},
+        }, config())
+        assert (enhanced.preset, enhanced.revision) == (plain.preset, plain.revision)
+        assert enhanced.dlss5.enabled and enhanced.dlss5.intensity == 0.7
+        assert enhanced.model_upscale == plain.model_upscale
+        assert enhanced.tiled_redraw == plain.tiled_redraw
+        assert enhanced.seedvr2 == plain.seedvr2
 
 
 @pytest.mark.parametrize("stage", [

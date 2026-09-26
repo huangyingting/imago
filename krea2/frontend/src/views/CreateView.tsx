@@ -30,6 +30,7 @@ import {
 } from "../components/ImageDescriptionPanel";
 import { Select } from "../components/Select";
 import { SettingsSection } from "../components/SettingsSection";
+import { FinishingControls } from "../features/studio/components/FinishingControls";
 import { Tooltip } from "../components/Tooltip";
 import {
   StudioField as Field,
@@ -83,7 +84,7 @@ import { clipboardImage, descriptionImageError } from "../lib/imageDescription";
 import {
   DEFAULT_COMPOSER_STEPS,
   INITIAL_GENERATION_FORM,
-  DLSS5_BRIGHT_NATURAL_FORM,
+  dlss5FormValues,
   restoreLegacyDlss5Draft,
   MAX_COMPOSER_STEPS,
   MAX_LORAS,
@@ -335,7 +336,7 @@ function CreateViewComponent({
       new Set(
         initialRemix
           ? STUDIO_SETTINGS_GROUPS
-          : ["intent", "upscale"],
+          : ["intent", "upscale", "finishing"],
       ),
   );
   const [attempted, setAttempted] = useState(false);
@@ -555,6 +556,11 @@ function CreateViewComponent({
   const visualRelayPresets = options?.visual_relay_presets;
   const selectedEnhancementPreset = options?.enhancement?.presets.find(
     (preset) => preset.id === values.enhancementPreset,
+  ) ?? options?.enhancement?.presets.find(({ settings }) =>
+    (settings.model_upscale?.enabled ?? false) === values.modelUpscaleEnabled &&
+    settings.tiled_redraw.enabled === values.tiledRedrawEnabled &&
+    settings.seedvr2.enabled === values.seedvr2Enabled &&
+    settings.blend.enabled === values.blendEnabled,
   );
   const carriedPresetSizes = options?.enhancement?.presets
     .map((preset) => preset.sizes)
@@ -591,16 +597,8 @@ function CreateViewComponent({
     onDraftChange?.({
       values: {
         ...overrides,
-        ...(Object.keys(overrides).some((field) => field.startsWith("dlss5")) ? {
-          dlss5Enabled: values.dlss5Enabled,
-          dlss5Intensity: values.dlss5Intensity,
-          dlss5Style: values.dlss5Style,
-          dlss5Tone: values.dlss5Tone,
-          dlss5Structure: values.dlss5Structure,
-          dlss5Skin: values.dlss5Skin,
-          dlss5AutoMask: values.dlss5AutoMask,
-          dlss5Seed: values.dlss5Seed,
-        } : {}),
+        ...(Object.keys(overrides).some((field) => field.startsWith("dlss5"))
+          ? dlss5FormValues(values) : {}),
       },
       recipeId: selectedRecipeId,
       identityEnabled: false,
@@ -1386,6 +1384,7 @@ function CreateViewComponent({
       {
         ...values,
         ...generationFormFromEnhancement(preset.settings),
+        ...dlss5FormValues(values),
       },
       sizes,
       targetSizes,
@@ -3085,7 +3084,7 @@ function CreateViewComponent({
                       id="pipeline-preset"
                       compact
                       disabled={styleReferenceEnabled}
-                      value={values.enhancementPreset}
+                      value={selectedEnhancementPreset?.id ?? "custom"}
                       invalid={Boolean(
                         displayedError("tiledRedrawEnabled"),
                       )}
@@ -3095,7 +3094,7 @@ function CreateViewComponent({
                       )}
                       onChange={selectEnhancementPreset}
                       options={[
-                        ...(values.enhancementPreset === "custom"
+                        ...(!selectedEnhancementPreset
                           ? [
                               {
                                 value: "custom",
@@ -3683,6 +3682,29 @@ function CreateViewComponent({
                     </section>
                   )}
                 </div>
+              </SettingsSection>
+
+              <SettingsSection
+                id="settings-finishing"
+                title={c("Image enhancements")}
+                summary={[
+                  values.finalCleanup ? c("Artifact cleanup") : "",
+                  values.tonalBalance ? c("Tonal correction") : "",
+                  values.dlss5Enabled ? "DLSS 5" : "",
+                ].filter(Boolean).join(" · ") || c("Optional enhancements")}
+                open={openSettings.has("finishing")}
+                onToggle={() => toggleSettings("finishing")}
+              >
+                <FinishingControls
+                  values={values}
+                  onChange={(updates) => {
+                    dispatchForm({ type: "patch-fields", values: updates });
+                    setSubmitError(null);
+                  }}
+                  onBlur={touch}
+                  errorFor={displayedError}
+                  text={c}
+                />
               </SettingsSection>
 
               <SettingsSection
@@ -4423,11 +4445,11 @@ function CreateViewComponent({
               </SettingsSection>
 
               <SettingsSection
-                id="settings-delivery"
-                title={c("Finishing & safety checks")}
-                summary={`${c(values.anatomyReview ? "Anatomy check on" : "Anatomy check off")} · ${c(values.finalCleanup ? "Artifact cleanup on" : "Artifact cleanup off")} · ${c(values.tonalBalance ? "Tonal correction on" : "Tonal correction off")}${values.dlss5Enabled ? " · DLSS 5" : ""} · ${outputFormatLabel}`}
-                open={openSettings.has("delivery")}
-                onToggle={() => toggleSettings("delivery")}
+                id="settings-checks"
+                title={c("Generation checks")}
+                summary={c(values.anatomyReview ? "Anatomy check on" : "Off by default")}
+                open={openSettings.has("checks")}
+                onToggle={() => toggleSettings("checks")}
               >
                 <div className="advanced-grid">
                   <Field
@@ -4463,266 +4485,17 @@ function CreateViewComponent({
                       <span>{c(values.anatomyReview ? "On" : "Off")}</span>
                     </label>
                   </Field>
+                </div>
+              </SettingsSection>
 
-                  <Field
-                    id="final-cleanup"
-                    label={c("Artifact cleanup")}
-                    inline
-                    optional
-                    hint={c(
-                      "Suppresses low-contrast artifacts in flat regions while protecting hair, facial features, fabric, and structural edges.",
-                    )}
-                    className="field--wide"
-                  >
-                    <label className="field__switch" htmlFor="final-cleanup">
-                      <input
-                        id="final-cleanup"
-                        type="checkbox"
-                        checked={values.finalCleanup}
-                        onChange={(event) =>
-                          setField("finalCleanup", event.target.checked)
-                        }
-                        aria-describedby={controlDescription(
-                          "final-cleanup",
-                          undefined,
-                          c(
-                            "Suppresses low-contrast artifacts in flat regions while protecting hair, facial features, fabric, and structural edges.",
-                          ),
-                        )}
-                      />
-                      <span>{c(values.finalCleanup ? "On" : "Off")}</span>
-                    </label>
-                  </Field>
-
-                  <Field
-                    id="final-cleanup-strength"
-                    label={c("Cleanup strength")}
-                    inline
-                    error={displayedError("finalCleanupStrength")}
-                    hint={c(
-                      "0.4 is validated for 4096-pixel output; stronger values may soften fine textures.",
-                    )}
-                    className="field--wide"
-                  >
-                    <input
-                      id="final-cleanup-strength"
-                      type="number"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={values.finalCleanupStrength}
-                      disabled={!values.finalCleanup}
-                      onChange={(event) =>
-                        setField("finalCleanupStrength", event.target.value)
-                      }
-                      onBlur={() => touch("finalCleanupStrength")}
-                      aria-invalid={Boolean(
-                        displayedError("finalCleanupStrength"),
-                      )}
-                      aria-describedby={controlDescription(
-                        "final-cleanup-strength",
-                        displayedError("finalCleanupStrength"),
-                        c(
-                          "0.4 is validated for 4096-pixel output; stronger values may soften fine textures.",
-                        ),
-                      )}
-                    />
-                  </Field>
-
-                  <Field
-                    id="tonal-balance"
-                    label={c("Automatic tonal correction")}
-                    inline
-                    optional
-                    hint={c(
-                      "Preserves image color while correcting a conservative global cast and mapping perceptual endpoints to deep black and true white.",
-                    )}
-                    className="field--wide"
-                  >
-                    <label className="field__switch" htmlFor="tonal-balance">
-                      <input
-                        id="tonal-balance"
-                        type="checkbox"
-                        checked={values.tonalBalance}
-                        onChange={(event) =>
-                          setField("tonalBalance", event.target.checked)
-                        }
-                        aria-describedby={controlDescription(
-                          "tonal-balance",
-                          undefined,
-                          c(
-                            "Preserves image color while correcting a conservative global cast and mapping perceptual endpoints to deep black and true white.",
-                          ),
-                        )}
-                      />
-                      <span>{c(values.tonalBalance ? "On" : "Off")}</span>
-                    </label>
-                  </Field>
-
-                  <Field
-                    id="dlss5-enabled"
-                    label={c("DLSS 5 final enhancement")}
-                    inline
-                    optional
-                    error={displayedError("dlss5Enabled")}
-                    hint={c(
-                      "Runs DLSS5NR after all other processing, without changing image size. Requires locally installed weights.",
-                    )}
-                    className="field--wide"
-                  >
-                    <label className="field__switch" htmlFor="dlss5-enabled">
-                      <input
-                        id="dlss5-enabled"
-                        type="checkbox"
-                        checked={values.dlss5Enabled}
-                        onChange={(event) =>
-                          setEnhancementField("dlss5Enabled", event.target.checked)
-                        }
-                        aria-invalid={Boolean(displayedError("dlss5Enabled"))}
-                        aria-describedby={controlDescription(
-                          "dlss5-enabled",
-                          displayedError("dlss5Enabled"),
-                          c(
-                            "Runs DLSS5NR after all other processing, without changing image size. Requires locally installed weights.",
-                          ),
-                        )}
-                      />
-                      <span>{c(values.dlss5Enabled ? "On" : "Off")}</span>
-                    </label>
-                  </Field>
-                  {values.dlss5Enabled && (
-                    <>
-                      <Field id="dlss5-bright-natural" label={c("DLSS 5 defaults")} inline className="field--wide">
-                        <button
-                          id="dlss5-bright-natural"
-                          type="button"
-                          className="button button--secondary button--small"
-                          onClick={() => {
-                            dispatchForm({
-                              type: "patch-fields",
-                              values: {
-                                ...DLSS5_BRIGHT_NATURAL_FORM,
-                                enhancementPreset: "custom",
-                                enhancementRevision: "",
-                              },
-                            });
-                            setSubmitError(null);
-                          }}
-                        >
-                          {c("Reset to bright natural")}
-                        </button>
-                      </Field>
-                      <Field
-                        id="dlss5-style"
-                        label={c("DLSS 5 style")}
-                        inline
-                        error={displayedError("dlss5Style")}
-                        className="field--wide"
-                      >
-                        <Select
-                          id="dlss5-style"
-                          compact
-                          value={values.dlss5Style}
-                          onChange={(value) => setEnhancementField("dlss5Style", value)}
-                          invalid={Boolean(displayedError("dlss5Style"))}
-                          describedBy={controlDescription("dlss5-style", displayedError("dlss5Style"))}
-                          options={[
-                            { value: "0", label: c("Style 0 (recommended)") },
-                            { value: "1", label: c("Style 1") },
-                            { value: "2", label: c("Style 2") },
-                          ]}
-                        />
-                      </Field>
-                      {([
-                        {
-                          id: "dlss5-intensity", field: "dlss5Intensity",
-                          label: "DLSS 5 intensity", min: 0,
-                          hint: "0.5 is the bright-natural default. Lower values preserve more of the source; 0 leaves it unchanged.",
-                        },
-                        {
-                          id: "dlss5-tone", field: "dlss5Tone",
-                          label: "DLSS 5 tone", min: 0,
-                          hint: "Tone conditioning from 0 to 2. Bright natural uses 1.5; this is not an exposure adjustment.",
-                        },
-                        {
-                          id: "dlss5-structure", field: "dlss5Structure",
-                          label: "DLSS 5 structure", min: 0,
-                          hint: "Structure conditioning from 0 to 2. Keep 1 for the recommended natural response.",
-                        },
-                        {
-                          id: "dlss5-skin", field: "dlss5Skin",
-                          label: "DLSS 5 skin response", min: -1,
-                          hint: "Negative values use automatic skin conditioning. 0 to 2 sets a fixed response, not skin brightness.",
-                        },
-                      ] as const).map(({ id, field, label, min, hint }) => (
-                        <Field
-                          key={id}
-                          id={id}
-                          label={c(label)}
-                          inline
-                          error={displayedError(field)}
-                          hint={c(hint)}
-                          className="field--wide"
-                        >
-                          <input
-                            id={id}
-                            type="number"
-                            min={min}
-                            max="2"
-                            step="0.1"
-                            value={values[field]}
-                            onChange={(event) => setEnhancementField(field, event.target.value)}
-                            onBlur={() => touch(field)}
-                            aria-invalid={Boolean(displayedError(field))}
-                            aria-describedby={controlDescription(id, displayedError(field), c(hint))}
-                          />
-                        </Field>
-                      ))}
-                      <Field
-                        id="dlss5-auto-mask"
-                        label={c("DLSS 5 automatic mask")}
-                        inline
-                        hint={c("Uses automatic mask conditioning. Disable for manual structure conditioning; skin response is then ignored.")}
-                        className="field--wide"
-                      >
-                        <label className="field__switch" htmlFor="dlss5-auto-mask">
-                          <input
-                            id="dlss5-auto-mask"
-                            type="checkbox"
-                            checked={values.dlss5AutoMask}
-                            onChange={(event) => setEnhancementField("dlss5AutoMask", event.target.checked)}
-                            aria-describedby={controlDescription(
-                              "dlss5-auto-mask", undefined,
-                              c("Uses automatic mask conditioning. Disable for manual structure conditioning; skin response is then ignored."),
-                            )}
-                          />
-                          <span>{c(values.dlss5AutoMask ? "On" : "Off")}</span>
-                        </label>
-                      </Field>
-                      <Field
-                        id="dlss5-seed"
-                        label={c("DLSS 5 seed")}
-                        inline
-                        error={displayedError("dlss5Seed")}
-                        hint={c("Use 0 for bright natural, any integer up to 4294967295, or generation to follow the image seed. Each batch image increments it.")}
-                        className="field--wide"
-                      >
-                        <input
-                          id="dlss5-seed"
-                          type="text"
-                          value={values.dlss5Seed}
-                          onChange={(event) => setEnhancementField("dlss5Seed", event.target.value)}
-                          onBlur={() => touch("dlss5Seed")}
-                          aria-invalid={Boolean(displayedError("dlss5Seed"))}
-                          aria-describedby={controlDescription(
-                            "dlss5-seed", displayedError("dlss5Seed"),
-                            c("Use 0 for bright natural, any integer up to 4294967295, or generation to follow the image seed. Each batch image increments it."),
-                          )}
-                        />
-                      </Field>
-                    </>
-                  )}
-
+              <SettingsSection
+                id="settings-delivery"
+                title={c("Saving")}
+                summary={outputFormatLabel}
+                open={openSettings.has("delivery")}
+                onToggle={() => toggleSettings("delivery")}
+              >
+                <div className="advanced-grid">
                   <Field
                     id="output-format"
                     label={c("Storage format")}
