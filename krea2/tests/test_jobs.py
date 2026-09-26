@@ -1081,111 +1081,63 @@ def test_submitted_job_migrates_compatible_config_schema_snapshot(tmp_path):
     assert migrated.prompt == "queued before upgrade"
 
 
-def test_feature_branch_neutral_snapshot_preserves_jobs_and_sqlite_schema(tmp_path):
-    base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
-    with SubmittedJobQueue(tmp_path / "state") as queue:
-        submitted = queue.submit("compatible feature-branch job", base)
-        original_render = submitted.render_config(base)
-        request = json.loads(queue._db.execute(
-            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
-            (submitted.job_id,),
-        ).fetchone()[0])
-        request["schema_version"] = 13
-        request["backend"] = {"backend_id": "krea2"}
-        request["config"].update({
-            "assistant_model_name": None, "backend_id": None, "bundle_id": None,
-            "component_bindings": [], "output_alpha": False,
-            "reference_edit_images": [], "reference_edit_roles": [],
-            "reference_edit_ids": [], "reference_edit_mask": None,
-            "reference_edit_mask_kind": "mask",
-        })
-        raw = json.dumps(request)
-        with queue._db:
-            queue._db.execute(
-                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
-                (raw, submitted.job_id),
-            )
-        schema = [tuple(row) for row in queue._db.execute(
-            "SELECT name, sql FROM sqlite_master ORDER BY name"
-        )]
-
-    with SubmittedJobQueue(tmp_path / "state") as queue:
-        restored = queue.get(submitted.job_id)
-        assert restored.render_config(base) == original_render
-        assert "replay_unavailable_reason" not in restored.as_json()
-        assert restored.config_snapshot == request["config"]
-        assert queue._db.execute(
-            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
-            (submitted.job_id,),
-        ).fetchone()[0] == raw
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 2
-        assert [tuple(row) for row in queue._db.execute(
-            "SELECT name, sql FROM sqlite_master ORDER BY name"
-        )] == schema
-
-
-@pytest.mark.parametrize("feature", [
-    "backend", "components", "program", "alpha", "invalid-alpha", "reference",
-])
+@pytest.mark.parametrize("field", ["backend", "program", "accepted_program", "edit"])
 @pytest.mark.parametrize("state", ["queued", "running", "succeeded", "failed"])
-def test_feature_branch_jobs_are_read_only_unless_main_can_replay_them(
-    tmp_path, feature, state,
-):
+def test_persisted_jobs_reject_unknown_request_fields(tmp_path, field, state):
     base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
     with SubmittedJobQueue(tmp_path / "state") as queue:
-        submitted = queue.submit("recorded feature-branch job", base)
+        submitted = queue.submit("recorded Krea2 job", base)
         request = json.loads(queue._db.execute(
             "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
             (submitted.job_id,),
         ).fetchone()[0])
-        request["schema_version"] = 13
-        if feature == "backend":
-            request["backend"] = {"backend_id": "z_image_base"}
-        elif feature == "components":
-            request["params"]["components"] = {"vae": "vae/custom.safetensors"}
-            request["config"]["component_bindings"] = [
-                {"role": "vae", "asset": "vae/custom.safetensors", "fingerprint": "a" * 64},
-            ]
-        elif feature == "program":
-            request = {
-                "schema_version": 14,
-                "prompt": "recorded image program",
-                "program": {"nodes": []},
-                "accepted_program": {"nodes": []},
-                "output": {"subdir": "program", "format": "png"},
-            }
-        elif feature in {"alpha", "invalid-alpha"}:
-            request["config"]["output_alpha"] = True if feature == "alpha" else 0
-        else:
-            request["config"]["reference_edit_images"] = ["managed-reference.png"]
+        request[field] = {}
         raw = json.dumps(request)
         with queue._db:
             queue._db.execute(
-                "UPDATE submitted_jobs SET request_json = ?, state = ?, result_json = ? WHERE job_id = ?",
-                (raw, state, json.dumps({"paths": ["recorded.png"]}), submitted.job_id),
+                "UPDATE submitted_jobs SET request_json = ?, state = ? WHERE job_id = ?",
+                (raw, state, submitted.job_id),
             )
-        if state in {"queued", "running"}:
-            with pytest.raises(jobs_module.SubmittedJobSchemaError, match="requires arch/multi-backend"):
-                queue.get(submitted.job_id)
-        else:
-            restored = queue.get(submitted.job_id)
-            payload = restored.as_json()
-            assert payload["state"] == state
-            assert "requires arch/multi-backend" in payload["replay_unavailable_reason"]
-            assert payload["request"]["prompt"] == request["prompt"]
-            for key in ("params", "backend", "program"):
-                if key in request:
-                    assert payload["request"][key] == request[key]
-            assert "config" not in payload["request"]
-            assert "accepted_program" not in payload["request"]
-            assert "effective" not in payload
-            assert restored.result_paths == ("recorded.png",)
-            with pytest.raises(InvalidJobRequest, match="requires arch/multi-backend"):
-                restored.render_config(base)
+        with pytest.raises(
+            jobs_module.SubmittedJobSchemaError,
+            match=f"unknown submitted-job request field: {field}",
+        ):
+            queue.get(submitted.job_id)
         assert queue._db.execute(
             "SELECT request_json, state FROM submitted_jobs WHERE job_id = ?",
             (submitted.job_id,),
         ).fetchone()[:] == (raw, state)
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 2
+
+
+@pytest.mark.parametrize("value", [None, False, [], {}, 0])
+def test_snapshot_rejects_unknown_fields_even_with_neutral_values(tmp_path, value):
+    base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit("Krea2 snapshot", base)
+        snapshot = dict(submitted.config_snapshot)
+        snapshot["unsupported_setting"] = value
+        with pytest.raises(
+            jobs_module.SubmittedJobSchemaError,
+            match="unknown submitted-job config field: unsupported_setting",
+        ):
+            replace(submitted, config_snapshot=snapshot).render_config(base)
+
+
+@pytest.mark.parametrize("payload", [None, [], "invalid"])
+def test_persisted_request_must_be_an_object(tmp_path, payload):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        submitted = queue.submit("Krea2 job")
+        with queue._db:
+            queue._db.execute(
+                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
+                (json.dumps(payload), submitted.job_id),
+            )
+        with pytest.raises(
+            jobs_module.SubmittedJobSchemaError,
+            match="invalid submitted-job request",
+        ):
+            queue.get(submitted.job_id)
 
 
 def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):

@@ -990,7 +990,6 @@ export function generationRemixFromMetadata(
  * with its original settings instead of being retyped.
  */
 export function jobResubmission(job: Job): JobSubmission | null {
-  if (job.replay_unavailable_reason) return null;
   const prompt = job.request.prompt.trim();
   if (!prompt || prompt.length > MAX_PROMPT_LENGTH) {
     return null;
@@ -1058,7 +1057,6 @@ export function jobResubmission(job: Job): JobSubmission | null {
  * when it exceeds the safe integer range.
  */
 export function generationRemixFromJob(job: Job): GenerationRemix | null {
-  if (job.replay_unavailable_reason) return null;
   const prompt = job.request.prompt.trim();
   if (!prompt || prompt.length > MAX_PROMPT_LENGTH) {
     return null;
