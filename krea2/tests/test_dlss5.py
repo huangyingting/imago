@@ -9,6 +9,7 @@ from safetensors.torch import save_file
 from krea2pipe import dlss5, jobs, metadata, resolution, upscale, workflow
 from krea2pipe.dlss5nr import DLSS5NR, geometry_from_valid
 from krea2pipe.dlss5nr.preprocess import make_features
+from krea2pipe.gpu_memory import CudaMemorySnapshot
 from krea2pipe.jobs import InvalidJobRequest, JobEnhancement
 from krea2pipe.planning import CAPABILITIES, resolve_execution_plan
 from krea2pipe.profiles import enhancement_preset_options, resolve_profile
@@ -169,6 +170,69 @@ def test_streamed_window_block_matches_full_block(
 
     assert torch.allclose(actual, expected, atol=1e-6, rtol=1e-5)
     assert torch.allclose(actual_raw, expected_raw, atol=1e-6, rtol=1e-5)
+
+
+def test_dlss_block_strategy_uses_allocator_aware_gpu_budget(tmp_path):
+    weights = {
+        "blocks.0.ffn.expand": torch.zeros(32, 128),
+    }
+    path = tmp_path / "weights.safetensors"
+    save_file(weights, path)
+    model = DLSS5NR(path, device="cpu")
+    source = torch.empty(4096, 4096, 32, dtype=torch.float16, device="meta")
+    expanded_bytes = 4096 * 4096 * 128 * 2
+    gib = 1024**3
+
+    a100 = CudaMemorySnapshot(
+        free_bytes=1 * gib,
+        total_bytes=80 * gib,
+        allocated_bytes=72 * gib,
+        reserved_bytes=77 * gib,
+    )
+    h100 = CudaMemorySnapshot(
+        free_bytes=15 * gib,
+        total_bytes=94 * gib,
+        allocated_bytes=72 * gib,
+        reserved_bytes=77 * gib,
+    )
+
+    assert model._full_block_peak_bytes(source, expanded_bytes) == 12 * gib
+    assert model._should_stream_block(source, expanded_bytes, memory=a100)
+    assert not model._should_stream_block(source, expanded_bytes, memory=h100)
+
+
+def test_dlss_full_block_oom_falls_back_to_streaming(monkeypatch, tmp_path):
+    weights = {
+        "blocks.0.ffn.expand": torch.zeros(32, 128),
+    }
+    path = tmp_path / "weights.safetensors"
+    save_file(weights, path)
+    model = DLSS5NR(
+        path,
+        device="cpu",
+        block_stream_threshold_bytes=2**63,
+    )
+    model.device_ = torch.device("cuda")
+    source = torch.zeros(8, 8, 32)
+    expected = (source + 1, source + 2)
+    calls = []
+
+    def full(*_args):
+        calls.append("full")
+        raise torch.cuda.OutOfMemoryError("allocation failed")
+
+    def streamed(*_args):
+        calls.append("streamed")
+        return expected
+
+    monkeypatch.setattr(model, "_full_block", full)
+    monkeypatch.setattr(model, "_streamed_window_block", streamed)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: calls.append("empty"))
+
+    actual = model._block(source, 0, 8, 8, (0, 0))
+
+    assert calls == ["full", "empty", "streamed"]
+    assert actual is expected
 
 
 def test_dlss_retries_after_releasing_completed_enhancement_models(

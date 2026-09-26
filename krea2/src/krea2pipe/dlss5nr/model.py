@@ -8,6 +8,7 @@ import torch
 import torch.nn.functional as F
 from safetensors import safe_open
 
+from ..gpu_memory import CudaMemorySnapshot, cuda_memory_snapshot
 from .geometry import Geometry, WindowPhases
 from .layout import inverse_tiled_token
 
@@ -386,14 +387,18 @@ class DLSS5NR(torch.nn.Module):
         ffn_skip: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         p, c = f"blocks.{block}", x.shape[-1]
+        can_stream = (
+            self.device_.type == "cuda"
+            and self.weights.ndim(f"{p}.ffn.expand") == 2
+        )
         expanded_channels = self.weights.get(f"{p}.ffn.expand").shape[-1]
         expanded_bytes = (
             x.numel() // c * expanded_channels * x.element_size()
         )
         if (
-            self.device_.type == "cuda"
-            and self.weights.ndim(f"{p}.ffn.expand") == 2
+            can_stream
             and expanded_bytes >= self.block_stream_threshold_bytes
+            and self._should_stream_block(x, expanded_bytes)
         ):
             return self._streamed_window_block(
                 x,
@@ -403,6 +408,31 @@ class DLSS5NR(torch.nn.Module):
                 phase,
                 ffn_skip,
             )
+        try:
+            return self._full_block(x, block, width, height, phase, ffn_skip)
+        except torch.cuda.OutOfMemoryError:
+            if not can_stream:
+                raise
+            torch.cuda.empty_cache()
+            return self._streamed_window_block(
+                x,
+                block,
+                width,
+                height,
+                phase,
+                ffn_skip,
+            )
+
+    def _full_block(
+        self,
+        x: torch.Tensor,
+        block: int,
+        width: int,
+        height: int,
+        phase: tuple[int, int],
+        ffn_skip: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        p, c = f"blocks.{block}", x.shape[-1]
         skip = x if ffn_skip is None else ffn_skip
         if f"{p}.ffn.initial" in self.weights.keys:
             y = self.publish(self.mm(x, f"{p}.ffn.initial")).reshape(*x.shape[:-1], 8, 64)
@@ -447,6 +477,29 @@ class DLSS5NR(torch.nn.Module):
             self.weights.get(f"{p}.attn.scale"),
         )
         return self.publish(raw), raw
+
+    @staticmethod
+    def _full_block_peak_bytes(
+        x: torch.Tensor,
+        expanded_bytes: int,
+    ) -> int:
+        feature_bytes = x.numel() * x.element_size()
+        ffn_peak = 2 * expanded_bytes + 4 * feature_bytes
+        attention_peak = 11 * feature_bytes
+        return max(ffn_peak, attention_peak)
+
+    def _should_stream_block(
+        self,
+        x: torch.Tensor,
+        expanded_bytes: int,
+        *,
+        memory: CudaMemorySnapshot | None = None,
+    ) -> bool:
+        memory = memory if memory is not None else cuda_memory_snapshot(self.device_)
+        if memory is None:
+            return True
+        required_bytes = self._full_block_peak_bytes(x, expanded_bytes)
+        return not memory.fits(required_bytes)
 
     def _streamed_window_block(
         self,
