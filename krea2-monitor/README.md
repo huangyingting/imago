@@ -161,7 +161,9 @@ or `managed`. To stop a VM and then leave it unmonitored, set:
 
 The control is durable before the timer executes the power action. A failed
 deallocation remains pending; a successful action is acknowledged in runtime
-state and is not repeated for the same control generation. Resuming with
+state and is not repeated for the same control generation. A stopped but still
+allocated VM is explicitly deallocated; only `PowerState/deallocated` already
+satisfies the request. Resuming with
 `managed` deliberately does not clear recovery lockout or permanent disable.
 See [Azure Functions deployment](AZURE_FUNCTION_DEPLOYMENT.md) for commands and
 security guidance.

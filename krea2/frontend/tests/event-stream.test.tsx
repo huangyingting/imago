@@ -2,6 +2,12 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useEventStream } from "../src/hooks/useEventStream";
+import { serializeJobSubmission } from "../src/lib/api";
+import {
+  generationRemixFromJob,
+  jobResubmission,
+} from "../src/lib/generation";
+import type { Job, JobEvent } from "../src/types/api";
 import { renderHook } from "./harness";
 
 type Listener = (event: MessageEvent<string>) => void;
@@ -40,9 +46,11 @@ class FakeEventSource {
   }
 
   emit(type: string, data: unknown, lastEventId = "") {
-    const event = { data: JSON.stringify(data), lastEventId } as MessageEvent<
-      string
-    >;
+    this.emitRaw(type, JSON.stringify(data), lastEventId);
+  }
+
+  emitRaw(type: string, data: string, lastEventId = "") {
+    const event = new MessageEvent(type, { data, lastEventId });
     this.listeners.get(type)?.forEach((listener) => listener(event));
   }
 
@@ -124,6 +132,60 @@ describe("useEventStream", () => {
       count: 1,
     });
     expect(harness.current.lastEventId).toBe(7);
+    harness.unmount();
+  });
+
+  it.each([
+    ["9007199254740991", 9007199254740991, 9007199254740991],
+    ["9007199254740992", "9007199254740992", 9007199254740992n],
+    ["18446744073709551615", "18446744073709551615", 18446744073709551615n],
+  ] as const)("preserves seed %s through events, retry, and remix", (
+    seed, parsedSeed, retrySeed,
+  ) => {
+    const onJob = vi.fn<(event: JobEvent) => void>();
+    const harness = renderHook(() => useEventStream({ onJob }));
+    const job: Job = {
+      id: "seeded",
+      state: "failed",
+      attempts: 1,
+      created_at: "",
+      started_at: null,
+      finished_at: null,
+      request: { prompt: "A quiet lake", params: { seed: 0 } },
+      result: { paths: [] },
+      error: "Render failed",
+      url: "/v1/jobs/seeded",
+    };
+    const raw = JSON.stringify({ event: "failed", job }).replace(
+      '"seed":0', `"seed":${seed}`,
+    );
+
+    act(() => {
+      FakeEventSource.instances[0].emitRaw("jobs", raw, "8");
+    });
+
+    const received = onJob.mock.calls[0]?.[0].job;
+    expect(received).toBeDefined();
+    if (!received) throw new Error("No job event received");
+    expect(received.request.params?.seed).toBe(parsedSeed);
+    const retry = jobResubmission(received);
+    expect(retry?.params?.seed).toBe(retrySeed);
+    if (!retry) throw new Error("No retry submission generated");
+    expect(serializeJobSubmission(retry)).toContain(`"seed":${seed}`);
+    expect(generationRemixFromJob(received)?.values.seed).toBe(seed);
+    expect(harness.current.lastEventId).toBe(8);
+    harness.unmount();
+  });
+
+  it("ignores malformed events without blocking subsequent events", () => {
+    const onJob = vi.fn();
+    const harness = renderHook(() => useEventStream({ onJob }));
+    act(() => {
+      FakeEventSource.instances[0].emitRaw("jobs", "{", "1");
+      FakeEventSource.instances[0].emit("jobs", { event: "cleared" }, "2");
+    });
+    expect(onJob).toHaveBeenCalledExactlyOnceWith({ event: "cleared" });
+    expect(harness.current.lastEventId).toBe(2);
     harness.unmount();
   });
 

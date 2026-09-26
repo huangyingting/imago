@@ -1374,20 +1374,22 @@ def process_vm(
             return
 
         applied_updates = _control_applied_updates(control, now)
-        if power_state.is_stopped_or_deallocated:
+        if power_state.code == "PowerState/deallocated":
             state.update_vm_state(
                 name,
                 **applied_updates,
                 last_power_state=power_state.code,
             )
             log.warning(
-                "[%s] Monitoring suspended; VM is already stopped/deallocated "
+                "[%s] Monitoring suspended; VM is already deallocated "
                 "(reason=%s)",
                 name,
                 control.get("reason"),
             )
             return
-        if not power_state.is_running:
+        if not (
+            power_state.is_running or power_state.code == "PowerState/stopped"
+        ):
             log.warning(
                 "[%s] Suspended deallocation cannot act on power state %s; "
                 "will retry",

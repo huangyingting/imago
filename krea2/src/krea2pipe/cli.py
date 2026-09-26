@@ -1642,19 +1642,29 @@ def _render_pending(
                     f"no output was saved for {prompt.file}:{prompt.line}"
                 )
             queue.mark(prompt)
-        except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError) as exc:
+        except (
+            PipelineOutOfMemoryError,
+            torch.cuda.OutOfMemoryError,
+            AnatomyReviewRejected,
+        ) as exc:
             queue.reject(prompt, str(exc))
-            if pending is not None:
-                pending -= 1
             if runtime is not None:
                 runtime.job_failed(exc)
                 _update_source_status(queue, runtime)
-            logger.error(
-                "source prompt %s:%d ran out of CUDA memory: %s",
-                prompt.file,
-                prompt.line,
-                exc,
-            )
+            if isinstance(exc, AnatomyReviewRejected):
+                logger.info(
+                    "source prompt %s:%d rejected: %s",
+                    prompt.file,
+                    prompt.line,
+                    exc,
+                )
+            else:
+                logger.error(
+                    "source prompt %s:%d ran out of CUDA memory: %s",
+                    prompt.file,
+                    prompt.line,
+                    exc,
+                )
             if max_prompts is not None and rendered >= max_prompts:
                 break
             continue

@@ -599,7 +599,7 @@ class _Timer:
                 "%s failed after %.1fs: %s",
                 self.name,
                 elapsed,
-                exc_value,
+                str(exc_value),
             )
         return False
 
@@ -1086,14 +1086,18 @@ def _run_nondiffusion_enhancements(
                 seed=cfg.resolve_dlss5_seed(),
             )
 
+        retry_dlss = False
         try:
             with _stage(timings, "dlss5", cfg, width, height):
                 final = enhance_with_dlss()
         except PipelineOutOfMemoryError:
+            retry_dlss = True
             logger.warning(
                 "DLSS 5 exhausted CUDA memory with enhancement models "
                 "resident; releasing completed enhancement stages and retrying"
             )
+        if retry_dlss:
+            # Release the failed traceback before reclaiming memory and retrying.
             _release_finished_enhancement_models()
             with _stage(timings, "dlss5", cfg, width, height):
                 final = enhance_with_dlss()

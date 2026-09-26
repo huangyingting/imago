@@ -63,7 +63,7 @@ class BlobStateStore(BaseStateStore):
 
         try:
             if self._etag is None:
-                self._blob_client.upload_blob(
+                uploaded = self._blob_client.upload_blob(
                     payload,
                     overwrite=False,
                     content_settings=ContentSettings(
@@ -71,7 +71,7 @@ class BlobStateStore(BaseStateStore):
                     ),
                 )
             else:
-                self._blob_client.upload_blob(
+                uploaded = self._blob_client.upload_blob(
                     payload,
                     overwrite=True,
                     etag=self._etag,
@@ -80,7 +80,7 @@ class BlobStateStore(BaseStateStore):
                         content_type="application/json"
                     ),
                 )
-            self._etag = self._blob_client.get_blob_properties().etag
+            self._etag = uploaded["etag"]
         except (ResourceExistsError, ResourceModifiedError) as exc:
             raise StateStoreError(
                 "Monitor state changed concurrently; stopping to avoid unsafe actions"
