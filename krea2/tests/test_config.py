@@ -93,6 +93,7 @@ def test_dlss_service_profile_and_toml_overrides(tmp_path):
         'profile-revision = 1\n'
         'identity-edit = false\n'
         '[pipeline-overrides]\n'
+        'dlss5-position = "before-upscale"\n'
         'dlss5-intensity = 0.6\n'
         'dlss5-style = 2\n'
         'dlss5-tone = 1.4\n'
@@ -104,6 +105,7 @@ def test_dlss_service_profile_and_toml_overrides(tmp_path):
     )
     cfg = config_from_args(parse_args(["--config", str(file)]))
     assert cfg.run_dlss5 and cfg.run_model_upscale
+    assert cfg.dlss5_position == "before-upscale"
     assert cfg.dlss5_intensity == 0.6
     assert cfg.dlss5_style == 2
     assert cfg.dlss5_tone == 1.4

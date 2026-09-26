@@ -70,7 +70,7 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 14
+JOB_REQUEST_SCHEMA_VERSION = 15
 JOB_REQUEST_FIELDS = frozenset(
     {
         "prompt",
@@ -118,7 +118,7 @@ _DTYPES = {
 def _uses_legacy_snapshot_semantics(
     schema_version: int | None,
 ) -> bool:
-    return schema_version not in {11, 12, 13, JOB_REQUEST_SCHEMA_VERSION}
+    return schema_version not in {11, 12, 13, 14, JOB_REQUEST_SCHEMA_VERSION}
 
 
 class InvalidJobRequest(ValueError):
@@ -484,6 +484,7 @@ def _apply_enhancement_values(
         model_upscale_name=values["model-upscale-model"],
         model_upscale_resolution=values["model-upscale-resolution"],
         run_dlss5=values["run-dlss5"],
+        dlss5_position=values["dlss5-position"],
         dlss5_intensity=values["dlss5-intensity"],
         dlss5_style=values["dlss5-style"],
         dlss5_tone=values["dlss5-tone"],
@@ -560,6 +561,7 @@ class JobModelUpscale:
 @dataclass(frozen=True)
 class JobDLSS5:
     enabled: bool = False
+    position: str = "final"
     intensity: float = 0.5
     style: int = 0
     tone: float = 1.5
@@ -597,6 +599,7 @@ class JobEnhancement:
             ),
             dlss5=JobDLSS5(
                 enabled=cfg.run_dlss5,
+                position=cfg.dlss5_position,
                 intensity=cfg.dlss5_intensity,
                 style=cfg.dlss5_style,
                 tone=cfg.dlss5_tone,
@@ -760,7 +763,7 @@ class JobEnhancement:
             value.get("dlss5"),
             "dlss5",
             frozenset({
-                "enabled", "intensity", "style", "tone", "structure",
+                "enabled", "position", "intensity", "style", "tone", "structure",
                 "skin", "auto_mask", "seed",
             }),
         )
@@ -795,6 +798,10 @@ class JobEnhancement:
                 ),
             ),
             dlss5=JobDLSS5(
+                position=(
+                    _text(dlss5["position"], "enhancement.dlss5.position")
+                    if "position" in dlss5 else current.dlss5.position
+                ),
                 enabled=(
                     _boolean(dlss5["enabled"], "enhancement.dlss5.enabled")
                     if "enabled" in dlss5 else current.dlss5.enabled
@@ -1041,6 +1048,7 @@ class JobEnhancement:
             "model-upscale-model": self.model_upscale.model,
             "model-upscale-resolution": self.model_upscale.resolution,
             "run-dlss5": self.dlss5.enabled,
+            "dlss5-position": self.dlss5.position,
             "dlss5-intensity": self.dlss5.intensity,
             "dlss5-style": self.dlss5.style,
             "dlss5-tone": self.dlss5.tone,
@@ -1085,6 +1093,7 @@ class JobEnhancement:
             model_upscale_name=self.model_upscale.model,
             model_upscale_resolution=self.model_upscale.resolution,
             run_dlss5=self.dlss5.enabled,
+            dlss5_position=self.dlss5.position,
             dlss5_intensity=self.dlss5.intensity,
             dlss5_style=self.dlss5.style,
             dlss5_tone=self.dlss5.tone,
@@ -3047,6 +3056,7 @@ class SubmittedJobQueue:
             11,
             12,
             13,
+            14,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(
@@ -3087,7 +3097,7 @@ class SubmittedJobQueue:
             )
         elif (
             config_snapshot is not None
-            and schema_version in {11, 12, 13, JOB_REQUEST_SCHEMA_VERSION}
+            and schema_version in {11, 12, 13, 14, JOB_REQUEST_SCHEMA_VERSION}
         ):
             enhancement = JobEnhancement.from_config(
                 _restore_config(config_snapshot)

@@ -148,6 +148,7 @@ export interface GenerationFormValues {
   modelUpscaleModel: string;
   modelUpscaleResolution: string;
   dlss5Enabled: boolean;
+  dlss5Position: string;
   dlss5Intensity: string;
   dlss5Style: string;
   dlss5Tone: string;
@@ -169,6 +170,7 @@ export const DLSS5_BRIGHT_NATURAL_FORM = {
 
 const DLSS5_LEGACY_FORM = {
   ...DLSS5_BRIGHT_NATURAL_FORM,
+  dlss5Position: "final",
   dlss5Intensity: "1",
   dlss5Tone: "1",
   dlss5Seed: "generation",
@@ -177,6 +179,12 @@ const DLSS5_LEGACY_FORM = {
 export function restoreLegacyDlss5Draft(
   values: Partial<GenerationFormValues>,
 ): Partial<GenerationFormValues> {
+  if (
+    values.dlss5Position === undefined &&
+    Object.keys(values).some((field) => field.startsWith("dlss5"))
+  ) {
+    values = { ...values, dlss5Position: "final" };
+  }
   if (values.enhancementPreset === "model-upscale-dlss5") {
     values = { ...values, enhancementPreset: "model-upscale", enhancementRevision: "1" };
   }
@@ -194,6 +202,7 @@ export function restoreLegacyDlss5Draft(
 export function dlss5FormValues(values: GenerationFormValues) {
   return {
     dlss5Enabled: values.dlss5Enabled,
+    dlss5Position: values.dlss5Position,
     dlss5Intensity: values.dlss5Intensity,
     dlss5Style: values.dlss5Style,
     dlss5Tone: values.dlss5Tone,
@@ -417,6 +426,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   modelUpscaleModel: "4xNomosWebPhoto_RealPLKSR.pth",
   modelUpscaleResolution: "4096",
   dlss5Enabled: false,
+  dlss5Position: "final",
   ...DLSS5_BRIGHT_NATURAL_FORM,
 };
 
@@ -453,6 +463,7 @@ export function generationFormFromEnhancement(
   | "modelUpscaleModel"
   | "modelUpscaleResolution"
   | "dlss5Enabled"
+  | "dlss5Position"
   | "dlss5Intensity"
   | "dlss5Style"
   | "dlss5Tone"
@@ -496,6 +507,7 @@ export function generationFormFromEnhancement(
       INITIAL_GENERATION_FORM.modelUpscaleModel,
     modelUpscaleResolution: String(enhancement.model_upscale?.resolution ?? 4096),
     dlss5Enabled: enhancement.dlss5?.enabled ?? false,
+    dlss5Position: enhancement.dlss5?.position ?? "final",
     dlss5Intensity: String(enhancement.dlss5?.intensity ?? 0.5),
     dlss5Style: String(enhancement.dlss5?.style ?? 0),
     dlss5Tone: String(enhancement.dlss5?.tone ?? (enhancement.dlss5 ? 1 : 1.5)),
@@ -667,6 +679,7 @@ export function generationRemixFromMetadata(
     prompt: positive,
     modelUpscaleEnabled: false,
     dlss5Enabled: false,
+    dlss5Position: "final",
     // Experimental anatomy screening must never be re-enabled implicitly by
     // historical metadata.
     anatomyReview: false,
@@ -915,6 +928,9 @@ export function generationRemixFromMetadata(
     dlss5.intensity >= 0 && dlss5.intensity <= 2
   ) {
     values.dlss5Enabled = dlss5.enabled;
+    if (dlss5.position === "before-upscale" || dlss5.position === "final") {
+      values.dlss5Position = dlss5.position;
+    }
     values.dlss5Intensity = String(dlss5.intensity);
     const style = compatibleInteger(dlss5.style ?? 0, 0, 2);
     const configuredSeed = dlss5.configured_seed ?? "generation";
@@ -1007,6 +1023,7 @@ export function jobResubmission(job: Job): JobSubmission | null {
         enabled: false, intensity: 1, style: 0, tone: 1,
         structure: 1, skin: -1, auto_mask: true, seed: "generation",
         ...job.request.enhancement.dlss5,
+        position: job.request.enhancement.dlss5?.position ?? "final",
       },
     };
   }
@@ -1555,6 +1572,9 @@ function validateEnhancement(
     "modelUpscaleResolution", "Model upscale target", 64, 4096, true,
   );
   const dlss5Intensity = number("dlss5Intensity", "DLSS 5 intensity", 0, 2);
+  if (!["before-upscale", "final"].includes(values.dlss5Position)) {
+    errors.dlss5Position = "Choose before upscaling or the final step for DLSS 5.";
+  }
   const dlss5Style = number("dlss5Style", "DLSS 5 style", 0, 2, true);
   const dlss5Tone = number("dlss5Tone", "DLSS 5 tone", 0, 2);
   const dlss5Structure = number("dlss5Structure", "DLSS 5 structure", 0, 2);
@@ -1569,12 +1589,14 @@ function validateEnhancement(
     errors.modelUpscaleEnabled =
       "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.";
   }
-  const outputSize = expectedOutputSize(values);
+  const dlssSize = values.dlss5Position === "before-upscale"
+    ? { width: Number(values.width), height: Number(values.height) }
+    : expectedOutputSize(values);
   if (
     values.dlss5Enabled && Number(values.dlss5Intensity) > 0 &&
-    outputSize && Math.min(outputSize.width, outputSize.height) < 33
+    dlssSize && Math.min(dlssSize.width, dlssSize.height) < 33
   ) {
-    errors.dlss5Enabled = "DLSS 5 needs at least 33 pixels on each output side.";
+    errors.dlss5Enabled = "DLSS 5 needs at least 33 pixels on each input side.";
   }
   if (values.colorMatchEnabled && !values.tiledRedrawEnabled) {
     errors.colorMatchEnabled = "ColorMatch requires tiled redraw.";
@@ -1633,6 +1655,7 @@ function validateEnhancement(
     },
     dlss5: {
       enabled: values.dlss5Enabled,
+      position: values.dlss5Position,
       intensity: dlss5Intensity,
       style: dlss5Style,
       tone: dlss5Tone,
@@ -1678,8 +1701,10 @@ function validateEnhancement(
 const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.":
     "模型直接放大不能与分块重绘、SeedVR2 或混合同时启用。",
-  "DLSS 5 needs at least 33 pixels on each output side.":
-    "DLSS 5 要求输出图像的每一边至少为 33 像素。",
+  "DLSS 5 needs at least 33 pixels on each input side.":
+    "DLSS 5 要求输入图像的每一边至少为 33 像素。",
+  "Choose before upscaling or the final step for DLSS 5.":
+    "请选择在放大前或最后一步运行 DLSS 5。",
   "Fast performance and Explore variation cannot be combined.":
     "快速性能与探索变化不能同时启用。",
   "Explore variation uses the base model without LoRAs.":

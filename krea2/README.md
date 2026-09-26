@@ -580,15 +580,18 @@ comparisons. The feature remains disabled by default. Lower strengths are more
 conservative; values above `0.4` can soften fine fabric and surface texture.
 When enabled on a CUDA worker, filtering runs on the configured GPU.
 
-### DLSS 5 final enhancement
+### DLSS 5 enhancement
 
-**DLSS 5** in Studio's **Image enhancements** appends
-a same-resolution DLSS5NR pass after every other stage, including cleanup and
-tonal correction. It is off by default and independent of the output-processing
+**DLSS 5** in Studio's **Image enhancements** applies
+a same-resolution DLSS5NR pass. **Processing order** selects **Final step
+(default)**, after every other stage including cleanup and tonal correction, or
+**Before upscaling**, on the accepted base image before tiled redraw, direct model
+upscaling, or SeedVR2/blend. DLSS runs only once, including when no upscaler is
+enabled. It is off by default and independent of the output-processing
 preset. Changing the upscaling method does not change the DLSS switch or settings.
-Enabling DLSS shows its intensity and recommended-preset status; expand
+Enabling DLSS shows its processing order, intensity and recommended-preset status; expand
 **Advanced DLSS settings** for the remaining controls. **Restore recommended**
-resets the seven values to the recommendation in
+keeps the chosen processing order and resets the seven appearance values to the recommendation in
 [huangyingting/DLSS5NR-PyTorch#4](https://github.com/huangyingting/DLSS5NR-PyTorch/issues/4):
 
 | Control | New default | Range / meaning |
@@ -605,6 +608,15 @@ Batch images increment the resolved DLSS seed, wrapping at 2³². New settings
 use a fixed seed independent of the image-generation seed. Saved recipes,
 drafts, and schema-13 jobs retain their previous intensity, tone `1`, and
 generation-derived seed. Reset explicitly opts them into bright-natural.
+Saved settings without a processing order retain final placement, even if the
+current default uses before-upscaling. Recipes, drafts, Retry, Remix and
+image metadata preserve an explicit choice.
+
+Before-upscaling reduces DLSS's working resolution (for example, 2048 instead of
+4096 before a 2x upscale), but the subsequent upscaler can alter its result. The
+two orders are not quality-equivalent; see the controlled example in
+[#155](https://github.com/huangyingting/imago/issues/155), not a universal quality
+or GPU-speed guarantee.
 
 This is the MIT-licensed independent **DLSS5NR-PyTorch** port, not NVIDIA's
 official DLSS SDK, frame generation, or a temporal game integration.
@@ -614,7 +626,8 @@ or newer) and FP32 on CPU, independently of the generation model's dtype.
 Images are processed sequentially as whole fields without quality-changing
 tiling or resizing. Upstream measured about 29 GiB peak CUDA allocation for
 4096×4096; resident generation models need additional memory. CPU is a slow
-compatibility path. Each final image side must be at least 33 pixels.
+compatibility path. Each side of the image entering DLSS must be at least 33
+pixels: the base image for before-upscaling, or the processed image for final.
 
 Supply locally converted weights you are authorized to use:
 
@@ -644,6 +657,7 @@ existing configurations. To append DLSS to another profile, use explicit overrid
 ```toml
 [pipeline-overrides]
 run-dlss5 = true
+dlss5-position = "final" # or "before-upscale"
 dlss5-style = 0
 dlss5-intensity = 0.5
 dlss5-tone = 1.5
@@ -659,7 +673,7 @@ upscaling uses `run-model-upscale`, `model-upscale-model`, and
 `model-upscale-resolution` in `[pipeline-overrides]`, with tiled redraw,
 SeedVR2 and blend disabled. The job API accepts
 `"enhancement": {"preset": "model-upscale"}`, and adds
-`"dlss5": {"enabled": true, "style": 0, "intensity": 0.5, "tone": 1.5,
+`"dlss5": {"enabled": true, "position": "before-upscale", "style": 0, "intensity": 0.5, "tone": 1.5,
 "structure": 1, "skin": -1, "auto_mask": true, "seed": 0}` to any existing enhancement.
 Custom stage settings use `"model_upscale": {"enabled": true, "model":
 "4xNomosWebPhoto_RealPLKSR.pth", "resolution": 4096}`. Both stages round-trip

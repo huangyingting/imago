@@ -32,6 +32,8 @@ def test_dlss_rejects_invalid_intensity(intensity):
 
 
 @pytest.mark.parametrize("field,value", [
+    ("position", "after-upscale"), ("position", ""), ("position", None),
+    ("position", True), ("position", ["final"]),
     ("style", -1), ("style", 3), ("style", True), ("style", 1.5),
     ("tone", -0.1), ("tone", 2.1), ("tone", float("nan")), ("tone", True),
     ("structure", -0.1), ("structure", 2.1), ("structure", float("inf")),
@@ -244,11 +246,11 @@ def test_dlss_full_block_oom_falls_back_to_streaming(monkeypatch, tmp_path):
     assert actual is expected
 
 
+@pytest.mark.parametrize("position", dlss5.POSITIONS)
 def test_dlss_retries_after_releasing_completed_enhancement_models(
-    monkeypatch,
+    monkeypatch, position,
 ):
-    cfg = config(run_dlss5=True)
-    plan = resolve_execution_plan(cfg)
+    cfg = config(run_dlss5=True, dlss5_position=position)
     calls = []
     failed_buffers = []
     release_finished = workflow._release_finished_enhancement_models
@@ -275,15 +277,15 @@ def test_dlss_retries_after_releasing_completed_enhancement_models(
         release,
     )
 
-    result = workflow._run_nondiffusion_enhancements(
+    result = workflow._run_dlss5(
         cfg,
-        plan,
         torch.zeros(1, 96, 64, 3),
         {},
         {},
         lambda _message: None,
         64,
         96,
+        position=position,
     )
 
     assert calls == ["dlss", "release", "dlss"]
@@ -359,6 +361,110 @@ def test_dlss_is_last_after_upscale_cleanup_and_tonal_balance(monkeypatch):
     assert list(timings) == list(stages)
 
 
+@pytest.mark.parametrize("position", dlss5.POSITIONS)
+@pytest.mark.parametrize("path", ["none", "model", "seedvr2", "tiled"])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_dlss_placement_runs_once_at_actual_resolution(
+    monkeypatch, position, path, enabled,
+):
+    from krea2pipe import seedvr2
+
+    base = torch.full((1, 96, 64, 3), 0.2)
+    calls = []
+    dlss_inputs = []
+
+    class Pipeline:
+        dit = object()
+
+        def encode_prompt(self, *_args, **_kwargs):
+            return torch.zeros(1)
+
+        def empty_latent(self, *_args):
+            return torch.zeros(1)
+
+        def sample(self, *_args, **_kwargs):
+            return torch.zeros(1)
+
+        def vae_decode(self, _samples):
+            return base
+
+    def resize(image):
+        calls.append("upscale")
+        return image.repeat_interleave(2, 1).repeat_interleave(2, 2) * 0.5
+
+    def blend(_model, image, seed_out, *_args):
+        calls.append("blend")
+        assert torch.allclose(
+            seed_out, image.repeat_interleave(2, 1).repeat_interleave(2, 2) * 0.5,
+        )
+        return seed_out
+
+    def match(reference, image, *_args):
+        calls.append("color_match")
+        assert torch.allclose(
+            reference, base + (0.1 if enabled and position == "before-upscale" else 0),
+        )
+        return image
+
+    def finish(name, amount):
+        def run(image, *_args, **_kwargs):
+            calls.append(name)
+            if name == "dlss5":
+                dlss_inputs.append(image.clone())
+            return image + amount
+        return run
+
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(workflow, "_cached_pipeline", lambda *_args: Pipeline())
+    monkeypatch.setattr(workflow, "_cached_upscale_model", lambda *_args: object())
+    monkeypatch.setattr(upscale, "upscale_to_resolution", lambda _model, image, *_args, **_kw: resize(image))
+    monkeypatch.setattr(seedvr2, "seedvr2_upscale", lambda image, _cfg: resize(image))
+    monkeypatch.setattr(workflow.tiled_redraw, "run_tiled_redraw", lambda _pipe, image, *_args, **_kw: resize(image))
+    monkeypatch.setattr(workflow.color_match, "color_match", match)
+    monkeypatch.setattr(workflow.blend, "upscale_and_blend", blend)
+    monkeypatch.setattr(workflow.final_cleanup, "finish", finish("final_cleanup", 0.02))
+    monkeypatch.setattr(workflow.tonal_balance, "finish", finish("tonal_balance", 0.03))
+    monkeypatch.setattr(dlss5, "enhance", finish("dlss5", 0.1))
+    cfg = replace(
+        config(save=False, run_dlss5=enabled, dlss5_position=position),
+        run_model_upscale=path == "model", model_upscale_resolution=192,
+        run_tiled_redraw=path == "tiled", run_color_match=path == "tiled",
+        run_seedvr2=path == "seedvr2", run_blend=path == "seedvr2",
+        seedvr2=replace(config().seedvr2, resolution=192, max_resolution=192),
+        run_final_cleanup=True, run_tonal_balance=True,
+    )
+    validate_settings(cfg)
+    output = workflow._run_workflow(cfg, inputs=(None, None, None))
+    expected = ([] if path == "none" else ["upscale"])
+    if path == "seedvr2":
+        expected.append("blend")
+    if path == "tiled":
+        expected.append("color_match")
+    expected += ["final_cleanup", "tonal_balance"]
+    if enabled:
+        expected.insert(0 if position == "before-upscale" else len(expected), "dlss5")
+        expected_input = base if position == "before-upscale" else (
+            base if path == "none" else base.repeat_interleave(2, 1).repeat_interleave(2, 2) * 0.5
+        ) + 0.05
+        assert len(dlss_inputs) == 1
+        assert dlss_inputs[0].shape == expected_input.shape
+        assert torch.allclose(dlss_inputs[0], expected_input)
+        assert output.result.stages["dlss5"].shape == expected_input.shape
+    else:
+        assert dlss_inputs == []
+        assert "dlss5" not in output.result.stages
+    assert calls == expected
+    assert list(output.result.timings).count("dlss5") == int(enabled)
+    assert torch.equal(output.result.base_image, base)
+    assert output.result.image.shape == (
+        base.shape if path == "none" else (1, 192, 128, 3)
+    )
+    planned = [stage.stage_id for stage in output.plan.finish]
+    assert planned.count("dlss5") == int(enabled)
+    if enabled:
+        assert planned[0 if position == "before-upscale" else -1] == "dlss5"
+
+
 def test_preset_and_explicit_final_dlss_round_trip():
     base = config()
     preset = JobEnhancement.from_json({"preset": "model-upscale-dlss5"}, base)
@@ -367,7 +473,7 @@ def test_preset_and_explicit_final_dlss_round_trip():
     assert preset.preset == "model-upscale"
     assert preset.revision == 1
     assert preset.dlss5.as_json() == dict(
-        enabled=True, intensity=0.5, style=0, tone=1.5, structure=1,
+        enabled=True, position="final", intensity=0.5, style=0, tone=1.5, structure=1,
         skin=-1, auto_mask=True, seed=0,
     )
     assert not any((cfg.run_tiled_redraw, cfg.run_color_match, cfg.run_seedvr2, cfg.run_blend))
@@ -405,10 +511,14 @@ def test_visible_processing_presets_do_not_bundle_dlss():
         assert not plain.dlss5.enabled
         enhanced = JobEnhancement.from_json({
             "preset": option["id"],
-            "dlss5": {"enabled": True, "intensity": 0.7, "tone": 1.8, "seed": 31},
+            "dlss5": {
+                "enabled": True, "position": "before-upscale",
+                "intensity": 0.7, "tone": 1.8, "seed": 31,
+            },
         }, config())
         assert (enhanced.preset, enhanced.revision) == (plain.preset, plain.revision)
         assert enhanced.dlss5.enabled and enhanced.dlss5.intensity == 0.7
+        assert enhanced.dlss5.position == "before-upscale"
         assert enhanced.model_upscale == plain.model_upscale
         assert enhanced.tiled_redraw == plain.tiled_redraw
         assert enhanced.seedvr2 == plain.seedvr2
@@ -437,6 +547,15 @@ def test_dlss_rejects_tiny_final_output_before_generation():
         config(run_dlss5=True, run_model_upscale=True),
         width=32,
     ))
+    with pytest.raises(ValueError, match="each input side"):
+        validate_settings(replace(
+            config(run_dlss5=True, run_model_upscale=True, dlss5_position="before-upscale"),
+            width=32,
+        ))
+    validate_settings(replace(
+        config(run_dlss5=True, dlss5_position="before-upscale", dlss5_intensity=0),
+        width=32,
+    ))
 
 
 def test_old_custom_recipe_does_not_inherit_new_enabled_stages(tmp_path):
@@ -457,11 +576,13 @@ def test_old_custom_recipe_does_not_inherit_new_enabled_stages(tmp_path):
     assert not enhancement.model_upscale.enabled
 
 
-def test_named_recipe_and_queue_keep_dlss_settings_after_restart(tmp_path, monkeypatch):
+@pytest.mark.parametrize("position", dlss5.POSITIONS)
+def test_named_recipe_and_queue_keep_dlss_settings_after_restart(tmp_path, monkeypatch, position):
     monkeypatch.setattr(jobs, "validate_enhancement_models", lambda _cfg: None)
     base = config(job_output_dir=str(tmp_path / "output"))
     enhancement = JobEnhancement.from_json(
         {"preset": "model-upscale-dlss5", "dlss5": {
+            "position": position,
             "intensity": 0.7, "style": 2, "tone": 1.8, "structure": 0.3,
             "skin": 0.4, "auto_mask": False, "seed": 42,
         }}, base,
@@ -488,15 +609,18 @@ def test_named_recipe_and_queue_keep_dlss_settings_after_restart(tmp_path, monke
         rendered = recovered.render_config(replace(base, dlss5_intensity=1.9))
         assert rendered.run_dlss5 and rendered.run_model_upscale
         assert rendered.dlss5_intensity == 0.7
+        assert rendered.dlss5_position == position
         assert JobEnhancement.from_config(rendered).dlss5 == enhancement.dlss5
         assert recovered.as_json()["effective"]["output"]["width"] == 2731
         assert recovered.as_json()["effective"]["output"]["height"] == 4096
 
 
 @pytest.mark.parametrize("seed", [17, "generation"])
-def test_metadata_records_final_dlss_and_direct_model_settings(seed):
+@pytest.mark.parametrize("position", dlss5.POSITIONS)
+def test_metadata_records_dlss_placement_and_direct_model_settings(seed, position):
     cfg = config(
         run_model_upscale=True, run_dlss5=True, dlss5_intensity=0.8,
+        dlss5_position=position,
         seed=2**64 - 1,
         dlss5_style=2, dlss5_tone=1.2, dlss5_structure=0.8,
         dlss5_skin=0.3, dlss5_auto_mask=False, dlss5_seed=seed,
@@ -508,7 +632,8 @@ def test_metadata_records_final_dlss_and_direct_model_settings(seed):
     assert manifest["stages"]["dlss5"]["enabled"] is True
     assert manifest["stages"]["dlss5"]["intensity"] == 0.8
     stage = manifest["stages"]["dlss5"]
-    assert manifest["schema_version"] == 14
+    assert manifest["schema_version"] == 15
+    assert stage["position"] == position
     assert stage["seed"] == (2**32 - 1 if seed == "generation" else seed)
     assert stage["configured_seed"] == seed
     for field in ("style", "tone", "structure", "skin", "auto_mask"):
@@ -516,7 +641,8 @@ def test_metadata_records_final_dlss_and_direct_model_settings(seed):
     assert manifest["stages"]["model_upscale"] == {
         "enabled": True, "model": cfg.model_upscale_name, "resolution": 4096,
     }
-    assert manifest["execution_plan"]["finish"][-1] == {"id": "dlss5", "revision": 1}
+    index = 0 if position == "before-upscale" else -1
+    assert manifest["execution_plan"]["finish"][index] == {"id": "dlss5", "revision": 1}
 
 
 def test_schema12_queue_does_not_inherit_new_stages(tmp_path):
@@ -547,6 +673,42 @@ def test_schema12_queue_does_not_inherit_new_stages(tmp_path):
         ))
         assert not rendered.run_dlss5 and not rendered.run_model_upscale
         assert recovered.request_schema_version == 12
+
+
+def test_schema14_queue_and_recipe_keep_final_placement(tmp_path, monkeypatch):
+    from krea2pipe.recipes import normalize_settings
+
+    monkeypatch.setattr(jobs, "validate_enhancement_models", lambda _cfg: None)
+    base = config(run_dlss5=True, job_output_dir=str(tmp_path / "output"))
+    settings = RecipeStore(tmp_path / "recipes", initial_config=base).get_default().settings
+    settings["enhancement"]["dlss5"].pop("position")
+    _, _, recipe = normalize_settings(
+        settings, replace(base, dlss5_position="before-upscale"),
+    )
+    assert recipe.dlss5.position == "final"
+    assert recipe.dlss5.tone == base.dlss5_tone
+    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
+        submitted = queue.submit({"prompt": "old DLSS job"}, base)
+        request = json.loads(queue._db.execute(
+            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+            (submitted.job_id,),
+        ).fetchone()["request_json"])
+        request["schema_version"] = 14
+        request["config"].pop("dlss5_position")
+        request["enhancement"]["dlss5"].pop("position")
+        queue._db.execute(
+            "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
+            (json.dumps(request), submitted.job_id),
+        )
+        queue._db.commit()
+    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
+        recovered = queue.get(submitted.job_id)
+        rendered = recovered.render_config(replace(base, dlss5_position="before-upscale"))
+        assert recovered.request_schema_version == 14
+        assert recovered.enhancement.dlss5.position == "final"
+        assert rendered.dlss5_position == "final"
+        assert rendered.dlss5_tone == base.dlss5_tone
+        assert rendered.dlss5_seed == base.dlss5_seed
 
 
 def test_schema13_queue_and_saved_recipe_keep_legacy_controls(tmp_path, monkeypatch):

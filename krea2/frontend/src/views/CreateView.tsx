@@ -618,6 +618,7 @@ function CreateViewComponent({
   }, [
     overrides,
     values.dlss5Enabled,
+    values.dlss5Position,
     values.dlss5Intensity,
     values.dlss5Style,
     values.dlss5Tone,
@@ -3548,7 +3549,9 @@ function CreateViewComponent({
                 summary={[
                   values.finalCleanup ? c("Artifact cleanup") : "",
                   values.tonalBalance ? c("Tonal correction") : "",
-                  values.dlss5Enabled ? "DLSS 5" : "",
+                  values.dlss5Enabled
+                    ? c(values.dlss5Position === "before-upscale" ? "DLSS 5 before upscaling" : "DLSS 5")
+                    : "",
                 ].filter(Boolean).join(" · ") || c("Optional enhancements")}
                 open={openSettings.has("finishing")}
                 onToggle={() => toggleSettings("finishing")}

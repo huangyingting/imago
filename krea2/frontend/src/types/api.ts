@@ -180,6 +180,7 @@ export interface EnhancementSettings {
   };
   dlss5?: {
     enabled: boolean;
+    position?: string;
     intensity: number;
     style?: number;
     tone?: number;

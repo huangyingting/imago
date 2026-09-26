@@ -155,6 +155,7 @@ class WorkflowConfig:
     model_upscale_resolution: int = 4096
     run_model_upscale: bool = False
     run_dlss5: bool = False
+    dlss5_position: str = "final"
     dlss5_intensity: float = 0.5
     dlss5_style: int = 0
     dlss5_tone: float = 1.5
@@ -613,7 +614,7 @@ def _oom_message(stage: str, cfg: WorkflowConfig, width: int, height: int) -> st
         )
     elif stage == "dlss5":
         advice = (
-            "reduce the final output resolution or disable DLSS 5; "
+            "reduce the DLSS input resolution or disable DLSS 5; "
             "DLSS5NR processes each image as one full field"
         )
     elif stage in {"tiled_redraw", "blend", "model_upscale"}:
@@ -970,6 +971,55 @@ def _load_input_mask(path: str) -> LoadedInput:
     return _load_input(path, "L")
 
 
+def _run_dlss5(
+    cfg: WorkflowConfig,
+    image: Tensor,
+    stages: dict[str, Tensor],
+    timings: dict[str, float],
+    say: Callable[[str], None],
+    width: int,
+    height: int,
+    *,
+    position: str,
+) -> Tensor:
+    if not cfg.run_dlss5 or cfg.dlss5_position != position:
+        return image
+    label = "before upscaling" if position == "before-upscale" else "final enhancement"
+    say(f"DLSS 5 {label} @ {cfg.dlss5_intensity:g}")
+
+    def enhance() -> Tensor:
+        return dlss5.enhance(
+            image,
+            model_root=cfg.model_root,
+            device=cfg.device,
+            intensity=cfg.dlss5_intensity,
+            style=cfg.dlss5_style,
+            tone=cfg.dlss5_tone,
+            structure=cfg.dlss5_structure,
+            skin=cfg.dlss5_skin,
+            auto_mask=cfg.dlss5_auto_mask,
+            seed=cfg.resolve_dlss5_seed(),
+        )
+
+    retry_dlss = False
+    try:
+        with _stage(timings, "dlss5", cfg, width, height):
+            image = enhance()
+    except PipelineOutOfMemoryError:
+        retry_dlss = True
+        logger.warning(
+            "DLSS 5 exhausted CUDA memory with enhancement models "
+            "resident; releasing completed enhancement caches and retrying"
+        )
+    if retry_dlss:
+        # Release the failed traceback before reclaiming memory and retrying.
+        _release_finished_enhancement_models()
+        with _stage(timings, "dlss5", cfg, width, height):
+            image = enhance()
+    stages["dlss5"] = image
+    return image
+
+
 def _run_nondiffusion_enhancements(
     cfg: WorkflowConfig,
     plan: ExecutionPlan,
@@ -1070,39 +1120,9 @@ def _run_nondiffusion_enhancements(
     else:
         say("[8/8] neutral tonal balance skipped")
 
-    if "dlss5" in finish_ids:
-        say(f"DLSS 5 final enhancement @ {cfg.dlss5_intensity:g}")
-        def enhance_with_dlss() -> Tensor:
-            return dlss5.enhance(
-                final,
-                model_root=cfg.model_root,
-                device=cfg.device,
-                intensity=cfg.dlss5_intensity,
-                style=cfg.dlss5_style,
-                tone=cfg.dlss5_tone,
-                structure=cfg.dlss5_structure,
-                skin=cfg.dlss5_skin,
-                auto_mask=cfg.dlss5_auto_mask,
-                seed=cfg.resolve_dlss5_seed(),
-            )
-
-        retry_dlss = False
-        try:
-            with _stage(timings, "dlss5", cfg, width, height):
-                final = enhance_with_dlss()
-        except PipelineOutOfMemoryError:
-            retry_dlss = True
-            logger.warning(
-                "DLSS 5 exhausted CUDA memory with enhancement models "
-                "resident; releasing completed enhancement stages and retrying"
-            )
-        if retry_dlss:
-            # Release the failed traceback before reclaiming memory and retrying.
-            _release_finished_enhancement_models()
-            with _stage(timings, "dlss5", cfg, width, height):
-                final = enhance_with_dlss()
-        stages["dlss5"] = final
-    return final
+    return _run_dlss5(
+        cfg, final, stages, timings, say, width, height, position="final",
+    )
 
 
 def _run_visual_relay_workflow(
@@ -1182,15 +1202,17 @@ def _run_visual_relay_workflow(
         "relay_source": relay.source,
         "relay_depth": relay.depth,
         "base": base,
-        "tiled_redraw": base,
-        "color_match": base,
     }
+    image = _run_dlss5(
+        cfg, base, stages, timings, say, width, height, position="before-upscale",
+    )
+    stages["tiled_redraw"] = stages["color_match"] = image
     say("[3/8] Tiled redraw skipped")
     say("[4/8] ColorMatch skipped")
     final = _run_nondiffusion_enhancements(
         cfg,
         plan,
-        base,
+        image,
         stages,
         timings,
         say,
@@ -1306,15 +1328,17 @@ def _run_structure_control_workflow(
         "control_source": controlled.source,
         "control_depth": controlled.control,
         "base": base,
-        "tiled_redraw": base,
-        "color_match": base,
     }
+    image = _run_dlss5(
+        cfg, base, stages, timings, say, width, height, position="before-upscale",
+    )
+    stages["tiled_redraw"] = stages["color_match"] = image
     say("[3/8] Tiled redraw skipped")
     say("[4/8] ColorMatch skipped")
     final = _run_nondiffusion_enhancements(
         cfg,
         plan,
-        base,
+        image,
         stages,
         timings,
         say,
@@ -1695,9 +1719,12 @@ def _run_workflow(config: WorkflowConfig | None = None,
 
     cfg = replace(cfg, seed=seed)
     stages["base"] = base
+    finishing_input = _run_dlss5(
+        cfg, base, stages, timings, say, width, height, position="before-upscale",
+    )
 
     if "tiled-redraw" in finish_ids:
-        bw, bh, _ = image_dimensions(base)
+        bw, bh, _ = image_dimensions(finishing_input)
         tile_w = tiled_redraw.calculate_tile_dimension(
             bw,
             cfg.tiled_redraw_upscale_by,
@@ -1734,7 +1761,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
             )
             upscaled = tiled_redraw.run_tiled_redraw(
                 pipe,
-                base,
+                finishing_input,
                 cond,
                 upscale_model,
                 params,
@@ -1748,14 +1775,14 @@ def _run_workflow(config: WorkflowConfig | None = None,
             torch.cuda.empty_cache()
     else:
         say("[3/8] Tiled redraw skipped")
-        upscaled = base
+        upscaled = finishing_input
     stages["tiled_redraw"] = upscaled
 
     if "color-match" in finish_ids:
         say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
         with _stage(timings, "color_match", cfg, width, height):
             matched = color_match.color_match(
-                base, upscaled, cfg.color_match_method, cfg.color_match_strength
+                finishing_input, upscaled, cfg.color_match_method, cfg.color_match_strength
             )
     else:
         say("[4/8] ColorMatch skipped")
