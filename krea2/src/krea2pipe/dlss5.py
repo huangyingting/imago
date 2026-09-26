@@ -6,7 +6,7 @@ import logging
 import math
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import torch
 from torch import Tensor
@@ -21,6 +21,15 @@ logger = logging.getLogger(__name__)
 MODEL_DIRECTORY = "DLSS5NR"
 MODEL_NAME = "dlss5nr.safetensors"
 CONFIG_NAME = "config.json"
+LEGACY_CONTROLS = {
+    "intensity": 1.0,
+    "style": 0,
+    "tone": 1.0,
+    "structure": 1.0,
+    "skin": -1.0,
+    "auto_mask": True,
+    "seed": "generation",
+}
 
 
 def require_models(model_root: str) -> tuple[str, str]:
@@ -42,6 +51,39 @@ def validate_intensity(intensity: float) -> None:
         or not 0 <= intensity <= 2
     ):
         raise ValueError("dlss5-intensity must be between 0 and 2")
+
+
+def parse_seed(value: object) -> int | Literal["generation"]:
+    if isinstance(value, str):
+        value = value.strip().lower()
+        if value == "generation":
+            return "generation"
+        if value.isdecimal():
+            value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**32:
+        raise ValueError("dlss5-seed must be an unsigned 32-bit integer or 'generation'")
+    return value
+
+
+def validate_controls(
+    *, intensity: float, style: int, tone: float, structure: float,
+    skin: float, auto_mask: bool,
+) -> None:
+    validate_intensity(intensity)
+    if isinstance(style, bool) or not isinstance(style, int) or style not in (0, 1, 2):
+        raise ValueError("dlss5-style must be 0, 1, or 2")
+    for name, value, minimum in (
+        ("tone", tone, 0), ("structure", structure, 0), ("skin", skin, -1),
+    ):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not minimum <= value <= 2
+        ):
+            raise ValueError(f"dlss5-{name} must be between {minimum} and 2")
+    if not isinstance(auto_mask, bool):
+        raise ValueError("dlss5-auto-mask must be true or false")
 
 
 def _snapshot(path: str) -> tuple[int, int, int, int]:
@@ -68,11 +110,19 @@ def enhance(
     *,
     model_root: str,
     device: str,
-    intensity: float = 1.0,
+    intensity: float = 0.5,
+    style: int = 0,
+    tone: float = 1.5,
+    structure: float = 1.0,
+    skin: float = -1.0,
+    auto_mask: bool = True,
     seed: int = 0,
 ) -> Tensor:
     """Enhance BHWC RGB/RGBA images; preserve dimensions and alpha exactly."""
-    validate_intensity(intensity)
+    validate_controls(
+        intensity=intensity, style=style, tone=tone, structure=structure,
+        skin=skin, auto_mask=auto_mask,
+    )
     if (
         image.ndim != 4
         or min(image.shape[:3]) < 1
@@ -101,7 +151,9 @@ def enhance(
     # the generation batch size or retain one image's head during the next.
     for index, source in enumerate(image):
         features = make_features(
-            source, geometry, seed=(seed + index) & 0xFFFFFFFF, device=device
+            source, geometry, seed=(seed + index) & 0xFFFFFFFF, device=device,
+            style=style, tone=tone, structure=structure, skin=skin,
+            auto_mask=auto_mask,
         )
         head = model(features, geometry)
         rgb = model.render(source, head, geometry, intensity).float().cpu()

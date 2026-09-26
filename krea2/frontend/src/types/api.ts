@@ -181,6 +181,12 @@ export interface EnhancementSettings {
   dlss5?: {
     enabled: boolean;
     intensity: number;
+    style?: number;
+    tone?: number;
+    structure?: number;
+    skin?: number;
+    auto_mask?: boolean;
+    seed?: number | "generation";
   };
 }
 

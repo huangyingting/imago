@@ -8,6 +8,7 @@ import {
   DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
   MAX_LORA_STRENGTH,
   MAX_PROMPT_LENGTH,
+  type GenerationDraft,
 } from "../src/lib/generation";
 import type {
   ComposerOptions,
@@ -279,6 +280,10 @@ async function mount(
   expand = true,
   locale: Locale | null = "en-US",
   withShell = false,
+  draftProps: {
+    draft?: GenerationDraft;
+    onDraftChange?: (draft: GenerationDraft) => void;
+  } = {},
 ) {
   vi.spyOn(api, "defaults").mockResolvedValue(defaults);
   if (!vi.isMockFunction(api.identityReferences)) {
@@ -290,6 +295,7 @@ async function mount(
       statusError={null}
       onAccepted={() => {}}
       onNotify={() => {}}
+      {...draftProps}
     />
   );
   const harness = render(
@@ -1731,7 +1737,7 @@ describe("Composer multiline prompt queue", () => {
 });
 
 describe("Configuration sections", () => {
-  it("appends DLSS after any pipeline and submits its intensity", async () => {
+  it("exposes and submits every DLSS control after any pipeline", async () => {
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
@@ -1741,15 +1747,80 @@ describe("Configuration sections", () => {
     await harness.act(() => toggle?.click());
     const intensity = harness.container.querySelector<HTMLInputElement>("#dlss5-intensity");
     expect(intensity).not.toBeNull();
-    await harness.act(() => setNativeValue(intensity!, "0.7"));
+    expect(intensity?.value).toBe("0.5");
+    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1.5");
+    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-seed")?.value).toBe("0");
+    await openMenu(harness, "dlss5-style");
+    await chooseOption(harness, "Style 2");
+    await harness.act(() => {
+      for (const [id, value] of [
+        ["dlss5-intensity", "0.7"], ["dlss5-tone", "0.8"],
+        ["dlss5-structure", "1.3"], ["dlss5-skin", "0.2"],
+        ["dlss5-seed", "42"],
+      ]) {
+        const input = harness.container.querySelector<HTMLInputElement>(`#${id}`);
+        expect(input?.getAttribute("aria-describedby")).toContain(`${id}-hint`);
+        setNativeValue(input!, value);
+      }
+      harness.container.querySelector<HTMLInputElement>("#dlss5-auto-mask")?.click();
+    });
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
       preset: "custom",
       seedvr2: { enabled: true },
       blend: { enabled: true },
-      dlss5: { enabled: true, intensity: 0.7 },
+      dlss5: {
+        enabled: true, intensity: 0.7, style: 2, tone: 0.8,
+        structure: 1.3, skin: 0.2, auto_mask: false, seed: 42,
+      },
     });
     harness.unmount();
+  });
+
+  it("resets historical settings to bright natural without changing the pipeline", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const defaults = structuredClone(DEFAULTS);
+    defaults.enhancement!.dlss5 = { enabled: true, intensity: 1 };
+    const harness = await mount(defaults);
+    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1");
+    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-seed")?.value).toBe("generation");
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#dlss5-bright-natural")?.click());
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
+      preset: "custom", seedvr2: { enabled: true }, blend: { enabled: true },
+      dlss5: {
+        enabled: true, intensity: 0.5, style: 0, tone: 1.5,
+        structure: 1, skin: -1, auto_mask: true, seed: 0,
+      },
+    });
+    harness.unmount();
+  });
+
+  it("snapshots new DLSS drafts and restores legacy drafts without changing their defaults", async () => {
+    const onDraftChange = vi.fn();
+    const harness = await mount(DEFAULTS, true, "en-US", false, { onDraftChange });
+    await harness.act(() => harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.click());
+    const saved: GenerationDraft = onDraftChange.mock.calls.at(-1)![0];
+    expect(saved.values).toMatchObject({
+      dlss5Enabled: true, dlss5Intensity: "0.5", dlss5Style: "0",
+      dlss5Tone: "1.5", dlss5Structure: "1", dlss5Skin: "-1",
+      dlss5AutoMask: true, dlss5Seed: "0",
+    });
+    harness.unmount();
+    const restored = await mount(DEFAULTS, true, "en-US", false, { draft: saved });
+    expect(restored.container.querySelector<HTMLInputElement>("#dlss5-seed")?.value).toBe("0");
+    expect(restored.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1.5");
+    restored.unmount();
+    const legacy = await mount(DEFAULTS, true, "en-US", false, {
+      draft: {
+        recipeId: "",
+        values: { dlss5Enabled: true, dlss5Intensity: "0.8" },
+      },
+    });
+    expect(legacy.container.querySelector<HTMLInputElement>("#dlss5-intensity")?.value).toBe("0.8");
+    expect(legacy.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1");
+    expect(legacy.container.querySelector<HTMLInputElement>("#dlss5-seed")?.value).toBe("generation");
+    legacy.unmount();
   });
 
   it("selects the direct upscale plus DLSS recipe without diffusion stages", async () => {

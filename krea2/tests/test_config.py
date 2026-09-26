@@ -93,11 +93,23 @@ def test_dlss_service_profile_and_toml_overrides(tmp_path):
         'identity-edit = false\n'
         '[pipeline-overrides]\n'
         'dlss5-intensity = 0.6\n'
+        'dlss5-style = 2\n'
+        'dlss5-tone = 1.4\n'
+        'dlss5-structure = 0.8\n'
+        'dlss5-skin = 0.2\n'
+        'dlss5-auto-mask = false\n'
+        'dlss5-seed = 123\n'
         'model-upscale-resolution = 2048\n'
     )
     cfg = config_from_args(parse_args(["--config", str(file)]))
     assert cfg.run_dlss5 and cfg.run_model_upscale
     assert cfg.dlss5_intensity == 0.6
+    assert cfg.dlss5_style == 2
+    assert cfg.dlss5_tone == 1.4
+    assert cfg.dlss5_structure == 0.8
+    assert cfg.dlss5_skin == 0.2
+    assert cfg.dlss5_auto_mask is False
+    assert cfg.dlss5_seed == 123
     assert cfg.model_upscale_resolution == 2048
     assert not cfg.run_seedvr2 and not cfg.run_blend and not cfg.run_tiled_redraw
 

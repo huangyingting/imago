@@ -143,7 +143,13 @@ _ENHANCEMENT_VALUES = {
     "model-upscale-model": "4xNomosWebPhoto_RealPLKSR.pth",
     "model-upscale-resolution": 4096,
     "run-dlss5": False,
-    "dlss5-intensity": 1.0,
+    "dlss5-intensity": 0.5,
+    "dlss5-style": 0,
+    "dlss5-tone": 1.5,
+    "dlss5-structure": 1.0,
+    "dlss5-skin": -1.0,
+    "dlss5-auto-mask": True,
+    "dlss5-seed": 0,
 }
 
 _IDENTITY_EDIT = {
@@ -209,6 +215,21 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
         1: EnhancementPreset(
             name="model-upscale-dlss5",
             revision=1,
+            label="Model upscale + DLSS 5",
+            description="Upscale directly to 4K, then enhance with DLSS5NR",
+            values=_enhancement(
+                **{
+                    "run-model-upscale": True,
+                    "run-dlss5": True,
+                    "dlss5-intensity": 1.0,
+                    "dlss5-tone": 1.0,
+                    "dlss5-seed": "generation",
+                },
+            ),
+        ),
+        2: EnhancementPreset(
+            name="model-upscale-dlss5",
+            revision=2,
             label="Model upscale + DLSS 5",
             description="Upscale directly to 4K, then enhance with DLSS5NR",
             values=_enhancement(
@@ -352,6 +373,15 @@ _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
             base_revision=1,
             enhancement_preset="model-upscale-dlss5",
             enhancement_revision=1,
+        ),
+        2: ServiceProfile(
+            name="model-upscale-dlss5",
+            revision=2,
+            description="Base generation with direct upscale and bright-natural DLSS5NR",
+            base_profile=DEFAULT_BASE_PROFILE,
+            base_revision=1,
+            enhancement_preset="model-upscale-dlss5",
+            enhancement_revision=2,
         ),
     },
     "visual-relay": {

@@ -149,6 +149,43 @@ export interface GenerationFormValues {
   modelUpscaleResolution: string;
   dlss5Enabled: boolean;
   dlss5Intensity: string;
+  dlss5Style: string;
+  dlss5Tone: string;
+  dlss5Structure: string;
+  dlss5Skin: string;
+  dlss5AutoMask: boolean;
+  dlss5Seed: string;
+}
+
+export const DLSS5_BRIGHT_NATURAL_FORM = {
+  dlss5Intensity: "0.5",
+  dlss5Style: "0",
+  dlss5Tone: "1.5",
+  dlss5Structure: "1",
+  dlss5Skin: "-1",
+  dlss5AutoMask: true,
+  dlss5Seed: "0",
+};
+
+const DLSS5_LEGACY_FORM = {
+  ...DLSS5_BRIGHT_NATURAL_FORM,
+  dlss5Intensity: "1",
+  dlss5Tone: "1",
+  dlss5Seed: "generation",
+};
+
+export function restoreLegacyDlss5Draft(
+  values: Partial<GenerationFormValues>,
+): Partial<GenerationFormValues> {
+  if (
+    (values.dlss5Enabled !== undefined || values.dlss5Intensity !== undefined) &&
+    values.dlss5Style === undefined && values.dlss5Tone === undefined &&
+    values.dlss5Structure === undefined && values.dlss5Skin === undefined &&
+    values.dlss5AutoMask === undefined && values.dlss5Seed === undefined
+  ) {
+    return { ...DLSS5_LEGACY_FORM, ...values };
+  }
+  return values;
 }
 
 interface OutputSizeValues {
@@ -364,7 +401,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   modelUpscaleModel: "4xNomosWebPhoto_RealPLKSR.pth",
   modelUpscaleResolution: "4096",
   dlss5Enabled: false,
-  dlss5Intensity: "1",
+  ...DLSS5_BRIGHT_NATURAL_FORM,
 };
 
 export function generationFormFromEnhancement(
@@ -401,6 +438,12 @@ export function generationFormFromEnhancement(
   | "modelUpscaleResolution"
   | "dlss5Enabled"
   | "dlss5Intensity"
+  | "dlss5Style"
+  | "dlss5Tone"
+  | "dlss5Structure"
+  | "dlss5Skin"
+  | "dlss5AutoMask"
+  | "dlss5Seed"
 > {
   return {
     enhancementPreset: enhancement.preset,
@@ -435,7 +478,13 @@ export function generationFormFromEnhancement(
       INITIAL_GENERATION_FORM.modelUpscaleModel,
     modelUpscaleResolution: String(enhancement.model_upscale?.resolution ?? 4096),
     dlss5Enabled: enhancement.dlss5?.enabled ?? false,
-    dlss5Intensity: String(enhancement.dlss5?.intensity ?? 1),
+    dlss5Intensity: String(enhancement.dlss5?.intensity ?? 0.5),
+    dlss5Style: String(enhancement.dlss5?.style ?? 0),
+    dlss5Tone: String(enhancement.dlss5?.tone ?? (enhancement.dlss5 ? 1 : 1.5)),
+    dlss5Structure: String(enhancement.dlss5?.structure ?? 1),
+    dlss5Skin: String(enhancement.dlss5?.skin ?? -1),
+    dlss5AutoMask: enhancement.dlss5?.auto_mask ?? true,
+    dlss5Seed: String(enhancement.dlss5?.seed ?? (enhancement.dlss5 ? "generation" : 0)),
   };
 }
 
@@ -849,6 +898,26 @@ export function generationRemixFromMetadata(
   ) {
     values.dlss5Enabled = dlss5.enabled;
     values.dlss5Intensity = String(dlss5.intensity);
+    const style = compatibleInteger(dlss5.style ?? 0, 0, 2);
+    const configuredSeed = dlss5.configured_seed ?? "generation";
+    const seed = configuredSeed === "generation"
+      ? "generation"
+      : compatibleInteger(configuredSeed, 0, 4_294_967_295);
+    if (style !== null) values.dlss5Style = String(style);
+    if (seed !== null) values.dlss5Seed = String(seed);
+    for (const [key, field, minimum, fallback] of [
+      ["tone", "dlss5Tone", 0, 1],
+      ["structure", "dlss5Structure", 0, 1],
+      ["skin", "dlss5Skin", -1, -1],
+    ] as const) {
+      const value = dlss5[key] ?? fallback;
+      if (typeof value === "number" && Number.isFinite(value) && value >= minimum && value <= 2) {
+        values[field] = String(value);
+      }
+    }
+    if (typeof (dlss5.auto_mask ?? true) === "boolean") {
+      values.dlss5AutoMask = dlss5.auto_mask !== false;
+    }
   }
 
   const guidance = isRecord(base?.negative_guidance)
@@ -915,8 +984,12 @@ export function jobResubmission(job: Job): JobSubmission | null {
         model: INITIAL_GENERATION_FORM.modelUpscaleModel,
         resolution: 4096,
       },
-      dlss5: { enabled: false, intensity: 1 },
       ...structuredClone(job.request.enhancement),
+      dlss5: {
+        enabled: false, intensity: 1, style: 0, tone: 1,
+        structure: 1, skin: -1, auto_mask: true, seed: "generation",
+        ...job.request.enhancement.dlss5,
+      },
     };
   }
   if (job.request.identity) {
@@ -1464,6 +1537,13 @@ function validateEnhancement(
     "modelUpscaleResolution", "Model upscale target", 64, 4096, true,
   );
   const dlss5Intensity = number("dlss5Intensity", "DLSS 5 intensity", 0, 2);
+  const dlss5Style = number("dlss5Style", "DLSS 5 style", 0, 2, true);
+  const dlss5Tone = number("dlss5Tone", "DLSS 5 tone", 0, 2);
+  const dlss5Structure = number("dlss5Structure", "DLSS 5 structure", 0, 2);
+  const dlss5Skin = number("dlss5Skin", "DLSS 5 skin response", -1, 2);
+  const dlss5Seed = values.dlss5Seed.trim().toLowerCase() === "generation"
+    ? "generation"
+    : seed("dlss5Seed", "DLSS 5 seed", 4_294_967_295n);
   if (
     values.modelUpscaleEnabled &&
     (values.tiledRedrawEnabled || values.seedvr2Enabled || values.blendEnabled)
@@ -1516,7 +1596,12 @@ function validateEnhancement(
     blendMode === null ||
     directModel === null ||
     directResolution === null ||
-    dlss5Intensity === null
+    dlss5Intensity === null ||
+    dlss5Style === null ||
+    dlss5Tone === null ||
+    dlss5Structure === null ||
+    dlss5Skin === null ||
+    dlss5Seed === null
   ) {
     return null;
   }
@@ -1531,6 +1616,12 @@ function validateEnhancement(
     dlss5: {
       enabled: values.dlss5Enabled,
       intensity: dlss5Intensity,
+      style: dlss5Style,
+      tone: dlss5Tone,
+      structure: dlss5Structure,
+      skin: dlss5Skin,
+      auto_mask: values.dlss5AutoMask,
+      seed: dlss5Seed === "generation" ? "generation" : Number(dlss5Seed),
     },
     tiled_redraw: {
       enabled: values.tiledRedrawEnabled,

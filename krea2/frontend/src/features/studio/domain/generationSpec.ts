@@ -68,6 +68,12 @@ export interface StudioGenerationSpec {
     dlss5: {
       enabled: boolean;
       intensity: string;
+      style: string;
+      tone: string;
+      structure: string;
+      skin: string;
+      autoMask: boolean;
+      seed: string;
     };
     tiledRedraw: {
       enabled: boolean;
@@ -174,6 +180,12 @@ export function generationSpecFromForm(
       dlss5: {
         enabled: values.dlss5Enabled,
         intensity: values.dlss5Intensity,
+        style: values.dlss5Style,
+        tone: values.dlss5Tone,
+        structure: values.dlss5Structure,
+        skin: values.dlss5Skin,
+        autoMask: values.dlss5AutoMask,
+        seed: values.dlss5Seed,
       },
       tiledRedraw: {
         enabled: values.tiledRedrawEnabled,
@@ -252,6 +264,12 @@ export function generationFormFromSpec(
     modelUpscaleResolution: spec.postprocess.modelUpscale.resolution,
     dlss5Enabled: spec.postprocess.dlss5.enabled,
     dlss5Intensity: spec.postprocess.dlss5.intensity,
+    dlss5Style: spec.postprocess.dlss5.style,
+    dlss5Tone: spec.postprocess.dlss5.tone,
+    dlss5Structure: spec.postprocess.dlss5.structure,
+    dlss5Skin: spec.postprocess.dlss5.skin,
+    dlss5AutoMask: spec.postprocess.dlss5.autoMask,
+    dlss5Seed: spec.postprocess.dlss5.seed,
     enhancementPreset: spec.postprocess.preset.id,
     enhancementRevision: spec.postprocess.preset.revision,
     tiledRedrawEnabled: spec.postprocess.tiledRedraw.enabled,
@@ -296,6 +314,14 @@ function enhancementFromSpec(
     dlss5: {
       enabled: postprocess.dlss5.enabled,
       intensity: Number(postprocess.dlss5.intensity),
+      style: Number(postprocess.dlss5.style),
+      tone: Number(postprocess.dlss5.tone),
+      structure: Number(postprocess.dlss5.structure),
+      skin: Number(postprocess.dlss5.skin),
+      auto_mask: postprocess.dlss5.autoMask,
+      seed: postprocess.dlss5.seed.trim().toLowerCase() === "generation"
+        ? "generation"
+        : Number(postprocess.dlss5.seed),
     },
     ...(postprocess.preset.id !== "custom" && postprocess.preset.revision
       ? { revision: Number(postprocess.preset.revision) }
