@@ -2,7 +2,6 @@ import {
   ArrowLeftRight,
   Check,
   CircleAlert,
-  Dices,
   ImagePlus,
   Info,
   LoaderCircle,
@@ -31,6 +30,7 @@ import {
 import { Select } from "../components/Select";
 import { SettingsSection } from "../components/SettingsSection";
 import { FinishingControls } from "../features/studio/components/FinishingControls";
+import { GenerationControls } from "../features/studio/components/GenerationControls";
 import { Tooltip } from "../components/Tooltip";
 import {
   StudioField as Field,
@@ -86,15 +86,11 @@ import {
   INITIAL_GENERATION_FORM,
   dlss5FormValues,
   restoreLegacyDlss5Draft,
-  MAX_COMPOSER_STEPS,
   MAX_LORAS,
   MAX_LORA_STRENGTH,
   MAX_VISUAL_RELAY_PREFIX_LENGTH,
-  MIN_COMPOSER_STEPS,
   OUTPUT_FORMATS,
   VISUAL_RELAY_MODES,
-  SCHEDULERS,
-  SAMPLERS,
   clampSteps,
   expectedOutputSize,
   generationFormFromEnhancement,
@@ -336,7 +332,7 @@ function CreateViewComponent({
       new Set(
         initialRemix
           ? STUDIO_SETTINGS_GROUPS
-          : ["intent", "upscale", "finishing"],
+          : ["generation", "upscale", "finishing"],
       ),
   );
   const [attempted, setAttempted] = useState(false);
@@ -2295,18 +2291,12 @@ function CreateViewComponent({
     : status && !status.ready && status.state !== "running"
       ? c("The service is not ready yet. Prompts will queue until it recovers.")
       : null;
-  const minimumSteps =
-    values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS;
   const stepsValue =
     values.performanceMode === "fast"
       ? 4
+      : values.variationMode === "explore"
+      ? 8
       : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS);
-  const stepsHint =
-    stepsValue === DEFAULT_COMPOSER_STEPS
-      ? c("8 is the tuned default for this pipeline.")
-      : stepsValue < DEFAULT_COMPOSER_STEPS
-        ? c("Fewer steps render sooner with looser detail.")
-        : c("More steps sharpen detail and take longer.");
   // A remix can carry a size this deployment no longer offers, so it gets an
   // entry of its own rather than leaving the control looking unset.
   const sizeChoices = useMemo(() => {
@@ -2338,25 +2328,10 @@ function CreateViewComponent({
     }
     return listed;
   }, [selectedSize, sizes, values.height, values.width, c]);
-  // The seed is no longer an input: new work is always random, and only a
-  // remix can pin one, which is worth saying out loud.
-  const modelChoices = options?.models ?? [];
-  const decodeVaeChoices = options?.decode_vaes ??
-    (values.decodeVae ? [values.decodeVae] : []);
-  const modelHint = options
-    ? c(
-        modelChoices.length === 1
-          ? "{count} base model is available on this machine."
-          : "{count} base models are available on this machine.",
-        { count: modelChoices.length },
-      )
-    : c("Filename or model ID only; paths are not accepted.");
   const styleHint =
     stack.length >= MAX_LORAS
       ? c("Adapter stack full at {count}.", { count: MAX_LORAS })
       : c("Selected visual styles are blended after character controls.");
-  const pinnedSeed =
-    values.seed && values.seed !== "random" ? values.seed : null;
   const characterSummary = selectedCharacter
     ? (semanticItemsByPath.get(selectedCharacter.name)?.label ??
       selectedCharacter.name.replace(/\.[^.]+$/, ""))
@@ -2413,24 +2388,6 @@ function CreateViewComponent({
         : c("Negative guidance off");
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
-  const semanticSampling =
-    values.performanceMode === "fast"
-      ? {
-          steps: 4,
-          label: c("Fast"),
-          hint: c(
-            "Fixed 4-step distilled rendering for lower latency.",
-          ),
-        }
-      : values.variationMode === "explore"
-        ? {
-            steps: 8,
-            label: c("Explore"),
-            hint: c(
-              "Uses the SDA adapter only during the first two steps to increase variation across seeds.",
-            ),
-          }
-        : null;
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
     if (group === "character") return characterItems.length > 0;
     if (group === "human") return activeControlGroups.length > 0;
@@ -2906,131 +2863,31 @@ function CreateViewComponent({
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
               <SettingsSection
-                id="settings-intent"
-                title={c("Render behavior")}
+                id="settings-generation"
+                title={c("Base generation")}
                 summary={`${c(
                   values.performanceMode === "fast" ? "Fast" : "Standard",
                 )} · ${c(
                   values.variationMode === "explore" ? "Explore" : "Stable",
-                )}`}
-                open={openSettings.has("intent")}
-                onToggle={() => toggleSettings("intent")}
+                )} · ${c("{count} steps", { count: stepsValue })} · ${values.sampler || c("loading")} / ${values.scheduler || c("loading")} · CFG ${values.cfg || c("loading")}`}
+                open={openSettings.has("generation")}
+                onToggle={() => toggleSettings("generation")}
               >
-                <div className="advanced-grid">
-                  <Field
-                    id="performance-mode"
-                    label={c("Performance")}
-                    groupLabel
-                    error={displayedError("performanceMode")}
-                    hint={c(
-                      "Standard preserves recipe sampling; Fast uses a fixed four-step distilled program.",
-                    )}
-                    className="field--wide"
-                  >
-                    <div
-                      id="performance-mode"
-                      className="segmented segmented--tight"
-                      role="group"
-                      aria-labelledby="performance-mode-label"
-                    >
-                      {(["standard", "fast"] as const).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          className={`segmented__option ${
-                            values.performanceMode === mode ? "is-active" : ""
-                          }`}
-                          aria-pressed={values.performanceMode === mode}
-                          disabled={styleReferenceEnabled}
-                          onClick={() => selectPerformanceMode(mode)}
-                        >
-                          {c(mode === "fast" ? "Fast" : "Standard")}
-                          <small>
-                            {c(mode === "fast" ? "4-step" : "Full quality")}
-                          </small>
-                        </button>
-                      ))}
-                    </div>
-                  </Field>
-                  <Field
-                    id="variation-mode"
-                    label={c("Variation")}
-                    groupLabel
-                    error={displayedError("variationMode")}
-                    hint={c(
-                      "Stable preserves the selected style; Explore uses the base model and increases variation across seeds.",
-                    )}
-                    className="field--wide"
-                  >
-                    <div
-                      id="variation-mode"
-                      className="segmented segmented--tight"
-                      role="group"
-                      aria-labelledby="variation-mode-label"
-                    >
-                      {(["stable", "explore"] as const).map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          className={`segmented__option ${
-                            values.variationMode === mode ? "is-active" : ""
-                          }`}
-                          aria-pressed={values.variationMode === mode}
-                          disabled={styleReferenceEnabled}
-                          onClick={() => selectVariationMode(mode)}
-                        >
-                          {c(mode === "explore" ? "Explore" : "Stable")}
-                          <small>
-                            {c(
-                              mode === "explore"
-                                ? "More variety"
-                                : "Repeatable style",
-                            )}
-                          </small>
-                        </button>
-                      ))}
-                    </div>
-                  </Field>
-                  <Field
-                    id="decode-vae"
-                    label={c("Decode VAE")}
-                    inline
-                    error={displayedError("decodeVae")}
-                    hint={c(
-                      "Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.",
-                    )}
-                    className="field--wide"
-                  >
-                    {options ? (
-                      <Select
-                        id="decode-vae"
-                        compact
-                        invalid={Boolean(displayedError("decodeVae"))}
-                        describedBy={controlDescription(
-                          "decode-vae",
-                          displayedError("decodeVae"),
-                          c(
-                            "Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.",
-                          ),
-                        )}
-                        value={values.decodeVae ?? ""}
-                        onChange={(value) => setField("decodeVae", value)}
-                        options={decodeVaeChoices.map((name) => ({
-                          value: name,
-                          label:
-                            name === "qwen_image_vae.safetensors"
-                              ? c("Qwen Image VAE (recommended)")
-                              : name.replace(/\.[^.]+$/, ""),
-                          hint: /\.[^.]+$/.exec(name)?.[0],
-                        }))}
-                      />
-                    ) : (
-                      <p className="field__hint">
-                        {c("Loading decode VAEs…")}
-                      </p>
-                    )}
-                  </Field>
-                </div>
+                <GenerationControls
+                  values={values}
+                  options={options}
+                  styleReferenceEnabled={styleReferenceEnabled}
+                  onFieldChange={setField}
+                  onPerformanceChange={selectPerformanceMode}
+                  onVariationChange={selectVariationMode}
+                  onRandomizeSeed={() => {
+                    restoredSeedRef.current = null;
+                    setField("seed", "random");
+                  }}
+                  onBlur={touch}
+                  errorFor={displayedError}
+                  text={c}
+                />
               </SettingsSection>
 
               <SettingsSection
@@ -3709,50 +3566,6 @@ function CreateViewComponent({
               </SettingsSection>
 
               <SettingsSection
-                id="settings-model"
-                title={c("Model")}
-                summary={
-                  values.model.replace(/\.[^.]+$/, "") ||
-                  c("Choose a base model")
-                }
-                open={openSettings.has("model")}
-                onToggle={() => toggleSettings("model")}
-              >
-                <div className="advanced-grid">
-                  <Field
-                    id="model"
-                    label={c("Model")}
-                    inline
-                    error={displayedError("model")}
-                    hint={modelHint}
-                    className="field--wide"
-                  >
-                    {options ? (
-                      <Select
-                        id="model"
-                        compact
-                        invalid={Boolean(displayedError("model"))}
-                        describedBy={controlDescription(
-                          "model",
-                          displayedError("model"),
-                          modelHint,
-                        )}
-                        value={values.model}
-                        onChange={(value) => setField("model", value)}
-                        options={modelChoices.map((name) => ({
-                          value: name,
-                          label: name.replace(/\.[^.]+$/, ""),
-                          hint: /\.[^.]+$/.exec(name)?.[0],
-                        }))}
-                      />
-                    ) : (
-                      <p className="field__hint">{c("Loading checkpoints…")}</p>
-                    )}
-                  </Field>
-                </div>
-              </SettingsSection>
-
-              <SettingsSection
                   id="settings-style"
                   title={c("Style")}
                   summary={styleSummary}
@@ -4194,147 +4007,6 @@ function CreateViewComponent({
                   </div>
                 </SettingsSection>
               )}
-
-              <SettingsSection
-                id="settings-sampling"
-                title={c("Sampling")}
-                summary={`${c("{count} steps", {
-                  count: semanticSampling?.steps ?? stepsValue,
-                })} · ${semanticSampling ? "euler / simple · CFG 1" : `${values.sampler || c("loading")} / ${values.scheduler || c("loading")} · CFG ${values.cfg || c("loading")}`}`}
-                open={openSettings.has("sampling")}
-                onToggle={() => toggleSettings("sampling")}
-              >
-                {semanticSampling && (
-                  <p className="field__hint">
-                    {c("{mode} uses a fixed sampling program.", {
-                      mode: semanticSampling.label,
-                    })}{" "}
-                    {c(
-                      "Switch to Standard and Stable to edit these advanced controls.",
-                    )}
-                  </p>
-                )}
-                <div className="advanced-grid">
-                  <Field id="sampler" label={c("Sampler")} inline>
-                    <Select
-                      id="sampler"
-                      compact
-                      disabled={semanticSampling !== null}
-                      value={values.sampler}
-                      onChange={(value) =>
-                        setField(
-                          "sampler",
-                          value as GenerationFormValues["sampler"],
-                        )
-                      }
-                      options={SAMPLERS.map((sampler) => ({
-                        value: sampler,
-                        label: sampler,
-                      }))}
-                    />
-                  </Field>
-
-                  <Field id="scheduler" label={c("Scheduler")} inline>
-                    <Select
-                      id="scheduler"
-                      compact
-                      disabled={semanticSampling !== null}
-                      value={values.scheduler}
-                      onChange={(value) =>
-                        setField(
-                          "scheduler",
-                          value as GenerationFormValues["scheduler"],
-                        )
-                      }
-                      options={SCHEDULERS.map((scheduler) => ({
-                        value: scheduler,
-                        label: scheduler,
-                      }))}
-                    />
-                  </Field>
-                  <Field
-                    id="cfg"
-                    label="CFG"
-                    inline
-                    error={displayedError("cfg")}
-                    hint={c("Must be 1 when negative guidance is enabled.")}
-                  >
-                    <input
-                      id="cfg"
-                      type="number"
-                      inputMode="decimal"
-                      min="0.01"
-                      step="0.1"
-                      disabled={
-                        semanticSampling !== null ||
-                        styleReferenceEnabled
-                      }
-                      value={values.cfg}
-                      onChange={(event) => setField("cfg", event.target.value)}
-                      onBlur={() => touch("cfg")}
-                      placeholder={c("Required")}
-                      aria-invalid={Boolean(displayedError("cfg"))}
-                      aria-describedby={controlDescription(
-                        "cfg",
-                        displayedError("cfg"),
-                        c("Must be 1 when negative guidance is enabled."),
-                      )}
-                    />
-                  </Field>
-                </div>
-                <Field
-                  id="steps"
-                  label={c("Base render steps")}
-                  error={displayedError("steps")}
-                  hint={stepsHint}
-                  action={<span className="field__readout">{stepsValue}</span>}
-                >
-                  <input
-                    id="steps"
-                    className="slider"
-                    type="range"
-                    min={minimumSteps}
-                    max={MAX_COMPOSER_STEPS}
-                    step={1}
-                    disabled={
-                      semanticSampling !== null ||
-                      styleReferenceEnabled
-                    }
-                    value={stepsValue}
-                    onChange={(event) => setField("steps", event.target.value)}
-                    aria-invalid={Boolean(displayedError("steps"))}
-                    aria-describedby={controlDescription(
-                      "steps",
-                      displayedError("steps"),
-                      stepsHint,
-                    )}
-                  />
-                  <div className="slider__scale" aria-hidden="true">
-                    <span>{minimumSteps}</span>
-                    <span>{c("Faster · Finer")}</span>
-                    <span>{MAX_COMPOSER_STEPS}</span>
-                  </div>
-                </Field>
-                {pinnedSeed && (
-                  <p className="seed-note" role="status">
-                    <Dices size={15} aria-hidden="true" />
-                    <span>
-                      {c("Seed {seed} restored from the source.", {
-                        seed: pinnedSeed,
-                      })}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        restoredSeedRef.current = null;
-                        setField("seed", "random");
-                      }}
-                    >
-                      {c("Randomize")}
-                    </button>
-                  </p>
-                )}
-              </SettingsSection>
 
               <SettingsSection
                 id="settings-negative"

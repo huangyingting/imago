@@ -2,9 +2,12 @@ import type { GenerationField } from "../../../lib/generation";
 
 export const STUDIO_SETTINGS_SECTIONS = [
   {
-    group: "intent",
-    id: "settings-intent",
-    fields: ["performanceMode", "variationMode"],
+    group: "generation",
+    id: "settings-generation",
+    fields: [
+      "performanceMode", "variationMode", "model", "decodeVae",
+      "steps", "sampler", "scheduler", "cfg",
+    ],
   },
   {
     group: "upscale",
@@ -61,16 +64,6 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "dlss5AutoMask",
       "dlss5Seed",
     ],
-  },
-  {
-    group: "model",
-    id: "settings-model",
-    fields: ["model", "decodeVae"],
-  },
-  {
-    group: "sampling",
-    id: "settings-sampling",
-    fields: ["steps", "sampler", "scheduler", "cfg"],
   },
   {
     group: "style",
