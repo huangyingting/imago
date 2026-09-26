@@ -1407,7 +1407,6 @@ class JobParameters:
         if self.sampler is not None:
             updates["sampler_name"] = self.sampler
         if self.loras is not None:
-            # validate_settings already proves every listed adapter exists.
             updates["loras"] = [
                 [entry.name, entry.strength]
                 for entry in self.loras
@@ -1426,12 +1425,20 @@ class JobParameters:
             raise InvalidJobRequest(str(exc)) from exc
         if validate_model and self.model is not None:
             try:
-                loaders.require_model(
-                    "diffusion_models",
-                    self.model,
-                    cfg.model_root,
-                    "Krea 2 checkpoint",
+                loaders.require_krea2_model(self.model, cfg.model_root)
+            except (OSError, ValueError) as exc:
+                raise InvalidJobRequest(str(exc)) from exc
+        if validate_model and self.loras is not None:
+            try:
+                active = [entry for entry in self.loras if entry.strength]
+                model_path = (
+                    loaders.require_krea2_model(cfg.dit_model_name, cfg.model_root)
+                    if active else None
                 )
+                for entry in active:
+                    loaders.require_krea2_lora(
+                        entry.name, cfg.model_root, model_path=model_path,
+                    )
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
         if validate_model and self.decode_vae is not None:

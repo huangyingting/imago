@@ -34,7 +34,7 @@ from .jobs import (
     InvalidJobRequest,
     JobParameters,
 )
-from .loaders import available_lora_collections, available_models
+from .loaders import available_krea2_lora_collections, available_krea2_models
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 
 if TYPE_CHECKING:
@@ -260,7 +260,7 @@ def _classify_control(collection: dict[str, Any], item: dict[str, Any]) -> str:
 
 def _lora_targets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
     targets: list[dict[str, Any]] = []
-    collections = available_lora_collections(cfg.model_root)
+    collections = available_krea2_lora_collections(cfg.model_root)
     contracts = load_evaluation_contracts(cfg.model_root, collections)
     for collection in collections:
         kind = collection["kind"]
@@ -317,7 +317,7 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
 
     targets = _lora_targets(cfg)
     return {
-        "models": available_models("diffusion_models", cfg.model_root),
+        "models": available_krea2_models(cfg.model_root),
         "default_model": cfg.dit_model_name,
         "loras": [
             {
@@ -982,7 +982,7 @@ def _plan_unified_comparison(
     if not isinstance(include_sensitive, bool):
         raise InvalidComparisonRequest("include_sensitive must be a boolean")
 
-    models = available_models("diffusion_models", cfg.model_root)
+    models = available_krea2_models(cfg.model_root)
     published = {target["id"]: target for target in _lora_targets(cfg)}
     raw_configurations = (
         value.get("configurations")
