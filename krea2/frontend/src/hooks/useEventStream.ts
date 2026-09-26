@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { parseApiJson } from "../lib/api";
 import type {
   ImagesEvent,
   JobCounts,
@@ -32,7 +33,7 @@ export interface EventStreamResult {
 
 function parse<T>(raw: string): T | null {
   try {
-    return JSON.parse(raw) as T;
+    return parseApiJson(raw) as T;
   } catch {
     return null;
   }

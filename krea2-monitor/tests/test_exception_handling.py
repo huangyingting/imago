@@ -24,6 +24,7 @@ from azure_client import (
     build_credential,
 )
 from blob_state_store import BlobStateStore
+from control_store import BlobControlStore, ControlStoreConflictError
 from function_app import (
     load_function_config,
     management_test_notification,
@@ -609,9 +610,7 @@ class BlobStateStoreTests(unittest.TestCase):
     def test_creates_missing_state_blob(self):
         blob_client = Mock()
         blob_client.download_blob.side_effect = ResourceNotFoundError("missing")
-        blob_client.get_blob_properties.return_value = SimpleNamespace(
-            etag='"new-etag"'
-        )
+        blob_client.upload_blob.return_value = {"etag": '"new-etag"'}
 
         with patch("blob_state_store.BlobClient", return_value=blob_client):
             store = BlobStateStore(
@@ -632,9 +631,7 @@ class BlobStateStoreTests(unittest.TestCase):
         downloader.properties = SimpleNamespace(etag='"old-etag"')
         blob_client = Mock()
         blob_client.download_blob.return_value = downloader
-        blob_client.get_blob_properties.return_value = SimpleNamespace(
-            etag='"new-etag"'
-        )
+        blob_client.upload_blob.return_value = {"etag": '"new-etag"'}
 
         with patch("blob_state_store.BlobClient", return_value=blob_client):
             store = BlobStateStore(
@@ -666,6 +663,91 @@ class BlobStateStoreTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(StateStoreError, "changed concurrently"):
                 store.update_vm_state("vm-one", restart_attempts=1)
+
+
+class BlobConcurrencyTests(unittest.TestCase):
+    def test_upload_etag_cannot_adopt_a_concurrent_writers_revision(self):
+        for store_type, error_type in (
+            (BlobStateStore, StateStoreError),
+            (BlobControlStore, ControlStoreConflictError),
+        ):
+            for initially_exists in (False, True):
+                with self.subTest(
+                    store=store_type.__name__, initially_exists=initially_exists,
+                ):
+                    self.check_interleaved_writes(
+                        store_type, error_type, initially_exists,
+                    )
+
+    def check_interleaved_writes(self, store_type, error_type, initially_exists):
+        payload = (
+            b'{"schema_version": 1, "vms": {}}'
+            if store_type is BlobControlStore else b"{}"
+        ) if initially_exists else None
+        revision = 1 if initially_exists else 0
+        interleave = True
+        blob = Mock()
+
+        def download():
+            if payload is None:
+                raise ResourceNotFoundError("missing")
+            downloader = Mock()
+            downloader.readall.return_value = payload
+            downloader.properties = SimpleNamespace(etag=str(revision))
+            return downloader
+
+        def make_store():
+            return store_type(
+                "https://state.blob.core.windows.net", "monitor-state",
+                "record.json", Mock(),
+            )
+
+        def write(store, name):
+            if store_type is BlobStateStore:
+                store.update_vm_state(name, recovery_lockout=True)
+            else:
+                store.set_vm_control(
+                    name, mode="suspended", desired_power="deallocated",
+                    reason="maintenance", requested_at="2026-08-19T10:00:00Z",
+                    requested_by="operator-one",
+                )
+
+        def upload(data, **kwargs):
+            nonlocal payload, revision, interleave
+            if payload is not None and kwargs.get("etag") != str(revision):
+                raise ResourceModifiedError("changed")
+            payload = data
+            revision += 1
+            uploaded_etag = str(revision)
+            if interleave:
+                interleave = False
+                write(make_store(), "concurrent-vm")
+            return {"etag": uploaded_etag}
+
+        blob.download_blob.side_effect = download
+        blob.upload_blob.side_effect = upload
+        blob.get_blob_properties.side_effect = lambda: SimpleNamespace(
+            etag=str(revision),
+        )
+        with patch(f"{store_type.__module__}.BlobClient", return_value=blob):
+            original = make_store()
+            write(original, "original-vm")
+            with self.assertRaisesRegex(error_type, "changed concurrently"):
+                write(original, "stale-vm")
+            self.assertEqual(original._etag, str(2 if initially_exists else 1))
+            fresh = make_store()
+            if store_type is BlobStateStore:
+                self.assertTrue(
+                    fresh.get_vm_state("concurrent-vm")["recovery_lockout"],
+                )
+            else:
+                self.assertEqual(
+                    fresh.get_vm_control("concurrent-vm")["mode"], "suspended",
+                )
+        saved = json.loads(payload)
+        records = saved["vms"] if store_type is BlobControlStore else saved
+        self.assertEqual(set(records), {"original-vm", "concurrent-vm"})
+        blob.get_blob_properties.assert_not_called()
 
 
 class AzureClientTests(unittest.TestCase):
