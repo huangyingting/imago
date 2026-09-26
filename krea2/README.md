@@ -570,10 +570,13 @@ When enabled on a CUDA worker, filtering runs on the configured GPU.
 
 ### DLSS 5 final enhancement
 
-**DLSS 5 final enhancement** in Studio's **Finishing & safety checks** appends
+**DLSS 5** in Studio's **Image enhancements** appends
 a same-resolution DLSS5NR pass after every other stage, including cleanup and
-tonal correction. It is off by default. Enabling it reveals all seven controls
-and **Reset to bright natural**, using the recommendation in
+tonal correction. It is off by default and independent of the output-processing
+preset. Changing the upscaling method does not change the DLSS switch or settings.
+Enabling DLSS shows its intensity and recommended-preset status; expand
+**Advanced DLSS settings** for the remaining controls. **Restore recommended**
+resets the seven values to the recommendation in
 [huangyingting/DLSS5NR-PyTorch#4](https://github.com/huangyingting/DLSS5NR-PyTorch/issues/4):
 
 | Control | New default | Range / meaning |
@@ -613,16 +616,18 @@ resources fail before generation when the stage is enabled; disabled DLSS
 does not load or require them. For a local converted checkout, copy its
 `models/dlss5nr.safetensors` and `models/config.json` into this directory.
 
-Studio's **Output processing → Model upscale + DLSS 5** preset uses the
+Studio's **Output processing → Model upscale** preset uses the
 selected Spandrel model (Nomos by default), resizes its result with Lanczos
-to a 4096-pixel longest side, then runs DLSS5NR. It bypasses tiled diffusion,
+to a 4096-pixel longest side. It does not enable DLSS. It bypasses tiled diffusion,
 ColorMatch, SeedVR2 and blend. Its model and output longest side can be changed
 in **Image pipeline**; save it as a new named recipe to retain those choices.
-Revision 2 uses bright-natural; revision 1 keeps its original natural settings.
+DLSS can be added in **Image enhancements**, just as for any other recipe.
+The old combined preset is hidden from the selector but remains readable:
+revision 2 uses bright-natural and revision 1 keeps its original natural settings.
 Existing recipes and the immutable Original remain unchanged.
 
-The same packaged recipe is available as the service profile
-`model-upscale-dlss5`. To append DLSS to another profile, use explicit overrides:
+The legacy combined service profile `model-upscale-dlss5` remains available for
+existing configurations. To append DLSS to another profile, use explicit overrides:
 
 ```toml
 [pipeline-overrides]
@@ -641,7 +646,7 @@ The public CLI remains TOML-driven; select the packaged recipe with
 upscaling uses `run-model-upscale`, `model-upscale-model`, and
 `model-upscale-resolution` in `[pipeline-overrides]`, with tiled redraw,
 SeedVR2 and blend disabled. The job API accepts
-`"enhancement": {"preset": "model-upscale-dlss5"}`, or adds
+`"enhancement": {"preset": "model-upscale"}`, and adds
 `"dlss5": {"enabled": true, "style": 0, "intensity": 0.5, "tone": 1.5,
 "structure": 1, "skin": -1, "auto_mask": true, "seed": 0}` to any existing enhancement.
 Custom stage settings use `"model_upscale": {"enabled": true, "model":
@@ -1571,12 +1576,15 @@ configuration matrices and LoRA strength sweeps. Studio reads
 have applied, so the form shows real numbers instead of "Default" placeholders.
 Recipe-aware discard actions restore the selected recipe, while temporary
 settings can be discarded back to the active default. The workspace
-organizes its right-side inspector as Render behavior, Image pipeline, Model, Sampling,
-Style, Image, Character, Human controls, Negative prompt, and Delivery &
-safety. Base steps and CFG are part of Sampling, while negative text and its
-negative-guidance strength and lead steps have their own section immediately
-before Delivery & safety. Image pipeline contains the framing, output-processing
-preset, calculated final size, conditional blend status, and Visual guidance.
+organizes its right-side inspector as Render behavior, Image pipeline, Image
+enhancements, Model, Sampling, Style, Image, Character, Human controls, Negative
+prompt, Generation checks, and Saving. Image enhancements groups optional cleanup,
+tonal correction, and DLSS in execution order, with detailed DLSS controls collapsed
+until requested. Anatomy screening belongs to Generation checks; the file format
+belongs to Saving. Base steps and CFG are part of Sampling, while negative text
+and its guidance settings have their own section. Image pipeline contains the
+framing, output-processing preset, calculated final size, conditional blend
+status, and Visual guidance.
 Visual guidance is shown only when the selected output processing does not use
 tiled redraw; choosing a tiled-redraw preset turns active guidance off before
 hiding its controls. Stage parameters, precision, memory, and fallback choices

@@ -490,9 +490,10 @@ describe("Composer feature exposure", () => {
       )
       .map((section) => section.getAttribute("aria-labelledby"));
 
-    expect(sections.slice(0, 4)).toEqual([
+    expect(sections.slice(0, 5)).toEqual([
       "settings-intent-heading",
       "settings-upscale-heading",
+      "settings-finishing-heading",
       "settings-model-heading",
       "settings-sampling-heading",
     ]);
@@ -808,10 +809,11 @@ describe("Composer LoRA stack", () => {
             Number(getComputedStyle(right).order),
         )
         .map((section) => section.getAttribute("aria-labelledby"))
-        .slice(0, 8),
+        .slice(0, 9),
     ).toEqual([
       "settings-intent-heading",
       "settings-upscale-heading",
+      "settings-finishing-heading",
       "settings-model-heading",
       "settings-sampling-heading",
       "settings-style-heading",
@@ -1737,6 +1739,37 @@ describe("Composer multiline prompt queue", () => {
 });
 
 describe("Configuration sections", () => {
+  it("separates image enhancements, generation checks, and saving", async () => {
+    const harness = await mount();
+    for (const [control, section] of [
+      ["final-cleanup", "finishing"],
+      ["tonal-balance", "finishing"],
+      ["dlss5-enabled", "finishing"],
+      ["anatomy-review", "checks"],
+      ["output-format", "delivery"],
+    ]) {
+      expect(harness.container.querySelector(`#settings-${section} #${control}`))
+        .not.toBeNull();
+    }
+    harness.unmount();
+  });
+
+  it("reveals advanced DLSS errors instead of hiding invalid controls", async () => {
+    const submit = vi.spyOn(api, "submitJob");
+    const harness = await mount(DEFAULTS, false, "en-US", false, {
+      draft: {
+        recipeId: "",
+        values: { dlss5Enabled: true, dlss5Tone: "3" },
+      },
+    });
+    expect(harness.container.querySelector<HTMLElement>("#dlss5-advanced")?.hidden).toBe(true);
+    await promptAndSubmit(harness);
+    expect(submit).not.toHaveBeenCalled();
+    expect(harness.container.querySelector<HTMLElement>("#dlss5-advanced")?.hidden).toBe(false);
+    expect(harness.container.querySelector("#dlss5-tone")?.getAttribute("aria-invalid")).toBe("true");
+    harness.unmount();
+  });
+
   it("exposes and submits every DLSS control after any pipeline", async () => {
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
@@ -1748,6 +1781,9 @@ describe("Configuration sections", () => {
     const intensity = harness.container.querySelector<HTMLInputElement>("#dlss5-intensity");
     expect(intensity).not.toBeNull();
     expect(intensity?.value).toBe("0.5");
+    expect(harness.container.querySelector<HTMLElement>("#dlss5-advanced")?.hidden).toBe(true);
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#dlss5-advanced-toggle")?.click());
+    expect(harness.container.querySelector<HTMLElement>("#dlss5-advanced")?.hidden).toBe(false);
     expect(harness.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1.5");
     expect(harness.container.querySelector<HTMLInputElement>("#dlss5-seed")?.value).toBe("0");
     await openMenu(harness, "dlss5-style");
@@ -1766,7 +1802,7 @@ describe("Configuration sections", () => {
     });
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
-      preset: "custom",
+      preset: "seedvr2-blend",
       seedvr2: { enabled: true },
       blend: { enabled: true },
       dlss5: {
@@ -1787,7 +1823,7 @@ describe("Configuration sections", () => {
     await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#dlss5-bright-natural")?.click());
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
-      preset: "custom", seedvr2: { enabled: true }, blend: { enabled: true },
+      preset: "seedvr2-blend", seedvr2: { enabled: true }, blend: { enabled: true },
       dlss5: {
         enabled: true, intensity: 0.5, style: 0, tone: 1.5,
         structure: 1, skin: -1, auto_mask: true, seed: 0,
@@ -1823,42 +1859,53 @@ describe("Configuration sections", () => {
     legacy.unmount();
   });
 
-  it("selects the direct upscale plus DLSS recipe without diffusion stages", async () => {
+  it("selects model upscaling without enabling DLSS or losing independently selected settings", async () => {
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
     const defaults = structuredClone(DEFAULTS);
     defaults.options.enhancement!.presets.push({
-      id: "model-upscale-dlss5",
-      label: "Model upscale + DLSS 5",
-      description: "Upscale directly to 4K, then enhance with DLSS5NR",
+      id: "model-upscale",
+      label: "Model upscale",
+      description: "Upscale with a dedicated model, without diffusion redraw",
       revision: 1,
       settings: {
         ...ENHANCEMENT,
-        preset: "model-upscale-dlss5",
+        preset: "model-upscale",
         seedvr2: { ...ENHANCEMENT.seedvr2, enabled: false },
         blend: { ...ENHANCEMENT.blend, enabled: false },
         model_upscale: {
           enabled: true, model: "4xNomosWebPhoto_RealPLKSR.pth", resolution: 4096,
         },
-        dlss5: { enabled: true, intensity: 1 },
+        dlss5: { enabled: false, intensity: 0.5 },
       },
     });
     const harness = await mount(defaults);
     await openMenu(harness, "pipeline-preset");
-    await chooseOption(harness, "Model upscale + DLSS 5");
-    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.checked).toBe(true);
+    expect(menuOptions().some((label) => label.includes("DLSS"))).toBe(false);
+    await chooseOption(harness, "Model upscale");
+    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.checked).toBe(false);
     expect(harness.container.querySelector("#model-upscale-model")).not.toBeNull();
     expect(harness.container.querySelector("#pipeline-blend-summary")).toBeNull();
     const target = harness.container.querySelector<HTMLInputElement>("#model-upscale-resolution");
     await harness.act(() => setNativeValue(target!, "3072"));
     expect(harness.container.querySelector(".pipeline-summary")?.textContent).toContain("3072");
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Model upscale");
+    await harness.act(() => harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.click());
+    await harness.act(() => setNativeValue(harness.container.querySelector<HTMLInputElement>("#dlss5-intensity")!, "0.7"));
+    await openMenu(harness, "pipeline-preset");
+    await chooseOption(harness, "Maximum detail");
+    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.checked).toBe(true);
+    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-intensity")?.value).toBe("0.7");
+    await openMenu(harness, "pipeline-preset");
+    await chooseOption(harness, "Model upscale");
+    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-intensity")?.value).toBe("0.7");
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
       seedvr2: { enabled: false },
       blend: { enabled: false },
       tiled_redraw: { enabled: false },
-      model_upscale: { enabled: true, resolution: 3072 },
-      dlss5: { enabled: true, intensity: 1 },
+      model_upscale: { enabled: true, resolution: 4096 },
+      dlss5: { enabled: true, intensity: 0.7 },
     });
     harness.unmount();
   });
@@ -1938,7 +1985,7 @@ describe("Configuration sections", () => {
     await harness.act(async () => colorMatch?.click());
     expect(
       harness.container.querySelector("#pipeline-preset")?.textContent,
-    ).toContain("Custom");
+    ).toContain("Tiled redraw");
 
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
@@ -2323,11 +2370,13 @@ describe("Composer rail density", () => {
     expect(sections).toEqual([
       "Render behavior",
       "Image pipeline",
+      "Image enhancements",
       "Model",
       "Sampling",
       "Style",
       "Negative prompt",
-      "Finishing & safety checks",
+      "Generation checks",
+      "Saving",
     ]);
     expect(
       harness.container
