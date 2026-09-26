@@ -459,13 +459,6 @@ const JobRow = memo(function JobRow({
               {job.error}
             </p>
           )}
-          {job.replay_unavailable_reason && (
-            <p className="job-row__error">
-              <CircleAlert size={14} aria-hidden="true" />
-              {job.replay_unavailable_reason}
-            </p>
-          )}
-
           {outputs.length > 0 && (
             <div className="job-row__outputs">
               <Tooltip label={outputs.join("\n")}>
@@ -962,8 +955,8 @@ export function QueuePanel({
               onToggle={toggleExpanded}
               onOpenGallery={onOpenGallery}
               onCancel={job.state === "queued" ? handleCancel : null}
-              onRetry={job.state === "failed" && !job.replay_unavailable_reason ? handleRetry : null}
-              onReuse={onRemix && !job.replay_unavailable_reason ? handleReuse : null}
+              onRetry={job.state === "failed" ? handleRetry : null}
+              onReuse={onRemix ? handleReuse : null}
               busy={busyJobs.has(job.id)}
             />
           ))}
