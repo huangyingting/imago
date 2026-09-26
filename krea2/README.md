@@ -300,6 +300,16 @@ documented in the manifest but are omitted from the API. The service validates
 each manifest against the files on disk and publishes valid entries through
 `options.lora_collections`.
 
+Studio and Compare list only positively recognized Krea2 diffusion checkpoints
+and compatible LoRAs. Safetensors headers are checked without loading tensor
+data: model names do not establish compatibility, and unknown architectures are
+not assumed to be Krea2. LoRA declarations must allow Krea2, and complete
+native, diffusers, Kohya, or full-matrix LoKR pairs must match Krea2 targets and
+shapes. Incompatible items are omitted with a server log message; empty
+collections are hidden. Explicit job submissions and default-recipe selection
+validate selected assets too, so manually supplying a hidden ID does not bypass
+these checks. Installed files and saved history are not modified.
+
 ```json
 {
   "schema": 1,
@@ -1625,7 +1635,11 @@ upscalers, and SeedVR2 checkpoints are all read from the running service rather
 than hard-coded. Studio compiles one named GirlsLike character, optional
 Loraholic character-control sliders, and an ordered visual-style stack into the
 existing `params.loras` job field. Character adapters start at their manifest
-default of strength 1. Human controls are separate from named Character
+`default_strength`; selecting a character reveals a shared weight slider using
+its `min_strength`, `max_strength`, and `step`. Weight changes retain the
+character's trigger selection and survive drafts, recipes, and Remix. A zero
+weight keeps the character selected so it can be adjusted again, but contributes
+no adapter during rendering. Human controls are separate from named Character
 selection. A control at zero is absent from the job rather than a no-op
 adapter. Studio groups controls by their manifest category, shows common
 Human and Image controls by default, and provides per-category switches to
@@ -1995,8 +2009,8 @@ Each section shows its current values in a compact summary; **Expand all** and
 **Collapse all** support detailed editing.
 Closing a section never discards its settings, and validation reopens the
 affected section and focuses its invalid control. The model is a
-dropdown of the checkpoints actually present under `diffusion_models`, the
-**LoRA stack** blends any number of installed adapters together with an
+dropdown of recognized Krea2 checkpoints present under `diffusion_models`, the
+**LoRA stack** blends installed Krea2-compatible adapters together with an
 independent strength slider each, spanning **-10 to 10** in 0.05 increments.
 Negative strengths reverse the adapter contribution; recipes, defaults, and
 image or job remixes preserve the signed values. CFG stays with Sampling,

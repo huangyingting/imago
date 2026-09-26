@@ -234,8 +234,9 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "所选视觉风格会在角色控制之后混合。",
   "Custom controls": "自定义控制",
   "No character": "无角色",
-  "Select one named character. Strength is tuned by the collection.":
-    "选择一个具名角色；强度由该集合调优。",
+  "Select one named character and adjust its weight.":
+    "选择一个具名角色，并调整角色权重。",
+  "Character weight": "角色权重",
   "Base image": "基础图像",
   "{count} control": "{count} 个控制",
   "{count} controls": "{count} 个控制",

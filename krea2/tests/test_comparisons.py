@@ -5,6 +5,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from model_fixtures import write_krea2_checkpoint, write_krea2_lora
 
 from krea2pipe.comparisons import (
     COMPARISON_STORE_VERSION,
@@ -44,7 +45,7 @@ def _config(tmp_path):
     models = model_root / "diffusion_models"
     models.mkdir(parents=True)
     for name in ("base.safetensors", "target.safetensors"):
-        (models / name).touch()
+        write_krea2_checkpoint(models / name)
     return WorkflowConfig(
         model_root=str(model_root),
         dit_model_name="base.safetensors",
@@ -72,7 +73,7 @@ def _control_lora(
     collection = Path(cfg.model_root) / "loras" / "controls"
     collection.mkdir(parents=True, exist_ok=True)
     filename = f"{item_id}__v1.0.0.safetensors"
-    (collection / filename).touch()
+    write_krea2_lora(collection / filename)
     collection_sidecar = collection / ".krea2-collection.json"
     if collection_sidecar.exists():
         collection_payload = json.loads(collection_sidecar.read_text())

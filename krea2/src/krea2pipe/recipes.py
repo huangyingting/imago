@@ -721,11 +721,14 @@ class RecipeStore:
             raise InvalidRecipeRequest(
                 "default recipe output.format is required"
             )
-        self._resolve_recipe(
-            recipe,
-            base_config,
-            validate_resources=True,
-        )
+        try:
+            self._resolve_recipe(
+                recipe,
+                base_config,
+                validate_resources=True,
+            )
+        except InvalidJobRequest as exc:
+            raise InvalidRecipeRequest(str(exc)) from exc
 
     def select_default(
         self,

@@ -2341,7 +2341,7 @@ function CreateViewComponent({
     : undefined;
   const characterHint =
     loraMetadataHint(selectedCharacterItem, locale) ??
-    c("Select one named character. Strength is tuned by the collection.");
+    c("Select one named character and adjust its weight.");
   const activeHumanControlCount = controlItems.filter((item) =>
     stack.some((entry) => entry.name === item.path),
   ).length;
@@ -3966,6 +3966,32 @@ function CreateViewComponent({
                         ]}
                       />
                     </Field>
+                    {selectedCharacter && selectedCharacterItem && (
+                      <Field id="character-weight" label={c("Character weight")} inline>
+                        <div className="generation-settings__steps">
+                          <input
+                            id="character-weight"
+                            className="slider"
+                            type="range"
+                            min={selectedCharacterItem.min_strength}
+                            max={selectedCharacterItem.max_strength}
+                            step={selectedCharacterItem.step}
+                            value={selectedCharacter.strength}
+                            onChange={(event) => {
+                              const strength = Number(event.target.value);
+                              setLoras((current) => current.map((entry) =>
+                                entry.name === selectedCharacter.name
+                                  ? { ...entry, strength }
+                                  : entry
+                              ));
+                            }}
+                          />
+                          <output htmlFor="character-weight">
+                            {selectedCharacter.strength}
+                          </output>
+                        </div>
+                      </Field>
+                    )}
                   </div>
                 </SettingsSection>
               )}

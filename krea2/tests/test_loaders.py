@@ -778,7 +778,7 @@ def test_int8_dit_auto_conversion_reserves_expanded_state(
             released.append(True)
 
     model = object()
-    monkeypatch.setattr(loaders, "require_model", lambda *_args: str(checkpoint_path))
+    monkeypatch.setattr(loaders, "require_krea2_model", lambda *_args: str(checkpoint_path))
     monkeypatch.setattr(loaders, "load_state_dict", lambda *_args, **_kwargs: state)
     monkeypatch.setattr(
         loaders.Krea2Config,
