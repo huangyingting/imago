@@ -1580,8 +1580,11 @@ organizes its right-side inspector as Render behavior, Image pipeline, Image
 enhancements, Model, Sampling, Style, Image, Character, Human controls, Negative
 prompt, Generation checks, and Saving. Image enhancements groups optional cleanup,
 tonal correction, and DLSS in execution order, with detailed DLSS controls collapsed
-until requested. Anatomy screening belongs to Generation checks; the file format
-belongs to Saving. Base steps and CFG are part of Sampling, while negative text
+until requested. Inspector fields share the compact typography of Image and Human
+controls, with 28-pixel desktop inputs and matching dropdown menus. All sliders
+reuse the shared slider styling; touch inputs retain 44-pixel targets and text
+entry avoids mobile browser auto-zoom. Anatomy screening belongs to Generation
+checks; the file format belongs to Saving. Base steps and CFG are part of Sampling, while negative text
 and its guidance settings have their own section. Image pipeline contains the
 framing, output-processing preset, calculated final size, conditional blend
 status, and Visual guidance.

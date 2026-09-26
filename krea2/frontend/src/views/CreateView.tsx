@@ -3634,6 +3634,7 @@ function CreateViewComponent({
                         <div className="structure-control__strength">
                           <input
                             id="structure-control-strength"
+                            className="slider"
                             type="range"
                             min={
                               structureControlCapability?.min_strength
