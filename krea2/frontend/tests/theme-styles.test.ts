@@ -7,6 +7,22 @@ const foundationMarker =
   "/* -------------------------------------------------------------- foundation */";
 
 describe("shared theme styles", () => {
+  it("shares Studio control density without shrinking touch targets or restyling sliders", () => {
+    const composer = styles.match(/\.composer\s*\{([^}]+)\}/)?.[1];
+    expect(composer).toContain("--compact-control-height: 28px");
+    expect(composer).toContain("--compact-control-font-size: var(--step-0)");
+    expect(styles).toMatch(
+      /\.select__menu\[data-compact\] \.select__option\s*\{[^}]*min-height:\s*var\(--menu-control-height, 34px\)/s,
+    );
+    expect(styles).toMatch(
+      /@media \(pointer: coarse\)\s*\{\s*\.composer\s*\{[^}]*--compact-control-height:\s*44px/s,
+    );
+    expect(styles).toMatch(
+      /\.composer__rail \.field input\.slider\s*\{[^}]*min-height:\s*0;[^}]*height:\s*26px;[^}]*padding:\s*0/s,
+    );
+    expect(styles).not.toContain('.finishing-strength input[type="range"]');
+  });
+
   it("keeps literal colors in the shared token palette", () => {
     const foundationIndex = styles.indexOf(foundationMarker);
     expect(foundationIndex).toBeGreaterThan(0);
@@ -360,7 +376,7 @@ describe("shared theme styles", () => {
       /\.field__label-row label,\s*\.field__group-label\s*\{[^}]*font-size:\s*var\(--step-2\)/s,
     );
     expect(styles).toMatch(
-      /\.composer__rail \.field__label-row label,\s*\.composer__rail \.field__group-label,[^{]*\{[^}]*font-size:\s*var\(--step-1\)/s,
+      /\.composer__rail \.field__label-row label,\s*\.composer__rail \.field__group-label,[^{]*\{[^}]*font-size:\s*var\(--compact-control-font-size\)/s,
     );
   });
 });

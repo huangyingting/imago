@@ -2312,6 +2312,28 @@ describe("Composer layout", () => {
 });
 
 describe("Composer rail density", () => {
+  it("reuses shared sliders while keeping exact finishing inputs synchronized", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+    await harness.act(() => {
+      harness.container.querySelector<HTMLInputElement>("#final-cleanup")?.click();
+      harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.click();
+    });
+    const sliders = [...harness.container.querySelectorAll<HTMLInputElement>('input[type="range"]')];
+    expect(sliders.length).toBeGreaterThanOrEqual(3);
+    for (const slider of sliders) expect(slider.classList.contains("slider"), slider.id).toBe(true);
+    const intensity = harness.container.querySelector<HTMLInputElement>("#dlss5-intensity")!;
+    const slider = harness.container.querySelector<HTMLInputElement>("#dlss5-intensity-slider")!;
+    await harness.act(() => setNativeValue(slider, "0.75"));
+    expect(intensity.value).toBe("0.75");
+    await harness.act(() => setNativeValue(intensity, "0.65"));
+    expect(slider.value).toBe("0.65");
+    expect(slider.getAttribute("aria-describedby")).toBe("dlss5-intensity-hint");
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.enhancement?.dlss5?.intensity).toBe(0.65);
+    harness.unmount();
+  });
+
   it("keeps guidance out of the rail until it is asked for", async () => {
     const harness = await mount();
 

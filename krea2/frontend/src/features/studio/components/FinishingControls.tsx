@@ -63,13 +63,16 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
       <div className="finishing-strength">
         <input
           id={`${id}-slider`}
+          className="slider"
           type="range"
           min="0"
           max={maximum}
           step="0.05"
           value={values[field]}
           onChange={(event) => onChange({ [field]: event.target.value })}
+          onBlur={() => onBlur(field)}
           aria-label={c(label)}
+          aria-invalid={Boolean(errorFor(field))}
           aria-describedby={description(id, errorFor(field), c(hint))}
         />
         <input

@@ -1255,15 +1255,15 @@ textarea:focus-visible {
 }
 
 .select[data-compact] .select__trigger {
-  min-height: 34px;
-  padding: 6px 9px;
-  font-size: var(--step-2);
+  min-height: var(--compact-control-height, 34px);
+  padding: var(--compact-control-padding-block, 6px) 9px;
+  font-size: var(--compact-control-font-size, var(--step-2));
 }
 
 .select__menu[data-compact] .select__option {
-  min-height: 34px;
-  padding: 7px 9px;
-  font-size: var(--step-2);
+  min-height: var(--menu-control-height, 34px);
+  padding: var(--menu-control-padding-block, 7px) 9px;
+  font-size: var(--menu-control-font-size, var(--step-2));
 }
 
 .select__menu[data-compact] .select__option small {
@@ -1780,6 +1780,9 @@ textarea:focus-visible {
 }
 
 .composer {
+  --compact-control-height: 28px;
+  --compact-control-padding-block: 4px;
+  --compact-control-font-size: var(--step-0);
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--side-panel-width);
   gap: 0;
@@ -2060,11 +2063,11 @@ textarea:focus-visible {
 }
 
 .composer__rail .field {
-  row-gap: 6px;
+  row-gap: 4px;
 }
 
 .composer__rail .field__label-row {
-  min-height: 20px;
+  min-height: 18px;
 }
 
 #advanced-controls {
@@ -2075,26 +2078,36 @@ textarea:focus-visible {
 .composer__rail .field__label-row label,
 .composer__rail .field__group-label,
 .composer__rail .control-group legend {
-  font-size: var(--step-1);
+  font-size: var(--compact-control-font-size);
+  font-weight: 650;
 }
 
 .composer__rail .field input,
 .composer__rail .field textarea,
-.composer__rail .select__trigger {
-  font-size: var(--step-2);
+.composer__rail .select__trigger,
+.composer__rail .field__switch span,
+.composer__rail .lora-row__name,
+.composer__rail .structure-control__strength output {
+  font-size: var(--compact-control-font-size);
 }
 
-.composer__rail .field.field--inline input:not([type="checkbox"]),
+.composer__rail .field input:not([type="checkbox"]):not([type="range"]),
 .composer__rail #negative-prompt,
-.composer__rail .field.field--inline .select__trigger,
+.composer__rail .select[data-compact] .select__trigger,
 .composer__rail .field.field--inline .field__switch {
-  min-height: 34px;
-  padding-block: 6px;
+  min-height: var(--compact-control-height);
+  padding-block: var(--compact-control-padding-block);
+}
+
+.composer__rail .field input.slider {
+  min-height: 0;
+  height: 26px;
+  padding: 0;
 }
 
 .composer__rail .field--inline {
-  grid-template-columns: minmax(92px, 0.7fr) minmax(0, 1fr);
-  column-gap: 12px;
+  grid-template-columns: minmax(88px, 0.7fr) minmax(0, 1fr);
+  column-gap: 8px;
 }
 
 .composer__rail .field__switch {
@@ -2102,6 +2115,21 @@ textarea:focus-visible {
   padding-inline: 0;
   background: transparent;
   border-color: transparent;
+}
+
+.composer__rail .field__switch input[type="checkbox"] {
+  width: 28px;
+  height: 16px;
+}
+
+.composer__rail .field__switch input[type="checkbox"]::after {
+  width: 12px;
+  height: 12px;
+  margin: 2px;
+}
+
+.composer__rail .field__switch input[type="checkbox"]:checked::after {
+  transform: translateX(12px);
 }
 
 .inspector-heading {
@@ -2144,7 +2172,7 @@ textarea:focus-visible {
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 8px 10px;
   background: none;
   border: 0;
   color: var(--ink);
@@ -2158,10 +2186,10 @@ textarea:focus-visible {
 
 .settings-section__title {
   display: grid;
-  gap: 4px;
+  gap: 2px;
   flex: 1;
   min-width: 0;
-  font-size: var(--step-2);
+  font-size: var(--step-1);
   font-weight: 550;
   line-height: 1.3;
   letter-spacing: 0;
@@ -2195,7 +2223,7 @@ textarea:focus-visible {
 }
 
 .settings-section__body {
-  padding: 10px 12px 12px;
+  padding: 8px 10px;
   border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
 }
 
@@ -2674,13 +2702,13 @@ textarea:focus-visible {
 .advanced-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 6px;
   padding-top: 0;
 }
 
 .finishing-stack {
   display: grid;
-  gap: 10px;
+  gap: 6px;
 }
 
 .finishing-stack__intro {
@@ -2705,40 +2733,21 @@ textarea:focus-visible {
 
 .finishing-card__header,
 .finishing-card__body {
-  padding: 10px;
+  padding: 6px 8px;
 }
 
 .finishing-card__body {
   display: grid;
-  gap: 12px;
+  gap: 8px;
   border-top: 1px solid var(--line);
-}
-
-.finishing-card .field.field--inline {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-}
-
-.finishing-card__header .field__label-row label {
-  font-weight: 650;
 }
 
 .finishing-strength {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 4rem;
+  grid-template-columns: minmax(0, 1fr) 3.25rem;
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-
-.finishing-strength input[type="range"] {
-  width: 100%;
-  min-width: 0;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  accent-color: var(--accent);
-  box-shadow: none;
 }
 
 .finishing-strength input[type="number"] {
@@ -2789,7 +2798,7 @@ textarea:focus-visible {
 .finishing-card__disclosure {
   justify-content: space-between;
   width: 100%;
-  min-height: 32px;
+  min-height: var(--compact-control-height, 28px);
   color: var(--muted);
 }
 
@@ -2799,8 +2808,8 @@ textarea:focus-visible {
 
 .finishing-card__advanced {
   display: grid;
-  gap: 10px;
-  padding-top: 10px;
+  gap: 6px;
+  padding-top: 6px;
   border-top: 1px solid var(--line);
 }
 
@@ -2820,8 +2829,8 @@ textarea:focus-visible {
 
 .pipeline-subsection {
   display: grid;
-  gap: 8px;
-  padding-top: 10px;
+  gap: 6px;
+  padding-top: 8px;
   margin-top: 2px;
   border-top: 1px solid var(--line);
 }
@@ -2835,7 +2844,7 @@ textarea:focus-visible {
 
 .pipeline-subsection__heading h3 {
   color: var(--ink);
-  font-size: var(--step-2);
+  font-size: var(--step-1);
   font-weight: 650;
 }
 
@@ -5134,6 +5143,12 @@ textarea:focus-visible {
   font-size: 0.56rem;
 }
 
+.composer__rail .segmented__option {
+  min-height: var(--compact-control-height);
+  padding: var(--compact-control-padding-block) 8px;
+  font-size: var(--compact-control-font-size);
+}
+
 .raw-metadata__chevron {
   transition: transform 0.16s var(--ease);
 }
@@ -5945,11 +5960,15 @@ textarea:focus-visible {
 }
 
 @media (pointer: coarse) {
+  .composer {
+    --compact-control-height: 44px;
+  }
+
   .select[data-compact] .select__trigger,
   .select__menu[data-compact] .select__option,
   .composer__rail #negative-prompt,
-  .composer__rail .field.field--inline input:not([type="checkbox"]),
-  .composer__rail .field.field--inline .select__trigger,
+  .composer__rail .field input:not([type="checkbox"]):not([type="range"]),
+  .composer__rail .select[data-compact] .select__trigger,
   .composer__rail .field.field--inline .field__switch,
   .advanced__toggle,
   .recipe-bar .button,
@@ -5965,7 +5984,8 @@ textarea:focus-visible {
     height: 44px;
   }
 
-  .composer__rail .field input.slider {
+  .composer__rail .field input.slider,
+  .composer__rail .semantic-control input.slider {
     height: 36px;
   }
 
