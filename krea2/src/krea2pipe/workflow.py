@@ -12,7 +12,7 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Literal, Optional
 
 import torch
 from torch import Tensor
@@ -155,7 +155,13 @@ class WorkflowConfig:
     model_upscale_resolution: int = 4096
     run_model_upscale: bool = False
     run_dlss5: bool = False
-    dlss5_intensity: float = 1.0
+    dlss5_intensity: float = 0.5
+    dlss5_style: int = 0
+    dlss5_tone: float = 1.5
+    dlss5_structure: float = 1.0
+    dlss5_skin: float = -1.0
+    dlss5_auto_mask: bool = True
+    dlss5_seed: int | Literal["generation"] = 0
 
     # --- visual relay ---
     visual_relay_mode: str = "off"
@@ -531,6 +537,10 @@ class WorkflowConfig:
             device=self.device,
             dtype=str(self.dtype).removeprefix("torch."),
         )
+
+    def resolve_dlss5_seed(self) -> int:
+        seed = dlss5.parse_seed(self.dlss5_seed)
+        return self.seed if seed == "generation" else seed
 
 
 @dataclass(frozen=True)
@@ -1052,7 +1062,12 @@ def _run_nondiffusion_enhancements(
                 model_root=cfg.model_root,
                 device=cfg.device,
                 intensity=cfg.dlss5_intensity,
-                seed=cfg.seed,
+                style=cfg.dlss5_style,
+                tone=cfg.dlss5_tone,
+                structure=cfg.dlss5_structure,
+                skin=cfg.dlss5_skin,
+                auto_mask=cfg.dlss5_auto_mask,
+                seed=cfg.resolve_dlss5_seed(),
             )
         stages["dlss5"] = final
     return final

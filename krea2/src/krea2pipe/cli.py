@@ -23,7 +23,7 @@ from pathlib import Path
 
 import torch
 
-from . import batch, blend, color_match, enhancers, jobs, loaders, sampling
+from . import batch, blend, color_match, dlss5, enhancers, jobs, loaders, sampling
 from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .config import (
     apply_pipeline_profile,
@@ -895,6 +895,18 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="apply DLSS5NR as the final same-resolution enhancement")
     g.add_argument("--dlss5-intensity", type=float, default=d.dlss5_intensity,
                    help="DLSS5NR residual strength from 0 to 2")
+    g.add_argument("--dlss5-style", type=int, choices=(0, 1, 2), default=d.dlss5_style,
+                   help="DLSS5NR learned style index (0, 1, or 2)")
+    g.add_argument("--dlss5-tone", type=float, default=d.dlss5_tone,
+                   help="DLSS5NR tone conditioning from 0 to 2; bright-natural uses 1.5")
+    g.add_argument("--dlss5-structure", type=float, default=d.dlss5_structure,
+                   help="DLSS5NR structure conditioning from 0 to 2")
+    g.add_argument("--dlss5-skin", type=float, default=d.dlss5_skin,
+                   help="DLSS5NR skin response from -1 (automatic) to 2; not exposure")
+    g.add_argument("--dlss5-auto-mask", action=argparse.BooleanOptionalAction,
+                   default=d.dlss5_auto_mask, help="automatic DLSS5NR mask conditioning")
+    g.add_argument("--dlss5-seed", default=d.dlss5_seed,
+                   help="DLSS5NR uint32 seed; 'generation' follows the generation seed")
 
     g = p.add_argument_group("output")
     g.add_argument(
@@ -1261,6 +1273,12 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         model_upscale_resolution=args.model_upscale_resolution,
         run_dlss5=args.run_dlss5,
         dlss5_intensity=args.dlss5_intensity,
+        dlss5_style=args.dlss5_style,
+        dlss5_tone=args.dlss5_tone,
+        dlss5_structure=args.dlss5_structure,
+        dlss5_skin=args.dlss5_skin,
+        dlss5_auto_mask=args.dlss5_auto_mask,
+        dlss5_seed=dlss5.parse_seed(args.dlss5_seed),
         final_cleanup_strength=final_cleanup_strength,
         run_tonal_balance=args.run_tonal_balance,
         tonal_balance_black_percentile=args.tonal_balance_black_percentile,

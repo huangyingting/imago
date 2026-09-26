@@ -10,6 +10,7 @@ from krea2pipe.dlss5nr import geometry_from_valid
 from krea2pipe.dlss5nr.preprocess import make_features
 from krea2pipe.jobs import InvalidJobRequest, JobEnhancement
 from krea2pipe.planning import CAPABILITIES, resolve_execution_plan
+from krea2pipe.profiles import resolve_profile
 from krea2pipe.recipes import RecipeStore
 from krea2pipe.validation import validate_enhancement_models, validate_settings
 
@@ -25,6 +26,31 @@ def config(**updates):
 def test_dlss_rejects_invalid_intensity(intensity):
     with pytest.raises(ValueError, match="dlss5-intensity"):
         validate_settings(config(dlss5_intensity=intensity))
+
+
+@pytest.mark.parametrize("field,value", [
+    ("style", -1), ("style", 3), ("style", True), ("style", 1.5),
+    ("tone", -0.1), ("tone", 2.1), ("tone", float("nan")), ("tone", True),
+    ("structure", -0.1), ("structure", 2.1), ("structure", float("inf")),
+    ("skin", -1.1), ("skin", 2.1), ("skin", False),
+    ("auto_mask", 1), ("auto_mask", "false"),
+    ("seed", -1), ("seed", 2**32), ("seed", True), ("seed", 1.2),
+    ("seed", "random"),
+])
+def test_invalid_controls_are_rejected_by_config_and_job(field, value):
+    with pytest.raises(ValueError, match=f"dlss5-{field.replace('_', '-')}"):
+        validate_settings(config(**{f"dlss5_{field}": value}))
+    with pytest.raises(InvalidJobRequest):
+        JobEnhancement.from_json(
+            {"preset": "base-only", "dlss5": {field: value}}, config(),
+        ).apply(config(), validate_resources=False)
+
+
+@pytest.mark.parametrize("seed", [0, 2**32 - 1, "generation"])
+def test_dlss_seed_is_independent_unless_generation_is_selected(seed):
+    cfg = config(seed=2**64 - 1, dlss5_seed=seed)
+    validate_settings(cfg)
+    assert cfg.resolve_dlss5_seed() == (cfg.seed if seed == "generation" else seed)
 
 
 def test_disabled_dlss_requires_no_files_and_zero_intensity_is_exact(tmp_path):
@@ -78,6 +104,9 @@ def test_enhance_batches_sequentially_preserving_alpha_and_wrapping_seed(
 
     def features(*args, **kwargs):
         calls.append(("seed", kwargs["seed"]))
+        assert {key: kwargs[key] for key in (
+            "style", "tone", "structure", "skin", "auto_mask",
+        )} == dict(style=2, tone=0.25, structure=1.7, skin=0.3, auto_mask=False)
         return original_features(*args, **kwargs)
 
     monkeypatch.setattr(preprocess, "make_features", features)
@@ -85,6 +114,7 @@ def test_enhance_batches_sequentially_preserving_alpha_and_wrapping_seed(
     result = dlss5.enhance(
         image, model_root=str(tmp_path), device="cpu",
         intensity=0.5, seed=2**64 - 1,
+        style=2, tone=0.25, structure=1.7, skin=0.3, auto_mask=False,
     )
     assert result.shape == image.shape
     assert torch.equal(result[..., 3], image[..., 3])
@@ -121,6 +151,8 @@ def test_dlss_is_last_after_upscale_cleanup_and_tonal_balance(monkeypatch):
     cfg = config(
         run_model_upscale=True, model_upscale_resolution=192,
         run_final_cleanup=True, run_tonal_balance=True, run_dlss5=True,
+        dlss5_style=2, dlss5_tone=0.8, dlss5_structure=1.4,
+        dlss5_skin=0.2, dlss5_auto_mask=False, dlss5_seed=123,
     )
     plan = resolve_execution_plan(cfg)
     assert [stage.stage_id for stage in plan.finish] == [
@@ -139,6 +171,12 @@ def test_dlss_is_last_after_upscale_cleanup_and_tonal_balance(monkeypatch):
     def finish(name):
         def run(image, *_args, **_kwargs):
             calls.append(name)
+            if name == "dlss":
+                assert _kwargs == dict(
+                    model_root=cfg.model_root, device="cpu", intensity=0.5,
+                    style=2, tone=0.8, structure=1.4, skin=0.2,
+                    auto_mask=False, seed=123,
+                )
             return image + 0.1
         return run
 
@@ -163,6 +201,11 @@ def test_preset_and_explicit_final_dlss_round_trip():
     preset = JobEnhancement.from_json({"preset": "model-upscale-dlss5"}, base)
     cfg = preset.apply(base, validate_resources=False)
     assert cfg.run_model_upscale and cfg.run_dlss5
+    assert preset.revision == 2
+    assert preset.dlss5.as_json() == dict(
+        enabled=True, intensity=0.5, style=0, tone=1.5, structure=1,
+        skin=-1, auto_mask=True, seed=0,
+    )
     assert not any((cfg.run_tiled_redraw, cfg.run_color_match, cfg.run_seedvr2, cfg.run_blend))
     assert JobEnhancement.from_config(cfg).as_json() == preset.as_json()
     restored = jobs._restore_config(jobs._snapshot_config(cfg))
@@ -173,6 +216,20 @@ def test_preset_and_explicit_final_dlss_round_trip():
     ).apply(base, validate_resources=False)
     assert final.run_dlss5 and final.run_seedvr2 and final.run_blend
     assert final.dlss5_intensity == 0.5
+
+
+def test_revision_one_keeps_the_original_natural_preset():
+    for revision, intensity, tone, seed in [(1, 1, 1, "generation"), (2, 0.5, 1.5, 0)]:
+        preset = JobEnhancement.from_json(
+            {"preset": "model-upscale-dlss5", "revision": revision}, config(),
+        )
+        assert (preset.dlss5.intensity, preset.dlss5.tone, preset.dlss5.seed) == (
+            intensity, tone, seed,
+        )
+        profile = resolve_profile("model-upscale-dlss5", revision)
+        assert profile["dlss5-intensity"] == intensity
+        assert profile["dlss5-tone"] == tone
+        assert profile["dlss5-seed"] == seed
 
 
 @pytest.mark.parametrize("stage", [
@@ -222,7 +279,10 @@ def test_named_recipe_and_queue_keep_dlss_settings_after_restart(tmp_path, monke
     monkeypatch.setattr(jobs, "validate_enhancement_models", lambda _cfg: None)
     base = config(job_output_dir=str(tmp_path / "output"))
     enhancement = JobEnhancement.from_json(
-        {"preset": "model-upscale-dlss5", "dlss5": {"intensity": 0.7}}, base,
+        {"preset": "model-upscale-dlss5", "dlss5": {
+            "intensity": 0.7, "style": 2, "tone": 1.8, "structure": 0.3,
+            "skin": 0.4, "auto_mask": False, "seed": 42,
+        }}, base,
     )
     store = RecipeStore(tmp_path / "recipes", initial_config=base)
     original = store.get_default()
@@ -246,14 +306,18 @@ def test_named_recipe_and_queue_keep_dlss_settings_after_restart(tmp_path, monke
         rendered = recovered.render_config(replace(base, dlss5_intensity=1.9))
         assert rendered.run_dlss5 and rendered.run_model_upscale
         assert rendered.dlss5_intensity == 0.7
+        assert JobEnhancement.from_config(rendered).dlss5 == enhancement.dlss5
         assert recovered.as_json()["effective"]["output"]["width"] == 2731
         assert recovered.as_json()["effective"]["output"]["height"] == 4096
 
 
-def test_metadata_records_final_dlss_and_direct_model_settings():
+@pytest.mark.parametrize("seed", [17, "generation"])
+def test_metadata_records_final_dlss_and_direct_model_settings(seed):
     cfg = config(
         run_model_upscale=True, run_dlss5=True, dlss5_intensity=0.8,
         seed=2**64 - 1,
+        dlss5_style=2, dlss5_tone=1.2, dlss5_structure=0.8,
+        dlss5_skin=0.3, dlss5_auto_mask=False, dlss5_seed=seed,
     )
     manifest = metadata.build_generation_manifest(
         cfg, "synthetic image", 64, 96,
@@ -261,7 +325,12 @@ def test_metadata_records_final_dlss_and_direct_model_settings():
     )
     assert manifest["stages"]["dlss5"]["enabled"] is True
     assert manifest["stages"]["dlss5"]["intensity"] == 0.8
-    assert manifest["stages"]["dlss5"]["seed"] == 2**32 - 1
+    stage = manifest["stages"]["dlss5"]
+    assert manifest["schema_version"] == 14
+    assert stage["seed"] == (2**32 - 1 if seed == "generation" else seed)
+    assert stage["configured_seed"] == seed
+    for field in ("style", "tone", "structure", "skin", "auto_mask"):
+        assert stage[field] == getattr(cfg, f"dlss5_{field}")
     assert manifest["stages"]["model_upscale"] == {
         "enabled": True, "model": cfg.model_upscale_name, "resolution": 4096,
     }
@@ -298,16 +367,64 @@ def test_schema12_queue_does_not_inherit_new_stages(tmp_path):
         assert recovered.request_schema_version == 12
 
 
+def test_schema13_queue_and_saved_recipe_keep_legacy_controls(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "validate_enhancement_models", lambda _cfg: None)
+    base = config(job_output_dir=str(tmp_path / "output"), seed=12345)
+    legacy = JobEnhancement.from_json(
+        {"preset": "model-upscale-dlss5", "revision": 1}, base,
+    ).as_json()
+    legacy["dlss5"] = {"enabled": True, "intensity": 0.7}
+    legacy["preset"] = "custom"
+    legacy.pop("revision", None)
+    from krea2pipe.recipes import normalize_settings
+
+    params = RecipeStore(tmp_path / "recipes", initial_config=base).get_default().settings["params"]
+    _, _, restored_recipe = normalize_settings({
+        "params": {**params, "seed": "random"}, "enhancement": legacy,
+    }, base)
+    assert restored_recipe.dlss5.as_json() == {
+        "enabled": True, **dlss5.LEGACY_CONTROLS, "intensity": 0.7,
+    }
+    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
+        submitted = queue.submit({"prompt": "old DLSS job", "enhancement": legacy}, base)
+        request = json.loads(queue._db.execute(
+            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+            (submitted.job_id,),
+        ).fetchone()["request_json"])
+        request["schema_version"] = 13
+        request["enhancement"]["dlss5"] = legacy["dlss5"]
+        for field in dlss5.LEGACY_CONTROLS:
+            if field != "intensity":
+                request["config"].pop(f"dlss5_{field}")
+        queue._db.execute(
+            "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
+            (json.dumps(request), submitted.job_id),
+        )
+        queue._db.commit()
+    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
+        recovered = queue.get(submitted.job_id)
+        rendered = recovered.render_config(base)
+        assert recovered.request_schema_version == 13
+        assert rendered.dlss5_intensity == 0.7
+        assert rendered.dlss5_tone == 1
+        assert rendered.dlss5_seed == "generation"
+        assert rendered.resolve_dlss5_seed() == 12345
+
+
 @pytest.mark.skipif(
     not os.environ.get("KREA2_DLSS5_MODEL_ROOT"),
     reason="explicit local DLSS5NR weights required",
 )
-def test_real_weights_cuda_full_graph():
+@pytest.mark.parametrize("controls", [
+    dict(style=0, intensity=0.5, tone=1.5, structure=1, skin=-1, auto_mask=True, seed=0),
+    dict(style=2, intensity=0.8, tone=0.7, structure=1.6, skin=0.4, auto_mask=False, seed=42),
+])
+def test_real_weights_cuda_full_graph(controls):
     assert torch.cuda.is_available()
     root = os.environ["KREA2_DLSS5_MODEL_ROOT"]
     image = torch.rand(1, 97, 65, 4, generator=torch.Generator().manual_seed(7))
-    output = dlss5.enhance(image, model_root=root, device="cuda", seed=7)
-    repeated = dlss5.enhance(image, model_root=root, device="cuda", seed=7)
+    output = dlss5.enhance(image, model_root=root, device="cuda", **controls)
+    repeated = dlss5.enhance(image, model_root=root, device="cuda", **controls)
     assert output.shape == image.shape
     assert torch.isfinite(output).all()
     assert 0 <= output.min() <= output.max() <= 1

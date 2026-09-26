@@ -15,8 +15,29 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "DLSS 5 intensity": "DLSS 5 强度",
   "Runs DLSS5NR after all other processing, without changing image size. Requires locally installed weights.":
     "在所有其他处理后运行 DLSS5NR，不改变图像尺寸。需要本地安装模型权重。",
-  "1 is the natural preset. Lower values preserve more of the source; 0 leaves it unchanged.":
-    "1 为自然预设。较低的值保留更多原图特征；0 表示不做改变。",
+  "0.5 is the bright-natural default. Lower values preserve more of the source; 0 leaves it unchanged.":
+    "明亮自然预设的默认强度为 0.5。较低的值保留更多原图特征；0 表示不做改变。",
+  "DLSS 5 defaults": "DLSS 5 默认设置",
+  "Reset to bright natural": "重置为明亮自然",
+  "DLSS 5 style": "DLSS 5 风格",
+  "Style 0 (recommended)": "风格 0（推荐）",
+  "Style 1": "风格 1",
+  "Style 2": "风格 2",
+  "DLSS 5 tone": "DLSS 5 色调",
+  "DLSS 5 structure": "DLSS 5 结构",
+  "DLSS 5 skin response": "DLSS 5 肤质响应",
+  "DLSS 5 automatic mask": "DLSS 5 自动遮罩",
+  "DLSS 5 seed": "DLSS 5 种子",
+  "Tone conditioning from 0 to 2. Bright natural uses 1.5; this is not an exposure adjustment.":
+    "色调条件范围为 0 到 2。明亮自然预设使用 1.5；这不是曝光调整。",
+  "Structure conditioning from 0 to 2. Keep 1 for the recommended natural response.":
+    "结构条件范围为 0 到 2。推荐保留为 1，以获得自然响应。",
+  "Negative values use automatic skin conditioning. 0 to 2 sets a fixed response, not skin brightness.":
+    "负值使用自动肤质条件。0 到 2 设置固定响应，而不是肤色亮度。",
+  "Uses automatic mask conditioning. Disable for manual structure conditioning; skin response is then ignored.":
+    "使用自动遮罩条件。关闭后使用手动结构条件，肤质响应将被忽略。",
+  "Use 0 for bright natural, any integer up to 4294967295, or generation to follow the image seed. Each batch image increments it.":
+    "明亮自然预设使用 0，可填入不大于 4294967295 的整数，或输入 generation 跟随图像种子。批次中每张图像依次递增。",
   "About {label}": "关于{label}",
   Optional: "可选",
   "Neutral 0": "中性 0",

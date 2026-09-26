@@ -572,11 +572,24 @@ When enabled on a CUDA worker, filtering runs on the configured GPU.
 
 **DLSS 5 final enhancement** in Studio's **Finishing & safety checks** appends
 a same-resolution DLSS5NR pass after every other stage, including cleanup and
-tonal correction. It is off by default. Intensity is the only exposed neural
-control: `1` uses the upstream natural preset, smaller values retain more of
-the source, and `0` is an exact no-op. The fixed conditioning is style 0, tone
-1, structure 1, automatic skin and mask. Each image uses the low 32 bits of
-`generation_seed + batch_index`, so retries remain deterministic.
+tonal correction. It is off by default. Enabling it reveals all seven controls
+and **Reset to bright natural**, using the recommendation in
+[huangyingting/DLSS5NR-PyTorch#4](https://github.com/huangyingting/DLSS5NR-PyTorch/issues/4):
+
+| Control | New default | Range / meaning |
+| --- | --- | --- |
+| Style | `0` | Learned style index: `0`, `1`, or `2` |
+| Intensity | `0.5` | `0`–`2`; smaller values retain more source detail; `0` is an exact no-op |
+| Tone | `1.5` | `0`–`2` tone conditioning, not an exposure adjustment |
+| Structure | `1` | `0`–`2` structure conditioning |
+| Skin response | `-1` | `-1`–`2`; negative values use automatic conditioning, not skin brightness |
+| Automatic mask | On | Automatic mask conditioning; when off, structure is manual and skin response is ignored |
+| Seed | `0` | Unsigned 32-bit integer, or `generation` to follow the image-generation seed |
+
+Batch images increment the resolved DLSS seed, wrapping at 2³². New settings
+use a fixed seed independent of the image-generation seed. Saved recipes,
+drafts, and schema-13 jobs retain their previous intensity, tone `1`, and
+generation-derived seed. Reset explicitly opts them into bright-natural.
 
 This is the MIT-licensed independent **DLSS5NR-PyTorch** port, not NVIDIA's
 official DLSS SDK, frame generation, or a temporal game integration.
@@ -605,6 +618,7 @@ selected Spandrel model (Nomos by default), resizes its result with Lanczos
 to a 4096-pixel longest side, then runs DLSS5NR. It bypasses tiled diffusion,
 ColorMatch, SeedVR2 and blend. Its model and output longest side can be changed
 in **Image pipeline**; save it as a new named recipe to retain those choices.
+Revision 2 uses bright-natural; revision 1 keeps its original natural settings.
 Existing recipes and the immutable Original remain unchanged.
 
 The same packaged recipe is available as the service profile
@@ -613,7 +627,13 @@ The same packaged recipe is available as the service profile
 ```toml
 [pipeline-overrides]
 run-dlss5 = true
-dlss5-intensity = 1.0
+dlss5-style = 0
+dlss5-intensity = 0.5
+dlss5-tone = 1.5
+dlss5-structure = 1.0
+dlss5-skin = -1.0
+dlss5-auto-mask = true
+dlss5-seed = 0 # or "generation"
 ```
 
 The public CLI remains TOML-driven; select the packaged recipe with
@@ -622,7 +642,8 @@ upscaling uses `run-model-upscale`, `model-upscale-model`, and
 `model-upscale-resolution` in `[pipeline-overrides]`, with tiled redraw,
 SeedVR2 and blend disabled. The job API accepts
 `"enhancement": {"preset": "model-upscale-dlss5"}`, or adds
-`"dlss5": {"enabled": true, "intensity": 1}` to any existing enhancement.
+`"dlss5": {"enabled": true, "style": 0, "intensity": 0.5, "tone": 1.5,
+"structure": 1, "skin": -1, "auto_mask": true, "seed": 0}` to any existing enhancement.
 Custom stage settings use `"model_upscale": {"enabled": true, "model":
 "4xNomosWebPhoto_RealPLKSR.pth", "resolution": 4096}`. Both stages round-trip
 through recipes, queue snapshots, embedded image metadata and Remix.

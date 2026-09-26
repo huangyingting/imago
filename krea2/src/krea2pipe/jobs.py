@@ -16,12 +16,12 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import torch
 from safetensors import SafetensorError
 
-from . import loaders, visual_relay
+from . import dlss5 as dlss5_runtime, loaders, visual_relay
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import (
@@ -70,7 +70,7 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 13
+JOB_REQUEST_SCHEMA_VERSION = 14
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
@@ -107,7 +107,7 @@ _DTYPES = {
 def _uses_legacy_snapshot_semantics(
     schema_version: int | None,
 ) -> bool:
-    return schema_version not in {11, 12, JOB_REQUEST_SCHEMA_VERSION}
+    return schema_version not in {11, 12, 13, JOB_REQUEST_SCHEMA_VERSION}
 
 
 class InvalidJobRequest(ValueError):
@@ -474,6 +474,12 @@ def _apply_enhancement_values(
         model_upscale_resolution=values["model-upscale-resolution"],
         run_dlss5=values["run-dlss5"],
         dlss5_intensity=values["dlss5-intensity"],
+        dlss5_style=values["dlss5-style"],
+        dlss5_tone=values["dlss5-tone"],
+        dlss5_structure=values["dlss5-structure"],
+        dlss5_skin=values["dlss5-skin"],
+        dlss5_auto_mask=values["dlss5-auto-mask"],
+        dlss5_seed=values["dlss5-seed"],
     )
 
 
@@ -543,7 +549,13 @@ class JobModelUpscale:
 @dataclass(frozen=True)
 class JobDLSS5:
     enabled: bool = False
-    intensity: float = 1.0
+    intensity: float = 0.5
+    style: int = 0
+    tone: float = 1.5
+    structure: float = 1.0
+    skin: float = -1.0
+    auto_mask: bool = True
+    seed: int | Literal["generation"] = 0
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -572,7 +584,16 @@ class JobEnhancement:
                 cfg.model_upscale_name,
                 cfg.model_upscale_resolution,
             ),
-            dlss5=JobDLSS5(cfg.run_dlss5, cfg.dlss5_intensity),
+            dlss5=JobDLSS5(
+                enabled=cfg.run_dlss5,
+                intensity=cfg.dlss5_intensity,
+                style=cfg.dlss5_style,
+                tone=cfg.dlss5_tone,
+                structure=cfg.dlss5_structure,
+                skin=cfg.dlss5_skin,
+                auto_mask=cfg.dlss5_auto_mask,
+                seed=cfg.dlss5_seed,
+            ),
             tiled_redraw=JobTiledRedraw(
                 enabled=cfg.run_tiled_redraw,
                 upscale_model=cfg.upscale_model_name,
@@ -727,7 +748,10 @@ class JobEnhancement:
         dlss5 = _stage(
             value.get("dlss5"),
             "dlss5",
-            frozenset({"enabled", "intensity"}),
+            frozenset({
+                "enabled", "intensity", "style", "tone", "structure",
+                "skin", "auto_mask", "seed",
+            }),
         )
 
         current = cls.from_config(configured)
@@ -767,6 +791,33 @@ class JobEnhancement:
                 intensity=(
                     _number(dlss5["intensity"], "enhancement.dlss5.intensity")
                     if "intensity" in dlss5 else current.dlss5.intensity
+                ),
+                style=(
+                    _integer(dlss5["style"], "enhancement.dlss5.style")
+                    if "style" in dlss5 else current.dlss5.style
+                ),
+                tone=(
+                    _number(dlss5["tone"], "enhancement.dlss5.tone")
+                    if "tone" in dlss5 else current.dlss5.tone
+                ),
+                structure=(
+                    _number(dlss5["structure"], "enhancement.dlss5.structure")
+                    if "structure" in dlss5 else current.dlss5.structure
+                ),
+                skin=(
+                    _number(dlss5["skin"], "enhancement.dlss5.skin")
+                    if "skin" in dlss5 else current.dlss5.skin
+                ),
+                auto_mask=(
+                    _boolean(dlss5["auto_mask"], "enhancement.dlss5.auto_mask")
+                    if "auto_mask" in dlss5 else current.dlss5.auto_mask
+                ),
+                seed=(
+                    (
+                        "generation" if dlss5["seed"] == "generation" else
+                        _seed(dlss5["seed"], "enhancement.dlss5.seed", 2**32 - 1)
+                    )
+                    if "seed" in dlss5 else current.dlss5.seed
                 ),
             ),
             tiled_redraw=JobTiledRedraw(
@@ -979,6 +1030,12 @@ class JobEnhancement:
             "model-upscale-resolution": self.model_upscale.resolution,
             "run-dlss5": self.dlss5.enabled,
             "dlss5-intensity": self.dlss5.intensity,
+            "dlss5-style": self.dlss5.style,
+            "dlss5-tone": self.dlss5.tone,
+            "dlss5-structure": self.dlss5.structure,
+            "dlss5-skin": self.dlss5.skin,
+            "dlss5-auto-mask": self.dlss5.auto_mask,
+            "dlss5-seed": self.dlss5.seed,
             "run-tiled-redraw": self.tiled_redraw.enabled,
             "upscale-model": self.tiled_redraw.upscale_model,
             "tiled-redraw-upscale-by": self.tiled_redraw.upscale_by,
@@ -1017,6 +1074,12 @@ class JobEnhancement:
             model_upscale_resolution=self.model_upscale.resolution,
             run_dlss5=self.dlss5.enabled,
             dlss5_intensity=self.dlss5.intensity,
+            dlss5_style=self.dlss5.style,
+            dlss5_tone=self.dlss5.tone,
+            dlss5_structure=self.dlss5.structure,
+            dlss5_skin=self.dlss5.skin,
+            dlss5_auto_mask=self.dlss5.auto_mask,
+            dlss5_seed=self.dlss5.seed,
             run_tiled_redraw=self.tiled_redraw.enabled,
             upscale_model_name=self.tiled_redraw.upscale_model,
             tiled_redraw_upscale_by=self.tiled_redraw.upscale_by,
@@ -1678,6 +1741,8 @@ def _restore_config(
     if not isinstance(snapshot, dict):
         raise SubmittedJobSchemaError("invalid submitted-job config snapshot")
     values = dict(snapshot)
+    for control, default in dlss5_runtime.LEGACY_CONTROLS.items():
+        values.setdefault(f"dlss5_{control}", default)
     unknown = set(values) - {field.name for field in fields(WorkflowConfig)}
     if unknown:
         raise SubmittedJobSchemaError(
@@ -2963,6 +3028,7 @@ class SubmittedJobQueue:
             10,
             11,
             12,
+            13,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(
@@ -3003,7 +3069,7 @@ class SubmittedJobQueue:
             )
         elif (
             config_snapshot is not None
-            and schema_version in {11, 12, JOB_REQUEST_SCHEMA_VERSION}
+            and schema_version in {11, 12, 13, JOB_REQUEST_SCHEMA_VERSION}
         ):
             enhancement = JobEnhancement.from_config(
                 _restore_config(config_snapshot)

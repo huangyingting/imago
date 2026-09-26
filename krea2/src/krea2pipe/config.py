@@ -116,6 +116,12 @@ _RECIPE_OWNED_CONFIG_KEYS = frozenset(
         "model-upscale-resolution",
         "run-dlss5",
         "dlss5-intensity",
+        "dlss5-style",
+        "dlss5-tone",
+        "dlss5-structure",
+        "dlss5-skin",
+        "dlss5-auto-mask",
+        "dlss5-seed",
     }
 )
 

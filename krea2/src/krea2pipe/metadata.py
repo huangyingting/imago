@@ -22,9 +22,9 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 READABLE_SCHEMA_VERSIONS = frozenset(
-    {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, SCHEMA_VERSION}
+    {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, SCHEMA_VERSION}
 )
 PNG_KEY = "krea2pipe"
 
@@ -376,13 +376,14 @@ def build_generation_manifest(
                 "enabled": cfg.run_dlss5,
                 "intensity": cfg.dlss5_intensity,
                 "model": "dlss5nr.safetensors",
-                "seed": cfg.seed & 0xFFFFFFFF,
-                "seed_policy": "(generation_seed + batch_index) mod 2^32",
-                "style": 0,
-                "tone": 1.0,
-                "structure": 1.0,
-                "skin": -1.0,
-                "auto_mask": True,
+                "seed": cfg.resolve_dlss5_seed() & 0xFFFFFFFF,
+                "configured_seed": cfg.dlss5_seed,
+                "seed_policy": "(resolved_dlss5_seed + batch_index) mod 2^32",
+                "style": cfg.dlss5_style,
+                "tone": cfg.dlss5_tone,
+                "structure": cfg.dlss5_structure,
+                "skin": cfg.dlss5_skin,
+                "auto_mask": cfg.dlss5_auto_mask,
                 "quantize_activations": False,
             },
             "tiled_redraw": {
