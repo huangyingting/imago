@@ -881,6 +881,21 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--blend-mode", default=d.blend_mode, choices=blend.MODES,
                    help="normal, multiply, screen, overlay, soft_light, or difference")
 
+    g = p.add_argument_group("Model upscale and DLSS 5")
+    g.add_argument("--run-model-upscale", action="store_true",
+                   default=d.run_model_upscale,
+                   help="direct model upscale without diffusion redraw or SeedVR2")
+    g.add_argument("--model-upscale-model", dest="model_upscale_name",
+                   default=d.model_upscale_name,
+                   help="direct upscaler under model-root/upscale_models")
+    g.add_argument("--model-upscale-resolution", type=int,
+                   default=d.model_upscale_resolution,
+                   help="direct upscale output longest side (64 to 4096)")
+    g.add_argument("--run-dlss5", action="store_true", default=d.run_dlss5,
+                   help="apply DLSS5NR as the final same-resolution enhancement")
+    g.add_argument("--dlss5-intensity", type=float, default=d.dlss5_intensity,
+                   help="DLSS5NR residual strength from 0 to 2")
+
     g = p.add_argument_group("output")
     g.add_argument(
         "--final-cleanup",
@@ -1241,6 +1256,11 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         blend_factor=blend_factor,
         blend_mode=blend_mode,
         run_final_cleanup=args.run_final_cleanup,
+        run_model_upscale=args.run_model_upscale,
+        model_upscale_name=args.model_upscale_name,
+        model_upscale_resolution=args.model_upscale_resolution,
+        run_dlss5=args.run_dlss5,
+        dlss5_intensity=args.dlss5_intensity,
         final_cleanup_strength=final_cleanup_strength,
         run_tonal_balance=args.run_tonal_balance,
         tonal_balance_black_percentile=args.tonal_balance_black_percentile,

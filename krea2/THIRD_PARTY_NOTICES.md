@@ -5,6 +5,16 @@ boundaries only. They are not Krea2Pipe APIs or runtime stage names.
 
 ## Included and adapted software
 
+- DLSS5NR-PyTorch, ported from the local `~/DLSS5NR-PyTorch` checkout at
+  `24c6974d114aac777c63a6378ca3410826965f3b` — MIT, copyright 2026
+  DLSS5NR-PyTorch contributors. The inference graph, geometry, preprocessing,
+  layouts and optional kernels are retained in `src/krea2pipe/dlss5nr/`;
+  its license is `src/krea2pipe/dlss5nr/LICENSE`. The optional Triton import
+  is lazy; the pipeline uses upstream's native FP16 default. This is an
+  independent OpenDLSS-NR-derived port, not NVIDIA's official DLSS SDK.
+  No NVIDIA SDK, DLL, or model weights are distributed. Locally supplied
+  weights retain the terms of the user's source artifact.
+
 - ByteDance SeedVR / SeedVR2
   (<https://github.com/ByteDance-Seed/SeedVR>) — Apache-2.0. The retained
   license is `src/krea2pipe/seedvr2/LICENSE`.

@@ -84,6 +84,24 @@ def test_toml_config_supplies_service_options(tmp_path):
     assert args.steps == 6
 
 
+def test_dlss_service_profile_and_toml_overrides(tmp_path):
+    file = tmp_path / "dlss.toml"
+    file.write_text(
+        'config-schema = 3\n'
+        'pipeline-profile = "model-upscale-dlss5"\n'
+        'profile-revision = 1\n'
+        'identity-edit = false\n'
+        '[pipeline-overrides]\n'
+        'dlss5-intensity = 0.6\n'
+        'model-upscale-resolution = 2048\n'
+    )
+    cfg = config_from_args(parse_args(["--config", str(file)]))
+    assert cfg.run_dlss5 and cfg.run_model_upscale
+    assert cfg.dlss5_intensity == 0.6
+    assert cfg.model_upscale_resolution == 2048
+    assert not cfg.run_seedvr2 and not cfg.run_blend and not cfg.run_tiled_redraw
+
+
 def test_recipe_bootstrap_prunes_generation_keys_but_keeps_operations(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(

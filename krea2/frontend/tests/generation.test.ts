@@ -31,6 +31,12 @@ const COMPLETE_FORM = {
 };
 
 const EXPECTED_ENHANCEMENT = {
+  model_upscale: {
+    enabled: false,
+    model: "4xNomosWebPhoto_RealPLKSR.pth",
+    resolution: 4096,
+  },
+  dlss5: { enabled: false, intensity: 1 },
   preset: "seedvr2-blend",
   revision: 1,
   tiled_redraw: {
@@ -67,6 +73,16 @@ const EXPECTED_ENHANCEMENT = {
 };
 
 describe("expectedOutputSize", () => {
+  it("reports direct model upscale dimensions without DLSS changing them", () => {
+    expect(expectedOutputSize({
+      ...COMPLETE_FORM,
+      width: "1376",
+      height: "2048",
+      seedvr2Enabled: false,
+      modelUpscaleEnabled: true,
+      modelUpscaleResolution: "3072",
+    })).toEqual({ width: 2064, height: 3072 });
+  });
   it("distinguishes the base canvas from the enhanced output", () => {
     expect(expectedOutputSize(COMPLETE_FORM)).toEqual({
       width: 4096,
@@ -107,6 +123,44 @@ describe("expectedOutputSize", () => {
 });
 
 describe("validateGenerationForm", () => {
+  it("validates DLSS intensity and rejects competing direct upscale paths", () => {
+    for (const intensity of ["-1", "2.1", "NaN", ""]) {
+      expect(validateGenerationForm({
+        ...COMPLETE_FORM, prompt: "image", dlss5Enabled: true,
+        dlss5Intensity: intensity,
+      }).errors.dlss5Intensity).toBeTruthy();
+    }
+    expect(validateGenerationForm({
+      ...COMPLETE_FORM, prompt: "image", modelUpscaleEnabled: true,
+    }).errors.modelUpscaleEnabled).toBeTruthy();
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM, prompt: "image", modelUpscaleEnabled: true,
+      seedvr2Enabled: false, blendEnabled: false, dlss5Enabled: true,
+      dlss5Intensity: "0.5",
+    });
+    expect(result.errors).toEqual({});
+    expect(result.payload?.enhancement?.dlss5).toEqual({
+      enabled: true, intensity: 0.5,
+    });
+  });
+
+  it("restores direct upscaling and final DLSS settings from image metadata", () => {
+    const remix = generationRemixFromMetadata({
+      prompt: { user: "a synthetic image" },
+      stages: {
+        model_upscale: { enabled: true, model: "upscale.pth", resolution: 3072 },
+        dlss5: { enabled: true, intensity: 0.7 },
+      },
+    }, "image.png");
+    expect(remix?.values).toMatchObject({
+      modelUpscaleEnabled: true,
+      modelUpscaleModel: "upscale.pth",
+      modelUpscaleResolution: "3072",
+      dlss5Enabled: true,
+      dlss5Intensity: "0.7",
+    });
+  });
+
   it("submits a decode-only VAE independently of the diffusion model", () => {
     const result = validateGenerationForm({
       ...COMPLETE_FORM,
@@ -1125,6 +1179,8 @@ describe("generationRemixFromMetadata", () => {
       source: "editorial/result.jpg",
       values: {
         prompt: "a quiet observatory at dusk",
+        modelUpscaleEnabled: false,
+        dlss5Enabled: false,
         negativePrompt: "text, watermark",
         width: "1344",
         height: "768",
@@ -1242,6 +1298,8 @@ describe("generationRemixFromMetadata", () => {
 
     expect(remix?.values).toEqual({
       prompt: "safe prompt",
+      modelUpscaleEnabled: false,
+      dlss5Enabled: false,
       anatomyReview: false,
       finalCleanup: false,
       finalCleanupStrength: "0.4",

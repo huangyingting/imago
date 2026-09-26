@@ -111,6 +111,11 @@ _RECIPE_OWNED_CONFIG_KEYS = frozenset(
         "blend-refiner-model",
         "blend-factor",
         "blend-mode",
+        "run-model-upscale",
+        "model-upscale-model",
+        "model-upscale-resolution",
+        "run-dlss5",
+        "dlss5-intensity",
     }
 )
 
@@ -174,7 +179,7 @@ _HELP_OVERRIDES = {
     "batch_size": "Number of independent images generated together for each prompt; larger values increase VRAM usage",
     "performance_mode": "Semantic render performance intent; standard uses the configured schedule and fast uses the validated four-step distilled kernel",
     "variation_mode": "Semantic composition intent; stable preserves the configured model behavior and explore uses the validated early-step SDA program",
-    "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, controlnet, depth_anything, upscale_models, and SEEDVR2",
+    "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, controlnet, depth_anything, upscale_models, SEEDVR2, and optional DLSS5NR",
     "decode_vae_name": "VAE used only for final image decoding; encoding continues to use vae",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
     "edit_subject_image": "IDENTITY EDIT ONLY: subject image used for both clean VAE reference tokens and Qwen3-VL grounding; omitted disables edit mode",

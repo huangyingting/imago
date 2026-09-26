@@ -2177,6 +2177,11 @@ class HttpApiServer:
             "blend_refiner_model_name",
             "blend_factor",
             "blend_mode",
+            "run_model_upscale",
+            "model_upscale_name",
+            "model_upscale_resolution",
+            "run_dlss5",
+            "dlss5_intensity",
         ):
             setattr(self.job_config, name, getattr(resolved, name))
         self.job_config.seedvr2 = resolved.seedvr2

@@ -1382,6 +1382,21 @@ function CreateViewComponent({
     setSubmitError(null);
   };
 
+  const setEnhancementField = <K extends keyof GenerationFormValues,>(
+    field: K,
+    value: GenerationFormValues[K],
+  ) => {
+    dispatchForm({
+      type: "patch-fields",
+      values: {
+        [field]: value,
+        enhancementPreset: "custom",
+        enhancementRevision: "",
+      },
+    });
+    setSubmitError(null);
+  };
+
   const prefillNegativePrompt = useCallback(() => {
     if (
       defaults &&
@@ -3079,6 +3094,70 @@ function CreateViewComponent({
                       ]}
                     />
                   </Field>
+                  {values.modelUpscaleEnabled && (
+                    <>
+                      <Field
+                        id="model-upscale-model"
+                        label={c("Upscale model")}
+                        inline
+                        error={displayedError("modelUpscaleModel")}
+                        className="field--wide"
+                      >
+                        <Select
+                          id="model-upscale-model"
+                          compact
+                          value={values.modelUpscaleModel}
+                          onChange={(value) =>
+                            setEnhancementField("modelUpscaleModel", value)
+                          }
+                          options={(options?.enhancement?.upscale_models ?? []).map(
+                            (model) => ({ value: model, label: model }),
+                          )}
+                          invalid={Boolean(
+                            displayedError("modelUpscaleModel"),
+                          )}
+                          describedBy={controlDescription(
+                            "model-upscale-model",
+                            displayedError("modelUpscaleModel"),
+                          )}
+                        />
+                      </Field>
+                      <Field
+                        id="model-upscale-resolution"
+                        label={c("Output longest side")}
+                        inline
+                        error={
+                          displayedError("modelUpscaleResolution") ??
+                          displayedError("modelUpscaleEnabled")
+                        }
+                        className="field--wide"
+                      >
+                        <input
+                          id="model-upscale-resolution"
+                          type="number"
+                          min="64"
+                          max="4096"
+                          step="1"
+                          value={values.modelUpscaleResolution}
+                          onChange={(event) =>
+                            setEnhancementField(
+                              "modelUpscaleResolution",
+                              event.target.value,
+                            )
+                          }
+                          onBlur={() => touch("modelUpscaleResolution")}
+                          aria-invalid={Boolean(
+                            displayedError("modelUpscaleResolution"),
+                          )}
+                          aria-describedby={controlDescription(
+                            "model-upscale-resolution",
+                            displayedError("modelUpscaleResolution") ??
+                              displayedError("modelUpscaleEnabled"),
+                          )}
+                        />
+                      </Field>
+                    </>
+                  )}
                   {values.tiledRedrawEnabled && (
                     <Field
                       id="color-match-enabled"
@@ -4324,7 +4403,7 @@ function CreateViewComponent({
               <SettingsSection
                 id="settings-delivery"
                 title={c("Finishing & safety checks")}
-                summary={`${c(values.anatomyReview ? "Anatomy check on" : "Anatomy check off")} · ${c(values.finalCleanup ? "Artifact cleanup on" : "Artifact cleanup off")} · ${c(values.tonalBalance ? "Tonal correction on" : "Tonal correction off")} · ${outputFormatLabel}`}
+                summary={`${c(values.anatomyReview ? "Anatomy check on" : "Anatomy check off")} · ${c(values.finalCleanup ? "Artifact cleanup on" : "Artifact cleanup off")} · ${c(values.tonalBalance ? "Tonal correction on" : "Tonal correction off")}${values.dlss5Enabled ? " · DLSS 5" : ""} · ${outputFormatLabel}`}
                 open={openSettings.has("delivery")}
                 onToggle={() => toggleSettings("delivery")}
               >
@@ -4457,6 +4536,71 @@ function CreateViewComponent({
                       <span>{c(values.tonalBalance ? "On" : "Off")}</span>
                     </label>
                   </Field>
+
+                  <Field
+                    id="dlss5-enabled"
+                    label={c("DLSS 5 final enhancement")}
+                    inline
+                    optional
+                    error={displayedError("dlss5Enabled")}
+                    hint={c(
+                      "Runs DLSS5NR after all other processing, without changing image size. Requires locally installed weights.",
+                    )}
+                    className="field--wide"
+                  >
+                    <label className="field__switch" htmlFor="dlss5-enabled">
+                      <input
+                        id="dlss5-enabled"
+                        type="checkbox"
+                        checked={values.dlss5Enabled}
+                        onChange={(event) =>
+                          setEnhancementField("dlss5Enabled", event.target.checked)
+                        }
+                        aria-invalid={Boolean(displayedError("dlss5Enabled"))}
+                        aria-describedby={controlDescription(
+                          "dlss5-enabled",
+                          displayedError("dlss5Enabled"),
+                          c(
+                            "Runs DLSS5NR after all other processing, without changing image size. Requires locally installed weights.",
+                          ),
+                        )}
+                      />
+                      <span>{c(values.dlss5Enabled ? "On" : "Off")}</span>
+                    </label>
+                  </Field>
+                  {values.dlss5Enabled && (
+                    <Field
+                      id="dlss5-intensity"
+                      label={c("DLSS 5 intensity")}
+                      inline
+                      error={displayedError("dlss5Intensity")}
+                      hint={c(
+                        "1 is the natural preset. Lower values preserve more of the source; 0 leaves it unchanged.",
+                      )}
+                      className="field--wide"
+                    >
+                      <input
+                        id="dlss5-intensity"
+                        type="number"
+                        min="0"
+                        max="2"
+                        step="0.1"
+                        value={values.dlss5Intensity}
+                        onChange={(event) =>
+                          setEnhancementField("dlss5Intensity", event.target.value)
+                        }
+                        onBlur={() => touch("dlss5Intensity")}
+                        aria-invalid={Boolean(displayedError("dlss5Intensity"))}
+                        aria-describedby={controlDescription(
+                          "dlss5-intensity",
+                          displayedError("dlss5Intensity"),
+                          c(
+                            "1 is the natural preset. Lower values preserve more of the source; 0 leaves it unchanged.",
+                          ),
+                        )}
+                      />
+                    </Field>
+                  )}
 
                   <Field
                     id="output-format"

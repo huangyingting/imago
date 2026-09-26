@@ -7,6 +7,16 @@ export type ComposerTranslate = (
 ) => string;
 
 const ZH_COMPOSER_TEXT: Record<string, string> = {
+  "Model upscale + DLSS 5": "模型放大 + DLSS 5",
+  "Upscale directly to 4K, then enhance with DLSS5NR": "直接使用模型放大至 4K，再以 DLSS5NR 增强",
+  "Upscale model": "放大模型",
+  "Output longest side": "输出长边",
+  "DLSS 5 final enhancement": "DLSS 5 最终增强",
+  "DLSS 5 intensity": "DLSS 5 强度",
+  "Runs DLSS5NR after all other processing, without changing image size. Requires locally installed weights.":
+    "在所有其他处理后运行 DLSS5NR，不改变图像尺寸。需要本地安装模型权重。",
+  "1 is the natural preset. Lower values preserve more of the source; 0 leaves it unchanged.":
+    "1 为自然预设。较低的值保留更多原图特征；0 表示不做改变。",
   "About {label}": "关于{label}",
   Optional: "可选",
   "Neutral 0": "中性 0",

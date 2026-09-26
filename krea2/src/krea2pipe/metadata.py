@@ -22,9 +22,9 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 READABLE_SCHEMA_VERSIONS = frozenset(
-    {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, SCHEMA_VERSION}
+    {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, SCHEMA_VERSION}
 )
 PNG_KEY = "krea2pipe"
 
@@ -367,6 +367,24 @@ def build_generation_manifest(
             },
         },
         "stages": {
+            "model_upscale": {
+                "enabled": cfg.run_model_upscale,
+                "model": _model_id(cfg.model_upscale_name),
+                "resolution": cfg.model_upscale_resolution,
+            },
+            "dlss5": {
+                "enabled": cfg.run_dlss5,
+                "intensity": cfg.dlss5_intensity,
+                "model": "dlss5nr.safetensors",
+                "seed": cfg.seed & 0xFFFFFFFF,
+                "seed_policy": "(generation_seed + batch_index) mod 2^32",
+                "style": 0,
+                "tone": 1.0,
+                "structure": 1.0,
+                "skin": -1.0,
+                "auto_mask": True,
+                "quantize_activations": False,
+            },
             "tiled_redraw": {
                 "enabled": cfg.run_tiled_redraw,
                 "seed": cfg.tiled_redraw_seed,

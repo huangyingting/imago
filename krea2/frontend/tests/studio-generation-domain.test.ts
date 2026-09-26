@@ -55,6 +55,48 @@ const FORM: GenerationFormValues = {
 };
 
 describe("StudioGenerationSpec", () => {
+  it("round-trips DLSS and direct upscaling through jobs and named recipes", () => {
+    const form = {
+      ...FORM,
+      modelUpscaleEnabled: true,
+      modelUpscaleModel: "direct.pth",
+      modelUpscaleResolution: "3072",
+      seedvr2Enabled: false,
+      blendEnabled: false,
+      dlss5Enabled: true,
+      dlss5Intensity: "0.7",
+    };
+    const spec = generationSpecFromForm(form);
+    expect(generationFormFromSpec(spec)).toEqual(form);
+    const settings = recipeSettingsFromGenerationSpec(spec);
+    expect(settings.enhancement?.model_upscale).toEqual({
+      enabled: true, model: "direct.pth", resolution: 3072,
+    });
+    expect(settings.enhancement?.dlss5).toEqual({ enabled: true, intensity: 0.7 });
+    expect(recipeSettingsFromGenerationSpec(
+      generationSpecFromRecipeSettings(settings, generationSpecFromForm(FORM)),
+    )).toEqual(settings);
+    const submission = jobSubmissionFromGenerationSpec(spec);
+    expect(jobSubmissionFromGenerationSpec(
+      generationSpecFromJobSubmission(submission, generationSpecFromForm(FORM)),
+    )).toEqual(submission);
+    expect(canonicalRecipeFingerprint(form)).not.toBe(canonicalRecipeFingerprint({
+      ...form, dlss5Enabled: false,
+    }));
+  });
+
+  it("does not inherit DLSS or direct upscaling from legacy recipes", () => {
+    const previous = generationSpecFromForm({
+      ...FORM, dlss5Enabled: true, modelUpscaleEnabled: true,
+    });
+    const settings = recipeSettingsFromGenerationSpec(previous);
+    delete settings.enhancement?.dlss5;
+    delete settings.enhancement?.model_upscale;
+    const restored = generationSpecFromRecipeSettings(settings, previous);
+    expect(restored.postprocess.dlss5.enabled).toBe(false);
+    expect(restored.postprocess.modelUpscale.enabled).toBe(false);
+  });
+
   it("round-trips every flat form field through the versioned nested model", () => {
     const spec = generationSpecFromForm(FORM);
 

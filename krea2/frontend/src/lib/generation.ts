@@ -144,6 +144,11 @@ export interface GenerationFormValues {
   blendRefinerModel: string;
   blendFactor: string;
   blendMode: string;
+  modelUpscaleEnabled: boolean;
+  modelUpscaleModel: string;
+  modelUpscaleResolution: string;
+  dlss5Enabled: boolean;
+  dlss5Intensity: string;
 }
 
 interface OutputSizeValues {
@@ -154,6 +159,8 @@ interface OutputSizeValues {
   seedvr2Enabled: boolean;
   seedvr2Resolution: string | number;
   seedvr2MaxResolution: string | number;
+  modelUpscaleEnabled?: boolean;
+  modelUpscaleResolution?: string | number;
 }
 
 function roundTiesToEven(value: number): number {
@@ -183,6 +190,13 @@ export function expectedOutputSize(
     if (!Number.isFinite(factor) || factor <= 0) return null;
     width = roundTiesToEven((width * factor) / 8) * 8;
     height = roundTiesToEven((height * factor) / 8) * 8;
+  }
+  if (values.modelUpscaleEnabled) {
+    const target = Number(values.modelUpscaleResolution);
+    if (!Number.isInteger(target) || target < 64 || target > 4096) return null;
+    const scale = target / Math.max(width, height);
+    width = Math.max(1, roundTiesToEven(width * scale));
+    height = Math.max(1, roundTiesToEven(height * scale));
   }
   if (values.seedvr2Enabled) {
     const target = Number(values.seedvr2Resolution);
@@ -346,6 +360,11 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   blendRefinerModel: "1xSkinContrast-SuperUltraCompact.pth",
   blendFactor: "0.4",
   blendMode: "normal",
+  modelUpscaleEnabled: false,
+  modelUpscaleModel: "4xNomosWebPhoto_RealPLKSR.pth",
+  modelUpscaleResolution: "4096",
+  dlss5Enabled: false,
+  dlss5Intensity: "1",
 };
 
 export function generationFormFromEnhancement(
@@ -377,6 +396,11 @@ export function generationFormFromEnhancement(
   | "blendRefinerModel"
   | "blendFactor"
   | "blendMode"
+  | "modelUpscaleEnabled"
+  | "modelUpscaleModel"
+  | "modelUpscaleResolution"
+  | "dlss5Enabled"
+  | "dlss5Intensity"
 > {
   return {
     enhancementPreset: enhancement.preset,
@@ -406,6 +430,12 @@ export function generationFormFromEnhancement(
     blendRefinerModel: enhancement.blend.refiner_model ?? "",
     blendFactor: String(enhancement.blend.factor),
     blendMode: enhancement.blend.mode,
+    modelUpscaleEnabled: enhancement.model_upscale?.enabled ?? false,
+    modelUpscaleModel: enhancement.model_upscale?.model ??
+      INITIAL_GENERATION_FORM.modelUpscaleModel,
+    modelUpscaleResolution: String(enhancement.model_upscale?.resolution ?? 4096),
+    dlss5Enabled: enhancement.dlss5?.enabled ?? false,
+    dlss5Intensity: String(enhancement.dlss5?.intensity ?? 1),
   };
 }
 
@@ -568,6 +598,8 @@ export function generationRemixFromMetadata(
 
   const values: Partial<GenerationFormValues> = {
     prompt: positive,
+    modelUpscaleEnabled: false,
+    dlss5Enabled: false,
     // Experimental anatomy screening must never be re-enabled implicitly by
     // historical metadata.
     anatomyReview: false,
@@ -796,6 +828,29 @@ export function generationRemixFromMetadata(
     );
   }
 
+  const modelUpscale = isRecord(stages?.model_upscale) ? stages.model_upscale : null;
+  const directModel = compatibleModel(modelUpscale?.model);
+  const directResolution = compatibleInteger(modelUpscale?.resolution, 64, 4096);
+  if (
+    typeof modelUpscale?.enabled === "boolean" &&
+    directModel !== null &&
+    directResolution !== null
+  ) {
+    values.modelUpscaleEnabled = modelUpscale.enabled;
+    values.modelUpscaleModel = directModel;
+    values.modelUpscaleResolution = String(directResolution);
+  }
+  const dlss5 = isRecord(stages?.dlss5) ? stages.dlss5 : null;
+  if (
+    typeof dlss5?.enabled === "boolean" &&
+    typeof dlss5.intensity === "number" &&
+    Number.isFinite(dlss5.intensity) &&
+    dlss5.intensity >= 0 && dlss5.intensity <= 2
+  ) {
+    values.dlss5Enabled = dlss5.enabled;
+    values.dlss5Intensity = String(dlss5.intensity);
+  }
+
   const guidance = isRecord(base?.negative_guidance)
     ? base.negative_guidance
     : null;
@@ -845,7 +900,7 @@ export function generationRemixFromMetadata(
 
 /**
  * Rebuilds a job's original submission so a failed render can be retried
- * byte-for-byte instead of being retyped.
+ * with its original settings instead of being retyped.
  */
 export function jobResubmission(job: Job): JobSubmission | null {
   const prompt = job.request.prompt.trim();
@@ -854,7 +909,15 @@ export function jobResubmission(job: Job): JobSubmission | null {
   }
   const submission: JobSubmission = { prompt };
   if (job.request.enhancement) {
-    submission.enhancement = structuredClone(job.request.enhancement);
+    submission.enhancement = {
+      model_upscale: {
+        enabled: false,
+        model: INITIAL_GENERATION_FORM.modelUpscaleModel,
+        resolution: 4096,
+      },
+      dlss5: { enabled: false, intensity: 1 },
+      ...structuredClone(job.request.enhancement),
+    };
   }
   if (job.request.identity) {
     submission.identity = { ...job.request.identity };
@@ -1396,6 +1459,25 @@ function validateEnhancement(
   );
   const blendFactor = number("blendFactor", "Blend strength", 0, 1);
   const blendMode = requiredText("blendMode", "Blend mode");
+  const directModel = model("modelUpscaleModel", "Direct upscaler");
+  const directResolution = number(
+    "modelUpscaleResolution", "Model upscale target", 64, 4096, true,
+  );
+  const dlss5Intensity = number("dlss5Intensity", "DLSS 5 intensity", 0, 2);
+  if (
+    values.modelUpscaleEnabled &&
+    (values.tiledRedrawEnabled || values.seedvr2Enabled || values.blendEnabled)
+  ) {
+    errors.modelUpscaleEnabled =
+      "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.";
+  }
+  const outputSize = expectedOutputSize(values);
+  if (
+    values.dlss5Enabled && Number(values.dlss5Intensity) > 0 &&
+    outputSize && Math.min(outputSize.width, outputSize.height) < 33
+  ) {
+    errors.dlss5Enabled = "DLSS 5 needs at least 33 pixels on each output side.";
+  }
   if (values.colorMatchEnabled && !values.tiledRedrawEnabled) {
     errors.colorMatchEnabled = "ColorMatch requires tiled redraw.";
   }
@@ -1431,13 +1513,25 @@ function validateEnhancement(
     seedvr2Seed === null ||
     blendModel === null ||
     blendFactor === null ||
-    blendMode === null
+    blendMode === null ||
+    directModel === null ||
+    directResolution === null ||
+    dlss5Intensity === null
   ) {
     return null;
   }
   return {
     preset: values.enhancementPreset || "custom",
     ...(revision === null ? {} : { revision }),
+    model_upscale: {
+      enabled: values.modelUpscaleEnabled,
+      model: directModel,
+      resolution: directResolution,
+    },
+    dlss5: {
+      enabled: values.dlss5Enabled,
+      intensity: dlss5Intensity,
+    },
     tiled_redraw: {
       enabled: values.tiledRedrawEnabled,
       upscale_model: tiledModel,
@@ -1473,6 +1567,10 @@ function validateEnhancement(
 }
 
 const ZH_GENERATION_ERRORS: Record<string, string> = {
+  "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.":
+    "模型直接放大不能与分块重绘、SeedVR2 或混合同时启用。",
+  "DLSS 5 needs at least 33 pixels on each output side.":
+    "DLSS 5 要求输出图像的每一边至少为 33 像素。",
   "Fast performance and Explore variation cannot be combined.":
     "快速性能与探索变化不能同时启用。",
   "Explore variation uses the base model without LoRAs.":

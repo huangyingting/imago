@@ -173,6 +173,15 @@ export interface EnhancementSettings {
   color_match: ColorMatchSettings;
   seedvr2: SeedVR2Settings;
   blend: BlendSettings;
+  model_upscale?: {
+    enabled: boolean;
+    model: string;
+    resolution: number;
+  };
+  dlss5?: {
+    enabled: boolean;
+    intensity: number;
+  };
 }
 
 export type PerformanceMode = "standard" | "fast";

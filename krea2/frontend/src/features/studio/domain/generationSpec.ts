@@ -60,6 +60,15 @@ export interface StudioGenerationSpec {
       strength: string;
     };
     tonalBalance: boolean;
+    modelUpscale: {
+      enabled: boolean;
+      model: string;
+      resolution: string;
+    };
+    dlss5: {
+      enabled: boolean;
+      intensity: string;
+    };
     tiledRedraw: {
       enabled: boolean;
       upscaleModel: string;
@@ -157,6 +166,15 @@ export function generationSpecFromForm(
         strength: values.finalCleanupStrength,
       },
       tonalBalance: values.tonalBalance,
+      modelUpscale: {
+        enabled: values.modelUpscaleEnabled,
+        model: values.modelUpscaleModel,
+        resolution: values.modelUpscaleResolution,
+      },
+      dlss5: {
+        enabled: values.dlss5Enabled,
+        intensity: values.dlss5Intensity,
+      },
       tiledRedraw: {
         enabled: values.tiledRedrawEnabled,
         upscaleModel: values.tiledRedrawUpscaleModel,
@@ -229,6 +247,11 @@ export function generationFormFromSpec(
     finalCleanup: spec.postprocess.finalCleanup.enabled,
     finalCleanupStrength: spec.postprocess.finalCleanup.strength,
     tonalBalance: spec.postprocess.tonalBalance,
+    modelUpscaleEnabled: spec.postprocess.modelUpscale.enabled,
+    modelUpscaleModel: spec.postprocess.modelUpscale.model,
+    modelUpscaleResolution: spec.postprocess.modelUpscale.resolution,
+    dlss5Enabled: spec.postprocess.dlss5.enabled,
+    dlss5Intensity: spec.postprocess.dlss5.intensity,
     enhancementPreset: spec.postprocess.preset.id,
     enhancementRevision: spec.postprocess.preset.revision,
     tiledRedrawEnabled: spec.postprocess.tiledRedraw.enabled,
@@ -265,6 +288,15 @@ function enhancementFromSpec(
   const postprocess = spec.postprocess;
   return {
     preset: postprocess.preset.id || "custom",
+    model_upscale: {
+      enabled: postprocess.modelUpscale.enabled,
+      model: postprocess.modelUpscale.model,
+      resolution: Number(postprocess.modelUpscale.resolution),
+    },
+    dlss5: {
+      enabled: postprocess.dlss5.enabled,
+      intensity: Number(postprocess.dlss5.intensity),
+    },
     ...(postprocess.preset.id !== "custom" && postprocess.preset.revision
       ? { revision: Number(postprocess.preset.revision) }
       : {}),

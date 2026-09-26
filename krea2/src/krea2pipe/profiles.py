@@ -139,6 +139,11 @@ _ENHANCEMENT_VALUES = {
     "blend-refiner-model": "1xSkinContrast-SuperUltraCompact.pth",
     "blend-factor": 0.4,
     "blend-mode": "normal",
+    "run-model-upscale": False,
+    "model-upscale-model": "4xNomosWebPhoto_RealPLKSR.pth",
+    "model-upscale-resolution": 4096,
+    "run-dlss5": False,
+    "dlss5-intensity": 1.0,
 }
 
 _IDENTITY_EDIT = {
@@ -200,6 +205,17 @@ def _enhancement(**updates: Any) -> dict[str, Any]:
 
 
 _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
+    "model-upscale-dlss5": {
+        1: EnhancementPreset(
+            name="model-upscale-dlss5",
+            revision=1,
+            label="Model upscale + DLSS 5",
+            description="Upscale directly to 4K, then enhance with DLSS5NR",
+            values=_enhancement(
+                **{"run-model-upscale": True, "run-dlss5": True},
+            ),
+        ),
+    },
     "base-only": {
         1: EnhancementPreset(
             name="base-only",
@@ -327,6 +343,17 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
 }
 
 _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
+    "model-upscale-dlss5": {
+        1: ServiceProfile(
+            name="model-upscale-dlss5",
+            revision=1,
+            description="Base generation with direct model upscale and final DLSS5NR",
+            base_profile=DEFAULT_BASE_PROFILE,
+            base_revision=1,
+            enhancement_preset="model-upscale-dlss5",
+            enhancement_revision=1,
+        ),
+    },
     "visual-relay": {
         1: ServiceProfile(
             name="visual-relay",

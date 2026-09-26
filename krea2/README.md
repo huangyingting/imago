@@ -267,6 +267,8 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
 | `SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors` | Optional mixed-FP8 SeedVR2 7B DiT |
 | `SEEDVR2/ema_vae_fp16.safetensors` | SeedVR2 video VAE |
+| `DLSS5NR/dlss5nr.safetensors` | Optional locally supplied DLSS5NR weights |
+| `DLSS5NR/config.json` | Matching converted DLSS5NR architecture metadata |
 
 LoRA files use
 `<publisher>-<adapter>__vMAJOR.MINOR.PATCH.safetensors`: lowercase ASCII
@@ -519,7 +521,8 @@ pressure even though `auto` selects conversion on an otherwise free A100.
 Enable `tonal-balance = true` or select **Neutral tonal range** under Studio's
 **Delivery & safety** settings to preserve the image's colors while correcting
 a conservative global cast and extending its luminance to deep black and true
-white. The final stage runs after ColorMatch, SeedVR2, and blend. It transforms
+white. The stage runs after ColorMatch, SeedVR2, and blend, before optional
+DLSS5NR finishing. It transforms
 the image to D65 CIELAB, estimates a bounded cast only from near-neutral
 midtones, retains the relative chroma of colored areas, and stretches the 0.5th
 and 99.5th lightness percentiles independently for each image. Chroma tapers
@@ -564,6 +567,65 @@ The default strength of `0.4` was selected from native 4096×4096 output
 comparisons. The feature remains disabled by default. Lower strengths are more
 conservative; values above `0.4` can soften fine fabric and surface texture.
 When enabled on a CUDA worker, filtering runs on the configured GPU.
+
+### DLSS 5 final enhancement
+
+**DLSS 5 final enhancement** in Studio's **Finishing & safety checks** appends
+a same-resolution DLSS5NR pass after every other stage, including cleanup and
+tonal correction. It is off by default. Intensity is the only exposed neural
+control: `1` uses the upstream natural preset, smaller values retain more of
+the source, and `0` is an exact no-op. The fixed conditioning is style 0, tone
+1, structure 1, automatic skin and mask. Each image uses the low 32 bits of
+`generation_seed + batch_index`, so retries remain deterministic.
+
+This is the MIT-licensed independent **DLSS5NR-PyTorch** port, not NVIDIA's
+official DLSS SDK, frame generation, or a temporal game integration.
+The port lives in `src/krea2pipe/dlss5nr/`; attribution and the exact upstream
+revision are in `THIRD_PARTY_NOTICES.md`. It uses native FP16 on CUDA (Ampere
+or newer) and FP32 on CPU, independently of the generation model's dtype.
+Images are processed sequentially as whole fields without quality-changing
+tiling or resizing. Upstream measured about 29 GiB peak CUDA allocation for
+4096×4096; resident generation models need additional memory. CPU is a slow
+compatibility path. Each final image side must be at least 33 pixels.
+
+Supply locally converted weights you are authorized to use:
+
+```text
+MODEL_ROOT/DLSS5NR/dlss5nr.safetensors
+MODEL_ROOT/DLSS5NR/config.json
+```
+
+No weights, proprietary DLLs or SDK files are bundled or downloaded. Missing
+resources fail before generation when the stage is enabled; disabled DLSS
+does not load or require them. For a local converted checkout, copy its
+`models/dlss5nr.safetensors` and `models/config.json` into this directory.
+
+Studio's **Output processing → Model upscale + DLSS 5** preset uses the
+selected Spandrel model (Nomos by default), resizes its result with Lanczos
+to a 4096-pixel longest side, then runs DLSS5NR. It bypasses tiled diffusion,
+ColorMatch, SeedVR2 and blend. Its model and output longest side can be changed
+in **Image pipeline**; save it as a new named recipe to retain those choices.
+Existing recipes and the immutable Original remain unchanged.
+
+The same packaged recipe is available as the service profile
+`model-upscale-dlss5`. To append DLSS to another profile, use explicit overrides:
+
+```toml
+[pipeline-overrides]
+run-dlss5 = true
+dlss5-intensity = 1.0
+```
+
+The public CLI remains TOML-driven; select the packaged recipe with
+`krea2pipe --config FILE --apply-profile model-upscale-dlss5`. Custom direct
+upscaling uses `run-model-upscale`, `model-upscale-model`, and
+`model-upscale-resolution` in `[pipeline-overrides]`, with tiled redraw,
+SeedVR2 and blend disabled. The job API accepts
+`"enhancement": {"preset": "model-upscale-dlss5"}`, or adds
+`"dlss5": {"enabled": true, "intensity": 1}` to any existing enhancement.
+Custom stage settings use `"model_upscale": {"enabled": true, "model":
+"4xNomosWebPhoto_RealPLKSR.pth", "resolution": 4096}`. Both stages round-trip
+through recipes, queue snapshots, embedded image metadata and Remix.
 
 ### SeedVR2
 
@@ -1874,7 +1936,8 @@ detail** continues through SeedVR2 with a 4096 long-edge cap and the active
 Nomos blend at factor 0.4; the bypassed SkinContrast branch from the source
 workflow is not reproduced. Studio shows the calculated final output dimensions
 directly below the ratio and preset while keeping base pixels, stage toggles,
-models, factors, and other enhancement parameters internal.
+models, factors, and other enhancement parameters internal, except the direct
+model-upscale recipe's model and output longest side.
 When the selected preset includes the final blend, a compact read-only blend
 row appears in the same **Image pipeline** section; presets without that
 stage omit the row entirely.
