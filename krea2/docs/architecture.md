@@ -249,15 +249,25 @@ Conditioning ownership remains explicit:
 
 Style Reference images are transient job-owned inputs. They are stored in the
 existing managed-reference store and retained while a job is queued or running,
-but never become recipe data. The request envelope and generation manifest use
-schema 12; the submitted-job SQLite schema remains version 2 and needs no data
-migration. Compare and MCP intentionally remain direct-text-only.
+but never become recipe data. Schema 12 introduced this protocol. The request
+envelope and generation manifest now use schema 13 for optional direct model
+upscaling and DLSS5NR finishing; schema 12 remains readable, with the new stages
+disabled when absent. The submitted-job SQLite schema remains version 2 and
+needs no data migration. Compare and MCP intentionally remain direct-text-only.
 
-Five service profiles are exposed publicly: `fast`, `balanced`,
-`maximum-detail`, `visual-relay`, and `visual-relay-4k`. Semantic Fast
+Six service profiles are exposed publicly: `fast`, `balanced`,
+`maximum-detail`, `visual-relay`, `visual-relay-4k`, and `model-upscale-dlss5`. Semantic Fast
 performance is an intent axis within compatible direct-text profiles, not the
 same concept as the historical `fast` service bundle. Identity Edit is an
 independent layer that can be enabled on compatible non-tiled profiles.
+
+`finish.model-upscale` is an alternative to tiled redraw/SeedVR2/blend, using
+Spandrel followed by an aspect-preserving Lanczos resize. `finish.dlss5` is
+independent and always last, after cleanup and tonal balance. The MIT-licensed
+DLSS5NR graph is ported locally, runs one image at a time, and uses fixed
+natural conditioning plus a recipe-owned intensity. Its weights stay outside
+the package under `model-root/DLSS5NR`. Neither new stage is enabled in existing
+profiles or historical custom recipes.
 
 ### Validation and preflight
 

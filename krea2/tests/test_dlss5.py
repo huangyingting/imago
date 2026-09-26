@@ -1,0 +1,317 @@
+from dataclasses import replace
+import json
+import os
+
+import pytest
+import torch
+
+from krea2pipe import dlss5, jobs, metadata, resolution, upscale, workflow
+from krea2pipe.dlss5nr import geometry_from_valid
+from krea2pipe.dlss5nr.preprocess import make_features
+from krea2pipe.jobs import InvalidJobRequest, JobEnhancement
+from krea2pipe.planning import CAPABILITIES, resolve_execution_plan
+from krea2pipe.recipes import RecipeStore
+from krea2pipe.validation import validate_enhancement_models, validate_settings
+
+
+def config(**updates):
+    return workflow.WorkflowConfig(
+        device="cpu", width=64, height=96, loras=[],
+        run_seedvr2=False, run_blend=False, **updates,
+    )
+
+
+@pytest.mark.parametrize("intensity", [-0.1, 2.1, True, float("nan"), float("inf")])
+def test_dlss_rejects_invalid_intensity(intensity):
+    with pytest.raises(ValueError, match="dlss5-intensity"):
+        validate_settings(config(dlss5_intensity=intensity))
+
+
+def test_disabled_dlss_requires_no_files_and_zero_intensity_is_exact(tmp_path):
+    validate_enhancement_models(config(model_root=str(tmp_path)))
+    image = torch.rand(2, 32, 40, 4)
+    assert dlss5.enhance(
+        image, model_root=str(tmp_path), device="cpu", intensity=0
+    ) is image
+    with pytest.raises(FileNotFoundError, match="DLSS 5 checkpoint"):
+        validate_enhancement_models(config(
+            model_root=str(tmp_path), run_dlss5=True,
+        ))
+
+
+def test_features_preserve_upstream_geometry_and_natural_conditioning():
+    geometry = geometry_from_valid(65, 97)
+    assert (geometry.full_width, geometry.full_height) == (320, 320)
+    image = torch.full((97, 65, 3), 0.5)
+    features = make_features(image, geometry, seed=7)
+    assert features.shape == (320, 320, 16)
+    assert torch.equal(features, make_features(image, geometry, seed=7))
+    assert not torch.equal(features, make_features(image, geometry, seed=8))
+    assert torch.all(features[..., 4:10] == 0)
+    assert torch.all(features[..., 10] == 0)
+    assert torch.all(features[..., 11:15] == 1)
+    assert torch.all(features[..., 15] == 0)
+
+
+def test_enhance_batches_sequentially_preserving_alpha_and_wrapping_seed(
+    monkeypatch, tmp_path,
+):
+    calls = []
+    weights = tmp_path / "weights"
+    weights.touch()
+    monkeypatch.setattr(dlss5, "require_models", lambda _root: (str(weights), str(weights)))
+
+    class Model:
+        def __call__(self, features, geometry):
+            calls.append(("forward", features.shape, geometry.valid_width))
+            assert torch.is_inference_mode_enabled()
+            return torch.zeros(geometry.full_height, geometry.full_width, 4)
+
+        def render(self, image, head, geometry, intensity):
+            calls.append(("render", intensity))
+            return image[..., :3] * intensity
+
+    monkeypatch.setattr(dlss5, "_load_model", lambda *_args: Model())
+    from krea2pipe.dlss5nr import preprocess
+
+    original_features = preprocess.make_features
+
+    def features(*args, **kwargs):
+        calls.append(("seed", kwargs["seed"]))
+        return original_features(*args, **kwargs)
+
+    monkeypatch.setattr(preprocess, "make_features", features)
+    image = torch.rand(2, 97, 65, 4)
+    result = dlss5.enhance(
+        image, model_root=str(tmp_path), device="cpu",
+        intensity=0.5, seed=2**64 - 1,
+    )
+    assert result.shape == image.shape
+    assert torch.equal(result[..., 3], image[..., 3])
+    assert torch.equal(result[..., :3], image[..., :3] * 0.5)
+    assert [item for item in calls if item[0] == "seed"] == [
+        ("seed", 2**32 - 1), ("seed", 0),
+    ]
+    assert [item[0] for item in calls] == [
+        "seed", "forward", "render", "seed", "forward", "render",
+    ]
+
+
+def test_direct_upscale_preserves_ratio_and_configured_device(monkeypatch):
+    devices = []
+
+    def run(_model, image, *, device):
+        devices.append(device)
+        return image.repeat_interleave(4, 1).repeat_interleave(4, 2)
+
+    monkeypatch.setattr(upscale, "upscale_with_model", run)
+    source = torch.rand(1, 96, 64, 3)
+    output = upscale.upscale_to_resolution(object(), source, 192, device="cpu")
+    assert output.shape == (1, 192, 128, 3)
+    assert devices == ["cpu"]
+    assert resolution.expected_output_dimensions(
+        64, 96, tiled_redraw_enabled=False, tiled_redraw_upscale_by=2,
+        seedvr2_enabled=False, seedvr2_resolution=4096,
+        seedvr2_max_resolution=4096, model_upscale_enabled=True,
+        model_upscale_resolution=192,
+    ) == (128, 192)
+
+
+def test_dlss_is_last_after_upscale_cleanup_and_tonal_balance(monkeypatch):
+    cfg = config(
+        run_model_upscale=True, model_upscale_resolution=192,
+        run_final_cleanup=True, run_tonal_balance=True, run_dlss5=True,
+    )
+    plan = resolve_execution_plan(cfg)
+    assert [stage.stage_id for stage in plan.finish] == [
+        "model-upscale", "cleanup", "tonal-balance", "dlss5",
+    ]
+    assert "finish.model-upscale" in CAPABILITIES
+    assert "finish.dlss5" in CAPABILITIES
+    calls = []
+    monkeypatch.setattr(workflow, "_cached_upscale_model", lambda *_args: object())
+
+    def direct(_model, image, size, **kwargs):
+        calls.append("upscale")
+        assert size == 192 and kwargs["device"] == "cpu"
+        return torch.zeros(1, 192, 128, 3)
+
+    def finish(name):
+        def run(image, *_args, **_kwargs):
+            calls.append(name)
+            return image + 0.1
+        return run
+
+    monkeypatch.setattr(upscale, "upscale_to_resolution", direct)
+    monkeypatch.setattr(workflow.final_cleanup, "finish", finish("cleanup"))
+    monkeypatch.setattr(workflow.tonal_balance, "finish", finish("tonal"))
+    monkeypatch.setattr(dlss5, "enhance", finish("dlss"))
+    stages, timings = {}, {}
+    result = workflow._run_nondiffusion_enhancements(
+        cfg, plan, torch.zeros(1, 96, 64, 3),
+        stages, timings, lambda _message: None, 64, 96,
+    )
+    assert calls == ["upscale", "cleanup", "tonal", "dlss"]
+    assert result.shape == (1, 192, 128, 3)
+    assert torch.allclose(result, torch.full_like(result, 0.3))
+    assert list(stages) == ["model_upscale", "final_cleanup", "tonal_balance", "dlss5"]
+    assert list(timings) == list(stages)
+
+
+def test_preset_and_explicit_final_dlss_round_trip():
+    base = config()
+    preset = JobEnhancement.from_json({"preset": "model-upscale-dlss5"}, base)
+    cfg = preset.apply(base, validate_resources=False)
+    assert cfg.run_model_upscale and cfg.run_dlss5
+    assert not any((cfg.run_tiled_redraw, cfg.run_color_match, cfg.run_seedvr2, cfg.run_blend))
+    assert JobEnhancement.from_config(cfg).as_json() == preset.as_json()
+    restored = jobs._restore_config(jobs._snapshot_config(cfg))
+    assert restored == cfg
+    final = JobEnhancement.from_json(
+        {"preset": "seedvr2-blend", "dlss5": {"enabled": True, "intensity": 0.5}},
+        base,
+    ).apply(base, validate_resources=False)
+    assert final.run_dlss5 and final.run_seedvr2 and final.run_blend
+    assert final.dlss5_intensity == 0.5
+
+
+@pytest.mark.parametrize("stage", [
+    {"dlss5": {"enabled": "true"}},
+    {"dlss5": {"intensity": float("nan")}},
+    {"dlss5": {"intensity": 3}},
+    {"dlss5": {"unknown": 1}},
+    {"model_upscale": {"enabled": True, "model": "../outside.pth"}},
+    {"model_upscale": {"enabled": True, "resolution": 4097}},
+    {"model_upscale": {"enabled": True}, "seedvr2": {"enabled": True}},
+])
+def test_invalid_job_enhancement_is_rejected(stage):
+    with pytest.raises(InvalidJobRequest):
+        JobEnhancement.from_json(
+            {"preset": "base-only", **stage}, config()
+        ).apply(config(), validate_resources=False)
+
+
+def test_dlss_rejects_tiny_final_output_before_generation():
+    with pytest.raises(ValueError, match="at least 33"):
+        validate_settings(replace(config(run_dlss5=True), width=32))
+    validate_settings(replace(
+        config(run_dlss5=True, run_model_upscale=True),
+        width=32,
+    ))
+
+
+def test_old_custom_recipe_does_not_inherit_new_enabled_stages(tmp_path):
+    store = RecipeStore(tmp_path, initial_config=config())
+    old = store.get_default().as_json()
+    settings = {key: old[key] for key in ("params", "enhancement", "output")}
+    settings["enhancement"]["preset"] = "custom"
+    settings["enhancement"].pop("revision", None)
+    settings["enhancement"].pop("model_upscale")
+    settings["enhancement"].pop("dlss5")
+    from krea2pipe.recipes import normalize_settings
+
+    _, _, enhancement = normalize_settings(
+        settings, config(run_dlss5=True, run_model_upscale=True),
+    )
+    assert enhancement is not None
+    assert not enhancement.dlss5.enabled
+    assert not enhancement.model_upscale.enabled
+
+
+def test_named_recipe_and_queue_keep_dlss_settings_after_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs, "validate_enhancement_models", lambda _cfg: None)
+    base = config(job_output_dir=str(tmp_path / "output"))
+    enhancement = JobEnhancement.from_json(
+        {"preset": "model-upscale-dlss5", "dlss5": {"intensity": 0.7}}, base,
+    )
+    store = RecipeStore(tmp_path / "recipes", initial_config=base)
+    original = store.get_default()
+    recipe = store.create({
+        "name": "Model upscale + DLSS 5",
+        "params": original.settings["params"],
+        "output": original.settings["output"],
+        "enhancement": enhancement.as_json(),
+    })
+    reopened = RecipeStore(tmp_path / "recipes", initial_config=base)
+    assert next(
+        item for item in reopened.list() if item.recipe_id == recipe.recipe_id
+    ).settings == recipe.settings
+    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
+        submitted = queue.submit({
+            "prompt": "synthetic image",
+            "enhancement": enhancement.as_json(),
+        }, base)
+    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
+        recovered = queue.get(submitted.job_id)
+        rendered = recovered.render_config(replace(base, dlss5_intensity=1.9))
+        assert rendered.run_dlss5 and rendered.run_model_upscale
+        assert rendered.dlss5_intensity == 0.7
+        assert recovered.as_json()["effective"]["output"]["width"] == 2731
+        assert recovered.as_json()["effective"]["output"]["height"] == 4096
+
+
+def test_metadata_records_final_dlss_and_direct_model_settings():
+    cfg = config(
+        run_model_upscale=True, run_dlss5=True, dlss5_intensity=0.8,
+        seed=2**64 - 1,
+    )
+    manifest = metadata.build_generation_manifest(
+        cfg, "synthetic image", 64, 96,
+        execution_plan=resolve_execution_plan(cfg),
+    )
+    assert manifest["stages"]["dlss5"]["enabled"] is True
+    assert manifest["stages"]["dlss5"]["intensity"] == 0.8
+    assert manifest["stages"]["dlss5"]["seed"] == 2**32 - 1
+    assert manifest["stages"]["model_upscale"] == {
+        "enabled": True, "model": cfg.model_upscale_name, "resolution": 4096,
+    }
+    assert manifest["execution_plan"]["finish"][-1] == {"id": "dlss5", "revision": 1}
+
+
+def test_schema12_queue_does_not_inherit_new_stages(tmp_path):
+    base = config(job_output_dir=str(tmp_path / "output"))
+    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
+        submitted = queue.submit({"prompt": "old job"}, base)
+        request = json.loads(queue._db.execute(
+            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+            (submitted.job_id,),
+        ).fetchone()["request_json"])
+        request["schema_version"] = 12
+        for key in (
+            "run_dlss5", "dlss5_intensity", "run_model_upscale",
+            "model_upscale_name", "model_upscale_resolution",
+        ):
+            request["config"].pop(key)
+        request["enhancement"].pop("dlss5")
+        request["enhancement"].pop("model_upscale")
+        queue._db.execute(
+            "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
+            (json.dumps(request), submitted.job_id),
+        )
+        queue._db.commit()
+    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
+        recovered = queue.get(submitted.job_id)
+        rendered = recovered.render_config(replace(
+            base, run_dlss5=True, run_model_upscale=True,
+        ))
+        assert not rendered.run_dlss5 and not rendered.run_model_upscale
+        assert recovered.request_schema_version == 12
+
+
+@pytest.mark.skipif(
+    not os.environ.get("KREA2_DLSS5_MODEL_ROOT"),
+    reason="explicit local DLSS5NR weights required",
+)
+def test_real_weights_cuda_full_graph():
+    assert torch.cuda.is_available()
+    root = os.environ["KREA2_DLSS5_MODEL_ROOT"]
+    image = torch.rand(1, 97, 65, 4, generator=torch.Generator().manual_seed(7))
+    output = dlss5.enhance(image, model_root=root, device="cuda", seed=7)
+    repeated = dlss5.enhance(image, model_root=root, device="cuda", seed=7)
+    assert output.shape == image.shape
+    assert torch.isfinite(output).all()
+    assert 0 <= output.min() <= output.max() <= 1
+    assert torch.equal(output[..., 3], image[..., 3])
+    assert torch.equal(output, repeated)
+    assert not torch.equal(output[..., :3], image[..., :3])
+    dlss5._load_model.cache_clear()

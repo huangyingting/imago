@@ -209,8 +209,20 @@ def normalize_settings(
     enhancement = None
     if value.get("enhancement") is not None:
         try:
+            # Recipes saved before these opt-in stages existed must not inherit
+            # them from a subsequently selected service default.
+            raw_enhancement = value["enhancement"]
+            if (
+                isinstance(raw_enhancement, dict)
+                and raw_enhancement.get("preset", "custom") == "custom"
+            ):
+                raw_enhancement = {
+                    "model_upscale": {"enabled": False},
+                    "dlss5": {"enabled": False},
+                    **raw_enhancement,
+                }
             enhancement = JobEnhancement.from_json(
-                value["enhancement"],
+                raw_enhancement,
                 inherited,
             )
             enhancement.apply(

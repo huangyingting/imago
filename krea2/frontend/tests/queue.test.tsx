@@ -256,6 +256,52 @@ describe("QueuePanel", () => {
     load.mockRestore();
   });
 
+  it("reports direct upscale dimensions and the final DLSS stage", async () => {
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 0, running: 0, succeeded: 1, failed: 0 },
+      next_cursor: null,
+    });
+    const item = job();
+    item.effective!.output = { subdir: "" };
+    item.effective!.enhancement = {
+      preset: "model-upscale-dlss5",
+      revision: 1,
+      tiled_redraw: {
+        enabled: false, upscale_model: "nomos.pth", upscale_by: 2,
+        steps: 2, sampler: "euler", scheduler: "simple",
+        denoise: 0.1, traversal: "checkerboard", seed: 0,
+      },
+      color_match: { enabled: false, method: "hm-mkl-hm", strength: 0.22 },
+      seedvr2: {
+        enabled: false, model: "seedvr2.safetensors",
+        resolution: 4096, max_resolution: 4096, color_correction: "lab", seed: 0,
+      },
+      blend: {
+        enabled: false, upscale_model: "nomos.pth", refiner_model: null,
+        factor: 0.4, mode: "normal",
+      },
+      model_upscale: { enabled: true, model: "nomos.pth", resolution: 3072 },
+      dlss5: { enabled: true, intensity: 1 },
+    };
+    const harness = render(
+      <QueuePanel
+        acceptedJobs={[item]}
+        revision={0}
+        live
+        status={status()}
+        onOpenGallery={() => {}}
+      />,
+    );
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".job-row__summary")?.click();
+    });
+    expect(harness.container.textContent).toContain("Output size3072 × 3072");
+    expect(harness.container.textContent).toContain("Model upscale → DLSS 5");
+    harness.unmount();
+    load.mockRestore();
+  });
+
   it("shows Style Reference conditioning and its ordered image count", async () => {
     const load = vi.spyOn(api, "jobs").mockResolvedValue({
       jobs: [],
