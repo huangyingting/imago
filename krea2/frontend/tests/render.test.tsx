@@ -107,9 +107,8 @@ describe("App", () => {
     expect(html).not.toContain('class="workspace-heading"');
     expect(html).not.toContain('class="run-summary"');
     for (const heading of [
-      "Model",
+      "Base generation",
       "Style",
-      "Sampling",
       "Image enhancements",
       "Generation checks",
       "Saving",

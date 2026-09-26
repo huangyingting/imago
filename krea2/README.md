@@ -1576,22 +1576,29 @@ configuration matrices and LoRA strength sweeps. Studio reads
 have applied, so the form shows real numbers instead of "Default" placeholders.
 Recipe-aware discard actions restore the selected recipe, while temporary
 settings can be discarded back to the active default. The workspace
-organizes its right-side inspector as Render behavior, Image pipeline, Image
-enhancements, Model, Sampling, Style, Image, Character, Human controls, Negative
-prompt, Generation checks, and Saving. Image enhancements groups optional cleanup,
+organizes its right-side inspector as Base generation, Image pipeline, Image
+enhancements, Style, Image, Character, Human controls, Negative prompt, Generation
+checks, and Saving. Base generation combines the former Render behavior, Model,
+and Sampling panels: Performance, Variation, model selection, and the steps slider
+are shown together. Its Advanced settings disclosure contains sampler, scheduler,
+CFG, and decode VAE. Advanced generation and DLSS settings share one disclosure
+component; invalid advanced fields automatically reveal themselves before focus.
+Mode-controlled sampling is explicitly identified, and switching back to
+Standard/Stable restores the previous editable sampling settings.
+Image enhancements groups optional cleanup,
 tonal correction, and DLSS in execution order, with detailed DLSS controls collapsed
 until requested. Inspector fields share the compact typography of Image and Human
 controls, with 28-pixel desktop inputs and matching dropdown menus. All sliders
 reuse the shared slider styling; touch inputs retain 44-pixel targets and text
 entry avoids mobile browser auto-zoom. Anatomy screening belongs to Generation
-checks; the file format belongs to Saving. Base steps and CFG are part of Sampling, while negative text
-and its guidance settings have their own section. Image pipeline contains the
+checks; the file format belongs to Saving. Negative text and its guidance settings
+have their own section. Image pipeline contains the
 framing, output-processing preset, calculated final size, conditional blend
 status, and Visual guidance.
 Visual guidance is shown only when the selected output processing does not use
 tiled redraw; choosing a tiled-redraw preset turns active guidance off before
 hiding its controls. Stage parameters, precision, memory, and fallback choices
-remain service-managed. Render behavior exposes two product-level choices
+remain service-managed. Base generation exposes two product-level choices
 instead of another sampler
 matrix: **Performance** is Standard or Fast, and **Variation** is Stable or
 Explore. Fast selects a fixed four-step distilled Euler/simple kernel. Explore

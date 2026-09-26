@@ -140,6 +140,12 @@ async function openSection(
   if (toggle?.getAttribute("aria-expanded") === "false") {
     await harness.act(() => toggle.click());
   }
+  if (id === "settings-generation") {
+    const advanced = harness.container.querySelector<HTMLButtonElement>("#generation-advanced-toggle");
+    if (advanced?.getAttribute("aria-expanded") === "false") {
+      await harness.act(() => advanced.click());
+    }
+  }
 }
 
 describe("CreateView defaults", () => {
@@ -256,7 +262,7 @@ describe("CreateView defaults", () => {
 
   it("fills the form with the values the service would have used", async () => {
     const harness = await mount(async () => DEFAULTS);
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     await openSection(harness, "settings-upscale");
 
     // 28 steps cannot be shown on a 6-12 slider, so the form clamps it.
@@ -357,7 +363,7 @@ describe("CreateView defaults", () => {
 
   it("moves steps with a slider bounded to the tuned band", async () => {
     const harness = await mount(async () => DEFAULTS);
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
 
     const steps = field<HTMLInputElement>(harness.container, "steps");
 
@@ -371,7 +377,7 @@ describe("CreateView defaults", () => {
     const harness = await mount(async () => {
       throw new Error("404 not found");
     });
-    await openSection(harness, "settings-sampling");
+    await openSection(harness, "settings-generation");
     await openSection(harness, "settings-upscale");
 
     expect(field<HTMLInputElement>(harness.container, "steps").value).toBe("8");

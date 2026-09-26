@@ -2706,6 +2706,44 @@ textarea:focus-visible {
   padding-top: 0;
 }
 
+.generation-settings {
+  display: grid;
+  gap: 6px;
+}
+
+.generation-settings .segmented {
+  padding: 2px;
+}
+
+.composer__rail .generation-settings .segmented__option {
+  flex: 1;
+  justify-content: center;
+  min-height: calc(var(--compact-control-height) - 6px);
+  padding-block: 0;
+}
+
+.generation-settings__steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px;
+  align-items: center;
+  gap: 8px;
+}
+
+.generation-settings__steps output {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--compact-control-font-size);
+  font-weight: 700;
+  text-align: right;
+}
+
+.generation-settings__mode-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--compact-control-font-size);
+  line-height: 1.55;
+}
+
 .finishing-stack {
   display: grid;
   gap: 6px;
@@ -2777,7 +2815,7 @@ textarea:focus-visible {
 }
 
 .finishing-card__reset,
-.finishing-card__disclosure {
+.studio-disclosure__toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2795,25 +2833,25 @@ textarea:focus-visible {
   cursor: default;
 }
 
-.finishing-card__disclosure {
+.studio-disclosure__toggle {
   justify-content: space-between;
   width: 100%;
   min-height: var(--compact-control-height, 28px);
   color: var(--muted);
 }
 
-.finishing-card__disclosure[aria-expanded="true"] svg {
+.studio-disclosure__toggle[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
 
-.finishing-card__advanced {
+.studio-disclosure__content {
   display: grid;
   gap: 6px;
   padding-top: 6px;
   border-top: 1px solid var(--line);
 }
 
-.finishing-card__advanced[hidden] {
+.studio-disclosure__content[hidden] {
   display: none;
 }
 

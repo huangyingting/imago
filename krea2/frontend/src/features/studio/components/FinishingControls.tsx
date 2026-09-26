@@ -1,5 +1,4 @@
-import { ChevronDown, RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { RotateCcw } from "lucide-react";
 
 import {
   DLSS5_BRIGHT_NATURAL_FORM,
@@ -9,6 +8,7 @@ import {
 import { Select } from "../../../components/Select";
 import type { ComposerTranslate } from "../text";
 import { StudioField as Field, studioControlDescription as description } from "./StudioField";
+import { StudioDisclosure } from "./StudioDisclosure";
 
 interface Props {
   values: GenerationFormValues;
@@ -24,9 +24,7 @@ const ADVANCED_FIELDS = [
 ] as const;
 
 export function FinishingControls({ values, onChange, onBlur, errorFor, text: c }: Props) {
-  const [advancedShown, setAdvancedShown] = useState(false);
   const advancedError = ADVANCED_FIELDS.some((field) => errorFor(field));
-  const advancedOpen = advancedShown || advancedError;
   const dlssError = errorFor("dlss5Enabled") ?? errorFor("dlss5Intensity") ??
     ADVANCED_FIELDS.map(errorFor).find(Boolean);
   const recommended = values.dlss5Style === "0" && values.dlss5Intensity === "0.5" &&
@@ -150,18 +148,11 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
               "dlss5-intensity", "dlss5Intensity", "Intensity", 2,
               "0.5 is the bright-natural default. Lower values preserve more of the source; 0 leaves it unchanged.",
             )}
-            <button
-              id="dlss5-advanced-toggle"
-              type="button"
-              className="finishing-card__disclosure"
-              aria-expanded={advancedOpen}
-              aria-controls="dlss5-advanced"
-              onClick={() => setAdvancedShown(!advancedOpen)}
+            <StudioDisclosure
+              id="dlss5-advanced"
+              title={c("Advanced DLSS settings")}
+              forceOpen={advancedError}
             >
-              {c("Advanced DLSS settings")}
-              <ChevronDown size={14} aria-hidden="true" />
-            </button>
-            <div id="dlss5-advanced" className="finishing-card__advanced" hidden={!advancedOpen}>
               <Field id="dlss5-style" label={c("Style")} inline error={errorFor("dlss5Style")}>
                 <Select
                   id="dlss5-style"
@@ -230,7 +221,7 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
                     c("Use 0 for bright natural, any integer up to 4294967295, or generation to follow the image seed. Each batch image increments it."))}
                 />
               </Field>
-            </div>
+            </StudioDisclosure>
           </div>
         )}
       </section>

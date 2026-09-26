@@ -7,6 +7,10 @@ export type ComposerTranslate = (
 ) => string;
 
 const ZH_COMPOSER_TEXT: Record<string, string> = {
+  "Base generation": "基础生成",
+  "Advanced settings": "高级设置",
+  "{mode}: {steps} steps, euler / simple, CFG 1. Controlled by mode.": "{mode}：{steps} 步，euler / simple，CFG 1，由模式固定。",
+  "Style Reference fixes steps and CFG; other sampling controls remain available.": "风格参考固定步数与 CFG，其余采样参数仍可调整。",
   "Model upscale": "模型放大",
   "Upscale with a dedicated model, without diffusion redraw": "使用专用模型放大，不进行扩散重绘",
   "Image enhancements": "画面增强",
