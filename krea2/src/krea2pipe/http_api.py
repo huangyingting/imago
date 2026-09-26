@@ -2182,6 +2182,12 @@ class HttpApiServer:
             "model_upscale_resolution",
             "run_dlss5",
             "dlss5_intensity",
+            "dlss5_style",
+            "dlss5_tone",
+            "dlss5_structure",
+            "dlss5_skin",
+            "dlss5_auto_mask",
+            "dlss5_seed",
         ):
             setattr(self.job_config, name, getattr(resolved, name))
         self.job_config.seedvr2 = resolved.seedvr2

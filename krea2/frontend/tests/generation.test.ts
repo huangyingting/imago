@@ -36,7 +36,10 @@ const EXPECTED_ENHANCEMENT = {
     model: "4xNomosWebPhoto_RealPLKSR.pth",
     resolution: 4096,
   },
-  dlss5: { enabled: false, intensity: 1 },
+  dlss5: {
+    enabled: false, intensity: 0.5, style: 0, tone: 1.5,
+    structure: 1, skin: -1, auto_mask: true, seed: 0,
+  },
   preset: "seedvr2-blend",
   revision: 1,
   tiled_redraw: {
@@ -140,7 +143,7 @@ describe("validateGenerationForm", () => {
     });
     expect(result.errors).toEqual({});
     expect(result.payload?.enhancement?.dlss5).toEqual({
-      enabled: true, intensity: 0.5,
+      ...EXPECTED_ENHANCEMENT.dlss5, enabled: true,
     });
   });
 
@@ -158,6 +161,51 @@ describe("validateGenerationForm", () => {
       modelUpscaleResolution: "3072",
       dlss5Enabled: true,
       dlss5Intensity: "0.7",
+      dlss5Tone: "1",
+      dlss5Seed: "generation",
+    });
+  });
+
+  it.each([
+    ["dlss5Style", "-1"], ["dlss5Style", "3"], ["dlss5Style", "0.5"],
+    ["dlss5Tone", "-0.1"], ["dlss5Tone", "2.1"], ["dlss5Tone", ""],
+    ["dlss5Structure", "-1"], ["dlss5Structure", "NaN"],
+    ["dlss5Skin", "-1.1"], ["dlss5Skin", "2.1"],
+    ["dlss5Seed", "-1"], ["dlss5Seed", "4294967296"],
+    ["dlss5Seed", "0.5"], ["dlss5Seed", "random"],
+  ] as const)("rejects invalid DLSS control %s=%s", (field, value) => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM, prompt: "image", [field]: value,
+    });
+    expect(result.errors[field]).toBeTruthy();
+    expect(result.payload).toBeNull();
+  });
+
+  it.each(["0", "4294967295", "generation"])("submits the independent DLSS seed %s", (seed) => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM, prompt: "image", dlss5Enabled: true, dlss5Seed: seed,
+    });
+    expect(result.errors).toEqual({});
+    expect(result.payload?.enhancement?.dlss5?.seed)
+      .toBe(seed === "generation" ? seed : Number(seed));
+  });
+
+  it("remixes every explicit DLSS control from current image metadata", () => {
+    const remix = generationRemixFromMetadata({
+      schema_version: 14,
+      prompt: { user: "image" },
+      stages: {
+        dlss5: {
+          enabled: true, intensity: 0.7, style: 2, tone: 0.8,
+          structure: 1.3, skin: 0.2, auto_mask: false,
+          configured_seed: 42, seed: 42,
+        },
+      },
+    }, "image.png");
+    expect(remix?.values).toMatchObject({
+      dlss5Enabled: true, dlss5Intensity: "0.7", dlss5Style: "2",
+      dlss5Tone: "0.8", dlss5Structure: "1.3", dlss5Skin: "0.2",
+      dlss5AutoMask: false, dlss5Seed: "42",
     });
   });
 

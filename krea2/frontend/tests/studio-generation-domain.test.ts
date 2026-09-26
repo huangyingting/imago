@@ -65,6 +65,12 @@ describe("StudioGenerationSpec", () => {
       blendEnabled: false,
       dlss5Enabled: true,
       dlss5Intensity: "0.7",
+      dlss5Style: "2",
+      dlss5Tone: "0.8",
+      dlss5Structure: "1.3",
+      dlss5Skin: "0.2",
+      dlss5AutoMask: false,
+      dlss5Seed: "42",
     };
     const spec = generationSpecFromForm(form);
     expect(generationFormFromSpec(spec)).toEqual(form);
@@ -72,7 +78,10 @@ describe("StudioGenerationSpec", () => {
     expect(settings.enhancement?.model_upscale).toEqual({
       enabled: true, model: "direct.pth", resolution: 3072,
     });
-    expect(settings.enhancement?.dlss5).toEqual({ enabled: true, intensity: 0.7 });
+    expect(settings.enhancement?.dlss5).toEqual({
+      enabled: true, intensity: 0.7, style: 2, tone: 0.8,
+      structure: 1.3, skin: 0.2, auto_mask: false, seed: 42,
+    });
     expect(recipeSettingsFromGenerationSpec(
       generationSpecFromRecipeSettings(settings, generationSpecFromForm(FORM)),
     )).toEqual(settings);
@@ -83,6 +92,27 @@ describe("StudioGenerationSpec", () => {
     expect(canonicalRecipeFingerprint(form)).not.toBe(canonicalRecipeFingerprint({
       ...form, dlss5Enabled: false,
     }));
+    for (const [field, value] of Object.entries({
+      dlss5Style: "0", dlss5Intensity: "0.5", dlss5Tone: "1.5",
+      dlss5Structure: "1", dlss5Skin: "-1", dlss5AutoMask: true,
+      dlss5Seed: "generation",
+    })) {
+      expect(canonicalRecipeFingerprint({ ...form, [field]: value }))
+        .not.toBe(canonicalRecipeFingerprint(form));
+    }
+  });
+
+  it("keeps generation-derived DLSS seeds in historical recipes and retries", () => {
+    const spec = generationSpecFromForm(FORM);
+    const settings = recipeSettingsFromGenerationSpec(spec);
+    settings.enhancement!.dlss5 = { enabled: true, intensity: 0.7 };
+    const restored = generationSpecFromRecipeSettings(settings, spec);
+    expect(restored.postprocess.dlss5).toEqual({
+      enabled: true, intensity: "0.7", style: "0", tone: "1",
+      structure: "1", skin: "-1", autoMask: true, seed: "generation",
+    });
+    expect(jobSubmissionFromGenerationSpec(restored).enhancement?.dlss5?.seed)
+      .toBe("generation");
   });
 
   it("does not inherit DLSS or direct upscaling from legacy recipes", () => {

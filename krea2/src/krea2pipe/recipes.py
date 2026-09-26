@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .dlss5 import LEGACY_CONTROLS as LEGACY_DLSS5_CONTROLS
 from .jobs import (
     InvalidJobRequest,
     JobEnhancement,
@@ -221,6 +222,16 @@ def normalize_settings(
                     "dlss5": {"enabled": False},
                     **raw_enhancement,
                 }
+            if isinstance(raw_enhancement, dict):
+                raw_dlss5 = raw_enhancement.get("dlss5")
+                if (
+                    isinstance(raw_dlss5, dict)
+                    and not (set(raw_dlss5) - {"enabled", "intensity"})
+                ):
+                    raw_enhancement = {
+                        **raw_enhancement,
+                        "dlss5": {**LEGACY_DLSS5_CONTROLS, **raw_dlss5},
+                    }
             enhancement = JobEnhancement.from_json(
                 raw_enhancement,
                 inherited,

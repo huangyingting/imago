@@ -250,9 +250,11 @@ Conditioning ownership remains explicit:
 Style Reference images are transient job-owned inputs. They are stored in the
 existing managed-reference store and retained while a job is queued or running,
 but never become recipe data. Schema 12 introduced this protocol. The request
-envelope and generation manifest now use schema 13 for optional direct model
-upscaling and DLSS5NR finishing; schema 12 remains readable, with the new stages
-disabled when absent. The submitted-job SQLite schema remains version 2 and
+envelope and generation manifest now use schema 14 for recipe-owned DLSS5NR
+conditioning and an independent finishing seed. Schema 13 introduced optional
+direct model upscaling and DLSS5NR finishing; old requests remain readable,
+with the new stages disabled when absent and historical DLSS controls preserved.
+The submitted-job SQLite schema remains version 2 and
 needs no data migration. Compare and MCP intentionally remain direct-text-only.
 
 Six service profiles are exposed publicly: `fast`, `balanced`,
@@ -264,8 +266,13 @@ independent layer that can be enabled on compatible non-tiled profiles.
 `finish.model-upscale` is an alternative to tiled redraw/SeedVR2/blend, using
 Spandrel followed by an aspect-preserving Lanczos resize. `finish.dlss5` is
 independent and always last, after cleanup and tonal balance. The MIT-licensed
-DLSS5NR graph is ported locally, runs one image at a time, and uses fixed
-natural conditioning plus a recipe-owned intensity. Its weights stay outside
+DLSS5NR graph is ported locally and runs one image at a time. Style, intensity,
+tone, structure, skin response, automatic mask, and seed are recipe-owned and
+exposed in Studio. New defaults use bright-natural (0 / 0.5 / 1.5 / 1 / -1 /
+automatic / seed 0); old snapshots and recipes retain natural conditioning
+and generation-derived seeds. The `model-upscale-dlss5` preset and service
+profile revision 2 select bright-natural; revision 1 stays reproducible.
+Its weights stay outside
 the package under `model-root/DLSS5NR`. Neither new stage is enabled in existing
 profiles or historical custom recipes.
 

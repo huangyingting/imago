@@ -702,7 +702,15 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError(
                 "model upscale cannot be combined with tiled redraw, SeedVR2, or blend"
             )
-    dlss5.validate_intensity(cfg.dlss5_intensity)
+    dlss5.validate_controls(
+        intensity=cfg.dlss5_intensity,
+        style=cfg.dlss5_style,
+        tone=cfg.dlss5_tone,
+        structure=cfg.dlss5_structure,
+        skin=cfg.dlss5_skin,
+        auto_mask=cfg.dlss5_auto_mask,
+    )
+    dlss5.parse_seed(cfg.dlss5_seed)
     if cfg.run_dlss5 and torch.device(cfg.device).type not in {"cpu", "cuda"}:
         raise ValueError("DLSS 5 requires a CPU or CUDA device")
     if cfg.run_seedvr2:

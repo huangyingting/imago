@@ -83,6 +83,8 @@ import { clipboardImage, descriptionImageError } from "../lib/imageDescription";
 import {
   DEFAULT_COMPOSER_STEPS,
   INITIAL_GENERATION_FORM,
+  DLSS5_BRIGHT_NATURAL_FORM,
+  restoreLegacyDlss5Draft,
   MAX_COMPOSER_STEPS,
   MAX_LORAS,
   MAX_LORA_STRENGTH,
@@ -285,7 +287,7 @@ function CreateViewComponent({
   const initialDraftRef = useRef(draft);
   const initialDraft = initialDraftRef.current;
   const initialOverrides =
-    initialRemix?.values ?? initialDraft?.values ?? {};
+    initialRemix?.values ?? restoreLegacyDlss5Draft(initialDraft?.values ?? {});
   const restoredSeedRef = useRef(
     initialOverrides.seed && initialOverrides.seed !== "random"
       ? initialOverrides.seed
@@ -587,7 +589,19 @@ function CreateViewComponent({
 
   useEffect(() => {
     onDraftChange?.({
-      values: { ...overrides },
+      values: {
+        ...overrides,
+        ...(Object.keys(overrides).some((field) => field.startsWith("dlss5")) ? {
+          dlss5Enabled: values.dlss5Enabled,
+          dlss5Intensity: values.dlss5Intensity,
+          dlss5Style: values.dlss5Style,
+          dlss5Tone: values.dlss5Tone,
+          dlss5Structure: values.dlss5Structure,
+          dlss5Skin: values.dlss5Skin,
+          dlss5AutoMask: values.dlss5AutoMask,
+          dlss5Seed: values.dlss5Seed,
+        } : {}),
+      },
       recipeId: selectedRecipeId,
       identityEnabled: false,
       identity: {
@@ -609,6 +623,14 @@ function CreateViewComponent({
     });
   }, [
     overrides,
+    values.dlss5Enabled,
+    values.dlss5Intensity,
+    values.dlss5Style,
+    values.dlss5Tone,
+    values.dlss5Structure,
+    values.dlss5Skin,
+    values.dlss5AutoMask,
+    values.dlss5Seed,
     selectedRecipeId,
     structureReference,
     styleReferenceEnabled,
@@ -4569,37 +4591,136 @@ function CreateViewComponent({
                     </label>
                   </Field>
                   {values.dlss5Enabled && (
-                    <Field
-                      id="dlss5-intensity"
-                      label={c("DLSS 5 intensity")}
-                      inline
-                      error={displayedError("dlss5Intensity")}
-                      hint={c(
-                        "1 is the natural preset. Lower values preserve more of the source; 0 leaves it unchanged.",
-                      )}
-                      className="field--wide"
-                    >
-                      <input
-                        id="dlss5-intensity"
-                        type="number"
-                        min="0"
-                        max="2"
-                        step="0.1"
-                        value={values.dlss5Intensity}
-                        onChange={(event) =>
-                          setEnhancementField("dlss5Intensity", event.target.value)
-                        }
-                        onBlur={() => touch("dlss5Intensity")}
-                        aria-invalid={Boolean(displayedError("dlss5Intensity"))}
-                        aria-describedby={controlDescription(
-                          "dlss5-intensity",
-                          displayedError("dlss5Intensity"),
-                          c(
-                            "1 is the natural preset. Lower values preserve more of the source; 0 leaves it unchanged.",
-                          ),
-                        )}
-                      />
-                    </Field>
+                    <>
+                      <Field id="dlss5-bright-natural" label={c("DLSS 5 defaults")} inline className="field--wide">
+                        <button
+                          id="dlss5-bright-natural"
+                          type="button"
+                          className="button button--secondary button--small"
+                          onClick={() => {
+                            dispatchForm({
+                              type: "patch-fields",
+                              values: {
+                                ...DLSS5_BRIGHT_NATURAL_FORM,
+                                enhancementPreset: "custom",
+                                enhancementRevision: "",
+                              },
+                            });
+                            setSubmitError(null);
+                          }}
+                        >
+                          {c("Reset to bright natural")}
+                        </button>
+                      </Field>
+                      <Field
+                        id="dlss5-style"
+                        label={c("DLSS 5 style")}
+                        inline
+                        error={displayedError("dlss5Style")}
+                        className="field--wide"
+                      >
+                        <Select
+                          id="dlss5-style"
+                          compact
+                          value={values.dlss5Style}
+                          onChange={(value) => setEnhancementField("dlss5Style", value)}
+                          invalid={Boolean(displayedError("dlss5Style"))}
+                          describedBy={controlDescription("dlss5-style", displayedError("dlss5Style"))}
+                          options={[
+                            { value: "0", label: c("Style 0 (recommended)") },
+                            { value: "1", label: c("Style 1") },
+                            { value: "2", label: c("Style 2") },
+                          ]}
+                        />
+                      </Field>
+                      {([
+                        {
+                          id: "dlss5-intensity", field: "dlss5Intensity",
+                          label: "DLSS 5 intensity", min: 0,
+                          hint: "0.5 is the bright-natural default. Lower values preserve more of the source; 0 leaves it unchanged.",
+                        },
+                        {
+                          id: "dlss5-tone", field: "dlss5Tone",
+                          label: "DLSS 5 tone", min: 0,
+                          hint: "Tone conditioning from 0 to 2. Bright natural uses 1.5; this is not an exposure adjustment.",
+                        },
+                        {
+                          id: "dlss5-structure", field: "dlss5Structure",
+                          label: "DLSS 5 structure", min: 0,
+                          hint: "Structure conditioning from 0 to 2. Keep 1 for the recommended natural response.",
+                        },
+                        {
+                          id: "dlss5-skin", field: "dlss5Skin",
+                          label: "DLSS 5 skin response", min: -1,
+                          hint: "Negative values use automatic skin conditioning. 0 to 2 sets a fixed response, not skin brightness.",
+                        },
+                      ] as const).map(({ id, field, label, min, hint }) => (
+                        <Field
+                          key={id}
+                          id={id}
+                          label={c(label)}
+                          inline
+                          error={displayedError(field)}
+                          hint={c(hint)}
+                          className="field--wide"
+                        >
+                          <input
+                            id={id}
+                            type="number"
+                            min={min}
+                            max="2"
+                            step="0.1"
+                            value={values[field]}
+                            onChange={(event) => setEnhancementField(field, event.target.value)}
+                            onBlur={() => touch(field)}
+                            aria-invalid={Boolean(displayedError(field))}
+                            aria-describedby={controlDescription(id, displayedError(field), c(hint))}
+                          />
+                        </Field>
+                      ))}
+                      <Field
+                        id="dlss5-auto-mask"
+                        label={c("DLSS 5 automatic mask")}
+                        inline
+                        hint={c("Uses automatic mask conditioning. Disable for manual structure conditioning; skin response is then ignored.")}
+                        className="field--wide"
+                      >
+                        <label className="field__switch" htmlFor="dlss5-auto-mask">
+                          <input
+                            id="dlss5-auto-mask"
+                            type="checkbox"
+                            checked={values.dlss5AutoMask}
+                            onChange={(event) => setEnhancementField("dlss5AutoMask", event.target.checked)}
+                            aria-describedby={controlDescription(
+                              "dlss5-auto-mask", undefined,
+                              c("Uses automatic mask conditioning. Disable for manual structure conditioning; skin response is then ignored."),
+                            )}
+                          />
+                          <span>{c(values.dlss5AutoMask ? "On" : "Off")}</span>
+                        </label>
+                      </Field>
+                      <Field
+                        id="dlss5-seed"
+                        label={c("DLSS 5 seed")}
+                        inline
+                        error={displayedError("dlss5Seed")}
+                        hint={c("Use 0 for bright natural, any integer up to 4294967295, or generation to follow the image seed. Each batch image increments it.")}
+                        className="field--wide"
+                      >
+                        <input
+                          id="dlss5-seed"
+                          type="text"
+                          value={values.dlss5Seed}
+                          onChange={(event) => setEnhancementField("dlss5Seed", event.target.value)}
+                          onBlur={() => touch("dlss5Seed")}
+                          aria-invalid={Boolean(displayedError("dlss5Seed"))}
+                          aria-describedby={controlDescription(
+                            "dlss5-seed", displayedError("dlss5Seed"),
+                            c("Use 0 for bright natural, any integer up to 4294967295, or generation to follow the image seed. Each batch image increments it."),
+                          )}
+                        />
+                      </Field>
+                    </>
                   )}
 
                   <Field

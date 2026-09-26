@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   INITIAL_GENERATION_FORM,
+  DLSS5_BRIGHT_NATURAL_FORM,
+  restoreLegacyDlss5Draft,
   validateGenerationForm,
 } from "../src/lib/generation";
 import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
@@ -9,7 +11,7 @@ import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
 describe("persistence contracts", () => {
   it("keeps the Studio draft key and legacy stored envelope", () => {
     expect(STUDIO_DRAFT_KEY).toBe("krea2-studio-draft-v7");
-    expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(60);
+    expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(66);
     expect(INITIAL_GENERATION_FORM.modelUpscaleEnabled).toBe(false);
     expect(INITIAL_GENERATION_FORM.dlss5Enabled).toBe(false);
     expect(INITIAL_GENERATION_FORM).not.toHaveProperty("version");
@@ -27,6 +29,20 @@ describe("persistence contracts", () => {
       "recipeId",
       "values",
     ]);
+  });
+
+  it("preserves old DLSS draft controls without migrating new bright-natural drafts", () => {
+    expect(restoreLegacyDlss5Draft({
+      dlss5Enabled: true, dlss5Intensity: "0.8",
+    })).toEqual({
+      ...DLSS5_BRIGHT_NATURAL_FORM,
+      dlss5Enabled: true, dlss5Intensity: "0.8",
+      dlss5Tone: "1", dlss5Seed: "generation",
+    });
+    expect(restoreLegacyDlss5Draft({
+      dlss5Enabled: true, ...DLSS5_BRIGHT_NATURAL_FORM,
+    })).toEqual({ dlss5Enabled: true, ...DLSS5_BRIGHT_NATURAL_FORM });
+    expect(restoreLegacyDlss5Draft({ prompt: "portrait" })).toEqual({ prompt: "portrait" });
   });
 
   it("keeps the existing job request JSON envelope and field names", () => {
