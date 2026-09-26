@@ -63,6 +63,7 @@ class SupportsPlanning(Protocol):
     run_tonal_balance: bool
     run_model_upscale: bool
     run_dlss5: bool
+    dlss5_position: str
     anatomy_review: bool
     extension: str
     quality: int
@@ -199,7 +200,7 @@ CAPABILITIES = {
                 ("blend", "Conventional detail blend"),
                 ("cleanup", "Edge-aware final cleanup"),
                 ("tonal-balance", "Neutral final tonal balance"),
-                ("dlss5", "DLSS5NR final same-resolution enhancement"),
+                ("dlss5", "DLSS5NR same-resolution enhancement"),
             )
         ),
     )
@@ -609,6 +610,7 @@ def _denoise_program(
 
 def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
     enabled = (
+        ("dlss5", cfg.run_dlss5 and cfg.dlss5_position == "before-upscale"),
         ("tiled-redraw", cfg.run_tiled_redraw),
         ("color-match", cfg.run_color_match),
         ("model-upscale", cfg.run_model_upscale),
@@ -616,7 +618,7 @@ def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
         ("blend", cfg.run_blend),
         ("cleanup", cfg.run_final_cleanup),
         ("tonal-balance", cfg.run_tonal_balance),
-        ("dlss5", cfg.run_dlss5),
+        ("dlss5", cfg.run_dlss5 and cfg.dlss5_position == "final"),
     )
     return tuple(
         FinishStagePlan(stage_id)

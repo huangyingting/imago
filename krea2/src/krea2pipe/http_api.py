@@ -2179,6 +2179,7 @@ class HttpApiServer:
             "model_upscale_name",
             "model_upscale_resolution",
             "run_dlss5",
+            "dlss5_position",
             "dlss5_intensity",
             "dlss5_style",
             "dlss5_tone",

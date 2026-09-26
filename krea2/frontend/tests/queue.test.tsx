@@ -256,7 +256,7 @@ describe("QueuePanel", () => {
     load.mockRestore();
   });
 
-  it("reports direct upscale dimensions and the final DLSS stage", async () => {
+  it.each(["before-upscale", "final", undefined])("reports DLSS order %s and unchanged output dimensions", async (position) => {
     const load = vi.spyOn(api, "jobs").mockResolvedValue({
       jobs: [],
       counts: { queued: 0, running: 0, succeeded: 1, failed: 0 },
@@ -282,7 +282,7 @@ describe("QueuePanel", () => {
         factor: 0.4, mode: "normal",
       },
       model_upscale: { enabled: true, model: "nomos.pth", resolution: 3072 },
-      dlss5: { enabled: true, intensity: 1 },
+      dlss5: { enabled: true, intensity: 1, position },
     };
     const harness = render(
       <QueuePanel
@@ -297,7 +297,9 @@ describe("QueuePanel", () => {
       harness.container.querySelector<HTMLButtonElement>(".job-row__summary")?.click();
     });
     expect(harness.container.textContent).toContain("Output size3072 × 3072");
-    expect(harness.container.textContent).toContain("Model upscale → DLSS 5");
+    expect(harness.container.textContent).toContain(
+      position === "before-upscale" ? "DLSS 5 → Model upscale" : "Model upscale → DLSS 5",
+    );
     harness.unmount();
     load.mockRestore();
   });

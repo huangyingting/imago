@@ -67,6 +67,7 @@ export interface StudioGenerationSpec {
     };
     dlss5: {
       enabled: boolean;
+      position: string;
       intensity: string;
       style: string;
       tone: string;
@@ -179,6 +180,7 @@ export function generationSpecFromForm(
       },
       dlss5: {
         enabled: values.dlss5Enabled,
+        position: values.dlss5Position,
         intensity: values.dlss5Intensity,
         style: values.dlss5Style,
         tone: values.dlss5Tone,
@@ -263,6 +265,7 @@ export function generationFormFromSpec(
     modelUpscaleModel: spec.postprocess.modelUpscale.model,
     modelUpscaleResolution: spec.postprocess.modelUpscale.resolution,
     dlss5Enabled: spec.postprocess.dlss5.enabled,
+    dlss5Position: spec.postprocess.dlss5.position,
     dlss5Intensity: spec.postprocess.dlss5.intensity,
     dlss5Style: spec.postprocess.dlss5.style,
     dlss5Tone: spec.postprocess.dlss5.tone,
@@ -313,6 +316,7 @@ function enhancementFromSpec(
     },
     dlss5: {
       enabled: postprocess.dlss5.enabled,
+      position: postprocess.dlss5.position,
       intensity: Number(postprocess.dlss5.intensity),
       style: Number(postprocess.dlss5.style),
       tone: Number(postprocess.dlss5.tone),

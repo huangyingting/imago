@@ -26,7 +26,7 @@ const ADVANCED_FIELDS = [
 export function FinishingControls({ values, onChange, onBlur, errorFor, text: c }: Props) {
   const advancedError = ADVANCED_FIELDS.some((field) => errorFor(field));
   const dlssError = errorFor("dlss5Enabled") ?? errorFor("dlss5Intensity") ??
-    ADVANCED_FIELDS.map(errorFor).find(Boolean);
+    errorFor("dlss5Position") ?? ADVANCED_FIELDS.map(errorFor).find(Boolean);
   const recommended = values.dlss5Style === "0" && values.dlss5Intensity === "0.5" &&
     values.dlss5Tone === "1.5" && values.dlss5Structure === "1" &&
     values.dlss5Skin === "-1" && values.dlss5AutoMask && values.dlss5Seed === "0";
@@ -92,7 +92,7 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
   return (
     <div className="finishing-stack">
       <p className="finishing-stack__intro">
-        {c("Optional enhancements for any recipe. DLSS always runs last.")}
+        {c("Optional enhancements for any recipe. Choose when DLSS runs.")}
       </p>
       <section className="finishing-card" data-enabled={values.finalCleanup} aria-label={c("Artifact cleanup")}>
         <div className="finishing-card__header">
@@ -122,7 +122,7 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
         <div className="finishing-card__header">
           {toggle(
             "dlss5-enabled", "dlss5Enabled", "DLSS 5",
-            "Runs DLSS5NR after all other processing, without changing image size. Requires locally installed weights.",
+            "Runs DLSS5NR without changing image size. Requires locally installed weights.",
             values.dlss5Enabled ? errorFor("dlss5Enabled") : dlssError,
           )}
         </div>
@@ -144,6 +144,29 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
                 {c("Restore recommended")}
               </button>
             </div>
+            <Field
+              id="dlss5-position"
+              label={c("Processing order")}
+              inline
+              error={errorFor("dlss5Position")}
+              hint={c("Before upscaling runs once on the base image, after generation checks. Final step runs after upscaling and all other enhancements.")}
+            >
+              <Select
+                id="dlss5-position"
+                compact
+                value={values.dlss5Position}
+                onChange={(value) => onChange({ dlss5Position: value })}
+                invalid={Boolean(errorFor("dlss5Position"))}
+                describedBy={description(
+                  "dlss5-position", errorFor("dlss5Position"),
+                  c("Before upscaling runs once on the base image, after generation checks. Final step runs after upscaling and all other enhancements."),
+                )}
+                options={[
+                  { value: "final", label: c("Final step (default)") },
+                  { value: "before-upscale", label: c("Before upscaling") },
+                ]}
+              />
+            </Field>
             {strength(
               "dlss5-intensity", "dlss5Intensity", "Intensity", 2,
               "0.5 is the bright-natural default. Lower values preserve more of the source; 0 leaves it unchanged.",

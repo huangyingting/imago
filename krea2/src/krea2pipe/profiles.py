@@ -143,6 +143,7 @@ _ENHANCEMENT_VALUES = {
     "model-upscale-model": "4xNomosWebPhoto_RealPLKSR.pth",
     "model-upscale-resolution": 4096,
     "run-dlss5": False,
+    "dlss5-position": "final",
     "dlss5-intensity": 0.5,
     "dlss5-style": 0,
     "dlss5-tone": 1.5,

@@ -892,7 +892,9 @@ def build_config_parser() -> argparse.ArgumentParser:
                    default=d.model_upscale_resolution,
                    help="direct upscale output longest side (64 to 4096)")
     g.add_argument("--run-dlss5", action="store_true", default=d.run_dlss5,
-                   help="apply DLSS5NR as the final same-resolution enhancement")
+                   help="apply DLSS5NR same-resolution enhancement")
+    g.add_argument("--dlss5-position", choices=dlss5.POSITIONS, default=d.dlss5_position,
+                   help="run DLSS5NR before upscaling or after all processing (default: final)")
     g.add_argument("--dlss5-intensity", type=float, default=d.dlss5_intensity,
                    help="DLSS5NR residual strength from 0 to 2")
     g.add_argument("--dlss5-style", type=int, choices=(0, 1, 2), default=d.dlss5_style,
@@ -1272,6 +1274,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         model_upscale_name=args.model_upscale_name,
         model_upscale_resolution=args.model_upscale_resolution,
         run_dlss5=args.run_dlss5,
+        dlss5_position=args.dlss5_position,
         dlss5_intensity=args.dlss5_intensity,
         dlss5_style=args.dlss5_style,
         dlss5_tone=args.dlss5_tone,

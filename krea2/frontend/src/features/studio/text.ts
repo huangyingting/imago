@@ -20,7 +20,13 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Saving": "保存设置",
   "Optional enhancements": "按需开启，不改变放大方式",
   "Off by default": "默认关闭",
-  "Optional enhancements for any recipe. DLSS always runs last.": "可附加到任意配方，DLSS 始终最后执行。",
+  "Optional enhancements for any recipe. Choose when DLSS runs.": "可附加到任意配方，DLSS 的处理顺序可选。",
+  "Processing order": "处理顺序",
+  "Final step (default)": "最后处理（默认）",
+  "Before upscaling": "放大前",
+  "DLSS 5 before upscaling": "DLSS 5 · 放大前",
+  "Before upscaling runs once on the base image, after generation checks. Final step runs after upscaling and all other enhancements.":
+    "放大前：生成检查通过后，在基础图像上执行一次。最后处理：在放大及其他增强完成后执行。",
   "Bright natural": "明亮自然",
   "Restore recommended": "恢复推荐",
   "Advanced DLSS settings": "DLSS 高级设置",
@@ -35,8 +41,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Output longest side": "输出长边",
   "DLSS 5 final enhancement": "DLSS 5 最终增强",
   "DLSS 5 intensity": "DLSS 5 强度",
-  "Runs DLSS5NR after all other processing, without changing image size. Requires locally installed weights.":
-    "在所有其他处理后运行 DLSS5NR，不改变图像尺寸。需要本地安装模型权重。",
+  "Runs DLSS5NR without changing image size. Requires locally installed weights.":
+    "运行 DLSS5NR，不改变图像尺寸。需要本地安装模型权重。",
   "0.5 is the bright-natural default. Lower values preserve more of the source; 0 leaves it unchanged.":
     "明亮自然预设的默认强度为 0.5。较低的值保留更多原图特征；0 表示不做改变。",
   "DLSS 5 defaults": "DLSS 5 默认设置",
