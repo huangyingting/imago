@@ -304,7 +304,6 @@ export interface EffectiveJob {
 }
 
 export interface Job {
-  replay_unavailable_reason?: string;
   id: string;
   state: JobState;
   request: JobRequest;
