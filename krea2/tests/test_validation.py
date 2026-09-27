@@ -81,6 +81,46 @@ def test_validation_rejects_invalid_final_cleanup_strength(tmp_path, strength):
         validation.validate_settings(cfg)
 
 
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        ("restoration_mode", "unknown", "restoration-mode"),
+        ("restoration_strength", -0.1, "restoration-strength"),
+        ("restoration_strength", 1.1, "restoration-strength"),
+    ],
+)
+def test_validation_rejects_invalid_restoration_settings(
+    tmp_path,
+    name,
+    value,
+    message,
+):
+    cfg = _minimal_model_root(tmp_path)
+    setattr(cfg, name, value)
+
+    with pytest.raises(ValueError, match=message):
+        validation.validate_settings(cfg)
+
+
+def test_preflight_requires_selected_neural_restoration_model(tmp_path):
+    cfg = _minimal_model_root(tmp_path)
+    cfg.restoration_mode = "scunet-real-psnr"
+
+    with pytest.raises(
+        FileNotFoundError,
+        match=r"scunet-real-psnr restoration model not found: "
+        r".*restoration_models/scunet_color_real_psnr.pth",
+    ):
+        validation.preflight(cfg)
+
+
+def test_preflight_smart_sharpen_requires_no_checkpoint(tmp_path):
+    cfg = _minimal_model_root(tmp_path)
+    cfg.restoration_mode = "smart-sharpen"
+
+    validation.preflight(cfg)
+
+
 def test_preflight_reports_the_missing_model_and_resolved_path(tmp_path):
     cfg = _minimal_model_root(tmp_path)
     (tmp_path / "vae" / "vae.safetensors").unlink()

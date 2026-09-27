@@ -21,6 +21,16 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Optional enhancements": "按需开启，不改变放大方式",
   "Off by default": "默认关闭",
   "Optional enhancements for any recipe. Choose when DLSS runs.": "可附加到任意配方，DLSS 的处理顺序可选。",
+  Restoration: "图像修复",
+  "Choose one same-resolution finishing method. Neural modes require locally installed weights.":
+    "选择一种不改变尺寸的最终处理方式。神经网络模式需要本地安装权重。",
+  "Smart sharpen": "智能锐化",
+  "SCUNet quality": "SCUNet 高质量降噪",
+  "SCUNet texture": "SCUNet 纹理降噪",
+  "DnCNN fast": "DnCNN 快速降噪",
+  "Restoration strength": "修复强度",
+  "1 applies the full result; lower values blend more of the original image back in.":
+    "1 表示完整应用处理结果；较低数值会混回更多原图。",
   "Processing order": "处理顺序",
   "Final step (default)": "最后处理（默认）",
   "Before upscaling": "放大前",

@@ -23,7 +23,17 @@ from pathlib import Path
 
 import torch
 
-from . import batch, blend, color_match, dlss5, enhancers, jobs, loaders, sampling
+from . import (
+    batch,
+    blend,
+    color_match,
+    dlss5,
+    enhancers,
+    jobs,
+    loaders,
+    restoration,
+    sampling,
+)
 from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .config import (
     apply_pipeline_profile,
@@ -920,6 +930,18 @@ def build_config_parser() -> argparse.ArgumentParser:
         help="edge-aware cleanup strength from 0 to 1",
     )
     g.add_argument(
+        "--restoration-mode",
+        choices=restoration.MODES,
+        default=d.restoration_mode,
+        help="same-resolution restoration mode",
+    )
+    g.add_argument(
+        "--restoration-strength",
+        type=float,
+        default=d.restoration_strength,
+        help="restoration blend strength from 0 to 1",
+    )
+    g.add_argument(
         "--tonal-balance",
         dest="run_tonal_balance",
         action="store_true",
@@ -1187,6 +1209,10 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         args.final_cleanup_strength,
         "final-cleanup-strength",
     )
+    restoration_strength = _unit_float(
+        args.restoration_strength,
+        "restoration-strength",
+    )
     dtype_name = _require_choice(args.dtype, DTYPES, "dtype")
     seedvr2 = SeedVR2Config(
         dit_model=args.seedvr2_model,
@@ -1299,6 +1325,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         dlss5_auto_mask=args.dlss5_auto_mask,
         dlss5_seed=dlss5.parse_seed(args.dlss5_seed),
         final_cleanup_strength=final_cleanup_strength,
+        restoration_mode=args.restoration_mode,
+        restoration_strength=restoration_strength,
         run_tonal_balance=args.run_tonal_balance,
         tonal_balance_black_percentile=args.tonal_balance_black_percentile,
         tonal_balance_white_percentile=args.tonal_balance_white_percentile,

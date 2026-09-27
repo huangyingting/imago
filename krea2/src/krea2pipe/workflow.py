@@ -32,6 +32,7 @@ from . import (
     loaders,
     metadata,
     resolution,
+    restoration,
     tonal_balance,
     tiled_redraw,
     upscale,
@@ -272,6 +273,10 @@ class WorkflowConfig:
     # --- edge-aware final cleanup ---
     run_final_cleanup: bool = False
     final_cleanup_strength: float = final_cleanup.DEFAULT_STRENGTH
+
+    # --- selectable final restoration ---
+    restoration_mode: str = restoration.DEFAULT_MODE
+    restoration_strength: float = restoration.DEFAULT_STRENGTH
 
     # --- final tonal balance ---
     run_tonal_balance: bool = False
@@ -679,6 +684,7 @@ def _prefetch(fn: Callable[[], object]) -> Callable[[], None]:
 #: ``run_workflow`` call in the same process skips all checkpoint loading.
 _PIPELINES: dict[Krea2Models, Krea2Pipeline] = {}
 _UPSCALERS: dict[tuple, object] = {}
+_RESTORERS: dict[tuple, object] = {}
 _SHARED_MODELS = SharedModels()
 _INPUT_CACHE: OrderedDict[tuple, tuple[int | None, LoadedInput]] = OrderedDict()
 _INPUT_CACHE_LOCK = threading.Lock()
@@ -802,10 +808,22 @@ def _cached_upscale_model(model_name: str, device: str, model_root: str):
     return model
 
 
+def _cached_restoration_model(model_name: str, device: str, model_root: str):
+    key = (model_root, model_name, device)
+    model = _RESTORERS.get(key)
+    if model is None:
+        model = _RESTORERS.setdefault(
+            key,
+            loaders.load_restoration_model(model_name, device, model_root),
+        )
+    return model
+
+
 def _release_cached_models(*, release_dlss: bool = True) -> None:
     _PIPELINES.clear()
     _SHARED_MODELS.clear()
     _UPSCALERS.clear()
+    _RESTORERS.clear()
     with _INPUT_CACHE_LOCK:
         _INPUT_CACHE.clear()
     from .seedvr2 import release_upscaler
@@ -821,6 +839,7 @@ def _release_cached_models(*, release_dlss: bool = True) -> None:
 def _release_finished_enhancement_models() -> None:
     """Release completed enhancement stages without evicting the base pipeline."""
     _UPSCALERS.clear()
+    _RESTORERS.clear()
     from .seedvr2 import release_upscaler
 
     release_upscaler()
@@ -1102,6 +1121,32 @@ def _run_nondiffusion_enhancements(
         stages["final_cleanup"] = final
     else:
         say("[7/8] edge-aware final cleanup skipped")
+
+    if "restoration" in finish_ids:
+        say(
+            f"Restoration {cfg.restoration_mode} "
+            f"@ {cfg.restoration_strength:g}"
+        )
+        model_name = restoration.required_model_name(
+            cfg.restoration_mode
+        )
+        with _stage(timings, "restoration", cfg, width, height):
+            final = restoration.apply(
+                final,
+                cfg.restoration_mode,
+                cfg.restoration_strength,
+                model=(
+                    _cached_restoration_model(
+                        model_name,
+                        cfg.device,
+                        cfg.model_root,
+                    )
+                    if model_name is not None
+                    else None
+                ),
+                device=cfg.device,
+            )
+        stages["restoration"] = final
 
     if "tonal-balance" in finish_ids:
         say(

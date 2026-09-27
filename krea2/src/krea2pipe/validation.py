@@ -20,6 +20,7 @@ from . import (
     dlss5,
     enhancers,
     final_cleanup,
+    restoration,
     image_output,
     loaders,
     resolution,
@@ -281,6 +282,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         ("blend-factor", cfg.blend_factor),
         ("dlss5-intensity", cfg.dlss5_intensity),
         ("final-cleanup-strength", cfg.final_cleanup_strength),
+        ("restoration-strength", cfg.restoration_strength),
         ("tonal-balance-black-percentile", cfg.tonal_balance_black_percentile),
         ("tonal-balance-white-percentile", cfg.tonal_balance_white_percentile),
         ("tonal-balance-neutral-strength", cfg.tonal_balance_neutral_strength),
@@ -756,6 +758,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     if cfg.blend_mode not in blend.MODES:
         raise ValueError(f"unsupported blend mode {cfg.blend_mode!r}")
     final_cleanup.validate_strength(cfg.final_cleanup_strength)
+    restoration.validate_mode(cfg.restoration_mode)
+    restoration.validate_strength(cfg.restoration_strength)
     tonal_balance.validate_percentiles(
         cfg.tonal_balance_black_percentile,
         cfg.tonal_balance_white_percentile,
@@ -1146,6 +1150,16 @@ def validate_enhancement_models(cfg: WorkflowConfig) -> None:
     """Ensure every resource referenced by enabled enhancement stages exists."""
     if cfg.run_dlss5:
         dlss5.require_models(cfg.model_root)
+    restoration_model = restoration.required_model_name(
+        cfg.restoration_mode
+    )
+    if restoration_model is not None:
+        _required_model(
+            cfg,
+            "restoration_models",
+            restoration_model,
+            f"{cfg.restoration_mode} restoration model",
+        )
     if cfg.run_model_upscale:
         _required_model(
             cfg, "upscale_models", cfg.model_upscale_name, "direct upscale model"

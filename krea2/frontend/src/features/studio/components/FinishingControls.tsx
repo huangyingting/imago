@@ -54,7 +54,8 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
   );
 
   const strength = (
-    id: string, field: "finalCleanupStrength" | "dlss5Intensity",
+    id: string,
+    field: "finalCleanupStrength" | "restorationStrength" | "dlss5Intensity",
     label: string, maximum: number, hint: string,
   ) => (
     <Field id={id} label={c(label)} hint={c(hint)} error={errorFor(field)} inline>
@@ -106,6 +107,54 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
             {strength(
               "final-cleanup-strength", "finalCleanupStrength", "Cleanup strength", 1,
               "0.4 is validated for 4096-pixel output; stronger values may soften fine textures.",
+            )}
+          </div>
+        )}
+      </section>
+      <section
+        className="finishing-card"
+        data-enabled={values.restorationMode !== "off"}
+        aria-label={c("Restoration")}
+      >
+        <div className="finishing-card__header">
+          <Field
+            id="restoration-mode"
+            label={c("Restoration")}
+            hint={c("Choose one same-resolution finishing method. Neural modes require locally installed weights.")}
+            error={errorFor("restorationMode")}
+            inline
+          >
+            <Select
+              id="restoration-mode"
+              compact
+              value={values.restorationMode}
+              onChange={(value) => onChange({
+                restorationMode: value as GenerationFormValues["restorationMode"],
+              })}
+              invalid={Boolean(errorFor("restorationMode"))}
+              describedBy={description(
+                "restoration-mode",
+                errorFor("restorationMode"),
+                c("Choose one same-resolution finishing method. Neural modes require locally installed weights."),
+              )}
+              options={[
+                { value: "off", label: c("Off") },
+                { value: "smart-sharpen", label: c("Smart sharpen") },
+                { value: "scunet-real-psnr", label: c("SCUNet quality") },
+                { value: "scunet-real-gan", label: c("SCUNet texture") },
+                { value: "dncnn-color-blind", label: c("DnCNN fast") },
+              ]}
+            />
+          </Field>
+        </div>
+        {(values.restorationMode !== "off" || errorFor("restorationStrength")) && (
+          <div className="finishing-card__body">
+            {strength(
+              "restoration-strength",
+              "restorationStrength",
+              "Restoration strength",
+              1,
+              "1 applies the full result; lower values blend more of the original image back in.",
             )}
           </div>
         )}

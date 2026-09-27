@@ -10,15 +10,14 @@ provenance are not consistently established.
 
 Krea2Pipe instead has independent implementations of three conventional
 ideas in `restoration.py`: luminance-only smart sharpening, multilevel Haar
-wavelet denoising, and bounded patch-based non-local means. They remain
-library-only experiments with no workflow or Studio wiring. Of the evaluated
-neural checkpoints, SCUNet real-PSNR is the strongest denoising candidate and
-SwinIR classical x4 is the strongest synthetic super-resolution candidate.
-Neither should ship until checkpoint redistribution and production-image
-quality are explicitly approved.
+wavelet denoising, and bounded patch-based non-local means. A later
+evaluation-only integration exposes Smart Sharpen, SCUNet real-PSNR, SCUNet
+real-GAN, and DnCNN color-blind through one default-off restoration stage.
+SCUNet real-PSNR remains the strongest denoising candidate and SwinIR
+classical x4 the strongest synthetic super-resolution candidate.
 
-No service, deployment configuration, model manifest, or default workflow was
-changed for this evaluation.
+No checkpoint is bundled or provisioned, the default workflow remains
+unchanged, and this branch must not be deployed.
 
 ## Review boundary
 
@@ -186,12 +185,11 @@ separate numerical investigation.
 
 ## Recommendation
 
-1. Keep the three clean-room operators as tested library experiments.
-2. Do not expose restoration controls in Studio or add them to generation
-   profiles on this branch.
-3. If neural denoising becomes a product requirement, run a visual A/B study
-   of SCUNet real-PSNR and DnCNN color-blind on representative generated
-   outputs before integration.
+1. Keep Smart Sharpen as the lightweight general finishing option.
+2. Keep SCUNet real-PSNR, SCUNet real-GAN, and DnCNN color-blind optional and
+   default-off while representative production-image A/B review continues.
+3. Prefer SCUNet real-PSNR for fidelity and DnCNN color-blind for latency;
+   reserve SCUNet real-GAN for cases where perceptual texture is preferred.
 4. Require explicit legal approval for checkpoint use and redistribution.
 5. Consider SwinIR classical x4 only for fidelity-oriented upscaling and
    SwinIR JPEG only as an explicit offline tool.

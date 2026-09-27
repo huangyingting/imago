@@ -1769,6 +1769,7 @@ describe("Configuration sections", () => {
     const harness = await mount();
     for (const [control, section] of [
       ["final-cleanup", "finishing"],
+      ["restoration-mode", "finishing"],
       ["tonal-balance", "finishing"],
       ["dlss5-enabled", "finishing"],
       ["anatomy-review", "checks"],

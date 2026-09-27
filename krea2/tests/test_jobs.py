@@ -1005,6 +1005,61 @@ def test_job_rejects_invalid_final_cleanup_setting(value, message):
         JobParameters.from_json(value)
 
 
+def test_job_can_select_restoration_mode_and_strength():
+    parameters = JobParameters.from_json(
+        {
+            "restoration_mode": "smart-sharpen",
+            "restoration_strength": 0.65,
+        }
+    )
+
+    rendered = parameters.apply_recipe(
+        WorkflowConfig(),
+        "restore portrait",
+    )
+
+    assert rendered.restoration_mode == "smart-sharpen"
+    assert rendered.restoration_strength == 0.65
+    assert JobParameters.effective_json(rendered)["restoration_mode"] == (
+        "smart-sharpen"
+    )
+    assert parameters.as_json()["restoration_strength"] == 0.65
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (
+            {"restoration_mode": "unknown"},
+            "restoration-mode must be one of",
+        ),
+        (
+            {"restoration_strength": 1.1},
+            "params.restoration_strength must be between 0 and 1",
+        ),
+    ],
+)
+def test_job_rejects_invalid_restoration_setting(value, message):
+    with pytest.raises(InvalidJobRequest, match=message):
+        JobParameters.from_json(value)
+
+
+def test_job_neural_restoration_override_requires_checkpoint(tmp_path):
+    parameters = JobParameters.from_json(
+        {"restoration_mode": "dncnn-color-blind"}
+    )
+
+    with pytest.raises(
+        InvalidJobRequest,
+        match="dncnn-color-blind restoration model not found",
+    ):
+        parameters.apply_recipe(
+            WorkflowConfig(model_root=str(tmp_path)),
+            "restore portrait",
+            validate_model=True,
+        )
+
+
 def test_schema3_enhancement_preset_remains_loadable_for_queued_jobs():
     enhancement = JobEnhancement.from_json(
         {
@@ -3147,7 +3202,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 15
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 16
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None

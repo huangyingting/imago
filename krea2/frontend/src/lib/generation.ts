@@ -11,6 +11,7 @@ import type {
   LoraSelection,
   OutputFormat,
   PerformanceMode,
+  RestorationMode,
   VisualRelayMode,
   VariationMode,
   Sampler,
@@ -87,6 +88,13 @@ export const VISUAL_RELAY_MODES: readonly VisualRelayMode[] = [
   "fast",
   "fidelity",
 ];
+export const RESTORATION_MODES: readonly RestorationMode[] = [
+  "off",
+  "smart-sharpen",
+  "scunet-real-psnr",
+  "scunet-real-gan",
+  "dncnn-color-blind",
+];
 
 export interface GenerationFormValues {
   prompt: string;
@@ -107,6 +115,8 @@ export interface GenerationFormValues {
   anatomyReview: boolean;
   finalCleanup: boolean;
   finalCleanupStrength: string;
+  restorationMode: RestorationMode;
+  restorationStrength: string;
   tonalBalance: boolean;
   visualRelayMode: VisualRelayMode;
   visualRelaySourcePreset: string;
@@ -385,6 +395,8 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   anatomyReview: false,
   finalCleanup: false,
   finalCleanupStrength: "0.4",
+  restorationMode: "off",
+  restorationStrength: "1",
   tonalBalance: false,
   visualRelayMode: "off",
   visualRelaySourcePreset: "editorial-caricature",
@@ -685,6 +697,8 @@ export function generationRemixFromMetadata(
     anatomyReview: false,
     finalCleanup: false,
     finalCleanupStrength: "0.4",
+    restorationMode: "off",
+    restorationStrength: "1",
     tonalBalance: false,
     visualRelayMode: "off",
   };
@@ -808,6 +822,23 @@ export function generationRemixFromMetadata(
     finalCleanup.strength <= 1
   ) {
     values.finalCleanupStrength = String(finalCleanup.strength);
+  }
+  const restoration = isRecord(stages?.restoration)
+    ? stages.restoration
+    : null;
+  if (
+    typeof restoration?.mode === "string" &&
+    RESTORATION_MODES.includes(restoration.mode as RestorationMode)
+  ) {
+    values.restorationMode = restoration.mode as RestorationMode;
+  }
+  if (
+    typeof restoration?.strength === "number" &&
+    Number.isFinite(restoration.strength) &&
+    restoration.strength >= 0 &&
+    restoration.strength <= 1
+  ) {
+    values.restorationStrength = String(restoration.strength);
   }
   const tiled = isRecord(stages?.tiled_redraw)
     ? stages.tiled_redraw
@@ -1090,6 +1121,8 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     anatomyReview: false,
     finalCleanup: false,
     finalCleanupStrength: "0.4",
+    restorationMode: "off",
+    restorationStrength: "1",
     tonalBalance: false,
     visualRelayMode: "off",
   };
@@ -1112,6 +1145,24 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     finalCleanupStrength <= 1
   ) {
     values.finalCleanupStrength = String(finalCleanupStrength);
+  }
+  const restorationMode =
+    requested?.restoration_mode ?? effective?.restoration_mode;
+  if (
+    typeof restorationMode === "string" &&
+    RESTORATION_MODES.includes(restorationMode as RestorationMode)
+  ) {
+    values.restorationMode = restorationMode as RestorationMode;
+  }
+  const restorationStrength =
+    requested?.restoration_strength ?? effective?.restoration_strength;
+  if (
+    typeof restorationStrength === "number" &&
+    Number.isFinite(restorationStrength) &&
+    restorationStrength >= 0 &&
+    restorationStrength <= 1
+  ) {
+    values.restorationStrength = String(restorationStrength);
   }
   const visualRelayMode = compatibleVisualRelayMode(
     requested?.visual_relay_mode ?? effective?.visual_relay_mode,
@@ -2090,6 +2141,7 @@ export function validateGenerationForm(
 
   params.anatomy_review = values.anatomyReview;
   params.final_cleanup = values.finalCleanup;
+  params.restoration_mode = values.restorationMode;
   params.tonal_balance = values.tonalBalance;
   const visualRelayMode = compatibleVisualRelayMode(
     values.visualRelayMode,
@@ -2130,6 +2182,23 @@ export function validateGenerationForm(
         "Final cleanup strength must be between 0 and 1.";
     } else {
       params.final_cleanup_strength = finalCleanupStrength;
+    }
+  }
+  const restorationStrength = parseFiniteNumber(
+    values.restorationStrength.trim(),
+    "restorationStrength",
+    "Restoration strength",
+    errors,
+  );
+  if (!RESTORATION_MODES.includes(values.restorationMode)) {
+    errors.restorationMode = "Choose a supported restoration mode.";
+  }
+  if (restorationStrength !== null) {
+    if (restorationStrength < 0 || restorationStrength > 1) {
+      errors.restorationStrength =
+        "Restoration strength must be between 0 and 1.";
+    } else {
+      params.restoration_strength = restorationStrength;
     }
   }
   if (!values.sampler) errors.sampler = "Select a sampler.";
@@ -2529,6 +2598,8 @@ export function validateGenerationSettings(
         anatomy_review: values.anatomyReview,
         final_cleanup: values.finalCleanup,
         final_cleanup_strength: Number(values.finalCleanupStrength),
+        restoration_mode: values.restorationMode,
+        restoration_strength: Number(values.restorationStrength),
         tonal_balance: values.tonalBalance,
         visual_relay_mode:
           (params.visual_relay_mode as VisualRelayMode | undefined) ??

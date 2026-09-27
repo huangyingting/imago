@@ -202,6 +202,13 @@ def normalize_settings(
         strength = WorkflowConfig().final_cleanup_strength
         parsed = replace(parsed, final_cleanup_strength=strength)
         normalized["final_cleanup_strength"] = strength
+    if parsed.restoration_mode is None:
+        parsed = replace(parsed, restoration_mode="off")
+        normalized["restoration_mode"] = "off"
+    if parsed.restoration_strength is None:
+        strength = WorkflowConfig().restoration_strength
+        parsed = replace(parsed, restoration_strength=strength)
+        normalized["restoration_strength"] = strength
     if preserved_random:
         normalized["seed"] = "random"
         runtime = JobParameters.from_json({**normalized, "seed": "random"})

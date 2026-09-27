@@ -777,11 +777,17 @@ to the tiled redraw image through the configured `color-matcher` method.
 
 The default profile omits this stage because it omits tiled redraw.
 
-## Experimental restoration operators
+## Optional restoration
 
-`restoration.py` contains three clean-room, Torch-native operators for
-evaluation. They are library-only experiments: no profile, CLI, HTTP, Studio,
-or workflow stage invokes them.
+The default-off restoration stage runs after final cleanup and before neutral
+tonal balance. CLI, configuration, HTTP jobs, recipes, metadata, and Studio
+share one mutually exclusive `restoration-mode` and a strength from zero to
+one. The supported modes are `smart-sharpen`, `scunet-real-psnr`,
+`scunet-real-gan`, and `dncnn-color-blind`; `off` preserves prior behavior.
+
+`restoration.py` also retains clean-room Haar wavelet denoising and bounded
+non-local means as tested library operators, but they are not selectable
+workflow modes.
 
 All three accept floating-point `BHWC` RGB tensors, preserve shape, dtype,
 device, and batch ordering, and return values in `[0, 1]`. A zero amount or
@@ -794,6 +800,24 @@ lightness. It subtracts a separable Gaussian blur, removes detail below the
 configured threshold, compresses the remaining detail to limit halos, and
 adds the bounded detail back at the configured amount. Replacing only
 lightness reduces chroma shifts at high-contrast edges.
+
+### Neural restoration
+
+SCUNet real-PSNR, SCUNet real-GAN, and DnCNN color-blind use Spandrel
+single-image descriptors with scale 1 and three-channel input/output. They run
+through overlapping same-resolution tiles, retry with CPU accumulation or
+smaller tiles after CUDA OOM, then interpolate the restored image with the
+original according to `restoration-strength`.
+
+Checkpoints are loaded locally from `restoration_models/` under the configured
+model root:
+
+- `scunet_color_real_psnr.pth`
+- `scunet_color_real_gan.pth`
+- `dncnn_color_blind.pth`
+
+Krea2Pipe does not bundle or provision these weights; operators must approve
+their checkpoint terms and install them locally.
 
 ### Haar wavelet denoising
 
