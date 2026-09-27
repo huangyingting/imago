@@ -72,15 +72,14 @@ def test_toml_config_supplies_service_options(tmp_path):
         file,
         'prompt-mode = "source"\n'
         'sources = ["/data/prompts"]\n'
-        'output-dir = "/data/output"\n'
-        'job-output-dir = "/data/job-output"\n'
+        'media-dir = "/data/media"\n'
         "reconcile-interval = 30\n"
         "steps = 6\n"
     )
     args = parse_args(["--config", str(file)])
     assert args.sources == ["/data/prompts"]
-    assert args.output_dir == "/data/output"
-    assert args.job_output_dir == "/data/job-output"
+    assert args.output_dir == "/data/media/source"
+    assert args.job_output_dir == "/data/media/jobs"
     assert args.reconcile_interval == 30
     assert args.steps == 6
 
@@ -124,8 +123,7 @@ def test_recipe_bootstrap_prunes_generation_keys_but_keeps_operations(tmp_path):
         'prompt-mode = "source"\n'
         'sources = ["/data/prompts"]\n'
         'state-dir = "/data/state"\n'
-        'output-dir = "/data/output"\n'
-        'job-output-dir = "/data/job-output"\n'
+        'media-dir = "/data/media"\n'
         'subdir = "source/%hostname"\n'
         'extension = "png"\n'
         "seed = 42\n"
@@ -160,8 +158,7 @@ def test_recipe_bootstrap_prunes_generation_keys_but_keeps_operations(tmp_path):
     assert parsed["prompt-mode"] == "source"
     assert parsed["sources"] == ["/data/prompts"]
     assert parsed["state-dir"] == "/data/state"
-    assert parsed["output-dir"] == "/data/output"
-    assert parsed["job-output-dir"] == "/data/job-output"
+    assert parsed["media-dir"] == "/data/media"
     assert parsed["subdir"] == "source/%hostname"
     assert parsed["extension"] == "png"
     assert "seed" not in parsed
@@ -245,7 +242,7 @@ def test_config_rejects_non_toml_files(tmp_path):
 
 def test_config_rejects_implicit_schema_v1(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    Path.write_text(file, 'output-dir = "output"\n')
+    Path.write_text(file, 'media-dir = "media"\n')
 
     with pytest.raises(
         SystemExit,
@@ -327,15 +324,16 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
 
     assert generated["model-root"] == WorkflowConfig().model_root
     assert generated["state-dir"] == "state"
-    assert generated["output-dir"] == "output"
-    assert generated["job-output-dir"] == "job-output"
+    assert generated["media-dir"] == "media"
+    assert "output-dir" not in generated
+    assert "job-output-dir" not in generated
     assert generated["subdir"] == "%hostname"
     assert generated["service-mode"] is False
     assert generated["api-host"] == "127.0.0.1"
     assert generated["api-port"] == 8787
     assert generated["idle-generation"] is False
     assert generated["idle-prompt-seed"] == "random"
-    assert generated["idle-output-dir"] == "idle-output"
+    assert "idle-output-dir" not in generated
 
     args = parse_args(["--config", str(file)])
     assert args.config_schema == 3
@@ -349,8 +347,10 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert args.prompt_adherence_strength == 0.0
     assert args.run_seedvr2 is True
     assert args.state_dir == "state"
-    assert args.output_dir == "output"
-    assert args.job_output_dir == "job-output"
+    assert args.output_dir == "media/source"
+    assert args.job_output_dir == "media/jobs"
+    assert args.idle_output_dir == "media/idle"
+    assert args.probe_output_dir == "media/evaluations"
     assert args.service_mode is False
     cfg = config_from_args(args)
     assert cfg.config_schema == 3
@@ -369,7 +369,7 @@ def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
-        'output-dir = "custom-output"\n\n'
+        'media-dir = "custom-media"\n\n'
         "[pipeline-overrides]\n"
         "steps = 6\n"
         'sampler = "euler"\n'
@@ -381,7 +381,7 @@ def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
     assert args.sampler_name == "euler"
     assert args.run_tiled_redraw is False
     assert args.run_seedvr2 is True
-    assert args.output_dir == "custom-output"
+    assert args.output_dir == "custom-media/source"
 
 
 def test_profile_rejects_managed_setting_at_top_level(tmp_path):
@@ -435,7 +435,7 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        'output-dir = "kept-output"\n'
+        'media-dir = "kept-media"\n'
         'log-level = "DEBUG"\n'
         'dit-model = "custom-dit.safetensors"\n'
         'text-encoder-model = "custom-text.safetensors"\n'
@@ -454,7 +454,7 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
     assert migrated["config-schema"] == 3
     assert migrated["pipeline-profile"] == "balanced"
     assert migrated["profile-revision"] == 1
-    assert migrated["output-dir"] == "kept-output"
+    assert migrated["media-dir"] == "kept-media"
     assert migrated["log-level"] == "DEBUG"
     assert "dit-model" not in migrated
     assert "text-encoder-model" not in migrated
@@ -472,8 +472,7 @@ def test_apply_profile_replaces_unresolvable_profile_metadata(tmp_path):
         'pipeline-profile = "removed-profile"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
-        'output-dir = "kept-output"\n'
-        'job-output-dir = "kept-jobs"\n',
+        'media-dir = "kept-media"\n',
     )
 
     assert main([
@@ -485,13 +484,12 @@ def test_apply_profile_replaces_unresolvable_profile_metadata(tmp_path):
 
     stored = tomllib.loads(file.read_text())
     assert stored["pipeline-profile"] == "balanced"
-    assert stored["output-dir"] == "kept-output"
-    assert stored["job-output-dir"] == "kept-jobs"
+    assert stored["media-dir"] == "kept-media"
 
 
 def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    Path.write_text(file, 'output-dir = "output"\n')
+    Path.write_text(file, 'media-dir = "media"\n')
 
     with pytest.raises(
         SystemExit,
@@ -509,7 +507,7 @@ def test_apply_profile_can_enable_identity_edit_with_reference(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
-    _write_config(file, 'output-dir = "output"\n')
+    _write_config(file, 'media-dir = "media"\n')
 
     assert main([
         "--config",
@@ -617,7 +615,7 @@ def test_identity_edit_is_an_overlay_on_composable_service_bundle(tmp_path):
 
 def test_enable_identity_edit_requires_reference(tmp_path):
     file = tmp_path / "krea2pipe.toml"
-    _write_config(file, 'output-dir = "output"\n')
+    _write_config(file, 'media-dir = "media"\n')
 
     with pytest.raises(SystemExit, match="requires edit-subject-image"):
         main([
@@ -639,7 +637,7 @@ def test_enable_identity_edit_keeps_role_based_references(tmp_path):
         file,
         f'edit-scene-image = "{scene}"\n'
         f'edit-subject-image = "{subject}"\n'
-        'output-dir = "output"\n'
+        'media-dir = "media"\n'
     )
 
     assert main([
@@ -721,7 +719,7 @@ def test_tiled_redraw_profile_rejects_identity_reference(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "krea2pipe.toml"
-    _write_config(file, 'output-dir = "output"\n')
+    _write_config(file, 'media-dir = "media"\n')
 
     with pytest.raises(SystemExit, match="does not support Identity Edit"):
         main([
@@ -742,7 +740,7 @@ def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "identity-edit = false\n"
-        'output-dir = "output"\n'
+        'media-dir = "media"\n'
     )
     before = file.read_bytes()
 
@@ -897,23 +895,34 @@ def test_toml_configures_idle_generation(tmp_path):
 
     assert args.idle_generation is True
     assert args.idle_prompt_seed == 42
-    assert args.idle_output_dir == "idle-output"
+    assert args.idle_output_dir == "media/idle"
 
 
-def test_service_rejects_an_overlapping_idle_output_root(tmp_path):
+@pytest.mark.parametrize("old_key", ["output-dir", "job-output-dir", "idle-output-dir"])
+def test_config_rejects_retired_output_roots(tmp_path, old_key):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(file, f'{old_key} = "old-directory"\n')
+    with pytest.raises(SystemExit, match=f"unknown option '{old_key}'"):
+        parse_args(["--config", str(file)])
+
+
+@pytest.mark.parametrize("value", ['""', "123", '"/"'])
+def test_config_rejects_invalid_media_roots(tmp_path, value):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(file, f"media-dir = {value}\n")
+    with pytest.raises(SystemExit, match="media-dir"):
+        parse_args(["--config", str(file)])
+
+
+def test_config_rejects_overlapping_media_and_state_roots(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(
         file,
-        "service-mode = true\n"
-        'output-dir = "renders"\n'
-        'job-output-dir = "jobs"\n'
-        'idle-output-dir = "renders/idle"\n',
+        f'media-dir = "{tmp_path / "media"}"\n'
+        f'state-dir = "{tmp_path / "media" / "state"}"\n',
     )
-    args = parse_args(["--config", str(file)])
-    cfg = config_from_args(args)
-
-    with pytest.raises(SystemExit, match="non-overlapping"):
-        cli._idle_output_dir_from_args(args, cfg)
+    with pytest.raises(SystemExit, match="media-dir and state-dir must not overlap"):
+        parse_args(["--config", str(file)])
 
 
 def test_idle_generation_requires_service_mode(tmp_path):
@@ -1022,7 +1031,7 @@ def test_service_mode_requires_persistent_source_watching(tmp_path):
         f'sources = ["{source}"]\n'
         "reconcile-interval = 0\n"
         f'state-dir = "{tmp_path / "state"}"\n'
-        f'output-dir = "{tmp_path / "output"}"\n'
+        f'media-dir = "{tmp_path / "media"}"\n'
     )
 
     with pytest.raises(SystemExit, match="reconcile-interval greater than zero"):
@@ -1437,8 +1446,7 @@ def test_service_reconciles_source_before_reporting_ready(
         f'sources = ["{source}"]\n'
         "reconcile-interval = 1\n"
         f'state-dir = "{tmp_path / "state"}"\n'
-        f'output-dir = "{tmp_path / "output"}"\n'
-        f'job-output-dir = "{tmp_path / "job-output"}"\n',
+        f'media-dir = "{tmp_path / "media"}"\n',
     )
     events: list[str] = []
     prepared = None
@@ -1897,7 +1905,7 @@ def test_one_shot_prompt_ignores_configured_source(tmp_path, monkeypatch):
         'prompt-mode = "source"\n'
         'sources = ["/does/not/exist"]\n'
         f'state-dir = "{tmp_path / "state"}"\n'
-        f'output-dir = "{tmp_path / "output"}"\n'
+        f'media-dir = "{tmp_path / "media"}"\n'
     )
     rendered = []
     monkeypatch.setattr(
@@ -1921,8 +1929,7 @@ def test_direct_generation_reuses_bootstrapped_default_recipe(tmp_path, monkeypa
     _write_config(
         file,
         f'state-dir = "{state}"\n'
-        f'output-dir = "{tmp_path / "output"}"\n'
-        f'job-output-dir = "{tmp_path / "jobs"}"\n'
+        f'media-dir = "{tmp_path / "media"}"\n'
         "seed = 42\n"
         "width = 1024\n"
         "height = 1536\n"
@@ -1965,8 +1972,7 @@ def test_default_recipe_bootstrap_preserves_random_seed_token(tmp_path, monkeypa
     _write_config(
         file,
         f'state-dir = "{state}"\n'
-        f'output-dir = "{tmp_path / "output"}"\n'
-        f'job-output-dir = "{tmp_path / "jobs"}"\n'
+        f'media-dir = "{tmp_path / "media"}"\n'
         'seed = "random"\n',
     )
     rendered = []
@@ -1996,8 +2002,7 @@ def test_original_recipe_bootstrap_rejects_absolute_model_without_pruning(
     _write_config(
         file,
         f'state-dir = "{state}"\n'
-        f'output-dir = "{tmp_path / "output"}"\n'
-        f'job-output-dir = "{tmp_path / "jobs"}"\n'
+        f'media-dir = "{tmp_path / "media"}"\n'
         'dit-model = "/models/custom/model.safetensors"\n',
     )
     original = file.read_bytes()
@@ -2026,7 +2031,7 @@ def test_one_shot_prompt_ignores_queue_only_settings(tmp_path, monkeypatch):
         "prompt-count = -1\n"
         "reconcile-interval = -1\n"
         f'state-dir = "{tmp_path / "state"}"\n'
-        f'output-dir = "{tmp_path / "output"}"\n'
+        f'media-dir = "{tmp_path / "media"}"\n'
     )
     monkeypatch.setattr(
         cli,
@@ -2069,7 +2074,7 @@ def test_main_routes_configured_input_mode(
         file,
         mode_config
         + f'state-dir = "{tmp_path / "state"}"\n'
-        + f'output-dir = "{tmp_path / "output"}"\n'
+        + f'media-dir = "{tmp_path / "media"}"\n'
     )
     calls = []
     monkeypatch.setattr(
@@ -2224,7 +2229,7 @@ def test_reset_status_cli_clears_source_completion(tmp_path):
         'prompt-mode = "source"\n'
         f'sources = ["{source}"]\n'
         f'state-dir = "{state}"\n'
-        f'output-dir = "{output}"\n'
+        f'media-dir = "{tmp_path / "media"}"\n'
     )
 
     assert main(["--config", str(file), "--reset-status"]) == 0
@@ -2263,7 +2268,7 @@ def test_reset_status_cli_clears_theme_completion(tmp_path):
         'prompt-mode = "theme"\n'
         'theme = "quiet forest"\n'
         f'state-dir = "{state}"\n'
-        f'output-dir = "{output}"\n'
+        f'media-dir = "{tmp_path / "media"}"\n'
     )
 
     assert main(["--config", str(file), "--reset-status"]) == 0
