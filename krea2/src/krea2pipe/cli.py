@@ -166,7 +166,7 @@ class IdleJobScheduler:
         self,
         prompt_seed: int,
         state_dir: str | os.PathLike,
-        output_dir: str | os.PathLike = "idle-output",
+        output_dir: str | os.PathLike = "media/idle",
     ) -> None:
         self._generator: PromptGenerator = load_bundled_generator(prompt_seed)
         self._state_path = Path(state_dir).expanduser() / IDLE_STATE_FILE
@@ -583,11 +583,6 @@ def build_config_parser() -> argparse.ArgumentParser:
         default="random",
         help="integer seed or 'random' for the reproducible wildcard prompt sequence",
     )
-    g.add_argument(
-        "--idle-output-dir",
-        default="idle-output",
-        help="image output root reserved for generated idle work",
-    )
 
     g = p.add_argument_group("resolution")
     g.add_argument("--aspect-ratio", default=d.aspect_ratio,
@@ -951,14 +946,12 @@ def build_config_parser() -> argparse.ArgumentParser:
     )
     g.add_argument("--state-dir", default=d.state_dir,
                    help="persistent queue, progress, and process-lock directory")
-    g.add_argument("--output-dir", "-o", default=d.output_dir,
-                   help="source and theme image output root")
-    g.add_argument("--job-output-dir", default=d.job_output_dir,
-                   help="submitted-job image output root")
+    g.add_argument("--media-dir", default="media",
+                   help="single media root; source, jobs, idle, and evaluations use separate subdirectories")
     g.add_argument("--filename", default=d.filename,
                    help="filename template; supports %%time, %%date, %%width, %%height, %%counter")
     g.add_argument("--subdir", default=d.subdir,
-                   help="subdirectory below output-dir; supports %%hostname; empty writes to the root")
+                   help="subdirectory below media-dir/source; supports %%hostname; empty writes to the source root")
     g.add_argument("--extension", default=d.extension,
                    choices=["png", "jpg", "jpeg", "webp"],
                    help="output image format: png, jpg, jpeg, or webp")
@@ -1138,7 +1131,30 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _resolve_media_dir(args: argparse.Namespace) -> None:
+    if not isinstance(args.media_dir, str) or not args.media_dir.strip():
+        raise SystemExit("media-dir must be a non-empty directory")
+    if any(character in args.media_dir for character in "\0\r\n"):
+        raise SystemExit("media-dir contains an invalid character")
+    media = Path(args.media_dir).expanduser()
+    media_root = media.resolve()
+    if media_root == Path(media_root.anchor):
+        raise SystemExit("media-dir must not be the filesystem root")
+    state_root = Path(args.state_dir).expanduser().resolve()
+    if (
+        media_root == state_root
+        or media_root.is_relative_to(state_root)
+        or state_root.is_relative_to(media_root)
+    ):
+        raise SystemExit("media-dir and state-dir must not overlap")
+    args.output_dir = os.fspath(media / "source")
+    args.job_output_dir = os.fspath(media / "jobs")
+    args.idle_output_dir = os.fspath(media / "idle")
+    args.probe_output_dir = os.fspath(media / "evaluations")
+
+
 def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
+    _resolve_media_dir(args)
     defaults = WorkflowConfig()
     profile = get_profile(args.pipeline_profile, args.profile_revision)
     if args.identity_edit and not args.edit_subject_image:
@@ -1344,6 +1360,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         settings_parser.set_defaults(**configured)
     args = settings_parser.parse_args([])
     vars(args).update(vars(cli_args))
+    _resolve_media_dir(args)
     return args
 
 
@@ -2283,18 +2300,18 @@ def _idle_output_dir_from_args(
 ) -> str:
     value = args.idle_output_dir
     if not isinstance(value, str) or not value.strip():
-        raise SystemExit("idle-output-dir must be a non-empty string")
+        raise SystemExit("media-dir/idle must be a non-empty directory")
     value = value.strip()
     if not (cfg.service_mode or args.idle_generation):
         return value
     roots = {
-        "output-dir": Path(cfg.output_dir).expanduser().resolve(),
-        "job-output-dir": Path(cfg.job_output_dir).expanduser().resolve(),
-        "idle-output-dir": Path(value).expanduser().resolve(),
+        "media-dir/source": Path(cfg.output_dir).expanduser().resolve(),
+        "media-dir/jobs": Path(cfg.job_output_dir).expanduser().resolve(),
+        "media-dir/idle": Path(value).expanduser().resolve(),
     }
     pairs = (
-        ("output-dir", "idle-output-dir"),
-        ("job-output-dir", "idle-output-dir"),
+        ("media-dir/source", "media-dir/idle"),
+        ("media-dir/jobs", "media-dir/idle"),
     )
     for first_name, second_name in pairs:
         first = roots[first_name]
@@ -2679,7 +2696,7 @@ def main(argv: list[str] | None = None) -> int:
                     _update_idle_status(idle_queue, runtime)
             logger.info(
                 "starting device=%s batch-size=%d model-root=%s "
-                "state-dir=%s output-dir=%s",
+                "state-dir=%s media-dir/source=%s",
                 cfg.device,
                 cfg.batch_size,
                 cfg.model_root,

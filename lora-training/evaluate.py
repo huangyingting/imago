@@ -75,9 +75,8 @@ def evaluation_config(
     destination: Path,
     *,
     model_root: Path,
-    output: Path,
+    media_dir: Path,
     state: Path,
-    jobs: Path,
     prompts_file: Path,
     adapter_name: str,
     strength: float,
@@ -99,8 +98,7 @@ reconcile-interval = 0
 idle-generation = false
 model-root = {pipeline.toml_string(model_root)}
 state-dir = {pipeline.toml_string(state)}
-output-dir = {pipeline.toml_string(output)}
-job-output-dir = {pipeline.toml_string(jobs)}
+media-dir = {pipeline.toml_string(media_dir)}
 filename = "%counter"
 subdir = ""
 extension = "jpg"
@@ -287,19 +285,18 @@ def evaluate(
             adapter = temporary / filename
             link_adapter(checkpoint.adapter, adapter)
             linked.append(adapter)
-            output = render_root / f"epoch-{checkpoint.epoch}"
+            media_dir = render_root / f"epoch-{checkpoint.epoch}"
+            output = media_dir / "source"
             state = root / "state" / f"epoch-{checkpoint.epoch}"
-            jobs = root / "jobs" / f"epoch-{checkpoint.epoch}"
-            for stale in (output, state, jobs):
+            for stale in (media_dir, state):
                 if stale.exists():
                     shutil.rmtree(stale)
             config_path = root / "configs" / f"epoch-{checkpoint.epoch}.toml"
             evaluation_config(
                 config_path,
                 model_root=model_root,
-                output=output,
+                media_dir=media_dir,
                 state=state,
-                jobs=jobs,
                 prompts_file=config.prompts_file,
                 adapter_name=f"_evaluation/{filename}",
                 strength=strength,

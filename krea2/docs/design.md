@@ -304,9 +304,9 @@ opening an image renders the cached 512 px frame immediately and fetches a
 1024 px WebP preview, and the original file is transferred only for an explicit
 full-resolution view or download.
 
-The catalog treats `output-dir`, `job-output-dir`, and `idle-output-dir` as
-untrusted mutable storage. Probe and benchmark evidence lives in the separate
-`/data/krea2/probe-output` root and is intentionally outside the catalog:
+The catalog treats `media-dir/source`, `media-dir/jobs`, and `media-dir/idle`
+as untrusted mutable storage. Probe and benchmark evidence lives under
+`media-dir/evaluations` and is intentionally outside the catalog:
 
 - symlinks, hidden files, incomplete files, and unsupported formats are
   excluded;
@@ -314,11 +314,18 @@ untrusted mutable storage. Probe and benchmark evidence lives in the separate
 - cached inode and timestamp data are revalidated before use;
 - thumbnail cache data stays under `state-dir`, not among original outputs.
 
+Historical reports under `/data/krea2/evaluations` are moved by the installer
+into `media-dir/evaluations/archive`, including when a previous upgrade already
+moved the other outputs. Report references are rewritten, and existing
+evaluation evidence is not replaced.
+
 Requests cannot replace any output root. Jobs may select only a normalized
-relative `output.subdir` below `job-output-dir`; traversal and absolute paths
+relative `output.subdir` below `media-dir/jobs`; traversal and absolute paths
 are rejected before persistence and output resolution rechecks containment
-before every save. The source, submitted-job, and idle roots must be pairwise
-distinct and non-overlapping. Catalog IDs include the source/job/idle namespace.
+before every save. Source, submitted-job, and idle roots are distinct managed
+subdirectories. Catalog IDs include the source/job/idle namespace and the path
+within that subdirectory; the installer migrates legacy trees without changing
+these IDs or retaining legacy roots in the runtime catalog.
 
 Job generation overrides are an explicit API allowlist rather than arbitrary
 TOML keys. Type/range validation runs before insertion, model values are
