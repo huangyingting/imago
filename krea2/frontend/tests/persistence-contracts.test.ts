@@ -11,10 +11,12 @@ import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
 describe("persistence contracts", () => {
   it("keeps the Studio draft key and legacy stored envelope", () => {
     expect(STUDIO_DRAFT_KEY).toBe("krea2-studio-draft-v7");
-    expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(67);
+    expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(69);
     expect(INITIAL_GENERATION_FORM.modelUpscaleEnabled).toBe(false);
     expect(INITIAL_GENERATION_FORM.dlss5Enabled).toBe(false);
     expect(INITIAL_GENERATION_FORM.dlss5Position).toBe("final");
+    expect(INITIAL_GENERATION_FORM.restorationMode).toBe("off");
+    expect(INITIAL_GENERATION_FORM.restorationStrength).toBe("1");
     expect(INITIAL_GENERATION_FORM).not.toHaveProperty("version");
     const draft = {
       recipeId: "portrait",

@@ -580,6 +580,32 @@ comparisons. The feature remains disabled by default. Lower strengths are more
 conservative; values above `0.4` can soften fine fabric and surface texture.
 When enabled on a CUDA worker, filtering runs on the configured GPU.
 
+### Optional restoration
+
+Studio's **Image enhancements** section and the CLI/configuration API expose
+one default-off restoration mode. Restoration runs after final cleanup and
+before neutral tonal balance:
+
+```toml
+restoration-mode = "off"
+restoration-strength = 1.0
+```
+
+`smart-sharpen` is Krea2Pipe's clean-room luminance-only finishing pass and
+requires no model. The neural choices are `scunet-real-psnr` for fidelity,
+`scunet-real-gan` for more perceptual texture, and `dncnn-color-blind` for
+lower latency. Strength blends each neural result with the original image.
+
+Neural modes require approved, locally installed checkpoints under
+`<model-root>/restoration_models/`:
+
+- `scunet_color_real_psnr.pth`
+- `scunet_color_real_gan.pth`
+- `dncnn_color_blind.pth`
+
+The project does not bundle or automatically download these weights because
+their use and redistribution terms require separate approval.
+
 ### DLSS 5 enhancement
 
 **DLSS 5** in Studio's **Image enhancements** applies

@@ -2152,6 +2152,8 @@ class HttpApiServer:
             "visual_relay_target_prefix",
             "run_final_cleanup",
             "final_cleanup_strength",
+            "restoration_mode",
+            "restoration_strength",
             "run_tonal_balance",
             "loras",
             "lora_trigger_buckets",

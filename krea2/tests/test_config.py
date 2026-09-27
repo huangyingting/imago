@@ -823,6 +823,20 @@ def test_toml_configures_edge_aware_final_cleanup(tmp_path):
     assert cfg.final_cleanup_strength == 0.55
 
 
+def test_toml_configures_same_resolution_restoration(tmp_path):
+    file = tmp_path / "krea2pipe.toml"
+    _write_config(
+        file,
+        'restoration-mode = "scunet-real-gan"\n'
+        "restoration-strength = 0.7\n",
+    )
+
+    cfg = config_from_args(parse_args(["--config", str(file)]))
+
+    assert cfg.restoration_mode == "scunet-real-gan"
+    assert cfg.restoration_strength == 0.7
+
+
 def test_toml_configures_loopback_http_service(tmp_path):
     file = tmp_path / "krea2pipe.toml"
     _write_config(

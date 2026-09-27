@@ -21,7 +21,7 @@ from typing import Any, Literal
 import torch
 from safetensors import SafetensorError
 
-from . import dlss5 as dlss5_runtime, loaders, visual_relay
+from . import dlss5 as dlss5_runtime, loaders, restoration, visual_relay
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import (
@@ -70,7 +70,7 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 15
+JOB_REQUEST_SCHEMA_VERSION = 16
 JOB_REQUEST_FIELDS = frozenset(
     {
         "prompt",
@@ -104,6 +104,8 @@ JOB_PARAMETER_NAMES = frozenset(
         "visual_relay_target_prefix",
         "final_cleanup",
         "final_cleanup_strength",
+        "restoration_mode",
+        "restoration_strength",
         "tonal_balance",
         "loras",
     }
@@ -118,7 +120,14 @@ _DTYPES = {
 def _uses_legacy_snapshot_semantics(
     schema_version: int | None,
 ) -> bool:
-    return schema_version not in {11, 12, 13, 14, JOB_REQUEST_SCHEMA_VERSION}
+    return schema_version not in {
+        11,
+        12,
+        13,
+        14,
+        15,
+        JOB_REQUEST_SCHEMA_VERSION,
+    }
 
 
 class InvalidJobRequest(ValueError):
@@ -1161,6 +1170,8 @@ class JobParameters:
     visual_relay_target_prefix: str | None = None
     final_cleanup: bool | None = None
     final_cleanup_strength: float | None = None
+    restoration_mode: str | None = None
+    restoration_strength: float | None = None
     tonal_balance: bool | None = None
     loras: tuple[JobLora, ...] | None = None
 
@@ -1328,6 +1339,26 @@ class JobParameters:
                     "params.final_cleanup_strength must be between 0 and 1"
                 )
             normalized["final_cleanup_strength"] = strength
+        if "restoration_mode" in value:
+            mode = _text(
+                value["restoration_mode"],
+                "params.restoration_mode",
+            )
+            try:
+                restoration.validate_mode(mode)
+            except ValueError as exc:
+                raise InvalidJobRequest(str(exc)) from exc
+            normalized["restoration_mode"] = mode
+        if "restoration_strength" in value:
+            strength = _number(
+                value["restoration_strength"],
+                "restoration_strength",
+            )
+            if not 0 <= strength <= 1:
+                raise InvalidJobRequest(
+                    "params.restoration_strength must be between 0 and 1"
+                )
+            normalized["restoration_strength"] = strength
         if "tonal_balance" in value:
             normalized["tonal_balance"] = _boolean(
                 value["tonal_balance"],
@@ -1409,6 +1440,10 @@ class JobParameters:
             updates["run_final_cleanup"] = self.final_cleanup
         if self.final_cleanup_strength is not None:
             updates["final_cleanup_strength"] = self.final_cleanup_strength
+        if self.restoration_mode is not None:
+            updates["restoration_mode"] = self.restoration_mode
+        if self.restoration_strength is not None:
+            updates["restoration_strength"] = self.restoration_strength
         if self.model is not None:
             updates["dit_model_name"] = self.model
         if self.decode_vae is not None:
@@ -1483,6 +1518,15 @@ class JobParameters:
                 validate_visual_relay_models(cfg)
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
+        if (
+            validate_model
+            and self.restoration_mode is not None
+            and cfg.restoration_mode in restoration.NEURAL_MODES
+        ):
+            try:
+                validate_enhancement_models(cfg)
+            except (OSError, ValueError) as exc:
+                raise InvalidJobRequest(str(exc)) from exc
         return cfg
 
     @staticmethod
@@ -1518,6 +1562,8 @@ class JobParameters:
             "visual_relay_target_prefix": cfg.visual_relay_target_prefix,
             "final_cleanup": cfg.run_final_cleanup,
             "final_cleanup_strength": cfg.final_cleanup_strength,
+            "restoration_mode": cfg.restoration_mode,
+            "restoration_strength": cfg.restoration_strength,
             "tonal_balance": cfg.run_tonal_balance,
             "loras": [
                 {

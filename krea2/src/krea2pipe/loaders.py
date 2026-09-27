@@ -6,7 +6,8 @@ Loads supported checkpoints directly from a configurable model directory:
   (keys are prefixed with ``model.diffusion_model.``)
 * ``vae/qwen_image_vae.safetensors`` -> :class:`WanVAE`
 * ``text_encoders/qwen3vl_4b_bf16.safetensors`` -> :class:`Krea2TextEncoder`
-* ``upscale_models/*.pth`` -> a spandrel image-to-image model
+* ``upscale_models/*.pth`` -> a Spandrel image upscaler
+* ``restoration_models/*.pth`` -> a Spandrel same-resolution RGB model
 """
 
 from __future__ import annotations
@@ -1115,3 +1116,39 @@ def load_upscale_model(name: str, device="cuda",
         accel.tune_backends()
         out._model = accel.compile_module(accel.channels_last(out.model))
     return out
+
+
+def load_restoration_model(
+    name: str,
+    device="cuda",
+    model_root: str = DEFAULT_MODEL_ROOT,
+):
+    """Load a Spandrel-compatible same-resolution restoration model."""
+    import spandrel
+
+    path = require_model(
+        "restoration_models",
+        name,
+        model_root,
+        "restoration model",
+    )
+    logger.info("loading restoration model %s", path)
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    model = spandrel.ModelLoader().load_from_state_dict(state).eval()
+    if not isinstance(model, spandrel.ImageModelDescriptor):
+        raise RuntimeError("Restoration model must be a single-image model.")
+    if (
+        model.scale != 1
+        or model.input_channels != 3
+        or model.output_channels != 3
+    ):
+        raise RuntimeError(
+            "Restoration model must preserve resolution and three RGB channels."
+        )
+    model = model.to(device)
+    if device != "cpu":
+        accel.tune_backends()
+        model._model = accel.compile_module(
+            accel.channels_last(model.model)
+        )
+    return model

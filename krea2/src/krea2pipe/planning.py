@@ -60,6 +60,7 @@ class SupportsPlanning(Protocol):
     run_seedvr2: bool
     run_blend: bool
     run_final_cleanup: bool
+    restoration_mode: str
     run_tonal_balance: bool
     run_model_upscale: bool
     run_dlss5: bool
@@ -199,6 +200,7 @@ CAPABILITIES = {
                 ("seedvr2", "SeedVR2 neural upscaling"),
                 ("blend", "Conventional detail blend"),
                 ("cleanup", "Edge-aware final cleanup"),
+                ("restoration", "Selectable same-resolution restoration"),
                 ("tonal-balance", "Neutral final tonal balance"),
                 ("dlss5", "DLSS5NR same-resolution enhancement"),
             )
@@ -617,6 +619,7 @@ def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
         ("seedvr2", cfg.run_seedvr2),
         ("blend", cfg.run_blend),
         ("cleanup", cfg.run_final_cleanup),
+        ("restoration", cfg.restoration_mode != "off"),
         ("tonal-balance", cfg.run_tonal_balance),
         ("dlss5", cfg.run_dlss5 and cfg.dlss5_position == "final"),
     )

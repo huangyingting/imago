@@ -74,6 +74,8 @@ export function formFromDefaults(
     anatomyReview: params.anatomy_review,
     finalCleanup: params.final_cleanup ?? false,
     finalCleanupStrength: String(params.final_cleanup_strength ?? 0.4),
+    restorationMode: params.restoration_mode ?? "off",
+    restorationStrength: String(params.restoration_strength ?? 1),
     tonalBalance: params.tonal_balance ?? false,
     visualRelayMode: normalizeVisualRelayMode(params.visual_relay_mode),
     visualRelaySourcePreset: matchingVisualRelayPreset(
@@ -138,6 +140,8 @@ export function formFromRecipe(
     anatomyReview: params.anatomy_review,
     finalCleanup: params.final_cleanup ?? false,
     finalCleanupStrength: String(params.final_cleanup_strength ?? 0.4),
+    restorationMode: params.restoration_mode ?? "off",
+    restorationStrength: String(params.restoration_strength ?? 1),
     tonalBalance: params.tonal_balance ?? false,
     visualRelayMode: normalizeVisualRelayMode(params.visual_relay_mode),
     visualRelaySourcePreset: matchingVisualRelayPreset(

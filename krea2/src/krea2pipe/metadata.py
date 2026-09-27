@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 import torch
 from PIL import Image
 
-from . import __version__, enhancers, visual_relay
+from . import __version__, enhancers, restoration, visual_relay
 from .anatomy_review import AnatomyVerdict
 from .planning import STYLE_REFERENCE_ADAPTER
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
@@ -22,9 +22,9 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "krea2pipe.generation"
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 READABLE_SCHEMA_VERSIONS = frozenset(
-    {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, SCHEMA_VERSION}
+    {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SCHEMA_VERSION}
 )
 PNG_KEY = "krea2pipe"
 
@@ -438,6 +438,13 @@ def build_generation_manifest(
                 "strength": cfg.final_cleanup_strength,
                 "color_space": "cielab-d65",
                 "filter": "edge-aware-bilateral",
+            },
+            "restoration": {
+                "mode": cfg.restoration_mode,
+                "strength": cfg.restoration_strength,
+                "model": restoration.required_model_name(
+                    cfg.restoration_mode
+                ),
             },
             "tonal_balance": {
                 "enabled": cfg.run_tonal_balance,

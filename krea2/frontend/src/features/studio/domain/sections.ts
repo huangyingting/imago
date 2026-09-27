@@ -54,6 +54,8 @@ export const STUDIO_SETTINGS_SECTIONS = [
     fields: [
       "finalCleanup",
       "finalCleanupStrength",
+      "restorationMode",
+      "restorationStrength",
       "tonalBalance",
       "dlss5Enabled",
       "dlss5Position",

@@ -193,6 +193,12 @@ export interface EnhancementSettings {
 
 export type PerformanceMode = "standard" | "fast";
 export type VariationMode = "stable" | "explore";
+export type RestorationMode =
+  | "off"
+  | "smart-sharpen"
+  | "scunet-real-psnr"
+  | "scunet-real-gan"
+  | "dncnn-color-blind";
 
 export interface JobSubmitParams {
   seed?: number | bigint | "random";
@@ -212,6 +218,8 @@ export interface JobSubmitParams {
   anatomy_review?: boolean;
   final_cleanup?: boolean;
   final_cleanup_strength?: number;
+  restoration_mode?: RestorationMode;
+  restoration_strength?: number;
   tonal_balance?: boolean;
   visual_relay_mode?: VisualRelayMode;
   visual_relay_source_prefix?: string;
@@ -289,6 +297,8 @@ export interface EffectiveJob {
     anatomy_review: boolean;
     final_cleanup?: boolean;
     final_cleanup_strength?: number;
+    restoration_mode?: RestorationMode;
+    restoration_strength?: number;
     tonal_balance: boolean;
     visual_relay_mode: VisualRelayMode;
     visual_relay_source_prefix?: string;
@@ -433,6 +443,8 @@ export interface GenerationDefaults {
     anatomy_review: boolean;
     final_cleanup?: boolean;
     final_cleanup_strength?: number;
+    restoration_mode?: RestorationMode;
+    restoration_strength?: number;
     tonal_balance: boolean;
     visual_relay_mode: VisualRelayMode;
     visual_relay_source_prefix?: string;
@@ -467,6 +479,8 @@ export interface RecipeSettings {
     anatomy_review: boolean;
     final_cleanup?: boolean;
     final_cleanup_strength?: number;
+    restoration_mode?: RestorationMode;
+    restoration_strength?: number;
     tonal_balance: boolean;
     visual_relay_mode: VisualRelayMode;
     visual_relay_source_prefix?: string;

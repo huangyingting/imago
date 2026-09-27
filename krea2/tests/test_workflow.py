@@ -315,7 +315,7 @@ def test_style_reference_policy_keeps_explicitly_compatible_loras(
     assert result.lora_trigger_buckets == cfg.lora_trigger_buckets
 
 
-def test_workflow_runs_final_cleanup_before_tonal_balance(monkeypatch):
+def test_workflow_runs_cleanup_then_restoration_then_tonal_balance(monkeypatch):
     calls = []
 
     class Pipeline:
@@ -345,6 +345,10 @@ def test_workflow_runs_final_cleanup_before_tonal_balance(monkeypatch):
         calls.append(("tonal_balance", image.mean().item()))
         return image + 0.2
 
+    def restore(image, mode, strength, **_kwargs):
+        calls.append(("restoration", mode, strength, image.mean().item()))
+        return image + 0.15
+
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
     monkeypatch.setattr(
@@ -353,6 +357,7 @@ def test_workflow_runs_final_cleanup_before_tonal_balance(monkeypatch):
         lambda _cfg, _plan=None: Pipeline(),
     )
     monkeypatch.setattr(workflow.final_cleanup, "finish", cleanup)
+    monkeypatch.setattr(workflow.restoration, "apply", restore)
     monkeypatch.setattr(workflow.tonal_balance, "finish", balance)
     cfg = workflow.WorkflowConfig(
         prompt="clean portrait",
@@ -366,6 +371,8 @@ def test_workflow_runs_final_cleanup_before_tonal_balance(monkeypatch):
         run_blend=False,
         run_final_cleanup=True,
         final_cleanup_strength=0.4,
+        restoration_mode="smart-sharpen",
+        restoration_strength=0.75,
         run_tonal_balance=True,
         device="cpu",
         dtype=torch.float32,
@@ -375,10 +382,12 @@ def test_workflow_runs_final_cleanup_before_tonal_balance(monkeypatch):
 
     assert calls == [
         ("cleanup", 0.4),
-        ("tonal_balance", pytest.approx(0.1)),
+        ("restoration", "smart-sharpen", 0.75, pytest.approx(0.1)),
+        ("tonal_balance", pytest.approx(0.25)),
     ]
-    assert result.image.mean().item() == pytest.approx(0.3)
+    assert result.image.mean().item() == pytest.approx(0.45)
     assert "final_cleanup" in result.stages
+    assert "restoration" in result.stages
     assert "tonal_balance" in result.stages
 
 
