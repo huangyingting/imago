@@ -409,6 +409,16 @@ comfyui_lora_assets:
     sha256: cddfcc1cd062200d51fd0ab44a09a942309e0bdb57cde866de94fdf6827e952b
     authentication: civitai
 
+  - name: Wanimal Style V1 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3363697
+    file_id: 3251520
+    url: https://civitai.red/api/download/models/3363697?fileId=3251520
+    destination: loras/styles/wanimal-style__v1.0.0.safetensors
+    size_bytes: 234732040
+    sha256: e40c39a41a0ad023d30247a8dbd4a9608f2d29ccf7a95154ce72def258a11a55
+    authentication: civitai
+
   - name: Nana Ming Zhu Krea 2 character LoRA
     source: civitai
     model_version_id: 3207721

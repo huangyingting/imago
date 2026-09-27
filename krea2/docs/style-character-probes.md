@@ -165,3 +165,33 @@ or adult-content use inappropriate. Filament and Timboris require attribution
 to Wackiii and shakir_abdo, respectively. Filament also forbids derivative
 models. Publication in this local catalog does not grant redistribution
 rights beyond each exact Civitai release's terms.
+
+## Wanimal Style, 2026-09-27
+
+[Wanimal Style v1 / 3363697](https://civitai.com/models/2968565?modelVersionId=3363697)
+was evaluated in matched-seed adapter-off comparisons before publication. The
+file SHA-256 is
+`e40c39a41a0ad023d30247a8dbd4a9608f2d29ccf7a95154ce72def258a11a55`;
+its 792 tensors passed Krea2 checkpoint-target and shape validation.
+
+The first suite used a low-light clothed portrait, a clothed theatre-stage
+scene, and an empty crystal-curtain corridor. A mature follow-up used clearly
+adult fictional subjects in a nude-art study and a consensual, non-explicit
+boudoir scene. Both suites compared adapter off with strengths `0.6`, `1.0`,
+and `1.4` at seeds `31415926` and `27182818`, using the same 1024x1024,
+eight-step `er_sde` / `simple` base-only settings as the other Civitai probes.
+All 40 renders and their embedded manifests were verified.
+
+The adapter consistently adds blue-black shadows, warm practical lights,
+polished dark interiors, stronger subject separation, and low-light editorial
+photography. Strength `0.6` is the conservative choice. The published default
+is `1.0` as requested, producing a clearly stronger style, but it can change
+faces, clothing, poses and composition. In both mature paired scenes, strengths
+`1.0` and `1.4` changed the requested mixed-gender couple into two women and
+increased nudity. The catalog therefore marks the item sensitive, documents its
+adult/nude-art bias, and recommends `0.6-1.0`; `1.4` is not a preservation-safe
+default.
+
+Evidence and resumable runners remain outside Git under
+`/data/krea2/media/evaluations/wanimal-style-3363697/`. The complete report and
+comparison images are published in [#165](https://github.com/huangyingting/imago/issues/165).
