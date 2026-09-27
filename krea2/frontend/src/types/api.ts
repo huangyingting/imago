@@ -393,6 +393,11 @@ export interface ComposerOptions {
       settings: EnhancementSettings;
     }>;
     upscale_models: string[];
+    upscale_model_options?: Array<{
+      id: string;
+      label: string;
+      description: string;
+    }>;
     seedvr2_models: string[];
     samplers: string[];
     schedulers: string[];

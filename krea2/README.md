@@ -265,6 +265,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors` | Optional internal identity-edit adapter |
 | `loras/_internal/ostris-krea2-style-reference__v1.0.0.safetensors` | Internal Ostris Style Reference protocol adapter |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |
+| `upscale_models/001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth` | Optional 4× SwinIR fidelity upscaler |
 | `upscale_models/1xSkinContrast-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
 | `SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors` | Optional mixed-FP8 SeedVR2 7B DiT |
@@ -605,6 +606,21 @@ Neural modes require approved, locally installed checkpoints under
 
 The project does not bundle or automatically download these weights because
 their use and redistribution terms require separate approval.
+
+### Conventional upscale models
+
+Studio's **Model upscale** path lists locally installed Spandrel-compatible
+weights. `SwinIR classical x4 · Fidelity` is the source-preserving choice for
+faces, text, diagrams, and archival-style reconstruction.
+`NomosWebPhoto · Fast photo` remains the faster photographic option and the
+default for existing recipes, but may alter fine texture. Install the SwinIR
+checkpoint as:
+
+`<model-root>/upscale_models/001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth`
+
+Expected SHA-256:
+`4e78e33f22c1aa8a773db0cf4a7381bae97c2362c717f155439ebc690cbd9215`.
+The checkpoint is not bundled with the repository.
 
 ### DLSS 5 enhancement
 

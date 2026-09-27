@@ -211,7 +211,27 @@ const OPTIONS: ComposerOptions = {
     ],
     upscale_models: [
       "4xNomosWebPhoto_RealPLKSR.pth",
+      "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
       "1xSkinContrast-SuperUltraCompact.pth",
+    ],
+    upscale_model_options: [
+      {
+        id: "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
+        label: "SwinIR classical x4 · Fidelity",
+        description:
+          "Highest-fidelity reconstruction for faces, text, diagrams, and source-preserving work.",
+      },
+      {
+        id: "4xNomosWebPhoto_RealPLKSR.pth",
+        label: "NomosWebPhoto · Fast photo",
+        description:
+          "Fast photographic enhancement with stronger texture changes.",
+      },
+      {
+        id: "1xSkinContrast-SuperUltraCompact.pth",
+        label: "1xSkinContrast-SuperUltraCompact.pth",
+        description: "",
+      },
     ],
     seedvr2_models: ["seedvr2_ema_7b_fp16.safetensors"],
     samplers: ["er_sde", "euler"],
@@ -1939,6 +1959,14 @@ describe("Configuration sections", () => {
     await chooseOption(harness, "Model upscale");
     expect(harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.checked).toBe(false);
     expect(harness.container.querySelector("#model-upscale-model")).not.toBeNull();
+    await openMenu(harness, "model-upscale-model");
+    expect(menuOptions()).toEqual(expect.arrayContaining([
+      expect.stringContaining("SwinIR classical x4"),
+      expect.stringContaining("NomosWebPhoto"),
+    ]));
+    await chooseOption(harness, "SwinIR classical x4 · Fidelity");
+    expect(harness.container.querySelector("#model-upscale-model")?.textContent)
+      .toContain("SwinIR classical x4");
     expect(harness.container.querySelector("#pipeline-blend-summary")).toBeNull();
     const target = harness.container.querySelector<HTMLInputElement>("#model-upscale-resolution");
     await harness.act(() => setNativeValue(target!, "3072"));

@@ -160,6 +160,39 @@ MAX_EVENT_STREAMS = 8
 EVENT_HEARTBEAT_SECONDS = 15.0
 EVENT_RETRY_MS = 3_000
 
+_UPSCALE_MODEL_PRESENTATION = {
+    "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth": {
+        "label": "SwinIR classical x4 · Fidelity",
+        "description": (
+            "Highest-fidelity reconstruction for faces, text, diagrams, "
+            "and source-preserving work."
+        ),
+    },
+    "4xNomosWebPhoto_RealPLKSR.pth": {
+        "label": "NomosWebPhoto · Fast photo",
+        "description": (
+            "Fast photographic enhancement with stronger texture changes."
+        ),
+    },
+}
+
+
+def _upscale_model_options(names: list[str]) -> list[dict[str, str]]:
+    return [
+        {
+            "id": name,
+            "label": _UPSCALE_MODEL_PRESENTATION.get(name, {}).get(
+                "label",
+                name,
+            ),
+            "description": _UPSCALE_MODEL_PRESENTATION.get(name, {}).get(
+                "description",
+                "",
+            ),
+        }
+        for name in names
+    ]
+
 
 def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     """Describe what this deployment can actually offer a composer.
@@ -242,6 +275,10 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         ]
         for mode in ("fast", "fidelity")
     }
+    upscale_models = available_models(
+        "upscale_models",
+        cfg.model_root,
+    )
     return {
         "sizes": aspect_ratio_presets(),
         "models": diffusion_models,
@@ -351,10 +388,8 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         },
         "enhancement": {
             "presets": presets,
-            "upscale_models": available_models(
-                "upscale_models",
-                cfg.model_root,
-            ),
+            "upscale_models": upscale_models,
+            "upscale_model_options": _upscale_model_options(upscale_models),
             "seedvr2_models": seedvr2_models,
             "samplers": sorted(sampling.SAMPLERS),
             "schedulers": sorted(sampling.SCHEDULERS),

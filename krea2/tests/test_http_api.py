@@ -3422,6 +3422,13 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     (model_root / "vae").mkdir()
     for name in ("qwen.safetensors", "Wan2.1_VAE.pth", "notes.txt"):
         (model_root / "vae" / name).write_bytes(b"")
+    (model_root / "upscale_models").mkdir()
+    for name in (
+        "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
+        "4xNomosWebPhoto_RealPLKSR.pth",
+        "custom-upscaler.pth",
+    ):
+        (model_root / "upscale_models" / name).write_bytes(b"")
     for name in ("grain.safetensors", "put_loras_here"):
         (model_root / "loras" / name).write_bytes(b"")
     girlslike = model_root / "loras" / "characters"
@@ -3596,6 +3603,33 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         for preset in options["identity_edit"]["sizes"]
     )
     enhancement = options["enhancement"]
+    assert enhancement["upscale_models"] == [
+        "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
+        "4xNomosWebPhoto_RealPLKSR.pth",
+        "custom-upscaler.pth",
+    ]
+    assert enhancement["upscale_model_options"] == [
+        {
+            "id": "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
+            "label": "SwinIR classical x4 · Fidelity",
+            "description": (
+                "Highest-fidelity reconstruction for faces, text, diagrams, "
+                "and source-preserving work."
+            ),
+        },
+        {
+            "id": "4xNomosWebPhoto_RealPLKSR.pth",
+            "label": "NomosWebPhoto · Fast photo",
+            "description": (
+                "Fast photographic enhancement with stronger texture changes."
+            ),
+        },
+        {
+            "id": "custom-upscaler.pth",
+            "label": "custom-upscaler.pth",
+            "description": "",
+        },
+    ]
     assert [preset["id"] for preset in enhancement["presets"]] == [
         "model-upscale",
         "base-only",

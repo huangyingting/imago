@@ -2989,9 +2989,20 @@ function CreateViewComponent({
                           onChange={(value) =>
                             setEnhancementField("modelUpscaleModel", value)
                           }
-                          options={(options?.enhancement?.upscale_models ?? []).map(
-                            (model) => ({ value: model, label: model }),
-                          )}
+                          options={
+                            options?.enhancement?.upscale_model_options?.map(
+                              (model) => ({
+                                value: model.id,
+                                label: c(model.label),
+                                hint: model.description
+                                  ? c(model.description)
+                                  : undefined,
+                              }),
+                            ) ??
+                            (options?.enhancement?.upscale_models ?? []).map(
+                              (model) => ({ value: model, label: model }),
+                            )
+                          }
                           invalid={Boolean(
                             displayedError("modelUpscaleModel"),
                           )}
