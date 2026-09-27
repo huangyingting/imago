@@ -588,6 +588,87 @@
           "guidance": "使用触发词 Bradhamel art style、强度 0.75、8 至 10 步和 heunpp2 / sgm_uniform，并关闭增强。它能把复古广告、机械师和太空通俗科幻场景明显转换为海报女郎插画；本地配对测试也发现性别变化、服装移除、人体夸张和提示词漂移。仅用于明确成人工作流，不适合要求服装严格保持的任务。外部生成服务发布已由操作方另行确认获得授权。"
         }
       }
+    },
+    {
+      "id": "d2r-cinematic",
+      "trigger_words": [
+        "d2r style, cinematic game preview footage, CGI render, film grade crushed shadows and warm clipped highlights, sharp foreground occlusion, readable edges"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use the complete trained phrase at strength 0.6 for restrained game-CGI lighting and material depth; 1.0 gives a stronger look. At 1.4, character design and contrast drift substantially. This is an intentional cinematic style, not an identity-preserving enhancement.",
+      "source": {
+        "url": "https://civitai.com/models/2543841?modelVersionId=3346125",
+        "sha256": "c0f3cf914b1c056a9e45179723abf556588e18a4ab4476aac7d6684e8647076d",
+        "original_filename": "Diablo2R_000001800.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "D2R 电影感 CGI",
+          "description": "游戏 CGI 光影、层叠建筑与材质表现。",
+          "category": "插画",
+          "guidance": "使用完整训练短语，强度 0.6 可获得较克制的游戏 CGI 光影和材质纵深；1.0 效果更明显。1.4 会明显改变角色设计和明暗对比。这是刻意的电影化风格，不适合保持人物身份不变的任务。"
+        }
+      }
+    },
+    {
+      "id": "poppet",
+      "trigger_words": [
+        "winx, poppet, stylized 3d render"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use the complete joint phrase at strength 0.8 for stylized 3D faces, silhouettes and objects; 0.9 to 1.0 makes smaller incremental changes. Use clothed human subjects only: faces can look young despite an adult-age prompt. Do not use for nude or adult-content scenarios.",
+      "source": {
+        "url": "https://civitai.com/models/2964246?modelVersionId=3358527",
+        "sha256": "5a47f1e5b411eccdbd69dced0cc2e4b2c1fe0ca413484b2a359f9b0275094497",
+        "original_filename": "poppet.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Poppet 风格化 3D",
+          "description": "风格化 3D 人物及非人物形态；人物仅限完整着装。",
+          "category": "插画",
+          "guidance": "使用完整组合短语，强度 0.8 适合风格化 3D 面容、轮廓和物件；0.9 至 1.0 的增量较小。人物仅限完整着装：即使注明成年，面容仍可能显得年轻。不要用于裸露或成人内容场景。"
+        }
+      }
+    },
+    {
+      "id": "filament-art",
+      "trigger_words": [
+        "filament"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use filament at strength 1.0 for a partial interwoven-fiber effect or 1.4 for a stronger strand-built transformation; 0.6 is weak. This changes the subject, not just surface detail. Credit the creator Wackiii; derivative models are not permitted by the source license.",
+      "source": {
+        "url": "https://civitai.com/models/2950641?modelVersionId=3341719",
+        "sha256": "57d47d3424ebe78776139ec8ef1ad392e5521bd85f6e7674959851caf3b88533",
+        "original_filename": "EVC397Y9WT8F80V9NM7CVTWSB0.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Filament 纤维艺术",
+          "description": "用交织纤维重塑人物、动物和物件。",
+          "category": "特效",
+          "guidance": "使用触发词 filament，强度 1.0 为局部纤维效果，1.4 为更强的纤维重塑；0.6 效果较弱。它会改变主体，不仅仅改变表面细节。使用时请注明作者 Wackiii；来源许可不允许制作衍生模型。"
+        }
+      }
+    },
+    {
+      "id": "timboris",
+      "trigger_words": [],
+      "guidance": "Use strength 1.0 for figures or 1.2 for textured material scenes, without a trigger. It creates a hand-finished matte look but also changes faces, objects and composition; 1.5 is not a conservative default. Credit the creator shakir_abdo when using this model.",
+      "source": {
+        "url": "https://civitai.com/models/2965162?modelVersionId=3359643",
+        "sha256": "cddfcc1cd062200d51fd0ab44a09a942309e0bdb57cde866de94fdf6827e952b",
+        "original_filename": "Timboris_v1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Timboris 手工哑光",
+          "description": "手工哑光风格，保留布料、羊毛和木材纹理。",
+          "category": "特效",
+          "guidance": "无需触发词；人物建议强度 1.0，材质场景可用 1.2。它会带来手工哑光效果，也会改变面容、物件与构图；1.5 不适合作为保守默认值。使用时请注明作者 shakir_abdo。"
+        }
+      }
     }
   ],
   "translations": {
