@@ -9,8 +9,7 @@ versioned profile, e.g.::
     profile-revision = 1
     sources = ["/data/prompts/**/*.txt", "!/data/prompts/archive/**"]
     state-dir = "/data/state"
-    output-dir = "/data/renders"
-    job-output-dir = "/data/job-renders"
+    media-dir = "/data/media"
     reconcile-interval = 300 # Safety scan every five minutes
 
     [pipeline-overrides]
@@ -170,6 +169,7 @@ _TEMPLATE_DEFAULTS: dict[str, Any] = {
     "pipeline_profile": DEFAULT_PROFILE,
     "profile_revision": DEFAULT_PROFILE_REVISION,
     "default_recipe_id": "default",
+    "media_dir": "media",
 }
 _HELP_OVERRIDES = {
     "prompt_mode": "Select the active source or theme block; CLI --prompt ignores both",
@@ -194,11 +194,9 @@ _HELP_OVERRIDES = {
     "edit_subject_boost_mask": "IDENTITY EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity boost",
     "edit_prompt_prefix": "IDENTITY EDIT ONLY: text prepended once to identify the reference person as the main character; an empty string disables it",
     "state_dir": "Persistent operational state root containing the SQLite source queue, theme progress, and process lock; keep it separate from disposable image output; relative paths resolve from the working directory",
-    "output_dir": "Source and theme image output root; it must not equal, contain, or be contained by job-output-dir; relative paths resolve from the working directory",
-    "job_output_dir": "Submitted-job image output root; it must not overlap output-dir, request subdirectories are contained below it, and relative paths resolve from the working directory",
-    "idle_output_dir": "Generated idle image output root; it must not overlap output-dir or job-output-dir, and relative paths resolve from the working directory",
+    "media_dir": "Media root: source, jobs, idle, and uncatalogued evaluations live in separate managed subdirectories; relative paths resolve from the working directory",
     "filename": "Filename template supporting %time, %date, %width, %height, and %counter; collisions are resolved safely",
-    "subdir": "Subdirectory below output-dir; supports %hostname; an empty string writes directly to the output root",
+    "subdir": "Subdirectory below media-dir/source; supports %hostname; an empty string writes directly to the source root",
     "quality": "JPEG/WebP quality from 1 to 100; PNG ignores this value",
     "run_tonal_balance": "After every enhancement stage, expand CIELAB lightness and correct a conservative global color cast without removing color",
     "run_final_cleanup": "After blend, suppress low-contrast high-frequency artifacts while protecting structural edges",
@@ -233,7 +231,7 @@ _GROUP_INTROS = {
     ),
     "idle generation": (
         "Idle generation is opt-in and uses the bundled wldga seed archive and wildcard catalogs.",
-        "Submitted jobs and source/theme work always take priority; one idle job is held in a separate lowest-priority queue and written under idle-output-dir.",
+        "Submitted jobs and source/theme work always take priority; one idle job is held in a separate lowest-priority queue and written under media-dir/idle.",
         "A running render finishes safely, then newly arrived foreground work runs before the next idle job.",
         "Failed idle jobs use exponential backoff instead of creating a tight retry loop.",
     ),
@@ -271,8 +269,7 @@ _GROUP_INTROS = {
     ),
     "output": (
         "PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible parameters.",
-        "Source/theme images use output-dir; submitted jobs use job-output-dir; generated idle images use idle-output-dir.",
-        "The three output roots must be pairwise separate and none may contain another.",
+        "Set media-dir once; source, jobs, idle, and uncatalogued evaluations live in separate managed subdirectories.",
         "Relative state and output paths resolve from the process working directory, not from the TOML file location.",
     ),
     "HTTP service": (
@@ -281,7 +278,7 @@ _GROUP_INTROS = {
         "Submitted jobs run FIFO before the next source/theme item and may override the documented generation parameters without interrupting an active render.",
         "Both listeners deliberately accept only numeric loopback IP addresses; put MCP behind authenticated HTTPS before remote use.",
         "Source service mode requires a positive reconcile-interval so file watching remains active; a finite theme remains available for image management after reaching prompt-count.",
-        "Thumbnail cache files live under state-dir/thumbnails and never pollute either output root.",
+        "Thumbnail cache files live under state-dir/thumbnails and never pollute media output.",
     ),
     "stages / runtime": (
         "Disabled stages are skipped entirely, including their model validation and loading.",
@@ -348,7 +345,7 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
         "# Quick start:",
         "#   1. Select `prompt-mode = \"source\"` or `prompt-mode = \"theme\"`.",
         "#   2. Configure the matching source or theme block below.",
-        "#   3. Keep `state-dir` persistent and set `output-dir` for images.",
+        "#   3. Keep `state-dir` persistent and set `media-dir` for images.",
         "#   4. Run: krea2pipe --config krea2pipe.toml",
         "#",
         "# Only settings for the selected mode are used; the other mode is ignored.",

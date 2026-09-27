@@ -21,6 +21,7 @@ DEPLOY_MARKER_TEMP="${DEPLOY_MARKER}.new"
 DEPLOY_BACKUP="${APP_HOME}/.krea2pipe-deploy-rollback"
 TRANSACTION_JOURNAL="${APP_HOME}/.krea2pipe-deploy-transaction"
 TRANSACTION_JOURNAL_TEMP="${TRANSACTION_JOURNAL}.new"
+MEDIA_MIGRATION_JOURNAL="${DEPLOY_BACKUP}/media-migration.json"
 CURRENT_LINK_NEXT="${APP_HOME}/.current.next"
 SUBMITTED_QUEUE_NAME=".krea2pipe-submitted-job-queue.sqlite3"
 IDLE_QUEUE_NAME=".krea2pipe-idle-job-queue.sqlite3"
@@ -46,6 +47,7 @@ QUEUE_BACKUP_READY=0
 SERVICE_STOPPED=0
 CURRENT_SWITCHED=0
 LEGACY_MIGRATION=0
+MEDIA_LAYOUT=""
 RECOVERING_INTERRUPTED=0
 STAGED_RELEASE=""
 PREVIOUS_RUNTIME=""
@@ -56,10 +58,10 @@ UV_INSTALLER_SHA256="${UV_INSTALLER_SHA256:-a7e3924ea1cd06bf1518c577d635c624ae2e
 
 UNIT_MODEL_ROOT="${MODEL_ROOT}"
 UNIT_STATE_DIR="${APP_HOME}/state"
-UNIT_OUTPUT_DIR="${APP_HOME}/output"
-UNIT_JOB_OUTPUT_DIR="${APP_HOME}/job-output"
-UNIT_IDLE_OUTPUT_DIR="${APP_HOME}/idle-output"
-UNIT_PROBE_OUTPUT_DIR="${APP_HOME}/probe-output"
+UNIT_OUTPUT_DIR="${APP_HOME}/media/source"
+UNIT_JOB_OUTPUT_DIR="${APP_HOME}/media/jobs"
+UNIT_IDLE_OUTPUT_DIR="${APP_HOME}/media/idle"
+UNIT_PROBE_OUTPUT_DIR="${APP_HOME}/media/evaluations"
 UNIT_LOG_FILE=""
 
 usage() {
@@ -115,6 +117,14 @@ rollback_deployment() {
 
     if [[ "${SERVICE_STOPPED}" -eq 1 || "${CURRENT_SWITCHED}" -eq 1 ]]; then
         systemctl stop "${SERVICE_NAME}.service" || rollback_failed=1
+    fi
+    if [[ -f "${MEDIA_MIGRATION_JOURNAL}" ]] \
+        && ! python3 "${SOURCE_ROOT}/deploy/migrate-media.py" rollback \
+            "${CONFIG_PATH}" "${APP_HOME}" "${DATA_MOUNT}" \
+            "${MEDIA_MIGRATION_JOURNAL}"; then
+        printf 'Error: %s Media rollback failed; service remains stopped.\n' \
+            "${reason}" >&2
+        exit 1
     fi
 
     if [[ -f "${DEPLOY_BACKUP}/had-current-link" ]]; then
@@ -396,8 +406,7 @@ output_dir = configured_path("output-dir", args.output_dir)
 job_output_dir = configured_path("job-output-dir", args.job_output_dir)
 idle_output_dir = configured_path("idle-output-dir", args.idle_output_dir)
 probe_output_dir = configured_path(
-    "probe-output-dir",
-    getattr(args, "probe_output_dir", str(app_home / "probe-output")),
+    "probe-output-dir", args.probe_output_dir,
 )
 log_file = getattr(args, "log_file", None)
 if log_file is None:
@@ -856,6 +865,10 @@ preserve_existing_web_assets() {
 configure_runtime_directories() {
     local log_parent=""
 
+    if [[ "${MEDIA_LAYOUT}" == "media" ]]; then
+        install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+            "$(dirname -- "${UNIT_OUTPUT_DIR}")"
+    fi
     install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
         "${UNIT_STATE_DIR}" \
         "${UNIT_OUTPUT_DIR}" \
@@ -1110,8 +1123,12 @@ if [[ ! -e "${CONFIG_PATH}" ]]; then
 fi
 secure_shared_config
 
-# Validate the staged executable before allowing it to alter the shared profile.
-validate_release_config "${STAGED_RELEASE}"
+MEDIA_LAYOUT="$(python3 "${SOURCE_ROOT}/deploy/migrate-media.py" check \
+    "${CONFIG_PATH}" "${APP_HOME}" "${DATA_MOUNT}" \
+    "${MEDIA_MIGRATION_JOURNAL}")" || fail "Output layout cannot be migrated."
+if [[ "${MEDIA_LAYOUT}" != "legacy" ]]; then
+    validate_release_config "${STAGED_RELEASE}"
+fi
 
 publish_deploy_marker drain
 
@@ -1131,34 +1148,11 @@ elif [[ "${IDENTITY_MODE}" == "enable" ]]; then
 elif [[ "${IDENTITY_MODE}" == "disable" ]]; then
     PROFILE_COMMAND+=(--disable-identity-edit)
 fi
-if [[ "${#PROFILE_COMMAND[@]}" -gt 3 ]]; then
-    (
-        cd "${APP_HOME}"
-        runuser -u "${SERVICE_USER}" -- env \
-            HOME="${APP_HOME}" \
-            "${PROFILE_COMMAND[@]}"
-    )
-fi
-
-# Revalidate and derive the sandbox from the final effective shared config while
-# the old service is still running.
-validate_release_config "${STAGED_RELEASE}"
-[[ -d "${UNIT_MODEL_ROOT}" ]] || fail \
-    "Configured model root does not exist: ${UNIT_MODEL_ROOT}"
-configure_runtime_directories
-
 if [[ "${LEGACY_MIGRATION}" -eq 1 ]]; then
     printf '%s\n' \
         'Warning: the legacy process may lack drain support and retry its one active item; subsequent release-slot upgrades drain before cutover.' \
         >&2
 fi
-
-install -d -m 0755 /usr/local/libexec
-install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"
-install -m 0644 <(render_unit) "${UNIT_PATH}"
-systemctl daemon-reload
-systemctl disable --now "${SERVICE_NAME}-retry.service" >/dev/null 2>&1 || true
-rm -f "/etc/systemd/system/${SERVICE_NAME}-retry.service"
 
 if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
     systemctl stop "${SERVICE_NAME}.service"
@@ -1167,6 +1161,29 @@ fi
 mark_transaction_state service-stopped
 
 backup_queue_state
+python3 "${SOURCE_ROOT}/deploy/migrate-media.py" apply \
+    "${CONFIG_PATH}" "${APP_HOME}" "${DATA_MOUNT}" \
+    "${MEDIA_MIGRATION_JOURNAL}"
+MEDIA_LAYOUT="media"
+if [[ "${#PROFILE_COMMAND[@]}" -gt 3 ]]; then
+    (
+        cd "${APP_HOME}"
+        runuser -u "${SERVICE_USER}" -- env \
+            HOME="${APP_HOME}" \
+            "${PROFILE_COMMAND[@]}"
+    )
+fi
+validate_release_config "${STAGED_RELEASE}"
+[[ -d "${UNIT_MODEL_ROOT}" ]] || fail \
+    "Configured model root does not exist: ${UNIT_MODEL_ROOT}"
+configure_runtime_directories
+
+install -d -m 0755 /usr/local/libexec
+install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"
+install -m 0644 <(render_unit) "${UNIT_PATH}"
+systemctl daemon-reload
+systemctl disable --now "${SERVICE_NAME}-retry.service" >/dev/null 2>&1 || true
+rm -f "/etc/systemd/system/${SERVICE_NAME}-retry.service"
 
 sync -f "${STAGED_RELEASE}"
 sync -f "${DEPLOY_BACKUP}"

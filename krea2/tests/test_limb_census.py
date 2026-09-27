@@ -107,10 +107,10 @@ def _write_labels(path: Path, labels: list[dict]) -> Path:
 
 def test_score_report_separates_detections_from_false_flags(tmp_path):
     report = _write_report(tmp_path / "r.jsonl", [
-        {"image": "/data/krea2/output/AIID/a.jpg", "flagged": True},
-        {"image": "/data/krea2/output/AIID/b.jpg", "flagged": False},
-        {"image": "/data/krea2/output/AIID/c.jpg", "flagged": True},
-        {"image": "/data/krea2/output/AIID/d.jpg", "flagged": False},
+        {"image": "/data/krea2/media/source/AIID/a.jpg", "flagged": True},
+        {"image": "/data/krea2/media/source/AIID/b.jpg", "flagged": False},
+        {"image": "/data/krea2/media/source/AIID/c.jpg", "flagged": True},
+        {"image": "/data/krea2/media/source/AIID/d.jpg", "flagged": False},
     ])
     labels = _write_labels(tmp_path / "l.json", [
         {"path": "AIID/a.jpg", "verdict": "defect"},
@@ -129,8 +129,8 @@ def test_score_report_separates_detections_from_false_flags(tmp_path):
 
 def test_score_report_skips_images_nobody_labelled(tmp_path):
     report = _write_report(tmp_path / "r.jsonl", [
-        {"image": "/data/krea2/output/AIID/a.jpg", "flagged": True},
-        {"image": "/data/krea2/output/AIID/unknown.jpg", "flagged": True},
+        {"image": "/data/krea2/media/source/AIID/a.jpg", "flagged": True},
+        {"image": "/data/krea2/media/source/AIID/unknown.jpg", "flagged": True},
     ])
     labels = _write_labels(tmp_path / "l.json", [
         {"path": "AIID/a.jpg", "verdict": "defect"},
@@ -147,7 +147,7 @@ def test_score_report_matches_on_the_full_relative_path(tmp_path):
     # A bare file name would collide across subdirectories, so the deepest
     # suffix that identifies a label is what must match.
     report = _write_report(tmp_path / "r.jsonl", [
-        {"image": "/data/krea2/output/AIID/a.jpg", "flagged": True},
+        {"image": "/data/krea2/media/source/AIID/a.jpg", "flagged": True},
     ])
     labels = _write_labels(tmp_path / "l.json", [
         {"path": "OTHER/a.jpg", "verdict": "clean"},

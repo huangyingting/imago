@@ -117,9 +117,8 @@ class EvaluateTests(unittest.TestCase):
         evaluate.evaluation_config(
             path,
             model_root=self.root / "models",
-            output=self.root / "output",
+            media_dir=self.root / "media",
             state=self.root / "state",
-            jobs=self.root / "jobs",
             prompts_file=prompts,
             adapter_name="_evaluation/alice.safetensors",
             strength=1.2,
@@ -132,6 +131,9 @@ class EvaluateTests(unittest.TestCase):
         with path.open("rb") as handle:
             generated = tomllib.load(handle)
         self.assertEqual(generated["sources"], [str(prompts)])
+        self.assertEqual(generated["media-dir"], str(self.root / "media"))
+        self.assertNotIn("output-dir", generated)
+        self.assertNotIn("job-output-dir", generated)
         self.assertEqual(generated["seed"], 424242)
         self.assertEqual(generated["pipeline-overrides"]["steps"], 8)
         self.assertFalse(generated["pipeline-overrides"]["run-seedvr2"])

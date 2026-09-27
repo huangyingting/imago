@@ -3,7 +3,7 @@
 # Quick start:
 #   1. Select `prompt-mode = "source"` or `prompt-mode = "theme"`.
 #   2. Configure the matching source or theme block below.
-#   3. Keep `state-dir` persistent and set `output-dir` for images.
+#   3. Keep `state-dir` persistent and set `media-dir` for images.
 #   4. Run: krea2pipe --config krea2pipe.toml
 #
 # Only settings for the selected mode are used; the other mode is ignored.
@@ -106,7 +106,7 @@ negative-prompt = ""
 # --- Idle generation ---
 # Idle generation is opt-in and uses the bundled wldga seed archive and wildcard
 # catalogs. Submitted jobs and source/theme work always take priority; one idle job
-# is held in a separate lowest-priority queue and written under idle-output-dir. A
+# is held in a separate lowest-priority queue and written under media-dir/idle. A
 # running render finishes safely, then newly arrived foreground work runs before the
 # next idle job. Failed idle jobs use exponential backoff instead of creating a tight
 # retry loop.
@@ -117,9 +117,6 @@ idle-generation = true
 # Random seed for the wildcard/template sequence; use an integer for repeatable
 # prompt order or 'random' at each service start
 idle-prompt-seed = "random"
-# Generated idle image output root; it must not overlap output-dir or job-output-dir,
-# and relative paths resolve from the working directory
-idle-output-dir = "idle-output"
 
 # --- Resolution ---
 # Width and height override aspect-ratio and megapixels only when both are set.
@@ -176,11 +173,9 @@ seedvr2-seed = "random"
 # --- Output ---
 # PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible
 # parameters.
-# Source/theme images use output-dir; submitted jobs use job-output-dir; generated
-# idle images use idle-output-dir. The three output roots must be pairwise separate
-# and none may contain another.
-# Probe and benchmark tools write to /data/krea2/probe-output, which is kept
-# outside all catalogued roots so their evidence never appears in Studio.
+# Source/theme images use media-dir/source; submitted jobs use media-dir/jobs;
+# generated idle images use media-dir/idle. Probe and benchmark evidence goes
+# under media-dir/evaluations and is never catalogued by Studio.
 # Relative state and output paths resolve from the process working directory, not
 # from the TOML file location.
 #
@@ -192,17 +187,12 @@ state-dir = "state"
 # seeds it from the base settings in this file; the selected default recipe and all
 # recipe-owned values then live in state-dir rather than TOML.
 default-recipe-id = "default"
-# Source and theme image output root; it must not equal, contain, or be contained by
-# job-output-dir; relative paths resolve from the working directory
-output-dir = "output"
-# Submitted-job image output root; it must not overlap output-dir, request
-# subdirectories are contained below it, and relative paths resolve from the working
-# directory
-job-output-dir = "job-output"
+# Media root; relative paths resolve from the process working directory
+media-dir = "media"
 # Filename recipe supporting %time, %date, %width, %height, and %counter; collisions
 # are resolved safely
 filename = "%time"
-# Subdirectory below output-dir; supports %hostname; an empty string writes directly
+# Subdirectory below media-dir/source; supports %hostname; an empty string writes directly
 # to the output root
 subdir = "%hostname"
 # Output image format: png, jpg, jpeg, or webp

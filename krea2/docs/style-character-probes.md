@@ -5,10 +5,10 @@ against `moodyKrea2Mix_v50BF16.safetensors`. Generated evidence is retained
 outside the source tree:
 
 ```text
-/data/krea2/probe-output/style-probes-v1/
-/data/krea2/probe-output/lora-overlap-probes-v1/
-/data/krea2/probe-output/girlslike-lokr-probes-v1/
-/data/krea2/probe-output/voyespy-trigger-probes-v1/
+/data/krea2/media/evaluations/style-probes-v1/
+/data/krea2/media/evaluations/lora-overlap-probes-v1/
+/data/krea2/media/evaluations/girlslike-lokr-probes-v1/
+/data/krea2/media/evaluations/voyespy-trigger-probes-v1/
 ```
 
 Each case loads one adapter, renders all comparison panels with one prompt and
@@ -113,7 +113,7 @@ existing serialized service queue, not a competing GPU process or a service
 restart. Queue wait is separate from recorded job execution time.
 
 Evidence is retained outside Git under
-`/data/krea2/probe-output/civitai-seven-20260926/`. `assets.json` records the
+`/data/krea2/media/evaluations/civitai-seven-20260926/`. `assets.json` records the
 exact sources, hashes, tensor counts and capability definitions; `plan.json`
 contains all immutable requests and fingerprints; `renders.json` maps those
 requests to service jobs and original images. Raw images are in Studio under

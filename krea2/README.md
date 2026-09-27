@@ -59,9 +59,9 @@ second skeptical vision pass; any plausible overlap, occlusion, or ownership
 ambiguity downgrades it to a pass:
 
 ```bash
-krea2-analyze /data/krea2/output/AIID \
+krea2-analyze /data/krea2/media/source/AIID \
   --limit 10 \
-  --output /data/krea2/output/AIID-analysis.jsonl
+  --output /data/krea2/media/source/AIID-analysis.jsonl
 ```
 
 Use explicit image paths instead of a directory to select a representative
@@ -1232,9 +1232,7 @@ sources = [
 ]
 batch-size = 2
 state-dir = "/data/krea2/state"
-output-dir = "/data/krea2/output"
-job-output-dir = "/data/krea2/job-output"
-idle-output-dir = "/data/krea2/idle-output"
+media-dir = "/data/krea2/media"
 subdir = "%hostname"
 ```
 
@@ -1313,10 +1311,10 @@ outside the configured `sources` patterns are inactive until they return.
 SQLite uses WAL with `synchronous=NORMAL`, so status commits do not fsync every
 image. Process crashes remain transactional; an abrupt power loss may replay a
 recent prompt rather than incorrectly skipping unfinished work. Keep
-`state-dir` persistent. `output-dir`, `job-output-dir`, and `idle-output-dir`
-contain catalogued images only, while `/data/krea2/probe-output` contains
-uncatalogued probe evidence. Any image root may be removed while the service is idle
-without losing queue completion state.
+`state-dir` persistent. `media-dir/source`, `media-dir/jobs`, and
+`media-dir/idle` contain catalogued images; `media-dir/evaluations` holds
+uncatalogued probe evidence. The media directory may be removed while the
+service is idle without losing queue completion state.
 
 Normal `sources` entries include files and leading-`!` entries exclude them.
 Patterns support Git-style `*`, `**`, `?`, and character classes such as
@@ -1375,7 +1373,7 @@ lane and the submitted-job lane are empty:
 service-mode = true
 idle-generation = true
 idle-prompt-seed = "random"
-idle-output-dir = "/data/krea2/idle-output"
+media-dir = "/data/krea2/media"
 ```
 
 The packaged archive contains all 18 `wldga` JSONL seed batches (87,680
@@ -1384,7 +1382,7 @@ user home directory. Each idle prompt is assembled locally, assigned a
 concrete 64-bit image seed, and submitted through the existing durable job
 contract into the dedicated
 `state-dir/.krea2pipe-idle-job-queue.sqlite3` FIFO. Its images are written
-directly below `idle-output-dir`, so they do not appear in Studio's submitted
+directly below `media-dir/idle`, so they do not appear in Studio's submitted
 job history. An integer `idle-prompt-seed` makes the prompt and image-seed
 sequence repeatable within a service run; `"random"` starts a new sequence
 after each restart.
@@ -1435,11 +1433,19 @@ Application code and its locked environment occupy alternating
 state, prompts, outputs, caches, and the application-local `uv` binary stay
 outside those replaceable slots. Prompt files placed under
 `/data/krea2/prompts` are consumed recursively and images are written under
-`/data/krea2/output/<hostname>`; submitted jobs default to the separate
-`/data/krea2/job-output` root, and idle generation uses
-`/data/krea2/idle-output`. The portable `%hostname` subdirectory token is
-resolved when each source/theme image is saved. Existing configuration and
-outputs are preserved when the installer is rerun. Pass `--no-start` to
+`/data/krea2/media/source/<hostname>`; submitted jobs use
+`/data/krea2/media/jobs` and idle generation uses
+`/data/krea2/media/idle`. The portable `%hostname` subdirectory token is
+resolved when each source/theme image is saved. During an upgrade, the
+installer stops the service, atomically moves the old output directories into
+`media-dir`, rewrites saved job output paths, and updates the operational
+configuration. No old output-directory aliases are kept; the relative paths
+within each image origin, and therefore its catalog ID, stay unchanged.
+Historical `/data/krea2/evaluations` reports move to
+`media-dir/evaluations/archive`, with embedded report paths updated. An
+installation already using `media-dir` also migrates this archive on its next
+upgrade, without replacing existing evaluations; conflicting destinations
+stop the installer before it changes output. Pass `--no-start` to
 install or update the service without starting it. The deployment script
 targets a Debian/Ubuntu systemd host; the `azadmin` account and
 `/data/ComfyUI/models` must already exist.
@@ -1557,14 +1563,13 @@ Service mode and its submitted-job output root use flat TOML keys:
 service-mode = true
 api-host = "127.0.0.1"
 api-port = 8787
-job-output-dir = "/data/krea2/job-output"
-idle-output-dir = "/data/krea2/idle-output"
+media-dir = "/data/krea2/media"
 default-recipe-id = "default"
 ```
 
 Probe and benchmark tools write their evidence below
-`/data/krea2/probe-output`. This third root is intentionally not a configured
-catalog root, so probe images never appear in Gallery or the labelling API.
+`/data/krea2/media/evaluations`. This subdirectory is not a catalog root, so
+probe images never appear in Gallery or the labelling API.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -1572,8 +1577,7 @@ catalog root, so probe images never appear in Gallery or the labelling API.
 | `api-host` | `"127.0.0.1"` | Numeric loopback IPv4 or IPv6 address. Hostnames and non-loopback addresses are rejected. |
 | `api-port` | `8787` | Unused TCP port from 1 to 65535. The installer preserves an existing custom port. |
 | `decode-vae` | `"qwen_image_vae.safetensors"` | VAE used for final pixel decoding. Studio and submitted jobs may select another compatible checkpoint without changing the Qwen VAE used for image/reference encoding. |
-| `job-output-dir` | `"job-output"` | Server-controlled root for submitted-job images. Source/theme images continue to use `output-dir`. |
-| `idle-output-dir` | `"idle-output"` | Separate catalogued root for lowest-priority generated idle images. |
+| `media-dir` | `"media"` | One storage root with managed `source/`, `jobs/`, `idle/`, and uncatalogued `evaluations/` subdirectories. |
 | `default-recipe-id` | `"default"` | Stable internal id of the immutable Original recipe. The active default recipe is selected in Studio and persisted in `recipes.json`. |
 
 There is intentionally no authentication or TLS. Loopback-only binding is
@@ -1834,7 +1838,7 @@ scenarios. Female-genital, male-genital, breast, anal, bondage, adult-style, and
 adult-detail profiles keep purpose-specific prompts and checks. Sensitive LoRAs
 and profiles containing only adult scenarios require `include_sensitive=true`.
 Results are always WebP under
-`job-output-dir/comparisons/<run-id>/<case-id>/<variant>/`. Compare resolves
+`media-dir/jobs/comparisons/<run-id>/<case-id>/<variant>/`. Compare resolves
 them through the image catalog so thumbnails and generation metadata remain
 available, but this dedicated evaluation tree is excluded from Gallery search,
 browsing, labelling samples, and Gallery thumbnail prewarming. The
@@ -2296,7 +2300,7 @@ Omitted parameters inherit the effective service configuration. At submission,
 pixel-affecting generation configuration is stored with the job. A restart or
 later TOML generation-setting change therefore cannot alter queued pixels.
 Server-owned runtime settings—including `model-root`, device, output format,
-and `job-output-dir`—are intentionally resolved from the current configuration
+and `media-dir`—are intentionally resolved from the current configuration
 when the job runs. Unknown fields are rejected rather than silently ignored.
 `model` is a readable filename directly under
 `model-root/diffusion_models`; absolute paths and path components are rejected.
@@ -2327,14 +2331,14 @@ Setting only `negative_prompt` does not implicitly enable negative guidance.
 When the inherited strength is zero, submit
 `negative_guidance_strength` as well.
 
-Submitted images are written below `job-output-dir`; source and theme images
-continue to use `output-dir`. `output.subdir` is optional, relative, limited to
+Submitted images are written below `media-dir/jobs`; source and theme images
+use `media-dir/source`. `output.subdir` is optional, relative, limited to
 1,024 characters, and cannot contain hidden components, `..`, or escape the
 configured job root. The two configured roots must be distinct and
 non-overlapping; neither may contain the other.
 
-Probe and benchmark scripts use `/data/krea2/probe-output`, outside both
-configured roots, so their evidence is never indexed as user output.
+Probe and benchmark scripts use `media-dir/evaluations`, outside all three
+catalogued subdirectories, so their evidence is never indexed as user output.
 
 Submitted prompts and state are stored in
 `state-dir/.krea2pipe-submitted-job-queue.sqlite3`. On restart, a job that was
@@ -2527,13 +2531,13 @@ and use a non-empty prompt of at most 32,768 characters. Submission can
 temporarily return HTTP 503 while a deployment health check is in progress.
 
 The catalog is derived from complete PNG, JPEG, and WebP files beneath
-`output-dir`, `job-output-dir`, and `idle-output-dir`, so manual additions and
+`media-dir/source`, `media-dir/jobs`, and `media-dir/idle`, so manual additions and
 deletions are reflected without a second database. Each image record includes
 `origin: "source" | "job" | "idle"` plus an opaque `revision`; IDs include the
 origin namespace so equal relative paths cannot collide, while revisions
 change when the file behind an ID is replaced. Hidden files, unsupported files, unsafe symlinks, and
 incomplete atomic-save temporary files are excluded. Generated thumbnails are
-cached under `state-dir/thumbnails`; deleting either output root while idle
+cached under `state-dir/thumbnails`; deleting a media subdirectory while idle
 remains safe. Image IDs are opaque hashes of origin and relative output path
 and therefore change if files are renamed. A missing manifest returns 404;
 malformed or unsupported embedded data returns 422. Deletion is immediate and
@@ -2798,7 +2802,7 @@ import socket
 from krea2pipe.metadata import read_generation_manifest
 
 settings = read_generation_manifest(
-    f"/data/krea2/output/{socket.gethostname()}/image.png"
+    f"/data/krea2/media/source/{socket.gethostname()}/image.png"
 )
 ```
 

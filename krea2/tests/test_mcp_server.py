@@ -311,7 +311,7 @@ async def test_mcp_returns_inline_preview_and_full_image_content(monkeypatch):
     calls: list[tuple[str, str, int]] = []
     job = _base_job(
         state="succeeded",
-        result={"paths": ["/data/krea2/job-output/image.png"]},
+        result={"paths": ["/data/krea2/media/jobs/image.png"]},
     )
 
     def image_content(image_id, *, variant, max_side):

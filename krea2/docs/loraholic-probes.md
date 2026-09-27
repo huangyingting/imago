@@ -5,7 +5,7 @@ The installed Loraholic adapters are tested by direct Python inference against
 tree because the generated images are large:
 
 ```text
-/data/krea2/probe-output/loraholic-probes-v1/
+/data/krea2/media/evaluations/loraholic-probes-v1/
 ```
 
 ## Controlled comparison
