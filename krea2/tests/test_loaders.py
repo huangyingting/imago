@@ -1,4 +1,6 @@
 import json
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -6,6 +8,36 @@ import torch
 from safetensors.torch import save_file
 
 from krea2pipe import loaders
+
+
+class _RestorationDescriptor:
+    scale = 1
+    input_channels = 3
+    output_channels = 3
+
+    def __init__(self):
+        self.model = torch.nn.Identity()
+        self.device = None
+
+    def eval(self):
+        return self
+
+    def to(self, device):
+        self.device = device
+        return self
+
+
+def _install_fake_spandrel(monkeypatch, descriptor):
+    module = types.ModuleType("spandrel")
+    module.ImageModelDescriptor = _RestorationDescriptor
+
+    class ModelLoader:
+        def load_from_state_dict(self, state):
+            assert state == {"weight": 1}
+            return descriptor
+
+    module.ModelLoader = ModelLoader
+    monkeypatch.setitem(sys.modules, "spandrel", module)
 
 
 def test_model_names_resolve_under_configured_root():
@@ -68,6 +100,42 @@ def test_load_state_dict_accepts_weights_only_pth(tmp_path):
 
     assert loaded.keys() == expected.keys()
     assert torch.equal(loaded["decoder.weight"], expected["decoder.weight"])
+
+
+def test_load_restoration_model_requires_same_resolution_rgb_descriptor(
+    tmp_path,
+    monkeypatch,
+):
+    directory = tmp_path / "restoration_models"
+    directory.mkdir()
+    torch.save({"weight": 1}, directory / "restorer.pth")
+    descriptor = _RestorationDescriptor()
+    _install_fake_spandrel(monkeypatch, descriptor)
+
+    loaded = loaders.load_restoration_model(
+        "restorer.pth",
+        device="cpu",
+        model_root=str(tmp_path),
+    )
+
+    assert loaded is descriptor
+    assert loaded.device == "cpu"
+
+
+def test_load_restoration_model_rejects_upscalers(tmp_path, monkeypatch):
+    directory = tmp_path / "restoration_models"
+    directory.mkdir()
+    torch.save({"weight": 1}, directory / "restorer.pth")
+    descriptor = _RestorationDescriptor()
+    descriptor.scale = 2
+    _install_fake_spandrel(monkeypatch, descriptor)
+
+    with pytest.raises(RuntimeError, match="preserve resolution"):
+        loaders.load_restoration_model(
+            "restorer.pth",
+            device="cpu",
+            model_root=str(tmp_path),
+        )
 
 
 def test_available_models_recursively_returns_relative_posix_ids(tmp_path):

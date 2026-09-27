@@ -59,6 +59,10 @@ export interface StudioGenerationSpec {
       enabled: boolean;
       strength: string;
     };
+    restoration: {
+      mode: GenerationFormValues["restorationMode"];
+      strength: string;
+    };
     tonalBalance: boolean;
     modelUpscale: {
       enabled: boolean;
@@ -172,6 +176,10 @@ export function generationSpecFromForm(
         enabled: values.finalCleanup,
         strength: values.finalCleanupStrength,
       },
+      restoration: {
+        mode: values.restorationMode,
+        strength: values.restorationStrength,
+      },
       tonalBalance: values.tonalBalance,
       modelUpscale: {
         enabled: values.modelUpscaleEnabled,
@@ -260,6 +268,8 @@ export function generationFormFromSpec(
     anatomyReview: spec.quality.anatomyReview,
     finalCleanup: spec.postprocess.finalCleanup.enabled,
     finalCleanupStrength: spec.postprocess.finalCleanup.strength,
+    restorationMode: spec.postprocess.restoration.mode,
+    restorationStrength: spec.postprocess.restoration.strength,
     tonalBalance: spec.postprocess.tonalBalance,
     modelUpscaleEnabled: spec.postprocess.modelUpscale.enabled,
     modelUpscaleModel: spec.postprocess.modelUpscale.model,
@@ -395,6 +405,8 @@ export function jobSubmissionFromGenerationSpec(
       anatomy_review: spec.quality.anatomyReview,
       final_cleanup: spec.postprocess.finalCleanup.enabled,
       final_cleanup_strength: Number(spec.postprocess.finalCleanup.strength),
+      restoration_mode: spec.postprocess.restoration.mode,
+      restoration_strength: Number(spec.postprocess.restoration.strength),
       tonal_balance: spec.postprocess.tonalBalance,
       visual_relay_mode: spec.mode.kind,
       ...(spec.mode.kind === "off"
@@ -443,6 +455,10 @@ export function recipeSettingsFromGenerationSpec(
       scheduler:
         spec.render.sampling.scheduler as RecipeSettings["params"]["scheduler"],
       anatomy_review: spec.quality.anatomyReview,
+      final_cleanup: spec.postprocess.finalCleanup.enabled,
+      final_cleanup_strength: Number(spec.postprocess.finalCleanup.strength),
+      restoration_mode: spec.postprocess.restoration.mode,
+      restoration_strength: Number(spec.postprocess.restoration.strength),
       tonal_balance: spec.postprocess.tonalBalance,
       visual_relay_mode: spec.mode.kind,
       loras: structuredClone(spec.conditioning.adapters),
@@ -496,6 +512,12 @@ export function generationSpecFromJobSubmission(
     if (params.final_cleanup_strength !== undefined) {
       values.finalCleanupStrength = String(params.final_cleanup_strength);
     }
+    if (params.restoration_mode !== undefined) {
+      values.restorationMode = params.restoration_mode;
+    }
+    if (params.restoration_strength !== undefined) {
+      values.restorationStrength = String(params.restoration_strength);
+    }
     if (params.tonal_balance !== undefined) {
       values.tonalBalance = params.tonal_balance;
     }
@@ -537,6 +559,8 @@ export function generationSpecFromRecipeSettings(
     ...settings.params,
     final_cleanup: settings.params.final_cleanup ?? false,
     final_cleanup_strength: settings.params.final_cleanup_strength ?? 0.4,
+    restoration_mode: settings.params.restoration_mode ?? "off",
+    restoration_strength: settings.params.restoration_strength ?? 1,
     tonal_balance: settings.params.tonal_balance ?? false,
     visual_relay_mode: settings.params.visual_relay_mode ?? "off",
   };

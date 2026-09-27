@@ -3548,6 +3548,15 @@ function CreateViewComponent({
                 title={c("Image enhancements")}
                 summary={[
                   values.finalCleanup ? c("Artifact cleanup") : "",
+                  values.restorationMode !== "off"
+                    ? c(values.restorationMode === "smart-sharpen"
+                      ? "Smart sharpen"
+                      : values.restorationMode === "scunet-real-psnr"
+                        ? "SCUNet quality"
+                        : values.restorationMode === "scunet-real-gan"
+                          ? "SCUNet texture"
+                          : "DnCNN fast")
+                    : "",
                   values.tonalBalance ? c("Tonal correction") : "",
                   values.dlss5Enabled
                     ? c(values.dlss5Position === "before-upscale" ? "DLSS 5 before upscaling" : "DLSS 5")

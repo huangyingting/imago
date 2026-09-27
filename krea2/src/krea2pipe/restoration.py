@@ -1,7 +1,8 @@
-"""Conservative, float-preserving image restoration experiments."""
+"""Conservative same-resolution image restoration."""
 
 from __future__ import annotations
 
+import logging
 import math
 from numbers import Integral, Real
 
@@ -10,6 +11,32 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from .color_space import lab_to_rgb, rgb_to_lab
+from .image_ops import tiled_upscale
+
+logger = logging.getLogger(__name__)
+
+MODES = (
+    "off",
+    "smart-sharpen",
+    "scunet-real-psnr",
+    "scunet-real-gan",
+    "dncnn-color-blind",
+)
+NEURAL_MODES = frozenset(MODES[2:])
+DEFAULT_MODE = "off"
+DEFAULT_STRENGTH = 1.0
+DEFAULT_TILE = 512
+DEFAULT_OVERLAP = 32
+MODEL_NAMES = {
+    "scunet-real-psnr": "scunet_color_real_psnr.pth",
+    "scunet-real-gan": "scunet_color_real_gan.pth",
+    "dncnn-color-blind": "dncnn_color_blind.pth",
+}
+EXPECTED_ARCHITECTURES = {
+    "scunet-real-psnr": "SCUNet",
+    "scunet-real-gan": "SCUNet",
+    "dncnn-color-blind": "DnCNN",
+}
 
 
 def _validate_image(image: Tensor) -> None:
@@ -30,6 +57,21 @@ def _unit_float(value: float, name: str) -> float:
     ):
         raise ValueError(f"{name} must be between 0 and 1")
     return float(value)
+
+
+def validate_mode(mode: str) -> None:
+    if mode not in MODES:
+        allowed = ", ".join(MODES)
+        raise ValueError(f"restoration-mode must be one of: {allowed}")
+
+
+def validate_strength(strength: float) -> None:
+    _unit_float(strength, "restoration-strength")
+
+
+def required_model_name(mode: str) -> str | None:
+    validate_mode(mode)
+    return MODEL_NAMES.get(mode)
 
 
 def _positive_float(value: float, name: str, maximum: float) -> float:
@@ -265,3 +307,117 @@ def non_local_means(
         lab,
         torch.lerp(lightness, denoised, strength),
     )
+
+
+def _validate_model(model, mode: str) -> None:
+    if mode not in NEURAL_MODES:
+        raise ValueError(f"{mode!r} is not a neural restoration mode")
+    architecture = getattr(getattr(model, "architecture", None), "id", None)
+    expected = EXPECTED_ARCHITECTURES[mode]
+    if architecture != expected:
+        raise ValueError(
+            f"{mode} requires a {expected} checkpoint, got {architecture!r}"
+        )
+    if (
+        getattr(model, "scale", None) != 1
+        or getattr(model, "input_channels", None) != 3
+        or getattr(model, "output_channels", None) != 3
+    ):
+        raise ValueError(
+            f"{mode} checkpoint must be a same-resolution three-channel model"
+        )
+
+
+def _stitch_device(image: Tensor, device: torch.device) -> torch.device:
+    if device.type != "cuda":
+        return device
+    required = image.numel() * 4 + image.shape[1] * image.shape[2] * 4
+    free, _total = torch.cuda.mem_get_info(device)
+    reusable = (
+        torch.cuda.memory_reserved(device)
+        - torch.cuda.memory_allocated(device)
+    )
+    if free + reusable >= 2 * required + 512 * 1024**2:
+        return device
+    return torch.device("cpu")
+
+
+@torch.inference_mode()
+def apply(
+    image: Tensor,
+    mode: str = DEFAULT_MODE,
+    strength: float = DEFAULT_STRENGTH,
+    *,
+    model=None,
+    device: str | torch.device = "cuda",
+    tile: int = DEFAULT_TILE,
+    overlap: int = DEFAULT_OVERLAP,
+) -> Tensor:
+    """Apply one selected same-resolution restoration mode to a BHWC image."""
+    _validate_image(image)
+    validate_mode(mode)
+    validate_strength(strength)
+    if mode == "off" or strength == 0:
+        return image
+    if mode == "smart-sharpen":
+        return smart_sharpen(image, amount=strength)
+    if model is None:
+        raise ValueError(f"{mode} requires a loaded restoration model")
+    if (
+        isinstance(tile, bool)
+        or not isinstance(tile, Integral)
+        or tile < 128
+        or tile % 8
+    ):
+        raise ValueError("restoration tile must be a multiple of 8 at least 128")
+    if (
+        isinstance(overlap, bool)
+        or not isinstance(overlap, Integral)
+        or not 0 <= overlap < tile
+    ):
+        raise ValueError(
+            "restoration overlap must be non-negative and smaller than tile"
+        )
+
+    _validate_model(model, mode)
+    target = torch.device(device)
+    model.to(target)
+    source = image.movedim(-1, 1).float().to(target)
+    output_device = _stitch_device(image, target)
+    current_tile = int(tile)
+    while True:
+        try:
+            restored = tiled_upscale(
+                source,
+                lambda sample: model(
+                    sample.contiguous(memory_format=torch.channels_last)
+                ),
+                tile_x=current_tile,
+                tile_y=current_tile,
+                overlap=min(int(overlap), current_tile - 1),
+                upscale_amount=1,
+                output_device=output_device,
+            ).clamp_(0, 1)
+            break
+        except torch.cuda.OutOfMemoryError:
+            if output_device.type == "cuda":
+                output_device = torch.device("cpu")
+                logger.warning(
+                    "restoration GPU stitching OOM, retrying with CPU accumulation"
+                )
+            else:
+                current_tile //= 2
+                logger.warning(
+                    "restoration model OOM, retrying with tile=%d",
+                    current_tile,
+                )
+            torch.cuda.empty_cache()
+            if current_tile < 128:
+                raise
+
+    original = image.movedim(-1, 1).to(
+        device=output_device,
+        dtype=restored.dtype,
+    )
+    result = torch.lerp(original, restored, strength).clamp_(0, 1)
+    return result.to(dtype=image.dtype).movedim(1, -1)

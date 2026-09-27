@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 
@@ -128,3 +130,79 @@ def test_restoration_rejects_invalid_parameters(operation, kwargs, message):
 def test_restoration_rejects_invalid_images(image):
     with pytest.raises(ValueError):
         restoration.smart_sharpen(image)
+
+
+def test_restoration_mode_maps_only_neural_modes_to_models():
+    assert restoration.required_model_name("off") is None
+    assert restoration.required_model_name("smart-sharpen") is None
+    assert (
+        restoration.required_model_name("scunet-real-psnr")
+        == "scunet_color_real_psnr.pth"
+    )
+    assert (
+        restoration.required_model_name("scunet-real-gan")
+        == "scunet_color_real_gan.pth"
+    )
+    assert (
+        restoration.required_model_name("dncnn-color-blind")
+        == "dncnn_color_blind.pth"
+    )
+
+
+def test_restoration_apply_off_and_zero_strength_are_exact_noops():
+    image = _fixture()
+
+    assert restoration.apply(image, "off") is image
+    assert restoration.apply(image, "scunet-real-psnr", 0) is image
+
+
+def test_restoration_apply_blends_a_same_resolution_neural_model():
+    class Model:
+        architecture = SimpleNamespace(id="DnCNN")
+        scale = 1
+        input_channels = 3
+        output_channels = 3
+
+        def to(self, _device):
+            return self
+
+        def __call__(self, image):
+            return torch.zeros_like(image)
+
+    image = torch.full((2, 128, 128, 3), 0.8)
+
+    output = restoration.apply(
+        image,
+        "dncnn-color-blind",
+        0.25,
+        model=Model(),
+        device="cpu",
+    )
+
+    assert output.shape == image.shape
+    assert output.dtype == image.dtype
+    assert output.device == image.device
+    torch.testing.assert_close(output, torch.full_like(image, 0.6))
+
+
+def test_restoration_apply_rejects_wrong_checkpoint_architecture():
+    model = SimpleNamespace(
+        architecture=SimpleNamespace(id="SCUNet"),
+        scale=1,
+        input_channels=3,
+        output_channels=3,
+    )
+
+    with pytest.raises(ValueError, match="requires a DnCNN checkpoint"):
+        restoration.apply(
+            torch.zeros(1, 128, 128, 3),
+            "dncnn-color-blind",
+            model=model,
+            device="cpu",
+        )
+
+
+@pytest.mark.parametrize("mode", ["unknown", "", None])
+def test_restoration_rejects_unknown_modes(mode):
+    with pytest.raises(ValueError, match="restoration-mode"):
+        restoration.apply(_fixture(), mode)

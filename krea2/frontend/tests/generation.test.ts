@@ -425,6 +425,7 @@ describe("validateGenerationForm", () => {
       prompt: "test",
       anatomyReview: false,
       finalCleanup: false,
+      restorationMode: "off",
       tonalBalance: false,
     });
 
@@ -433,15 +434,21 @@ describe("validateGenerationForm", () => {
       prompt: "test",
       anatomyReview: true,
       finalCleanup: true,
+      restorationMode: "scunet-real-psnr",
       tonalBalance: true,
     });
 
     expect(off.payload?.params?.anatomy_review).toBe(false);
     expect(off.payload?.params?.final_cleanup).toBe(false);
     expect(off.payload?.params?.final_cleanup_strength).toBe(0.4);
+    expect(off.payload?.params?.restoration_mode).toBe("off");
+    expect(off.payload?.params?.restoration_strength).toBe(1);
     expect(off.payload?.params?.tonal_balance).toBe(false);
     expect(on.payload?.params?.anatomy_review).toBe(true);
     expect(on.payload?.params?.final_cleanup).toBe(true);
+    expect(on.payload?.params?.restoration_mode).toBe(
+      "scunet-real-psnr",
+    );
     expect(on.payload?.params?.tonal_balance).toBe(true);
   });
 
@@ -617,6 +624,30 @@ describe("validateGenerationForm", () => {
     expect(valid.payload?.params?.final_cleanup_strength).toBe(0.4);
   });
 
+  it("validates restoration mode and strength", () => {
+    const invalid = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "test",
+      restorationMode: "unknown" as never,
+      restorationStrength: "1.1",
+    });
+    const valid = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "test",
+      restorationMode: "dncnn-color-blind",
+      restorationStrength: "0.7",
+    });
+
+    expect(invalid.errors.restorationMode).toMatch(/supported/i);
+    expect(invalid.errors.restorationStrength).toMatch(/between 0 and 1/i);
+    expect(valid.errors.restorationMode).toBeUndefined();
+    expect(valid.errors.restorationStrength).toBeUndefined();
+    expect(valid.payload?.params?.restoration_mode).toBe(
+      "dncnn-color-blind",
+    );
+    expect(valid.payload?.params?.restoration_strength).toBe(0.7);
+  });
+
   it("builds the complete supported job payload", () => {
     const result = validateGenerationForm({
       ...INITIAL_GENERATION_FORM,
@@ -660,6 +691,8 @@ describe("validateGenerationForm", () => {
         anatomy_review: false,
         final_cleanup: false,
         final_cleanup_strength: 0.4,
+        restoration_mode: "off",
+        restoration_strength: 1,
         tonal_balance: false,
         visual_relay_mode: "fast",
         visual_relay_source_prefix:
@@ -1277,6 +1310,8 @@ describe("generationRemixFromMetadata", () => {
         anatomyReview: false,
         finalCleanup: true,
         finalCleanupStrength: "0.55",
+        restorationMode: "off",
+        restorationStrength: "1",
         tonalBalance: true,
         visualRelayMode: "fidelity",
         visualRelaySourcePreset: "custom",
@@ -1384,6 +1419,8 @@ describe("generationRemixFromMetadata", () => {
       anatomyReview: false,
       finalCleanup: false,
       finalCleanupStrength: "0.4",
+      restorationMode: "off",
+      restorationStrength: "1",
       tonalBalance: false,
       visualRelayMode: "off",
     });
@@ -1523,6 +1560,8 @@ describe("generationRemixFromJob", () => {
         anatomy_review: false,
         final_cleanup: false,
         final_cleanup_strength: 0.4,
+        restoration_mode: "off",
+        restoration_strength: 1,
         tonal_balance: false,
         visual_relay_mode: "fidelity",
         loras: [],
@@ -1680,6 +1719,8 @@ describe("validateGenerationSettings", () => {
         anatomy_review: false,
         final_cleanup: false,
         final_cleanup_strength: 0.4,
+        restoration_mode: "off",
+        restoration_strength: 1,
         tonal_balance: false,
         visual_relay_mode: "off",
         loras: [],

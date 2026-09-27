@@ -203,6 +203,11 @@ quality = 100
 final-cleanup = false
 # Edge-aware final cleanup strength from 0 to 1; 0.4 is the validated 4096-pixel default
 final-cleanup-strength = 0.4
+# Optional same-resolution restoration: off, smart-sharpen, scunet-real-psnr,
+# scunet-real-gan, or dncnn-color-blind
+restoration-mode = "off"
+# Restoration blend strength from 0 to 1
+restoration-strength = 1.0
 # After every enhancement stage, expand CIELAB lightness and correct a conservative
 # global color cast without removing color
 tonal-balance = false

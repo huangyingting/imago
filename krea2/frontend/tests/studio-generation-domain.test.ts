@@ -39,6 +39,8 @@ const FORM: GenerationFormValues = {
   anatomyReview: false,
   finalCleanup: true,
   finalCleanupStrength: "0.35",
+  restorationMode: "scunet-real-gan",
+  restorationStrength: "0.7",
   tonalBalance: true,
   visualRelayMode: "fidelity",
   visualRelaySourcePreset: "editorial-caricature",
@@ -240,6 +242,27 @@ describe("StudioGenerationSpec", () => {
     expect(restored.postprocess.finalCleanup).toEqual({
       enabled: false,
       strength: "0.4",
+    });
+  });
+
+  it("uses disabled restoration defaults for legacy recipes", () => {
+    const spec = generationSpecFromForm(FORM);
+    const settings = recipeSettingsFromGenerationSpec(spec);
+    delete settings.params.restoration_mode;
+    delete settings.params.restoration_strength;
+
+    const restored = generationSpecFromRecipeSettings(
+      settings,
+      generationSpecFromForm({
+        ...FORM,
+        restorationMode: "scunet-real-psnr",
+        restorationStrength: "0.5",
+      }),
+    );
+
+    expect(restored.postprocess.restoration).toEqual({
+      mode: "off",
+      strength: "1",
     });
   });
 

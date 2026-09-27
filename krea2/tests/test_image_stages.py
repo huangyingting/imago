@@ -423,7 +423,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     for index, path in enumerate(paths):
         restored = metadata.read_generation_manifest(path)
         assert restored is not None
-        assert restored["schema_version"] == 15
+        assert restored["schema_version"] == 16
         assert restored["profile"] == {
             "config_schema": 3,
             "name": "balanced",
@@ -459,6 +459,11 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
             "strength": 0.4,
             "color_space": "cielab-d65",
             "filter": "edge-aware-bilateral",
+        }
+        assert restored["stages"]["restoration"] == {
+            "mode": "off",
+            "strength": 1.0,
+            "model": None,
         }
         assert restored["stages"]["tonal_balance"] == {
             "enabled": False,
