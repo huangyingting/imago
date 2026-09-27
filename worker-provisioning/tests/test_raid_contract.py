@@ -1039,7 +1039,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 30)
+        self.assertEqual(len(collection["items"]), 34)
         redbook = next(
             item
             for item in collection["items"]
@@ -1275,7 +1275,7 @@ class RaidContractTests(unittest.TestCase):
         )
         sources = {item["id"]: item for item in metadata["items"]}
 
-        self.assertEqual(len(sources), 30)
+        self.assertEqual(len(sources), 34)
         for source in sources.values():
             self.assertTrue(source["guidance"])
             self.assertTrue(
@@ -1296,6 +1296,55 @@ class RaidContractTests(unittest.TestCase):
         }
         for item_id, capability in expected_capabilities.items():
             self.assertIn(capability, sources[item_id]["guidance"])
+
+    def test_promoted_civitai_styles_match_verified_sources_and_probe_defaults(self):
+        collection = json.loads(STYLE_COLLECTION_PATH.read_text(encoding="utf-8"))
+        metadata = json.loads(STYLE_METADATA_PATH.read_text(encoding="utf-8"))
+        items = {item["id"]: item for item in collection["items"]}
+        sources = {item["id"]: item for item in metadata["items"]}
+        expected = {
+            "d2r-cinematic": (
+                "d2r-cinematic__v1.0.0.safetensors", 0.6, (0.6, 1),
+                ["d2r style, cinematic game preview footage, CGI render, film grade crushed shadows and warm clipped highlights, sharp foreground occlusion, readable edges"],
+                "c0f3cf914b1c056a9e45179723abf556588e18a4ab4476aac7d6684e8647076d",
+            ),
+            "poppet": (
+                "poppet__v1.0.0.safetensors", 0.8, (0.8, 1),
+                ["winx, poppet, stylized 3d render"],
+                "5a47f1e5b411eccdbd69dced0cc2e4b2c1fe0ca413484b2a359f9b0275094497",
+            ),
+            "filament-art": (
+                "filament-art__v1.0.0.safetensors", 1, (1, 1.4),
+                ["filament"],
+                "57d47d3424ebe78776139ec8ef1ad392e5521bd85f6e7674959851caf3b88533",
+            ),
+            "timboris": (
+                "timboris__v1.0.0.safetensors", 1, (1, 1.2), [],
+                "cddfcc1cd062200d51fd0ab44a09a942309e0bdb57cde866de94fdf6827e952b",
+            ),
+        }
+        for item_id, (filename, strength, bounds, triggers, digest) in expected.items():
+            with self.subTest(item_id=item_id):
+                item = items[item_id]
+                source = sources[item_id]
+                self.assertEqual(item["path"], filename)
+                self.assertEqual(item["default_strength"], strength)
+                self.assertEqual(
+                    (item["recommended_min_strength"], item["recommended_max_strength"]),
+                    bounds,
+                )
+                self.assertEqual(source["trigger_words"], triggers)
+                self.assertEqual(source.get("trigger_policy"), "required_one" if triggers else None)
+                self.assertEqual(source["source"]["sha256"], digest)
+                self.assertIn(f"destination: loras/styles/{filename}", MODEL_MANIFEST)
+                self.assertIn(f"sha256: {digest}", MODEL_MANIFEST)
+        for rejected in ("leena", "nikki", "zjourney"):
+            self.assertNotIn(rejected, items)
+            self.assertNotIn(rejected, sources)
+        self.assertIn("clothed human subjects only", sources["poppet"]["guidance"])
+        self.assertIn("Credit the creator", sources["filament-art"]["guidance"])
+        self.assertIn("Credit the creator", sources["timboris"]["guidance"])
+        self.assertNotIn("style_reference", items["poppet"]["compatibility"])
 
     def test_lora_evaluation_contracts_are_complete_and_installed(self):
         expected = {

@@ -76,11 +76,13 @@ seven portrait pages and seven full-body pages.
 
 ## Seven Civitai candidates, 2026-09-26
 
-These exact Krea 2 releases are evaluated as candidates, not automatically
-promoted into Studio's public catalog. Their downloaded files are SHA-256
-checked against the official version API and validated against the installed
-Krea2 checkpoint's tensor targets and shapes. Candidate weights stay in the
-single-level, unpublished `loras/.civitai-probes-20260926/` directory.
+These exact Krea 2 releases were evaluated before a separate publication
+decision. Their downloaded files were SHA-256 checked against the official
+version API and validated against the installed Krea2 checkpoint's tensor
+targets and shapes. D2R Cinematic, Poppet, Filament Art, and Timboris are now
+published in the one-level `loras/styles/` collection with conservative
+defaults and source metadata. Leena, Nikki, and zjourney weights were deleted;
+their evaluation reports, renders, and issues remain as historical evidence.
 
 The suite uses `moodyKrea2Mix_v50BF16.safetensors`, Qwen VAE, 1024x1024,
 `er_sde` / `simple`, eight steps, CFG 1, and seeds `31415926` and `27182818`.
@@ -154,7 +156,12 @@ results also already carry considerable Poppet/D2R styling, so the comparison
 measures the additional contribution of the weights, not the total effect of
 the prompt plus adapter.
 
-No weights or generated images are committed to Git, no candidate is added to
-the public catalog, and no Style Reference compatibility is asserted. Usage
-permissions remain those of each exact Civitai release; this private probe
-does not grant commercial-image, redistribution or derivative-model rights.
+No weights or generated images are committed to Git, and no Style Reference
+compatibility is asserted for the four published styles. Their catalog items
+are not assigned a Compare profile, so Compare offers Quick loadability only
+until an appropriate capability contract is written. Poppet is for clothed
+human subjects or nonhuman scenes only; its youthful-looking faces make nude
+or adult-content use inappropriate. Filament and Timboris require attribution
+to Wackiii and shakir_abdo, respectively. Filament also forbids derivative
+models. Publication in this local catalog does not grant redistribution
+rights beyond each exact Civitai release's terms.
