@@ -1039,7 +1039,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 34)
+        self.assertEqual(len(collection["items"]), 35)
         redbook = next(
             item
             for item in collection["items"]
@@ -1275,7 +1275,7 @@ class RaidContractTests(unittest.TestCase):
         )
         sources = {item["id"]: item for item in metadata["items"]}
 
-        self.assertEqual(len(sources), 34)
+        self.assertEqual(len(sources), 35)
         for source in sources.values():
             self.assertTrue(source["guidance"])
             self.assertTrue(
@@ -1322,6 +1322,10 @@ class RaidContractTests(unittest.TestCase):
                 "timboris__v1.0.0.safetensors", 1, (1, 1.2), [],
                 "cddfcc1cd062200d51fd0ab44a09a942309e0bdb57cde866de94fdf6827e952b",
             ),
+            "wanimal-style": (
+                "wanimal-style__v1.0.0.safetensors", 1, (0.6, 1), [],
+                "e40c39a41a0ad023d30247a8dbd4a9608f2d29ccf7a95154ce72def258a11a55",
+            ),
         }
         for item_id, (filename, strength, bounds, triggers, digest) in expected.items():
             with self.subTest(item_id=item_id):
@@ -1344,6 +1348,11 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("clothed human subjects only", sources["poppet"]["guidance"])
         self.assertIn("Credit the creator", sources["filament-art"]["guidance"])
         self.assertIn("Credit the creator", sources["timboris"]["guidance"])
+        self.assertTrue(items["wanimal-style"]["sensitive"])
+        self.assertIn(
+            "adult/nude-art bias",
+            sources["wanimal-style"]["guidance"],
+        )
         self.assertNotIn("style_reference", items["poppet"]["compatibility"])
 
     def test_lora_evaluation_contracts_are_complete_and_installed(self):

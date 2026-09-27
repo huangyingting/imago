@@ -669,6 +669,24 @@
           "guidance": "无需触发词；人物建议强度 1.0，材质场景可用 1.2。它会带来手工哑光效果，也会改变面容、物件与构图；1.5 不适合作为保守默认值。使用时请注明作者 shakir_abdo。"
         }
       }
+    },
+    {
+      "id": "wanimal-style",
+      "trigger_words": [],
+      "guidance": "No trigger is required. The published default is strength 1.0 for a strong low-light editorial treatment with cool blue-black shadows, warm practical lights, and polished subject separation; use 0.6 when preserving wardrobe, partner identity, gender, pose, or composition matters more. At 1.0 and above, paired probes found substantial identity and content drift, increased nudity, and changes to partner gender. This model has an adult/nude-art bias and must be used only in explicitly adult workflows.",
+      "source": {
+        "url": "https://civitai.com/models/2968565?modelVersionId=3363697",
+        "sha256": "e40c39a41a0ad023d30247a8dbd4a9608f2d29ccf7a95154ce72def258a11a55",
+        "original_filename": "wanimal_style_v1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Wanimal 摄影风格",
+          "description": "冷色暗影、暖色实景灯与明显成人／裸体艺术偏向的低照度编辑摄影风格。",
+          "category": "敏感摄影",
+          "guidance": "无需触发词。发布默认强度为 1.0，可获得明显的低照度编辑摄影效果，包括冷蓝黑暗影、暖色实景灯和更突出的主体分离；若更重视服装、伴侣身份、性别、姿态或构图保持，请使用 0.6。配对测试发现 1.0 及以上会显著改变人物身份与内容、增加裸露，并可能改变伴侣性别。此模型具有成人／裸体艺术偏向，仅用于明确成人工作流。"
+        }
+      }
     }
   ],
   "translations": {
