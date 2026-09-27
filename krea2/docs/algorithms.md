@@ -777,6 +777,55 @@ to the tiled redraw image through the configured `color-matcher` method.
 
 The default profile omits this stage because it omits tiled redraw.
 
+## Experimental restoration operators
+
+`restoration.py` contains three clean-room, Torch-native operators for
+evaluation. They are library-only experiments: no profile, CLI, HTTP, Studio,
+or workflow stage invokes them.
+
+All three accept floating-point `BHWC` RGB tensors, preserve shape, dtype,
+device, and batch ordering, and return values in `[0, 1]`. A zero amount or
+strength returns the original tensor object.
+
+### Smart sharpening
+
+Smart sharpening converts RGB to CIELAB and modifies only normalized
+lightness. It subtracts a separable Gaussian blur, removes detail below the
+configured threshold, compresses the remaining detail to limit halos, and
+adds the bounded detail back at the configured amount. Replacing only
+lightness reduces chroma shifts at high-contrast edges.
+
+### Haar wavelet denoising
+
+Wavelet denoising builds up to four levels of an orthonormal Haar pyramid over
+CIELAB lightness. The finest diagonal band estimates noise with median
+absolute deviation:
+
+```text
+sigma = median(abs(HH)) / 0.6745
+```
+
+Each detail band receives an adaptive soft threshold derived from estimated
+noise variance and observed band variance. Exact inverse Haar reconstruction
+restores the original dimensions, including odd-sized inputs.
+
+### Non-local means
+
+Non-local means compares bounded lightness patches within a bounded search
+window. Average squared patch distance produces exponential weights:
+
+```text
+weight = exp(-patch_distance / filtering_h^2)
+```
+
+The weighted estimate is interpolated with the original lightness according
+to strength. Search radius is capped at five and patch radius at three so
+runtime and memory remain predictable.
+
+The rationale, external checkpoint evaluation, and adoption recommendation
+are recorded in
+[Eric Image Processing Nodes evaluation](evaluations/eric-image-processing-nodes.md).
+
 ## SeedVR2
 
 SeedVR2 performs diffusion super-resolution after optional tiled redraw and color
