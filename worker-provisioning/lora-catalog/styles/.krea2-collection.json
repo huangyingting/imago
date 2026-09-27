@@ -591,6 +591,86 @@
           "krea2"
         ]
       }
+    },
+    {
+      "id": "d2r-cinematic",
+      "label": "D2R Cinematic CGI",
+      "path": "d2r-cinematic__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Cinematic game-CGI lighting, layered architecture, and material response.",
+      "category": "Illustration",
+      "default_strength": 0.6,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "recommended_min_strength": 0.6,
+      "recommended_max_strength": 1,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "poppet",
+      "label": "Poppet stylized 3D",
+      "path": "poppet__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Stylized 3D characters and nonhuman forms; use clothed human subjects only.",
+      "category": "Illustration",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.8,
+      "recommended_max_strength": 1,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "filament-art",
+      "label": "Filament Art",
+      "path": "filament-art__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Interwoven-fiber transformation of people, animals, and objects.",
+      "category": "Effects",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.4,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "timboris",
+      "label": "Timboris Hand-Finished Matte",
+      "path": "timboris__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Hand-finished matte styling with visible cloth, wool, and timber texture.",
+      "category": "Effects",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.2,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
     }
   ],
   "category": "Styles"

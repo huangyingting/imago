@@ -369,6 +369,46 @@ comfyui_lora_assets:
     sha256: c2501e1dfae292d6ffc22520520e9038c5282283f8716648194ac5632ba992ff
     authentication: civitai
 
+  - name: D2R Cinematic CGI Krea 2 LoRA
+    source: civitai
+    model_version_id: 3346125
+    file_id: 3233056
+    url: https://civitai.com/api/download/models/3346125?fileId=3233056
+    destination: loras/styles/d2r-cinematic__v1.0.0.safetensors
+    size_bytes: 228653588
+    sha256: c0f3cf914b1c056a9e45179723abf556588e18a4ab4476aac7d6684e8647076d
+    authentication: civitai
+
+  - name: Poppet stylized 3D Krea 2 LoRA
+    source: civitai
+    model_version_id: 3358527
+    file_id: 3246158
+    url: https://civitai.com/api/download/models/3358527?fileId=3246158
+    destination: loras/styles/poppet__v1.0.0.safetensors
+    size_bytes: 400758416
+    sha256: 5a47f1e5b411eccdbd69dced0cc2e4b2c1fe0ca413484b2a359f9b0275094497
+    authentication: civitai
+
+  - name: Filament Art Krea 2 LoRA
+    source: civitai
+    model_version_id: 3341719
+    file_id: 3230253
+    url: https://civitai.com/api/download/models/3341719?fileId=3230253
+    destination: loras/styles/filament-art__v1.0.0.safetensors
+    size_bytes: 228588976
+    sha256: 57d47d3424ebe78776139ec8ef1ad392e5521bd85f6e7674959851caf3b88533
+    authentication: civitai
+
+  - name: Timboris Hand-Finished Matte Krea 2 LoRA
+    source: civitai
+    model_version_id: 3359643
+    file_id: 3247304
+    url: https://civitai.com/api/download/models/3359643?fileId=3247304
+    destination: loras/styles/timboris__v1.0.0.safetensors
+    size_bytes: 114324792
+    sha256: cddfcc1cd062200d51fd0ab44a09a942309e0bdb57cde866de94fdf6827e952b
+    authentication: civitai
+
   - name: Nana Ming Zhu Krea 2 character LoRA
     source: civitai
     model_version_id: 3207721
