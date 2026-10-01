@@ -7,6 +7,9 @@
       - comfyui_lora_assets is sequence
       - comfyui_lora_catalog_files is sequence
       - comfyui_obsolete_lora_directories is sequence
+      - model_download_authentications is sequence
+      - model_download_authentications | length > 0
+      - model_download_authentications | difference(['', 'civitai', 'huggingface']) | length == 0
       - (comfyui_model_assets + comfyui_lora_assets) | length > 0
       - comfyui_lora_catalog_files | length > 0
       - >-
@@ -98,6 +101,8 @@
       inventory.
     quiet: true
   when: >-
+    'civitai' in model_download_authentications
+    and
     (comfyui_model_assets + comfyui_lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'civitai')
@@ -112,6 +117,8 @@
   delegate_to: localhost
   register: civitai_token_file_status
   when: >-
+    'civitai' in model_download_authentications
+    and
     (comfyui_model_assets + comfyui_lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'civitai')
@@ -142,6 +149,8 @@
       ignored inventory.
     quiet: true
   when: >-
+    'huggingface' in model_download_authentications
+    and
     (comfyui_model_assets + comfyui_lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'huggingface')
@@ -156,6 +165,8 @@
   delegate_to: localhost
   register: huggingface_token_file_status
   when: >-
+    'huggingface' in model_download_authentications
+    and
     (comfyui_model_assets + comfyui_lora_assets)
     | selectattr('authentication', 'defined')
     | selectattr('authentication', 'equalto', 'huggingface')
@@ -189,6 +200,9 @@
   loop_control:
     loop_var: model_asset
     label: "{{ model_asset.name }}"
+  when: >-
+    model_asset.authentication | default('')
+    in model_download_authentications
 
 - name: Create LoRA catalog directories
   ansible.builtin.file:

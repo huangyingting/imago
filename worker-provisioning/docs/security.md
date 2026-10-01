@@ -222,6 +222,12 @@ all-address SSH rule is also an explicit exception. Confirm H100 Spot quota and
 live allocation capacity, key ownership, and the recovery plan before use;
 successful ARM validation does not reserve capacity.
 
+`infra/deploy-mlmy.ps1` intentionally mirrors that AIMY security posture for a
+separate subscription and `MLMY` resource names. Its `0.0.0.0/0` SSH source is
+an explicit exception, not a safe default for new profiles. Confirm the active
+Azure identity and local key ownership before deployment, and narrow the source
+CIDR whenever operationally possible.
+
 ## Logging and sensitive output
 
 Ansible uses `no_log` when writing/removing bearer headers. Deployment code does

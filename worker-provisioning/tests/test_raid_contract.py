@@ -99,6 +99,7 @@ DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
 AIID_DEPLOY = (ROOT / "infra" / "deploy-aiid.ps1").read_text()
 AISEA2_DEPLOY = (ROOT / "infra" / "deploy-aisea2.ps1").read_text()
 AIMY_DEPLOY = (ROOT / "infra" / "deploy-aimy.ps1").read_text()
+MLMY_DEPLOY = (ROOT / "infra" / "deploy-mlmy.ps1").read_text()
 GITATTRIBUTES = (ROOT.parent / ".gitattributes").read_text()
 
 
@@ -207,6 +208,29 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Region = 'MalaysiaWest'", AIMY_DEPLOY)
         self.assertIn("Workload = 'Krea2'", AIMY_DEPLOY)
         self.assertNotIn("AvailabilityZone", AIMY_DEPLOY)
+
+    def test_mlmy_deployment_profile_pins_requested_infrastructure(self):
+        expected_values = (
+            "SubscriptionId = 'b99b5b7c-8c21-4203-863a-84cce54de7c0'",
+            "ResourceGroup = 'MLMY'",
+            "Location = 'malaysiawest'",
+            "VmName = 'MLMY'",
+            "VmSize = 'Standard_NC40ads_H100_v5'",
+            "VmPriority = 'Spot'",
+            "DataDiskSizeGB = 128",
+            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
+            "AdminUsername = 'azadmin'",
+            "SshPublicKeyFile = 'C:\\Tools\\aiml.pub'",
+            "SshPrivateKeyFile = 'C:\\Tools\\aiml.pem'",
+            "SshSourceAddressPrefix = '0.0.0.0/0'",
+        )
+        for expected_value in expected_values:
+            self.assertIn(expected_value, MLMY_DEPLOY)
+        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", MLMY_DEPLOY)
+        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", MLMY_DEPLOY)
+        self.assertIn("Region = 'MalaysiaWest'", MLMY_DEPLOY)
+        self.assertIn("Workload = 'Krea2'", MLMY_DEPLOY)
+        self.assertNotIn("AvailabilityZone", MLMY_DEPLOY)
 
     def test_vm_tags_are_forwarded_to_the_bicep_vm_resource(self):
         self.assertIn("param vmTags object = {}", BICEP)
@@ -386,7 +410,7 @@ class RaidContractTests(unittest.TestCase):
             "raid_allow_format_existing = [bool]$AllowExistingRaidFormat",
             DEPLOY,
         )
-        for profile in (AIID_DEPLOY, AISEA2_DEPLOY, AIMY_DEPLOY):
+        for profile in (AIID_DEPLOY, AISEA2_DEPLOY, AIMY_DEPLOY, MLMY_DEPLOY):
             self.assertIn("[switch]$AllowExistingRaidFormat", profile)
             self.assertIn(
                 "AllowExistingRaidFormat = $AllowExistingRaidFormat",
@@ -400,6 +424,7 @@ class RaidContractTests(unittest.TestCase):
             "& $script:Wsl.Source --exec $script:AnsibleExecutable",
             DEPLOY,
         )
+        self.assertGreaterEqual(PLAYBOOK.count("- always"), 7)
         self.assertLess(
             DEPLOY.index("'deployment', 'group', 'create'"),
             DEPLOY.index(
@@ -1425,13 +1450,37 @@ class RaidContractTests(unittest.TestCase):
 
     def test_deployment_stages_huggingface_token_outside_inventory(self):
         self.assertIn("[System.Security.SecureString]$HuggingFaceToken", DEPLOY)
+        self.assertIn("[switch]$SkipHuggingFaceModels", DEPLOY)
         self.assertIn(
             "huggingface_token_file = $huggingFaceTokenWsl",
+            DEPLOY,
+        )
+        self.assertIn(
+            "requested_model_download_authentications = if ($SkipHuggingFaceModels)",
             DEPLOY,
         )
         self.assertNotIn("huggingface_token =", DEPLOY)
         self.assertIn("authentication: huggingface", MODEL_MANIFEST)
         self.assertIn("huggingface_token_file", MODEL_TASKS)
+        self.assertIn(
+            "model_asset.authentication | default('')",
+            MODEL_TASKS,
+        )
+        self.assertIn("in model_download_authentications", MODEL_TASKS)
+        self.assertIn(
+            "requested_model_download_authentications",
+            PLAYBOOK,
+        )
+        self.assertIn("[switch]$SkipHuggingFaceModels", MLMY_DEPLOY)
+        self.assertIn(
+            "SkipHuggingFaceModels = $SkipHuggingFaceModels",
+            MLMY_DEPLOY,
+        )
+        self.assertIn("[switch]$ModelDownloadsOnly", MLMY_DEPLOY)
+        self.assertIn("GuestConfigurationTags = if ($ModelDownloadsOnly)", MLMY_DEPLOY)
+        self.assertIn("[string[]]$GuestConfigurationTags = @()", DEPLOY)
+        self.assertIn("'--tags'", DEPLOY)
+        self.assertIn("($GuestConfigurationTags -join ',')", DEPLOY)
 
     def test_caddy_build_is_pinned_verified_and_installed_with_go(self):
         self.assertIn("caddy_version: v2.11.4", PLAYBOOK)
