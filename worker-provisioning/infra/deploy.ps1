@@ -64,6 +64,10 @@ param(
 
     [switch]$SkipModelDownloads,
 
+    [switch]$SkipHuggingFaceModels,
+
+    [string[]]$GuestConfigurationTags = @(),
+
     [Alias('SkipRaidConfiguration')]
     [switch]$SkipGuestConfiguration
 )
@@ -302,10 +306,10 @@ if (-not $SkipGuestConfiguration) {
     )) {
         throw 'CivitaiToken is required for model downloads. Pass a SecureString or use -SkipModelDownloads.'
     }
-    if (-not $SkipModelDownloads -and (
+    if (-not $SkipModelDownloads -and -not $SkipHuggingFaceModels -and (
         $null -eq $HuggingFaceToken -or $HuggingFaceToken.Length -eq 0
     )) {
-        throw 'HuggingFaceToken is required for private model downloads. Pass a SecureString or use -SkipModelDownloads.'
+        throw 'HuggingFaceToken is required for private model downloads. Pass a SecureString, use -SkipHuggingFaceModels, or use -SkipModelDownloads.'
     }
 
     $script:Wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
@@ -492,7 +496,7 @@ if (-not $SkipGuestConfiguration) {
         }
 
         $huggingFaceTokenWsl = $null
-        if (-not $SkipModelDownloads) {
+        if (-not $SkipModelDownloads -and -not $SkipHuggingFaceModels) {
             $huggingFaceTokenWsl = "$wslCredentialDirectory/huggingface-token"
             $huggingFaceTokenPlaintext = ConvertFrom-ProtectedString -Value $HuggingFaceToken
             try {
@@ -535,6 +539,12 @@ if (-not $SkipGuestConfiguration) {
             raid_allow_create = $true
             raid_allow_format_existing = [bool]$AllowExistingRaidFormat
             model_downloads_enabled = -not $SkipModelDownloads
+            requested_model_download_authentications = if ($SkipHuggingFaceModels) {
+                @('', 'civitai')
+            }
+            else {
+                @('', 'civitai', 'huggingface')
+            }
         }
         if ($civitaiTokenWsl) {
             $workerHost.civitai_token_file = $civitaiTokenWsl
@@ -562,10 +572,20 @@ if (-not $SkipGuestConfiguration) {
         $inventoryWsl = ConvertTo-WslPath -Path $inventoryFile
 
         Write-Host "Configuring worker guest on $VmName ($publicIpAddress`:$sshPort)..."
+        $ansibleArguments = @(
+            '--inventory'
+            $inventoryWsl
+        )
+        if ($GuestConfigurationTags.Count -gt 0) {
+            $ansibleArguments += @(
+                '--tags'
+                ($GuestConfigurationTags -join ',')
+            )
+        }
+        $ansibleArguments += $playbookWsl
         & $script:Wsl.Source --exec $script:AnsibleExecutable `
             @script:AnsiblePrefix `
-            '--inventory' $inventoryWsl `
-            $playbookWsl
+            @ansibleArguments
         if ($LASTEXITCODE -ne 0) {
             throw "Ansible guest configuration failed with exit code $LASTEXITCODE."
         }
