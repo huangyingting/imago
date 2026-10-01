@@ -114,6 +114,17 @@ Before use, review current H100 Spot quota and capacity, ownership of
 (`0.0.0.0/0`). No availability zone or set is selected. ARM validation does not
 reserve capacity, so a validated deployment may still fail at allocation time.
 
+## VM06 deployment profile
+
+`infra/deploy-vm06.ps1` uses the same regional, non-zonal Malaysia West H100
+Spot worker contract as VM02, but targets subscription
+`***REMOVED-SUBSCRIPTION***` and names both the resource group and VM
+`VM06`. It delegates deployment and guest provisioning to `infra/deploy.ps1`.
+
+Before use, confirm the CLI is authenticated to the intended tenant, verify
+H100 Spot quota and live capacity, confirm ownership of `C:\path\to\worker-key.pub` and
+`.pem`, and review the explicit `0.0.0.0/0` SSH exception.
+
 ## Post-deployment verification
 
 A successful script exit is necessary but perform independent checks.

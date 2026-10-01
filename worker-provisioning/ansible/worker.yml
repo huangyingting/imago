@@ -34,6 +34,11 @@
       a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17
     krea2pipe_repository: https://github.com/huangyingting/fixit.git
     krea2pipe_source_path: /data/krea2-source
+    model_download_authentications: >-
+      {{
+        requested_model_download_authentications
+        | default(['', 'civitai', 'huggingface'])
+      }}
     nvm_version: v0.40.6
     nvm_installer_sha256: 2ef7e8d4373c1ffd70daa55f919f629e98a619543ffc0a8d892d77a5247e50e4
     nvm_revision: b6cf55f6adf3b953d0e5e00a4049444e300e3af8
@@ -58,9 +63,13 @@
         connect_timeout: 10
         sleep: 5
         timeout: 600
+      tags:
+        - always
 
     - name: Gather worker facts
       ansible.builtin.setup:
+      tags:
+        - always
 
     - name: Wait for cloud-init to finish
       ansible.builtin.command:
@@ -69,6 +78,8 @@
           - status
           - --wait
       changed_when: false
+      tags:
+        - always
 
   tasks:
     - name: Require a supported Linux guest
@@ -80,11 +91,15 @@
         fail_msg: >-
           Worker provisioning currently supports Debian-family Linux guests
           using the azureuser account required by the krea2pipe installer.
+      tags:
+        - always
 
     - name: Read the administrator account
       ansible.builtin.getent:
         database: passwd
         key: "{{ ansible_user }}"
+      tags:
+        - always
 
     - name: Read the administrator primary group
       ansible.builtin.command:
@@ -95,6 +110,8 @@
           - "{{ ansible_user }}"
       register: worker_admin_group_result
       changed_when: false
+      tags:
+        - always
 
     - name: Record administrator paths
       ansible.builtin.set_fact:
@@ -102,6 +119,8 @@
         worker_admin_group: "{{ worker_admin_group_result.stdout | trim }}"
         worker_admin_home: >-
           {{ ansible_facts.getent_passwd[ansible_user][4] }}
+      tags:
+        - always
 
     - name: Install worker system dependencies
       ansible.builtin.import_tasks: tasks/system.yml

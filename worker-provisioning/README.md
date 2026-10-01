@@ -208,6 +208,29 @@ The profile securely prompts for the Civitai token unless model downloads or
 all guest configuration are explicitly skipped. ARM validation cannot reserve
 Spot capacity; allocation can still fail if regional capacity changes.
 
+### VM06 deployment profile
+
+`infra/deploy-vm06.ps1` mirrors the VM02 Malaysia West H100 worker profile for
+subscription `***REMOVED-SUBSCRIPTION***`, with resource group and VM
+name `VM06`. It uses the same Spot SKU, four 128 GiB `StandardSSD_LRS` data
+disks, `azureuser` account, local key paths, Krea2 tags, and Internet-wide SSH
+exception.
+
+Run the profile after confirming the active Azure identity, current H100 Spot
+quota and capacity, and ownership of the configured key files:
+
+```powershell
+.\worker-provisioning\infra\deploy-vm06.ps1
+```
+
+As with VM02, narrow the SSH source CIDR when practical. The profile prompts
+securely for the Civitai token unless model downloads or all guest
+configuration are skipped. When a Hugging Face token is unavailable, pass
+`-SkipHuggingFaceModels` to install all public and Civitai-authenticated assets
+while explicitly excluding Hugging Face-authenticated entries. Add
+`-ModelDownloadsOnly` for subsequent download or verification runs that should
+execute only the tagged model tasks instead of reconverging the entire guest.
+
 For historical context only, the smoke profile validated on August 12, 2026
 used Korea Central,
 `Standard_NC4as_T4_v3`, Spot priority, and four 16 GiB `Standard_LRS` HDDs.

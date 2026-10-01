@@ -99,6 +99,7 @@ DEPLOY = (ROOT / "infra" / "deploy.ps1").read_text()
 VM01_DEPLOY = (ROOT / "infra" / "deploy-vm01.ps1").read_text()
 VM03_DEPLOY = (ROOT / "infra" / "deploy-vm03.ps1").read_text()
 VM02_DEPLOY = (ROOT / "infra" / "deploy-vm02.ps1").read_text()
+VM06_DEPLOY = (ROOT / "infra" / "deploy-vm06.ps1").read_text()
 GITATTRIBUTES = (ROOT.parent / ".gitattributes").read_text()
 
 
@@ -207,6 +208,29 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Region = 'MalaysiaWest'", VM02_DEPLOY)
         self.assertIn("Workload = 'Krea2'", VM02_DEPLOY)
         self.assertNotIn("AvailabilityZone", VM02_DEPLOY)
+
+    def test_vm06_deployment_profile_pins_requested_infrastructure(self):
+        expected_values = (
+            "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
+            "ResourceGroup = 'VM06'",
+            "Location = 'malaysiawest'",
+            "VmName = 'VM06'",
+            "VmSize = 'Standard_NC40ads_H100_v5'",
+            "VmPriority = 'Spot'",
+            "DataDiskSizeGB = 128",
+            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
+            "AdminUsername = 'azureuser'",
+            "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
+            "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
+            "SshSourceAddressPrefix = '0.0.0.0/0'",
+        )
+        for expected_value in expected_values:
+            self.assertIn(expected_value, VM06_DEPLOY)
+        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", VM06_DEPLOY)
+        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM06_DEPLOY)
+        self.assertIn("Region = 'MalaysiaWest'", VM06_DEPLOY)
+        self.assertIn("Workload = 'Krea2'", VM06_DEPLOY)
+        self.assertNotIn("AvailabilityZone", VM06_DEPLOY)
 
     def test_vm_tags_are_forwarded_to_the_bicep_vm_resource(self):
         self.assertIn("param vmTags object = {}", BICEP)
@@ -386,7 +410,7 @@ class RaidContractTests(unittest.TestCase):
             "raid_allow_format_existing = [bool]$AllowExistingRaidFormat",
             DEPLOY,
         )
-        for profile in (VM01_DEPLOY, VM03_DEPLOY, VM02_DEPLOY):
+        for profile in (VM01_DEPLOY, VM03_DEPLOY, VM02_DEPLOY, VM06_DEPLOY):
             self.assertIn("[switch]$AllowExistingRaidFormat", profile)
             self.assertIn(
                 "AllowExistingRaidFormat = $AllowExistingRaidFormat",
@@ -400,6 +424,7 @@ class RaidContractTests(unittest.TestCase):
             "& $script:Wsl.Source --exec $script:AnsibleExecutable",
             DEPLOY,
         )
+        self.assertGreaterEqual(PLAYBOOK.count("- always"), 7)
         self.assertLess(
             DEPLOY.index("'deployment', 'group', 'create'"),
             DEPLOY.index(
@@ -1425,13 +1450,37 @@ class RaidContractTests(unittest.TestCase):
 
     def test_deployment_stages_huggingface_token_outside_inventory(self):
         self.assertIn("[System.Security.SecureString]$HuggingFaceToken", DEPLOY)
+        self.assertIn("[switch]$SkipHuggingFaceModels", DEPLOY)
         self.assertIn(
             "huggingface_token_file = $huggingFaceTokenWsl",
+            DEPLOY,
+        )
+        self.assertIn(
+            "requested_model_download_authentications = if ($SkipHuggingFaceModels)",
             DEPLOY,
         )
         self.assertNotIn("huggingface_token =", DEPLOY)
         self.assertIn("authentication: huggingface", MODEL_MANIFEST)
         self.assertIn("huggingface_token_file", MODEL_TASKS)
+        self.assertIn(
+            "model_asset.authentication | default('')",
+            MODEL_TASKS,
+        )
+        self.assertIn("in model_download_authentications", MODEL_TASKS)
+        self.assertIn(
+            "requested_model_download_authentications",
+            PLAYBOOK,
+        )
+        self.assertIn("[switch]$SkipHuggingFaceModels", VM06_DEPLOY)
+        self.assertIn(
+            "SkipHuggingFaceModels = $SkipHuggingFaceModels",
+            VM06_DEPLOY,
+        )
+        self.assertIn("[switch]$ModelDownloadsOnly", VM06_DEPLOY)
+        self.assertIn("GuestConfigurationTags = if ($ModelDownloadsOnly)", VM06_DEPLOY)
+        self.assertIn("[string[]]$GuestConfigurationTags = @()", DEPLOY)
+        self.assertIn("'--tags'", DEPLOY)
+        self.assertIn("($GuestConfigurationTags -join ',')", DEPLOY)
 
     def test_caddy_build_is_pinned_verified_and_installed_with_go(self):
         self.assertIn("caddy_version: v2.11.4", PLAYBOOK)
