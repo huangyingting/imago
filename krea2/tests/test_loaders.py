@@ -1116,20 +1116,30 @@ def test_unaligned_fp8_linear_merges_lora_before_fallback():
     assert not hasattr(model[0], "_quant_lora_adapters")
 
 
-def test_native_fp8_linear_applies_scales_bias_and_adapter(monkeypatch):
+@pytest.mark.parametrize("adapter_kind", ["lora", "lokr"])
+def test_native_fp8_linear_applies_scales_bias_and_adapter(monkeypatch, adapter_kind):
     from krea2pipe.native_fp8 import NativeFP8Linear
-    from krea2pipe.quantization import LowRankAdapter
+    from krea2pipe.quantization import KroneckerAdapter, LowRankAdapter
 
     weight = torch.randn(16, 16).to(torch.float8_e4m3fn)
     scale = torch.linspace(0.02, 0.04, 16).reshape(1, -1)
     bias = torch.randn(16, dtype=torch.bfloat16)
-    adapter = LowRankAdapter(
-        torch.randn(2, 16),
-        torch.randn(16, 2),
-        0.25,
-        torch.bfloat16,
-        torch.device("cpu"),
-    )
+    if adapter_kind == "lora":
+        adapter = LowRankAdapter(
+            torch.randn(2, 16),
+            torch.randn(16, 2),
+            0.25,
+            torch.bfloat16,
+            torch.device("cpu"),
+        )
+    else:
+        adapter = KroneckerAdapter(
+            torch.randn(4, 2),
+            torch.randn(4, 8),
+            0.25,
+            torch.bfloat16,
+            torch.device("cpu"),
+        )
     layer = NativeFP8Linear(
         weight,
         scale,

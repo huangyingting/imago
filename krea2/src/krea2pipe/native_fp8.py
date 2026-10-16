@@ -278,8 +278,7 @@ def convert_native_fp8_linears(
                 )
             adapters = pop_low_rank_adapters(child) or ()
             for adapter in adapters:
-                delta = torch.mm(adapter.up.float(), adapter.down.float())
-                child.weight.add_((adapter.scale * delta).to(input_dtype))
+                child.weight.add_(adapter.weight_delta().to(input_dtype))
             skipped.append(name)
 
     recurse(model)
