@@ -1097,8 +1097,9 @@ LoRA, and rank-48 LoRA characters combined with Style Reference. Each
 combination retained character identity without load failures or structural
 artifacts. Strong identity adapters can reduce the visible style-transfer
 effect at strength 1; this is weighting competition, not execution
-incompatibility. Full-matrix LoKR support still requires BF16/FP16 foundation
-weights and does not extend to packed FP8/INT8 checkpoints. Separate probes
+incompatibility. Full-matrix LoKR adapters merge into BF16/FP16 foundation
+weights or retain compute-dtype Kronecker factors beside packed FP8/INT8
+weights, without expanding or requantizing the base model. Separate probes
 cover both Krea 2 Turbo and Moody Krea 2 Mix V5; Moody retains its normal
 ER-SDE/simple sampling path.
 
