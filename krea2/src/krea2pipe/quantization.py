@@ -279,6 +279,62 @@ class LowRankAdapter(nn.Module):
             output.mul_(self.gate)
         return output
 
+    def weight_delta(self) -> Tensor:
+        return torch.mm(self.up.float(), self.down.float()) * self.scale
+
+
+class KroneckerAdapter(nn.Module):
+    """Apply a full-matrix LoKR without materializing its Kronecker product."""
+
+    def __init__(
+        self,
+        w1: Tensor,
+        w2: Tensor,
+        scale: float,
+        dtype: torch.dtype,
+        device: torch.device,
+    ):
+        super().__init__()
+        self.register_buffer("w1", w1.to(device=device, dtype=dtype))
+        self.register_buffer("w2", w2.to(device=device, dtype=dtype))
+        self.scale = scale
+
+    def forward(self, inputs: Tensor) -> Tensor:
+        split = inputs.reshape(*inputs.shape[:-1], self.w1.shape[1], self.w2.shape[1])
+        output = F.linear(split, self.w2).transpose(-1, -2)
+        output = F.linear(output, self.w1).transpose(-1, -2)
+        return output.flatten(-2) * self.scale
+
+    def weight_delta(self) -> Tensor:
+        return torch.kron(self.w1.float(), self.w2.float()) * self.scale
+
+
+def add_kronecker_adapter(
+    linear: nn.Linear,
+    w1: Tensor,
+    w2: Tensor,
+    scale: float,
+    dtype: torch.dtype,
+) -> None:
+    """Attach a factorized LoKR to a packed linear backend."""
+    expected = (linear.out_features, linear.in_features)
+    actual = (
+        (w1.shape[0] * w2.shape[0], w1.shape[1] * w2.shape[1])
+        if w1.ndim == w2.ndim == 2
+        else None
+    )
+    if actual != expected:
+        raise ValueError(
+            f"LoKR produced shape {actual} for weight {tuple(linear.weight.shape)}"
+        )
+    adapters = get_low_rank_adapters(linear)
+    if adapters is None:
+        adapters = nn.ModuleList()
+        linear.add_module(_ADAPTERS_NAME, adapters)
+    adapters.append(
+        KroneckerAdapter(w1, w2, scale, dtype, linear.weight.device)
+    )
+
 
 def _apply_linear_adapters(
     module: nn.Module,

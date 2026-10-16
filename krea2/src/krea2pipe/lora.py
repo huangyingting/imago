@@ -14,8 +14,8 @@ retain BF16/FP16 low-rank side adapters so a small LoRA delta is not
 requantized away.
 
 Full-matrix LoKR adapters use ``kron(lokr_w1, lokr_w2)``. They are merged into
-compute-dtype weights; packed bases cannot retain that update as a low-rank
-side adapter.
+compute-dtype weights; packed bases retain the two Kronecker factors as a
+compute-dtype side adapter.
 """
 
 from __future__ import annotations
@@ -152,17 +152,14 @@ def apply_lora(
                 float(tensors["alpha"].item())
                 / tensors["A"].shape[0]
             )
-        from .quantization import FLOAT8_DTYPES, add_low_rank_adapter
+        from .quantization import (
+            FLOAT8_DTYPES,
+            add_kronecker_adapter,
+            add_low_rank_adapter,
+        )
 
         if runtime_gate is not None and is_lokr:
             raise RuntimeError("runtime-gated LoKR adapters are not supported")
-        if is_lokr and (
-            weight.dtype in FLOAT8_DTYPES or weight.dtype == torch.int8
-        ):
-            raise RuntimeError(
-                f"LoKR target {base!r} uses a packed weight; "
-                "select a BF16/FP16 diffusion model"
-            )
         if runtime_gate is not None:
             module = model.get_submodule(base)
             if not isinstance(module, torch.nn.Linear):
@@ -195,7 +192,7 @@ def apply_lora(
                 adapter_id=adapter_id,
                 gate=runtime_gate,
             )
-        elif is_lora and weight.dtype in FLOAT8_DTYPES:
+        elif weight.dtype in FLOAT8_DTYPES:
             plan = getattr(model, "_fp8_load_plan", None)
             module = model.get_submodule(base)
             if plan is None or plan.backend not in {"native", "marlin"}:
@@ -204,16 +201,17 @@ def apply_lora(
                 )
             if not isinstance(module, torch.nn.Linear):
                 raise RuntimeError(
-                    f"FP8 LoRA target {base!r} is not a linear layer"
+                    f"FP8 adapter target {base!r} is not a linear layer"
                 )
-            add_low_rank_adapter(
+            attach = add_kronecker_adapter if is_lokr else add_low_rank_adapter
+            attach(
                 module,
-                tensors["A"],
-                tensors["B"],
+                tensors["W1" if is_lokr else "A"],
+                tensors["W2" if is_lokr else "B"],
                 strength * alpha,
                 plan.dtype,
             )
-        elif is_lora and weight.dtype == torch.int8:
+        elif weight.dtype == torch.int8:
             plan = getattr(model, "_int8_load_plan", None)
             module = model.get_submodule(base)
             if plan is None or plan.backend != "kernel":
@@ -222,12 +220,13 @@ def apply_lora(
                 )
             if not isinstance(module, torch.nn.Linear):
                 raise RuntimeError(
-                    f"INT8 LoRA target {base!r} is not a linear layer"
+                    f"INT8 adapter target {base!r} is not a linear layer"
                 )
-            add_low_rank_adapter(
+            attach = add_kronecker_adapter if is_lokr else add_low_rank_adapter
+            attach(
                 module,
-                tensors["A"],
-                tensors["B"],
+                tensors["W1" if is_lokr else "A"],
+                tensors["W2" if is_lokr else "B"],
                 strength * alpha,
                 plan.dtype,
             )

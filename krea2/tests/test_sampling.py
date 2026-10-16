@@ -646,6 +646,101 @@ def test_apply_lokr_rejects_wrong_target_shape():
         }, strength=1.0)
 
 
+@pytest.mark.parametrize("backend", ["native", "marlin", "kernel"])
+@pytest.mark.parametrize("strength", [-0.75, 0.75])
+def test_apply_lokr_retains_packed_base_and_factorized_update(backend, strength):
+    from krea2pipe.int8 import ConvRotSpec
+    from krea2pipe.loaders import FP8LoadPlan, Int8LoadPlan
+
+    model = torch.nn.Module()
+    model.layer = torch.nn.Linear(6, 8, bias=False)
+    dtype = torch.int8 if backend == "kernel" else torch.float8_e4m3fn
+    model.layer.weight = torch.nn.Parameter(
+        torch.ones(8, 6, dtype=dtype), requires_grad=False,
+    )
+    if backend == "kernel":
+        model._int8_load_plan = Int8LoadPlan(
+            backend, torch.float32,
+            {"layer.weight": ConvRotSpec(torch.ones(8), 2)},
+        )
+    else:
+        model._fp8_load_plan = FP8LoadPlan(backend, torch.float32, {}, False)
+    before = model.layer.weight.detach().clone()
+    w1, w2 = torch.randn(4, 2), torch.randn(2, 3)
+
+    patched = lora.apply_lora(model, {
+        "diffusion_model.layer.lokr_w1": w1,
+        "diffusion_model.layer.lokr_w2": w2,
+        "diffusion_model.layer.alpha": torch.tensor(99840.0),
+    }, strength=strength)
+
+    assert patched == 1
+    assert model.layer.weight.dtype == dtype
+    assert torch.equal(model.layer.weight, before)
+    adapters = model.layer._quant_lora_adapters
+    assert len(adapters) == 1
+    assert sum(buffer.numel() for buffer in adapters[0].buffers()) == 14
+    for shape in [(6,), (5, 6), (2, 5, 6)]:
+        inputs = torch.randn(*shape)
+        expected = strength * torch.nn.functional.linear(inputs, torch.kron(w1, w2))
+        assert torch.allclose(adapters[0](inputs), expected, atol=1e-5)
+
+
+@pytest.mark.parametrize(
+    ("w1", "w2"),
+    [
+        (torch.ones(2, 2), torch.ones(3, 3)),
+        (torch.ones(2), torch.ones(2, 2)),
+    ],
+)
+def test_packed_lokr_rejects_invalid_factors_without_attaching(w1, w2):
+    from krea2pipe.loaders import FP8LoadPlan
+
+    model = torch.nn.Module()
+    model.layer = torch.nn.Linear(4, 4, bias=False)
+    model.layer.weight = torch.nn.Parameter(
+        torch.ones(4, 4, dtype=torch.float8_e4m3fn), requires_grad=False,
+    )
+    model._fp8_load_plan = FP8LoadPlan("native", torch.bfloat16, {}, False)
+
+    with pytest.raises(ValueError, match="produced shape"):
+        lora.apply_lora(model, {
+            "diffusion_model.layer.lokr_w1": w1,
+            "diffusion_model.layer.lokr_w2": w2,
+        }, strength=1.0)
+
+    assert not hasattr(model.layer, "_quant_lora_adapters")
+
+
+@pytest.mark.parametrize("backend", ["native", "marlin"])
+def test_packed_lokr_merges_when_fp8_linear_falls_back_to_compute(backend):
+    from krea2pipe.loaders import FP8LoadPlan, finalize_dit_quantization
+
+    model = torch.nn.Module()
+    model.layer = torch.nn.Linear(6, 8, bias=False)
+    model.layer.weight = torch.nn.Parameter(
+        torch.ones(8, 6, dtype=torch.float8_e4m3fn), requires_grad=False,
+    )
+    model._fp8_load_plan = FP8LoadPlan(backend, torch.bfloat16, {}, False)
+    w1, w2 = torch.randn(4, 2), torch.randn(2, 3)
+    lora.apply_lora(model, {
+        "diffusion_model.layer.lokr_w1": w1,
+        "diffusion_model.layer.lokr_w2": w2,
+    }, strength=0.5)
+    adapter = model.layer._quant_lora_adapters[0]
+    expected = model.layer.weight.to(torch.bfloat16) + adapter.weight_delta().to(
+        torch.bfloat16
+    )
+
+    finalize_dit_quantization(model)
+
+    assert model.layer.weight.dtype == torch.bfloat16
+    assert torch.equal(model.layer.weight, expected)
+    assert not hasattr(model.layer, "_quant_lora_adapters")
+    inputs = torch.randn(2, 6, dtype=torch.bfloat16)
+    assert torch.equal(model.layer(inputs), torch.nn.functional.linear(inputs, expected))
+
+
 def test_adapter_merge_dtype_preserves_supported_storage_dtype(monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: True)
 
