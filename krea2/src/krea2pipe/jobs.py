@@ -1414,15 +1414,17 @@ class JobParameters:
             "prompt_index": None,
             "prompt_seed": None,
         }
-        from .moss import is_moss_model
+        from .moss import is_moss_dmd_model, is_moss_model
 
         if self.model is not None and (
             is_moss_model(self.model) != is_moss_model(base.dit_model_name)
+            or is_moss_dmd_model(self.model) != is_moss_dmd_model(base.dit_model_name)
         ):
             moss = is_moss_model(self.model)
+            dmd = is_moss_dmd_model(self.model)
             updates.update(
-                steps=50 if moss else 8,
-                cfg=3.0 if moss else 1.0,
+                steps=50 if moss and not dmd else 8,
+                cfg=3.0 if moss and not dmd else 1.0,
                 sampler_name="euler" if moss else "er_sde",
                 scheduler="moss" if moss else "simple",
                 performance_mode="standard",
@@ -1442,6 +1444,8 @@ class JobParameters:
                 prompt_adherence_strength=0.0,
                 prompt_adherence_text_scale=1.0,
             )
+            if dmd:
+                updates["negative_prompt"] = ""
         for name in (
             "seed",
             "performance_mode",
@@ -1559,6 +1563,8 @@ class JobParameters:
 
     @staticmethod
     def effective_json(cfg: WorkflowConfig) -> dict[str, Any]:
+        from .moss import is_moss_model
+
         width, height = cfg.resolve_size()
         plan = resolve_execution_plan(cfg)
         denoise = plan.render.denoise
@@ -1577,7 +1583,7 @@ class JobParameters:
             ),
             **(
                 {"decode_vae": Path(plan.render.foundation.decode_vae).expanduser().name}
-                if plan.render.denoise.program_id != "moss-image" else {}
+                if not is_moss_model(cfg.dit_model_name) else {}
             ),
             "negative_prompt": cfg.negative_prompt,
             "negative_guidance_strength": cfg.negative_guidance_strength,

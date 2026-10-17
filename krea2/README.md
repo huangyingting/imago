@@ -95,6 +95,31 @@ foundation's models. Krea LoRAs/LoKRs, Fast/Explore, Identity Edit, Style
 Reference, structural control, visual relay, tiled redraw, weighted negative
 guidance and anatomy review are explicitly unsupported on MOSS.
 
+#### Eight-step MOSS DMD
+
+[lodestones/MOSS-Image-SFT-8-steps-dmd](https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd)
+is available as a separate model choice. Install its pinned `lora.safetensors`
+(about 1.1 GiB) alongside the official base bundle:
+
+```bash
+uv run python tools/download_moss_image.py --variant dmd --model-root /data/ComfyUI/models
+```
+
+Select **MOSS-Image-SFT-8-steps-dmd** in Studio, or apply the CLI profile
+`moss-image-sft-dmd`. API model switches apply **8 steps, CFG 1, Euler/moss
+(shift 5)** automatically. These sampling settings are fixed; negative prompts
+and CFG evaluation are unavailable. Existing SeedVR2/Blend/DLSS finishing stages
+can upscale its output to 4096 exactly as for regular MOSS.
+
+The runtime follows the author's current adapter-only recommendation: the
+official base transformer plus the managed LoRA at strength 1. FP32 side
+branches preserve small updates without merging them into BF16 weights.
+The adapter is internal to this model choice, not a user-selectable Krea LoRA.
+It shares the official text encoder, tokenizer and VAE, with no duplicate base
+download. The deprecated full FP32 transformer, replacement time embedder and
+data-space sampler are deliberately not used. This is an upstream
+work-in-progress model; image quality can differ from the 50-step SFT.
+
 ### Image analysis
 
 The bundled Qwen3-VL-4B vision tower can conservatively flag severe anatomy

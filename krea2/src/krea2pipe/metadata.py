@@ -459,10 +459,14 @@ def build_generation_manifest(
             "quality": cfg.quality,
         },
     }
-    from .moss import MODEL_REVISION, is_moss_model
+    from .moss import (
+        DMD_REPO, DMD_REVISION, MODEL_NAME, MODEL_REVISION,
+        is_moss_dmd_model, is_moss_model,
+    )
 
     if is_moss_model(cfg.dit_model_name):
-        model = _model_id(cfg.dit_model_name)
+        dmd = is_moss_dmd_model(cfg.dit_model_name)
+        model = MODEL_NAME if dmd else _model_id(cfg.dit_model_name)
         manifest["models"].update(
             text_encoder=f"{model}/text_encoder",
             vae=f"{model}/vae",
@@ -471,11 +475,20 @@ def build_generation_manifest(
         manifest["base"]["moss_image"] = {
             "revision": MODEL_REVISION,
             "shift": 5.0,
-            "uncond_skip_layers": [22],
+            "uncond_skip_layers": [] if dmd else [22],
             "max_sequence_length": 4096,
             "noise_dtype": "float32",
             "vae_dtype": "float32",
         }
+        if dmd:
+            manifest["base"]["moss_image"]["distillation"] = {
+                "repo": DMD_REPO,
+                "revision": DMD_REVISION,
+                "file": "lora.safetensors",
+                "strength": 1.0,
+                "dtype": "float32",
+                "merged": False,
+            }
     if execution_plan is not None:
         manifest["execution_plan"] = execution_plan.as_json()
     return manifest

@@ -10,6 +10,7 @@ import {
   SCHEDULERS,
   clampSteps,
   isMossModel,
+  isMossDmdModel,
   type GenerationField,
   type GenerationFormValues,
 } from "../../../lib/generation";
@@ -38,12 +39,13 @@ export function GenerationControls({
   onVariationChange, onRandomizeSeed, onBlur, errorFor, text: c,
 }: Props) {
   const moss = isMossModel(values.model);
+  const dmd = isMossDmdModel(values.model);
   const fixedMode = values.performanceMode === "fast" ? "Fast"
     : values.variationMode === "explore" ? "Explore" : null;
   const steps = fixedMode === "Fast" ? 4 : fixedMode === "Explore" ? 8
     : clampSteps(Number(values.steps) || (moss ? 50 : DEFAULT_COMPOSER_STEPS), values.model);
-  const minimumSteps = moss ? 1 : fixedMode === "Fast" ? 4 : MIN_COMPOSER_STEPS;
-  const samplingLocked = fixedMode !== null;
+  const minimumSteps = dmd ? 8 : moss ? 1 : fixedMode === "Fast" ? 4 : MIN_COMPOSER_STEPS;
+  const samplingLocked = fixedMode !== null || dmd;
   const modelChoices = options?.models ?? [];
   const decodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
   const modelHint = options
@@ -51,7 +53,8 @@ export function GenerationControls({
       ? "{count} base model is available on this machine."
       : "{count} base models are available on this machine.", { count: modelChoices.length })
     : c("Filename or model ID only; paths are not accepted.");
-  const stepsHint = moss ? c("MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.")
+  const stepsHint = dmd ? c("MOSS DMD: 8 steps, no CFG, Euler, shift 5.")
+    : moss ? c("MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.")
     : fixedMode
     ? c("{mode} uses a fixed sampling program.", { mode: c(fixedMode) })
     : styleReferenceEnabled
@@ -131,7 +134,7 @@ export function GenerationControls({
         <div className="generation-settings__steps">
           <input
             id="steps" className="slider" type="range"
-            min={minimumSteps} max={moss ? MAX_STEPS : MAX_COMPOSER_STEPS} step={1}
+            min={minimumSteps} max={dmd ? 8 : moss ? MAX_STEPS : MAX_COMPOSER_STEPS} step={1}
             disabled={samplingLocked || styleReferenceEnabled}
             value={steps}
             onChange={(event) => onFieldChange("steps", event.target.value)}
@@ -162,7 +165,7 @@ export function GenerationControls({
         id="generation-advanced" title={c("Advanced settings")}
         forceOpen={ADVANCED_FIELDS.some((field) => Boolean(errorFor(field)))}
       >
-        {samplingLocked && (
+        {fixedMode && (
           <p className="generation-settings__mode-note">
             {c("Switch to Standard and Stable to edit these advanced controls.")}
           </p>

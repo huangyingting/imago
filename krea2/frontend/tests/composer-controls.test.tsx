@@ -400,6 +400,36 @@ afterEach(() => {
 });
 
 describe("Composer model selection", () => {
+  it("switches between standard MOSS and managed eight-step DMD", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const harness = await mount({
+      ...DEFAULTS,
+      options: { ...OPTIONS, models: [...OPTIONS.models, "MOSS-Image-SFT", "MOSS-Image-SFT-8-steps-dmd"] },
+    });
+    await openMenu(harness, "model");
+    await chooseOption(harness, "MOSS-Image-SFT");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    await openMenu(harness, "model");
+    await chooseOption(harness, "MOSS-Image-SFT-8-steps-dmd");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("8");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(true);
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("1");
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(true);
+    expect(harness.container.querySelector("#settings-negative")).toBeNull();
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      model: "MOSS-Image-SFT-8-steps-dmd", steps: 8, cfg: 1,
+      sampler: "euler", scheduler: "moss", negative_prompt: "", loras: [],
+    });
+    await openMenu(harness, "model");
+    await chooseOption(harness, "MOSS-Image-SFT");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(false);
+    expect(harness.container.querySelector("#settings-negative")).not.toBeNull();
+    harness.unmount();
+  });
+
   it("selects MOSS defaults, gates Krea controls, and submits the MOSS program", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
