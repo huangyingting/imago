@@ -5,6 +5,15 @@ boundaries only. They are not Krea2Pipe APIs or runtime stage names.
 
 ## Included and adapted software
 
+- MOSS-Image (<https://github.com/OpenMOSS/MOSS-Image>) — Apache-2.0,
+  copyright 2026 OpenMOSS Team. `src/krea2pipe/models/moss_image.py` adapts
+  the official `OpenMOSS-Team/MOSS-Image-SFT/pipeline_moss_image.py` at
+  `fc5de0d56fc910cbca6f6625a70f5f582b26deb1`: native DiT equations,
+  FP32 rotary frequencies, and the V2 nearest-grid flow schedule.
+  The Apache-2.0 license text is retained in `src/krea2pipe/seedvr2/LICENSE`.
+  The local integration never downloads or executes remote Python.
+  Model weights are downloaded separately and retain their upstream terms.
+
 - DLSS5NR-PyTorch, ported from the local `~/DLSS5NR-PyTorch` checkout at
   `24c6974d114aac777c63a6378ca3410826965f3b` — MIT, copyright 2026
   DLSS5NR-PyTorch contributors. The inference graph, geometry, preprocessing,

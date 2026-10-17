@@ -1,5 +1,6 @@
 import {
   clampSteps,
+  isMossModel,
   generationFormFromEnhancement,
   type GenerationFormValues,
 } from "../../../lib/generation";
@@ -61,10 +62,10 @@ export function formFromDefaults(
     height: String(params.height),
     seed: String(params.seed),
     steps: String(
-      params.performance_mode === "fast" ? 4 : clampSteps(params.steps),
+      params.performance_mode === "fast" ? 4 : clampSteps(params.steps, params.model),
     ),
     model: params.model,
-    decodeVae: params.decode_vae ?? current.decodeVae,
+    decodeVae: isMossModel(params.model) ? "" : params.decode_vae ?? current.decodeVae,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,
@@ -126,11 +127,11 @@ export function formFromRecipe(
     width: String(params.width),
     height: String(params.height),
     steps: String(
-      params.performance_mode === "fast" ? 4 : clampSteps(params.steps),
+      params.performance_mode === "fast" ? 4 : clampSteps(params.steps, params.model),
     ),
     seed: String(params.seed),
     model: params.model,
-    decodeVae: params.decode_vae ?? defaultDecodeVae ?? current.decodeVae,
+    decodeVae: isMossModel(params.model) ? "" : params.decode_vae ?? defaultDecodeVae ?? current.decodeVae,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,

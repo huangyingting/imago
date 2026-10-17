@@ -48,13 +48,18 @@ export const DEFAULT_COMPOSER_STEPS = 8;
 export const MAX_LORAS = 16;
 export const MAX_LORA_STRENGTH = 10;
 
-export function clampSteps(value: number): number {
+export function isMossModel(model: string): boolean {
+  return model.toLowerCase() === "moss-image-sft";
+}
+
+export function clampSteps(value: number, model = ""): number {
+  const moss = isMossModel(model);
   if (!Number.isFinite(value)) {
-    return DEFAULT_COMPOSER_STEPS;
+    return moss ? 50 : DEFAULT_COMPOSER_STEPS;
   }
   return Math.min(
-    MAX_COMPOSER_STEPS,
-    Math.max(MIN_COMPOSER_STEPS, Math.round(value)),
+    moss ? MAX_STEPS : MAX_COMPOSER_STEPS,
+    Math.max(moss ? 1 : MIN_COMPOSER_STEPS, Math.round(value)),
   );
 }
 
@@ -77,6 +82,7 @@ export const SCHEDULERS: readonly Scheduler[] = [
   "normal",
   "sgm_uniform",
   "simple",
+  "moss",
 ];
 export const OUTPUT_FORMATS: readonly OutputFormat[] = [
   "png",
@@ -736,7 +742,7 @@ export function generationRemixFromMetadata(
 
   const steps = compatibleInteger(base?.steps, 1, MAX_STEPS);
   if (steps !== null) {
-    values.steps = String(clampSteps(steps));
+    values.steps = String(clampSteps(steps, compatibleModel(models?.diffusion) ?? ""));
   }
   const seed = compatibleSeed(base?.seed);
   if (seed !== null) {
@@ -1239,7 +1245,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     MAX_STEPS,
   );
   if (steps !== null) {
-    values.steps = String(clampSteps(steps));
+    values.steps = String(clampSteps(steps, compatibleModel(requested?.model ?? effective?.model) ?? ""));
   }
   const seed = compatibleSeed(requested?.seed ?? effective?.seed);
   if (seed !== null) {
@@ -1750,6 +1756,12 @@ function validateEnhancement(
 }
 
 const ZH_GENERATION_ERRORS: Record<string, string> = {
+  "MOSS-Image-SFT uses its bundled FLUX.2 VAE.":
+    "MOSS-Image-SFT 使用自带的 FLUX.2 VAE。",
+  "MOSS-Image-SFT does not support Krea-only features.":
+    "MOSS-Image-SFT 不支持 Krea 专用功能。",
+  "MOSS-Image-SFT dimensions must be multiples of 16.":
+    "MOSS-Image-SFT 的图像尺寸必须是 16 的倍数。",
   "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.":
     "模型直接放大不能与分块重绘、SeedVR2 或混合同时启用。",
   "DLSS 5 needs at least 33 pixels on each input side.":
@@ -2051,11 +2063,12 @@ export function validateGenerationForm(
     );
     if (steps !== null) {
       const minimumSteps =
-        values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS;
-      if (steps < minimumSteps || steps > MAX_COMPOSER_STEPS) {
+        isMossModel(values.model) ? 1 : values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS;
+      const maximumSteps = isMossModel(values.model) ? MAX_STEPS : MAX_COMPOSER_STEPS;
+      if (steps < minimumSteps || steps > maximumSteps) {
         errors.steps =
           `Steps must be between ${minimumSteps} and ` +
-          `${MAX_COMPOSER_STEPS}.`;
+          `${maximumSteps}.`;
       } else {
         params.steps = steps;
       }
@@ -2103,7 +2116,9 @@ export function validateGenerationForm(
   }
   const decodeVae = values.decodeVae?.trim() ?? "";
   if (decodeVae) {
-    if (
+    if (isMossModel(values.model)) {
+      errors.decodeVae = "MOSS-Image-SFT uses its bundled FLUX.2 VAE.";
+    } else if (
       decodeVae.length > 255 ||
       decodeVae === "." ||
       decodeVae === ".." ||
@@ -2494,6 +2509,24 @@ export function validateGenerationForm(
     errors.outputFormat = "Choose PNG, JPEG, or WebP.";
   }
   const enhancement = validateEnhancement(values, errors);
+  if (isMossModel(values.model)) {
+    const unsupported = "MOSS-Image-SFT does not support Krea-only features.";
+    if (values.performanceMode !== "standard") errors.performanceMode = unsupported;
+    if (values.variationMode !== "stable") errors.variationMode = unsupported;
+    if (values.sampler !== "euler") errors.sampler = unsupported;
+    if (values.scheduler !== "moss") errors.scheduler = unsupported;
+    if (values.loras.some((entry) => entry.strength !== 0)) errors.loras = unsupported;
+    if (values.tiledRedrawEnabled) errors.tiledRedrawEnabled = unsupported;
+    if (values.anatomyReview) errors.anatomyReview = unsupported;
+    if (Number(values.negativeGuidanceStrength) !== 0) errors.negativeGuidanceStrength = unsupported;
+    if (values.visualRelayMode !== "off") errors.visualRelayMode = unsupported;
+    if (context.identityEnabled) errors.identity = unsupported;
+    if (context.structureControlReference) errors.structureControl = unsupported;
+    if (context.styleReferenceEnabled) errors.styleReference = unsupported;
+    if (Number(values.width) % 16 || Number(values.height) % 16) {
+      errors.dimensions = "MOSS-Image-SFT dimensions must be multiples of 16.";
+    }
+  }
   const hasErrors = Object.keys(errors).length > 0;
   if (hasErrors) {
     return { errors: localizeGenerationErrors(errors, locale), payload: null };
@@ -2582,7 +2615,7 @@ export function validateGenerationSettings(
         height: params.height ?? Number(values.height),
         steps: params.steps ?? Number(values.steps),
         model: values.model.trim(),
-        ...(values.decodeVae?.trim()
+        ...(values.decodeVae?.trim() && !isMossModel(values.model)
           ? { decode_vae: values.decodeVae.trim() }
           : {}),
         negative_prompt: values.negativePrompt.trim(),

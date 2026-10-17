@@ -1414,6 +1414,34 @@ class JobParameters:
             "prompt_index": None,
             "prompt_seed": None,
         }
+        from .moss import is_moss_model
+
+        if self.model is not None and (
+            is_moss_model(self.model) != is_moss_model(base.dit_model_name)
+        ):
+            moss = is_moss_model(self.model)
+            updates.update(
+                steps=50 if moss else 8,
+                cfg=3.0 if moss else 1.0,
+                sampler_name="euler" if moss else "er_sde",
+                scheduler="moss" if moss else "simple",
+                performance_mode="standard",
+                variation_mode="stable",
+                loras=[],
+                lora_trigger_buckets=(),
+                decode_vae_name=None,
+                anatomy_review=False,
+                visual_relay_mode="off",
+                edit_subject_image=None,
+                edit_scene_image=None,
+                structure_control_image=None,
+                style_reference_images=(),
+                run_tiled_redraw=False,
+                negative_guidance_strength=0.0,
+                seed_variance_strength=0.0,
+                prompt_adherence_strength=0.0,
+                prompt_adherence_text_scale=1.0,
+            )
         for name in (
             "seed",
             "performance_mode",
@@ -1469,7 +1497,7 @@ class JobParameters:
             raise InvalidJobRequest(str(exc)) from exc
         if validate_model and self.model is not None:
             try:
-                loaders.require_krea2_model(self.model, cfg.model_root)
+                loaders.require_generation_model(self.model, cfg.model_root)
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
         if validate_model and self.loras is not None:
@@ -1547,9 +1575,10 @@ class JobParameters:
                 if model.is_absolute()
                 else plan.render.foundation.model
             ),
-            "decode_vae": Path(
-                plan.render.foundation.decode_vae
-            ).expanduser().name,
+            **(
+                {"decode_vae": Path(plan.render.foundation.decode_vae).expanduser().name}
+                if plan.render.denoise.program_id != "moss-image" else {}
+            ),
             "negative_prompt": cfg.negative_prompt,
             "negative_guidance_strength": cfg.negative_guidance_strength,
             "negative_guidance_steps": cfg.negative_guidance_steps,

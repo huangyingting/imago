@@ -400,6 +400,36 @@ afterEach(() => {
 });
 
 describe("Composer model selection", () => {
+  it("selects MOSS defaults, gates Krea controls, and submits the MOSS program", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const harness = await mount({
+      ...DEFAULTS,
+      options: { ...OPTIONS, models: [...OPTIONS.models, "MOSS-Image-SFT"] },
+    });
+    await openMenu(harness, "model");
+    await chooseOption(harness, "MOSS-Image-SFT");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.max).toBe("100");
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
+    expect(harness.container.querySelector<HTMLButtonElement>("#scheduler")?.textContent).toContain("moss");
+    expect(harness.container.querySelector("#decode-vae")).toBeNull();
+    expect(harness.container.querySelector("#style-stack")).toBeNull();
+    expect(harness.container.querySelector("#settings-checks")).toBeNull();
+    expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(true);
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      model: "MOSS-Image-SFT", steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
+      loras: [], anatomy_review: false,
+    });
+    expect(submit.mock.calls[0]?.[0]?.params).not.toHaveProperty("decode_vae");
+    await openMenu(harness, "model");
+    await chooseOption(harness, "krea2-flux");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("8");
+    expect(harness.container.querySelector("#decode-vae")).not.toBeNull();
+    expect(harness.container.querySelector("#style-stack")).not.toBeNull();
+    harness.unmount();
+  });
+
   it("offers the checkpoints the service actually has", async () => {
     const harness = await mount();
 
