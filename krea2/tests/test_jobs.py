@@ -1141,6 +1141,103 @@ def test_submitted_job_migrates_compatible_config_schema_snapshot(tmp_path):
     assert migrated.prompt == "queued before upgrade"
 
 
+@pytest.mark.parametrize("queue_type", [SubmittedJobQueue, IdleJobQueue])
+@pytest.mark.parametrize(
+    "schema_version",
+    [None, *range(2, jobs_module.JOB_REQUEST_SCHEMA_VERSION + 1)],
+)
+def test_persisted_jobs_read_all_supported_request_versions(
+    tmp_path, queue_type, schema_version,
+):
+    state = tmp_path / "state"
+    with queue_type(state) as queue:
+        submitted = queue.submit("queued before upgrade")
+        request = json.loads(queue._db.execute(
+            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+            (submitted.job_id,),
+        ).fetchone()["request_json"])
+        request["schema_version"] = schema_version
+        raw = json.dumps(request)
+        with queue._db:
+            queue._db.execute(
+                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
+                (raw, submitted.job_id),
+            )
+
+    with queue_type(state) as queue:
+        recovered = queue.get(submitted.job_id)
+        assert recovered.request_schema_version == schema_version
+        claimed = queue.claim_next()
+        assert claimed is not None
+        assert claimed.job_id == submitted.job_id
+        queue.complete(claimed.job_id, ["output/old.png"])
+        recent, cursor = queue.list_recent()
+        assert cursor is None
+        assert recent[0].state == "succeeded"
+        assert recent[0].result_paths == ("output/old.png",)
+        assert queue._db.execute(
+            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+            (submitted.job_id,),
+        ).fetchone()["request_json"] == raw
+
+
+@pytest.mark.parametrize("queue_type", [SubmittedJobQueue, IdleJobQueue])
+@pytest.mark.parametrize("stored_enhancement", [False, True])
+def test_schema15_jobs_preserve_saved_enhancements(
+    tmp_path, queue_type, stored_enhancement,
+):
+    state = tmp_path / "state"
+    base = WorkflowConfig(
+        job_output_dir=str(tmp_path / "jobs"),
+        run_tiled_redraw=True,
+        run_color_match=True,
+        run_seedvr2=False,
+        run_blend=False,
+        run_dlss5=True,
+        dlss5_intensity=0.7,
+        dlss5_position="before-upscale",
+    )
+    expected = JobEnhancement.from_config(base)
+    with queue_type(state) as queue:
+        submitted = queue.submit("saved schema 15 job", base)
+        request = json.loads(queue._db.execute(
+            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
+            (submitted.job_id,),
+        ).fetchone()["request_json"])
+        request["schema_version"] = 15
+        for field in ("restoration_mode", "restoration_strength"):
+            request["config"].pop(field)
+        if not stored_enhancement:
+            request.pop("enhancement")
+        with queue._db:
+            queue._db.execute(
+                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
+                (json.dumps(request), submitted.job_id),
+            )
+
+    with queue_type(state) as queue:
+        recovered = queue.get(submitted.job_id)
+        assert recovered.request_schema_version == 15
+        assert recovered.enhancement == expected
+        rendered = recovered.render_config(replace(
+            base,
+            run_tiled_redraw=False,
+            run_color_match=False,
+            run_dlss5=False,
+            dlss5_position="final",
+            restoration_mode="smart-sharpen",
+            restoration_strength=0.9,
+        ))
+        assert JobEnhancement.from_config(rendered) == expected
+        assert rendered.restoration_mode == "off"
+        assert rendered.restoration_strength == (
+            WorkflowConfig().restoration_strength
+        )
+        assert recovered.as_json()["effective"]["enhancement"] == (
+            expected.as_json()
+        )
+
+
 @pytest.mark.parametrize("field", ["backend", "program", "accepted_program", "edit"])
 @pytest.mark.parametrize("state", ["queued", "running", "succeeded", "failed"])
 def test_persisted_jobs_reject_unknown_request_fields(tmp_path, field, state):

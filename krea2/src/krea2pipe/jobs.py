@@ -3132,6 +3132,7 @@ class SubmittedJobQueue:
             12,
             13,
             14,
+            15,
             JOB_REQUEST_SCHEMA_VERSION,
         }:
             raise SubmittedJobSchemaError(
@@ -3172,7 +3173,7 @@ class SubmittedJobQueue:
             )
         elif (
             config_snapshot is not None
-            and schema_version in {11, 12, 13, 14, JOB_REQUEST_SCHEMA_VERSION}
+            and not _uses_legacy_snapshot_semantics(schema_version)
         ):
             enhancement = JobEnhancement.from_config(
                 _restore_config(config_snapshot)
