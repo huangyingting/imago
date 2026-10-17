@@ -371,6 +371,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Base render steps": "基础图生成步数",
   "MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.":
     "MOSS-Image-SFT：50 步，CFG 3，Euler，偏移 5。",
+  "MOSS DMD: 8 steps, no CFG, Euler, shift 5.":
+    "MOSS DMD：8 步，无 CFG，Euler，偏移 5。",
   "Content to avoid": "要避免的内容",
   "Negative guidance strength": "负向引导强度",
   "Steps using negative guidance": "应用负向引导的前几步",

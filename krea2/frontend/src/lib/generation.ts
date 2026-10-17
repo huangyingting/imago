@@ -49,10 +49,15 @@ export const MAX_LORAS = 16;
 export const MAX_LORA_STRENGTH = 10;
 
 export function isMossModel(model: string): boolean {
-  return model.toLowerCase() === "moss-image-sft";
+  return model.toLowerCase() === "moss-image-sft" || isMossDmdModel(model);
+}
+
+export function isMossDmdModel(model: string): boolean {
+  return model.toLowerCase() === "moss-image-sft-8-steps-dmd";
 }
 
 export function clampSteps(value: number, model = ""): number {
+  if (isMossDmdModel(model)) return 8;
   const moss = isMossModel(model);
   if (!Number.isFinite(value)) {
     return moss ? 50 : DEFAULT_COMPOSER_STEPS;
@@ -1756,6 +1761,8 @@ function validateEnhancement(
 }
 
 const ZH_GENERATION_ERRORS: Record<string, string> = {
+  "MOSS DMD requires 8 steps and CFG 1, without negative prompts.":
+    "MOSS DMD 要求 8 步、CFG 1，且不使用负面提示词。",
   "MOSS-Image-SFT uses its bundled FLUX.2 VAE.":
     "MOSS-Image-SFT 使用自带的 FLUX.2 VAE。",
   "MOSS-Image-SFT does not support Krea-only features.":
@@ -2063,8 +2070,8 @@ export function validateGenerationForm(
     );
     if (steps !== null) {
       const minimumSteps =
-        isMossModel(values.model) ? 1 : values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS;
-      const maximumSteps = isMossModel(values.model) ? MAX_STEPS : MAX_COMPOSER_STEPS;
+        isMossDmdModel(values.model) ? 8 : isMossModel(values.model) ? 1 : values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS;
+      const maximumSteps = isMossDmdModel(values.model) ? 8 : isMossModel(values.model) ? MAX_STEPS : MAX_COMPOSER_STEPS;
       if (steps < minimumSteps || steps > maximumSteps) {
         errors.steps =
           `Steps must be between ${minimumSteps} and ` +
@@ -2129,6 +2136,12 @@ export function validateGenerationForm(
     } else {
       params.decode_vae = decodeVae;
     }
+  }
+  if (isMossDmdModel(values.model)) {
+    const protocol = "MOSS DMD requires 8 steps and CFG 1, without negative prompts.";
+    if (Number(values.steps) !== 8) errors.steps = protocol;
+    if (Number(values.cfg) !== 1) errors.cfg = protocol;
+    if (values.negativePrompt.trim()) errors.negativePrompt = protocol;
   }
 
   const negativePrompt = values.negativePrompt.trim();

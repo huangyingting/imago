@@ -14,6 +14,14 @@ boundaries only. They are not Krea2Pipe APIs or runtime stage names.
   The local integration never downloads or executes remote Python.
   Model weights are downloaded separately and retain their upstream terms.
 
+- MOSS eight-step DMD adapter
+  (<https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd>) — Apache-2.0,
+  published by lodestones, pinned to `f95df83b5e90ae91ea412434b3f9b7f1c8c6314f`.
+  Downloaded separately, not redistributed. The native integration uses
+  `lora.safetensors` at strength 1 on the official MOSS base with flow Euler,
+  shift 5, eight steps and no CFG; it does not use the deprecated data-space
+  sampler or remote Python.
+
 - DLSS5NR-PyTorch, ported from the local `~/DLSS5NR-PyTorch` checkout at
   `24c6974d114aac777c63a6378ca3410826965f3b` — MIT, copyright 2026
   DLSS5NR-PyTorch contributors. The inference graph, geometry, preprocessing,

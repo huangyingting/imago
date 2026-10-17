@@ -172,6 +172,23 @@ _IDENTITY_EDIT = {
 }
 
 _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
+    "moss-image-sft-dmd": {
+        1: BaseProfile(
+            name="moss-image-sft-dmd",
+            revision=1,
+            description="MOSS-Image-SFT distilled with managed LoRA, 8 steps and no CFG",
+            values={
+                **_BASE_VALUES,
+                "dit-model": "MOSS-Image-SFT-8-steps-dmd",
+                "megapixels": 1.0,
+                "steps": 8,
+                "cfg": 1.0,
+                "sampler": "euler",
+                "scheduler": "moss",
+                "loras": [],
+            },
+        ),
+    },
     "moss-image-sft": {
         1: BaseProfile(
             name="moss-image-sft",
@@ -393,6 +410,17 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
 }
 
 _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
+    "moss-image-sft-dmd": {
+        1: ServiceProfile(
+            name="moss-image-sft-dmd",
+            revision=1,
+            description="Eight-step MOSS distillation without enhancement",
+            base_profile="moss-image-sft-dmd",
+            base_revision=1,
+            enhancement_preset="base-only",
+            enhancement_revision=1,
+        ),
+    },
     "moss-image-sft": {
         1: ServiceProfile(
             name="moss-image-sft",

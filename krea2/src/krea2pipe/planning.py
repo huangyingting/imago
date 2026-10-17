@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .loaders import LoraCatalogEntry
-from .moss import is_moss_model, validate_moss_settings
+from .moss import MODEL_NAME, is_moss_dmd_model, is_moss_model, validate_moss_settings
 
 
 PLAN_SCHEMA = 1
@@ -150,6 +150,17 @@ CAPABILITIES = {
             allowed_conditioning=("text",),
             exact_sampler="euler",
             exact_scheduler="moss",
+            allows_creative_adapters=False,
+        ),
+        CapabilityContract(
+            "denoise.moss-image-dmd-8",
+            1,
+            "denoise",
+            "Eight-step MOSS Euler/shift-5 with managed distillation LoRA, no CFG",
+            allowed_conditioning=("text",),
+            exact_sampler="euler",
+            exact_scheduler="moss",
+            exact_steps=8,
             allows_creative_adapters=False,
         ),
         CapabilityContract(
@@ -726,10 +737,13 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
 
     strategy, conditioning, roles = _conditioning(cfg)
     moss = is_moss_model(cfg.dit_model_name)
+    dmd = is_moss_dmd_model(cfg.dit_model_name)
+    component_model = MODEL_NAME if dmd else cfg.dit_model_name
     if moss:
         validate_moss_settings(cfg)
         denoise = DenoiseProgram(
-            "moss-image", 1, "euler", "moss", cfg.steps, cfg.cfg,
+            "moss-image-dmd-8" if dmd else "moss-image",
+            1, "euler", "moss", cfg.steps, cfg.cfg,
             (DenoisePhase(0, cfg.steps),),
         )
         static_adapters, runtime_adapters = (), ()
@@ -771,9 +785,9 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
             strategy,
             FoundationPlan(
                 model=cfg.dit_model_name,
-                text_encoder=f"{cfg.dit_model_name}/text_encoder" if moss else cfg.text_encoder_model_name,
-                vae=f"{cfg.dit_model_name}/vae" if moss else cfg.vae_name,
-                decode_vae=f"{cfg.dit_model_name}/vae" if moss else cfg.decode_vae_name or cfg.vae_name,
+                text_encoder=f"{component_model}/text_encoder" if moss else cfg.text_encoder_model_name,
+                vae=f"{component_model}/vae" if moss else cfg.vae_name,
+                decode_vae=f"{component_model}/vae" if moss else cfg.decode_vae_name or cfg.vae_name,
                 dtype=str(cfg.dtype).removeprefix("torch."),
                 fp8_backend=cfg.fp8_backend,
                 int8_backend=cfg.int8_backend,

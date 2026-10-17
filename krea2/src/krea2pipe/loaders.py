@@ -224,17 +224,19 @@ def available_krea2_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
 
 
 def available_generation_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
-    from .moss import MODEL_NAME, require_bundle
+    from .moss import MODEL_NAMES, require_bundle
 
     models = available_krea2_models(model_root)
-    directory = Path(resolve_model("diffusion_models", MODEL_NAME, model_root))
-    if directory.exists():
+    for name in MODEL_NAMES:
+        directory = Path(resolve_model("diffusion_models", name, model_root))
+        if not directory.exists():
+            continue
         try:
-            require_bundle(MODEL_NAME, model_root)
+            require_bundle(name, model_root)
         except (OSError, ValueError) as exc:
             logger.warning("excluding incomplete MOSS bundle %s: %s", directory, exc)
         else:
-            models.append(MODEL_NAME)
+            models.append(name)
     return sorted(models, key=str.casefold)
 
 
