@@ -93,6 +93,7 @@ import {
   VISUAL_RELAY_MODES,
   clampSteps,
   isMossModel,
+  isMossDmdModel,
   expectedOutputSize,
   generationFormFromEnhancement,
   type GenerationErrors,
@@ -415,6 +416,7 @@ function CreateViewComponent({
   const descriptionRequestRef = useRef(0);
   const latestValuesRef = useRef(values);
   const mossSelected = isMossModel(values.model);
+  const dmdSelected = isMossDmdModel(values.model);
   latestValuesRef.current = values;
   const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
   latestVisualGuidanceSourceRef.current = visualGuidanceSource;
@@ -757,18 +759,21 @@ function CreateViewComponent({
       field: K,
       value: GenerationFormValues[K],
     ) => {
-      if (field === "model" && typeof value === "string" &&
-          isMossModel(value) !== isMossModel(latestValuesRef.current.model)) {
+      if (field === "model" && typeof value === "string" && (
+          isMossModel(value) !== isMossModel(latestValuesRef.current.model) ||
+          isMossDmdModel(value) !== isMossDmdModel(latestValuesRef.current.model))) {
         const moss = isMossModel(value);
+        const dmd = isMossDmdModel(value);
         dispatchForm({
           type: "patch-fields",
           values: {
-            model: value, steps: moss ? "50" : "8", cfg: moss ? "3" : "1",
+            model: value, steps: moss && !dmd ? "50" : "8", cfg: moss && !dmd ? "3" : "1",
             sampler: moss ? "euler" : "er_sde", scheduler: moss ? "moss" : "simple",
             performanceMode: "standard", variationMode: "stable",
             loras: [], decodeVae: moss ? "" : defaults?.params.decode_vae ?? "",
             negativeGuidanceStrength: "0", anatomyReview: false,
             visualRelayMode: "off",
+            ...(dmd ? { negativePrompt: "" } : {}),
             ...(latestValuesRef.current.tiledRedrawEnabled
               ? { tiledRedrawEnabled: false, enhancementPreset: "custom", enhancementRevision: "" }
               : {}),
@@ -2414,6 +2419,7 @@ function CreateViewComponent({
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
+    if (dmdSelected && group === "negative") return false;
     if (mossSelected && ["style", "character", "human", "image", "checks"].includes(group)) return false;
     if (group === "character") return characterItems.length > 0;
     if (group === "human") return activeControlGroups.length > 0;
@@ -4085,7 +4091,7 @@ function CreateViewComponent({
               )}
 
               </>}
-              <SettingsSection
+              {!dmdSelected && <SettingsSection
                 id="settings-negative"
                 title={c("Negative prompt")}
                 summary={`${c(values.negativePrompt.trim() ? "Prompt set" : "No negative prompt")} · ${guidanceSummary}`}
@@ -4194,7 +4200,7 @@ function CreateViewComponent({
                       />
                     </Field>
                   </div>
-              </SettingsSection>
+              </SettingsSection>}
 
               {!mossSelected && <SettingsSection
                 id="settings-checks"

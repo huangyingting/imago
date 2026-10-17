@@ -114,6 +114,117 @@ def test_moss_plan_and_job_defaults_are_model_specific():
     assert (krea.steps, krea.cfg, krea.scheduler) == (8, 1, "simple")
 
 
+@pytest.fixture
+def dmd_bundle(bundle):
+    root = bundle.parent / moss.DMD_NAME
+    root.mkdir()
+    (root / "lora.safetensors").write_bytes(b"test adapter")
+    return root
+
+
+def test_dmd_catalog_requires_adapter_and_complete_official_base(dmd_bundle, bundle):
+    root = str(bundle.parents[1])
+    assert set(loaders.available_generation_models(root)) == set(moss.MODEL_NAMES)
+    pipe = moss.MossPipeline(Krea2Models(
+        dit_model_name=moss.DMD_NAME, model_root=root, device="cpu",
+    ))
+    assert pipe.base_root == bundle and pipe.root == dmd_bundle
+    (bundle / "vae" / "diffusion_pytorch_model.safetensors").unlink()
+    assert loaders.available_generation_models(root) == []
+
+
+def test_dmd_family_switch_defaults_and_metadata():
+    original = moss_config(negative_prompt="blur")
+    dmd = JobParameters(model=moss.DMD_NAME).apply_recipe(original, "a poster")
+    assert (dmd.steps, dmd.cfg, dmd.negative_prompt) == (8, 1, "")
+    plan = resolve_execution_plan(dmd)
+    assert plan.render.denoise.program_id == "moss-image-dmd-8"
+    assert plan.render.foundation.text_encoder == "MOSS-Image-SFT/text_encoder"
+    assert "decode_vae" not in JobParameters.effective_json(dmd)
+    manifest = build_generation_manifest(dmd, "a poster", 1024, 1024, execution_plan=plan)
+    assert manifest["models"]["decode_vae"] == "MOSS-Image-SFT/vae"
+    protocol = manifest["base"]["moss_image"]
+    assert protocol["uncond_skip_layers"] == []
+    assert protocol["distillation"]["revision"] == moss.DMD_REVISION
+    assert protocol["distillation"]["merged"] is False
+    restored = JobParameters(model=moss.MODEL_NAME).apply_recipe(dmd, "a poster")
+    assert (restored.steps, restored.cfg) == (50, 3)
+    normalized, runtime, _ = normalize_settings({"params": JobParameters.effective_json(dmd)})
+    assert runtime.steps == 8 and runtime.cfg == 1
+    assert "decode_vae" not in normalized["params"]
+
+
+@pytest.mark.parametrize("updates", [{"steps": 50}, {"cfg": 3}, {"negative_prompt": "blur"}])
+def test_dmd_rejects_non_distilled_program(updates):
+    cfg = moss_config(dit_model_name=moss.DMD_NAME, steps=8, cfg=1)
+    with pytest.raises(ValueError, match="MOSS DMD"):
+        validate_settings(replace(cfg, **updates))
+
+
+def dmd_weights(model):
+    weights = {}
+    for name, module in model.named_modules():
+        if name.startswith("layers.") and isinstance(module, torch.nn.Linear):
+            prefix = f"diffusion_model.{name}."
+            weights[prefix + "lora_down.weight"] = torch.zeros(2, module.in_features)
+            weights[prefix + "lora_up.weight"] = torch.zeros(module.out_features, 2)
+            weights[prefix + "alpha"] = torch.tensor(2.0)
+    return weights
+
+
+def test_dmd_preserves_small_fp32_updates_without_merging():
+    model = tiny_dit().to(torch.bfloat16)
+    linear = model.layers[0].proj["q"]
+    with torch.no_grad():
+        linear.weight.fill_(1)
+    original = linear.weight.detach().clone()
+    weights = dmd_weights(model)
+    weights["diffusion_model.layers.0.proj.q.lora_down.weight"][0, 0] = 1
+    weights["diffusion_model.layers.0.proj.q.lora_up.weight"][:, 0] = 0.0001
+    assert moss.apply_distillation(model, weights) == 12
+    inputs = torch.zeros(1, 32, dtype=torch.bfloat16)
+    inputs[0, :2] = torch.tensor([1, -1])
+    with torch.inference_mode():
+        output = linear(inputs)
+    torch.testing.assert_close(linear.weight, original)
+    assert linear._moss_dmd_adapter.down.dtype == torch.float32
+    torch.testing.assert_close(output, torch.full_like(output, 0.0001))
+    assert torch.count_nonzero(output) == output.numel()
+
+
+def test_dmd_rejects_incomplete_or_mismatched_adapters_before_mutation():
+    model = tiny_dit()
+    weights = dmd_weights(model)
+    key = "diffusion_model.layers.0.proj.q.lora_down.weight"
+    down = weights.pop(key)
+    with pytest.raises(ValueError, match="every transformer block"):
+        moss.apply_distillation(model, weights)
+    weights[key] = down[:, :-1]
+    with pytest.raises(ValueError, match="Invalid MOSS DMD adapter"):
+        moss.apply_distillation(model, weights)
+    assert not any(hasattr(module, "_moss_dmd_adapter") for module in model.modules())
+
+
+def test_dmd_euler_uses_eight_evaluations_and_no_negative_branch(dmd_bundle):
+    pipe = moss.MossPipeline(Krea2Models(
+        dit_model_name=moss.DMD_NAME, model_root=str(dmd_bundle.parents[1]), device="cpu",
+    ))
+    calls = []
+
+    def dit(latent, timestep, cond, *, skip_layers=()):
+        calls.append((float(timestep), skip_layers))
+        return torch.full_like(latent, 2)
+
+    pipe._dit = dit
+    latent, cond = pipe.empty_latent(32, 32), torch.zeros(1, 3, 16)
+    output = pipe.sample(cond, latent, 42, 8, 1, "euler", "moss")
+    noise = torch.randn(latent.shape, generator=torch.Generator("cpu").manual_seed(42))
+    torch.testing.assert_close(output, noise - 2)
+    assert len(calls) == 8 and all(skip == () for _, skip in calls)
+    with pytest.raises(ValueError, match="no negative conditioning"):
+        pipe.sample(cond, latent, 42, 8, 1, "euler", "moss", negative_cond=cond)
+
+
 def test_moss_metadata_records_actual_components_and_sampling_protocol():
     cfg = moss_config()
     manifest = build_generation_manifest(cfg, "a poster", 1024, 1024)
@@ -123,15 +234,19 @@ def test_moss_metadata_records_actual_components_and_sampling_protocol():
     assert manifest["base"]["moss_image"]["shift"] == 5
 
 
-def test_moss_cli_profile_round_trip(tmp_path):
+@pytest.mark.parametrize(
+    ("profile", "model", "steps", "cfg_value"),
+    [("moss-image-sft", moss.MODEL_NAME, 50, 3), ("moss-image-sft-dmd", moss.DMD_NAME, 8, 1)],
+)
+def test_moss_cli_profile_round_trip(tmp_path, profile, model, steps, cfg_value):
     from krea2pipe.cli import config_from_args, main, parse_args
 
     path = str(tmp_path / "moss.toml")
     assert main(["--generate-config", path]) == 0
-    assert main(["--config", path, "--apply-profile", "moss-image-sft"]) == 0
+    assert main(["--config", path, "--apply-profile", profile]) == 0
     cfg = config_from_args(parse_args(["--config", path]))
     assert (cfg.dit_model_name, cfg.steps, cfg.cfg, cfg.scheduler) == (
-        moss.MODEL_NAME, 50, 3, "moss",
+        model, steps, cfg_value, "moss",
     )
     validate_settings(cfg)
 

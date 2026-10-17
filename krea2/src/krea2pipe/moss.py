@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -18,16 +19,33 @@ logger = logging.getLogger(__name__)
 MODEL_NAME = "MOSS-Image-SFT"
 MODEL_REPO = "OpenMOSS-Team/MOSS-Image-SFT"
 MODEL_REVISION = "fc5de0d56fc910cbca6f6625a70f5f582b26deb1"
+DMD_NAME = "MOSS-Image-SFT-8-steps-dmd"
+DMD_REPO = "lodestones/MOSS-Image-SFT-8-steps-dmd"
+DMD_REVISION = "f95df83b5e90ae91ea412434b3f9b7f1c8c6314f"
+MODEL_NAMES = (MODEL_NAME, DMD_NAME)
+
+
+def is_moss_dmd_model(name: str) -> bool:
+    return Path(name).name.casefold() == DMD_NAME.casefold()
 
 
 def is_moss_model(name: str) -> bool:
-    return Path(name).name.casefold() == MODEL_NAME.casefold()
+    return Path(name).name.casefold() in {model.casefold() for model in MODEL_NAMES}
 
 
 def require_bundle(name: str, model_root: str) -> Path:
     from .loaders import resolve_model
 
     root = Path(resolve_model("diffusion_models", name, model_root))
+    if is_moss_dmd_model(name):
+        require_bundle(MODEL_NAME, model_root)
+        path = root / "lora.safetensors"
+        if not path.is_file() or not path.stat().st_size:
+            raise FileNotFoundError(
+                f"MOSS DMD adapter not found or empty: {path}. "
+                "Run tools/download_moss_image.py --variant dmd."
+            )
+        return root
     if not root.is_dir():
         raise FileNotFoundError(
             f"MOSS-Image-SFT bundle not found: {root}. "
@@ -101,9 +119,61 @@ def validate_moss_settings(cfg: WorkflowConfig) -> None:
             raise ValueError(f"MOSS-Image-SFT does not support {feature}")
     if cfg.sampler_name != "euler" or cfg.scheduler != "moss":
         raise ValueError("MOSS-Image-SFT requires sampler=euler and scheduler=moss (shift 5)")
+    if is_moss_dmd_model(cfg.dit_model_name):
+        if cfg.steps != 8 or cfg.cfg != 1:
+            raise ValueError("MOSS DMD requires 8 steps and CFG 1 (no CFG)")
+        if cfg.negative_prompt:
+            raise ValueError("MOSS DMD does not support negative prompts")
     width, height = cfg.resolve_size()
     if width % 16 or height % 16:
         raise ValueError("MOSS-Image-SFT dimensions must be multiples of 16")
+
+
+def apply_distillation(model: torch.nn.Module, weights: dict[str, Tensor]) -> int:
+    """Retain FP32 LoRA branches instead of rounding small deltas into BF16."""
+    from .quantization import LowRankAdapter
+
+    targets = [
+        (name, module)
+        for name, module in model.named_modules()
+        if name.startswith("layers.") and isinstance(module, torch.nn.Linear)
+        and name.rsplit(".", 1)[-1] in {"q", "k", "v", "o", "ffn_up_gate", "ffn_down"}
+    ]
+    expected = {
+        f"diffusion_model.{name}.{suffix}"
+        for name, _ in targets
+        for suffix in ("lora_down.weight", "lora_up.weight", "alpha")
+    }
+    if not targets or set(weights) != expected:
+        raise ValueError("MOSS DMD adapter must cover every transformer block projection exactly")
+    adapters = []
+    for name, module in targets:
+        prefix = f"diffusion_model.{name}."
+        down, up, alpha = (
+            weights[prefix + suffix]
+            for suffix in ("lora_down.weight", "lora_up.weight", "alpha")
+        )
+        if (
+            down.ndim != 2 or up.ndim != 2 or alpha.numel() != 1
+            or down.shape[0] < 1 or up.shape[1] != down.shape[0]
+            or (up.shape[0], down.shape[1]) != tuple(module.weight.shape)
+            or not math.isfinite(float(alpha.item()))
+        ):
+            raise ValueError(f"Invalid MOSS DMD adapter tensors for {name}")
+        adapters.append((module, down, up, float(alpha.item()) / down.shape[0]))
+
+    def forward(module, inputs, output):
+        return (
+            output.float() + module._moss_dmd_adapter(inputs[0].float())
+        ).to(output.dtype)
+
+    for module, down, up, scale in adapters:
+        module.add_module(
+            "_moss_dmd_adapter",
+            LowRankAdapter(down, up, scale, torch.float32, module.weight.device),
+        )
+        module.register_forward_hook(forward)
+    return len(adapters)
 
 
 class MossPipeline:
@@ -113,6 +183,10 @@ class MossPipeline:
         self.config = config
         self.device, self.dtype = config.device, config.dtype
         self.root = require_bundle(config.dit_model_name, config.model_root)
+        self.dmd = is_moss_dmd_model(config.dit_model_name)
+        self.base_root = (
+            require_bundle(MODEL_NAME, config.model_root) if self.dmd else self.root
+        )
         self._dit = None
         self._text_encoder = None
         self._tokenizer = None
@@ -123,11 +197,17 @@ class MossPipeline:
         if self._dit is None:
             from .models.moss_image import MOSSImageTransformer
 
-            logger.info("loading MOSS-Image-SFT diffusion model %s", self.root)
-            self._dit = MOSSImageTransformer.from_pretrained(
-                self.root / "transformer", torch_dtype=self.dtype,
+            logger.info("loading MOSS diffusion model %s", self.config.dit_model_name)
+            model = MOSSImageTransformer.from_pretrained(
+                self.base_root / "transformer", torch_dtype=self.dtype,
                 local_files_only=True,
             ).eval().requires_grad_(False).to(self.device)
+            if self.dmd:
+                from .lora import load_lora_file
+
+                count = apply_distillation(model, load_lora_file(str(self.root / "lora.safetensors")))
+                logger.info("MOSS DMD: attached %d unmerged FP32 adapters at strength 1", count)
+            self._dit = model
         return self._dit
 
     @torch.inference_mode()
@@ -137,11 +217,11 @@ class MossPipeline:
 
             logger.info("loading MOSS Qwen3.5 text encoder %s", self.root)
             self._tokenizer = AutoTokenizer.from_pretrained(
-                self.root / "tokenizer", local_files_only=True,
+                self.base_root / "tokenizer", local_files_only=True,
                 trust_remote_code=False,
             )
             self._text_encoder = AutoModel.from_pretrained(
-                self.root / "text_encoder", dtype=self.dtype,
+                self.base_root / "text_encoder", dtype=self.dtype,
                 local_files_only=True, trust_remote_code=False,
             ).eval().requires_grad_(False).to(self.device)
         formatted = self._tokenizer.apply_chat_template(
@@ -174,6 +254,8 @@ class MossPipeline:
 
         if sampler_name != "euler" or scheduler != "moss" or not latent_is_empty:
             raise ValueError("MOSS supports text-to-image Euler/moss sampling only")
+        if self.dmd and (steps != 8 or cfg != 1 or negative_cond is not None):
+            raise ValueError("MOSS DMD requires 8 steps, CFG 1, and no negative conditioning")
         if prompt_adherence_strength or prompt_adherence_text_scale != 1 or negative_guidance_strength or runtime_adapter_windows:
             raise ValueError("MOSS does not support Krea conditioning enhancements")
         if cfg != 1 and negative_cond is None:
@@ -200,7 +282,7 @@ class MossPipeline:
             from diffusers import AutoencoderKLFlux2
 
             self._vae = AutoencoderKLFlux2.from_pretrained(
-                self.root / "vae", torch_dtype=torch.float32, local_files_only=True,
+                self.base_root / "vae", torch_dtype=torch.float32, local_files_only=True,
             ).eval().requires_grad_(False).to(self.device)
             self._vae.enable_tiling()
         z = latent.to(device=self.device, dtype=torch.float32)

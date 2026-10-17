@@ -116,6 +116,28 @@ describe("MOSS generation settings", () => {
     expect(result.errors).toHaveProperty("dimensions");
     expect(result.errors).toHaveProperty("performanceMode");
   });
+
+  it("retains the distilled eight-step program in remixes and validates no CFG", () => {
+    const dmd = { ...form, model: "MOSS-Image-SFT-8-steps-dmd", steps: "8", cfg: "1", prompt: "A poster" };
+    expect(clampSteps(50, dmd.model)).toBe(8);
+    const result = validateGenerationForm(dmd);
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params).toMatchObject({
+      model: dmd.model, steps: 8, cfg: 1, negative_prompt: "",
+    });
+    const invalid = validateGenerationForm({ ...dmd, steps: "50", cfg: "3", negativePrompt: "blur" });
+    expect(invalid.payload).toBeNull();
+    expect(invalid.errors).toHaveProperty("steps");
+    expect(invalid.errors).toHaveProperty("cfg");
+    expect(invalid.errors).toHaveProperty("negativePrompt");
+    const remix = generationRemixFromMetadata({
+      prompt: { positive: "A poster" },
+      models: { diffusion: dmd.model, decode_vae: "MOSS-Image-SFT/vae" },
+      base: { steps: 8, cfg: 1, sampler: "euler", scheduler: "moss" },
+    }, "dmd.png");
+    expect(remix?.values).toMatchObject({ steps: "8", cfg: "1", model: dmd.model });
+    expect(remix?.values).not.toHaveProperty("decodeVae");
+  });
 });
 
 describe("expectedOutputSize", () => {
