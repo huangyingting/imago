@@ -94,7 +94,7 @@ from .labels import (
 )
 from .loaders import (
     available_krea2_lora_collections,
-    available_krea2_models,
+    available_generation_models,
     available_models,
 )
 from .metadata import manifest_from_image, read_generation_manifest
@@ -250,7 +250,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         )
     except OSError:
         seedvr2_models = []
-    diffusion_models = available_krea2_models(cfg.model_root)
+    diffusion_models = available_generation_models(cfg.model_root)
     decode_vaes = available_models("vae", cfg.model_root)
     structure_control_models_by_mode = {
         mode: [

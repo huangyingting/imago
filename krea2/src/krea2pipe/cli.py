@@ -624,15 +624,16 @@ def build_config_parser() -> argparse.ArgumentParser:
         help="semantic variation intent: stable or explore",
     )
     g.add_argument("--steps", type=int, default=d.steps,
-                   help="base Krea 2 diffusion steps")
+                   help="base diffusion steps (Krea 2: 8; MOSS-Image-SFT: 50)")
     g.add_argument("--cfg", type=float, default=d.cfg,
                    help="base guidance scale; 1 matches Krea 2 and skips standard "
                         "negative-conditioning evaluation")
     g.add_argument("--sampler", dest="sampler_name", default=d.sampler_name,
                    choices=sorted(sampling.SAMPLERS),
                    help="base sampler; all native finalist samplers are supported")
-    g.add_argument("--scheduler", default=d.scheduler, choices=sorted(sampling.SCHEDULERS),
-                   help="base scheduler: beta, normal, sgm_uniform, or simple")
+    g.add_argument("--scheduler", default=d.scheduler,
+                   choices=sorted(sampling.SCHEDULERS.keys() | {"moss"}),
+                   help="base scheduler: beta, normal, sgm_uniform, simple, or moss (MOSS only)")
 
     g = p.add_argument_group("conditioning enhancers")
     g.add_argument("--seed-variance-strength", type=float,
@@ -1192,7 +1193,9 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     else:
         loras, lora_trigger_buckets = parsed_loras
     sampler_name = _require_choice(args.sampler_name, sampling.SAMPLERS, "sampler")
-    scheduler = _require_choice(args.scheduler, sampling.SCHEDULERS, "scheduler")
+    scheduler = _require_choice(
+        args.scheduler, sampling.SCHEDULERS.keys() | {"moss"}, "scheduler"
+    )
     tiled_redraw_sampler = _require_choice(
         args.tiled_redraw_sampler_name, sampling.SAMPLERS, "tiled-redraw-sampler"
     )

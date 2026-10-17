@@ -42,7 +42,7 @@ export type Sampler =
   | "heunpp2"
   | "res_multistep"
   | "sa_solver_pece";
-export type Scheduler = "beta" | "normal" | "sgm_uniform" | "simple";
+export type Scheduler = "beta" | "normal" | "sgm_uniform" | "simple" | "moss";
 export type OutputFormat = "png" | "jpg" | "webp";
 export type VisualRelayMode = "off" | "fast" | "fidelity";
 

@@ -172,6 +172,23 @@ _IDENTITY_EDIT = {
 }
 
 _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
+    "moss-image-sft": {
+        1: BaseProfile(
+            name="moss-image-sft",
+            revision=1,
+            description="MOSS-Image-SFT with official 50-step Euler/shift-5 defaults",
+            values={
+                **_BASE_VALUES,
+                "dit-model": "MOSS-Image-SFT",
+                "megapixels": 1.0,
+                "steps": 50,
+                "cfg": 3.0,
+                "sampler": "euler",
+                "scheduler": "moss",
+                "loras": [],
+            },
+        ),
+    },
     DEFAULT_BASE_PROFILE: {
         1: BaseProfile(
             name=DEFAULT_BASE_PROFILE,
@@ -376,6 +393,17 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
 }
 
 _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
+    "moss-image-sft": {
+        1: ServiceProfile(
+            name="moss-image-sft",
+            revision=1,
+            description="MOSS-Image-SFT text/layout generation without enhancement",
+            base_profile="moss-image-sft",
+            base_revision=1,
+            enhancement_preset="base-only",
+            enhancement_revision=1,
+        ),
+    },
     "model-upscale-dlss5": {
         1: ServiceProfile(
             name="model-upscale-dlss5",

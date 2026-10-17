@@ -1,0 +1,300 @@
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from krea2pipe import loaders, moss, workflow
+from krea2pipe.jobs import InvalidJobRequest, JobParameters
+from krea2pipe.metadata import build_generation_manifest
+from krea2pipe.models.moss_image import MOSSImageTransformer, moss_sigmas
+from krea2pipe.pipeline import Krea2Models
+from krea2pipe.planning import resolve_execution_plan
+from krea2pipe.recipes import InvalidRecipeRequest, RecipeStore, normalize_settings
+from krea2pipe.validation import validate_models, validate_settings
+
+
+def moss_config(**updates):
+    return replace(
+        workflow.WorkflowConfig(
+            dit_model_name=moss.MODEL_NAME, loras=[], steps=50, cfg=3,
+            sampler_name="euler", scheduler="moss", width=1024, height=1024,
+            run_seedvr2=False, run_blend=False, device="cpu", dtype=torch.float32,
+        ),
+        **updates,
+    )
+
+
+@pytest.fixture
+def bundle(tmp_path):
+    root = tmp_path / "diffusion_models" / moss.MODEL_NAME
+    root.mkdir(parents=True)
+    (root / "model_index.json").write_text(json.dumps({"_class_name": "MOSSImagePipeline"}))
+    for component, config in (
+        ("transformer", {"_class_name": "MOSSImageTransformer"}),
+        ("text_encoder", {"model_type": "qwen3_5"}),
+        ("vae", {"_class_name": "AutoencoderKLFlux2"}),
+    ):
+        directory = root / component
+        directory.mkdir()
+        (directory / "config.json").write_text(json.dumps(config))
+        filename = "model.safetensors" if component == "text_encoder" else "diffusion_pytorch_model.safetensors"
+        (directory / filename).write_bytes(b"test weight")
+    (root / "tokenizer").mkdir()
+    for filename in ("tokenizer.json", "tokenizer_config.json", "chat_template.jinja"):
+        (root / "tokenizer" / filename).write_text("{}")
+    return root
+
+
+def test_moss_bundle_catalog_and_preflight_do_not_require_krea_weights(bundle):
+    root = str(bundle.parents[1])
+    cfg = moss_config(model_root=root)
+    assert loaders.available_generation_models(root) == [moss.MODEL_NAME]
+    assert loaders.require_generation_model(moss.MODEL_NAME, root) == str(bundle)
+    validate_settings(cfg)
+    validate_models(cfg)
+    (bundle / "vae" / "diffusion_pytorch_model.safetensors").unlink()
+    assert loaders.available_generation_models(root) == []
+    with pytest.raises(FileNotFoundError, match="MOSS weight shard"):
+        validate_models(cfg)
+
+
+def test_moss_rejects_invalid_or_missing_shards(bundle):
+    index = bundle / "transformer" / "diffusion_pytorch_model.safetensors.index.json"
+    index.write_text(json.dumps({"weight_map": {"x": "../outside.safetensors"}}))
+    with pytest.raises(ValueError, match="shard path"):
+        moss.require_bundle(moss.MODEL_NAME, str(bundle.parents[1]))
+    index.write_text(json.dumps({"weight_map": {"x": "missing.safetensors"}}))
+    with pytest.raises(FileNotFoundError, match="missing.safetensors"):
+        moss.require_bundle(moss.MODEL_NAME, str(bundle.parents[1]))
+
+
+@pytest.mark.parametrize(
+    ("updates", "feature"),
+    [
+        ({"loras": [("krea.safetensors", 1)]}, "LoRAs"),
+        ({"edit_subject_image": "subject.png"}, "Identity Edit"),
+        ({"style_reference_images": ("style.png",)}, "Style Reference"),
+        ({"structure_control_image": "depth.png"}, "structure control"),
+        ({"visual_relay_mode": "fast"}, "visual relay"),
+        ({"performance_mode": "fast"}, "Fast performance"),
+        ({"variation_mode": "explore"}, "Explore variation"),
+        ({"run_tiled_redraw": True}, "tiled redraw"),
+        ({"anatomy_review": True}, "anatomy review"),
+        ({"negative_guidance_strength": 0.5}, "negative-conditioning guidance"),
+        ({"decode_vae_name": "qwen.safetensors"}, "separate decode VAE"),
+        ({"sampler_name": "er_sde"}, "sampler=euler"),
+        ({"scheduler": "simple"}, "scheduler=moss"),
+        ({"width": 1016}, "multiples of 16"),
+    ],
+)
+def test_moss_plan_rejects_krea_features(updates, feature):
+    with pytest.raises(ValueError, match=feature):
+        resolve_execution_plan(moss_config(**updates))
+
+
+def test_moss_plan_and_job_defaults_are_model_specific():
+    cfg = JobParameters(model=moss.MODEL_NAME).apply_recipe(
+        workflow.WorkflowConfig(), '{"summary":{"caption":"A poster"}}',
+    )
+    validate_settings(cfg)
+    plan = resolve_execution_plan(cfg)
+    assert (plan.render.denoise.steps, plan.render.denoise.cfg) == (50, 3)
+    assert plan.render.denoise.program_id == "moss-image"
+    assert plan.render.foundation.text_encoder == "MOSS-Image-SFT/text_encoder"
+    assert plan.render.foundation.vae == plan.render.foundation.decode_vae == "MOSS-Image-SFT/vae"
+    assert not plan.render.foundation.static_adapters
+    assert "decode_vae" not in JobParameters.effective_json(cfg)
+    with pytest.raises(InvalidJobRequest, match="sampler=euler"):
+        JobParameters(model=moss.MODEL_NAME, sampler="heun").apply_recipe(
+            workflow.WorkflowConfig(), "a poster",
+        )
+    krea = JobParameters(model="base.safetensors").apply_recipe(cfg, "portrait")
+    assert (krea.steps, krea.cfg, krea.scheduler) == (8, 1, "simple")
+
+
+def test_moss_metadata_records_actual_components_and_sampling_protocol():
+    cfg = moss_config()
+    manifest = build_generation_manifest(cfg, "a poster", 1024, 1024)
+    assert manifest["models"]["text_encoder"] == "MOSS-Image-SFT/text_encoder"
+    assert manifest["models"]["decode_vae"] == "MOSS-Image-SFT/vae"
+    assert manifest["base"]["moss_image"]["uncond_skip_layers"] == [22]
+    assert manifest["base"]["moss_image"]["shift"] == 5
+
+
+def test_moss_cli_profile_round_trip(tmp_path):
+    from krea2pipe.cli import config_from_args, main, parse_args
+
+    path = str(tmp_path / "moss.toml")
+    assert main(["--generate-config", path]) == 0
+    assert main(["--config", path, "--apply-profile", "moss-image-sft"]) == 0
+    cfg = config_from_args(parse_args(["--config", path]))
+    assert (cfg.dit_model_name, cfg.steps, cfg.cfg, cfg.scheduler) == (
+        moss.MODEL_NAME, 50, 3, "moss",
+    )
+    validate_settings(cfg)
+
+
+def test_moss_recipes_preserve_steps_and_bundled_vae(tmp_path):
+    cfg = moss_config()
+    settings = {"params": JobParameters.effective_json(cfg)}
+    normalized, runtime, _ = normalize_settings(settings)
+    assert normalized["params"]["steps"] == runtime.steps == 50
+    assert "decode_vae" not in normalized["params"]
+    store = RecipeStore(tmp_path, initial_config=cfg)
+    assert store.resolve_default(cfg).dit_model_name == moss.MODEL_NAME
+    created = store.create({
+        "name": "MOSS layout",
+        **settings,
+        "enhancement": {"preset": "base-only", "revision": 1},
+        "output": {"format": "png"},
+    })
+    modified = store.path.stat().st_mtime_ns
+    loaded = RecipeStore(tmp_path, initial_config=cfg)
+    assert loaded.resolve_default(cfg).steps == 50
+    assert any(recipe.recipe_id == created.recipe_id for recipe in loaded.list())
+    assert store.path.stat().st_mtime_ns == modified
+    for params, error in (
+        ({"steps": 101}, "between 1 and 100"),
+        ({"decode_vae": "qwen.safetensors"}, "separate decode VAE"),
+        ({"performance_mode": "fast"}, "Fast performance"),
+    ):
+        with pytest.raises(InvalidRecipeRequest, match=error):
+            normalize_settings({"params": {**settings["params"], **params}})
+
+
+def test_moss_cache_switching_releases_previous_foundation(bundle, monkeypatch):
+    cfg = moss_config(model_root=str(bundle.parents[1]))
+    monkeypatch.setattr(workflow, "_PIPELINES", {})
+    pipe = workflow._cached_pipeline(cfg)
+    assert isinstance(pipe, moss.MossPipeline)
+    assert workflow._cached_pipeline(cfg) is pipe
+    pipe._dit = object()
+    pipe._text_encoder = object()
+    krea = workflow._cached_pipeline(replace(cfg, dit_model_name="krea.safetensors"))
+    assert not isinstance(krea, moss.MossPipeline)
+    assert pipe._dit is None and pipe._text_encoder is None
+    assert len(workflow._PIPELINES) == 1
+
+
+def test_moss_token_limit_rejects_instead_of_truncating_layout(bundle):
+    class Tokens(dict):
+        @property
+        def input_ids(self):
+            return self["input_ids"]
+
+    class Tokenizer:
+        def apply_chat_template(self, messages, **kwargs):
+            assert messages[0]["content"] == '{"items":[{"text":"KEEP ME"}]}'
+            assert kwargs["enable_thinking"] is True
+            return "rendered"
+
+        def __call__(self, formatted, **kwargs):
+            assert formatted == "rendered"
+            assert "truncation" not in kwargs
+            return Tokens(input_ids=torch.ones(1, 4097))
+
+    pipe = moss.MossPipeline(Krea2Models(
+        dit_model_name=moss.MODEL_NAME, model_root=str(bundle.parents[1]), device="cpu",
+    ))
+    pipe._tokenizer = Tokenizer()
+    pipe._text_encoder = object()
+    with pytest.raises(ValueError, match="4096 tokens"):
+        pipe.encode_prompt('{"items":[{"text":"KEEP ME"}]}')
+
+
+def tiny_dit():
+    return MOSSImageTransformer(
+        dim=32, ffn_dim=48, num_heads=2, num_layers=2,
+        text_dim=16, freq_dim=8, latent_channels=8,
+    ).eval()
+
+
+def test_native_moss_padding_mask_batch_and_skipping():
+    torch.manual_seed(4)
+    model = tiny_dit()
+    latent, cond = torch.randn(2, 8, 2, 3), torch.randn(2, 5, 16)
+    mask = torch.tensor([[1, 1, 1, 0, 0], [1, 1, 1, 1, 1]], dtype=torch.bool)
+    with torch.inference_mode():
+        output = model(latent, torch.tensor(800), cond, mask)
+        single = model(latent[:1], torch.tensor(800), cond[:1, :3])
+        cond[0, 3:] = 1e8
+        padded = model(latent, torch.tensor(800), cond, mask)
+        skipped = model(latent, torch.tensor(800), cond, mask, skip_layers=(1,))
+    torch.testing.assert_close(output[:1], single)
+    torch.testing.assert_close(output, padded)
+    assert torch.isfinite(output).all()
+    assert not torch.allclose(output, skipped)
+    with pytest.raises(ValueError, match="invalid layer"):
+        model(latent, torch.tensor(800), cond, skip_layers=(22,))
+    with pytest.raises(ValueError, match="valid text token"):
+        model(latent, torch.tensor(800), cond, torch.zeros_like(mask))
+
+
+def test_native_moss_rope_preserves_fp32_and_checkpoint_keys(tmp_path):
+    model = tiny_dit().to(dtype=torch.bfloat16)
+    assert model.rope.bands.dtype == torch.float32
+    assert {"rope.bands", "layers.0.proj.q.weight", "text_embedder.blocks.0.qkv.weight"} <= model.state_dict().keys()
+    model.save_pretrained(tmp_path)
+    loaded = MOSSImageTransformer.from_pretrained(tmp_path, torch_dtype=torch.bfloat16)
+    assert loaded.rope.bands.dtype == torch.float32
+    assert model.state_dict().keys() == loaded.state_dict().keys()
+
+
+def test_moss_schedule_matches_official_v2_grid():
+    sigmas = moss_sigmas(50)
+    assert sigmas[0] == 1 and sigmas[-1] == 0
+    assert len(sigmas) == 51
+    assert torch.all(sigmas[:-1] > sigmas[1:])
+    # Upstream snaps the shifted grid to the nearest 1/1000 training sigma.
+    torch.testing.assert_close(sigmas * 1000, (sigmas * 1000).round(), atol=1e-4, rtol=0)
+    assert sigmas[-2] == pytest.approx(0.024, abs=1e-6)
+
+
+def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(bundle):
+    pipe = moss.MossPipeline(Krea2Models(
+        dit_model_name=moss.MODEL_NAME, model_root=str(bundle.parents[1]),
+        device="cpu", dtype=torch.bfloat16,
+    ))
+    calls = []
+
+    def dit(latent, timestep, cond, *, skip_layers=()):
+        calls.append((latent.dtype, float(timestep), skip_layers, cond.shape[0]))
+        return torch.full_like(latent, 1 if skip_layers else 2, dtype=torch.bfloat16)
+
+    pipe._dit = dit
+    latent = pipe.empty_latent(32, 48, 2)
+    cond = torch.zeros(1, 3, 16)
+    output = pipe.sample(cond, latent, 42, 2, 3, "euler", "moss", negative_cond=cond)
+    noise = torch.randn(latent.shape, generator=torch.Generator("cpu").manual_seed(42))
+    torch.testing.assert_close(output, noise - 4)
+    assert output.dtype == torch.float32
+    assert [call[2] for call in calls] == [(), (22,), (), (22,)]
+    assert all(call[0] == torch.float32 and call[3] == 2 for call in calls)
+    assert calls[0][1] == 1000
+
+
+def test_moss_decode_undoes_flux2_normalization_and_patch_packing(bundle):
+    pipe = moss.MossPipeline(Krea2Models(
+        dit_model_name=moss.MODEL_NAME, model_root=str(bundle.parents[1]), device="cpu",
+    ))
+    packed = torch.arange(128 * 2 * 3, dtype=torch.float32).reshape(1, 128, 2, 3)
+    decoded = []
+
+    def decode(z, return_dict):
+        decoded.append(z)
+        return (torch.zeros(1, 3, 32, 48),)
+
+    pipe._vae = SimpleNamespace(
+        bn=SimpleNamespace(running_var=torch.ones(128) * 4, running_mean=torch.ones(128)),
+        config=SimpleNamespace(batch_norm_eps=0),
+        decode=decode,
+    )
+    output = pipe.vae_decode(packed)
+    expected = (packed * 2 + 1).reshape(1, 32, 2, 2, 2, 3).permute(
+        0, 1, 4, 2, 5, 3,
+    ).reshape(1, 32, 4, 6)
+    torch.testing.assert_close(decoded[0], expected)
+    assert output.shape == (1, 32, 48, 3)
+    assert torch.all(output == 0.5)

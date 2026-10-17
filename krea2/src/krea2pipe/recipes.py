@@ -20,6 +20,7 @@ from .jobs import (
     validate_lora_trigger_policy,
 )
 from .sampling import SAMPLERS, SCHEDULERS
+from .moss import is_moss_model
 from .state import atomic_write_text
 from .workflow import (
     LoraTriggerBucket,
@@ -132,8 +133,12 @@ def normalize_settings(
         parsed = JobParameters.from_json(checked)
     except InvalidJobRequest as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
+    moss = is_moss_model(parsed.model)
     if not allow_runtime_steps:
-        if (
+        if moss:
+            if not 1 <= parsed.steps <= 100:
+                raise InvalidRecipeRequest("params.steps must be between 1 and 100")
+        elif (
             parsed.performance_mode == "fast"
             and parsed.steps != FAST_RECIPE_STEPS
         ):
@@ -141,7 +146,8 @@ def normalize_settings(
                 "params.steps must be 4 when performance_mode is fast"
             )
         if (
-            parsed.performance_mode != "fast"
+            not moss
+            and parsed.performance_mode != "fast"
             and not MIN_RECIPE_STEPS <= parsed.steps <= MAX_RECIPE_STEPS
         ):
             raise InvalidRecipeRequest(
@@ -154,7 +160,9 @@ def normalize_settings(
         raise InvalidRecipeRequest(
             f"unsupported sampler {parsed.sampler!r}"
         )
-    if parsed.scheduler not in SCHEDULERS:
+    if parsed.scheduler not in SCHEDULERS and not (
+        moss and parsed.scheduler == "moss"
+    ):
         raise InvalidRecipeRequest(
             f"unsupported scheduler {parsed.scheduler!r}"
         )
@@ -176,12 +184,14 @@ def normalize_settings(
             )
     normalized = parsed.as_json()
     inherited = base_config or WorkflowConfig()
-    if parsed.decode_vae is None:
+    if parsed.decode_vae is None and not moss:
         decode_vae = inherited.decode_vae_name or inherited.vae_name
         parsed = replace(parsed, decode_vae=decode_vae)
         normalized["decode_vae"] = decode_vae
     inherited_values = {
-        name: getattr(inherited, name)
+        name: (
+            "off" if moss and name == "visual_relay_mode" else getattr(inherited, name)
+        )
         for name in (
             "visual_relay_mode",
             "visual_relay_source_prefix",
@@ -254,6 +264,13 @@ def normalize_settings(
     }
     if enhancement is not None:
         settings["enhancement"] = enhancement.as_json()
+    if moss:
+        try:
+            resolved = runtime.apply_recipe(inherited.without_identity_references(), "")
+            if enhancement is not None:
+                enhancement.apply(resolved, validate_resources=False)
+        except InvalidJobRequest as exc:
+            raise InvalidRecipeRequest(str(exc)) from exc
     return settings, runtime, enhancement
 
 
@@ -427,12 +444,6 @@ class RecipeStore:
         loaded: dict[str, Recipe] = {}
         migrated_decode_vae = False
         for record in records:
-            if (
-                isinstance(record, dict)
-                and isinstance(record.get("params"), dict)
-                and "decode_vae" not in record["params"]
-            ):
-                migrated_decode_vae = True
             try:
                 recipe = self._normalize(
                     record,
@@ -448,6 +459,11 @@ class RecipeStore:
                 raise OSError(
                     f"invalid recipe store {self.path}: {exc}"
                 ) from exc
+            if (
+                "decode_vae" not in record["params"]
+                and "decode_vae" in recipe.settings["params"]
+            ):
+                migrated_decode_vae = True
             if recipe.recipe_id in loaded:
                 raise OSError(
                     f"invalid recipe store {self.path}: duplicate id "

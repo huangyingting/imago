@@ -4,6 +4,7 @@ import { serializeJobSubmission } from "../src/lib/api";
 import type { Job } from "../src/types/api";
 import {
   expectedOutputSize,
+  clampSteps,
   generationRemixFromJob,
   generationRemixFromMetadata,
   INITIAL_GENERATION_FORM,
@@ -74,6 +75,48 @@ const EXPECTED_ENHANCEMENT = {
     mode: "normal",
   },
 };
+
+describe("MOSS generation settings", () => {
+  const form = {
+    ...COMPLETE_FORM, model: "MOSS-Image-SFT", decodeVae: "",
+    steps: "50", cfg: "3", sampler: "euler" as const, scheduler: "moss" as const,
+    width: "1024", height: "1024", loras: [],
+  };
+
+  it("preserves the official 50-step program without changing Krea limits", () => {
+    expect(clampSteps(50, "MOSS-Image-SFT")).toBe(50);
+    expect(clampSteps(50, "base.safetensors")).toBe(12);
+    const result = validateGenerationForm({ ...form, prompt: "A poster" });
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params).toMatchObject({
+      model: "MOSS-Image-SFT", steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
+    });
+    expect(result.payload?.params).not.toHaveProperty("decode_vae");
+  });
+
+  it("retains MOSS settings when remixing saved metadata", () => {
+    const remix = generationRemixFromMetadata({
+      prompt: { positive: '{"summary":{"caption":"A poster"}}' },
+      models: { diffusion: "MOSS-Image-SFT", decode_vae: "MOSS-Image-SFT/vae" },
+      base: { steps: 50, cfg: 3, sampler: "euler", scheduler: "moss" },
+    }, "moss.png");
+    expect(remix?.values).toMatchObject({ steps: "50", model: "MOSS-Image-SFT", scheduler: "moss" });
+    expect(remix?.values).not.toHaveProperty("decodeVae");
+  });
+
+  it("rejects incompatible controls and VAE overrides", () => {
+    const result = validateGenerationForm({
+      ...form, prompt: "A poster", anatomyReview: true,
+      decodeVae: "qwen_image_vae.safetensors", width: "1016",
+      performanceMode: "fast",
+    });
+    expect(result.payload).toBeNull();
+    expect(result.errors).toHaveProperty("anatomyReview");
+    expect(result.errors).toHaveProperty("decodeVae");
+    expect(result.errors).toHaveProperty("dimensions");
+    expect(result.errors).toHaveProperty("performanceMode");
+  });
+});
 
 describe("expectedOutputSize", () => {
   it("reports direct model upscale dimensions without DLSS changing them", () => {

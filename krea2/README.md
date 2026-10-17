@@ -42,6 +42,59 @@ krea2pipe --config krea2pipe.toml --prompt \
 For a standalone checkout of `krea2`, `uv sync` and `uv run` continue to work
 normally with a project-local environment.
 
+### MOSS-Image-SFT
+
+[MOSS-Image-SFT](https://github.com/OpenMOSS/MOSS-Image) is supported as a
+separate text-to-image foundation alongside Krea 2. It uses a native port of
+the official 42-layer DiT, Qwen3.5-9B conditioning and the FLUX.2 VAE, not
+Krea-compatible weights or an external workflow wrapper. Existing Krea defaults are unchanged.
+
+Install the pinned official bundle (about 26 GiB) with:
+
+```bash
+cd krea2
+uv sync
+uv run python tools/download_moss_image.py --model-root /data/ComfyUI/models
+```
+
+The complete bundle lives at `diffusion_models/MOSS-Image-SFT/`, including
+`transformer/`, `text_encoder/`, `tokenizer/`, and `vae/`. Runtime loading is
+offline and never executes downloaded Python. Incomplete bundles are excluded
+from Studio's model picker.
+
+Select **MOSS-Image-SFT** in Studio. Switching model families resets the
+sampling program and removes incompatible Krea adapters/reference modes.
+The recommended settings are **50 steps, CFG 3, Euler, shift 5**, with block
+22 skipped only in the negative branch. Studio allows 1–100 MOSS steps and
+keeps those values intact in recipes and remixes. The `moss` scheduler is the
+official V2 shifted, nearest-training-grid schedule, not Krea's `simple`.
+
+For CLI use, create a separate configuration rather than changing the active
+service's profile:
+
+```bash
+uv run krea2pipe --generate-config moss-image.toml
+uv run krea2pipe --config moss-image.toml --apply-profile moss-image-sft
+uv run krea2pipe --config moss-image.toml --prompt \
+  'A minimalist poster with the large title "MOSS IMAGE" above a red fox.'
+```
+
+API jobs use `"model": "MOSS-Image-SFT"`; omitted sampling parameters receive
+MOSS defaults when switching from Krea. Explicit incompatible parameters are
+rejected. Prompt/layout JSON is passed literally, supports up to 4096 tokens
+including the chat template, and is never rewritten as weighted conditioning.
+Keep layout coordinates consistent with the requested canvas. Both dimensions
+must be divisible by 16. Negative prompts are plain text and use ordinary CFG.
+
+MOSS currently supports BF16/FP16/FP32 resident inference, seeded batches, and
+the existing nondiffusion enhancements (including SeedVR2, model upscale,
+DLSS5NR, cleanup and restoration). FP32 noise, CFG accumulation, Euler updates
+and VAE decode follow upstream. Allow roughly 32 GiB of VRAM for BF16 at 1024²;
+larger canvases/batches need more. Switching foundations releases the previous
+foundation's models. Krea LoRAs/LoKRs, Fast/Explore, Identity Edit, Style
+Reference, structural control, visual relay, tiled redraw, weighted negative
+guidance and anatomy review are explicitly unsupported on MOSS.
+
 ### Image analysis
 
 The bundled Qwen3-VL-4B vision tower can conservatively flag severe anatomy
