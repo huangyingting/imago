@@ -1580,9 +1580,10 @@ def _run_workflow(config: WorkflowConfig | None = None,
     # Loading the DiT is dominated by file IO and host->device copies, which
     # release the GIL, so it overlaps almost perfectly with the (CPU bound)
     # ``import transformers`` that the text encoder triggers.
+    # MOSS loaders patch global meta-initialization hooks and must not overlap.
     prefetch = (
         (lambda: None)
-        if cfg.edit_enabled or cfg.style_reference_enabled
+        if cfg.edit_enabled or cfg.style_reference_enabled or is_moss_model(cfg.dit_model_name)
         else _prefetch(lambda: pipe.dit)
     )
 

@@ -178,6 +178,45 @@ def test_moss_cache_switching_releases_previous_foundation(bundle, monkeypatch):
     assert len(workflow._PIPELINES) == 1
 
 
+def test_moss_workflow_loads_dit_after_text_encoder_without_prefetch(monkeypatch):
+    calls = []
+
+    class Pipeline:
+        @property
+        def dit(self):
+            assert calls[:2] == ["a poster", ""]
+            calls.append("dit")
+            return object()
+
+        def encode_prompt(self, prompt):
+            calls.append(prompt)
+            return torch.zeros(1, 3, 16)
+
+        encode_prompt_weighted = encode_prompt
+        empty_latent = staticmethod(moss.MossPipeline.empty_latent)
+
+        def sample(self, *_args, **_kwargs):
+            self.dit
+            return torch.zeros(1, 128, 2, 2)
+
+        @staticmethod
+        def vae_decode(_latent):
+            return torch.zeros(1, 32, 32, 3)
+
+    monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(workflow, "_cached_pipeline", lambda *_args: Pipeline())
+    monkeypatch.setattr(
+        workflow, "_prefetch",
+        lambda _load: pytest.fail("MOSS loaders must not run in parallel"),
+    )
+    result = workflow.run_workflow(moss_config(
+        prompt="a poster", width=32, height=32, save=False,
+    ))
+    assert calls == ["a poster", "", "dit"]
+    assert (result.width, result.height) == (32, 32)
+
+
 def test_moss_token_limit_rejects_instead_of_truncating_layout(bundle):
     class Tokens(dict):
         @property
