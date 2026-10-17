@@ -92,6 +92,7 @@ import {
   OUTPUT_FORMATS,
   VISUAL_RELAY_MODES,
   clampSteps,
+  isMossModel,
   expectedOutputSize,
   generationFormFromEnhancement,
   type GenerationErrors,
@@ -413,6 +414,7 @@ function CreateViewComponent({
   });
   const descriptionRequestRef = useRef(0);
   const latestValuesRef = useRef(values);
+  const mossSelected = isMossModel(values.model);
   latestValuesRef.current = values;
   const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
   latestVisualGuidanceSourceRef.current = visualGuidanceSource;
@@ -755,10 +757,32 @@ function CreateViewComponent({
       field: K,
       value: GenerationFormValues[K],
     ) => {
-      dispatchForm({ type: "patch-fields", values: { [field]: value } });
+      if (field === "model" && typeof value === "string" &&
+          isMossModel(value) !== isMossModel(latestValuesRef.current.model)) {
+        const moss = isMossModel(value);
+        dispatchForm({
+          type: "patch-fields",
+          values: {
+            model: value, steps: moss ? "50" : "8", cfg: moss ? "3" : "1",
+            sampler: moss ? "euler" : "er_sde", scheduler: moss ? "moss" : "simple",
+            performanceMode: "standard", variationMode: "stable",
+            loras: [], decodeVae: moss ? "" : defaults?.params.decode_vae ?? "",
+            negativeGuidanceStrength: "0", anatomyReview: false,
+            visualRelayMode: "off",
+            ...(latestValuesRef.current.tiledRedrawEnabled
+              ? { tiledRedrawEnabled: false, enhancementPreset: "custom", enhancementRevision: "" }
+              : {}),
+          },
+        });
+        setStyleReferenceEnabled(false);
+        setVisualGuidanceSource("off");
+        setStructureReference(null);
+      } else {
+        dispatchForm({ type: "patch-fields", values: { [field]: value } });
+      }
       setSubmitError(null);
     },
-    [],
+    [defaults?.params.decode_vae],
   );
 
   const setStyleReferenceMode = useCallback(
@@ -2297,7 +2321,7 @@ function CreateViewComponent({
       ? 4
       : values.variationMode === "explore"
       ? 8
-      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS);
+      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS, values.model);
   // A remix can carry a size this deployment no longer offers, so it gets an
   // entry of its own rather than leaving the control looking unset.
   const sizeChoices = useMemo(() => {
@@ -2390,6 +2414,7 @@ function CreateViewComponent({
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
+    if (mossSelected && ["style", "character", "human", "image", "checks"].includes(group)) return false;
     if (group === "character") return characterItems.length > 0;
     if (group === "human") return activeControlGroups.length > 0;
     if (group === "image") return activeImageControlGroups.length > 0;
@@ -2963,7 +2988,8 @@ function CreateViewComponent({
                               },
                             ]
                           : []),
-                        ...(options?.enhancement?.presets ?? []).map(
+                        ...(options?.enhancement?.presets ?? [])
+                          .filter((preset) => !mossSelected || !preset.settings.tiled_redraw.enabled).map(
                           (preset) => ({
                             value: preset.id,
                             label: c(preset.label),
@@ -3588,6 +3614,7 @@ function CreateViewComponent({
                 />
               </SettingsSection>
 
+              {!mossSelected && <>
               <SettingsSection
                   id="settings-style"
                   title={c("Style")}
@@ -4057,6 +4084,7 @@ function CreateViewComponent({
                 </SettingsSection>
               )}
 
+              </>}
               <SettingsSection
                 id="settings-negative"
                 title={c("Negative prompt")}
@@ -4102,6 +4130,7 @@ function CreateViewComponent({
                     >
                       <input
                         id="negative-guidance-strength"
+                        disabled={mossSelected}
                         type="number"
                         inputMode="decimal"
                         min="0"
@@ -4140,6 +4169,7 @@ function CreateViewComponent({
                     >
                       <input
                         id="negative-guidance-steps"
+                        disabled={mossSelected}
                         type="number"
                         inputMode="numeric"
                         min="1"
@@ -4166,7 +4196,7 @@ function CreateViewComponent({
                   </div>
               </SettingsSection>
 
-              <SettingsSection
+              {!mossSelected && <SettingsSection
                 id="settings-checks"
                 title={c("Generation checks")}
                 summary={c(values.anatomyReview ? "Anatomy check on" : "Off by default")}
@@ -4208,7 +4238,7 @@ function CreateViewComponent({
                     </label>
                   </Field>
                 </div>
-              </SettingsSection>
+              </SettingsSection>}
 
               <SettingsSection
                 id="settings-delivery"

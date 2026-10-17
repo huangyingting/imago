@@ -45,6 +45,7 @@ from .anatomy_review import (
     AnatomyVerdict,
 )
 from .image_ops import image_dimensions
+from .moss import MossPipeline, is_moss_model
 from .pipeline import (
     Krea2Models,
     Krea2Pipeline,
@@ -682,7 +683,7 @@ def _prefetch(fn: Callable[[], object]) -> Callable[[], None]:
 
 #: Loaded models are kept for the lifetime of the process, so a second
 #: ``run_workflow`` call in the same process skips all checkpoint loading.
-_PIPELINES: dict[Krea2Models, Krea2Pipeline] = {}
+_PIPELINES: dict[Krea2Models, Krea2Pipeline | MossPipeline] = {}
 _UPSCALERS: dict[tuple, object] = {}
 _RESTORERS: dict[tuple, object] = {}
 _SHARED_MODELS = SharedModels()
@@ -755,11 +756,25 @@ def _model_config(
 def _cached_pipeline(
     cfg: WorkflowConfig,
     plan: ExecutionPlan | None = None,
-) -> Krea2Pipeline:
+) -> Krea2Pipeline | MossPipeline:
     models = _model_config(cfg, plan)
     pipe = _PIPELINES.get(models)
     if pipe is None:
         previous = next(iter(_PIPELINES.values()), None)
+        moss = is_moss_model(models.dit_model_name)
+        if moss or isinstance(previous, MossPipeline):
+            if previous is not None:
+                previous.release_dit()
+            _PIPELINES.clear()
+            _SHARED_MODELS.clear()
+            gc.collect()
+            torch.cuda.empty_cache()
+            pipe = (
+                MossPipeline(models)
+                if moss else Krea2Pipeline(models, shared_models=_SHARED_MODELS)
+            )
+            _PIPELINES[models] = pipe
+            return pipe
         reuse_dit = previous is not None and previous.config.dit_key == models.dit_key
         if previous is not None and not reuse_dit:
             previous.release_dit()
@@ -776,6 +791,16 @@ def _cached_pipeline(
 
 def _conditioning_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
     """Descriptions and expansion must not evict the active diffusion model."""
+    if is_moss_model(cfg.dit_model_name):
+        # Auxiliary image descriptions still use the configured Krea Qwen3-VL.
+        return Krea2Pipeline(
+            Krea2Models(
+                model_root=cfg.model_root,
+                text_encoder_model_name=cfg.text_encoder_model_name,
+                device=cfg.device, dtype=cfg.dtype,
+            ),
+            shared_models=_SHARED_MODELS,
+        )
     if not _PIPELINES:
         return _cached_pipeline(cfg)
     models = _model_config(cfg)

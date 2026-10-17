@@ -459,6 +459,23 @@ def build_generation_manifest(
             "quality": cfg.quality,
         },
     }
+    from .moss import MODEL_REVISION, is_moss_model
+
+    if is_moss_model(cfg.dit_model_name):
+        model = _model_id(cfg.dit_model_name)
+        manifest["models"].update(
+            text_encoder=f"{model}/text_encoder",
+            vae=f"{model}/vae",
+            decode_vae=f"{model}/vae",
+        )
+        manifest["base"]["moss_image"] = {
+            "revision": MODEL_REVISION,
+            "shift": 5.0,
+            "uncond_skip_layers": [22],
+            "max_sequence_length": 4096,
+            "noise_dtype": "float32",
+            "vae_dtype": "float32",
+        }
     if execution_plan is not None:
         manifest["execution_plan"] = execution_plan.as_json()
     return manifest

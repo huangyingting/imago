@@ -369,6 +369,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "选择生成图像在交付前的处理方式。",
   "Two-stage style transfer": "两阶段风格转换",
   "Base render steps": "基础图生成步数",
+  "MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.":
+    "MOSS-Image-SFT：50 步，CFG 3，Euler，偏移 5。",
   "Content to avoid": "要避免的内容",
   "Negative guidance strength": "负向引导强度",
   "Steps using negative guidance": "应用负向引导的前几步",
