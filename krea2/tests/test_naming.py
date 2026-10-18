@@ -21,6 +21,7 @@ BOUNDARY_NAMES = (
     "comfy-kitchen",
     "comfy_kitchen",
     ".comfy_quant",
+    "comfyui_model_assets",  # Existing provisioning manifest schema.
 )
 
 

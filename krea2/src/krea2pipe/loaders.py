@@ -224,28 +224,48 @@ def available_krea2_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
 
 
 def available_generation_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
-    from .moss import MODEL_NAMES, require_bundle
+    from types import SimpleNamespace
+
+    from .backends.assets import BundleValidationBackend
+    from .backends.registry import get_backend, registered_descriptors
+    from .bundles import installed_bundles
 
     models = available_krea2_models(model_root)
-    for name in MODEL_NAMES:
-        directory = Path(resolve_model("diffusion_models", name, model_root))
-        if not directory.exists():
+    for descriptor in registered_descriptors():
+        if descriptor.family == "krea2":
             continue
-        try:
-            require_bundle(name, model_root)
-        except (OSError, ValueError) as exc:
-            logger.warning("excluding incomplete MOSS bundle %s: %s", directory, exc)
-        else:
-            models.append(name)
+        backend = get_backend(descriptor.backend_id)
+        for bundle in installed_bundles(
+            SimpleNamespace(model_root=model_root), descriptor.backend_id,
+        ):
+            try:
+                if missing := bundle.missing(model_root):
+                    raise ValueError(
+                        "missing " + ", ".join(component.asset for component in missing)
+                    )
+                if isinstance(backend, BundleValidationBackend):
+                    backend.validate_assets(model_root, bundle)
+            except (OSError, ValueError) as exc:
+                logger.warning("excluding incomplete model bundle %s: %s", bundle.bundle_id, exc)
+            else:
+                models.append(bundle.model)
     return sorted(models, key=str.casefold)
 
 
 def require_generation_model(name: str, model_root: str = DEFAULT_MODEL_ROOT) -> str:
-    from .moss import is_moss_model, require_bundle
+    from types import SimpleNamespace
 
-    if is_moss_model(name):
-        return str(require_bundle(name, model_root))
-    return require_krea2_model(name, model_root)
+    from .backends.assets import BundleValidationBackend
+    from .backends.registry import get_backend
+    from .bundles import backend_for_model, bundle_for_model
+
+    backend_id = backend_for_model(model_root, name)
+    backend = get_backend(backend_id)
+    if not isinstance(backend, BundleValidationBackend):
+        return require_krea2_model(name, model_root)
+    bundle = bundle_for_model(SimpleNamespace(model_root=model_root), name, backend_id)
+    backend.validate_assets(model_root, bundle)
+    return resolve_model("diffusion_models", bundle.model, model_root)
 
 
 def _manifest_string(
@@ -772,6 +792,17 @@ def require_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT,
                   label: str = "model") -> str:
     """Resolve a model and fail with configuration context when it is unavailable."""
     path = resolve_model(kind, name, model_root)
+    if os.path.isdir(path):
+        from .bundles import declared_bundles
+
+        for bundle in declared_bundles():
+            for component in bundle.components:
+                if (
+                    component.kind == kind
+                    and Path(resolve_model(kind, component.name, model_root)) == Path(path)
+                    and component.files and component.installed(model_root)
+                ):
+                    return path
     if not os.path.isfile(path):
         raise FileNotFoundError(
             f"{label} not found: {path} (configured as {name!r}; "

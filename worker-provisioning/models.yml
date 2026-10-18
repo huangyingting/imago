@@ -1,6 +1,92 @@
 ---
 model_manifest_version: 1
 
+# Shared bundle catalog consumed by the runtime and model installer.
+# Regenerate with `cd krea2 && uv run python -m krea2pipe.bundles --write`.
+model_bundles:
+  - id: krea2-moody-v50
+    name: Moody Krea 2 Mix V5.0
+    backend: krea2
+    family: krea2
+    variant: finetune
+    license: &krea2_community_license
+      id: krea-2-community-license
+      commercial_use: true
+      terms: >-
+        Commercial use is permitted while trailing annual revenue is below
+        USD 1M; above that an Enterprise License from Krea is required.
+      url: https://huggingface.co/krea/Krea-2-Raw
+    requirements: &krea2_requirements
+      dtypes: [bfloat16]
+    components:
+      - {role: dit, asset: diffusion_models/moodyKrea2Mix_v50BF16.safetensors}
+      - {role: text_encoder, asset: text_encoders/qwen3vl_4b_bf16.safetensors}
+      - {role: vae, asset: vae/qwen_image_vae.safetensors}
+      - {role: decode_vae, asset: vae/Wan2.1_VAE.pth, optional: true}
+
+  - id: krea2-moody-v70
+    name: Moody Krea 2 Mix V7
+    backend: krea2
+    family: krea2
+    variant: finetune
+    license: *krea2_community_license
+    requirements: *krea2_requirements
+    components:
+      - {role: dit, asset: diffusion_models/moodyKrea2Mix_v70BF16.safetensors}
+      - {role: text_encoder, asset: text_encoders/qwen3vl_4b_bf16.safetensors}
+      - {role: vae, asset: vae/qwen_image_vae.safetensors}
+      - {role: decode_vae, asset: vae/Wan2.1_VAE.pth, optional: true}
+
+  - id: krea2-turbo
+    name: Krea 2 Turbo
+    backend: krea2
+    family: krea2
+    variant: turbo
+    license: *krea2_community_license
+    requirements: *krea2_requirements
+    components:
+      - {role: dit, asset: diffusion_models/krea2_turbo_bf16.safetensors}
+      - {role: text_encoder, asset: text_encoders/qwen3vl_4b_bf16.safetensors}
+      - {role: vae, asset: vae/qwen_image_vae.safetensors}
+      - {role: decode_vae, asset: vae/Wan2.1_VAE.pth, optional: true}
+
+  - id: moss-image-sft
+    name: MOSS-Image SFT
+    aliases: [MOSS-Image-SFT]
+    backend: moss_image
+    family: moss_image
+    variant: sft
+    license: &moss_license
+      id: apache-2.0
+      commercial_use: true
+      url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT
+    requirements:
+      dtypes: [bfloat16, float16, float32]
+      revision: fc5de0d56fc910cbca6f6625a70f5f582b26deb1
+    components:
+      - {role: dit, asset: diffusion_models/moss_image_sft}
+      - {role: text_encoder, asset: text_encoders/moss_image_qwen35_9b}
+      - {role: tokenizer, asset: text_encoders/moss_image_tokenizer}
+      - {role: vae, asset: vae/moss_image_flux2}
+
+  - id: moss-image-sft-dmd
+    name: MOSS-Image SFT 8-step DMD
+    aliases: [MOSS-Image-SFT-8-steps-dmd]
+    backend: moss_image_dmd
+    family: moss_image
+    variant: dmd
+    license: *moss_license
+    requirements:
+      dtypes: [bfloat16, float16, float32]
+      revision: fc5de0d56fc910cbca6f6625a70f5f582b26deb1
+      adapter_revision: f95df83b5e90ae91ea412434b3f9b7f1c8c6314f
+    components:
+      - {role: dit, asset: diffusion_models/moss_image_sft_dmd}
+      - {role: text_encoder, asset: text_encoders/moss_image_qwen35_9b}
+      - {role: tokenizer, asset: text_encoders/moss_image_tokenizer}
+      - {role: vae, asset: vae/moss_image_flux2}
+      - {role: adapter, asset: loras/_internal/lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors}
+
 # Destinations are relative to /data/ComfyUI/models. URLs are pinned to an
 # immutable revision where the source supports one, and every download is
 # accepted only after its exact byte size and SHA-256 have been verified.
@@ -8,6 +94,129 @@ comfyui_obsolete_lora_directories:
   - loras/authorized-styles
 
 comfyui_model_assets:
+  - &moss_dit_config
+    name: MOSS SFT transformer config
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/transformer/config.json
+    destination: diffusion_models/moss_image_sft/config.json
+    size_bytes: 240
+    sha256: 3291c3a1c7adc22b8182a0de25ca8ec97474d72715ce84adbab09cc0be24f666
+  - &moss_dit_index
+    name: MOSS SFT transformer index
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/transformer/diffusion_pytorch_model.safetensors.index.json
+    destination: diffusion_models/moss_image_sft/diffusion_pytorch_model.safetensors.index.json
+    size_bytes: 40298
+    sha256: b609327fc75dbe5080e7e095d8b727d74d728b4f98e8b047133b0082cfa2fb03
+  - &moss_dit_1
+    name: MOSS SFT transformer shard 1
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/transformer/diffusion_pytorch_model-00001-of-00003.safetensors
+    destination: diffusion_models/moss_image_sft/diffusion_pytorch_model-00001-of-00003.safetensors
+    size_bytes: 4991978016
+    sha256: e40d3444940a0b0fd7cd45ba7959a5bd3d5efd7ddf87aae5ce4d87ce8aa03d01
+  - &moss_dit_2
+    name: MOSS SFT transformer shard 2
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/transformer/diffusion_pytorch_model-00002-of-00003.safetensors
+    destination: diffusion_models/moss_image_sft/diffusion_pytorch_model-00002-of-00003.safetensors
+    size_bytes: 4983137016
+    sha256: d106da790ec2924ffd8af04b4ffa8f8de281a974b58e55649c3ec596dc8ef033
+  - &moss_dit_3
+    name: MOSS SFT transformer shard 3
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/transformer/diffusion_pytorch_model-00003-of-00003.safetensors
+    destination: diffusion_models/moss_image_sft/diffusion_pytorch_model-00003-of-00003.safetensors
+    size_bytes: 189549184
+    sha256: 11f637ab17c7093344a6110a1e87ffda8e56558dc55183d8e790222cfcdcf52d
+  - <<: *moss_dit_config
+    name: MOSS DMD transformer config
+    destination: diffusion_models/moss_image_sft_dmd/config.json
+  - <<: *moss_dit_index
+    name: MOSS DMD transformer index
+    destination: diffusion_models/moss_image_sft_dmd/diffusion_pytorch_model.safetensors.index.json
+  - <<: *moss_dit_1
+    name: MOSS DMD transformer shard 1
+    destination: diffusion_models/moss_image_sft_dmd/diffusion_pytorch_model-00001-of-00003.safetensors
+  - <<: *moss_dit_2
+    name: MOSS DMD transformer shard 2
+    destination: diffusion_models/moss_image_sft_dmd/diffusion_pytorch_model-00002-of-00003.safetensors
+  - <<: *moss_dit_3
+    name: MOSS DMD transformer shard 3
+    destination: diffusion_models/moss_image_sft_dmd/diffusion_pytorch_model-00003-of-00003.safetensors
+  - name: MOSS Qwen3.5 text encoder config
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/config.json
+    destination: text_encoders/moss_image_qwen35_9b/config.json
+    size_bytes: 2813
+    sha256: b31ee18a242bcfcccbe740f825f6b1d3ae231b0655eeecb5de3e98d504b7d68c
+  - name: MOSS Qwen3.5 text encoder index
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/model.safetensors.index.json
+    destination: text_encoders/moss_image_qwen35_9b/model.safetensors.index.json
+    size_bytes: 64641
+    sha256: 0af6fa3fa36ba8dcbb6b7ad0325a36c5b1b69862a9a1f1486b1b80385bd8f5ee
+  - name: MOSS Qwen3.5 text encoder shard 1
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/model-00001-of-00004.safetensors
+    destination: text_encoders/moss_image_qwen35_9b/model-00001-of-00004.safetensors
+    size_bytes: 4973910744
+    sha256: abfaa3d3a8612508c85ee8f6da9c734b862f10298b903765c4ad384177c32b0b
+  - name: MOSS Qwen3.5 text encoder shard 2
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/model-00002-of-00004.safetensors
+    destination: text_encoders/moss_image_qwen35_9b/model-00002-of-00004.safetensors
+    size_bytes: 4988364288
+    sha256: 9112637fa6bf4d07bafd6ae268852b18d3d0c1242f4ee901c5579006e5bd4894
+  - name: MOSS Qwen3.5 text encoder shard 3
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/model-00003-of-00004.safetensors
+    destination: text_encoders/moss_image_qwen35_9b/model-00003-of-00004.safetensors
+    size_bytes: 4954202112
+    sha256: 956f1ef51d0cfe610b0d22987c0b7821c36e3ce228abceccef523518bcf079dc
+  - name: MOSS Qwen3.5 text encoder shard 4
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/model-00004-of-00004.safetensors
+    destination: text_encoders/moss_image_qwen35_9b/model-00004-of-00004.safetensors
+    size_bytes: 1869001848
+    sha256: 9e21d20e8adde88c3e0b65d4a0d251f143d98ee9d52db36b4348361091e4e208
+  - name: MOSS tokenizer
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/tokenizer/tokenizer.json
+    destination: text_encoders/moss_image_tokenizer/tokenizer.json
+    size_bytes: 19989325
+    sha256: 06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523
+  - name: MOSS tokenizer config
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/tokenizer/tokenizer_config.json
+    destination: text_encoders/moss_image_tokenizer/tokenizer_config.json
+    size_bytes: 1123
+    sha256: bee8eba30f0eb4af73c0fe2cd06d0f89b657d7819941c438157ec42f7c80ea87
+  - name: MOSS tokenizer chat template
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/tokenizer/chat_template.jinja
+    destination: text_encoders/moss_image_tokenizer/chat_template.jinja
+    size_bytes: 7756
+    sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715
+  - name: MOSS FLUX.2 VAE config
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/vae/config.json
+    destination: vae/moss_image_flux2/config.json
+    size_bytes: 838
+    sha256: cc77f3f0ce0357039c71018dc19edaa4fcceb0c2f7488fdc2b9c0580d6baafa1
+  - name: MOSS FLUX.2 VAE weights
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/vae/diffusion_pytorch_model.safetensors
+    destination: vae/moss_image_flux2/diffusion_pytorch_model.safetensors
+    size_bytes: 249521372
+    sha256: c3bdf94dc67ec69b30ea9fe1fa8340085679cae64d019f7c7e4a9921f1a7f17a
+  - name: MOSS eight-step DMD adapter
+    source: huggingface
+    url: https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd/resolve/f95df83b5e90ae91ea412434b3f9b7f1c8c6314f/lora.safetensors
+    destination: loras/_internal/lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors
+    size_bytes: 1189176800
+    sha256: 4abb14e39c1a59018907581e609f43616ec6810126144ec2b1d2e6f8969628fe
+
   - name: Moody Krea 2 Mix V5.0 BF16
     source: civitai
     model_version_id: 3152227

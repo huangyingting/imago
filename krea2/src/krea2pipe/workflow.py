@@ -24,7 +24,6 @@ from . import (
     blend,
     color_match,
     dlss5,
-    enhancers,
     final_cleanup,
     image_description,
     image_ops,
@@ -45,13 +44,10 @@ from .anatomy_review import (
     AnatomyVerdict,
 )
 from .image_ops import image_dimensions
-from .moss import MossPipeline, is_moss_model
-from .pipeline import (
-    Krea2Models,
-    Krea2Pipeline,
-    RuntimeAdapterWindow,
-    SharedModels,
-)
+from .backends import RenderRequest, instantiated_backends, resolve_backend
+from .backends.base import ModelBackend, prefetch as _prefetch
+from .backends.configuration import RuntimeEnvironment
+from .memory_admission import admit_render
 from .planning import (
     ExecutionPlan,
     resolve_execution_plan,
@@ -64,6 +60,7 @@ from .profiles import (
     identity_edit_values,
 )
 from .prompting import EXPANSION_SYSTEM_PROMPT
+from .residency import RESIDENCY, MemoryAdmissionError
 from .seedvr2 import SeedVR2Config
 from .validation import preflight
 
@@ -660,33 +657,11 @@ def _stage(timings: dict[str, float], name: str, cfg: WorkflowConfig,
         ) from exc
 
 
-def _prefetch(fn: Callable[[], object]) -> Callable[[], None]:
-    """Run ``fn`` on a worker and return a waiter that re-raises its failure."""
-    failure: list[BaseException] = []
-
-    def run() -> None:
-        try:
-            fn()
-        except BaseException as exc:
-            failure.append(exc)
-
-    thread = threading.Thread(target=run, name="krea2-prefetch", daemon=True)
-    thread.start()
-
-    def wait() -> None:
-        thread.join()
-        if failure:
-            raise failure[0]
-
-    return wait
-
-
 #: Loaded models are kept for the lifetime of the process, so a second
 #: ``run_workflow`` call in the same process skips all checkpoint loading.
-_PIPELINES: dict[Krea2Models, Krea2Pipeline | MossPipeline] = {}
+#: Diffusion runtimes are owned by their backend (see ``backends``).
 _UPSCALERS: dict[tuple, object] = {}
 _RESTORERS: dict[tuple, object] = {}
-_SHARED_MODELS = SharedModels()
 _INPUT_CACHE: OrderedDict[tuple, tuple[int | None, LoadedInput]] = OrderedDict()
 _INPUT_CACHE_LOCK = threading.Lock()
 _INPUT_CACHE_MAX_BYTES = 512 * 1024**2
@@ -726,102 +701,41 @@ class _InferenceCoordinator:
 _INFERENCE_COORDINATOR = _InferenceCoordinator()
 
 
-def _model_config(
-    cfg: WorkflowConfig,
-    plan: ExecutionPlan | None = None,
-) -> Krea2Models:
-    resolved = plan or resolve_execution_plan(cfg)
-    foundation = resolved.render.foundation
-    return Krea2Models(
-        model_root=cfg.model_root,
-        dit_model_name=foundation.model,
-        text_encoder_model_name=foundation.text_encoder,
-        vae_name=foundation.vae,
-        decode_vae_name=foundation.decode_vae,
-        loras=tuple(
-            (adapter.model, adapter.strength)
-            for adapter in foundation.static_adapters
-        ),
-        runtime_loras=tuple(
-            (adapter.adapter_id, adapter.model, adapter.strength)
-            for adapter in foundation.runtime_adapters
-        ),
-        device=cfg.device,
-        dtype=cfg.dtype,
-        fp8_backend=cfg.fp8_backend,
-        int8_backend=cfg.int8_backend,
-    )
-
-
 def _cached_pipeline(
     cfg: WorkflowConfig,
     plan: ExecutionPlan | None = None,
-) -> Krea2Pipeline | MossPipeline:
-    models = _model_config(cfg, plan)
-    pipe = _PIPELINES.get(models)
-    if pipe is None:
-        previous = next(iter(_PIPELINES.values()), None)
-        moss = is_moss_model(models.dit_model_name)
-        if moss or isinstance(previous, MossPipeline):
-            if previous is not None:
-                previous.release_dit()
-            _PIPELINES.clear()
-            _SHARED_MODELS.clear()
-            gc.collect()
-            torch.cuda.empty_cache()
-            pipe = (
-                MossPipeline(models)
-                if moss else Krea2Pipeline(models, shared_models=_SHARED_MODELS)
-            )
-            _PIPELINES[models] = pipe
-            return pipe
-        reuse_dit = previous is not None and previous.config.dit_key == models.dit_key
-        if previous is not None and not reuse_dit:
-            previous.release_dit()
-        _PIPELINES.clear()
-        gc.collect()
-        pipe = Krea2Pipeline(models, shared_models=_SHARED_MODELS)
-        if previous is not None:
-            pipe.inherit_conditioning(previous)
-            if reuse_dit:
-                pipe.inherit_dit(previous)
-        _PIPELINES[models] = pipe
-    return pipe
+):
+    """Return the resident runtime of the backend that executes ``plan``."""
+    plan = plan or resolve_execution_plan(cfg)
+    backend = resolve_backend(plan)
+    _admit_runtime(backend, cfg, plan)
+    return backend.runtime(cfg, plan)
 
 
-def _conditioning_pipeline(cfg: WorkflowConfig) -> Krea2Pipeline:
+def _isolated_pipeline(cfg: WorkflowConfig, plan: ExecutionPlan):
+    backend = resolve_backend(plan)
+    _admit_runtime(backend, cfg, plan)
+    return backend.isolated_runtime(cfg, plan)
+
+
+def _admit_runtime(
+    backend: ModelBackend, cfg: WorkflowConfig, plan: ExecutionPlan,
+) -> None:
+    environment = RuntimeEnvironment.from_config(cfg)
+    try:
+        admit_render(RESIDENCY, backend, environment, cfg, plan)
+    except MemoryAdmissionError as exc:
+        logger.warning(
+            "GPU admission requires releasing completed enhancement caches: %s", exc,
+        )
+        _release_finished_enhancement_models()
+        dlss5.release_model()
+        admit_render(RESIDENCY, backend, environment, cfg, plan)
+
+
+def _conditioning_pipeline(cfg: WorkflowConfig):
     """Descriptions and expansion must not evict the active diffusion model."""
-    if is_moss_model(cfg.dit_model_name):
-        # Auxiliary image descriptions still use the configured Krea Qwen3-VL.
-        return Krea2Pipeline(
-            Krea2Models(
-                model_root=cfg.model_root,
-                text_encoder_model_name=cfg.text_encoder_model_name,
-                device=cfg.device, dtype=cfg.dtype,
-            ),
-            shared_models=_SHARED_MODELS,
-        )
-    if not _PIPELINES:
-        return _cached_pipeline(cfg)
-    models = _model_config(cfg)
-    current = next(iter(_PIPELINES.values()))
-    if current.config.text_encoder_key == models.text_encoder_key:
-        return current
-    return Krea2Pipeline(models, shared_models=_SHARED_MODELS)
-
-
-def _runtime_adapter_windows(
-    plan: ExecutionPlan,
-) -> tuple[RuntimeAdapterWindow, ...]:
-    return tuple(
-        RuntimeAdapterWindow(
-            adapter_id,
-            phase.start_step,
-            phase.end_step,
-        )
-        for phase in plan.render.denoise.phases
-        for adapter_id in phase.active_runtime_adapters
-    )
+    return resolve_backend().conditioning_runtime(cfg)
 
 
 def _cached_upscale_model(model_name: str, device: str, model_root: str):
@@ -845,8 +759,9 @@ def _cached_restoration_model(model_name: str, device: str, model_root: str):
 
 
 def _release_cached_models(*, release_dlss: bool = True) -> None:
-    _PIPELINES.clear()
-    _SHARED_MODELS.clear()
+    RESIDENCY.release_all()
+    for backend in instantiated_backends():
+        backend.release()
     _UPSCALERS.clear()
     _RESTORERS.clear()
     with _INPUT_CACHE_LOCK:
@@ -963,6 +878,13 @@ def describe_image(
     )
 
 
+def _tensor_version(tensor: Tensor) -> int | None:
+    try:
+        return tensor._version
+    except RuntimeError:
+        return None
+
+
 def _input_snapshot(path: Path) -> tuple:
     stat = path.stat()
     return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
@@ -976,7 +898,7 @@ def _load_input(path: str, mode: str) -> LoadedInput:
         entry = _INPUT_CACHE.get(key)
         if (
             entry is not None and entry[0] is not None
-            and entry[0] == Krea2Pipeline._tensor_version(entry[1].tensor)
+            and entry[0] == _tensor_version(entry[1].tensor)
         ):
             _INPUT_CACHE.move_to_end(key)
             return entry[1]
@@ -997,7 +919,7 @@ def _load_input(path: str, mode: str) -> LoadedInput:
             for old_key in list(_INPUT_CACHE):
                 if old_key[:2] == key[:2]:
                     del _INPUT_CACHE[old_key]
-            _INPUT_CACHE[key] = (Krea2Pipeline._tensor_version(tensor), loaded)
+            _INPUT_CACHE[key] = (_tensor_version(tensor), loaded)
             size = sum(item.tensor.nbytes for _, item in _INPUT_CACHE.values())
             while _INPUT_CACHE and (
                 len(_INPUT_CACHE) > 8 or size > _INPUT_CACHE_MAX_BYTES
@@ -1204,14 +1126,8 @@ def _run_visual_relay_workflow(
     height: int,
 ) -> _WorkflowOutput:
     """Run an isolated relay DiT, then reuse the normal non-diffusion finish."""
-    for cached in _PIPELINES.values():
-        cached.release_dit()
-    _PIPELINES.clear()
-    gc.collect()
+    pipe = _isolated_pipeline(cfg, plan)
     torch.cuda.empty_cache()
-
-    models = replace(_model_config(cfg, plan), compile_blocks=False)
-    pipe = Krea2Pipeline(models, shared_models=_SHARED_MODELS)
     prompt = cfg.resolve_effective_prompt()
     control_path = loaders.require_model(
         "controlnet",
@@ -1328,15 +1244,9 @@ def _run_structure_control_workflow(
     height: int,
 ) -> _WorkflowOutput:
     """Generate from an uploaded image through the pinned depth adapter."""
-    for cached in _PIPELINES.values():
-        cached.release_dit()
-    _PIPELINES.clear()
-    gc.collect()
-    torch.cuda.empty_cache()
-
     source = _load_input_image(cfg.structure_control_image)
-    models = replace(_model_config(cfg, plan), compile_blocks=False)
-    pipe = Krea2Pipeline(models, shared_models=_SHARED_MODELS)
+    pipe = _isolated_pipeline(cfg, plan)
+    torch.cuda.empty_cache()
     prompt = cfg.resolve_effective_prompt()
     control_path = loaders.require_model(
         "controlnet",
@@ -1535,6 +1445,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
             height,
         )
 
+    backend = resolve_backend(plan)
     pipe = _cached_pipeline(cfg, plan)
     loaded_subject, loaded_scene, loaded_mask = inputs[:3]
     loaded_style_references = inputs[3] if len(inputs) == 4 else ()
@@ -1576,175 +1487,32 @@ def _run_workflow(config: WorkflowConfig | None = None,
         reference.identifier["sha256"] for reference in loaded_references
     )
     edit_mask_id: dict[str, str] | None = None
-
-    # Loading the DiT is dominated by file IO and host->device copies, which
-    # release the GIL, so it overlaps almost perfectly with the (CPU bound)
-    # ``import transformers`` that the text encoder triggers.
-    # MOSS loaders patch global meta-initialization hooks and must not overlap.
-    prefetch = (
-        (lambda: None)
-        if cfg.edit_enabled or cfg.style_reference_enabled or is_moss_model(cfg.dit_model_name)
-        else _prefetch(lambda: pipe.dit)
-    )
+    subject_mask = None
+    if cfg.edit_enabled and cfg.edit_subject_boost_mask:
+        subject_mask = loaded_mask.tensor
+        edit_mask_id = loaded_mask.identifier
 
     prompt = cfg.resolve_effective_prompt()
     say(f"prompt: {prompt[:80]}{'...' if len(prompt) > 80 else ''}")
-    say("[1/8] encoding prompt")
-    with _stage(timings, "text_encode", cfg, width, height):
-        negative_branch_required = bool(
-            cfg.cfg != 1.0
-            or cfg.negative_guidance_strength
-            or ("tiled-redraw" in finish_ids and cfg.tiled_redraw_cfg != 1.0)
-        )
-        if cfg.style_reference_enabled:
-            cond = pipe.encode_style_references(
-                prompt,
-                references,
-                reference_keys=reference_cache_keys,
-            )
-            rendered_prompt = prompt
-            negative_cond = None
-        elif cfg.edit_enabled:
-            cond = pipe.encode_grounded(
-                prompt,
-                references,
-                cfg.edit_grounding_px,
-                cfg.edit_system_prompt,
-                reference_keys=reference_cache_keys,
-            )
-            rendered_prompt = prompt
-            negative_cond = (
-                pipe.encode_grounded_weighted(
-                    cfg.negative_prompt,
-                    references,
-                    cfg.edit_grounding_px,
-                    cfg.edit_system_prompt,
-                    reference_keys=reference_cache_keys,
-                )
-                if negative_branch_required
-                else None
-            )
-        else:
-            cond = pipe.encode_prompt(prompt)
-            rendered_prompt = prompt
-            negative_cond = (
-                pipe.encode_prompt_weighted(cfg.negative_prompt)
-                if negative_branch_required
-                else None
-            )
-        if cfg.seed_variance_strength:
-            cond = enhancers.apply_seed_variance(
-                cond,
-                batch_size=cfg.batch_size,
-                seed=cfg.seed,
-                strength=cfg.seed_variance_strength,
-                randomize_percent=cfg.seed_variance_percent,
-                distribution=cfg.seed_variance_distribution,
-                granularity=cfg.seed_variance_granularity,
-                mask_percent=cfg.seed_variance_mask_percent,
-                mask_starts_at=cfg.seed_variance_mask_starts_at,
-            )
-    if cfg.negative_guidance_strength:
-        say(
-            "negative-conditioning guidance: "
-            f"{cfg.negative_guidance_strength:g} for the first "
-            f"{min(cfg.negative_guidance_steps, cfg.steps)} steps"
-        )
-    if cfg.style_reference_enabled:
-        say(
-            f"preparing {len(references)} style reference"
-            f"{'s' if len(references) != 1 else ''}"
-        )
-        with _stage(
-            timings,
-            "style_reference_source_encode",
-            cfg,
-            width,
-            height,
-        ):
-            source_latents = pipe.prepare_style_reference_sources(
-                references,
-                reference_keys=reference_cache_keys,
-            )
-    elif cfg.edit_enabled:
-        say(
-            f"preparing {len(references)} edit reference"
-            f"{'s' if len(references) != 1 else ''}"
-        )
-        with _stage(timings, "edit_source_encode", cfg, width, height):
-            source_latents = pipe.prepare_edit_sources(
-                references,
-                width,
-                height,
-                reference_keys=reference_cache_keys,
-            )
-            if cfg.edit_subject_boost_mask:
-                subject_boost_mask = pipe.prepare_edit_mask(
-                    loaded_mask.tensor,
-                    references[-1],
-                    width,
-                    height,
-                )
-                edit_mask_id = loaded_mask.identifier
-            else:
-                subject_boost_mask = None
-    prefetch()
-
-    def _sample_base(seed: int) -> Tensor:
-        """Render one base candidate; only the seed changes between attempts."""
-        latent = pipe.empty_latent(width, height, cfg.batch_size)
-        if cfg.style_reference_enabled:
-            samples = pipe.sample_style_reference(
-                cond,
-                source_latents,
-                latent,
-                seed,
-                cfg.steps,
-                cfg.sampler_name,
-                cfg.scheduler,
-                source_cache_key=reference_cache_keys,
-            )
-        elif cfg.edit_enabled:
-            samples = pipe.sample_edit(
-                cond,
-                source_latents,
-                latent,
-                seed,
-                cfg.steps,
-                cfg.cfg,
-                cfg.sampler_name,
-                cfg.scheduler,
-                negative_cond=negative_cond,
-                subject_boost=cfg.edit_subject_boost,
-                scene_boost=cfg.edit_scene_boost,
-                subject_boost_mask=subject_boost_mask,
-                prompt_adherence_strength=cfg.prompt_adherence_strength,
-                prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
-                source_cache_key=(
-                    reference_cache_keys,
-                    width,
-                    height,
-                ),
-                negative_guidance_strength=(
-                    cfg.negative_guidance_strength
-                ),
-                negative_guidance_steps=cfg.negative_guidance_steps,
-            )
-        else:
-            samples = pipe.sample(
-                cond, latent, seed, cfg.steps, cfg.cfg,
-                cfg.sampler_name, cfg.scheduler,
-                latent_is_empty=True,
-                prompt_adherence_strength=cfg.prompt_adherence_strength,
-                prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
-                negative_cond=negative_cond,
-                negative_guidance_strength=(
-                    cfg.negative_guidance_strength
-                ),
-                negative_guidance_steps=cfg.negative_guidance_steps,
-                runtime_adapter_windows=_runtime_adapter_windows(plan),
-            )
-        return pipe.vae_decode(samples)
+    session = backend.prepare_render(
+        pipe,
+        RenderRequest(
+            cfg=cfg,
+            plan=plan,
+            prompt=prompt,
+            width=width,
+            height=height,
+            references=tuple(references),
+            reference_keys=reference_cache_keys,
+            subject_mask=subject_mask,
+        ),
+        stage=lambda name: _stage(timings, name, cfg, width, height),
+        say=say,
+    )
+    rendered_prompt = session.rendered_prompt
+    cond = session.conditioning
+    negative_cond = session.negative_conditioning
+    _sample_base = session.sample
 
     review = (
         cfg.resolve_anatomy_review()

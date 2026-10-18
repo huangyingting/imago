@@ -16,6 +16,7 @@ import type {
   VariationMode,
   Sampler,
   Scheduler,
+  ModelBackend,
 } from "../types/api";
 import type { Locale } from "../i18n";
 
@@ -49,22 +50,25 @@ export const MAX_LORAS = 16;
 export const MAX_LORA_STRENGTH = 10;
 
 export function isMossModel(model: string): boolean {
-  return model.toLowerCase() === "moss-image-sft" || isMossDmdModel(model);
+  return ["moss-image-sft", "moss_image_sft"].includes(model.toLowerCase()) || isMossDmdModel(model);
 }
 
 export function isMossDmdModel(model: string): boolean {
-  return model.toLowerCase() === "moss-image-sft-8-steps-dmd";
+  return ["moss-image-sft-8-steps-dmd", "moss_image_sft_dmd"].includes(model.toLowerCase());
 }
 
-export function clampSteps(value: number, model = ""): number {
-  if (isMossDmdModel(model)) return 8;
-  const moss = isMossModel(model);
+export function clampSteps(value: number, model = "", backend?: ModelBackend): number {
+  const fixed = backend ? backend.fixed_steps : isMossDmdModel(model) ? 8 : undefined;
+  if (fixed != null) return fixed;
+  const fullRange = backend
+    ? !backend.capabilities.includes("denoise.fast-4")
+    : isMossModel(model);
   if (!Number.isFinite(value)) {
-    return moss ? 50 : DEFAULT_COMPOSER_STEPS;
+    return backend?.default_steps ?? (fullRange ? 50 : DEFAULT_COMPOSER_STEPS);
   }
   return Math.min(
-    moss ? MAX_STEPS : MAX_COMPOSER_STEPS,
-    Math.max(moss ? 1 : MIN_COMPOSER_STEPS, Math.round(value)),
+    fullRange ? MAX_STEPS : MAX_COMPOSER_STEPS,
+    Math.max(fullRange ? 1 : MIN_COMPOSER_STEPS, Math.round(value)),
   );
 }
 
@@ -351,6 +355,7 @@ export interface GenerationValidation {
 }
 
 export interface GenerationValidationContext {
+  backend?: ModelBackend;
   identityEnabled?: boolean;
   structureControlAvailable?: boolean;
   structureControlReference?: IdentityReference | null;
@@ -2004,6 +2009,12 @@ export function validateGenerationForm(
   locale: Locale = "en-US",
   context: GenerationValidationContext = {},
 ): GenerationValidation {
+  const moss = context.backend
+    ? context.backend.family === "moss_image"
+    : isMossModel(values.model);
+  const dmd = context.backend
+    ? context.backend.family === "moss_image" && context.backend.variant === "dmd"
+    : isMossDmdModel(values.model);
   const errors: GenerationErrors = {};
   const prompt = values.prompt.trim();
   const params: NonNullable<JobSubmission["params"]> = {};
@@ -2070,8 +2081,8 @@ export function validateGenerationForm(
     );
     if (steps !== null) {
       const minimumSteps =
-        isMossDmdModel(values.model) ? 8 : isMossModel(values.model) ? 1 : values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS;
-      const maximumSteps = isMossDmdModel(values.model) ? 8 : isMossModel(values.model) ? MAX_STEPS : MAX_COMPOSER_STEPS;
+        context.backend?.fixed_steps ?? (dmd ? 8 : moss ? 1 : values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS);
+      const maximumSteps = context.backend?.fixed_steps ?? (dmd ? 8 : moss ? MAX_STEPS : MAX_COMPOSER_STEPS);
       if (steps < minimumSteps || steps > maximumSteps) {
         errors.steps =
           `Steps must be between ${minimumSteps} and ` +
@@ -2123,7 +2134,7 @@ export function validateGenerationForm(
   }
   const decodeVae = values.decodeVae?.trim() ?? "";
   if (decodeVae) {
-    if (isMossModel(values.model)) {
+    if (moss) {
       errors.decodeVae = "MOSS-Image-SFT uses its bundled FLUX.2 VAE.";
     } else if (
       decodeVae.length > 255 ||
@@ -2137,7 +2148,7 @@ export function validateGenerationForm(
       params.decode_vae = decodeVae;
     }
   }
-  if (isMossDmdModel(values.model)) {
+  if (dmd) {
     const protocol = "MOSS DMD requires 8 steps and CFG 1, without negative prompts.";
     if (Number(values.steps) !== 8) errors.steps = protocol;
     if (Number(values.cfg) !== 1) errors.cfg = protocol;
@@ -2522,7 +2533,7 @@ export function validateGenerationForm(
     errors.outputFormat = "Choose PNG, JPEG, or WebP.";
   }
   const enhancement = validateEnhancement(values, errors);
-  if (isMossModel(values.model)) {
+  if (moss) {
     const unsupported = "MOSS-Image-SFT does not support Krea-only features.";
     if (values.performanceMode !== "standard") errors.performanceMode = unsupported;
     if (values.variationMode !== "stable") errors.variationMode = unsupported;
@@ -2570,13 +2581,14 @@ export function validateGenerationForm(
 export function validateGenerationSettings(
   values: GenerationFormValues,
   locale: Locale = "en-US",
+  backend?: ModelBackend,
 ): GenerationSettingsValidation {
   const validation = validateGenerationForm({
     ...values,
     // Prompts are not persisted in recipes, so they must never block saving
     // an otherwise reusable settings snapshot.
     prompt: "recipe settings",
-  });
+  }, locale, { backend });
   const errors = { ...validation.errors };
   delete errors.prompt;
   if (!values.width.trim() || !values.height.trim()) {

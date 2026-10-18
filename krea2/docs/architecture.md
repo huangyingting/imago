@@ -49,7 +49,8 @@ flowchart TB
     end
 
     subgraph Inference
-        PIPE[pipeline.py]
+        BACKENDS[Backend registry and render sessions]
+        PIPE[Krea2 / MOSS runtime]
         EDIT[edit.py, enhancers.py, and negative_prompt.py]
         STAGES[tiled_redraw.py, seedvr2, blend.py]
     end
@@ -80,7 +81,8 @@ flowchart TB
     BATCH --> FLOW
     JOBS --> PLAN
     PLAN --> FLOW
-    FLOW --> PIPE
+    FLOW --> BACKENDS
+    BACKENDS --> PIPE
     FLOW --> EDIT
     FLOW --> STAGES
     PIPE --> LOAD
@@ -381,7 +383,7 @@ recipe revisions for the selected theme and expansion system prompt.
 
 ## Model architecture
 
-The primary model bundle consists of:
+The Krea 2 model bundle consists of:
 
 - Qwen3-VL text encoder for Krea 2 conditioning and optional image grounding;
 - single-stream Krea 2 diffusion transformer;
@@ -398,7 +400,9 @@ model-root/
   text_encoders/
   vae/
   loras/
+    _internal/
   upscale_models/
+  tokenizers/
   SEEDVR2/
 ```
 
@@ -409,12 +413,27 @@ device.
 
 ### Primary model cache
 
-The workflow caches the complete immutable primary model bundle by its full
-model configuration. A cache hit reuses loaded weights, LoRAs, and compiled
+The Krea2 backend (`backends/krea2.py`) owns the primary model cache and the
+shared text-encoder/VAE components; the workflow reaches them only through
+`resolve_backend(plan).runtime(...)`. It caches the complete immutable primary
+model bundle by its full model configuration. A cache hit reuses loaded weights, LoRAs, and compiled
 graphs. Changing a model identifier, LoRA set/strength, dtype, device, or
 quantization backend produces a distinct key.
 
-Theme expansion uses the same resident text encoder as image conditioning.
+MOSS SFT and its eight-step DMD variant have separate lazy runtime factories
+and bundle identities. Their bundle components use the same typed model-root
+layout; the managed DMD adapter lives under `loras/_internal/` and remains an
+unmerged FP32 side branch at strength 1. Neither MOSS variant accepts arbitrary
+creative LoRAs or Krea latent/reference controls.
+
+The residency manager measures lazily loaded backend components and admits an
+incoming render against its estimated weights and working set. Cross-backend
+eviction is budget-driven, not a model-name switch in the workflow. Cache release
+and the outer OOM handler still clear all backend runtimes, upscalers,
+restorers, inputs, SeedVR2, depth, and DLSS5NR resources.
+
+Theme expansion and descriptions keep the Krea Qwen3-VL conditioning helper;
+they do not replace the active diffusion backend.
 SeedVR2 has its own cache policy because it can offload or retain its DiT
 independently.
 
@@ -564,3 +583,82 @@ when the required device and checkpoints are present.
 
 The optional `tools/seedvr2_reference.py` check compares fixed tensors against
 the official SeedVR2 implementation. It is not a production dependency.
+
+## Multi-backend integration
+
+`krea2pipe.backends` provides `ModelBackend`, `BackendDescriptor`,
+`RenderRequest`, `RenderSession`, and a lazy process-wide registry. Built-in
+backend IDs are `krea2` (the default), `moss_image`, and `moss_image_dmd`.
+Descriptor discovery does not construct model runtimes. The shared model bundle
+catalog supplies backend identity and component paths; planning uses declared or
+template metadata without requiring installed weights. Existence and compatibility
+checks belong to preflight.
+
+This is a backend/storage integration, not the full image-program redesign.
+The existing flat `WorkflowConfig`, Studio authoring model, queue, output
+handling, and Krea-specific reference programs remain intact. No Z-Image or
+Qwen-Image runtime is registered. A typed `GenerationRequest` union, generic
+image-program graph, and replacement Studio are outside this scope.
+
+```mermaid
+flowchart TB
+    T[REST / MCP / CLI / batch] --> R[WorkflowConfig snapshot]
+    R --> V[Validation and preflight]
+    V --> P[ExecutionPlan with backend, bundle, guidance]
+    REG[BackendRegistry] --> V
+    REG --> C[Descriptors and bundle catalog]
+    P --> RES[Memory admission and residency]
+    RES --> B1[krea2 backend]
+    RES --> B2[moss_image backend]
+    RES --> B3[moss_image_dmd backend]
+    B1 & B2 & B3 --> F[Existing ordered finishing stages]
+    F --> M[Manifest with backend identity and component hashes]
+```
+
+### Backend seam
+
+A backend registers a factory under its id. `resolve_backend(plan)` selects the
+backend named by the plan's foundation (defaulting to `krea2`). For a
+single-pass render the workflow calls `backend.runtime(cfg, plan)`, then
+`backend.prepare_render(runtime, RenderRequest(...))`, which returns a
+`RenderSession` that encodes conditioning once and exposes `sample(seed)`
+returning a BHWC image in `[0, 1]`. Review retries, finishing, and manifests
+stay in the workflow. Multi-pass strategies use `backend.isolated_runtime`, and
+`release_models()` releases every instantiated backend.
+
+Planning is equally backend-scoped: `register_capabilities` binds a capability
+table to a pure render compiler returning `CompiledRender`. A backend cannot
+select another backend's conditioning or denoising contracts. Plan schema 2 adds
+foundation backend/bundle identity and explicit guidance to the fingerprint;
+historical schema 1 manifests remain historical records. Krea's configured,
+Fast, Explore, identity, style-reference, relay, and structure-control kernels
+retain their original schedules and adapter lifecycles.
+
+All backends share the existing pixel finishing order, including model upscale,
+SeedVR2, blend, cleanup, restoration, tonal balance, and DLSS5NR. DLSS still
+runs exactly once at its selected `before-upscale` or `final` position, leaves
+the raw base artifact intact, and retains its enhancement-cache-only OOM retry.
+Krea-only tiled redraw and ColorMatch remain gated by backend capabilities.
+
+### Layer ownership
+
+| Layer | Owns | Must not own |
+| --- | --- | --- |
+| Transport (`http_api`, `mcp_server`, `cli`, `batch`) | parsing, auth boundary, error mapping | business rules, model knowledge |
+| Configuration and validation | existing request snapshots, descriptor constraints and preflight | model loading |
+| Planning (`planning.py`) | strategy, capability contracts, denoise program, guidance mode, fingerprint | tensors, model classes |
+| Backend runtime (`backends/<id>/`) | model classes, latent format, conditioning, adapter key mapping, sampling protocol | queueing, persistence, HTTP |
+| Residency | measured components, incoming memory budgets and eviction | request semantics |
+| Finishing | existing pixel stages and Krea's tiled redraw | choosing the render backend |
+| Persistence (`jobs`, `metadata`, `recipes`) | versioned records with backend identity | validation rules |
+| Provisioning and catalog | bundles, assets, hashes, licenses, LoRA compatibility | runtime policy |
+| Assistant | prompt expansion, description, anatomy review | diffusion conditioning |
+
+### Backend regression coverage
+
+`tests/test_backends.py` exercises lazy registration, fake-backend rendering,
+ordered finishing, admission, and OOM eviction without loading weights.
+`tests/test_backend_planning.py` checks backend-scoped contracts and fingerprint
+identity. Existing workflow, finishing, performance, and relay tests continue
+to cover the main rendering paths. This integration does not introduce or claim
+golden-image/GPU parity suites.

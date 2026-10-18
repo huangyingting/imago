@@ -11,13 +11,20 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
+from .backends.render_planning import (
+    CompiledRender,
+    compile_krea2_render,
+    compile_standard_render,
+)
 from .loaders import LoraCatalogEntry
-from .moss import MODEL_NAME, is_moss_dmd_model, is_moss_model, validate_moss_settings
 
 
-PLAN_SCHEMA = 1
+PLAN_SCHEMA = 2
+DEFAULT_BACKEND_ID = "krea2"
+DEFAULT_BUNDLE_ID = "krea2"
+GUIDANCE_MODES = frozenset({"none", "cfg", "true_cfg", "krea2_negative"})
 PERFORMANCE_MODES = frozenset({"standard", "fast"})
 VARIATION_MODES = frozenset({"stable", "explore"})
 DISTILL_ADAPTER = (
@@ -32,6 +39,7 @@ STYLE_REFERENCE_ADAPTER_ID = "protocol.style-reference"
 
 
 class SupportsPlanning(Protocol):
+    model_root: str
     pipeline_profile: str
     profile_revision: int
     enhancement_preset: str
@@ -107,7 +115,7 @@ class CapabilityContract:
         }
 
 
-CAPABILITIES = {
+KREA2_CAPABILITIES = {
     item.capability_id: item
     for item in (
         CapabilityContract(
@@ -141,27 +149,6 @@ CAPABILITIES = {
             1,
             "render",
             "Two-pass generated-reference visual translation",
-        ),
-        CapabilityContract(
-            "denoise.moss-image",
-            1,
-            "denoise",
-            "MOSS flow Euler, shift 5, negative-branch block-22 skipping",
-            allowed_conditioning=("text",),
-            exact_sampler="euler",
-            exact_scheduler="moss",
-            allows_creative_adapters=False,
-        ),
-        CapabilityContract(
-            "denoise.moss-image-dmd-8",
-            1,
-            "denoise",
-            "Eight-step MOSS Euler/shift-5 with managed distillation LoRA, no CFG",
-            allowed_conditioning=("text",),
-            exact_sampler="euler",
-            exact_scheduler="moss",
-            exact_steps=8,
-            allows_creative_adapters=False,
         ),
         CapabilityContract(
             "denoise.standard",
@@ -210,6 +197,16 @@ CAPABILITIES = {
         ),
         *(
             CapabilityContract(
+                f"guidance.{name}", 1, "guidance", description,
+            )
+            for name, description in (
+                ("none", "Positive prediction only"),
+                ("cfg", "Classifier-free guidance"),
+                ("krea2-negative", "Weighted-negative guidance on early steps"),
+            )
+        ),
+        *(
+            CapabilityContract(
                 f"finish.{name}",
                 1,
                 "finish",
@@ -229,6 +226,103 @@ CAPABILITIES = {
         ),
     )
 }
+
+CAPABILITIES = KREA2_CAPABILITIES
+MOSS_IMAGE_CAPABILITIES = {
+    "conditioning.text": CapabilityContract(
+        "conditioning.text", 1, "conditioning",
+        "Literal Qwen3.5 text and JSON layout conditioning",
+    ),
+    "denoise.moss-image": CapabilityContract(
+        "denoise.moss-image", 1, "denoise",
+        "MOSS Euler/shift-5 with negative block 22 skipping",
+        allowed_conditioning=("text",),
+        exact_sampler="euler", exact_scheduler="moss",
+        allows_creative_adapters=False,
+    ),
+    **{
+        key: KREA2_CAPABILITIES[key]
+        for key in (
+            "guidance.none", "guidance.cfg", "finish.model-upscale",
+            "finish.seedvr2", "finish.blend", "finish.cleanup",
+            "finish.restoration", "finish.tonal-balance", "finish.dlss5",
+        )
+    },
+}
+MOSS_IMAGE_DMD_CAPABILITIES = {
+    **{
+        key: contract for key, contract in MOSS_IMAGE_CAPABILITIES.items()
+        if key not in {"guidance.cfg", "denoise.moss-image"}
+    },
+    "denoise.moss-image-dmd-8": CapabilityContract(
+        "denoise.moss-image-dmd-8", 1, "denoise",
+        "Managed eight-step MOSS DMD with no CFG",
+        allowed_conditioning=("text",),
+        exact_sampler="euler", exact_scheduler="moss", exact_steps=8,
+        allows_creative_adapters=False,
+    ),
+}
+
+
+def _compile_moss_render(cfg: SupportsPlanning) -> CompiledRender:
+    from .backends.moss_image.planning import compile_render
+
+    return compile_render(cfg)
+
+
+def _compile_moss_dmd_render(cfg: SupportsPlanning) -> CompiledRender:
+    from .backends.moss_image.planning import compile_dmd_render
+
+    return compile_dmd_render(cfg)
+
+
+_CAPABILITY_TABLES: dict[str, dict[str, CapabilityContract]] = {
+    "krea2": KREA2_CAPABILITIES,
+    "moss_image": MOSS_IMAGE_CAPABILITIES,
+    "moss_image_dmd": MOSS_IMAGE_DMD_CAPABILITIES,
+}
+_RENDER_PLANNERS: dict[str, Callable[[SupportsPlanning], CompiledRender]] = {
+    "krea2": compile_krea2_render,
+    "moss_image": _compile_moss_render,
+    "moss_image_dmd": _compile_moss_dmd_render,
+}
+
+
+def register_capabilities(
+    backend_id: str,
+    contracts: tuple[CapabilityContract, ...] | list[CapabilityContract],
+    *,
+    replace: bool = False,
+    render_planner: Callable[[SupportsPlanning], CompiledRender] = compile_standard_render,
+) -> None:
+    """Register a backend's contracts and pure render compiler together."""
+    if backend_id in _CAPABILITY_TABLES and not replace:
+        raise ValueError(f"capabilities for backend {backend_id!r} are already registered")
+    table = {}
+    for contract in contracts:
+        if contract.capability_id in table:
+            raise ValueError(
+                f"duplicate capability {contract.capability_id!r} for backend {backend_id!r}"
+            )
+        table[contract.capability_id] = contract
+    _CAPABILITY_TABLES[backend_id] = table
+    _RENDER_PLANNERS[backend_id] = render_planner
+
+
+def unregister_capabilities(backend_id: str) -> None:
+    if backend_id == DEFAULT_BACKEND_ID:
+        raise ValueError("the default backend's capabilities are permanent")
+    _CAPABILITY_TABLES.pop(backend_id, None)
+    _RENDER_PLANNERS.pop(backend_id, None)
+
+
+def capabilities_for(backend_id: str) -> dict[str, CapabilityContract]:
+    try:
+        return _CAPABILITY_TABLES[backend_id]
+    except KeyError:
+        raise ValueError(
+            f"no capability contracts registered for backend {backend_id!r}"
+        ) from None
 
 
 @dataclass(frozen=True)
@@ -291,6 +385,29 @@ class DenoisePhase:
 
 
 @dataclass(frozen=True)
+class GuidancePlan:
+    """The denoiser's positive/negative prediction composition."""
+
+    mode: str = "none"
+    scale: float = 1.0
+    negative_strength: float = 0.0
+    negative_steps: int = 0
+
+    def __post_init__(self) -> None:
+        if self.mode not in GUIDANCE_MODES:
+            raise ValueError(f"unknown guidance mode {self.mode!r}")
+
+    def as_json(self) -> dict[str, Any]:
+        payload = {"mode": self.mode, "scale": self.scale}
+        if self.mode == "krea2_negative":
+            payload.update(
+                negative_strength=self.negative_strength,
+                negative_steps=self.negative_steps,
+            )
+        return payload
+
+
+@dataclass(frozen=True)
 class DenoiseProgram:
     """One immutable schedule split into contiguous adapter phases."""
 
@@ -301,6 +418,7 @@ class DenoiseProgram:
     steps: int
     cfg: float
     phases: tuple[DenoisePhase, ...]
+    guidance: GuidancePlan = field(default_factory=GuidancePlan)
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -310,6 +428,7 @@ class DenoiseProgram:
             "scheduler": self.scheduler,
             "steps": self.steps,
             "cfg": self.cfg,
+            "guidance": self.guidance.as_json(),
             "phases": [phase.as_json() for phase in self.phases],
         }
 
@@ -339,9 +458,13 @@ class FoundationPlan:
     int8_backend: str
     static_adapters: tuple[AdapterPlan, ...] = ()
     runtime_adapters: tuple[AdapterPlan, ...] = ()
+    backend_id: str = DEFAULT_BACKEND_ID
+    bundle_id: str = DEFAULT_BUNDLE_ID
 
     def as_json(self) -> dict[str, Any]:
         return {
+            "backend": self.backend_id,
+            "bundle": self.bundle_id,
             "model": self.model,
             "text_encoder": self.text_encoder,
             "vae": self.vae,
@@ -451,7 +574,9 @@ class ExecutionPlan:
             "capabilities": [
                 {
                     "id": capability_id,
-                    "revision": CAPABILITIES[capability_id].revision,
+                    "revision": _capability_revision(
+                        self.render.foundation.backend_id, capability_id,
+                    ),
                 }
                 for capability_id in self.capability_ids
             ],
@@ -465,170 +590,51 @@ class ExecutionPlan:
         return payload
 
 
-def _conditioning(cfg: SupportsPlanning) -> tuple[str, str, tuple[str, ...]]:
-    if cfg.style_reference_enabled:
-        roles = tuple(
-            f"style-reference-{index}"
-            for index in range(1, len(cfg.style_reference_images) + 1)
-        )
-        return "single-pass", "style-reference", roles
-    if cfg.visual_relay_mode != "off":
-        return "visual-relay", "relay", ("generated-source",)
-    if cfg.structure_control_enabled:
-        return "structure-control", "structure", ("structure",)
-    if cfg.edit_enabled:
-        roles = ("scene", "subject") if getattr(cfg, "edit_scene_image", None) else ("subject",)
-        return "single-pass", "identity", roles
-    return "single-pass", "text", ()
+def _capability_revision(backend_id: str, capability_id: str) -> int | None:
+    contract = _CAPABILITY_TABLES.get(backend_id, {}).get(capability_id)
+    return contract.revision if contract is not None else None
 
 
-def _selected_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
-    result = []
-    edit_name = getattr(cfg, "edit_lora_name", None)
-    catalog = cfg.resolve_lora_catalog()
-    for name, strength in cfg.resolve_loras():
-        entry = catalog.get(name)
-        if name == edit_name:
-            role = "protocol"
-        elif entry is not None and entry.kind == "character":
-            role = "character"
-        elif entry is not None and entry.style_reference_compatible:
-            role = entry.kind
-        else:
-            role = "creative"
-        result.append(
-            AdapterPlan(
-                adapter_id=f"{role}.{name}",
-                model=name,
-                strength=float(strength),
-                role=role,
-                lifecycle="static-merge",
-            )
-        )
-    return tuple(result)
+def guidance_capability_id(mode: str) -> str:
+    return f"guidance.{mode.replace('_', '-')}"
 
 
-def _denoise_program(
-    cfg: SupportsPlanning,
-    strategy: str,
-    conditioning: str,
-    selected: tuple[AdapterPlan, ...],
-) -> tuple[DenoiseProgram, tuple[AdapterPlan, ...], tuple[AdapterPlan, ...]]:
-    if conditioning == "style-reference":
-        character_adapters = tuple(
-            item for item in selected if item.role == "character"
-        )
-        if len(character_adapters) > 1 or any(
-            item.role not in {"character", "control", "style"}
-            for item in selected
-        ):
+def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str) -> FoundationPlan:
+    from .bundles import bundle_id_for_model, declared_bundle, template_bundle
+
+    bundle_id = getattr(cfg, "bundle_id", None)
+    model = cfg.dit_model_name
+    text_encoder, vae = cfg.text_encoder_model_name, cfg.vae_name
+    decode_vae = cfg.decode_vae_name or vae
+    if backend_id == DEFAULT_BACKEND_ID:
+        bundle_id = bundle_id or bundle_id_for_model(model) or DEFAULT_BUNDLE_ID
+    else:
+        bundle_id = bundle_id or bundle_id_for_model(cfg.dit_model_name) or backend_id
+        bundle = declared_bundle(bundle_id)
+        if bundle is not None and bundle.backend != backend_id:
             raise ValueError(
-                "Style Reference supports at most one catalogued character "
-                "and only explicitly compatible LoRAs"
+                f"model bundle {bundle_id!r} belongs to {bundle.backend!r}, not {backend_id!r}"
             )
-        adapter = AdapterPlan(
-            STYLE_REFERENCE_ADAPTER_ID,
-            STYLE_REFERENCE_ADAPTER,
-            1.0,
-            "protocol",
-            "static-merge",
-        )
-        return (
-            DenoiseProgram(
-                "style-reference-8",
-                1,
-                cfg.sampler_name,
-                cfg.scheduler,
-                8,
-                1.0,
-                (DenoisePhase(0, 8),),
-            ),
-            (*selected, adapter),
-            (),
-        )
-    if cfg.performance_mode == "fast" and cfg.variation_mode == "explore":
-        raise ValueError("Explore variation requires Standard performance")
-    if cfg.performance_mode == "fast":
-        if strategy != "single-pass":
-            raise ValueError(
-                "Fast performance supports direct single-pass generation only"
-            )
-        if conditioning != "text":
-            raise ValueError("Fast performance supports text conditioning only")
-        if cfg.run_tiled_redraw:
-            raise ValueError(
-                "Fast performance does not support tiled redraw"
-            )
-        adapter = AdapterPlan(
-            "distillation.fast-4",
-            DISTILL_ADAPTER,
-            1.0,
-            "protocol",
-            "static-merge",
-        )
-        return (
-            DenoiseProgram(
-                "fast-4",
-                1,
-                "euler",
-                "simple",
-                4,
-                1.0,
-                (DenoisePhase(0, 4),),
-            ),
-            (*selected, adapter),
-            (),
-        )
-    if cfg.variation_mode == "explore":
-        if strategy != "single-pass":
-            raise ValueError(
-                "Explore variation supports direct single-pass generation only"
-            )
-        if conditioning != "text":
-            raise ValueError("Explore variation supports text conditioning only")
-        if cfg.run_tiled_redraw:
-            raise ValueError(
-                "Explore variation does not support tiled redraw"
-            )
-        if selected:
-            raise ValueError(
-                "Explore variation cannot be combined with creative or protocol LoRAs"
-            )
-        adapter = AdapterPlan(
-            SDA_ADAPTER_ID,
-            SDA_ADAPTER,
-            1.0,
-            "scheduled",
-            "runtime-gated",
-        )
-        return (
-            DenoiseProgram(
-                "explore-8",
-                1,
-                "euler",
-                "simple",
-                8,
-                1.0,
-                (
-                    DenoisePhase(0, 2, (SDA_ADAPTER_ID,)),
-                    DenoisePhase(2, 8),
-                ),
-            ),
-            (),
-            (adapter,),
-        )
-    return (
-        DenoiseProgram(
-            "configured",
-            1,
-            cfg.sampler_name,
-            cfg.scheduler,
-            cfg.steps,
-            cfg.cfg,
-            (DenoisePhase(0, cfg.steps),),
-        ),
-        selected,
-        (),
+        if bundle is not None:
+            model = bundle.model
+        bundle = bundle or template_bundle(backend_id)
+        if bundle is not None:
+            names = {component.role: component.name for component in bundle.components}
+            text_encoder = names.get("text_encoder", text_encoder)
+            vae = names.get("vae", vae)
+            decode_vae = names.get("decode_vae", vae)
+    return FoundationPlan(
+        model=model,
+        text_encoder=text_encoder,
+        vae=vae,
+        decode_vae=decode_vae,
+        dtype=str(cfg.dtype).removeprefix("torch."),
+        fp8_backend=cfg.fp8_backend,
+        int8_backend=cfg.int8_backend,
+        static_adapters=compiled.static_adapters,
+        runtime_adapters=compiled.runtime_adapters,
+        backend_id=backend_id,
+        bundle_id=bundle_id,
     )
 
 
@@ -685,12 +691,21 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
     if expected_start != plan.render.denoise.steps:
         raise ValueError("denoise phases must cover the complete schedule")
 
+    guidance_id = guidance_capability_id(plan.render.denoise.guidance.mode)
+    if guidance_id not in plan.capability_ids:
+        raise ValueError(
+            f"plan guidance {plan.render.denoise.guidance.mode!r} is not declared as a capability"
+        )
+    backend_id = plan.render.foundation.backend_id
+    contracts = capabilities_for(backend_id)
     slots: dict[str, str] = {}
     for capability_id in plan.capability_ids:
-        contract = CAPABILITIES.get(capability_id)
+        contract = contracts.get(capability_id)
         if contract is None:
-            raise ValueError(f"unknown capability {capability_id!r}")
-        if contract.slot in {"conditioning", "denoise", "render"}:
+            raise ValueError(
+                f"capability {capability_id!r} is not registered for backend {backend_id!r}"
+            )
+        if contract.slot in {"conditioning", "denoise", "render", "guidance"}:
             previous = slots.setdefault(contract.slot, capability_id)
             if previous != capability_id:
                 raise ValueError(
@@ -727,6 +742,7 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
 
 def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     """Compile a validated immutable plan from one workflow snapshot."""
+    from .bundles import backend_for_model
 
     if cfg.performance_mode not in PERFORMANCE_MODES:
         choices = ", ".join(sorted(PERFORMANCE_MODES))
@@ -735,23 +751,13 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
         choices = ", ".join(sorted(VARIATION_MODES))
         raise ValueError(f"variation-mode must be one of: {choices}")
 
-    strategy, conditioning, roles = _conditioning(cfg)
-    moss = is_moss_model(cfg.dit_model_name)
-    dmd = is_moss_dmd_model(cfg.dit_model_name)
-    component_model = MODEL_NAME if dmd else cfg.dit_model_name
-    if moss:
-        validate_moss_settings(cfg)
-        denoise = DenoiseProgram(
-            "moss-image-dmd-8" if dmd else "moss-image",
-            1, "euler", "moss", cfg.steps, cfg.cfg,
-            (DenoisePhase(0, cfg.steps),),
-        )
-        static_adapters, runtime_adapters = (), ()
-    else:
-        selected = _selected_adapters(cfg)
-        denoise, static_adapters, runtime_adapters = _denoise_program(
-            cfg, strategy, conditioning, selected,
-        )
+    backend_id = getattr(cfg, "backend_id", None) or backend_for_model(
+        cfg.model_root, cfg.dit_model_name,
+    )
+    capabilities_for(backend_id)
+    compiled = _RENDER_PLANNERS[backend_id](cfg)
+    strategy, conditioning, roles = compiled.strategy, compiled.conditioning, compiled.roles
+    denoise = compiled.denoise
     width, height = cfg.resolve_size()
     capability_ids = [
         (
@@ -762,6 +768,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
         f"denoise.{denoise.program_id}"
         if denoise.program_id != "configured"
         else "denoise.standard",
+        guidance_capability_id(denoise.guidance.mode),
     ]
     finish = _finish(cfg)
     capability_ids.extend(f"finish.{stage.stage_id}" for stage in finish)
@@ -783,17 +790,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
         ),
         render=RenderPlan(
             strategy,
-            FoundationPlan(
-                model=cfg.dit_model_name,
-                text_encoder=f"{component_model}/text_encoder" if moss else cfg.text_encoder_model_name,
-                vae=f"{component_model}/vae" if moss else cfg.vae_name,
-                decode_vae=f"{component_model}/vae" if moss else cfg.decode_vae_name or cfg.vae_name,
-                dtype=str(cfg.dtype).removeprefix("torch."),
-                fp8_backend=cfg.fp8_backend,
-                int8_backend=cfg.int8_backend,
-                static_adapters=static_adapters,
-                runtime_adapters=runtime_adapters,
-            ),
+            _foundation(cfg, compiled, backend_id),
             ConditioningPlan(conditioning, reference_roles=roles),
             denoise,
         ),

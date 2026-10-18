@@ -32,7 +32,8 @@ from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
-from .moss import is_moss_model, require_bundle
+from .backends.registry import descriptor_for
+from .bundles import backend_for_model
 from .planning import (
     STYLE_REFERENCE_ADAPTER,
     resolve_execution_plan,
@@ -306,7 +307,8 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{option} must be true or false")
-    if not is_moss_model(cfg.dit_model_name):
+    descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
+    if "krea2_negative" in descriptor.guidance_modes:
         validate_negative_prompt(cfg.negative_prompt)
     loaders.normalize_model_root(cfg.model_root)
     _positive(cfg.batch_size, "batch-size")
@@ -401,9 +403,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             )
     if cfg.sampler_name not in sampling.SAMPLERS:
         raise ValueError(f"unsupported sampler {cfg.sampler_name!r}")
-    if cfg.scheduler not in sampling.SCHEDULERS and not (
-        cfg.scheduler == "moss" and is_moss_model(cfg.dit_model_name)
-    ):
+    if cfg.scheduler not in descriptor.schedulers:
         raise ValueError(f"unsupported scheduler {cfg.scheduler!r}")
     if not 0 <= cfg.seed_variance_strength <= 100:
         raise ValueError("seed-variance-strength must be between 0 and 100")
@@ -1076,12 +1076,19 @@ def style_reference_models_available(cfg: WorkflowConfig) -> bool:
 
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
-    if is_moss_model(cfg.dit_model_name):
-        resolve_execution_plan(cfg)
-        require_bundle(cfg.dit_model_name, cfg.model_root)
+    from .backends.assets import BundleValidationBackend
+    from .backends.registry import resolve_backend
+    from .bundles import declared_bundle
+
+    plan = resolve_execution_plan(cfg)
+    backend = resolve_backend(plan)
+    if isinstance(backend, BundleValidationBackend):
+        bundle = declared_bundle(plan.render.foundation.bundle_id)
+        if bundle is None:
+            raise ValueError("the selected backend requires a declared model bundle")
+        backend.validate_assets(cfg.model_root, bundle)
         validate_enhancement_models(cfg)
         return
-    plan = resolve_execution_plan(cfg)
     foundation = plan.render.foundation
     adapters = (
         *foundation.static_adapters,

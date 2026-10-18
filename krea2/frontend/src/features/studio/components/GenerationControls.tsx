@@ -38,14 +38,29 @@ export function GenerationControls({
   values, options, styleReferenceEnabled, onFieldChange, onPerformanceChange,
   onVariationChange, onRandomizeSeed, onBlur, errorFor, text: c,
 }: Props) {
-  const moss = isMossModel(values.model);
-  const dmd = isMossDmdModel(values.model);
+  const backend = options?.model_backends?.[values.model];
+  const moss = backend ? backend.family === "moss_image" : isMossModel(values.model);
+  const dmd = backend ? backend.variant === "dmd" : isMossDmdModel(values.model);
+  const fixedSteps = backend ? backend.fixed_steps : dmd ? 8 : undefined;
+  const fullStepRange = backend
+    ? !backend.capabilities.includes("denoise.fast-4")
+    : moss;
+  const fastAvailable = backend
+    ? backend.capabilities.includes("denoise.fast-4")
+    : !moss;
+  const exploreAvailable = backend
+    ? backend.capabilities.includes("denoise.explore-8")
+    : !moss;
+  const cfgAvailable = backend ? backend.guidance_modes.includes("cfg") : !dmd;
+  const decodeVaeAvailable = backend ? backend.backend_params.includes("decode_vae") : !moss;
+  const samplers = backend?.samplers ?? SAMPLERS.filter((sampler) => !moss || sampler === "euler");
+  const schedulers = backend?.schedulers ?? SCHEDULERS.filter((scheduler) => moss ? scheduler === "moss" : scheduler !== "moss");
   const fixedMode = values.performanceMode === "fast" ? "Fast"
     : values.variationMode === "explore" ? "Explore" : null;
   const steps = fixedMode === "Fast" ? 4 : fixedMode === "Explore" ? 8
-    : clampSteps(Number(values.steps) || (moss ? 50 : DEFAULT_COMPOSER_STEPS), values.model);
-  const minimumSteps = dmd ? 8 : moss ? 1 : fixedMode === "Fast" ? 4 : MIN_COMPOSER_STEPS;
-  const samplingLocked = fixedMode !== null || dmd;
+    : clampSteps(Number(values.steps) || (backend?.default_steps ?? (moss ? 50 : DEFAULT_COMPOSER_STEPS)), values.model, backend);
+  const minimumSteps = fixedSteps ?? (fullStepRange ? 1 : fixedMode === "Fast" ? 4 : MIN_COMPOSER_STEPS);
+  const samplingLocked = fixedMode !== null || fixedSteps != null;
   const modelChoices = options?.models ?? [];
   const decodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
   const modelHint = options
@@ -83,7 +98,7 @@ export function GenerationControls({
               key={mode} type="button"
               className={`segmented__option ${values.performanceMode === mode ? "is-active" : ""}`}
               aria-pressed={values.performanceMode === mode}
-              disabled={styleReferenceEnabled || moss}
+              disabled={styleReferenceEnabled || !fastAvailable}
               onClick={() => onPerformanceChange(mode)}
             >
               {c(mode === "fast" ? "Fast" : "Standard")}
@@ -107,7 +122,7 @@ export function GenerationControls({
               key={mode} type="button"
               className={`segmented__option ${values.variationMode === mode ? "is-active" : ""}`}
               aria-pressed={values.variationMode === mode}
-              disabled={styleReferenceEnabled || moss}
+              disabled={styleReferenceEnabled || !exploreAvailable}
               onClick={() => onVariationChange(mode)}
             >
               {c(mode === "explore" ? "Explore" : "Stable")}
@@ -134,7 +149,7 @@ export function GenerationControls({
         <div className="generation-settings__steps">
           <input
             id="steps" className="slider" type="range"
-            min={minimumSteps} max={dmd ? 8 : moss ? MAX_STEPS : MAX_COMPOSER_STEPS} step={1}
+            min={minimumSteps} max={fixedSteps ?? (fullStepRange ? MAX_STEPS : MAX_COMPOSER_STEPS)} step={1}
             disabled={samplingLocked || styleReferenceEnabled}
             value={steps}
             onChange={(event) => onFieldChange("steps", event.target.value)}
@@ -172,23 +187,22 @@ export function GenerationControls({
         )}
         <Field id="sampler" label={c("Sampler")} inline error={errorFor("sampler")}>
           <Select
-            id="sampler" compact disabled={samplingLocked || moss}
+            id="sampler" compact disabled={samplingLocked || samplers.length === 1}
             value={values.sampler}
             invalid={Boolean(errorFor("sampler"))}
             describedBy={description("sampler", errorFor("sampler"))}
             onChange={(value) => onFieldChange("sampler", value as GenerationFormValues["sampler"])}
-            options={SAMPLERS.map((sampler) => ({ value: sampler, label: sampler }))}
+            options={samplers.map((sampler) => ({ value: sampler, label: sampler }))}
           />
         </Field>
         <Field id="scheduler" label={c("Scheduler")} inline error={errorFor("scheduler")}>
           <Select
-            id="scheduler" compact disabled={samplingLocked || moss}
+            id="scheduler" compact disabled={samplingLocked || schedulers.length === 1}
             value={values.scheduler}
             invalid={Boolean(errorFor("scheduler"))}
             describedBy={description("scheduler", errorFor("scheduler"))}
             onChange={(value) => onFieldChange("scheduler", value as GenerationFormValues["scheduler"])}
-            options={SCHEDULERS.filter((scheduler) => moss || scheduler !== "moss")
-              .map((scheduler) => ({ value: scheduler, label: scheduler }))}
+            options={schedulers.map((scheduler) => ({ value: scheduler, label: scheduler }))}
           />
         </Field>
         <Field
@@ -196,8 +210,8 @@ export function GenerationControls({
           hint={c("Must be 1 when negative guidance is enabled.")}
         >
           <input
-            id="cfg" type="number" inputMode="decimal" min="0.01" step="0.1"
-            disabled={samplingLocked || styleReferenceEnabled}
+            id="cfg" type="number" inputMode="decimal" min={backend?.minimum_cfg ?? 0.01} step="0.1"
+            disabled={samplingLocked || styleReferenceEnabled || !cfgAvailable}
             value={values.cfg}
             onChange={(event) => onFieldChange("cfg", event.target.value)}
             onBlur={() => onBlur("cfg")}
@@ -206,7 +220,7 @@ export function GenerationControls({
             aria-describedby={description("cfg", errorFor("cfg"), c("Must be 1 when negative guidance is enabled."))}
           />
         </Field>
-        {!moss && <Field
+        {decodeVaeAvailable && <Field
           id="decode-vae" label={c("Decode VAE")} inline error={errorFor("decodeVae")}
           hint={c("Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.")}
         >

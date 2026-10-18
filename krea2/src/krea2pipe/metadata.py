@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 from struct import error as StructError
-from typing import TYPE_CHECKING, Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence, runtime_checkable
 
 import torch
 from PIL import Image
@@ -27,6 +27,13 @@ READABLE_SCHEMA_VERSIONS = frozenset(
     {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SCHEMA_VERSION}
 )
 PNG_KEY = "krea2pipe"
+
+
+@runtime_checkable
+class _BackendMetadata(Protocol):
+    def generation_metadata(
+        self, cfg: WorkflowConfig, plan: ExecutionPlan | None = None,
+    ) -> dict[str, Any]: ...
 
 
 def _model_id(name: str) -> str:
@@ -459,36 +466,27 @@ def build_generation_manifest(
             "quality": cfg.quality,
         },
     }
-    from .moss import (
-        DMD_REPO, DMD_REVISION, MODEL_NAME, MODEL_REVISION,
-        is_moss_dmd_model, is_moss_model,
-    )
+    from .backends.registry import get_backend
+    from .bundles import backend_for_model, bundle_id_for_model, declared_bundle
 
-    if is_moss_model(cfg.dit_model_name):
-        dmd = is_moss_dmd_model(cfg.dit_model_name)
-        model = MODEL_NAME if dmd else _model_id(cfg.dit_model_name)
-        manifest["models"].update(
-            text_encoder=f"{model}/text_encoder",
-            vae=f"{model}/vae",
-            decode_vae=f"{model}/vae",
-        )
-        manifest["base"]["moss_image"] = {
-            "revision": MODEL_REVISION,
-            "shift": 5.0,
-            "uncond_skip_layers": [] if dmd else [22],
-            "max_sequence_length": 4096,
-            "noise_dtype": "float32",
-            "vae_dtype": "float32",
-        }
-        if dmd:
-            manifest["base"]["moss_image"]["distillation"] = {
-                "repo": DMD_REPO,
-                "revision": DMD_REVISION,
-                "file": "lora.safetensors",
-                "strength": 1.0,
-                "dtype": "float32",
-                "merged": False,
-            }
+    backend_id = (
+        execution_plan.render.foundation.backend_id
+        if execution_plan is not None
+        else backend_for_model(cfg.model_root, cfg.dit_model_name)
+    )
+    backend = get_backend(backend_id)
+    manifest["backend"] = {
+        "id": backend_id,
+        "family": backend.descriptor.family,
+        "version": backend.descriptor.version,
+    }
+    bundle = declared_bundle(bundle_id_for_model(cfg.dit_model_name))
+    if bundle is not None:
+        manifest["model_bundle"] = bundle.as_json()
+    if isinstance(backend, _BackendMetadata):
+        metadata = backend.generation_metadata(cfg, execution_plan)
+        manifest["models"].update(metadata["models"])
+        manifest["base"].update(metadata["base"])
     if execution_plan is not None:
         manifest["execution_plan"] = execution_plan.as_json()
     return manifest

@@ -6,6 +6,9 @@ import pytest
 import torch
 
 from krea2pipe import loaders, moss, workflow
+from krea2pipe.backends.configuration import RuntimeEnvironment
+from krea2pipe.backends.moss_image import MossBackend, MossRuntime, model_config
+from krea2pipe.bundles import declared_bundle
 from krea2pipe.jobs import InvalidJobRequest, JobParameters
 from krea2pipe.metadata import build_generation_manifest
 from krea2pipe.models.moss_image import MOSSImageTransformer, moss_sigmas
@@ -13,6 +16,41 @@ from krea2pipe.pipeline import Krea2Models
 from krea2pipe.planning import resolve_execution_plan
 from krea2pipe.recipes import InvalidRecipeRequest, RecipeStore, normalize_settings
 from krea2pipe.validation import validate_models, validate_settings
+
+
+def install_shared_bundle(root, bundle_id):
+    selected = declared_bundle(bundle_id)
+    configs = {
+        "dit": {"_class_name": "MOSSImageTransformer"},
+        "text_encoder": {"model_type": "qwen3_5"},
+        "vae": {"_class_name": "AutoencoderKLFlux2"},
+    }
+    for component in selected.components:
+        for path in component.paths(str(root)):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.name == "config.json":
+                path.write_text(json.dumps(configs[component.role]))
+            elif path.name.endswith(".index.json"):
+                path.write_text(json.dumps({
+                    "weight_map": {
+                        f"weight.{index}": filename
+                        for index, filename in enumerate(component.files)
+                        if filename.endswith(".safetensors")
+                    },
+                }))
+            else:
+                path.write_bytes(b"test asset")
+    return root / selected.component("dit").asset
+
+
+@pytest.fixture
+def shared_bundle(tmp_path):
+    return install_shared_bundle(tmp_path, "moss-image-sft")
+
+
+@pytest.fixture
+def shared_dmd_bundle(shared_bundle):
+    return install_shared_bundle(shared_bundle.parents[1], "moss-image-sft-dmd")
 
 
 def moss_config(**updates):
@@ -47,16 +85,17 @@ def bundle(tmp_path):
     return root
 
 
-def test_moss_bundle_catalog_and_preflight_do_not_require_krea_weights(bundle):
-    root = str(bundle.parents[1])
+def test_moss_bundle_catalog_and_preflight_do_not_require_krea_weights(shared_bundle):
+    root = str(shared_bundle.parents[1])
     cfg = moss_config(model_root=root)
-    assert loaders.available_generation_models(root) == [moss.MODEL_NAME]
-    assert loaders.require_generation_model(moss.MODEL_NAME, root) == str(bundle)
+    assert loaders.available_generation_models(root) == [moss.SHARED_MODEL_NAME]
+    assert loaders.require_generation_model(moss.MODEL_NAME, root) == str(shared_bundle)
+    assert loaders.require_generation_model(moss.SHARED_MODEL_NAME, root) == str(shared_bundle)
     validate_settings(cfg)
     validate_models(cfg)
-    (bundle / "vae" / "diffusion_pytorch_model.safetensors").unlink()
+    (shared_bundle.parents[1] / "vae/moss_image_flux2/diffusion_pytorch_model.safetensors").unlink()
     assert loaders.available_generation_models(root) == []
-    with pytest.raises(FileNotFoundError, match="MOSS weight shard"):
+    with pytest.raises(FileNotFoundError, match="MOSS model bundle is incomplete"):
         validate_models(cfg)
 
 
@@ -102,8 +141,9 @@ def test_moss_plan_and_job_defaults_are_model_specific():
     plan = resolve_execution_plan(cfg)
     assert (plan.render.denoise.steps, plan.render.denoise.cfg) == (50, 3)
     assert plan.render.denoise.program_id == "moss-image"
-    assert plan.render.foundation.text_encoder == "MOSS-Image-SFT/text_encoder"
-    assert plan.render.foundation.vae == plan.render.foundation.decode_vae == "MOSS-Image-SFT/vae"
+    assert plan.render.foundation.model == moss.SHARED_MODEL_NAME
+    assert plan.render.foundation.text_encoder == "moss_image_qwen35_9b"
+    assert plan.render.foundation.vae == plan.render.foundation.decode_vae == "moss_image_flux2"
     assert not plan.render.foundation.static_adapters
     assert "decode_vae" not in JobParameters.effective_json(cfg)
     with pytest.raises(InvalidJobRequest, match="sampler=euler"):
@@ -122,14 +162,20 @@ def dmd_bundle(bundle):
     return root
 
 
-def test_dmd_catalog_requires_adapter_and_complete_official_base(dmd_bundle, bundle):
-    root = str(bundle.parents[1])
-    assert set(loaders.available_generation_models(root)) == set(moss.MODEL_NAMES)
-    pipe = moss.MossPipeline(Krea2Models(
-        dit_model_name=moss.DMD_NAME, model_root=root, device="cpu",
-    ))
-    assert pipe.base_root == bundle and pipe.root == dmd_bundle
-    (bundle / "vae" / "diffusion_pytorch_model.safetensors").unlink()
+def test_dmd_catalog_requires_adapter_and_complete_official_base(shared_dmd_bundle, shared_bundle):
+    root = str(shared_bundle.parents[1])
+    assert set(loaders.available_generation_models(root)) == {
+        moss.SHARED_MODEL_NAME, moss.SHARED_DMD_NAME,
+    }
+    cfg = moss_config(dit_model_name=moss.DMD_NAME, model_root=root, steps=8, cfg=1)
+    models = model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg))
+    assert models.dit == shared_dmd_bundle
+    adapter = models.adapters[0][0]
+    assert adapter.parent.name == "_internal"
+    adapter.unlink()
+    assert loaders.available_generation_models(root) == [moss.SHARED_MODEL_NAME]
+    adapter.write_bytes(b"test adapter")
+    (shared_bundle.parents[1] / "vae/moss_image_flux2/diffusion_pytorch_model.safetensors").unlink()
     assert loaders.available_generation_models(root) == []
 
 
@@ -139,10 +185,10 @@ def test_dmd_family_switch_defaults_and_metadata():
     assert (dmd.steps, dmd.cfg, dmd.negative_prompt) == (8, 1, "")
     plan = resolve_execution_plan(dmd)
     assert plan.render.denoise.program_id == "moss-image-dmd-8"
-    assert plan.render.foundation.text_encoder == "MOSS-Image-SFT/text_encoder"
+    assert plan.render.foundation.text_encoder == "moss_image_qwen35_9b"
     assert "decode_vae" not in JobParameters.effective_json(dmd)
     manifest = build_generation_manifest(dmd, "a poster", 1024, 1024, execution_plan=plan)
-    assert manifest["models"]["decode_vae"] == "MOSS-Image-SFT/vae"
+    assert manifest["models"]["decode_vae"] == "moss_image_flux2"
     protocol = manifest["base"]["moss_image"]
     assert protocol["uncond_skip_layers"] == []
     assert protocol["distillation"]["revision"] == moss.DMD_REVISION
@@ -228,15 +274,15 @@ def test_dmd_euler_uses_eight_evaluations_and_no_negative_branch(dmd_bundle):
 def test_moss_metadata_records_actual_components_and_sampling_protocol():
     cfg = moss_config()
     manifest = build_generation_manifest(cfg, "a poster", 1024, 1024)
-    assert manifest["models"]["text_encoder"] == "MOSS-Image-SFT/text_encoder"
-    assert manifest["models"]["decode_vae"] == "MOSS-Image-SFT/vae"
+    assert manifest["models"]["text_encoder"] == "moss_image_qwen35_9b"
+    assert manifest["models"]["decode_vae"] == "moss_image_flux2"
     assert manifest["base"]["moss_image"]["uncond_skip_layers"] == [22]
     assert manifest["base"]["moss_image"]["shift"] == 5
 
 
 @pytest.mark.parametrize(
     ("profile", "model", "steps", "cfg_value"),
-    [("moss-image-sft", moss.MODEL_NAME, 50, 3), ("moss-image-sft-dmd", moss.DMD_NAME, 8, 1)],
+    [("moss-image-sft", moss.SHARED_MODEL_NAME, 50, 3), ("moss-image-sft-dmd", moss.SHARED_DMD_NAME, 8, 1)],
 )
 def test_moss_cli_profile_round_trip(tmp_path, profile, model, steps, cfg_value):
     from krea2pipe.cli import config_from_args, main, parse_args
@@ -258,7 +304,7 @@ def test_moss_recipes_preserve_steps_and_bundled_vae(tmp_path):
     assert normalized["params"]["steps"] == runtime.steps == 50
     assert "decode_vae" not in normalized["params"]
     store = RecipeStore(tmp_path, initial_config=cfg)
-    assert store.resolve_default(cfg).dit_model_name == moss.MODEL_NAME
+    assert store.resolve_default(cfg).dit_model_name == moss.SHARED_MODEL_NAME
     created = store.create({
         "name": "MOSS layout",
         **settings,
@@ -279,18 +325,42 @@ def test_moss_recipes_preserve_steps_and_bundled_vae(tmp_path):
             normalize_settings({"params": {**settings["params"], **params}})
 
 
-def test_moss_cache_switching_releases_previous_foundation(bundle, monkeypatch):
-    cfg = moss_config(model_root=str(bundle.parents[1]))
-    monkeypatch.setattr(workflow, "_PIPELINES", {})
-    pipe = workflow._cached_pipeline(cfg)
-    assert isinstance(pipe, moss.MossPipeline)
-    assert workflow._cached_pipeline(cfg) is pipe
-    pipe._dit = object()
-    pipe._text_encoder = object()
-    krea = workflow._cached_pipeline(replace(cfg, dit_model_name="krea.safetensors"))
-    assert not isinstance(krea, moss.MossPipeline)
-    assert pipe._dit is None and pipe._text_encoder is None
-    assert len(workflow._PIPELINES) == 1
+def test_moss_cache_preserves_models_until_memory_pressure(shared_bundle):
+    from krea2pipe.residency import MemoryReservation, ResidencyManager
+
+    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
+    manager = ResidencyManager(budget_bytes=32)
+    backend = MossBackend(residency=manager)
+    plan = resolve_execution_plan(cfg)
+    runtime = backend.runtime(cfg, plan)
+    assert backend.runtime(cfg, plan) is runtime
+    runtime._dit = torch.nn.Linear(1, 1, bias=False)
+    runtime._text_encoder = torch.nn.Linear(1, 1, bias=False)
+    manager.activate("other", MemoryReservation("other", "small", 4, 4, keep_foreign=True))
+    assert runtime._dit is not None and runtime._text_encoder is not None
+    manager.activate("other", MemoryReservation("other", "medium", 28, 0, keep_foreign=True))
+    assert runtime._dit is None and runtime._text_encoder is not None
+    manager.activate("other", MemoryReservation("other", "large", 29, 0, keep_foreign=True))
+    assert runtime._dit is None and runtime._text_encoder is None
+    assert backend.runtime(cfg, plan) is runtime
+    assert {key.role for key in manager._residents} == {"dit", "text_encoder", "vae"}
+
+
+def test_native_cache_identity_covers_every_shard_config_and_managed_adapter(shared_dmd_bundle):
+    cfg = moss_config(
+        dit_model_name=moss.SHARED_DMD_NAME, steps=8, cfg=1,
+        model_root=str(shared_dmd_bundle.parents[1]),
+    )
+    plan = resolve_execution_plan(cfg)
+    environment = RuntimeEnvironment.from_config(cfg)
+    bundle = declared_bundle(plan.render.foundation.bundle_id)
+    for component in bundle.components:
+        for path in component.paths(cfg.model_root):
+            before = model_config(environment, plan)
+            original = path.read_bytes()
+            path.write_bytes(original + b"\n")
+            assert model_config(environment, plan) != before, path
+            path.write_bytes(original)
 
 
 def test_moss_workflow_loads_dit_after_text_encoder_without_prefetch(monkeypatch):
@@ -303,19 +373,12 @@ def test_moss_workflow_loads_dit_after_text_encoder_without_prefetch(monkeypatch
             calls.append("dit")
             return object()
 
-        def encode_prompt(self, prompt):
+        def encode(self, prompt):
             calls.append(prompt)
             return torch.zeros(1, 3, 16)
 
-        encode_prompt_weighted = encode_prompt
-        empty_latent = staticmethod(moss.MossPipeline.empty_latent)
-
         def sample(self, *_args, **_kwargs):
             self.dit
-            return torch.zeros(1, 128, 2, 2)
-
-        @staticmethod
-        def vae_decode(_latent):
             return torch.zeros(1, 32, 32, 3)
 
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
@@ -349,13 +412,12 @@ def test_moss_token_limit_rejects_instead_of_truncating_layout(bundle):
             assert "truncation" not in kwargs
             return Tokens(input_ids=torch.ones(1, 4097))
 
-    pipe = moss.MossPipeline(Krea2Models(
-        dit_model_name=moss.MODEL_NAME, model_root=str(bundle.parents[1]), device="cpu",
-    ))
+    cfg = moss_config(model_root=str(bundle.parents[1]))
+    pipe = MossRuntime(model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg)))
     pipe._tokenizer = Tokenizer()
     pipe._text_encoder = object()
     with pytest.raises(ValueError, match="4096 tokens"):
-        pipe.encode_prompt('{"items":[{"text":"KEEP ME"}]}')
+        pipe.encode('{"items":[{"text":"KEEP ME"}]}')
 
 
 def tiny_dit():

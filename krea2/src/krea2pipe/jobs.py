@@ -1414,19 +1414,18 @@ class JobParameters:
             "prompt_index": None,
             "prompt_seed": None,
         }
-        from .moss import is_moss_dmd_model, is_moss_model
+        from .backends.registry import descriptor_for
+        from .bundles import backend_for_model
 
-        if self.model is not None and (
-            is_moss_model(self.model) != is_moss_model(base.dit_model_name)
-            or is_moss_dmd_model(self.model) != is_moss_dmd_model(base.dit_model_name)
-        ):
-            moss = is_moss_model(self.model)
-            dmd = is_moss_dmd_model(self.model)
+        current_backend = backend_for_model(base.model_root, base.dit_model_name)
+        selected_backend = backend_for_model(base.model_root, self.model)
+        if self.model is not None and selected_backend != current_backend:
+            descriptor = descriptor_for(selected_backend)
             updates.update(
-                steps=50 if moss and not dmd else 8,
-                cfg=3.0 if moss and not dmd else 1.0,
-                sampler_name="euler" if moss else "er_sde",
-                scheduler="moss" if moss else "simple",
+                steps=descriptor.default_steps,
+                cfg=descriptor.default_cfg,
+                sampler_name=descriptor.default_sampler,
+                scheduler=descriptor.default_scheduler,
                 performance_mode="standard",
                 variation_mode="stable",
                 loras=[],
@@ -1444,7 +1443,7 @@ class JobParameters:
                 prompt_adherence_strength=0.0,
                 prompt_adherence_text_scale=1.0,
             )
-            if dmd:
+            if "cfg" not in descriptor.guidance_modes:
                 updates["negative_prompt"] = ""
         for name in (
             "seed",
@@ -1563,7 +1562,7 @@ class JobParameters:
 
     @staticmethod
     def effective_json(cfg: WorkflowConfig) -> dict[str, Any]:
-        from .moss import is_moss_model
+        from .backends.registry import descriptor_for
 
         width, height = cfg.resolve_size()
         plan = resolve_execution_plan(cfg)
@@ -1583,7 +1582,7 @@ class JobParameters:
             ),
             **(
                 {"decode_vae": Path(plan.render.foundation.decode_vae).expanduser().name}
-                if not is_moss_model(cfg.dit_model_name) else {}
+                if "decode_vae" in descriptor_for(plan.render.foundation.backend_id).backend_params else {}
             ),
             "negative_prompt": cfg.negative_prompt,
             "negative_guidance_strength": cfg.negative_guidance_strength,

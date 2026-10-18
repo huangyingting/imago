@@ -23,14 +23,20 @@ DMD_NAME = "MOSS-Image-SFT-8-steps-dmd"
 DMD_REPO = "lodestones/MOSS-Image-SFT-8-steps-dmd"
 DMD_REVISION = "f95df83b5e90ae91ea412434b3f9b7f1c8c6314f"
 MODEL_NAMES = (MODEL_NAME, DMD_NAME)
+SHARED_MODEL_NAME = "moss_image_sft"
+SHARED_DMD_NAME = "moss_image_sft_dmd"
 
 
 def is_moss_dmd_model(name: str) -> bool:
-    return Path(name).name.casefold() == DMD_NAME.casefold()
+    return Path(name).name.casefold() in {DMD_NAME.casefold(), SHARED_DMD_NAME}
 
 
 def is_moss_model(name: str) -> bool:
-    return Path(name).name.casefold() in {model.casefold() for model in MODEL_NAMES}
+    return Path(name).name.casefold() in {
+        *(model.casefold() for model in MODEL_NAMES),
+        SHARED_MODEL_NAME,
+        SHARED_DMD_NAME,
+    }
 
 
 def require_bundle(name: str, model_root: str) -> Path:
@@ -97,36 +103,10 @@ def require_bundle(name: str, model_root: str) -> Path:
 
 
 def validate_moss_settings(cfg: WorkflowConfig) -> None:
-    """Never reuse Krea-only adapters, latents, or sampling programs on MOSS."""
-    unsupported = {
-        "LoRAs": any(strength for _, strength in cfg.loras),
-        "Identity Edit": cfg.edit_enabled,
-        "Style Reference": cfg.style_reference_enabled,
-        "structure control": cfg.structure_control_enabled,
-        "visual relay": cfg.visual_relay_mode != "off",
-        "Fast performance": cfg.performance_mode != "standard",
-        "Explore variation": cfg.variation_mode != "stable",
-        "tiled redraw": cfg.run_tiled_redraw,
-        "anatomy review": cfg.anatomy_review,
-        "seed variance": bool(cfg.seed_variance_strength),
-        "prompt adherence": bool(cfg.prompt_adherence_strength) or cfg.prompt_adherence_text_scale != 1,
-        "negative-conditioning guidance": bool(cfg.negative_guidance_strength),
-        "separate decode VAE": cfg.decode_vae_name is not None,
-        "packed DiT backends": cfg.fp8_backend not in {"auto", "convert"} or cfg.int8_backend not in {"auto", "convert"},
-    }
-    for feature, enabled in unsupported.items():
-        if enabled:
-            raise ValueError(f"MOSS-Image-SFT does not support {feature}")
-    if cfg.sampler_name != "euler" or cfg.scheduler != "moss":
-        raise ValueError("MOSS-Image-SFT requires sampler=euler and scheduler=moss (shift 5)")
-    if is_moss_dmd_model(cfg.dit_model_name):
-        if cfg.steps != 8 or cfg.cfg != 1:
-            raise ValueError("MOSS DMD requires 8 steps and CFG 1 (no CFG)")
-        if cfg.negative_prompt:
-            raise ValueError("MOSS DMD does not support negative prompts")
-    width, height = cfg.resolve_size()
-    if width % 16 or height % 16:
-        raise ValueError("MOSS-Image-SFT dimensions must be multiples of 16")
+    """Compatibility entry point for callers predating the backend registry."""
+    from .backends.moss_image.planning import validate_settings
+
+    validate_settings(cfg, dmd=is_moss_dmd_model(cfg.dit_model_name))
 
 
 def apply_distillation(model: torch.nn.Module, weights: dict[str, Tensor]) -> int:
