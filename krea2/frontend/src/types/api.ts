@@ -345,10 +345,37 @@ export interface SizePresetOption {
   orientation: "square" | "portrait" | "landscape";
 }
 
+export interface ModelBackend {
+  id: string;
+  family: string;
+  variant: string;
+  display_name: string;
+  tasks: string[];
+  capabilities: string[];
+  guidance_modes: string[];
+  backend_params: string[];
+  samplers: Sampler[];
+  schedulers: Scheduler[];
+  default_steps: number;
+  default_cfg: number;
+  minimum_cfg?: number | null;
+  fixed_steps?: number | null;
+  default_sampler: Sampler;
+  default_scheduler: Scheduler;
+  lora_formats: string[];
+  resolution: {
+    multiple: number;
+    max_dimension: number;
+    max_pixels: number;
+  };
+}
+
 /** What this deployment can actually offer, read from its model library. */
 export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
+  model_backends?: Record<string, ModelBackend>;
+  model_aliases?: Record<string, string>;
   decode_vaes?: string[];
   lora_collections: LoraCollection[];
   visual_relay_modes: ComposerChoiceOption<VisualRelayMode>[];

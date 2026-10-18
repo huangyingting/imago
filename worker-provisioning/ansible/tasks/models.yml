@@ -55,6 +55,39 @@
     loop_var: model_asset
     label: "{{ model_asset.name | default('unnamed') }}"
 
+- name: Validate shared model bundles
+  ansible.builtin.assert:
+    that:
+      - model_bundle.id is match('^[a-z0-9][a-z0-9-]*$')
+      - model_bundle.backend is match('^[a-z0-9_]+$')
+      - model_bundle.family is match('^[a-z0-9_]+$')
+      - model_bundle.components | length > 0
+      - model_bundle.components | selectattr('role', 'equalto', 'dit') | list | length == 1
+    fail_msg: "Invalid model bundle: {{ model_bundle.id | default('unnamed') }}"
+    quiet: true
+  loop: "{{ model_bundles }}"
+  loop_control:
+    loop_var: model_bundle
+    label: "{{ model_bundle.id | default('unnamed') }}"
+
+- name: Validate bundle component assets
+  ansible.builtin.assert:
+    that:
+      - bundle_component.1.role is match('^[a-z_]+$')
+      - >-
+        bundle_component.1.asset in
+        ((comfyui_model_assets + comfyui_lora_assets) | map(attribute='destination') | list)
+        or
+        ((comfyui_model_assets + comfyui_lora_assets)
+        | selectattr('destination', 'match', '^' ~ (bundle_component.1.asset | regex_escape) ~ '/')
+        | list | length > 0)
+    fail_msg: "Unknown bundle component: {{ bundle_component.1.asset }}"
+    quiet: true
+  loop: "{{ model_bundles | subelements('components') }}"
+  loop_control:
+    loop_var: bundle_component
+    label: "{{ bundle_component.0.id }}:{{ bundle_component.1.role }}"
+
 - name: Validate LoRA catalog file entries
   ansible.builtin.assert:
     that:

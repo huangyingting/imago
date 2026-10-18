@@ -1,0 +1,226 @@
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+import torch
+from PIL import Image
+
+from krea2pipe import restoration, workflow
+from krea2pipe.backends import registry
+from krea2pipe.backends.configuration import RuntimeEnvironment
+from krea2pipe.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
+from krea2pipe.bundles import declared_bundle, generate
+from krea2pipe.metadata import PNG_KEY, build_generation_manifest
+from krea2pipe.planning import resolve_execution_plan
+
+
+def config(**updates):
+    return replace(
+        workflow.WorkflowConfig(
+            dit_model_name="moss_image_sft", loras=[], steps=50, cfg=3,
+            sampler_name="euler", scheduler="moss", width=32, height=32,
+            run_seedvr2=False, run_blend=False, device="cpu", dtype=torch.float32,
+            prompt="A simple geometric poster", seed=42,
+        ),
+        **updates,
+    )
+
+
+def runtime(cfg):
+    return MossRuntime(model_config(
+        RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg),
+    ))
+
+
+@pytest.mark.parametrize("batch_size", [1, 3])
+@pytest.mark.parametrize("dmd", [False, True])
+def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch_size, dmd):
+    cfg = config(
+        dit_model_name="moss_image_sft_dmd" if dmd else "moss_image_sft",
+        steps=8 if dmd else 1, cfg=1 if dmd else 3, batch_size=batch_size,
+    )
+    pipe = runtime(cfg)
+    calls = []
+
+    def dit(latent, timestep, conditioning, *, skip_layers=()):
+        assert latent.shape[0] == conditioning.shape[0] == batch_size
+        calls.append(skip_layers)
+        return torch.full_like(latent, 1 if skip_layers else 2)
+
+    class VAE:
+        config = SimpleNamespace(batch_norm_eps=1)
+        bn = SimpleNamespace(running_var=torch.zeros(128), running_mean=torch.zeros(128))
+
+        def decode(self, latent, *, return_dict):
+            self.latent = latent
+            return (torch.zeros(batch_size, 3, 32, 32),)
+
+    pipe._dit, pipe._vae = dit, VAE()
+    conditioning = torch.zeros(1, 3, 16)
+    images = pipe.sample(
+        conditioning, None if dmd else conditioning,
+        width=32, height=32, steps=cfg.steps, cfg=cfg.cfg, seed=42,
+        batch_size=batch_size,
+    )
+    noise = torch.randn(
+        batch_size, 128, 2, 2,
+        generator=torch.Generator("cpu").manual_seed(42), dtype=torch.float32,
+    )
+    expected = torch.nn.functional.pixel_shuffle(noise - (2 if dmd else 4), 2)
+    torch.testing.assert_close(pipe._vae.latent, expected)
+    assert calls == ([()] * 8 if dmd else [(), (22,)])
+    assert images.shape == (batch_size, 32, 32, 3)
+    assert images.dtype == torch.float32 and torch.all(images == 0.5)
+
+
+def test_native_adapter_validates_before_mutation_and_preserves_fp32_updates():
+    class Model(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.layers = torch.nn.ModuleList([torch.nn.ModuleDict({
+                "q": torch.nn.Linear(2, 2, bias=False),
+            })])
+
+    model = Model().to(torch.bfloat16)
+    projection = model.layers[0]["q"]
+    with torch.no_grad():
+        projection.weight.fill_(1)
+    weights = {
+        "diffusion_model.layers.0.q.lora_down.weight": torch.tensor([[1.0, 0.0]]),
+        "diffusion_model.layers.0.q.lora_up.weight": torch.full((2, 1), 0.0001),
+    }
+    invalid = {**weights, "unknown.weight": torch.ones(1)}
+    with pytest.raises(ValueError, match="matching native projection"):
+        apply_adapter(model, invalid, complete=True)
+    assert not hasattr(projection, "_moss_adapters")
+    original = projection.weight.detach().clone()
+    assert apply_adapter(model, weights, complete=True) == 1
+    output = projection(torch.tensor([[1.0, -1.0]], dtype=torch.bfloat16))
+    torch.testing.assert_close(output, torch.full_like(output, 0.0001))
+    torch.testing.assert_close(projection.weight, original)
+    assert projection._moss_adapters[0].down.dtype == torch.float32
+
+
+@pytest.mark.parametrize("direct", [False, True])
+@pytest.mark.parametrize("model", ["moss_image_sft", "moss_image_sft_dmd"])
+def test_both_native_backends_keep_main_pixel_finishing(model, direct):
+    cfg = config(
+        dit_model_name=model, steps=8 if model.endswith("_dmd") else 50,
+        cfg=1 if model.endswith("_dmd") else 3,
+        run_seedvr2=not direct, run_blend=not direct,
+        run_model_upscale=direct, run_final_cleanup=True, run_tonal_balance=True,
+        run_dlss5=True,
+        restoration_mode=next(mode for mode in restoration.MODES if mode != "off"),
+    )
+    stages = {stage.stage_id for stage in resolve_execution_plan(cfg).finish}
+    assert {"cleanup", "restoration", "tonal-balance", "dlss5"} <= stages
+    assert ({"model-upscale"} if direct else {"seedvr2", "blend"}) <= stages
+
+
+def test_managed_adapter_and_every_shard_are_recorded_in_common_provenance():
+    cfg = config(dit_model_name="moss_image_sft_dmd", steps=8, cfg=1)
+    plan = resolve_execution_plan(cfg)
+    manifest = build_generation_manifest(cfg, cfg.prompt, 32, 32, execution_plan=plan)
+    assert manifest["backend"]["id"] == "moss_image_dmd"
+    components = {component["role"]: component for component in manifest["model_bundle"]["components"]}
+    assert len([name for name in components["dit"]["files"] if name.endswith(".safetensors")]) == 3
+    assert len([name for name in components["text_encoder"]["files"] if name.endswith(".safetensors")]) == 4
+    adapter = components["adapter"]["asset"]
+    assert adapter.startswith("loras/_internal/")
+    assert adapter.endswith("__v1.0.0.safetensors")
+    assert manifest["base"]["moss_image"]["distillation"]["asset"] == adapter
+    assert plan.render.foundation.static_adapters[0].lifecycle == "runtime-unmerged"
+    assert not manifest["models"]["loras"]
+
+
+def test_native_backend_uses_common_batched_image_output_and_metadata(tmp_path, monkeypatch):
+    class Runtime(MossRuntime):
+        def encode(self, prompt):
+            return torch.zeros(1, 3, 16)
+
+        def sample(self, positive, negative, **kwargs):
+            return torch.full(
+                (kwargs["batch_size"], kwargs["height"], kwargs["width"], 3), 0.5,
+            )
+
+    backend = MossBackend(runtime_factory=Runtime)
+    monkeypatch.setitem(registry._INSTANCES, "moss_image", backend)
+    monkeypatch.setattr(workflow, "preflight", lambda cfg: None)
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    cfg = config(
+        model_root=str(tmp_path / "models"), output_dir=str(tmp_path / "output"),
+        subdir="shared", save=True, extension="png", batch_size=2,
+    )
+    workflow.run_workflow(cfg)
+    images = list((tmp_path / "output" / "shared").rglob("*.png"))
+    assert len(images) == 2
+    for path in images:
+        with Image.open(path) as image:
+            manifest = json.loads(image.info[PNG_KEY])
+            assert image.size == (32, 32)
+        assert manifest["backend"]["id"] == "moss_image"
+        assert manifest["models"]["diffusion"] == "moss_image_sft"
+        assert manifest["base"]["batch_size"] == 2
+    backend.release()
+
+
+@pytest.mark.parametrize("deny_retry", [False, True])
+def test_admission_retries_after_releasing_only_completed_enhancement_caches(monkeypatch, deny_retry):
+    from krea2pipe.residency import MemoryAdmissionError, ResidencyManager
+
+    cfg = config()
+    plan = resolve_execution_plan(cfg)
+    backend = MossBackend(residency=ResidencyManager())
+    pipe = backend.runtime(cfg, plan)
+    pipe._dit = torch.nn.Linear(1, 1)
+    dit = pipe._dit
+    events = []
+
+    def admit(*args):
+        events.append("admit")
+        if events.count("admit") == 1 or deny_retry:
+            raise MemoryAdmissionError("incoming model needs more room")
+
+    monkeypatch.setattr(workflow, "resolve_backend", lambda plan: backend)
+    monkeypatch.setattr(workflow, "admit_render", admit)
+    monkeypatch.setattr(workflow, "_release_finished_enhancement_models", lambda: events.append("finish"))
+    monkeypatch.setattr(workflow.dlss5, "release_model", lambda: events.append("dlss"))
+    if deny_retry:
+        with pytest.raises(MemoryAdmissionError, match="incoming model"):
+            workflow._cached_pipeline(cfg, plan)
+    else:
+        assert workflow._cached_pipeline(cfg, plan) is pipe
+    assert events == ["admit", "finish", "dlss", "admit"]
+    assert pipe._dit is dit
+    backend.release()
+
+
+def test_bundle_generator_rejects_undeclared_directory_and_missing_native_roles():
+    with pytest.raises(ValueError, match="unknown asset"):
+        generate("""
+model_bundles:
+  - id: missing
+    name: Missing
+    backend: moss_image
+    family: moss_image
+    components:
+      - {role: dit, asset: diffusion_models/arbitrary}
+""")
+    with pytest.raises(ValueError, match="lacks text_encoder"):
+        generate("""
+comfyui_model_assets:
+  - destination: diffusion_models/dit.safetensors
+    size_bytes: 1
+    sha256: pinned
+model_bundles:
+  - id: incomplete
+    name: Incomplete
+    backend: moss_image
+    family: moss_image
+    components:
+      - {role: dit, asset: diffusion_models/dit.safetensors}
+""")
+    bundle = declared_bundle("moss-image-sft-dmd")
+    assert bundle.model == "moss_image_sft_dmd"
+    assert bundle.aliases == ("MOSS-Image-SFT-8-steps-dmd",)

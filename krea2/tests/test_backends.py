@@ -1,0 +1,371 @@
+"""Contract tests for the ModelBackend seam (#130)."""
+
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+import torch
+
+from krea2pipe import bundles, planning, workflow
+from krea2pipe.backends import (
+    BackendDescriptor,
+    ModelBackend,
+    RenderSession,
+    registry,
+)
+from krea2pipe.backends.krea2 import DESCRIPTOR as KREA2, Krea2Backend
+from krea2pipe.residency import ResidencyManager
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "krea2pipe"
+BUILTIN_IDS = ("krea2", "moss_image", "moss_image_dmd")
+
+
+def _descriptor(backend_id="fake", **overrides):
+    values = dict(
+        backend_id=backend_id,
+        family="fake",
+        display_name="Fake",
+        tasks=frozenset({"text_to_image"}),
+        guidance_modes=("none",),
+        latent_channels=4,
+        latent_downsample=8,
+    )
+    values.update(overrides)
+    return BackendDescriptor(**values)
+
+
+@dataclass
+class FakeSession:
+    runtime: object
+    conditioning: object
+    negative_conditioning: object
+    rendered_prompt: str
+    width: int
+    height: int
+    seeds: list[int] = field(default_factory=list)
+
+    def sample(self, seed):
+        self.seeds.append(seed)
+        return torch.full((1, self.height, self.width, 3), 0.25)
+
+
+class FakeBackend:
+    def __init__(self, backend_id="fake"):
+        self.descriptor = _descriptor(backend_id)
+        self.requests = []
+        self.sessions = []
+        self.released = 0
+
+    def runtime(self, cfg, plan=None):
+        return "fake-runtime"
+
+    def conditioning_runtime(self, cfg):
+        return "fake-runtime"
+
+    def isolated_runtime(self, cfg, plan):
+        return "fake-isolated"
+
+    def prepare_render(self, runtime, request, *, stage, say):
+        self.requests.append(request)
+        with stage("encode"):
+            say("fake encode")
+        session = FakeSession(
+            runtime=runtime,
+            conditioning=("cond", request.prompt),
+            negative_conditioning=None,
+            rendered_prompt=f"<fake>{request.prompt}",
+            width=request.width,
+            height=request.height,
+        )
+        self.sessions.append(session)
+        return session
+
+    def release(self):
+        self.released += 1
+
+
+@pytest.fixture
+def isolated_registry(monkeypatch):
+    monkeypatch.setattr(registry, "_FACTORIES", {})
+    monkeypatch.setattr(registry, "_INSTANCES", {})
+    monkeypatch.setattr(registry, "_DESCRIPTORS", {})
+    monkeypatch.setattr(workflow, "RESIDENCY", ResidencyManager())
+    return registry
+
+
+def test_krea2_is_the_lazy_default_backend(isolated_registry):
+    assert isolated_registry.registered_backends() == BUILTIN_IDS
+    assert isolated_registry.instantiated_backends() == ()
+    backend = isolated_registry.resolve_backend()
+    assert isinstance(backend, Krea2Backend)
+    assert isinstance(backend, ModelBackend)
+    assert backend.descriptor is KREA2
+    assert isolated_registry.get_backend("krea2") is backend
+
+
+def test_unknown_backend_names_the_registered_ids(isolated_registry):
+    with pytest.raises(registry.UnknownBackend, match="registered: krea2"):
+        isolated_registry.get_backend("qwen-image-2.1")
+
+
+def test_register_replace_and_unregister(isolated_registry):
+    isolated_registry.register_backend("fake", FakeBackend)
+    first = isolated_registry.get_backend("fake")
+    assert isolated_registry.get_backend("fake") is first
+    with pytest.raises(ValueError, match="already registered"):
+        isolated_registry.register_backend("fake", FakeBackend)
+    isolated_registry.register_backend("fake", FakeBackend, replace=True)
+    assert isolated_registry.get_backend("fake") is not first
+    isolated_registry.unregister_backend("fake")
+    assert isolated_registry.registered_backends() == BUILTIN_IDS
+    with pytest.raises(ValueError, match="cannot be unregistered"):
+        isolated_registry.unregister_backend("krea2")
+
+
+def test_factory_must_return_its_registered_id(isolated_registry):
+    isolated_registry.register_backend("other", lambda: FakeBackend("fake"))
+    with pytest.raises(ValueError, match="returned 'fake'"):
+        isolated_registry.get_backend("other")
+
+
+def test_resolve_backend_reads_the_plan_foundation(isolated_registry):
+    isolated_registry.register_backend("fake", FakeBackend)
+
+    class Foundation:
+        backend_id = "fake"
+
+    class Render:
+        foundation = Foundation()
+
+    class Plan:
+        render = Render()
+
+    assert isinstance(isolated_registry.resolve_backend(Plan()), FakeBackend)
+
+
+def test_descriptor_rejects_unknown_tasks_and_guidance():
+    with pytest.raises(ValueError, match="unknown backend tasks"):
+        _descriptor(tasks=frozenset({"video"}))
+    with pytest.raises(ValueError, match="unknown guidance modes"):
+        _descriptor(guidance_modes=("magic",))
+    with pytest.raises(ValueError, match="required"):
+        _descriptor(backend_id="")
+
+
+def test_krea2_descriptor_is_json_serialisable():
+    data = KREA2.as_json()
+    assert data["id"] == "krea2"
+    assert "edit" in data["tasks"] and "text_to_image" in data["tasks"]
+    assert data["tasks"] == sorted(data["tasks"])
+
+
+def test_descriptor_discovery_does_not_instantiate_runtimes(isolated_registry):
+    descriptors = isolated_registry.registered_descriptors()
+    assert tuple(item.backend_id for item in descriptors) == BUILTIN_IDS
+    assert isolated_registry.instantiated_backends() == ()
+    assert isolated_registry.descriptor_for("moss_image").license.license_id == "apache-2.0"
+    assert isolated_registry.descriptor_for("moss_image_dmd").default_steps == 8
+    assert isolated_registry.descriptor_for("moss_image").resolution.multiple == 16
+
+
+@pytest.mark.parametrize(
+    ("backend_id", "sampler", "scheduler"),
+    [
+        ("krea2", "er_sde", "simple"),
+        ("moss_image", "euler", "moss"),
+        ("moss_image_dmd", "euler", "moss"),
+    ],
+)
+def test_sampling_defaults_are_explicit_not_ordered_capability_guesses(backend_id, sampler, scheduler):
+    descriptor = registry.descriptor_for(backend_id)
+    assert descriptor.default_sampler == sampler
+    assert descriptor.default_scheduler == scheduler
+    assert sampler in descriptor.samplers
+    assert scheduler in descriptor.schedulers
+    assert descriptor.as_json()["default_sampler"] == sampler
+    assert descriptor.as_json()["default_scheduler"] == scheduler
+
+
+def test_custom_descriptor_is_lazy_and_must_match_registration(isolated_registry):
+    descriptor = _descriptor()
+    isolated_registry.register_backend(
+        "fake", lambda: pytest.fail("descriptor discovery loaded a runtime"),
+        descriptor=descriptor,
+    )
+    assert isolated_registry.descriptor_for("fake") is descriptor
+    with pytest.raises(ValueError, match="does not match"):
+        isolated_registry.register_backend("other", FakeBackend, descriptor=descriptor)
+
+
+@pytest.fixture
+def fake_backend(monkeypatch, isolated_registry):
+    backend = FakeBackend()
+    isolated_registry.register_backend("fake", lambda: backend, descriptor=backend.descriptor)
+    monkeypatch.setattr(planning, "_CAPABILITY_TABLES", dict(planning._CAPABILITY_TABLES))
+    monkeypatch.setattr(planning, "_RENDER_PLANNERS", dict(planning._RENDER_PLANNERS))
+    planning.register_capabilities("fake", list(planning.KREA2_CAPABILITIES.values()))
+    monkeypatch.setattr(bundles, "backend_for_model", lambda *_args: "fake")
+    return backend
+
+
+def test_workflow_runs_end_to_end_through_a_fake_backend(monkeypatch, fake_backend):
+    backend = fake_backend
+    saved = {}
+
+    def save_image_batch(*_args, generation_manifest, **_kwargs):
+        saved["manifest"] = generation_manifest
+        return ["output.png"]
+
+    monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(
+        workflow.image_output, "save_image_batch", save_image_batch,
+    )
+    progress = []
+    cfg = workflow.WorkflowConfig(
+        prompt="a lighthouse at dusk",
+        dit_model_name="fake.safetensors",
+        seed=7,
+        width=32,
+        height=32,
+        loras=[],
+        save=True,
+        run_tiled_redraw=False,
+        run_color_match=False,
+        run_seedvr2=False,
+        run_blend=False,
+        device="cpu",
+        dtype=torch.float32,
+    )
+
+    result = workflow.run_workflow(cfg, progress.append)
+
+    (request,) = backend.requests
+    (session,) = backend.sessions
+    assert isinstance(session, RenderSession)
+    assert request.prompt == "a lighthouse at dusk"
+    assert (request.width, request.height) == (32, 32)
+    assert request.references == ()
+    assert request.plan.render.foundation.backend_id == "fake"
+    assert session.runtime == "fake-runtime"
+    assert session.seeds == [7]
+    assert "fake encode" in progress
+    assert result.paths == ["output.png"]
+    assert torch.allclose(result.image, torch.full((1, 32, 32, 3), 0.25))
+    assert saved["manifest"]["base"]["seed"] == 7
+    assert "encode" in result.timings
+
+
+@pytest.mark.parametrize("position", ["before-upscale", "final"])
+def test_fake_backend_keeps_main_pixel_finish_order(monkeypatch, fake_backend, position):
+    calls = []
+
+    def operation(name, delta):
+        def run(image, *_args, **_kwargs):
+            calls.append(name)
+            return image + delta
+        return run
+
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(workflow.dlss5, "enhance", operation("dlss5", 0.01))
+    monkeypatch.setattr(workflow, "_cached_upscale_model", lambda *_args: object())
+    monkeypatch.setattr(
+        workflow.upscale, "upscale_to_resolution",
+        lambda _model, image, *_args, **_kwargs: operation("model-upscale", 0.02)(image),
+    )
+    monkeypatch.setattr(workflow.final_cleanup, "finish", operation("cleanup", 0.03))
+    monkeypatch.setattr(workflow.restoration, "apply", operation("restoration", 0.04))
+    monkeypatch.setattr(workflow.tonal_balance, "finish", operation("tonal-balance", 0.05))
+    cfg = workflow.WorkflowConfig(
+        dit_model_name="fake.safetensors", loras=[], width=32, height=32,
+        device="cpu", dtype=torch.float32, save=False,
+        run_model_upscale=True, run_seedvr2=False, run_blend=False,
+        run_final_cleanup=True, restoration_mode="smart-sharpen",
+        run_tonal_balance=True, run_dlss5=True, dlss5_position=position,
+    )
+    output = workflow._run_workflow(cfg, inputs=(None, None, None))
+    expected = ["model-upscale", "cleanup", "restoration", "tonal-balance"]
+    expected.insert(0 if position == "before-upscale" else len(expected), "dlss5")
+    assert calls == expected
+    assert [stage.stage_id for stage in output.plan.finish] == expected
+    assert output.result.base_image.mean().item() == pytest.approx(0.25)
+    assert output.result.image.mean().item() == pytest.approx(0.4)
+    assert fake_backend.sessions[0].seeds == [cfg.seed]
+
+
+def test_runtime_admission_precedes_backend_loading(monkeypatch, fake_backend):
+    calls = []
+    cfg = workflow.WorkflowConfig(
+        dit_model_name="fake.safetensors", loras=[], device="cpu",
+        run_seedvr2=False, run_blend=False,
+    )
+    plan = planning.resolve_execution_plan(cfg)
+    monkeypatch.setattr(workflow, "admit_render", lambda *args: calls.append(("admit", args)))
+    monkeypatch.setattr(fake_backend, "runtime", lambda *_args: calls.append(("runtime", ())) or "runtime")
+    assert workflow._cached_pipeline(cfg, plan) == "runtime"
+    assert [name for name, _ in calls] == ["admit", "runtime"]
+    assert calls[0][1][1] is fake_backend
+    assert calls[0][1][-1] is plan
+
+
+def test_oom_evicts_all_backends_and_finishing_caches(monkeypatch, fake_backend):
+    monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
+    monkeypatch.setattr(
+        workflow, "_run_workflow",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(torch.cuda.OutOfMemoryError("OOM")),
+    )
+    registry.get_backend("fake")
+    monkeypatch.setattr(workflow, "_UPSCALERS", {("model",): object()})
+    monkeypatch.setattr(workflow, "_RESTORERS", {("model",): object()})
+    released = []
+    monkeypatch.setattr(workflow.dlss5, "release_model", lambda: released.append("dlss5"))
+    with pytest.raises(torch.cuda.OutOfMemoryError):
+        workflow.run_workflow(workflow.WorkflowConfig(loras=[], device="cpu"))
+    assert fake_backend.released == 1
+    assert not workflow._UPSCALERS
+    assert not workflow._RESTORERS
+    assert released == ["dlss5"]
+
+
+def test_workflow_releases_every_instantiated_backend(monkeypatch):
+    fake = FakeBackend()
+    monkeypatch.setitem(registry._INSTANCES, "fake", fake)
+    workflow.release_models()
+    assert fake.released == 1
+
+
+# Modules that own Krea2 model internals. Only the Krea2 backend and its
+# private helpers may import them; orchestration must go through the seam.
+_KREA2_PRIVATE = {"pipeline", "models"}
+_ORCHESTRATION = ("workflow.py", "jobs.py", "tiled_redraw.py", "planning.py")
+
+
+def _imported_modules(path: Path):
+    tree = ast.parse(path.read_text())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if node.level:
+                yield module.split(".")[0] if module else ""
+                for alias in node.names:
+                    if not module:
+                        yield alias.name
+            else:
+                parts = module.split(".")
+                if parts[0] == "krea2pipe" and len(parts) > 1:
+                    yield parts[1]
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                if parts[0] == "krea2pipe" and len(parts) > 1:
+                    yield parts[1]
+
+
+@pytest.mark.parametrize("name", _ORCHESTRATION)
+def test_orchestration_does_not_import_krea2_internals(name):
+    leaked = _KREA2_PRIVATE & set(_imported_modules(SRC / name))
+    assert not leaked, f"{name} imports Krea2 internals: {sorted(leaked)}"
+    assert "Krea2Pipeline" not in (SRC / name).read_text()

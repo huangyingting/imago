@@ -179,7 +179,7 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
             description="MOSS-Image-SFT distilled with managed LoRA, 8 steps and no CFG",
             values={
                 **_BASE_VALUES,
-                "dit-model": "MOSS-Image-SFT-8-steps-dmd",
+                "dit-model": "moss_image_sft_dmd",
                 "megapixels": 1.0,
                 "steps": 8,
                 "cfg": 1.0,
@@ -196,7 +196,7 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
             description="MOSS-Image-SFT with official 50-step Euler/shift-5 defaults",
             values={
                 **_BASE_VALUES,
-                "dit-model": "MOSS-Image-SFT",
+                "dit-model": "moss_image_sft",
                 "megapixels": 1.0,
                 "steps": 50,
                 "cfg": 3.0,

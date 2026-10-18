@@ -35,6 +35,7 @@ from . import (
     sampling,
 )
 from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
+from .backends.registry import registered_descriptors
 from .config import (
     apply_pipeline_profile,
     config_options,
@@ -632,7 +633,7 @@ def build_config_parser() -> argparse.ArgumentParser:
                    choices=sorted(sampling.SAMPLERS),
                    help="base sampler; all native finalist samplers are supported")
     g.add_argument("--scheduler", default=d.scheduler,
-                   choices=sorted(sampling.SCHEDULERS.keys() | {"moss"}),
+                   choices=sorted({name for backend in registered_descriptors() for name in backend.schedulers}),
                    help="base scheduler: beta, normal, sgm_uniform, simple, or moss (MOSS only)")
 
     g = p.add_argument_group("conditioning enhancers")
@@ -1194,7 +1195,9 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         loras, lora_trigger_buckets = parsed_loras
     sampler_name = _require_choice(args.sampler_name, sampling.SAMPLERS, "sampler")
     scheduler = _require_choice(
-        args.scheduler, sampling.SCHEDULERS.keys() | {"moss"}, "scheduler"
+        args.scheduler,
+        {name for backend in registered_descriptors() for name in backend.schedulers},
+        "scheduler",
     )
     tiled_redraw_sampler = _require_choice(
         args.tiled_redraw_sampler_name, sampling.SAMPLERS, "tiled-redraw-sampler"

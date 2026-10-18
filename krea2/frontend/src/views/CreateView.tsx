@@ -415,8 +415,28 @@ function CreateViewComponent({
   });
   const descriptionRequestRef = useRef(0);
   const latestValuesRef = useRef(values);
-  const mossSelected = isMossModel(values.model);
-  const dmdSelected = isMossDmdModel(values.model);
+  const selectedBackend = options?.model_backends?.[values.model];
+  const latentControlsAvailable = selectedBackend
+    ? selectedBackend.tasks.includes("refine")
+    : !isMossModel(values.model);
+  const loraControlsAvailable = selectedBackend
+    ? selectedBackend.lora_formats.length > 0
+    : !isMossModel(values.model);
+  const cfgAvailable = selectedBackend
+    ? selectedBackend.guidance_modes.includes("cfg")
+    : !isMossDmdModel(values.model);
+  const negativeGuidanceAvailable = selectedBackend
+    ? selectedBackend.guidance_modes.includes("krea2_negative")
+    : !isMossModel(values.model);
+  const anatomyReviewAvailable = selectedBackend
+    ? selectedBackend.capabilities.includes("review.anatomy")
+    : !isMossModel(values.model);
+  useEffect(() => {
+    const canonical = options?.model_aliases?.[values.model];
+    if (canonical) {
+      dispatchForm({ type: "patch-fields", values: { model: canonical } });
+    }
+  }, [options?.model_aliases, values.model]);
   latestValuesRef.current = values;
   const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
   latestVisualGuidanceSourceRef.current = visualGuidanceSource;
@@ -479,6 +499,7 @@ function CreateViewComponent({
   const promptQueue = useMemo(
     () =>
       planPromptQueue(values, queueEachLine, locale, {
+        backend: selectedBackend,
         identityEnabled: false,
         structureControlAvailable,
         structureControlReference: activeStructureReference,
@@ -501,6 +522,7 @@ function CreateViewComponent({
       unavailableStyleReferenceIds,
       queueEachLine,
       values,
+      selectedBackend,
     ],
   );
   const promptQueueOverLimit =
@@ -508,8 +530,8 @@ function CreateViewComponent({
     promptQueue.totalBytes > MAX_MULTILINE_PROMPT_BYTES;
   const validation = promptQueue.validation;
   const settingsValidation = useMemo(
-    () => validateGenerationSettings(values, locale),
-    [values, locale],
+    () => validateGenerationSettings(values, locale, selectedBackend),
+    [values, locale, selectedBackend],
   );
   const formRef = useRef<HTMLFormElement>(null);
   const recipeNameRef = useRef<HTMLInputElement>(null);
@@ -759,21 +781,31 @@ function CreateViewComponent({
       field: K,
       value: GenerationFormValues[K],
     ) => {
-      if (field === "model" && typeof value === "string" && (
-          isMossModel(value) !== isMossModel(latestValuesRef.current.model) ||
-          isMossDmdModel(value) !== isMossDmdModel(latestValuesRef.current.model))) {
+      const nextBackend = typeof value === "string" ? options?.model_backends?.[value] : undefined;
+      const backendId = (model: string) => options?.model_backends?.[model]?.id
+        ?? (isMossDmdModel(model) ? "moss_image_dmd" : isMossModel(model) ? "moss_image" : "krea2");
+      const backendChanged = typeof value === "string"
+        && backendId(value) !== backendId(latestValuesRef.current.model);
+      if (field === "model" && typeof value === "string" && backendChanged) {
         const moss = isMossModel(value);
-        const dmd = isMossDmdModel(value);
+        const withoutCfg = nextBackend
+          ? !nextBackend.guidance_modes.includes("cfg")
+          : isMossDmdModel(value);
         dispatchForm({
           type: "patch-fields",
           values: {
-            model: value, steps: moss && !dmd ? "50" : "8", cfg: moss && !dmd ? "3" : "1",
-            sampler: moss ? "euler" : "er_sde", scheduler: moss ? "moss" : "simple",
+            model: value,
+            steps: String(nextBackend?.default_steps ?? (moss && !withoutCfg ? 50 : 8)),
+            cfg: String(nextBackend?.default_cfg ?? (moss && !withoutCfg ? 3 : 1)),
+            sampler: nextBackend?.default_sampler ?? (moss ? "euler" : "er_sde"),
+            scheduler: nextBackend?.default_scheduler ?? (moss ? "moss" : "simple"),
             performanceMode: "standard", variationMode: "stable",
-            loras: [], decodeVae: moss ? "" : defaults?.params.decode_vae ?? "",
+            loras: [],
+            decodeVae: (nextBackend ? !nextBackend.backend_params.includes("decode_vae") : moss)
+              ? "" : defaults?.params.decode_vae ?? "",
             negativeGuidanceStrength: "0", anatomyReview: false,
             visualRelayMode: "off",
-            ...(dmd ? { negativePrompt: "" } : {}),
+            ...(withoutCfg ? { negativePrompt: "" } : {}),
             ...(latestValuesRef.current.tiledRedrawEnabled
               ? { tiledRedrawEnabled: false, enhancementPreset: "custom", enhancementRevision: "" }
               : {}),
@@ -787,7 +819,7 @@ function CreateViewComponent({
       }
       setSubmitError(null);
     },
-    [defaults?.params.decode_vae],
+    [defaults?.params.decode_vae, options?.model_backends],
   );
 
   const setStyleReferenceMode = useCallback(
@@ -2193,6 +2225,7 @@ function CreateViewComponent({
     setAttempted(true);
     setSubmitError(null);
     const nextPlan = planPromptQueue(values, queueEachLine, locale, {
+      backend: selectedBackend,
       identityEnabled: false,
       structureControlAvailable,
       structureControlReference: activeStructureReference,
@@ -2326,7 +2359,7 @@ function CreateViewComponent({
       ? 4
       : values.variationMode === "explore"
       ? 8
-      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS, values.model);
+      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS, values.model, selectedBackend);
   // A remix can carry a size this deployment no longer offers, so it gets an
   // entry of its own rather than leaving the control looking unset.
   const sizeChoices = useMemo(() => {
@@ -2419,8 +2452,9 @@ function CreateViewComponent({
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
-    if (dmdSelected && group === "negative") return false;
-    if (mossSelected && ["style", "character", "human", "image", "checks"].includes(group)) return false;
+    if (!cfgAvailable && group === "negative") return false;
+    if (!loraControlsAvailable && ["style", "character", "human", "image"].includes(group)) return false;
+    if (!anatomyReviewAvailable && group === "checks") return false;
     if (group === "character") return characterItems.length > 0;
     if (group === "human") return activeControlGroups.length > 0;
     if (group === "image") return activeImageControlGroups.length > 0;
@@ -2995,7 +3029,7 @@ function CreateViewComponent({
                             ]
                           : []),
                         ...(options?.enhancement?.presets ?? [])
-                          .filter((preset) => !mossSelected || !preset.settings.tiled_redraw.enabled).map(
+                          .filter((preset) => latentControlsAvailable || !preset.settings.tiled_redraw.enabled).map(
                           (preset) => ({
                             value: preset.id,
                             label: c(preset.label),
@@ -3620,7 +3654,7 @@ function CreateViewComponent({
                 />
               </SettingsSection>
 
-              {!mossSelected && <>
+              {loraControlsAvailable && <>
               <SettingsSection
                   id="settings-style"
                   title={c("Style")}
@@ -4091,7 +4125,7 @@ function CreateViewComponent({
               )}
 
               </>}
-              {!dmdSelected && <SettingsSection
+              {cfgAvailable && <SettingsSection
                 id="settings-negative"
                 title={c("Negative prompt")}
                 summary={`${c(values.negativePrompt.trim() ? "Prompt set" : "No negative prompt")} · ${guidanceSummary}`}
@@ -4136,7 +4170,7 @@ function CreateViewComponent({
                     >
                       <input
                         id="negative-guidance-strength"
-                        disabled={mossSelected}
+                        disabled={!negativeGuidanceAvailable}
                         type="number"
                         inputMode="decimal"
                         min="0"
@@ -4175,7 +4209,7 @@ function CreateViewComponent({
                     >
                       <input
                         id="negative-guidance-steps"
-                        disabled={mossSelected}
+                        disabled={!negativeGuidanceAvailable}
                         type="number"
                         inputMode="numeric"
                         min="1"
@@ -4202,7 +4236,7 @@ function CreateViewComponent({
                   </div>
               </SettingsSection>}
 
-              {!mossSelected && <SettingsSection
+              {anatomyReviewAvailable && <SettingsSection
                 id="settings-checks"
                 title={c("Generation checks")}
                 summary={c(values.anatomyReview ? "Anatomy check on" : "Off by default")}

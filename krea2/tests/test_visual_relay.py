@@ -9,6 +9,7 @@ import pytest
 import torch
 
 from krea2pipe import metadata, visual_relay, workflow
+from krea2pipe.backends import krea2 as krea2_backend
 from krea2pipe.workflow import WorkflowConfig
 
 
@@ -193,8 +194,8 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     real_run_from_image = visual_relay.run_from_image
 
     class FakePipeline:
-        def __init__(self, *_args, **_kwargs):
-            pass
+        def __init__(self, config, **_kwargs):
+            self.config = config
 
         def release_dit(self):
             pass
@@ -208,7 +209,7 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
             control=depth,
         )
 
-    monkeypatch.setattr(workflow, "Krea2Pipeline", FakePipeline)
+    monkeypatch.setattr(krea2_backend, "Krea2Pipeline", FakePipeline)
     monkeypatch.setattr(
         workflow,
         "_load_input_image",

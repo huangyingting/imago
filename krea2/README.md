@@ -45,7 +45,7 @@ normally with a project-local environment.
 ### MOSS-Image-SFT
 
 [MOSS-Image-SFT](https://github.com/OpenMOSS/MOSS-Image) is supported as a
-separate text-to-image foundation alongside Krea 2. It uses a native port of
+separate `moss_image` backend alongside Krea 2. It uses a native port of
 the official 42-layer DiT, Qwen3.5-9B conditioning and the FLUX.2 VAE, not
 Krea-compatible weights or an external workflow wrapper. Existing Krea defaults are unchanged.
 
@@ -57,12 +57,30 @@ uv sync
 uv run python tools/download_moss_image.py --model-root /data/ComfyUI/models
 ```
 
-The complete bundle lives at `diffusion_models/MOSS-Image-SFT/`, including
-`transformer/`, `text_encoder/`, `tokenizer/`, and `vae/`. Runtime loading is
-offline and never executes downloaded Python. Incomplete bundles are excluded
-from Studio's model picker.
+Components use the same shared library categories as Krea, not a private
+Hugging Face snapshot nested inside a checkpoint directory:
 
-Select **MOSS-Image-SFT** in Studio. Switching model families resets the
+```text
+/data/ComfyUI/models/
+  diffusion_models/moss_image_sft/          # config, index, transformer shards
+  diffusion_models/moss_image_sft_dmd/      # same base, distinct variant identity
+  text_encoders/moss_image_qwen35_9b/       # config, index, encoder shards
+  text_encoders/moss_image_tokenizer/      # tokenizer and chat template
+  vae/moss_image_flux2/                    # config and VAE weights
+  loras/_internal/
+    lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors
+```
+
+`worker-provisioning/models.yml` declares each bundle and pins every component
+file's revision, size, and SHA-256. The installer verifies existing assets and
+reuses legacy downloads and common SFT/DMD transformer files with hard links
+(verified copies across filesystems); it does not delete the old layout.
+Regenerate the packaged catalog after manifest changes with
+`uv run python -m krea2pipe.bundles --write`.
+Runtime loading is offline and never executes downloaded Python.
+Incomplete or incompatible bundles are excluded from Studio's model picker.
+
+Select **moss_image_sft** in Studio. Switching backends resets the
 sampling program and removes incompatible Krea adapters/reference modes.
 The recommended settings are **50 steps, CFG 3, Euler, shift 5**, with block
 22 skipped only in the negative branch. Studio allows 1–100 MOSS steps and
@@ -79,37 +97,46 @@ uv run krea2pipe --config moss-image.toml --prompt \
   'A minimalist poster with the large title "MOSS IMAGE" above a red fox.'
 ```
 
-API jobs use `"model": "MOSS-Image-SFT"`; omitted sampling parameters receive
+API jobs use `"model": "moss_image_sft"`; omitted sampling parameters receive
 MOSS defaults when switching from Krea. Explicit incompatible parameters are
 rejected. Prompt/layout JSON is passed literally, supports up to 4096 tokens
 including the chat template, and is never rewritten as weighted conditioning.
 Keep layout coordinates consistent with the requested canvas. Both dimensions
-must be divisible by 16. Negative prompts are plain text and use ordinary CFG.
+must be divisible by 16. Use the shared finishing pipeline for efficient
+1536-to-4096 output. Negative prompts are plain
+text and use ordinary CFG. Legacy `MOSS-Image-SFT` and
+`MOSS-Image-SFT-8-steps-dmd` IDs remain accepted for existing configurations,
+queued jobs, recipes, and image remixes.
 
 MOSS currently supports BF16/FP16/FP32 resident inference, seeded batches, and
 the existing nondiffusion enhancements (including SeedVR2, model upscale,
 DLSS5NR, cleanup and restoration). FP32 noise, CFG accumulation, Euler updates
 and VAE decode follow upstream. Allow roughly 32 GiB of VRAM for BF16 at 1024²;
-larger canvases/batches need more. Switching foundations releases the previous
-foundation's models. Krea LoRAs/LoKRs, Fast/Explore, Identity Edit, Style
+larger canvases/batches need more. Shared memory admission preserves resident
+models when they fit and releases optional caches when the incoming workload
+needs room. Jobs use the same queue, enhancement stages, output roots, and
+generation metadata as Krea, with backend and bundle identities recorded.
+Krea LoRAs/LoKRs, Fast/Explore, Identity Edit, Style
 Reference, structural control, visual relay, tiled redraw, weighted negative
 guidance and anatomy review are explicitly unsupported on MOSS.
 
 #### Eight-step MOSS DMD
 
 [lodestones/MOSS-Image-SFT-8-steps-dmd](https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd)
-is available as a separate model choice. Install its pinned `lora.safetensors`
+is available as the `moss_image_dmd` backend. Install its pinned `lora.safetensors`
 (about 1.1 GiB) alongside the official base bundle:
 
 ```bash
 uv run python tools/download_moss_image.py --variant dmd --model-root /data/ComfyUI/models
 ```
 
-Select **MOSS-Image-SFT-8-steps-dmd** in Studio, or apply the CLI profile
+Select **moss_image_sft_dmd** in Studio, or apply the CLI profile
 `moss-image-sft-dmd`. API model switches apply **8 steps, CFG 1, Euler/moss
 (shift 5)** automatically. These sampling settings are fixed; negative prompts
 and CFG evaluation are unavailable. Existing SeedVR2/Blend/DLSS finishing stages
-can upscale its output to 4096 exactly as for regular MOSS.
+can upscale its output to 4096 exactly as for regular MOSS. The adapter lives
+in the service-owned `loras/_internal/` category, not a public LoRA collection,
+and is never offered as a creative adapter.
 
 The runtime follows the author's current adapter-only recommendation: the
 official base transformer plus the managed LoRA at strength 1. FP32 side

@@ -86,6 +86,8 @@ describe("MOSS generation settings", () => {
   it("preserves the official 50-step program without changing Krea limits", () => {
     expect(clampSteps(50, "MOSS-Image-SFT")).toBe(50);
     expect(clampSteps(50, "base.safetensors")).toBe(12);
+    expect(clampSteps(50, "moss_image_sft")).toBe(50);
+    expect(clampSteps(50, "moss_image_sft_dmd")).toBe(8);
     const result = validateGenerationForm({ ...form, prompt: "A poster" });
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
