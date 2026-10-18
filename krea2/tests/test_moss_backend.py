@@ -223,4 +223,30 @@ model_bundles:
 """)
     bundle = declared_bundle("moss-image-sft-dmd")
     assert bundle.model == "moss_image_sft_dmd"
-    assert bundle.aliases == ("MOSS-Image-SFT-8-steps-dmd",)
+    assert bundle.component("dit") == declared_bundle("moss-image-sft").component("dit")
+
+
+def test_catalog_model_ids_are_required_unique_and_independent_of_checkpoint_paths():
+    manifest = {
+        "comfyui_model_assets": [{
+            "destination": "diffusion_models/shared.safetensors",
+            "size_bytes": 1, "sha256": "pinned",
+        }],
+        "model_bundles": [{
+            "id": f"variant-{index}", "name": model, "model": model,
+            "backend": "custom", "family": "custom",
+            "components": [{"role": "dit", "asset": "diffusion_models/shared.safetensors"}],
+        } for index, model in enumerate(("base", "adapted"))],
+    }
+    catalog = generate(json.dumps(manifest))
+    assert [bundle["model"] for bundle in catalog["bundles"]] == ["base", "adapted"]
+    assert all(
+        bundle["components"][0]["asset"] == "diffusion_models/shared.safetensors"
+        for bundle in catalog["bundles"]
+    )
+    manifest["model_bundles"][1]["model"] = "base"
+    with pytest.raises(ValueError, match="duplicate model ID"):
+        generate(json.dumps(manifest))
+    del manifest["model_bundles"][1]["model"]
+    with pytest.raises(ValueError, match="non-empty model ID"):
+        generate(json.dumps(manifest))

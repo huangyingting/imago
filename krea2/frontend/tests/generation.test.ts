@@ -78,20 +78,19 @@ const EXPECTED_ENHANCEMENT = {
 
 describe("MOSS generation settings", () => {
   const form = {
-    ...COMPLETE_FORM, model: "MOSS-Image-SFT", decodeVae: "",
+    ...COMPLETE_FORM, model: "moss_image_sft", decodeVae: "",
     steps: "50", cfg: "3", sampler: "euler" as const, scheduler: "moss" as const,
     width: "1024", height: "1024", loras: [],
   };
 
   it("preserves the official 50-step program without changing Krea limits", () => {
-    expect(clampSteps(50, "MOSS-Image-SFT")).toBe(50);
     expect(clampSteps(50, "base.safetensors")).toBe(12);
     expect(clampSteps(50, "moss_image_sft")).toBe(50);
     expect(clampSteps(50, "moss_image_sft_dmd")).toBe(8);
     const result = validateGenerationForm({ ...form, prompt: "A poster" });
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
-      model: "MOSS-Image-SFT", steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
+      model: "moss_image_sft", steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
     });
     expect(result.payload?.params).not.toHaveProperty("decode_vae");
   });
@@ -99,10 +98,10 @@ describe("MOSS generation settings", () => {
   it("retains MOSS settings when remixing saved metadata", () => {
     const remix = generationRemixFromMetadata({
       prompt: { positive: '{"summary":{"caption":"A poster"}}' },
-      models: { diffusion: "MOSS-Image-SFT", decode_vae: "MOSS-Image-SFT/vae" },
+      models: { diffusion: "moss_image_sft", decode_vae: "moss_image_flux2" },
       base: { steps: 50, cfg: 3, sampler: "euler", scheduler: "moss" },
     }, "moss.png");
-    expect(remix?.values).toMatchObject({ steps: "50", model: "MOSS-Image-SFT", scheduler: "moss" });
+    expect(remix?.values).toMatchObject({ steps: "50", model: "moss_image_sft", scheduler: "moss" });
     expect(remix?.values).not.toHaveProperty("decodeVae");
   });
 
@@ -120,7 +119,7 @@ describe("MOSS generation settings", () => {
   });
 
   it("retains the distilled eight-step program in remixes and validates no CFG", () => {
-    const dmd = { ...form, model: "MOSS-Image-SFT-8-steps-dmd", steps: "8", cfg: "1", prompt: "A poster" };
+    const dmd = { ...form, model: "moss_image_sft_dmd", steps: "8", cfg: "1", prompt: "A poster" };
     expect(clampSteps(50, dmd.model)).toBe(8);
     const result = validateGenerationForm(dmd);
     expect(result.errors).toEqual({});
@@ -134,7 +133,7 @@ describe("MOSS generation settings", () => {
     expect(invalid.errors).toHaveProperty("negativePrompt");
     const remix = generationRemixFromMetadata({
       prompt: { positive: "A poster" },
-      models: { diffusion: dmd.model, decode_vae: "MOSS-Image-SFT/vae" },
+      models: { diffusion: dmd.model, decode_vae: "moss_image_flux2" },
       base: { steps: 8, cfg: 1, sampler: "euler", scheduler: "moss" },
     }, "dmd.png");
     expect(remix?.values).toMatchObject({ steps: "8", cfg: "1", model: dmd.model });

@@ -20,7 +20,8 @@ from .jobs import (
     validate_lora_trigger_policy,
 )
 from .sampling import SAMPLERS, SCHEDULERS
-from .moss import is_moss_model
+from .backends.registry import descriptor_for
+from .bundles import BundleError, backend_for_model
 from .state import atomic_write_text
 from .workflow import (
     LoraTriggerBucket,
@@ -129,11 +130,13 @@ def normalize_settings(
     checked = dict(raw_params)
     if preserved_random:
         checked["seed"] = 0
+    inherited = base_config or WorkflowConfig()
     try:
         parsed = JobParameters.from_json(checked)
-    except InvalidJobRequest as exc:
+        backend = descriptor_for(backend_for_model(inherited.model_root, parsed.model))
+    except (InvalidJobRequest, BundleError) as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
-    moss = is_moss_model(parsed.model)
+    moss = backend.family == "moss_image"
     if not allow_runtime_steps:
         if moss:
             if not 1 <= parsed.steps <= 100:
@@ -183,7 +186,6 @@ def normalize_settings(
                 "params.negative_guidance_strength requires a negative prompt"
             )
     normalized = parsed.as_json()
-    inherited = base_config or WorkflowConfig()
     if parsed.decode_vae is None and not moss:
         decode_vae = inherited.decode_vae_name or inherited.vae_name
         parsed = replace(parsed, decode_vae=decode_vae)

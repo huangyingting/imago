@@ -41,7 +41,7 @@ BUNDLES_PATH = Path(__file__).with_name("model_bundles.json")
 PROVISIONING_MANIFEST = (
     Path(__file__).resolve().parents[3] / "worker-provisioning" / "models.yml"
 )
-BUNDLE_SCHEMA_VERSION = 1
+BUNDLE_SCHEMA_VERSION = 2
 LOCAL_BUNDLE_PREFIX = "local:"
 REQUIRED_ROLES = {
     "krea2": ("dit", "text_encoder", "vae"),
@@ -118,6 +118,7 @@ class BundleComponent:
 class ModelBundle:
     bundle_id: str
     name: str
+    model: str
     backend: str
     family: str
     variant: str
@@ -125,12 +126,6 @@ class ModelBundle:
     components: tuple[BundleComponent, ...]
     requirements: dict[str, Any] = field(default_factory=dict)
     declared: bool = True
-    aliases: tuple[str, ...] = ()
-
-    @property
-    def model(self) -> str:
-        """Diffusion checkpoint file name, the value jobs send as ``model``."""
-        return self.component("dit").name
 
     def component(self, role: str) -> BundleComponent:
         for component in self.components:
@@ -153,7 +148,6 @@ class ModelBundle:
             "family": self.family,
             "variant": self.variant,
             "model": self.model,
-            "aliases": list(self.aliases),
             "declared": self.declared,
             "license": self.license.as_json(),
             "requirements": dict(self.requirements),
@@ -199,15 +193,14 @@ def _bundle_from_json(value: dict[str, Any]) -> ModelBundle:
     bundle = ModelBundle(
         bundle_id=value["id"],
         name=value["name"],
+        model=value["model"],
         backend=value["backend"],
         family=value["family"],
         variant=value.get("variant", ""),
         license=_license(value.get("license")),
         components=components,
         requirements=dict(value.get("requirements") or {}),
-        aliases=tuple(value.get("aliases", ())),
     )
-    bundle.model  # every bundle has exactly one dit
     return bundle
 
 
@@ -298,6 +291,7 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     return ModelBundle(
         bundle_id=f"{LOCAL_BUNDLE_PREFIX}{name}",
         name=Path(name).stem,
+        model=name,
         backend=descriptor.backend_id,
         family=descriptor.family,
         variant="local",
@@ -316,30 +310,27 @@ def installed_bundles(
     Declared bundles are listed even when another component is missing so
     validation can say what is absent; ``ModelBundle.missing`` reports it.
     """
-    declared = {
-        bundle.model: bundle
+    declared = [
+        bundle
         for bundle in declared_bundles()
         if bundle.backend == backend_id
+    ]
+    declared_assets = {
+        bundle.component("dit").name for bundle in declared_bundles()
     }
-    foreign = {
-        bundle.model
-        for bundle in declared_bundles()
-        if bundle.backend != backend_id
-    }
-    bundles = []
+    model_root = Path(normalize_model_root(cfg.model_root))
+    bundles = [
+        bundle for bundle in declared
+        if (model_root / bundle.component("dit").asset).exists()
+    ]
     names = set(available_models("diffusion_models", cfg.model_root))
-    root = Path(normalize_model_root(cfg.model_root)) / "diffusion_models"
-    names.update(name for name in declared if (root / name).is_dir())
     for name in sorted(names, key=str.casefold):
-        if name in declared:
-            bundles.append(declared[name])
-            continue
-        if name in foreign:
+        if name in declared_assets:
             continue
         family = checkpoint_family(cfg.model_root, name) or "krea2"
         if _family_backends(family) == (backend_id,):
             bundles.append(_local_bundle(cfg, name, backend_id))
-    return bundles
+    return sorted(bundles, key=lambda bundle: bundle.model.casefold())
 
 
 def installed_model_names(cfg: Any, backend_id: str = "krea2") -> list[str]:
@@ -354,7 +345,7 @@ def bundle_for_model(
 ) -> ModelBundle:
     """Resolve ``model`` to a complete bundle for ``backend_id`` or raise."""
     for bundle in declared_bundles():
-        if model in (bundle.model, *bundle.aliases):
+        if model == bundle.model:
             if bundle.backend != backend_id:
                 raise BundleError(
                     "model.family_mismatch",
@@ -391,7 +382,7 @@ def backend_for_model(model_root: str, model: str | None) -> str:
     if not model:
         return "krea2"
     for bundle in declared_bundles():
-        if model in (bundle.model, *bundle.aliases):
+        if model == bundle.model:
             return bundle.backend
     family = checkpoint_family(model_root, model)
     candidates = _family_backends(family) if family else ()
@@ -424,7 +415,7 @@ def component_sha256(model: str, role: str, name: str | None) -> str | None:
     if name is None:
         return None
     for bundle in declared_bundles():
-        if model not in (bundle.model, *bundle.aliases):
+        if model != bundle.model:
             continue
         # A decode VAE that falls back to the encoding VAE shares its asset.
         for component in bundle.components:
@@ -440,7 +431,7 @@ def bundle_id_for_model(model: str | None) -> str | None:
     if model is None:
         return None
     for bundle in declared_bundles():
-        if model in (bundle.model, *bundle.aliases):
+        if model == bundle.model:
             return bundle.bundle_id
     return f"{LOCAL_BUNDLE_PREFIX}{model}"
 
@@ -458,6 +449,7 @@ def generate(manifest_text: str) -> dict[str, Any]:
     }
     bundles = []
     seen = set()
+    models = set()
     for entry in manifest.get("model_bundles", []):
         if entry["id"] in seen:
             raise ValueError(f"duplicate model bundle id: {entry['id']}")
@@ -489,14 +481,20 @@ def generate(manifest_text: str) -> dict[str, Any]:
         for role in REQUIRED_ROLES.get(entry["backend"], ("dit",)):
             if role not in roles:
                 raise ValueError(f"bundle {entry['id']!r} lacks {role}")
+        model = entry.get("model")
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError(f"bundle {entry['id']!r} needs a non-empty model ID")
+        if model in models:
+            raise ValueError(f"duplicate model ID: {model}")
+        models.add(model)
         license_value = entry.get("license") or {}
         bundles.append({
             "id": entry["id"],
             "name": entry["name"],
+            "model": model,
             "backend": entry["backend"],
             "family": entry["family"],
             "variant": entry.get("variant", ""),
-            "aliases": list(entry.get("aliases", ())),
             "license": {
                 "id": license_value.get("id"),
                 "commercial_use": license_value.get("commercial_use"),

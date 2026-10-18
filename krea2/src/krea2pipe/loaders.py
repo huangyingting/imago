@@ -265,7 +265,7 @@ def require_generation_model(name: str, model_root: str = DEFAULT_MODEL_ROOT) ->
         return require_krea2_model(name, model_root)
     bundle = bundle_for_model(SimpleNamespace(model_root=model_root), name, backend_id)
     backend.validate_assets(model_root, bundle)
-    return resolve_model("diffusion_models", bundle.model, model_root)
+    return resolve_model("diffusion_models", bundle.component("dit").name, model_root)
 
 
 def _manifest_string(

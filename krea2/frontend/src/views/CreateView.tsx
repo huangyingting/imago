@@ -431,12 +431,6 @@ function CreateViewComponent({
   const anatomyReviewAvailable = selectedBackend
     ? selectedBackend.capabilities.includes("review.anatomy")
     : !isMossModel(values.model);
-  useEffect(() => {
-    const canonical = options?.model_aliases?.[values.model];
-    if (canonical) {
-      dispatchForm({ type: "patch-fields", values: { model: canonical } });
-    }
-  }, [options?.model_aliases, values.model]);
   latestValuesRef.current = values;
   const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
   latestVisualGuidanceSourceRef.current = visualGuidanceSource;
