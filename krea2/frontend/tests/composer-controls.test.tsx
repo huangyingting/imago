@@ -14,6 +14,7 @@ import type {
   ComposerOptions,
   EnhancementSettings,
   GenerationDefaults,
+  ModelBackend,
   Recipe,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
@@ -400,6 +401,70 @@ afterEach(() => {
 });
 
 describe("Composer model selection", () => {
+  const mossBackend: ModelBackend = {
+    id: "moss_image", family: "moss_image", variant: "sft",
+    display_name: "MOSS-Image SFT", tasks: ["text_to_image"],
+    capabilities: ["conditioning.text", "denoise.moss-image"],
+    guidance_modes: ["none", "cfg"], backend_params: ["model", "steps", "cfg"],
+    samplers: ["euler"], schedulers: ["moss"],
+    default_sampler: "euler", default_scheduler: "moss",
+    default_steps: 37, default_cfg: 2.5, fixed_steps: null,
+    lora_formats: [],
+    resolution: { multiple: 16, max_dimension: 4096, max_pixels: 16777216 },
+  };
+
+  it("uses backend metadata for shared-library IDs rather than filename rules", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const model = "shared_poster_model";
+    const harness = await mount({
+      ...DEFAULTS,
+      options: {
+        ...OPTIONS, models: [...OPTIONS.models, model],
+        model_backends: { [model]: mossBackend },
+      },
+    });
+    await openMenu(harness, "model");
+    await chooseOption(harness, model);
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("37");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.max).toBe("100");
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("2.5");
+    expect(harness.container.querySelector("#style-stack")).toBeNull();
+    expect(harness.container.querySelector("#decode-vae")).toBeNull();
+    expect(harness.container.querySelector("#settings-checks")).toBeNull();
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      model, steps: 37, cfg: 2.5, sampler: "euler", scheduler: "moss", loras: [],
+    });
+    harness.unmount();
+  });
+
+  it("normalizes legacy draft model IDs to the installed shared-library choice", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const model = "moss_image_sft";
+    const harness = await mount({
+      ...DEFAULTS,
+      options: {
+        ...OPTIONS, models: [...OPTIONS.models, model],
+        model_backends: { [model]: mossBackend },
+        model_aliases: { "MOSS-Image-SFT": model },
+      },
+    }, true, "en-US", false, {
+      draft: {
+        recipeId: "",
+        values: {
+          model: "MOSS-Image-SFT", steps: "50", cfg: "3",
+          sampler: "euler", scheduler: "moss", decodeVae: "", loras: [],
+        },
+      },
+    });
+    expect(harness.container.querySelector("#model")?.textContent).toContain(model);
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      model, steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
+    });
+    harness.unmount();
+  });
+
   it("switches between standard MOSS and managed eight-step DMD", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({

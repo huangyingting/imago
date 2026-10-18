@@ -1,0 +1,232 @@
+"""Backend-scoped pure compilation, guidance and shared finishing contracts."""
+
+from dataclasses import replace
+
+import pytest
+
+from krea2pipe import bundles, planning
+from krea2pipe.backends.render_planning import CompiledRender, compile_standard_render
+from krea2pipe.planning import (
+    CapabilityContract,
+    GuidancePlan,
+    capabilities_for,
+    register_capabilities,
+    resolve_execution_plan,
+    validate_execution_plan,
+)
+from krea2pipe.workflow import WorkflowConfig
+
+
+def _cfg(**kwargs):
+    values = dict(
+        loras=[], run_seedvr2=False, run_blend=False, run_tiled_redraw=False,
+    )
+    values.update(kwargs)
+    return WorkflowConfig(**values)
+
+
+@pytest.fixture
+def fake_backend(monkeypatch):
+    monkeypatch.setattr(planning, "_CAPABILITY_TABLES", dict(planning._CAPABILITY_TABLES))
+    monkeypatch.setattr(planning, "_RENDER_PLANNERS", dict(planning._RENDER_PLANNERS))
+    register_capabilities("fake", [
+        CapabilityContract("conditioning.text", 7, "conditioning", "Fake text"),
+        CapabilityContract("denoise.standard", 1, "denoise", "Fake denoise"),
+        CapabilityContract("guidance.none", 1, "guidance", "No CFG"),
+    ])
+    return "fake"
+
+
+def _retarget(plan, backend_id, capability_ids=None):
+    return replace(
+        plan,
+        render=replace(
+            plan.render,
+            foundation=replace(plan.render.foundation, backend_id=backend_id),
+        ),
+        capability_ids=capability_ids or plan.capability_ids,
+    )
+
+
+def test_krea_foundation_preserves_configured_components_without_installed_bundles(monkeypatch):
+    monkeypatch.setattr(
+        bundles, "bundle_for_model",
+        lambda *_args: pytest.fail("pure planning checked installed weights"),
+    )
+    cfg = _cfg(
+        dit_model_name="custom.safetensors", text_encoder_model_name="custom-text.safetensors",
+        vae_name="custom-vae.safetensors", decode_vae_name="custom-decode.safetensors",
+    )
+    plan = resolve_execution_plan(cfg)
+    assert plan.schema == 2
+    assert plan.render.foundation.backend_id == "krea2"
+    assert plan.render.foundation.model == cfg.dit_model_name
+    assert plan.render.foundation.text_encoder == cfg.text_encoder_model_name
+    assert plan.render.foundation.vae == cfg.vae_name
+    assert plan.render.foundation.decode_vae == cfg.decode_vae_name
+    assert plan.as_json()["render"]["foundation"]["backend"] == "krea2"
+
+
+def test_backend_and_bundle_identity_change_fingerprint(fake_backend):
+    plan = resolve_execution_plan(_cfg())
+    other = _retarget(plan, fake_backend)
+    assert other.fingerprint != plan.fingerprint
+    other_bundle = replace(
+        plan,
+        render=replace(
+            plan.render,
+            foundation=replace(plan.render.foundation, bundle_id="another-bundle"),
+        ),
+    )
+    assert other_bundle.fingerprint != plan.fingerprint
+    contracts = {item["id"]: item["revision"] for item in other.as_json()["capabilities"]}
+    assert contracts["conditioning.text"] == 7
+    assert plan.as_json()["capabilities"][0]["revision"] == 1
+
+
+def test_krea_uses_its_declared_bundle_identity_without_overriding_components():
+    bundle = bundles.template_bundle("krea2")
+    cfg = _cfg(
+        dit_model_name=bundle.model,
+        text_encoder_model_name="configured-text.safetensors",
+        vae_name="configured-vae.safetensors",
+    )
+    foundation = resolve_execution_plan(cfg).render.foundation
+    assert foundation.bundle_id == bundle.bundle_id
+    assert foundation.text_encoder == cfg.text_encoder_model_name
+    assert foundation.vae == cfg.vae_name
+    assert foundation.decode_vae == cfg.vae_name
+
+
+def test_capability_contracts_are_scoped_to_the_selected_backend(fake_backend):
+    plan = resolve_execution_plan(_cfg())
+    validate_execution_plan(_retarget(plan, fake_backend))
+    fast = resolve_execution_plan(_cfg(performance_mode="fast"))
+    with pytest.raises(ValueError, match="not registered for backend 'fake'"):
+        validate_execution_plan(_retarget(fast, fake_backend))
+    moss = (
+        "conditioning.text", "denoise.moss-image", "guidance.none",
+    )
+    with pytest.raises(ValueError, match="not registered for backend 'krea2'"):
+        validate_execution_plan(_retarget(plan, "krea2", moss))
+
+
+def test_explicit_backend_uses_its_registered_compiler(fake_backend):
+    calls = []
+
+    def compile_fake(cfg):
+        calls.append(cfg)
+        compiled = compile_standard_render(cfg)
+        assert isinstance(compiled, CompiledRender)
+        return compiled
+
+    register_capabilities(
+        fake_backend, list(capabilities_for(fake_backend).values()),
+        replace=True, render_planner=compile_fake,
+    )
+    cfg = _cfg(dit_model_name="fake.safetensors")
+    cfg.backend_id = fake_backend
+    cfg.bundle_id = "fake-bundle"
+    plan = resolve_execution_plan(cfg)
+    assert calls == [cfg]
+    assert plan.render.foundation.backend_id == fake_backend
+    assert plan.render.foundation.bundle_id == "fake-bundle"
+    cfg.performance_mode = "fast"
+    with pytest.raises(ValueError, match="does not implement Fast"):
+        resolve_execution_plan(cfg)
+
+
+def test_capability_registration_rejects_unknown_and_duplicate_tables(fake_backend):
+    cfg = _cfg()
+    cfg.backend_id = "missing"
+    with pytest.raises(ValueError, match="no capability contracts"):
+        resolve_execution_plan(cfg)
+    with pytest.raises(ValueError, match="already registered"):
+        register_capabilities(fake_backend, [])
+    contract = CapabilityContract("conditioning.text", 1, "conditioning", "Text")
+    with pytest.raises(ValueError, match="duplicate capability"):
+        register_capabilities("duplicate", [contract, contract])
+    with pytest.raises(ValueError, match="permanent"):
+        planning.unregister_capabilities("krea2")
+    planning.unregister_capabilities(fake_backend)
+    assert fake_backend not in planning._RENDER_PLANNERS
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({}, {"mode": "none", "scale": 1.0}),
+        ({"cfg": 3.5}, {"mode": "cfg", "scale": 3.5}),
+        (
+            {"negative_guidance_strength": 0.5, "negative_guidance_steps": 99},
+            {"mode": "krea2_negative", "scale": 1.0, "negative_strength": 0.5, "negative_steps": 28},
+        ),
+        ({"performance_mode": "fast", "cfg": 3.5}, {"mode": "none", "scale": 1.0}),
+        ({"visual_relay_mode": "fast", "cfg": 3.5}, {"mode": "none", "scale": 1.0}),
+    ],
+)
+def test_guidance_is_explicit_without_changing_the_krea_kernel(kwargs, expected):
+    plan = resolve_execution_plan(_cfg(steps=28, **kwargs))
+    assert plan.render.denoise.guidance.as_json() == expected
+    assert planning.guidance_capability_id(expected["mode"]) in plan.capability_ids
+
+
+def test_guidance_must_be_known_and_declared():
+    plan = resolve_execution_plan(_cfg())
+    undeclared = replace(
+        plan,
+        render=replace(
+            plan.render,
+            denoise=replace(plan.render.denoise, guidance=GuidancePlan("cfg", 2.0)),
+        ),
+    )
+    with pytest.raises(ValueError, match="not declared"):
+        validate_execution_plan(undeclared)
+    with pytest.raises(ValueError, match="unknown guidance mode"):
+        GuidancePlan("magic")
+
+
+@pytest.mark.parametrize(
+    ("model", "backend_id", "steps", "cfg"),
+    [
+        ("MOSS-Image-SFT", "moss_image", 50, 3),
+        ("MOSS-Image-SFT-8-steps-dmd", "moss_image_dmd", 8, 1),
+    ],
+)
+def test_moss_aliases_resolve_shared_components_and_native_protocol(model, backend_id, steps, cfg):
+    bundle = bundles.template_bundle(backend_id)
+    plan = resolve_execution_plan(_cfg(
+        dit_model_name=model, steps=steps, cfg=cfg, sampler_name="euler", scheduler="moss",
+        run_model_upscale=True, run_dlss5=True, dlss5_position="before-upscale",
+        run_final_cleanup=True, restoration_mode="smart-sharpen", run_tonal_balance=True,
+    ))
+    foundation = plan.render.foundation
+    assert foundation.backend_id == backend_id
+    assert foundation.bundle_id == bundle.bundle_id
+    assert foundation.model == bundle.model
+    assert foundation.text_encoder == bundle.component("text_encoder").name
+    assert foundation.vae == bundle.component("vae").name
+    assert foundation.decode_vae == foundation.vae
+    assert [item.stage_id for item in plan.finish] == [
+        "dlss5", "model-upscale", "cleanup", "restoration", "tonal-balance",
+    ]
+    if backend_id == "moss_image_dmd":
+        (adapter,) = foundation.static_adapters
+        assert adapter.model == bundle.component("adapter").name
+        assert adapter.strength == 1
+        assert adapter.lifecycle == "runtime-unmerged"
+        assert plan.render.denoise.guidance.mode == "none"
+    else:
+        assert foundation.static_adapters == ()
+        assert plan.render.denoise.guidance.mode == "cfg"
+
+
+@pytest.mark.parametrize("backend_id", ["moss_image", "moss_image_dmd"])
+def test_moss_tables_include_all_main_pixel_finishes_but_no_krea_latent_controls(backend_id):
+    table = capabilities_for(backend_id)
+    assert all(f"finish.{name}" in table for name in (
+        "model-upscale", "seedvr2", "blend", "cleanup", "restoration", "tonal-balance", "dlss5",
+    ))
+    assert "finish.tiled-redraw" not in table
+    assert "conditioning.identity" not in table
+    assert "render.visual-relay" not in table

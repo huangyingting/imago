@@ -251,6 +251,29 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     except OSError:
         seedvr2_models = []
     diffusion_models = available_generation_models(cfg.model_root)
+    from .backends.registry import descriptor_for
+    from .bundles import backend_for_model, declared_bundles
+    from .planning import capabilities_for
+
+    model_backends = {}
+    for model in diffusion_models:
+        backend_id = backend_for_model(cfg.model_root, model)
+        contracts = capabilities_for(backend_id)
+        exact_steps = {
+            contract.exact_steps for contract in contracts.values()
+            if contract.slot == "denoise"
+        }
+        model_backends[model] = {
+            **descriptor_for(backend_id).as_json(),
+            "capabilities": list(contracts),
+            "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
+        }
+    model_aliases = {
+        alias: bundle.model
+        for bundle in declared_bundles()
+        if bundle.model in diffusion_models
+        for alias in bundle.aliases
+    }
     decode_vaes = available_models("vae", cfg.model_root)
     structure_control_models_by_mode = {
         mode: [
@@ -282,6 +305,8 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     return {
         "sizes": aspect_ratio_presets(),
         "models": diffusion_models,
+        "model_backends": model_backends,
+        "model_aliases": model_aliases,
         "decode_vaes": decode_vaes,
         "lora_collections": lora_collections,
         "identity_edit": {

@@ -275,9 +275,10 @@ def test_plan_json_contains_versioned_capabilities_and_fingerprint():
 
     payload = plan.as_json()
 
-    assert payload["schema"] == 1
+    assert payload["schema"] == 2
     assert payload["fingerprint"] == plan.fingerprint
     assert payload["capabilities"] == [
         {"id": "conditioning.text", "revision": 1},
         {"id": "denoise.standard", "revision": 1},
+        {"id": "guidance.none", "revision": 1},
     ]
