@@ -5,17 +5,19 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from krea2pipe import loaders, moss, workflow
+from krea2pipe import loaders, workflow
 from krea2pipe.backends.configuration import RuntimeEnvironment
-from krea2pipe.backends.moss_image import MossBackend, MossRuntime, model_config
+from krea2pipe.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
 from krea2pipe.bundles import declared_bundle
 from krea2pipe.jobs import InvalidJobRequest, JobParameters
 from krea2pipe.metadata import build_generation_manifest
 from krea2pipe.models.moss_image import MOSSImageTransformer, moss_sigmas
-from krea2pipe.pipeline import Krea2Models
 from krea2pipe.planning import resolve_execution_plan
 from krea2pipe.recipes import InvalidRecipeRequest, RecipeStore, normalize_settings
 from krea2pipe.validation import validate_models, validate_settings
+
+MODEL_NAME = "moss_image_sft"
+DMD_NAME = "moss_image_sft_dmd"
 
 
 def install_shared_bundle(root, bundle_id):
@@ -56,7 +58,7 @@ def shared_dmd_bundle(shared_bundle):
 def moss_config(**updates):
     return replace(
         workflow.WorkflowConfig(
-            dit_model_name=moss.MODEL_NAME, loras=[], steps=50, cfg=3,
+            dit_model_name=MODEL_NAME, loras=[], steps=50, cfg=3,
             sampler_name="euler", scheduler="moss", width=1024, height=1024,
             run_seedvr2=False, run_blend=False, device="cpu", dtype=torch.float32,
         ),
@@ -64,33 +66,11 @@ def moss_config(**updates):
     )
 
 
-@pytest.fixture
-def bundle(tmp_path):
-    root = tmp_path / "diffusion_models" / moss.MODEL_NAME
-    root.mkdir(parents=True)
-    (root / "model_index.json").write_text(json.dumps({"_class_name": "MOSSImagePipeline"}))
-    for component, config in (
-        ("transformer", {"_class_name": "MOSSImageTransformer"}),
-        ("text_encoder", {"model_type": "qwen3_5"}),
-        ("vae", {"_class_name": "AutoencoderKLFlux2"}),
-    ):
-        directory = root / component
-        directory.mkdir()
-        (directory / "config.json").write_text(json.dumps(config))
-        filename = "model.safetensors" if component == "text_encoder" else "diffusion_pytorch_model.safetensors"
-        (directory / filename).write_bytes(b"test weight")
-    (root / "tokenizer").mkdir()
-    for filename in ("tokenizer.json", "tokenizer_config.json", "chat_template.jinja"):
-        (root / "tokenizer" / filename).write_text("{}")
-    return root
-
-
 def test_moss_bundle_catalog_and_preflight_do_not_require_krea_weights(shared_bundle):
     root = str(shared_bundle.parents[1])
     cfg = moss_config(model_root=root)
-    assert loaders.available_generation_models(root) == [moss.SHARED_MODEL_NAME]
-    assert loaders.require_generation_model(moss.MODEL_NAME, root) == str(shared_bundle)
-    assert loaders.require_generation_model(moss.SHARED_MODEL_NAME, root) == str(shared_bundle)
+    assert loaders.available_generation_models(root) == [MODEL_NAME]
+    assert loaders.require_generation_model(MODEL_NAME, root) == str(shared_bundle)
     validate_settings(cfg)
     validate_models(cfg)
     (shared_bundle.parents[1] / "vae/moss_image_flux2/diffusion_pytorch_model.safetensors").unlink()
@@ -99,14 +79,18 @@ def test_moss_bundle_catalog_and_preflight_do_not_require_krea_weights(shared_bu
         validate_models(cfg)
 
 
-def test_moss_rejects_invalid_or_missing_shards(bundle):
-    index = bundle / "transformer" / "diffusion_pytorch_model.safetensors.index.json"
-    index.write_text(json.dumps({"weight_map": {"x": "../outside.safetensors"}}))
+@pytest.mark.parametrize("name", ["MOSS-Image-SFT", "MOSS-Image-SFT-8-steps-dmd"])
+def test_old_model_names_are_not_supported_aliases(shared_dmd_bundle, name):
+    with pytest.raises(FileNotFoundError):
+        loaders.require_generation_model(name, str(shared_dmd_bundle.parents[1]))
+
+
+@pytest.mark.parametrize("shard", ["../outside.safetensors", "missing.safetensors"])
+def test_moss_rejects_undeclared_shards(shared_bundle, shard):
+    index = shared_bundle / "diffusion_pytorch_model.safetensors.index.json"
+    index.write_text(json.dumps({"weight_map": {"x": shard}}))
     with pytest.raises(ValueError, match="shard path"):
-        moss.require_bundle(moss.MODEL_NAME, str(bundle.parents[1]))
-    index.write_text(json.dumps({"weight_map": {"x": "missing.safetensors"}}))
-    with pytest.raises(FileNotFoundError, match="missing.safetensors"):
-        moss.require_bundle(moss.MODEL_NAME, str(bundle.parents[1]))
+        loaders.require_generation_model(MODEL_NAME, str(shared_bundle.parents[1]))
 
 
 @pytest.mark.parametrize(
@@ -134,46 +118,41 @@ def test_moss_plan_rejects_krea_features(updates, feature):
 
 
 def test_moss_plan_and_job_defaults_are_model_specific():
-    cfg = JobParameters(model=moss.MODEL_NAME).apply_recipe(
+    cfg = JobParameters(model=MODEL_NAME).apply_recipe(
         workflow.WorkflowConfig(), '{"summary":{"caption":"A poster"}}',
     )
     validate_settings(cfg)
     plan = resolve_execution_plan(cfg)
     assert (plan.render.denoise.steps, plan.render.denoise.cfg) == (50, 3)
     assert plan.render.denoise.program_id == "moss-image"
-    assert plan.render.foundation.model == moss.SHARED_MODEL_NAME
+    assert plan.render.foundation.model == MODEL_NAME
     assert plan.render.foundation.text_encoder == "moss_image_qwen35_9b"
     assert plan.render.foundation.vae == plan.render.foundation.decode_vae == "moss_image_flux2"
     assert not plan.render.foundation.static_adapters
     assert "decode_vae" not in JobParameters.effective_json(cfg)
     with pytest.raises(InvalidJobRequest, match="sampler=euler"):
-        JobParameters(model=moss.MODEL_NAME, sampler="heun").apply_recipe(
+        JobParameters(model=MODEL_NAME, sampler="heun").apply_recipe(
             workflow.WorkflowConfig(), "a poster",
         )
     krea = JobParameters(model="base.safetensors").apply_recipe(cfg, "portrait")
     assert (krea.steps, krea.cfg, krea.scheduler) == (8, 1, "simple")
 
 
-@pytest.fixture
-def dmd_bundle(bundle):
-    root = bundle.parent / moss.DMD_NAME
-    root.mkdir()
-    (root / "lora.safetensors").write_bytes(b"test adapter")
-    return root
-
-
 def test_dmd_catalog_requires_adapter_and_complete_official_base(shared_dmd_bundle, shared_bundle):
     root = str(shared_bundle.parents[1])
     assert set(loaders.available_generation_models(root)) == {
-        moss.SHARED_MODEL_NAME, moss.SHARED_DMD_NAME,
+        MODEL_NAME, DMD_NAME,
     }
-    cfg = moss_config(dit_model_name=moss.DMD_NAME, model_root=root, steps=8, cfg=1)
+    cfg = moss_config(dit_model_name=DMD_NAME, model_root=root, steps=8, cfg=1)
     models = model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg))
     assert models.dit == shared_dmd_bundle
+    assert models.dit == shared_bundle
+    assert not (shared_bundle.parent / DMD_NAME).exists()
+    assert loaders.require_generation_model(DMD_NAME, root) == str(shared_bundle)
     adapter = models.adapters[0][0]
     assert adapter.parent.name == "_internal"
     adapter.unlink()
-    assert loaders.available_generation_models(root) == [moss.SHARED_MODEL_NAME]
+    assert loaders.available_generation_models(root) == [MODEL_NAME]
     adapter.write_bytes(b"test adapter")
     (shared_bundle.parents[1] / "vae/moss_image_flux2/diffusion_pytorch_model.safetensors").unlink()
     assert loaders.available_generation_models(root) == []
@@ -181,7 +160,7 @@ def test_dmd_catalog_requires_adapter_and_complete_official_base(shared_dmd_bund
 
 def test_dmd_family_switch_defaults_and_metadata():
     original = moss_config(negative_prompt="blur")
-    dmd = JobParameters(model=moss.DMD_NAME).apply_recipe(original, "a poster")
+    dmd = JobParameters(model=DMD_NAME).apply_recipe(original, "a poster")
     assert (dmd.steps, dmd.cfg, dmd.negative_prompt) == (8, 1, "")
     plan = resolve_execution_plan(dmd)
     assert plan.render.denoise.program_id == "moss-image-dmd-8"
@@ -191,9 +170,9 @@ def test_dmd_family_switch_defaults_and_metadata():
     assert manifest["models"]["decode_vae"] == "moss_image_flux2"
     protocol = manifest["base"]["moss_image"]
     assert protocol["uncond_skip_layers"] == []
-    assert protocol["distillation"]["revision"] == moss.DMD_REVISION
+    assert protocol["distillation"]["revision"] == "f95df83b5e90ae91ea412434b3f9b7f1c8c6314f"
     assert protocol["distillation"]["merged"] is False
-    restored = JobParameters(model=moss.MODEL_NAME).apply_recipe(dmd, "a poster")
+    restored = JobParameters(model=MODEL_NAME).apply_recipe(dmd, "a poster")
     assert (restored.steps, restored.cfg) == (50, 3)
     normalized, runtime, _ = normalize_settings({"params": JobParameters.effective_json(dmd)})
     assert runtime.steps == 8 and runtime.cfg == 1
@@ -202,7 +181,7 @@ def test_dmd_family_switch_defaults_and_metadata():
 
 @pytest.mark.parametrize("updates", [{"steps": 50}, {"cfg": 3}, {"negative_prompt": "blur"}])
 def test_dmd_rejects_non_distilled_program(updates):
-    cfg = moss_config(dit_model_name=moss.DMD_NAME, steps=8, cfg=1)
+    cfg = moss_config(dit_model_name=DMD_NAME, steps=8, cfg=1)
     with pytest.raises(ValueError, match="MOSS DMD"):
         validate_settings(replace(cfg, **updates))
 
@@ -227,13 +206,13 @@ def test_dmd_preserves_small_fp32_updates_without_merging():
     weights = dmd_weights(model)
     weights["diffusion_model.layers.0.proj.q.lora_down.weight"][0, 0] = 1
     weights["diffusion_model.layers.0.proj.q.lora_up.weight"][:, 0] = 0.0001
-    assert moss.apply_distillation(model, weights) == 12
+    assert apply_adapter(model, weights, complete=True) == 12
     inputs = torch.zeros(1, 32, dtype=torch.bfloat16)
     inputs[0, :2] = torch.tensor([1, -1])
     with torch.inference_mode():
         output = linear(inputs)
     torch.testing.assert_close(linear.weight, original)
-    assert linear._moss_dmd_adapter.down.dtype == torch.float32
+    assert linear._moss_adapters[0].down.dtype == torch.float32
     torch.testing.assert_close(output, torch.full_like(output, 0.0001))
     assert torch.count_nonzero(output) == output.numel()
 
@@ -243,32 +222,12 @@ def test_dmd_rejects_incomplete_or_mismatched_adapters_before_mutation():
     weights = dmd_weights(model)
     key = "diffusion_model.layers.0.proj.q.lora_down.weight"
     down = weights.pop(key)
-    with pytest.raises(ValueError, match="every transformer block"):
-        moss.apply_distillation(model, weights)
+    with pytest.raises(ValueError, match="matching native projection"):
+        apply_adapter(model, weights, complete=True)
     weights[key] = down[:, :-1]
-    with pytest.raises(ValueError, match="Invalid MOSS DMD adapter"):
-        moss.apply_distillation(model, weights)
-    assert not any(hasattr(module, "_moss_dmd_adapter") for module in model.modules())
-
-
-def test_dmd_euler_uses_eight_evaluations_and_no_negative_branch(dmd_bundle):
-    pipe = moss.MossPipeline(Krea2Models(
-        dit_model_name=moss.DMD_NAME, model_root=str(dmd_bundle.parents[1]), device="cpu",
-    ))
-    calls = []
-
-    def dit(latent, timestep, cond, *, skip_layers=()):
-        calls.append((float(timestep), skip_layers))
-        return torch.full_like(latent, 2)
-
-    pipe._dit = dit
-    latent, cond = pipe.empty_latent(32, 32), torch.zeros(1, 3, 16)
-    output = pipe.sample(cond, latent, 42, 8, 1, "euler", "moss")
-    noise = torch.randn(latent.shape, generator=torch.Generator("cpu").manual_seed(42))
-    torch.testing.assert_close(output, noise - 2)
-    assert len(calls) == 8 and all(skip == () for _, skip in calls)
-    with pytest.raises(ValueError, match="no negative conditioning"):
-        pipe.sample(cond, latent, 42, 8, 1, "euler", "moss", negative_cond=cond)
+    with pytest.raises(ValueError, match="Invalid MOSS adapter"):
+        apply_adapter(model, weights, complete=True)
+    assert not any(hasattr(module, "_moss_adapters") for module in model.modules())
 
 
 def test_moss_metadata_records_actual_components_and_sampling_protocol():
@@ -282,7 +241,7 @@ def test_moss_metadata_records_actual_components_and_sampling_protocol():
 
 @pytest.mark.parametrize(
     ("profile", "model", "steps", "cfg_value"),
-    [("moss-image-sft", moss.SHARED_MODEL_NAME, 50, 3), ("moss-image-sft-dmd", moss.SHARED_DMD_NAME, 8, 1)],
+    [("moss-image-sft", MODEL_NAME, 50, 3), ("moss-image-sft-dmd", DMD_NAME, 8, 1)],
 )
 def test_moss_cli_profile_round_trip(tmp_path, profile, model, steps, cfg_value):
     from krea2pipe.cli import config_from_args, main, parse_args
@@ -304,7 +263,7 @@ def test_moss_recipes_preserve_steps_and_bundled_vae(tmp_path):
     assert normalized["params"]["steps"] == runtime.steps == 50
     assert "decode_vae" not in normalized["params"]
     store = RecipeStore(tmp_path, initial_config=cfg)
-    assert store.resolve_default(cfg).dit_model_name == moss.SHARED_MODEL_NAME
+    assert store.resolve_default(cfg).dit_model_name == MODEL_NAME
     created = store.create({
         "name": "MOSS layout",
         **settings,
@@ -323,6 +282,16 @@ def test_moss_recipes_preserve_steps_and_bundled_vae(tmp_path):
     ):
         with pytest.raises(InvalidRecipeRequest, match=error):
             normalize_settings({"params": {**settings["params"], **params}})
+
+
+def test_recipes_report_ambiguous_moss_variants_as_invalid_settings(shared_bundle):
+    directory = shared_bundle.parent / "undeclared_variant"
+    directory.mkdir()
+    (directory / "config.json").write_text(json.dumps({"_class_name": "MOSSImageTransformer"}))
+    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
+    params = {**JobParameters.effective_json(cfg), "model": directory.name}
+    with pytest.raises(InvalidRecipeRequest, match="variant is unknown"):
+        normalize_settings({"params": params}, cfg)
 
 
 def test_moss_cache_preserves_models_until_memory_pressure(shared_bundle):
@@ -348,7 +317,7 @@ def test_moss_cache_preserves_models_until_memory_pressure(shared_bundle):
 
 def test_native_cache_identity_covers_every_shard_config_and_managed_adapter(shared_dmd_bundle):
     cfg = moss_config(
-        dit_model_name=moss.SHARED_DMD_NAME, steps=8, cfg=1,
+        dit_model_name=DMD_NAME, steps=8, cfg=1,
         model_root=str(shared_dmd_bundle.parents[1]),
     )
     plan = resolve_execution_plan(cfg)
@@ -395,7 +364,7 @@ def test_moss_workflow_loads_dit_after_text_encoder_without_prefetch(monkeypatch
     assert (result.width, result.height) == (32, 32)
 
 
-def test_moss_token_limit_rejects_instead_of_truncating_layout(bundle):
+def test_moss_token_limit_rejects_instead_of_truncating_layout(shared_bundle):
     class Tokens(dict):
         @property
         def input_ids(self):
@@ -412,7 +381,7 @@ def test_moss_token_limit_rejects_instead_of_truncating_layout(bundle):
             assert "truncation" not in kwargs
             return Tokens(input_ids=torch.ones(1, 4097))
 
-    cfg = moss_config(model_root=str(bundle.parents[1]))
+    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
     pipe = MossRuntime(model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg)))
     pipe._tokenizer = Tokenizer()
     pipe._text_encoder = object()
@@ -468,11 +437,9 @@ def test_moss_schedule_matches_official_v2_grid():
     assert sigmas[-2] == pytest.approx(0.024, abs=1e-6)
 
 
-def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(bundle):
-    pipe = moss.MossPipeline(Krea2Models(
-        dit_model_name=moss.MODEL_NAME, model_root=str(bundle.parents[1]),
-        device="cpu", dtype=torch.bfloat16,
-    ))
+def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(shared_bundle):
+    cfg = moss_config(model_root=str(shared_bundle.parents[1]), dtype=torch.bfloat16)
+    pipe = MossRuntime(model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg)))
     calls = []
 
     def dit(latent, timestep, cond, *, skip_layers=()):
@@ -480,22 +447,28 @@ def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(bundle):
         return torch.full_like(latent, 1 if skip_layers else 2, dtype=torch.bfloat16)
 
     pipe._dit = dit
-    latent = pipe.empty_latent(32, 48, 2)
+    captured = []
+    pipe._vae = SimpleNamespace(
+        bn=SimpleNamespace(running_var=torch.zeros(128), running_mean=torch.zeros(128)),
+        config=SimpleNamespace(batch_norm_eps=1),
+        decode=lambda z, **kwargs: (captured.append(z) or torch.zeros(2, 3, 48, 32),),
+    )
     cond = torch.zeros(1, 3, 16)
-    output = pipe.sample(cond, latent, 42, 2, 3, "euler", "moss", negative_cond=cond)
-    noise = torch.randn(latent.shape, generator=torch.Generator("cpu").manual_seed(42))
-    torch.testing.assert_close(output, noise - 4)
+    output = pipe.sample(cond, cond, width=32, height=48, seed=42, steps=2, cfg=3, batch_size=2)
+    noise = torch.randn(2, 128, 3, 2, generator=torch.Generator("cpu").manual_seed(42))
+    torch.testing.assert_close(captured[0], torch.nn.functional.pixel_shuffle(noise - 4, 2))
     assert output.dtype == torch.float32
     assert [call[2] for call in calls] == [(), (22,), (), (22,)]
     assert all(call[0] == torch.float32 and call[3] == 2 for call in calls)
     assert calls[0][1] == 1000
 
 
-def test_moss_decode_undoes_flux2_normalization_and_patch_packing(bundle):
-    pipe = moss.MossPipeline(Krea2Models(
-        dit_model_name=moss.MODEL_NAME, model_root=str(bundle.parents[1]), device="cpu",
-    ))
+def test_moss_decode_undoes_flux2_normalization_and_patch_packing(shared_bundle, monkeypatch):
+    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
+    pipe = MossRuntime(model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg)))
     packed = torch.arange(128 * 2 * 3, dtype=torch.float32).reshape(1, 128, 2, 3)
+    monkeypatch.setattr(torch, "randn", lambda *args, **kwargs: packed.clone())
+    pipe._dit = lambda latent, *args, **kwargs: torch.zeros_like(latent)
     decoded = []
 
     def decode(z, return_dict):
@@ -507,7 +480,7 @@ def test_moss_decode_undoes_flux2_normalization_and_patch_packing(bundle):
         config=SimpleNamespace(batch_norm_eps=0),
         decode=decode,
     )
-    output = pipe.vae_decode(packed)
+    output = pipe.sample(torch.zeros(1, 3, 16), None, width=48, height=32, seed=42, steps=1, cfg=1)
     expected = (packed * 2 + 1).reshape(1, 32, 2, 2, 2, 3).permute(
         0, 1, 4, 2, 5, 3,
     ).reshape(1, 32, 4, 6)

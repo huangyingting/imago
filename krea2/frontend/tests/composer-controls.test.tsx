@@ -438,44 +438,17 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
-  it("normalizes legacy draft model IDs to the installed shared-library choice", async () => {
-    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
-    const model = "moss_image_sft";
-    const harness = await mount({
-      ...DEFAULTS,
-      options: {
-        ...OPTIONS, models: [...OPTIONS.models, model],
-        model_backends: { [model]: mossBackend },
-        model_aliases: { "MOSS-Image-SFT": model },
-      },
-    }, true, "en-US", false, {
-      draft: {
-        recipeId: "",
-        values: {
-          model: "MOSS-Image-SFT", steps: "50", cfg: "3",
-          sampler: "euler", scheduler: "moss", decodeVae: "", loras: [],
-        },
-      },
-    });
-    expect(harness.container.querySelector("#model")?.textContent).toContain(model);
-    await promptAndSubmit(harness);
-    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      model, steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
-    });
-    harness.unmount();
-  });
-
   it("switches between standard MOSS and managed eight-step DMD", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
       ...DEFAULTS,
-      options: { ...OPTIONS, models: [...OPTIONS.models, "MOSS-Image-SFT", "MOSS-Image-SFT-8-steps-dmd"] },
+      options: { ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"] },
     });
     await openMenu(harness, "model");
-    await chooseOption(harness, "MOSS-Image-SFT");
+    await chooseOption(harness, "moss_image_sft");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
     await openMenu(harness, "model");
-    await chooseOption(harness, "MOSS-Image-SFT-8-steps-dmd");
+    await chooseOption(harness, "moss_image_sft_dmd");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("8");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(true);
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("1");
@@ -483,11 +456,11 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector("#settings-negative")).toBeNull();
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      model: "MOSS-Image-SFT-8-steps-dmd", steps: 8, cfg: 1,
+      model: "moss_image_sft_dmd", steps: 8, cfg: 1,
       sampler: "euler", scheduler: "moss", negative_prompt: "", loras: [],
     });
     await openMenu(harness, "model");
-    await chooseOption(harness, "MOSS-Image-SFT");
+    await chooseOption(harness, "moss_image_sft");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(false);
@@ -499,10 +472,10 @@ describe("Composer model selection", () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
       ...DEFAULTS,
-      options: { ...OPTIONS, models: [...OPTIONS.models, "MOSS-Image-SFT"] },
+      options: { ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft"] },
     });
     await openMenu(harness, "model");
-    await chooseOption(harness, "MOSS-Image-SFT");
+    await chooseOption(harness, "moss_image_sft");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.max).toBe("100");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
@@ -513,7 +486,7 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(true);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      model: "MOSS-Image-SFT", steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
+      model: "moss_image_sft", steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
       loras: [], anatomy_review: false,
     });
     expect(submit.mock.calls[0]?.[0]?.params).not.toHaveProperty("decode_vae");

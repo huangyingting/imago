@@ -63,7 +63,6 @@ Hugging Face snapshot nested inside a checkpoint directory:
 ```text
 /data/ComfyUI/models/
   diffusion_models/moss_image_sft/          # config, index, transformer shards
-  diffusion_models/moss_image_sft_dmd/      # same base, distinct variant identity
   text_encoders/moss_image_qwen35_9b/       # config, index, encoder shards
   text_encoders/moss_image_tokenizer/      # tokenizer and chat template
   vae/moss_image_flux2/                    # config and VAE weights
@@ -73,8 +72,9 @@ Hugging Face snapshot nested inside a checkpoint directory:
 
 `worker-provisioning/models.yml` declares each bundle and pins every component
 file's revision, size, and SHA-256. The installer verifies existing assets and
-reuses legacy downloads and common SFT/DMD transformer files with hard links
-(verified copies across filesystems); it does not delete the old layout.
+downloads each shared component only once. Both model choices use the same
+`moss_image_sft/` transformer directory; the DMD bundle adds only its internal
+adapter. Model IDs are independent of component directory names.
 Regenerate the packaged catalog after manifest changes with
 `uv run python -m krea2pipe.bundles --write`.
 Runtime loading is offline and never executes downloaded Python.
@@ -104,9 +104,8 @@ including the chat template, and is never rewritten as weighted conditioning.
 Keep layout coordinates consistent with the requested canvas. Both dimensions
 must be divisible by 16. Use the shared finishing pipeline for efficient
 1536-to-4096 output. Negative prompts are plain
-text and use ordinary CFG. Legacy `MOSS-Image-SFT` and
-`MOSS-Image-SFT-8-steps-dmd` IDs remain accepted for existing configurations,
-queued jobs, recipes, and image remixes.
+text and use ordinary CFG. The supported model IDs are `moss_image_sft` and
+`moss_image_sft_dmd`; private snapshot layouts and former model IDs are not supported.
 
 MOSS currently supports BF16/FP16/FP32 resident inference, seeded batches, and
 the existing nondiffusion enhancements (including SeedVR2, model upscale,
