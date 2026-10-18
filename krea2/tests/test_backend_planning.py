@@ -189,11 +189,11 @@ def test_guidance_must_be_known_and_declared():
 @pytest.mark.parametrize(
     ("model", "backend_id", "steps", "cfg"),
     [
-        ("MOSS-Image-SFT", "moss_image", 50, 3),
-        ("MOSS-Image-SFT-8-steps-dmd", "moss_image_dmd", 8, 1),
+        ("moss_image_sft", "moss_image", 50, 3),
+        ("moss_image_sft_dmd", "moss_image_dmd", 8, 1),
     ],
 )
-def test_moss_aliases_resolve_shared_components_and_native_protocol(model, backend_id, steps, cfg):
+def test_moss_models_resolve_shared_components_and_native_protocol(model, backend_id, steps, cfg):
     bundle = bundles.template_bundle(backend_id)
     plan = resolve_execution_plan(_cfg(
         dit_model_name=model, steps=steps, cfg=cfg, sampler_name="euler", scheduler="moss",

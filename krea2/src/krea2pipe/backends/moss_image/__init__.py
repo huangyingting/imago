@@ -52,7 +52,7 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
         *(root / "loras" / adapter.model for adapter in foundation.static_adapters),
     ))
     return MossModels(
-        dit=root / "diffusion_models" / foundation.model,
+        dit=root / bundle.component("dit").asset,
         text_encoder=root / "text_encoders" / foundation.text_encoder,
         tokenizer=root / bundle.component("tokenizer").asset,
         vae=root / "vae" / foundation.vae,

@@ -7,6 +7,7 @@
       - comfyui_lora_assets is sequence
       - comfyui_lora_catalog_files is sequence
       - comfyui_obsolete_lora_directories is sequence
+      - (model_bundles | map(attribute='model') | unique | length) == (model_bundles | length)
       - model_download_authentications is sequence
       - model_download_authentications | length > 0
       - model_download_authentications | difference(['', 'civitai', 'huggingface']) | length == 0
@@ -59,6 +60,8 @@
   ansible.builtin.assert:
     that:
       - model_bundle.id is match('^[a-z0-9][a-z0-9-]*$')
+      - model_bundle.model is string
+      - model_bundle.model | length > 0
       - model_bundle.backend is match('^[a-z0-9_]+$')
       - model_bundle.family is match('^[a-z0-9_]+$')
       - model_bundle.components | length > 0

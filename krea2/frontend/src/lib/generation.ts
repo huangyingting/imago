@@ -50,11 +50,11 @@ export const MAX_LORAS = 16;
 export const MAX_LORA_STRENGTH = 10;
 
 export function isMossModel(model: string): boolean {
-  return ["moss-image-sft", "moss_image_sft"].includes(model.toLowerCase()) || isMossDmdModel(model);
+  return model === "moss_image_sft" || isMossDmdModel(model);
 }
 
 export function isMossDmdModel(model: string): boolean {
-  return ["moss-image-sft-8-steps-dmd", "moss_image_sft_dmd"].includes(model.toLowerCase());
+  return model === "moss_image_sft_dmd";
 }
 
 export function clampSteps(value: number, model = "", backend?: ModelBackend): number {
@@ -777,7 +777,7 @@ export function generationRemixFromMetadata(
     values.model = model;
   }
   const decodeVae = compatibleModel(models?.decode_vae);
-  if (decodeVae !== null) {
+  if (decodeVae !== null && !isMossModel(model ?? "")) {
     values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(models?.loras);
@@ -1280,7 +1280,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const decodeVae = compatibleModel(
     requested?.decode_vae ?? effective?.decode_vae,
   );
-  if (decodeVae !== null) {
+  if (decodeVae !== null && !isMossModel(model ?? "")) {
     values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(requested?.loras ?? effective?.loras);

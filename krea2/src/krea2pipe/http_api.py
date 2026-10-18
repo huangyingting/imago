@@ -252,7 +252,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         seedvr2_models = []
     diffusion_models = available_generation_models(cfg.model_root)
     from .backends.registry import descriptor_for
-    from .bundles import backend_for_model, declared_bundles
+    from .bundles import backend_for_model
     from .planning import capabilities_for
 
     model_backends = {}
@@ -268,12 +268,6 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "capabilities": list(contracts),
             "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
         }
-    model_aliases = {
-        alias: bundle.model
-        for bundle in declared_bundles()
-        if bundle.model in diffusion_models
-        for alias in bundle.aliases
-    }
     decode_vaes = available_models("vae", cfg.model_root)
     structure_control_models_by_mode = {
         mode: [
@@ -306,7 +300,6 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "sizes": aspect_ratio_presets(),
         "models": diffusion_models,
         "model_backends": model_backends,
-        "model_aliases": model_aliases,
         "decode_vaes": decode_vaes,
         "lora_collections": lora_collections,
         "identity_edit": {

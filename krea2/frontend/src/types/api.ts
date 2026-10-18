@@ -375,7 +375,6 @@ export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
   model_backends?: Record<string, ModelBackend>;
-  model_aliases?: Record<string, string>;
   decode_vaes?: string[];
   lora_collections: LoraCollection[];
   visual_relay_modes: ComposerChoiceOption<VisualRelayMode>[];

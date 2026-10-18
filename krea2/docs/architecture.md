@@ -422,7 +422,9 @@ quantization backend produces a distinct key.
 
 MOSS SFT and its eight-step DMD variant have separate lazy runtime factories
 and bundle identities. Their bundle components use the same typed model-root
-layout; the managed DMD adapter lives under `loras/_internal/` and remains an
+layout and one shared `diffusion_models/moss_image_sft/` base directory.
+Selectable model IDs belong to the bundle catalog, not component filenames.
+The managed DMD adapter lives under `loras/_internal/` and remains an
 unmerged FP32 side branch at strength 1. Neither MOSS variant accepts arbitrary
 creative LoRAs or Krea latent/reference controls.
 

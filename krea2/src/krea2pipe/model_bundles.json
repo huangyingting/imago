@@ -1,7 +1,6 @@
 {
   "bundles": [
     {
-      "aliases": [],
       "backend": "krea2",
       "components": [
         {
@@ -38,6 +37,7 @@
         "terms": "Commercial use is permitted while trailing annual revenue is below USD 1M; above that an Enterprise License from Krea is required.",
         "url": "https://huggingface.co/krea/Krea-2-Raw"
       },
+      "model": "moodyKrea2Mix_v50BF16.safetensors",
       "name": "Moody Krea 2 Mix V5.0",
       "requirements": {
         "dtypes": [
@@ -47,7 +47,6 @@
       "variant": "finetune"
     },
     {
-      "aliases": [],
       "backend": "krea2",
       "components": [
         {
@@ -84,6 +83,7 @@
         "terms": "Commercial use is permitted while trailing annual revenue is below USD 1M; above that an Enterprise License from Krea is required.",
         "url": "https://huggingface.co/krea/Krea-2-Raw"
       },
+      "model": "moodyKrea2Mix_v70BF16.safetensors",
       "name": "Moody Krea 2 Mix V7",
       "requirements": {
         "dtypes": [
@@ -93,7 +93,6 @@
       "variant": "finetune"
     },
     {
-      "aliases": [],
       "backend": "krea2",
       "components": [
         {
@@ -130,6 +129,7 @@
         "terms": "Commercial use is permitted while trailing annual revenue is below USD 1M; above that an Enterprise License from Krea is required.",
         "url": "https://huggingface.co/krea/Krea-2-Raw"
       },
+      "model": "krea2_turbo_bf16.safetensors",
       "name": "Krea 2 Turbo",
       "requirements": {
         "dtypes": [
@@ -139,9 +139,6 @@
       "variant": "turbo"
     },
     {
-      "aliases": [
-        "MOSS-Image-SFT"
-      ],
       "backend": "moss_image",
       "components": [
         {
@@ -201,6 +198,7 @@
         "terms": null,
         "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"
       },
+      "model": "moss_image_sft",
       "name": "MOSS-Image SFT",
       "requirements": {
         "dtypes": [
@@ -213,13 +211,10 @@
       "variant": "sft"
     },
     {
-      "aliases": [
-        "MOSS-Image-SFT-8-steps-dmd"
-      ],
       "backend": "moss_image_dmd",
       "components": [
         {
-          "asset": "diffusion_models/moss_image_sft_dmd",
+          "asset": "diffusion_models/moss_image_sft",
           "files": [
             "config.json",
             "diffusion_pytorch_model-00001-of-00003.safetensors",
@@ -281,6 +276,7 @@
         "terms": null,
         "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"
       },
+      "model": "moss_image_sft_dmd",
       "name": "MOSS-Image SFT 8-step DMD",
       "requirements": {
         "adapter_revision": "f95df83b5e90ae91ea412434b3f9b7f1c8c6314f",
@@ -294,5 +290,5 @@
       "variant": "dmd"
     }
   ],
-  "schema_version": 1
+  "schema_version": 2
 }
