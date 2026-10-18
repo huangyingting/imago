@@ -763,7 +763,6 @@ class RaidContractTests(unittest.TestCase):
             "diffusion_models/krea2_turbo_bf16.safetensors",
             "vae/qwen_image_vae.safetensors",
             "text_encoders/qwen3vl_4b_bf16.safetensors",
-            "text_encoders/qwen3VL4BAbliteratedComfyui_v10.safetensors",
             "SEEDVR2/seedvr2_ema_7b_fp16.safetensors",
             "SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors",
             "SEEDVR2/ema_vae_fp16.safetensors",
@@ -808,6 +807,7 @@ class RaidContractTests(unittest.TestCase):
         )
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
+        self.assertNotIn("qwen3VL4BAbliteratedComfyui_v10.safetensors", MODEL_MANIFEST)
         self.assertIn("models/3152227?fileId=3032933", MODEL_MANIFEST)
         self.assertIn("models/3125499?fileId=3005951", MODEL_MANIFEST)
         self.assertIn("models/3069190?fileId=2947960", MODEL_MANIFEST)
