@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+from safetensors.torch import save_file
 
 from krea2pipe import loaders, workflow
 from krea2pipe.backends.configuration import RuntimeEnvironment
@@ -394,6 +395,178 @@ def tiny_dit():
         dim=32, ffn_dim=48, num_heads=2, num_layers=2,
         text_dim=16, freq_dim=8, latent_channels=8,
     ).eval()
+
+
+def single_file_checkpoint(path, *, fused=True, quantized=False, prefix="model.diffusion_model.", shared=False):
+    from krea2pipe.int8 import regular_hadamard
+
+    torch.manual_seed(91)
+    model = (
+        MOSSImageTransformer(
+            dim=32, ffn_dim=48, num_heads=2, num_layers=24,
+            text_dim=4096, freq_dim=8, latent_channels=128,
+        ).eval()
+        if shared else tiny_dit()
+    )
+    state = dict(model.state_dict())
+    state.pop("rope.bands")
+    for index in range(len(model.layers)):
+        base = f"layers.{index}.proj."
+        if fused:
+            state[base + "qkv.weight"] = torch.cat([
+                state.pop(base + name + ".weight") for name in ("q", "k", "v")
+            ])
+        if quantized:
+            for name in ("qkv", "o", "ffn_up_gate", "ffn_down"):
+                key = base + name + ".weight"
+                weight = state[key]
+                hadamard = regular_hadamard(4, device=torch.device("cpu"), dtype=torch.float32)
+                rotated = (weight.reshape(weight.shape[0], -1, 4) @ hadamard).reshape_as(weight)
+                scale = rotated.abs().amax(1, keepdim=True).clamp_min(1e-8) / 127
+                state[key] = (rotated / scale).round().clamp(-127, 127).to(torch.int8)
+                state[base + name + ".weight_scale"] = scale
+                state[base + name + ".comfy_quant"] = torch.tensor(list(json.dumps({
+                    "format": "int8_tensorwise", "convrot": True, "convrot_groupsize": 4,
+                }).encode()), dtype=torch.uint8)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save_file({prefix + key: value.contiguous() for key, value in state.items()}, path)
+    return model
+
+
+@pytest.mark.parametrize("prefix", ["", "diffusion_model.", "model.diffusion_model."])
+@pytest.mark.parametrize("fused", [False, True])
+def test_single_file_native_and_fused_checkpoints_match_native_forward(tmp_path, prefix, fused):
+    from krea2pipe.backends.moss_image.checkpoint import load_checkpoint, validate_checkpoint
+
+    path = tmp_path / "finetune.safetensors"
+    reference = single_file_checkpoint(path, prefix=prefix, fused=fused)
+    validate_checkpoint(path)
+    loaded = load_checkpoint(path, device="cpu", dtype=torch.float32)
+    latent, conditioning = torch.randn(1, 8, 2, 3), torch.randn(1, 5, 16)
+    with torch.inference_mode():
+        expected = reference(latent, torch.tensor(800), conditioning)
+        actual = loaded(latent, torch.tensor(800), conditioning)
+    torch.testing.assert_close(actual, expected)
+    assert loaded.rope.bands.dtype == torch.float32
+
+
+def test_quantized_single_file_qkv_splits_scales_and_converts_on_cpu(tmp_path):
+    from krea2pipe.backends.moss_image.checkpoint import load_checkpoint, validate_checkpoint
+
+    path = tmp_path / "finetune.safetensors"
+    reference = single_file_checkpoint(path, quantized=True)
+    validate_checkpoint(path)
+    loaded = load_checkpoint(path, device="cpu", dtype=torch.float32)
+    for name, weight in reference.state_dict().items():
+        torch.testing.assert_close(loaded.state_dict()[name], weight, atol=0.004, rtol=0.02)
+    with torch.inference_mode():
+        actual = loaded(torch.randn(1, 8, 2, 3), torch.tensor(800), torch.randn(1, 5, 16))
+    assert torch.isfinite(actual).all()
+
+
+def test_quantized_native_path_keeps_int8_weights_and_compute_dtype_activations(tmp_path, monkeypatch):
+    from krea2pipe.backends.moss_image import checkpoint
+    from krea2pipe.int8 import dequantize_int8_convrot
+
+    path = tmp_path / "finetune.safetensors"
+    single_file_checkpoint(path, quantized=True)
+    monkeypatch.setattr(checkpoint, "resolve_int8_backend", lambda *args: "kernel")
+    monkeypatch.setattr(
+        checkpoint, "dequantize_int8_convrot",
+        lambda *args: pytest.fail("kernel path must not expand checkpoint weights"),
+    )
+    calls = []
+
+    class PackedLinear(torch.nn.Module):
+        def __init__(self, linear, spec):
+            super().__init__()
+            self.register_buffer("qweight", linear.weight.detach())
+            self.spec = spec
+
+        def forward(self, inputs):
+            calls.append((self.qweight.dtype, inputs.dtype))
+            weight = dequantize_int8_convrot(self.qweight, self.spec, inputs.dtype, "cpu")
+            return torch.nn.functional.linear(inputs, weight)
+
+    def convert(model, specs, dtype):
+        for key, spec in specs.items():
+            name = key.removesuffix(".weight")
+            parent_name, child = name.rsplit(".", 1)
+            parent = model.get_submodule(parent_name)
+            setattr(parent, child, PackedLinear(getattr(parent, child), spec))
+        return len(specs)
+
+    monkeypatch.setattr(checkpoint, "convert_int8_linears", convert)
+    loaded = checkpoint.load_checkpoint(path, device="cpu", dtype=torch.bfloat16)
+    with torch.inference_mode():
+        actual = loaded(torch.randn(1, 8, 2, 3), torch.tensor(800), torch.randn(1, 5, 16))
+    assert torch.isfinite(actual).all()
+    assert len(calls) == 12 and set(calls) == {(torch.int8, torch.bfloat16)}
+
+
+def test_single_file_finetune_uses_shared_assets_in_catalog_preflight_and_metadata(shared_bundle):
+    from krea2pipe.bundles import backend_for_model
+
+    path = shared_bundle.parent / "custom_checkpoint.safetensors"
+    single_file_checkpoint(path, quantized=True, shared=True)
+    root = str(shared_bundle.parents[1])
+    assert backend_for_model(root, path.name) == "moss_image"
+    assert path.name in loaders.available_generation_models(root)
+    assert loaders.require_generation_model(path.name, root) == str(path)
+    cfg = JobParameters(model=path.name).apply_recipe(moss_config(model_root=root), "A geometric poster")
+    validate_models(cfg)
+    plan = resolve_execution_plan(cfg)
+    models = model_config(RuntimeEnvironment.from_config(cfg), plan)
+    assert plan.render.foundation.model == path.name
+    assert models.dit == path
+    assert models.int8_backend == "auto"
+    assert models.text_encoder == shared_bundle.parents[1] / "text_encoders/moss_image_qwen35_9b"
+    assert models.adapters == ()
+    manifest = build_generation_manifest(cfg, cfg.prompt, 32, 32, execution_plan=plan)
+    assert manifest["models"]["diffusion"] == path.name
+    assert manifest["model_bundle"]["id"] == f"local:{path.name}"
+    assert manifest["model_bundle"]["declared"] is False
+    assert manifest["backend"]["family"] == "moss_image"
+    assert "distillation" not in manifest["base"]["moss_image"]
+    normalized, _, _ = normalize_settings({"params": JobParameters.effective_json(cfg)}, cfg)
+    assert normalized["params"]["steps"] == 50
+    assert "decode_vae" not in normalized["params"]
+    for shard in shared_bundle.glob("*.safetensors"):
+        shard.unlink()
+    assert loaders.available_generation_models(root) == [path.name]
+    validate_models(cfg)
+    path.unlink()
+    assert path.name not in loaders.available_generation_models(root)
+
+
+def test_single_file_catalog_rejects_architectures_incompatible_with_shared_components(shared_bundle):
+    path = shared_bundle.parent / "incompatible_checkpoint.safetensors"
+    single_file_checkpoint(path)
+    root = str(shared_bundle.parents[1])
+    assert path.name not in loaders.available_generation_models(root)
+    with pytest.raises(ValueError, match="incompatible with the shared"):
+        loaders.require_generation_model(path.name, root)
+
+
+@pytest.mark.parametrize("corruption", ["missing", "shape", "unmarked", "duplicate"])
+def test_single_file_preflight_rejects_bad_weights_without_loading_gpu(tmp_path, corruption):
+    from safetensors.torch import load_file
+    from krea2pipe.backends.moss_image.checkpoint import validate_checkpoint
+
+    path = tmp_path / "finetune.safetensors"
+    single_file_checkpoint(path, quantized=True)
+    state = load_file(path)
+    if corruption == "missing":
+        state.pop("model.diffusion_model.final_norm_video.weight")
+    elif corruption == "shape":
+        state["model.diffusion_model.final_norm_video.weight"] = torch.ones(1)
+    elif corruption == "unmarked":
+        state.pop("model.diffusion_model.layers.0.proj.qkv.comfy_quant")
+    else:
+        state["video_embedder.weight"] = state["model.diffusion_model.video_embedder.weight"]
+    save_file({key: value.clone() for key, value in state.items()}, path)
+    with pytest.raises(ValueError, match="MOSS checkpoint|ConvRot metadata|Duplicate MOSS"):
+        validate_checkpoint(path)
 
 
 def test_native_moss_padding_mask_batch_and_skipping():

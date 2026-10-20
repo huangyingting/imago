@@ -26,7 +26,7 @@ def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
         "prompt adherence": bool(cfg.prompt_adherence_strength) or cfg.prompt_adherence_text_scale != 1,
         "negative-conditioning guidance": bool(cfg.negative_guidance_strength),
         "separate decode VAE": cfg.decode_vae_name is not None,
-        "packed DiT backends": cfg.fp8_backend not in {"auto", "convert"} or cfg.int8_backend not in {"auto", "convert"},
+        "packed FP8 DiT backends": cfg.fp8_backend not in {"auto", "convert"},
     }
     for feature, enabled in unsupported.items():
         if enabled:

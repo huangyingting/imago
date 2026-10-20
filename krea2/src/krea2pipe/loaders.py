@@ -212,8 +212,12 @@ def available_models(
 
 def available_krea2_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
     """List only positively recognized Krea2 diffusion checkpoints."""
+    from .bundles import checkpoint_family
+
     models = []
     for name in available_models("diffusion_models", model_root):
+        if checkpoint_family(model_root, name) not in {None, "krea2"}:
+            continue
         try:
             require_krea2_model(name, model_root)
         except (OSError, ValueError) as exc:

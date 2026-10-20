@@ -24,6 +24,16 @@ def validate_assets(model_root: str, bundle: ModelBundle) -> None:
     ):
         component = bundle.component(role)
         directory = root / component.asset
+        if role == "dit" and directory.is_file():
+            from .checkpoint import validate_checkpoint
+
+            latent_channels, text_dim, layers = validate_checkpoint(directory)
+            if latent_channels != 128 or text_dim != 4096 or layers <= 22:
+                raise ValueError(
+                    "MOSS checkpoint is incompatible with the shared Qwen3.5/FLUX.2 components "
+                    "or negative-branch block 22"
+                )
+            continue
         config_path = directory / "config.json"
         config = json.loads(config_path.read_text(encoding="utf-8"))
         if not isinstance(config, dict) or config.get(field) != expected:

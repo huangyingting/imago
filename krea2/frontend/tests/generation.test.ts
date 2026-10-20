@@ -105,6 +105,30 @@ describe("MOSS generation settings", () => {
     expect(remix?.values).not.toHaveProperty("decodeVae");
   });
 
+  it("preserves local MOSS checkpoint steps and shared VAE rules in image and job remixes", () => {
+    const model = "custom_checkpoint.safetensors";
+    const metadata = generationRemixFromMetadata({
+      prompt: { positive: "A geometric poster" },
+      backend: { id: "moss_image", family: "moss_image" },
+      models: { diffusion: model, decode_vae: "moss_image_flux2" },
+      base: { steps: 50, cfg: 3, sampler: "euler", scheduler: "moss" },
+    }, "poster.png");
+    expect(metadata?.values).toMatchObject({ model, steps: "50", cfg: "3", scheduler: "moss" });
+    expect(metadata?.values).not.toHaveProperty("decodeVae");
+    const job: Job = {
+      id: "moss-remix", state: "succeeded", attempts: 1, created_at: "",
+      started_at: null, finished_at: null, result: { paths: [] }, error: null,
+      url: "/v1/jobs/moss-remix",
+      request: {
+        prompt: "A geometric poster",
+        params: { model, steps: 50, cfg: 3, sampler: "euler", scheduler: "moss" },
+      },
+    };
+    expect(generationRemixFromJob(job)?.values).toMatchObject({
+      model, steps: "50", cfg: "3", scheduler: "moss",
+    });
+  });
+
   it("rejects incompatible controls and VAE overrides", () => {
     const result = validateGenerationForm({
       ...form, prompt: "A poster", anatomyReview: true,
