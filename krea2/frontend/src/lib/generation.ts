@@ -57,12 +57,12 @@ export function isMossDmdModel(model: string): boolean {
   return model === "moss_image_sft_dmd";
 }
 
-export function clampSteps(value: number, model = "", backend?: ModelBackend): number {
+export function clampSteps(value: number, model = "", backend?: ModelBackend, scheduler?: Scheduler): number {
   const fixed = backend ? backend.fixed_steps : isMossDmdModel(model) ? 8 : undefined;
   if (fixed != null) return fixed;
   const fullRange = backend
     ? !backend.capabilities.includes("denoise.fast-4")
-    : isMossModel(model);
+    : isMossModel(model) || scheduler === "moss";
   if (!Number.isFinite(value)) {
     return backend?.default_steps ?? (fullRange ? 50 : DEFAULT_COMPOSER_STEPS);
   }
@@ -752,7 +752,10 @@ export function generationRemixFromMetadata(
 
   const steps = compatibleInteger(base?.steps, 1, MAX_STEPS);
   if (steps !== null) {
-    values.steps = String(clampSteps(steps, compatibleModel(models?.diffusion) ?? ""));
+    values.steps = String(clampSteps(
+      steps, compatibleModel(models?.diffusion) ?? "", undefined,
+      base?.scheduler === "moss" ? "moss" : undefined,
+    ));
   }
   const seed = compatibleSeed(base?.seed);
   if (seed !== null) {
@@ -777,7 +780,7 @@ export function generationRemixFromMetadata(
     values.model = model;
   }
   const decodeVae = compatibleModel(models?.decode_vae);
-  if (decodeVae !== null && !isMossModel(model ?? "")) {
+  if (decodeVae !== null && !isMossModel(model ?? "") && base?.scheduler !== "moss") {
     values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(models?.loras);
@@ -1255,7 +1258,10 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     MAX_STEPS,
   );
   if (steps !== null) {
-    values.steps = String(clampSteps(steps, compatibleModel(requested?.model ?? effective?.model) ?? ""));
+    values.steps = String(clampSteps(
+      steps, compatibleModel(requested?.model ?? effective?.model) ?? "", undefined,
+      (requested?.scheduler ?? effective?.scheduler) === "moss" ? "moss" : undefined,
+    ));
   }
   const seed = compatibleSeed(requested?.seed ?? effective?.seed);
   if (seed !== null) {
@@ -1280,7 +1286,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const decodeVae = compatibleModel(
     requested?.decode_vae ?? effective?.decode_vae,
   );
-  if (decodeVae !== null && !isMossModel(model ?? "")) {
+  if (decodeVae !== null && !isMossModel(model ?? "") && scheduler !== "moss") {
     values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(requested?.loras ?? effective?.loras);

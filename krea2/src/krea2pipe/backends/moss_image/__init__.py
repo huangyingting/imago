@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import Tensor, nn
 
-from ...bundles import declared_bundle
+from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
 from ...memory_admission import GIB, weights_reservation
 from ...residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
@@ -39,13 +39,12 @@ class MossModels:
     dtype: torch.dtype
     dmd: bool
     asset_identity: tuple[tuple[str, int, int, int, int], ...] = ()
+    int8_backend: str = "auto"
 
 
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossModels:
     foundation = plan.render.foundation
-    bundle = declared_bundle(foundation.bundle_id)
-    if bundle is None:
-        raise ValueError("MOSS requires a declared component bundle")
+    bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
     root = Path(normalize_model_root(environment.model_root))
     files = dict.fromkeys((
         *(path for component in bundle.components for path in component.paths(environment.model_root)),
@@ -65,6 +64,7 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
         ),
         device=environment.device, dtype=model_dtype(plan),
         dmd=foundation.backend_id == "moss_image_dmd",
+        int8_backend=foundation.int8_backend,
         asset_identity=tuple(
             (str(path), stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino)
             for path in files if path.is_file()
@@ -135,9 +135,17 @@ class MossRuntime:
             from ...models.moss_image import MOSSImageTransformer
             from ...lora import load_lora_file
 
-            model = MOSSImageTransformer.from_pretrained(
-                self.models.dit, torch_dtype=self.models.dtype, local_files_only=True,
-            ).eval().requires_grad_(False).to(self.models.device)
+            if self.models.dit.is_file():
+                from .checkpoint import load_checkpoint
+
+                model = load_checkpoint(
+                    self.models.dit, dtype=self.models.dtype, device=self.models.device,
+                    int8_backend=self.models.int8_backend,
+                )
+            else:
+                model = MOSSImageTransformer.from_pretrained(
+                    self.models.dit, torch_dtype=self.models.dtype, local_files_only=True,
+                ).eval().requires_grad_(False).to(self.models.device)
             for path, strength, managed in self.models.adapters:
                 count = apply_adapter(model, load_lora_file(str(path)), strength, complete=managed)
                 logger.info("MOSS: attached %d unmerged FP32 projections from %s", count, path)
@@ -252,15 +260,8 @@ class MossBackend:
         validate_assets(model_root, bundle)
 
     def generation_metadata(self, cfg, plan=None):
-        from ...bundles import template_bundle
-
-        bundle = (
-            declared_bundle(plan.render.foundation.bundle_id)
-            if plan is not None
-            else template_bundle(self.descriptor.backend_id)
-        )
-        if bundle is None:
-            raise ValueError("MOSS requires a declared component bundle")
+        model = plan.render.foundation.model if plan is not None else cfg.dit_model_name
+        bundle = resolve_bundle(cfg, model, self.descriptor.backend_id)
         protocol = {
             "revision": bundle.requirements["revision"],
             "shift": 5.0,
@@ -290,9 +291,8 @@ class MossBackend:
         }
 
     def asset_files(self, environment: RuntimeEnvironment, request: WorkflowConfig, plan: ExecutionPlan) -> tuple[Path, ...]:
-        bundle = declared_bundle(plan.render.foundation.bundle_id)
-        if bundle is None:
-            raise ValueError("MOSS requires a declared component bundle")
+        foundation = plan.render.foundation
+        bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
         return tuple(dict.fromkeys((
             *(path for c in bundle.components for path in c.paths(environment.model_root)),
             *(
