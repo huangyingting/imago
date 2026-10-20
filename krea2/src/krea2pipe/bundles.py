@@ -224,17 +224,26 @@ def _sniff_family(path: str, size: int, mtime_ns: int) -> str | None:
     except (OSError, ValueError, struct.error):
         return None
     zimage = False
+    keys = set()
     for key in header:
         for prefix in _STRIPPED_PREFIXES:
             if key.startswith(prefix):
                 key = key[len(prefix):]
                 break
+        keys.add(key)
         if _KREA2_KEY.match(key):
             return "krea2"
         if _ZIMAGE_KEY.match(key):
             zimage = True
         if _QWEN_IMAGE_KEY.match(key):
             return "qwen_image"
+    if {
+        "video_embedder.weight", "text_embedder.proj.weight",
+        "shared_block_modulation.weight", "video_head_modulation.weight",
+    } <= keys and any(
+        name in keys for name in ("layers.0.proj.q.weight", "layers.0.proj.qkv.weight")
+    ):
+        return "moss_image"
     return "z_image" if zimage else None
 
 
@@ -271,6 +280,7 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
 
     descriptor = descriptor_for(backend_id)
     components = [BundleComponent("dit", f"diffusion_models/{name}")]
+    requirements = {}
     if backend_id == "krea2":
         # An undeclared checkpoint makes no completeness promise: only the
         # checkpoint is required here and preflight reports the rest.
@@ -288,6 +298,7 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
         template = template_bundle(descriptor.backend_id)
         if template is not None:
             components += [c for c in template.components if c.role != "dit"]
+            requirements = {**template.requirements, "base_bundle": template.bundle_id}
     return ModelBundle(
         bundle_id=f"{LOCAL_BUNDLE_PREFIX}{name}",
         name=Path(name).stem,
@@ -297,6 +308,7 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
         variant="local",
         license=descriptor.license,
         components=tuple(components),
+        requirements=requirements,
         declared=False,
     )
 
@@ -328,7 +340,8 @@ def installed_bundles(
         if name in declared_assets:
             continue
         family = checkpoint_family(cfg.model_root, name) or "krea2"
-        if _family_backends(family) == (backend_id,):
+        candidates = _family_backends(family)
+        if candidates == (backend_id,) or family == "moss_image" and backend_id == "moss_image":
             bundles.append(_local_bundle(cfg, name, backend_id))
     return sorted(bundles, key=lambda bundle: bundle.model.casefold())
 
@@ -338,12 +351,12 @@ def installed_model_names(cfg: Any, backend_id: str = "krea2") -> list[str]:
     return [bundle.model for bundle in installed_bundles(cfg, backend_id)]
 
 
-def bundle_for_model(
+def resolve_bundle(
     cfg: Any,
     model: str,
     backend_id: str = "krea2",
 ) -> ModelBundle:
-    """Resolve ``model`` to a complete bundle for ``backend_id`` or raise."""
+    """Resolve declared or local component identities without requiring weights."""
     for bundle in declared_bundles():
         if model == bundle.model:
             if bundle.backend != backend_id:
@@ -363,6 +376,16 @@ def bundle_for_model(
                 f"{model} is a {family} checkpoint, not {backend_id}",
             )
         bundle = _local_bundle(cfg, model, backend_id)
+    return bundle
+
+
+def bundle_for_model(
+    cfg: Any,
+    model: str,
+    backend_id: str = "krea2",
+) -> ModelBundle:
+    """Resolve ``model`` to a complete bundle for ``backend_id`` or raise."""
+    bundle = resolve_bundle(cfg, model, backend_id)
     missing = bundle.missing(cfg.model_root)
     if missing:
         detail = ", ".join(f"{c.role} ({c.asset})" for c in missing)
@@ -385,6 +408,11 @@ def backend_for_model(model_root: str, model: str | None) -> str:
         if model == bundle.model:
             return bundle.backend
     family = checkpoint_family(model_root, model)
+    if family == "moss_image" and (
+        Path(normalize_model_root(model_root)) / "diffusion_models" / model
+    ).is_file():
+        # A standalone finetune uses SFT sampling, never an implicit DMD adapter.
+        return "moss_image"
     candidates = _family_backends(family) if family else ()
     if len(candidates) > 1:
         raise BundleError(

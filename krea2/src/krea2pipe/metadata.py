@@ -467,7 +467,7 @@ def build_generation_manifest(
         },
     }
     from .backends.registry import get_backend
-    from .bundles import backend_for_model, bundle_id_for_model, declared_bundle
+    from .bundles import backend_for_model, bundle_id_for_model, declared_bundle, resolve_bundle
 
     backend_id = (
         execution_plan.render.foundation.backend_id
@@ -481,6 +481,8 @@ def build_generation_manifest(
         "version": backend.descriptor.version,
     }
     bundle = declared_bundle(bundle_id_for_model(cfg.dit_model_name))
+    if bundle is None and backend.descriptor.family == "moss_image":
+        bundle = resolve_bundle(cfg, _model_id(cfg.dit_model_name), backend_id)
     if bundle is not None:
         manifest["model_bundle"] = bundle.as_json()
     if isinstance(backend, _BackendMetadata):

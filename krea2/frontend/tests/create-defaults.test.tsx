@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { api } from "../src/lib/api";
 import { STUDIO_DRAFT_KEY, useStudioDraft } from "../src/hooks/useStudioDraft";
-import type { PendingGenerationRemix } from "../src/lib/generation";
-import type { ComposerOptions, GenerationDefaults } from "../src/types/api";
+import { INITIAL_GENERATION_FORM, type PendingGenerationRemix } from "../src/lib/generation";
+import type { ComposerOptions, GenerationDefaults, Recipe } from "../src/types/api";
+import { formFromDefaults, formFromRecipe } from "../src/features/studio/domain/hydration";
 import { CreateView } from "../src/views/CreateView";
 import { render } from "./harness";
 
@@ -149,6 +150,26 @@ async function openSection(
 }
 
 describe("CreateView defaults", () => {
+  it("hydrates local MOSS defaults and recipes without Krea step limits or decoder overrides", () => {
+    const params: GenerationDefaults["params"] = {
+      ...DEFAULTS.params, model: "custom_checkpoint.safetensors", steps: 50,
+      cfg: 3, sampler: "euler", scheduler: "moss", loras: [],
+    };
+    const defaults = formFromDefaults(
+      { ...INITIAL_GENERATION_FORM, decodeVae: "Wan2.1_VAE.pth" },
+      { ...DEFAULTS, params },
+    );
+    expect(defaults).toMatchObject({
+      model: params.model, steps: "50", cfg: "3", scheduler: "moss", decodeVae: "",
+    });
+    const recipe: Recipe = {
+      id: "moss", name: "MOSS", description: "", params,
+      output: { subdir: "" }, created_at: "", updated_at: "",
+    };
+    expect(formFromRecipe(INITIAL_GENERATION_FORM, recipe, undefined, "Wan2.1_VAE.pth"))
+      .toMatchObject({ model: params.model, steps: "50", cfg: "3", decodeVae: "" });
+  });
+
   it("keeps rapid edits local and flushes the pending draft/recipe before navigation", async () => {
     vi.useFakeTimers();
     window.sessionStorage.setItem(STUDIO_DRAFT_KEY, JSON.stringify({

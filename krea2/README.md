@@ -107,6 +107,14 @@ must be divisible by 16. Use the shared finishing pipeline for efficient
 text and use ordinary CFG. The supported model IDs are `moss_image_sft` and
 `moss_image_sft_dmd`; private snapshot layouts and former model IDs are not supported.
 
+Standalone MOSS finetunes can also be placed directly in `diffusion_models/`
+as `.safetensors` files. Their tensor layout, not their filename, identifies
+the backend. Native and fused-QKV checkpoints reuse the shared Qwen3.5 encoder,
+tokenizer and FLUX.2 VAE, and default to the SFT sampling program without adding
+the managed DMD adapter. INT8 ConvRot files use native W8A8 kernels automatically
+when available; unsupported devices convert the rotated weights to the compute
+dtype. Attention, normalization and residuals remain in the compute dtype.
+
 MOSS currently supports BF16/FP16/FP32 resident inference, seeded batches, and
 the existing nondiffusion enhancements (including SeedVR2, model upscale,
 DLSS5NR, cleanup and restoration). FP32 noise, CFG accumulation, Euler updates

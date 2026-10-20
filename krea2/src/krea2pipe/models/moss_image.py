@@ -93,12 +93,12 @@ class Block(nn.Module):
     def forward(self, x: Tensor, rope: Tensor, modulation: Tensor) -> Tensor:
         shift_a, scale_a, gate_a, shift_f, scale_f, gate_f = modulation.unbind(1)
         y = self.norm1(x) * (1 + scale_a[:, None]) + shift_a[:, None]
-        y = y.to(self.proj["q"].weight.dtype)
+        y = y.to(self.norm1.weight.dtype)
         q = self.q_norm(self.proj["q"](y).unflatten(-1, (self.heads, -1))).flatten(2)
         k = self.k_norm(self.proj["k"](y).unflatten(-1, (self.heads, -1))).flatten(2)
         x = x + self.proj["o"](attention(q, k, self.proj["v"](y), rope, self.heads)) * gate_a[:, None]
         y = self.norm2(x) * (1 + scale_f[:, None]) + shift_f[:, None]
-        hidden, gate = self.proj["ffn_up_gate"](y.to(self.proj["q"].weight.dtype)).chunk(2, -1)
+        hidden, gate = self.proj["ffn_up_gate"](y.to(self.norm2.weight.dtype)).chunk(2, -1)
         return x + self.proj["ffn_down"](situ(hidden, gate)) * gate_f[:, None]
 
 

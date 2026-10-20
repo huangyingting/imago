@@ -1078,14 +1078,13 @@ def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
     from .backends.assets import BundleValidationBackend
     from .backends.registry import resolve_backend
-    from .bundles import declared_bundle
+    from .bundles import resolve_bundle
 
     plan = resolve_execution_plan(cfg)
     backend = resolve_backend(plan)
     if isinstance(backend, BundleValidationBackend):
-        bundle = declared_bundle(plan.render.foundation.bundle_id)
-        if bundle is None:
-            raise ValueError("the selected backend requires a declared model bundle")
+        foundation = plan.render.foundation
+        bundle = resolve_bundle(cfg, foundation.model, foundation.backend_id)
         backend.validate_assets(cfg.model_root, bundle)
         validate_enhancement_models(cfg)
         return
