@@ -1,4 +1,4 @@
-"""Native and fused-QKV MOSS safetensors, including INT8 ConvRot weights."""
+"""Native and fused-QKV MOSS safetensors, including FP8 and INT8 weights."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from ...int8 import (
     resolve_int8_backend,
 )
 from ...models.moss_image import MOSSImageTransformer
-from ...quantization import QuantizedCheckpoint, parse_quantized_checkpoint
+from ...quantization import FLOAT8_DTYPES, QuantizedCheckpoint, parse_quantized_checkpoint
 
 logger = logging.getLogger(__name__)
 _PREFIXES = ("model.diffusion_model.", "diffusion_model.")
@@ -28,6 +28,20 @@ _DTYPES = {
     "BF16": torch.bfloat16, "I8": torch.int8, "U8": torch.uint8,
     "F8_E4M3": torch.float8_e4m3fn, "F8_E5M2": torch.float8_e5m2,
 }
+
+
+def _split_qkv_scale(scale: Tensor, weight: Tensor) -> tuple[Tensor, ...]:
+    rows, columns = weight.shape
+    if scale.numel() == 1:
+        return (scale,) * 3
+    if scale.ndim == 1 and scale.shape[0] == rows:
+        return scale.chunk(3)
+    if scale.ndim == 2 and all(scale.shape) and rows % scale.shape[0] == 0 and columns % scale.shape[1] == 0:
+        if scale.shape[0] == 1:
+            return (scale,) * 3
+        if scale.shape[0] % 3 == 0:
+            return scale.chunk(3)
+    raise ValueError(f"Invalid fused MOSS QKV FP8 scale shape: {tuple(scale.shape)}")
 
 
 def _read(path: Path, *, header_only: bool = False) -> QuantizedCheckpoint:
@@ -57,9 +71,10 @@ def _read(path: Path, *, header_only: bool = False) -> QuantizedCheckpoint:
         checkpoint = parse_quantized_checkpoint(state, label="MOSS")
     except (SafetensorError, RuntimeError) as exc:
         raise ValueError(f"Invalid MOSS checkpoint {path}: {exc}") from exc
-    if checkpoint.kind not in {"compute", "int8"}:
-        raise ValueError("MOSS single-file weights must use compute dtype or INT8 ConvRot")
+    if checkpoint.kind not in {"compute", "fp8", "int8"}:
+        raise ValueError("MOSS single-file weights must use compute dtype, FP8 or INT8 ConvRot")
     state, specs = dict(checkpoint.state), dict(checkpoint.int8_specs)
+    fp8_scales = dict(checkpoint.fp8_scales)
     for key in tuple(state):
         if not re.fullmatch(r"layers\.\d+\.proj\.qkv\.weight", key):
             continue
@@ -67,6 +82,8 @@ def _read(path: Path, *, header_only: bool = False) -> QuantizedCheckpoint:
         if weight.ndim != 2 or weight.shape[0] != 3 * weight.shape[1]:
             raise ValueError(f"Invalid fused MOSS QKV shape: {key}: {tuple(weight.shape)}")
         spec = specs.pop(key, None)
+        scale = fp8_scales.pop(key, None)
+        scales = _split_qkv_scale(scale, weight) if scale is not None else (None,) * 3
         for index, (name, part) in enumerate(zip(("q", "k", "v"), weight.chunk(3))):
             target = key.replace(".qkv.", f".{name}.")
             if target in state:
@@ -74,7 +91,9 @@ def _read(path: Path, *, header_only: bool = False) -> QuantizedCheckpoint:
             state[target] = part
             if spec is not None:
                 specs[target] = ConvRotSpec(spec.scale.reshape(-1, 1).chunk(3)[index], spec.group_size)
-    return replace(checkpoint, state=state, int8_specs=specs)
+            if scales[index] is not None:
+                fp8_scales[target] = scales[index]
+    return replace(checkpoint, state=state, int8_specs=specs, fp8_scales=fp8_scales)
 
 
 def _model(checkpoint: QuantizedCheckpoint) -> MOSSImageTransformer:
@@ -129,25 +148,41 @@ def validate_checkpoint(path: Path) -> tuple[int, int, int]:
 
 def load_checkpoint(
     path: Path, *, device: str, dtype: torch.dtype, int8_backend: str = "auto",
+    fp8_backend: str = "auto",
 ) -> MOSSImageTransformer:
-    from ...loaders import _load_into
+    from ...loaders import FP8LoadPlan, _load_into, _resolve_weight_only_fp8_backend, finalize_dit_quantization
+    from ...marlin import dequantize_fp8_weight
 
     logger.info("loading single-file MOSS diffusion model %s", path)
     checkpoint = _read(path)
     model = _model(checkpoint)
     backend = (
         resolve_int8_backend(int8_backend, device, dtype)
-        if checkpoint.kind == "int8" else "convert"
+        if checkpoint.kind == "int8"
+        else _resolve_weight_only_fp8_backend(fp8_backend, device, dtype, checkpoint.converted_nbytes(dtype))
+        if checkpoint.kind == "fp8" else "convert"
     )
     state = checkpoint.state
     if backend == "convert":
         state = {
             key: dequantize_int8_convrot(value, checkpoint.int8_specs[key], dtype, device)
-            if key in checkpoint.int8_specs else value
+            if key in checkpoint.int8_specs
+            else dequantize_fp8_weight(value, checkpoint.fp8_scales.get(key), dtype)
+            if value.dtype in FLOAT8_DTYPES else value
             for key, value in state.items()
         }
     state = {**state, "rope.bands": model.rope._default_bands(torch.device("cpu"))}
-    _load_into(model, state, dtype, device, preserve_int8=backend == "kernel")
+    _load_into(
+        model, state, dtype, device, preserve_int8=backend == "kernel",
+        preserve_float8=backend in {"native", "marlin"},
+    )
+    if backend in {"native", "marlin"}:
+        model._fp8_load_plan = FP8LoadPlan(
+            backend, dtype, checkpoint.fp8_scales, checkpoint.scaled_fp8,
+        )
+        finalize_dit_quantization(model, label="MOSS")
+    elif checkpoint.kind == "fp8":
+        logger.info("MOSS FP8 backend: converted scaled weights to %s", dtype)
     if backend == "kernel":
         count = convert_int8_linears(model, checkpoint.int8_specs, dtype)
         logger.info("MOSS INT8 backend: ConvRot W8A8 (%d linears)", count)

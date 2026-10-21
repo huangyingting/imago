@@ -114,6 +114,10 @@ tokenizer and FLUX.2 VAE, and default to the SFT sampling program without adding
 the managed DMD adapter. INT8 ConvRot files use native W8A8 kernels automatically
 when available; unsupported devices convert the rotated weights to the compute
 dtype. Attention, normalization and residuals remain in the compute dtype.
+Scaled FP8 finetunes also retain their weight scales, including fused QKV.
+They automatically use native FP8 tensor-core linears on supported GPUs;
+other devices convert the scaled weights to the compute dtype. The existing
+`--fp8-backend` option applies to MOSS as well.
 
 MOSS currently supports BF16/FP16/FP32 resident inference, seeded batches, and
 the existing nondiffusion enhancements (including SeedVR2, model upscale,
