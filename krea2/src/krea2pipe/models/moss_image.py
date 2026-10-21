@@ -72,7 +72,7 @@ class TextProjection(nn.Module):
         self.blocks = nn.ModuleList([TextBlock(dim, ffn_dim, heads) for _ in range(2)])
 
     def forward(self, x: Tensor, rope: Tensor) -> Tensor:
-        x = self.proj(x.to(self.proj.weight.dtype))
+        x = self.proj(x.to(self.blocks[0].norm1.weight.dtype))
         for block in self.blocks:
             x = block(x, rope)
         return x
@@ -178,16 +178,17 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         freq = 10000 ** (-torch.arange(half, device=times.device, dtype=torch.float64) / half)
         phase = times.double()[:, None] * freq
         embedding = torch.cat((phase.cos(), phase.sin()), -1).float()
-        time = self.time_embedding(embedding.to(self.time_embedding[0].weight.dtype)).float()
-        mod = self.shared_block_modulation(time.to(self.shared_block_modulation.weight.dtype)).view(batch, 6, -1)
-        head = self.video_head_modulation(time.to(self.video_head_modulation.weight.dtype)).view(batch, 2, -1)
+        dtype = self.final_norm_video.weight.dtype
+        time = self.time_embedding(embedding.to(dtype)).float()
+        mod = self.shared_block_modulation(time.to(dtype)).view(batch, 6, -1)
+        head = self.video_head_modulation(time.to(dtype)).view(batch, 2, -1)
         outputs = []
         for index in range(batch):
             context = encoder_hidden_states[index:index + 1, mask[index].bool()]
             if not context.shape[1]:
                 raise ValueError("MOSS requires at least one valid text token")
             video = hidden_states[index:index + 1].flatten(2).transpose(1, 2)
-            video = self.video_embedder(video.to(self.video_embedder.weight.dtype).contiguous())
+            video = self.video_embedder(video.to(dtype).contiguous())
             rope = self.rope(height, width, context.shape[1], hidden_states.device).to(video.dtype)
             text = self.text_embedder(context, rope[:, height * width:])
             x = torch.cat((video, text), 1)
@@ -196,7 +197,7 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
                     x = layer(x, rope, mod[index:index + 1])
             x = self.final_norm_video(x[:, :height * width].to(self.final_norm_video.weight.dtype))
             x = x * (1 + head[index:index + 1, 1, None]) + head[index:index + 1, 0, None]
-            x = self.final_linear_video(x.to(self.final_linear_video.weight.dtype))
+            x = self.final_linear_video(x.to(dtype))
             outputs.append(x.transpose(1, 2).reshape(1, -1, height, width))
         return torch.cat(outputs)
 

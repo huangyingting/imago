@@ -1057,7 +1057,7 @@ def load_dit(
     return model
 
 
-def finalize_dit_quantization(model: SingleStreamDiT) -> None:
+def finalize_dit_quantization(model: torch.nn.Module, *, label: str = "Krea2") -> None:
     int8_plan = getattr(model, "_int8_load_plan", None)
     if int8_plan is not None:
         from .int8 import convert_int8_linears
@@ -1072,7 +1072,7 @@ def finalize_dit_quantization(model: SingleStreamDiT) -> None:
                 "INT8 ConvRot selected but no compatible linear layers were found"
             )
         model._uses_int8 = True
-        logger.info("Krea2 INT8 backend: ConvRot W8A8 (%d linears)", converted)
+        logger.info("%s INT8 backend: ConvRot W8A8 (%d linears)", label, converted)
         return
 
     plan = getattr(model, "_fp8_load_plan", None)
@@ -1094,7 +1094,7 @@ def finalize_dit_quantization(model: SingleStreamDiT) -> None:
         skipped = conversion.skipped_unaligned
     if not conversion.converted and not skipped:
         raise RuntimeError(
-            f"{backend_name} FP8 selected but no compatible Krea2 linear layers "
+            f"{backend_name} FP8 selected but no compatible {label} linear layers "
             "were found"
         )
     remaining = [
@@ -1104,7 +1104,7 @@ def finalize_dit_quantization(model: SingleStreamDiT) -> None:
     ]
     if remaining:
         raise RuntimeError(
-            f"Krea2 FP8 parameters were not converted: {remaining[:3]}"
+            f"{label} FP8 parameters were not converted: {remaining[:3]}"
         )
     if plan.backend == "native":
         if conversion.converted:
@@ -1113,7 +1113,8 @@ def finalize_dit_quantization(model: SingleStreamDiT) -> None:
         model.to(dtype=plan.dtype)
         model._uses_marlin = True
     logger.info(
-        "Krea2 FP8 backend: %s (%d linears, %d compute-dtype fallbacks)",
+        "%s FP8 backend: %s (%d linears, %d compute-dtype fallbacks)",
+        label,
         backend_name,
         conversion.converted,
         len(skipped),
