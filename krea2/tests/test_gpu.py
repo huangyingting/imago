@@ -410,11 +410,16 @@ def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
     or torch.cuda.get_device_capability() < (8, 9),
     reason="native FP8 requires CUDA capability 8.9+",
 )
-def test_native_fp8_linear_matches_dequantized_reference():
+@pytest.mark.parametrize(
+    ("width", "output_width", "with_bias"),
+    [(256, 128, False), (8192, 3072, True)],
+)
+def test_native_fp8_linear_matches_dequantized_reference(width, output_width, with_bias):
     from krea2pipe.native_fp8 import NativeFP8Linear
 
     torch.manual_seed(18)
-    source = torch.randn(128, 256, device="cuda", dtype=torch.bfloat16)
+    source = torch.randn(output_width, width, device="cuda", dtype=torch.bfloat16)
+    bias = torch.randn(output_width, device="cuda", dtype=torch.bfloat16) if with_bias else None
     row_scale = (
         source.float().abs().amax(dim=1)
         / torch.finfo(torch.float8_e4m3fn).max
@@ -427,13 +432,15 @@ def test_native_fp8_linear_matches_dequantized_reference():
         weight,
         torch.bfloat16,
         weight_scale=row_scale,
+        bias=bias,
     )
-    inputs = torch.randn(4, 7, 256, device="cuda", dtype=torch.bfloat16)
+    inputs = torch.randn(4, 7, width, device="cuda", dtype=torch.bfloat16)
 
     output = layer(inputs)
     reference = torch.nn.functional.linear(
-        inputs,
-        weight.to(torch.bfloat16) * row_scale[:, None],
+        inputs.float(),
+        weight.float() * row_scale[:, None],
+        bias.float() if bias is not None else None,
     )
     cosine = torch.nn.functional.cosine_similarity(
         output.float().flatten(),
