@@ -190,10 +190,13 @@ class NativeFP8Linear(nn.Module):
             self.weight.t(),
             scale_a=input_scale,
             scale_b=self.weight_scale,
-            bias=self.bias,
+            bias=None,
             out_dtype=self.input_dtype,
             use_fast_accum=True,
         ).reshape(inputs.shape[:-1] + (self.out_features,))
+        # CUDA rowwise FP8 GEMMs do not support fused bias for every shape.
+        if self.bias is not None:
+            output.add_(self.bias)
         for adapter in self.adapters:
             output.add_(adapter(inputs))
         return output

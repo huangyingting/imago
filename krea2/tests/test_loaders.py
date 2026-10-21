@@ -1150,6 +1150,7 @@ def test_native_fp8_linear_applies_scales_bias_and_adapter(monkeypatch, adapter_
     inputs = torch.randn(2, 3, 16, dtype=torch.bfloat16)
 
     def fake_scaled_mm(a, b, scale_a, scale_b, **kwargs):
+        assert kwargs["bias"] is None
         output = (
             (a.float() * scale_a)
             @ (b.float() * scale_b)
