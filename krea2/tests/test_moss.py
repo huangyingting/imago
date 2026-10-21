@@ -397,6 +397,46 @@ def tiny_dit():
     ).eval()
 
 
+def test_moss_and_seedvr2_can_import_concurrently_from_a_cold_process():
+    import subprocess
+    import sys
+    import textwrap
+
+    script = textwrap.dedent("""
+        import builtins
+        import importlib
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        import torch
+
+        original_import = builtins.__import__
+        barrier = threading.Barrier(2, timeout=20)
+        entered = threading.local()
+
+        def synchronized_import(name, globals=None, locals=None, fromlist=(), level=0):
+            if name.startswith("diffusers") and not getattr(entered, "diffusers", False):
+                entered.diffusers = True
+                barrier.wait()
+            return original_import(name, globals, locals, fromlist, level)
+
+        builtins.__import__ = synchronized_import
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            tasks = [
+                executor.submit(importlib.import_module, name)
+                for name in (
+                    "krea2pipe.models.moss_image",
+                    "krea2pipe.seedvr2.dit.embedding",
+                )
+            ]
+            for task in tasks:
+                task.result(timeout=40)
+    """)
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def single_file_checkpoint(path, *, fused=True, quantized=False, fp8=None, prefix="model.diffusion_model.", shared=False):
     from krea2pipe.int8 import regular_hadamard
 
