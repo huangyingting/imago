@@ -459,12 +459,40 @@ describe("Composer model selection", () => {
       model: "moss_image_sft_dmd", steps: 8, cfg: 1,
       sampler: "euler", scheduler: "moss", negative_prompt: "", loras: [],
     });
+
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(false);
     expect(harness.container.querySelector("#settings-negative")).not.toBeNull();
+    harness.unmount();
+  });
+
+  it("opts into a separate two-pass workflow and restores the standard program when switched back", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const harness = await mount({
+      ...DEFAULTS,
+      options: { ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"] },
+    });
+    await openMenu(harness, "model");
+    await chooseOption(harness, "moss_image_sft");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    await openMenu(harness, "moss-workflow");
+    await chooseOption(harness, "Two-pass (experimental)");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(true);
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(false);
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      moss_workflow: "two-pass", steps: 25, sampler: "er_sde", scheduler: "beta",
+    });
+    await openMenu(harness, "moss-workflow");
+    await chooseOption(harness, "Standard");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    await openMenu(harness, "model");
+    await chooseOption(harness, "moss_image_sft_dmd");
+    expect(harness.container.querySelector("#moss-workflow")).toBeNull();
     harness.unmount();
   });
 

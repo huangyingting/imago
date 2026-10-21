@@ -17,6 +17,7 @@ import type {
   Sampler,
   Scheduler,
   ModelBackend,
+  MossWorkflow,
 } from "../types/api";
 import type { Locale } from "../i18n";
 
@@ -57,7 +58,8 @@ export function isMossDmdModel(model: string): boolean {
   return model === "moss_image_sft_dmd";
 }
 
-export function clampSteps(value: number, model = "", backend?: ModelBackend, scheduler?: Scheduler): number {
+export function clampSteps(value: number, model = "", backend?: ModelBackend, scheduler?: Scheduler, workflow: MossWorkflow = "standard"): number {
+  if (workflow === "two-pass") return 25;
   const fixed = backend ? backend.fixed_steps : isMossDmdModel(model) ? 8 : undefined;
   if (fixed != null) return fixed;
   const fullRange = backend
@@ -115,6 +117,7 @@ export interface GenerationFormValues {
   prompt: string;
   performanceMode: PerformanceMode;
   variationMode: VariationMode;
+  mossWorkflow: MossWorkflow;
   width: string;
   height: string;
   steps: string;
@@ -396,6 +399,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   prompt: "",
   performanceMode: "standard",
   variationMode: "stable",
+  mossWorkflow: "standard",
   width: "",
   height: "",
   steps: String(DEFAULT_COMPOSER_STEPS),
@@ -705,6 +709,7 @@ export function generationRemixFromMetadata(
 
   const values: Partial<GenerationFormValues> = {
     prompt: positive,
+    mossWorkflow: isRecord(base?.moss_image) && base.moss_image.workflow === "two-pass" ? "two-pass" : "standard",
     modelUpscaleEnabled: false,
     dlss5Enabled: false,
     dlss5Position: "final",
@@ -755,6 +760,7 @@ export function generationRemixFromMetadata(
     values.steps = String(clampSteps(
       steps, compatibleModel(models?.diffusion) ?? "", undefined,
       base?.scheduler === "moss" ? "moss" : undefined,
+      values.mossWorkflow,
     ));
   }
   const seed = compatibleSeed(base?.seed);
@@ -780,7 +786,7 @@ export function generationRemixFromMetadata(
     values.model = model;
   }
   const decodeVae = compatibleModel(models?.decode_vae);
-  if (decodeVae !== null && !isMossModel(model ?? "") && base?.scheduler !== "moss") {
+  if (decodeVae !== null && !isMossModel(model ?? "") && base?.scheduler !== "moss" && values.mossWorkflow !== "two-pass") {
     values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(models?.loras);
@@ -1136,6 +1142,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
       requested?.performance_mode ?? effective?.performance_mode ?? "standard",
     variationMode:
       requested?.variation_mode ?? effective?.variation_mode ?? "stable",
+    mossWorkflow: requested?.moss_workflow ?? effective?.moss_workflow ?? "standard",
     // Experimental anatomy screening must never be re-enabled implicitly.
     anatomyReview: false,
     finalCleanup: false,
@@ -1261,6 +1268,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     values.steps = String(clampSteps(
       steps, compatibleModel(requested?.model ?? effective?.model) ?? "", undefined,
       (requested?.scheduler ?? effective?.scheduler) === "moss" ? "moss" : undefined,
+      values.mossWorkflow,
     ));
   }
   const seed = compatibleSeed(requested?.seed ?? effective?.seed);
@@ -1286,7 +1294,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const decodeVae = compatibleModel(
     requested?.decode_vae ?? effective?.decode_vae,
   );
-  if (decodeVae !== null && !isMossModel(model ?? "") && scheduler !== "moss") {
+  if (decodeVae !== null && !isMossModel(model ?? "") && scheduler !== "moss" && values.mossWorkflow !== "two-pass") {
     values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(requested?.loras ?? effective?.loras);
@@ -2017,7 +2025,7 @@ export function validateGenerationForm(
 ): GenerationValidation {
   const moss = context.backend
     ? context.backend.family === "moss_image"
-    : isMossModel(values.model);
+    : isMossModel(values.model) || values.mossWorkflow === "two-pass";
   const dmd = context.backend
     ? context.backend.family === "moss_image" && context.backend.variant === "dmd"
     : isMossDmdModel(values.model);
@@ -2034,6 +2042,9 @@ export function validateGenerationForm(
 
   params.performance_mode = values.performanceMode;
   params.variation_mode = values.variationMode;
+  const twoPass = values.mossWorkflow === "two-pass";
+  if (moss && !dmd) params.moss_workflow = values.mossWorkflow;
+  if (twoPass && (!moss || dmd)) errors.mossWorkflow = "MOSS two-pass requires a MOSS SFT model.";
   if (
     values.performanceMode === "fast" &&
     values.variationMode === "explore"
@@ -2087,8 +2098,8 @@ export function validateGenerationForm(
     );
     if (steps !== null) {
       const minimumSteps =
-        context.backend?.fixed_steps ?? (dmd ? 8 : moss ? 1 : values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS);
-      const maximumSteps = context.backend?.fixed_steps ?? (dmd ? 8 : moss ? MAX_STEPS : MAX_COMPOSER_STEPS);
+        twoPass ? 25 : context.backend?.fixed_steps ?? (dmd ? 8 : moss ? 1 : values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS);
+      const maximumSteps = twoPass ? 25 : context.backend?.fixed_steps ?? (dmd ? 8 : moss ? MAX_STEPS : MAX_COMPOSER_STEPS);
       if (steps < minimumSteps || steps > maximumSteps) {
         errors.steps =
           `Steps must be between ${minimumSteps} and ` +
@@ -2543,8 +2554,8 @@ export function validateGenerationForm(
     const unsupported = "MOSS-Image-SFT does not support Krea-only features.";
     if (values.performanceMode !== "standard") errors.performanceMode = unsupported;
     if (values.variationMode !== "stable") errors.variationMode = unsupported;
-    if (values.sampler !== "euler") errors.sampler = unsupported;
-    if (values.scheduler !== "moss") errors.scheduler = unsupported;
+    if (values.sampler !== (twoPass ? "er_sde" : "euler")) errors.sampler = unsupported;
+    if (values.scheduler !== (twoPass ? "beta" : "moss")) errors.scheduler = unsupported;
     if (values.loras.some((entry) => entry.strength !== 0)) errors.loras = unsupported;
     if (values.tiledRedrawEnabled) errors.tiledRedrawEnabled = unsupported;
     if (values.anatomyReview) errors.anatomyReview = unsupported;
@@ -2555,6 +2566,9 @@ export function validateGenerationForm(
     if (context.styleReferenceEnabled) errors.styleReference = unsupported;
     if (Number(values.width) % 16 || Number(values.height) % 16) {
       errors.dimensions = "MOSS-Image-SFT dimensions must be multiples of 16.";
+    }
+    if (twoPass && (Number(values.width) % 32 || Number(values.height) % 32)) {
+      errors.dimensions = "MOSS two-pass dimensions must be multiples of 32.";
     }
   }
   const hasErrors = Object.keys(errors).length > 0;
@@ -2642,11 +2656,12 @@ export function validateGenerationSettings(
         seed: params.seed ?? "random",
         performance_mode: values.performanceMode,
         variation_mode: values.variationMode,
+        ...(params.moss_workflow ? { moss_workflow: params.moss_workflow } : {}),
         width: params.width ?? Number(values.width),
         height: params.height ?? Number(values.height),
         steps: params.steps ?? Number(values.steps),
         model: values.model.trim(),
-        ...(values.decodeVae?.trim() && !isMossModel(values.model)
+        ...(values.decodeVae?.trim() && !isMossModel(values.model) && values.mossWorkflow !== "two-pass"
           ? { decode_vae: values.decodeVae.trim() }
           : {}),
         negative_prompt: values.negativePrompt.trim(),

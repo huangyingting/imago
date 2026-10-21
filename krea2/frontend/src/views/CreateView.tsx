@@ -794,6 +794,7 @@ function CreateViewComponent({
             sampler: nextBackend?.default_sampler ?? (moss ? "euler" : "er_sde"),
             scheduler: nextBackend?.default_scheduler ?? (moss ? "moss" : "simple"),
             performanceMode: "standard", variationMode: "stable",
+            mossWorkflow: "standard",
             loras: [],
             decodeVae: (nextBackend ? !nextBackend.backend_params.includes("decode_vae") : moss)
               ? "" : defaults?.params.decode_vae ?? "",
@@ -808,6 +809,16 @@ function CreateViewComponent({
         setStyleReferenceEnabled(false);
         setVisualGuidanceSource("off");
         setStructureReference(null);
+      } else if (field === "mossWorkflow" && (value === "standard" || value === "two-pass")) {
+        dispatchForm({
+          type: "patch-fields",
+          values: {
+            mossWorkflow: value,
+            steps: value === "two-pass" ? "25" : "50",
+            sampler: value === "two-pass" ? "er_sde" : "euler",
+            scheduler: value === "two-pass" ? "beta" : "moss",
+          },
+        });
       } else {
         dispatchForm({ type: "patch-fields", values: { [field]: value } });
       }
@@ -2353,7 +2364,7 @@ function CreateViewComponent({
       ? 4
       : values.variationMode === "explore"
       ? 8
-      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS, values.model, selectedBackend);
+      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS, values.model, selectedBackend, undefined, values.mossWorkflow);
   // A remix can carry a size this deployment no longer offers, so it gets an
   // entry of its own rather than leaving the control looking unset.
   const sizeChoices = useMemo(() => {

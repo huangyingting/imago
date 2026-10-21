@@ -240,6 +240,13 @@ MOSS_IMAGE_CAPABILITIES = {
         exact_sampler="euler", exact_scheduler="moss",
         allows_creative_adapters=False,
     ),
+    "denoise.moss-image-two-pass": CapabilityContract(
+        "denoise.moss-image-two-pass", 1, "denoise",
+        "MOSS ER-SDE coarse generation and 2x latent refinement",
+        allowed_conditioning=("text",),
+        exact_sampler="er_sde", exact_scheduler="beta", exact_steps=25,
+        allows_creative_adapters=False,
+    ),
     **{
         key: KREA2_CAPABILITIES[key]
         for key in (
@@ -252,7 +259,7 @@ MOSS_IMAGE_CAPABILITIES = {
 MOSS_IMAGE_DMD_CAPABILITIES = {
     **{
         key: contract for key, contract in MOSS_IMAGE_CAPABILITIES.items()
-        if key not in {"guidance.cfg", "denoise.moss-image"}
+        if key not in {"guidance.cfg", "denoise.moss-image", "denoise.moss-image-two-pass"}
     },
     "denoise.moss-image-dmd-8": CapabilityContract(
         "denoise.moss-image-dmd-8", 1, "denoise",
@@ -408,6 +415,31 @@ class GuidancePlan:
 
 
 @dataclass(frozen=True)
+class DenoisePassPlan:
+    """An explicitly sized, independently noised partial denoising pass."""
+
+    pass_id: str
+    width: int
+    height: int
+    sampler: str
+    scheduler: str
+    steps: int
+    start_step: int
+    end_step: int
+    seed_offset: int = 0
+    force_full_denoise: bool = True
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.pass_id, "width": self.width, "height": self.height,
+            "sampler": self.sampler, "scheduler": self.scheduler,
+            "steps": self.steps, "start_step": self.start_step,
+            "end_step": self.end_step, "seed_offset": self.seed_offset,
+            "force_full_denoise": self.force_full_denoise,
+        }
+
+
+@dataclass(frozen=True)
 class DenoiseProgram:
     """One immutable schedule split into contiguous adapter phases."""
 
@@ -419,6 +451,7 @@ class DenoiseProgram:
     cfg: float
     phases: tuple[DenoisePhase, ...]
     guidance: GuidancePlan = field(default_factory=GuidancePlan)
+    passes: tuple[DenoisePassPlan, ...] = ()
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -430,6 +463,7 @@ class DenoiseProgram:
             "cfg": self.cfg,
             "guidance": self.guidance.as_json(),
             "phases": [phase.as_json() for phase in self.phases],
+            **({"passes": [item.as_json() for item in self.passes]} if self.passes else {}),
         }
 
 
@@ -754,6 +788,11 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     backend_id = getattr(cfg, "backend_id", None) or backend_for_model(
         cfg.model_root, cfg.dit_model_name,
     )
+    moss_workflow = getattr(cfg, "moss_workflow", "standard")
+    if moss_workflow not in {"standard", "two-pass"}:
+        raise ValueError("moss-workflow must be standard or two-pass")
+    if moss_workflow != "standard" and backend_id != "moss_image":
+        raise ValueError("MOSS two-pass workflow requires a MOSS SFT model or finetune")
     capabilities_for(backend_id)
     compiled = _RENDER_PLANNERS[backend_id](cfg)
     strategy, conditioning, roles = compiled.strategy, compiled.conditioning, compiled.roles

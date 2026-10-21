@@ -57,6 +57,31 @@ const FORM: GenerationFormValues = {
 };
 
 describe("StudioGenerationSpec", () => {
+  it("preserves the opt-in MOSS workflow through form, job and recipe round trips", () => {
+    const form = {
+      ...FORM, model: "pornmasterMoss_v1.safetensors", decodeVae: "",
+      mossWorkflow: "two-pass" as const, steps: "25",
+      sampler: "er_sde" as const, scheduler: "beta" as const,
+    };
+    const spec = generationSpecFromForm(form);
+    expect(generationFormFromSpec(spec)).toEqual(form);
+    const submission = jobSubmissionFromGenerationSpec(spec);
+    expect(submission.params?.moss_workflow).toBe("two-pass");
+    const settings = recipeSettingsFromGenerationSpec(spec);
+    expect(settings.params.moss_workflow).toBe("two-pass");
+    expect(generationSpecFromRecipeSettings(settings, generationSpecFromForm(FORM)).render.mossWorkflow)
+      .toBe("two-pass");
+    expect(canonicalRecipeFingerprint(form)).not.toBe(canonicalRecipeFingerprint({
+      ...form, mossWorkflow: "standard",
+    }));
+    delete settings.params.moss_workflow;
+    expect(generationSpecFromRecipeSettings(settings, spec).render.mossWorkflow).toBe("standard");
+    const standard = generationSpecFromForm({
+      ...form, mossWorkflow: "standard", sampler: "euler", scheduler: "moss", steps: "50",
+    });
+    expect(jobSubmissionFromGenerationSpec(standard).params?.moss_workflow).toBe("standard");
+  });
+
   it.each(["before-upscale", "final"])("round-trips %s DLSS through jobs and named recipes", (position) => {
     const form = {
       ...FORM,

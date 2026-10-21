@@ -127,6 +127,37 @@ Krea LoRAs/LoKRs, Fast/Explore, Identity Edit, Style
 Reference, structural control, visual relay, tiled redraw, weighted negative
 guidance and anatomy review are explicitly unsupported on MOSS.
 
+#### Experimental MOSS two-pass workflow
+
+The existing SFT and DMD workflows remain unchanged. In Studio, select an SFT
+model (including a local finetune), then choose **MOSS workflow → Two-pass
+(experimental)**. This is an independent workflow, not a new checkpoint or a
+replacement for existing recipes.
+
+It follows the active generation path in `moodyMoss4khd_v1025Steps.json`:
+ER-SDE/simple on a 16-step schedule, executing steps 0–12 with residual noise;
+2× bicubic latent resize; then ER-SDE/beta on a 25-step schedule, executing
+steps 9–25 with fresh noise and seed `(generation_seed + 88) mod 2^64`.
+Both branches use full-model CFG rather than the standard SFT negative branch's
+block-22 skip. The workflow executes 28 denoising transitions in total.
+Requested width/height are the **refined, pre-enhancement size**, must be
+multiples of 32, and are not doubled at delivery. For the graph's portrait,
+request 1664×2496; its coarse pass is 832×1248. Shared SeedVR2/Blend finishing
+can then produce a 4096 px longest side without changing other workflows.
+The text encoder, FLUX.2 VAE and native INT8 DiT loading remain shared.
+
+API jobs opt in with `"moss_workflow": "two-pass"` under `params`.
+Switching workflows applies compatible sampling defaults when those fields are
+omitted; explicit incompatible settings are rejected. Two-pass uses a fixed
+25-step refinement schedule, sampler `er_sde`, scheduler `beta`, and CFG 3 by
+default. Workflow selection survives named recipes, job snapshots and image
+remixes. DMD cannot use this workflow.
+
+For an isolated CLI configuration, apply `moss-image-sft-two-pass`. This profile
+uses a 2048² refined image (1024² coarse pass) plus shared SeedVR2/Blend finishing.
+Select another installed MOSS SFT finetune with `--dit-model` if desired.
+No active service profile or default recipe is changed automatically.
+
 #### Eight-step MOSS DMD
 
 [lodestones/MOSS-Image-SFT-8-steps-dmd](https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd)
