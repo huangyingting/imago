@@ -397,7 +397,7 @@ def tiny_dit():
     ).eval()
 
 
-def single_file_checkpoint(path, *, fused=True, quantized=False, prefix="model.diffusion_model.", shared=False):
+def single_file_checkpoint(path, *, fused=True, quantized=False, fp8=None, prefix="model.diffusion_model.", shared=False):
     from krea2pipe.int8 import regular_hadamard
 
     torch.manual_seed(91)
@@ -428,6 +428,37 @@ def single_file_checkpoint(path, *, fused=True, quantized=False, prefix="model.d
                 state[base + name + ".comfy_quant"] = torch.tensor(list(json.dumps({
                     "format": "int8_tensorwise", "convrot": True, "convrot_groupsize": 4,
                 }).encode()), dtype=torch.uint8)
+    if fp8:
+        expected = dict(model.state_dict())
+        for key, weight in tuple(state.items()):
+            if not key.endswith(".weight") or weight.ndim != 2:
+                continue
+            if fp8 == "unscaled":
+                state[key] = weight.to(torch.float8_e4m3fn)
+                dequantized = state[key].float()
+            else:
+                if fp8 == "scalar":
+                    scale = weight.abs().amax() / 448
+                elif fp8 == "row":
+                    scale = weight.abs().amax(1) / 448
+                else:
+                    assert fp8 == "block"
+                    scale = weight.reshape(-1, 8, weight.shape[1]).abs().amax((1, 2)).reshape(-1, 1) / 448
+                scale = scale.clamp_min(1e-8).to(torch.bfloat16)
+                expanded = (
+                    scale.reshape(-1, 1) if fp8 == "row"
+                    else scale.repeat_interleave(8, dim=0) if fp8 == "block"
+                    else scale
+                )
+                state[key] = (weight / expanded).clamp(-448, 448).to(torch.float8_e4m3fn)
+                state[key.removesuffix(".weight") + ".weight_scale"] = scale
+                dequantized = state[key].float() * expanded.float()
+            if key in expected:
+                expected[key] = dequantized
+            else:
+                for name, part in zip(("q", "k", "v"), dequantized.chunk(3)):
+                    expected[key.replace(".qkv.", f".{name}.")] = part
+        model.load_state_dict(expected)
     path.parent.mkdir(parents=True, exist_ok=True)
     save_file({prefix + key: value.contiguous() for key, value in state.items()}, path)
     return model
@@ -504,11 +535,106 @@ def test_quantized_native_path_keeps_int8_weights_and_compute_dtype_activations(
     assert len(calls) == 12 and set(calls) == {(torch.int8, torch.bfloat16)}
 
 
-def test_single_file_finetune_uses_shared_assets_in_catalog_preflight_and_metadata(shared_bundle):
+@pytest.mark.parametrize("fused", [True, False])
+@pytest.mark.parametrize("scales", ["scalar", "row", "block", "unscaled"])
+def test_fp8_single_file_preserves_scales_and_converts_on_cpu(tmp_path, fused, scales):
+    from krea2pipe.backends.moss_image.checkpoint import load_checkpoint, validate_checkpoint
+
+    path = tmp_path / "fp8.safetensors"
+    reference = single_file_checkpoint(path, fp8=scales, fused=fused)
+    validate_checkpoint(path)
+    loaded = load_checkpoint(path, device="cpu", dtype=torch.float32)
+    for name, weight in reference.state_dict().items():
+        torch.testing.assert_close(loaded.state_dict()[name], weight)
+    with torch.inference_mode():
+        latent, conditioning = torch.randn(1, 8, 2, 3), torch.randn(1, 5, 16)
+        output = loaded(latent, torch.tensor(800), conditioning)
+        torch.testing.assert_close(output, reference(latent, torch.tensor(800), conditioning))
+    assert torch.isfinite(output).all()
+
+
+def test_fp8_native_path_preserves_weights_and_uses_compute_dtype_activations(tmp_path, monkeypatch):
+    from krea2pipe import native_fp8
+    from krea2pipe.backends.moss_image.checkpoint import load_checkpoint
+    from krea2pipe.marlin import dequantize_fp8_weight
+
+    path = tmp_path / "fp8.safetensors"
+    reference = single_file_checkpoint(path, fp8="row")
+    monkeypatch.setattr(loaders, "_resolve_weight_only_fp8_backend", lambda *args: "native")
+    calls = []
+
+    class PackedLinear(torch.nn.Module):
+        def __init__(self, linear, scale):
+            super().__init__()
+            self.register_buffer("weight", linear.weight.detach())
+            self.register_buffer("bias", linear.bias.detach() if linear.bias is not None else None)
+            self.scale = scale
+
+        def forward(self, inputs):
+            calls.append((self.weight.dtype, inputs.dtype))
+            assert inputs.dtype == torch.bfloat16
+            return torch.nn.functional.linear(
+                inputs, dequantize_fp8_weight(self.weight, self.scale, inputs.dtype), self.bias,
+            )
+
+    def convert(model, dtype, scales):
+        converted = 0
+        for name, linear in list(model.named_modules()):
+            if not isinstance(linear, torch.nn.Linear):
+                continue
+            parent_name, _, child = name.rpartition(".")
+            parent = model.get_submodule(parent_name)
+            setattr(parent, child, PackedLinear(linear, scales.get(name + ".weight")))
+            converted += 1
+        return native_fp8.NativeFP8Conversion(converted, ())
+
+    monkeypatch.setattr(native_fp8, "convert_native_fp8_linears", convert)
+    loaded = load_checkpoint(path, device="cpu", dtype=torch.bfloat16)
+    assert loaded._uses_native_fp8
+    with torch.inference_mode():
+        output = loaded(torch.randn(1, 8, 2, 3), torch.tensor(800), torch.randn(1, 5, 16))
+    assert torch.isfinite(output).all()
+    assert len(calls) == sum(isinstance(module, torch.nn.Linear) for module in reference.modules())
+    assert set(calls) == {(torch.float8_e4m3fn, torch.bfloat16)}
+
+
+@pytest.mark.parametrize("corruption", ["missing", "shape", "empty"])
+def test_fp8_preflight_rejects_missing_or_invalid_fused_scales(tmp_path, corruption):
+    from safetensors.torch import load_file
+    from krea2pipe.backends.moss_image.checkpoint import validate_checkpoint
+
+    path = tmp_path / "fp8.safetensors"
+    single_file_checkpoint(path, fp8="scalar")
+    state = load_file(path)
+    key = "model.diffusion_model.layers.0.proj.qkv.weight_scale"
+    if corruption == "missing":
+        del state[key]
+    else:
+        state[key] = torch.ones(5) if corruption == "shape" else torch.empty(0, 1)
+    save_file({key: value.clone() for key, value in state.items()}, path)
+    with pytest.raises(ValueError, match="missing weight scales|QKV FP8 scale shape"):
+        validate_checkpoint(path)
+
+
+@pytest.mark.parametrize("backend", ["native", "marlin"])
+def test_fp8_explicit_unsupported_backend_does_not_silently_convert(tmp_path, backend):
+    from krea2pipe.backends.moss_image.checkpoint import load_checkpoint
+
+    path = tmp_path / "fp8.safetensors"
+    single_file_checkpoint(path, fp8="scalar")
+    with pytest.raises(RuntimeError, match="not supported"):
+        load_checkpoint(path, device="cpu", dtype=torch.bfloat16, fp8_backend=backend)
+
+
+@pytest.mark.parametrize("quantization", ["compute", "int8", "fp8"])
+def test_single_file_finetune_uses_shared_assets_in_catalog_preflight_and_metadata(shared_bundle, quantization):
     from krea2pipe.bundles import backend_for_model
 
     path = shared_bundle.parent / "custom_checkpoint.safetensors"
-    single_file_checkpoint(path, quantized=True, shared=True)
+    single_file_checkpoint(
+        path, quantized=quantization == "int8",
+        fp8="scalar" if quantization == "fp8" else None, shared=True,
+    )
     root = str(shared_bundle.parents[1])
     assert backend_for_model(root, path.name) == "moss_image"
     assert path.name in loaders.available_generation_models(root)
@@ -520,6 +646,10 @@ def test_single_file_finetune_uses_shared_assets_in_catalog_preflight_and_metada
     assert plan.render.foundation.model == path.name
     assert models.dit == path
     assert models.int8_backend == "auto"
+    assert models.fp8_backend == "auto"
+    converted_cfg = replace(cfg, fp8_backend="convert")
+    converted = model_config(RuntimeEnvironment.from_config(converted_cfg), resolve_execution_plan(converted_cfg))
+    assert converted.fp8_backend == "convert" and converted != models
     assert models.text_encoder == shared_bundle.parents[1] / "text_encoders/moss_image_qwen35_9b"
     assert models.adapters == ()
     manifest = build_generation_manifest(cfg, cfg.prompt, 32, 32, execution_plan=plan)

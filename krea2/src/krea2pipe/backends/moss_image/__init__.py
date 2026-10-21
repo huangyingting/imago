@@ -40,6 +40,7 @@ class MossModels:
     dmd: bool
     asset_identity: tuple[tuple[str, int, int, int, int], ...] = ()
     int8_backend: str = "auto"
+    fp8_backend: str = "auto"
 
 
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossModels:
@@ -65,6 +66,7 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
         device=environment.device, dtype=model_dtype(plan),
         dmd=foundation.backend_id == "moss_image_dmd",
         int8_backend=foundation.int8_backend,
+        fp8_backend=foundation.fp8_backend,
         asset_identity=tuple(
             (str(path), stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino)
             for path in files if path.is_file()
@@ -141,6 +143,7 @@ class MossRuntime:
                 model = load_checkpoint(
                     self.models.dit, dtype=self.models.dtype, device=self.models.device,
                     int8_backend=self.models.int8_backend,
+                    fp8_backend=self.models.fp8_backend,
                 )
             else:
                 model = MOSSImageTransformer.from_pretrained(
