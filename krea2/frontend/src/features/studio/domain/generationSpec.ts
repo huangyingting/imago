@@ -1,5 +1,6 @@
 import {
   generationFormFromEnhancement,
+  isMossModel,
   type GenerationFormValues,
 } from "../../../lib/generation";
 import type {
@@ -31,6 +32,7 @@ export interface StudioGenerationSpec {
   };
   render: {
     model: string;
+    mossWorkflow?: GenerationFormValues["mossWorkflow"];
     decodeVae?: string;
     seed: string;
     sampling: {
@@ -148,6 +150,7 @@ export function generationSpecFromForm(
     },
     render: {
       model: values.model,
+      mossWorkflow: values.mossWorkflow,
       decodeVae: values.decodeVae,
       seed: values.seed,
       sampling: {
@@ -245,6 +248,7 @@ export function generationFormFromSpec(
     width: spec.canvas.width,
     height: spec.canvas.height,
     model: spec.render.model,
+    mossWorkflow: spec.render.mossWorkflow ?? "standard",
     decodeVae: spec.render.decodeVae ?? "",
     seed: spec.render.seed,
     performanceMode: spec.mode.performance,
@@ -387,6 +391,8 @@ export function jobSubmissionFromGenerationSpec(
         : BigInt(seed),
       performance_mode: spec.mode.performance,
       variation_mode: spec.mode.variation,
+      ...(spec.render.mossWorkflow === "two-pass" || spec.render.sampling.scheduler === "moss" || isMossModel(spec.render.model)
+        ? { moss_workflow: spec.render.mossWorkflow ?? "standard" } : {}),
       width: Number(spec.canvas.width),
       height: Number(spec.canvas.height),
       steps: Number(spec.render.sampling.steps),
@@ -475,6 +481,7 @@ export function generationSpecFromJobSubmission(
   const values = generationFormFromSpec(fallback);
   const params = submission.params;
   values.prompt = submission.prompt;
+  values.mossWorkflow = params?.moss_workflow ?? "standard";
   if (params) {
     if (params.seed !== undefined) values.seed = String(params.seed);
     if (params.performance_mode !== undefined) {

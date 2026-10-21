@@ -114,6 +114,9 @@ function isDraft(value: unknown): value is GenerationDraft {
     if (field === "variationMode") {
       return entry === "stable" || entry === "explore";
     }
+    if (field === "mossWorkflow") {
+      return entry === "standard" || entry === "two-pass";
+    }
     if (field === "structureControlType") {
       return entry === "depth";
     }

@@ -24,7 +24,7 @@ from ..descriptors import MOSS_IMAGE_DESCRIPTOR, MOSS_IMAGE_DMD_DESCRIPTOR
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from ...planning import ExecutionPlan
+    from ...planning import DenoisePassPlan, ExecutionPlan
     from ...workflow import WorkflowConfig
 
 
@@ -176,27 +176,32 @@ class MossRuntime:
         ).last_hidden_state
 
     @torch.inference_mode()
-    def sample(self, positive: Tensor, negative: Tensor | None, *, width: int, height: int, steps: int, cfg: float, seed: int, batch_size: int = 1) -> Tensor:
+    def sample(self, positive: Tensor, negative: Tensor | None, *, width: int, height: int, steps: int, cfg: float, seed: int, batch_size: int = 1, passes: tuple[DenoisePassPlan, ...] = ()) -> Tensor:
         from ...models.moss_image import moss_sigmas
 
         if self.models.dmd and (steps != 8 or cfg != 1 or negative is not None):
             raise ValueError("MOSS DMD requires 8 steps, CFG 1, and no negative conditioning")
         if cfg != 1 and negative is None:
             raise ValueError("MOSS CFG requires negative conditioning")
-        noise = torch.randn(
-            (batch_size, 128, height // 16, width // 16),
-            generator=torch.Generator("cpu").manual_seed(seed), dtype=torch.float32,
-        ).to(self.models.device)
         positive = positive.expand(batch_size, -1, -1)
         if negative is not None:
             negative = negative.expand(batch_size, -1, -1)
-        sigmas = moss_sigmas(steps).to(self.models.device)
-        for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
-            prediction = self.dit(noise, sigma * 1000, positive).float()
-            if cfg != 1:
-                uncond = self.dit(noise, sigma * 1000, negative, skip_layers=(22,)).float()
-                prediction = uncond + cfg * (prediction - uncond)
-            noise = noise + (next_sigma - sigma) * prediction
+        if passes:
+            if self.models.dmd:
+                raise ValueError("MOSS DMD does not support two-pass sampling")
+            noise = self._sample_passes(positive, negative, cfg, seed, batch_size, passes)
+        else:
+            noise = torch.randn(
+                (batch_size, 128, height // 16, width // 16),
+                generator=torch.Generator("cpu").manual_seed(seed), dtype=torch.float32,
+            ).to(self.models.device)
+            sigmas = moss_sigmas(steps).to(self.models.device)
+            for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
+                prediction = self.dit(noise, sigma * 1000, positive).float()
+                if cfg != 1:
+                    uncond = self.dit(noise, sigma * 1000, negative, skip_layers=(22,)).float()
+                    prediction = uncond + cfg * (prediction - uncond)
+                noise = noise + (next_sigma - sigma) * prediction
         if self._vae is None:
             from diffusers import AutoencoderKLFlux2
 
@@ -210,6 +215,54 @@ class MossRuntime:
         z = z.reshape(b, c // 4, 2, 2, h, w).permute(0, 1, 4, 2, 5, 3).reshape(b, c // 4, 2 * h, 2 * w)
         image = self._vae.decode(z, return_dict=False)[0]
         return ((image.float().clamp(-1, 1) + 1) / 2).movedim(1, -1).cpu()
+
+    @torch.inference_mode()
+    def _sample_passes(
+        self, positive: Tensor, negative: Tensor | None, cfg: float,
+        seed: int, batch_size: int, passes: tuple[DenoisePassPlan, ...],
+    ) -> Tensor:
+        from torch.nn import functional as F
+
+        from ... import sampling
+        from .sampling import MossFlowSampling
+
+        model_sampling = MossFlowSampling()
+        latent = None
+
+        def velocity(x, sigma):
+            prediction = self.dit(x, sigma * 1000, positive).float()
+            if cfg != 1:
+                uncond = self.dit(x, sigma * 1000, negative).float()
+                prediction = uncond + cfg * (prediction - uncond)
+            return prediction
+
+        for item in passes:
+            size = (item.height // 16, item.width // 16)
+            if latent is None:
+                latent = torch.zeros(batch_size, 128, *size, device=self.models.device)
+            else:
+                latent = F.interpolate(latent, size=size, mode="bicubic", align_corners=False)
+            pass_seed = (seed + item.seed_offset) % (1 << 64)
+            noise = torch.randn(
+                latent.shape, generator=torch.Generator("cpu").manual_seed(pass_seed),
+                dtype=torch.float32,
+            ).to(self.models.device)
+            sigmas = sampling.slice_sigmas(
+                sampling.calculate_sigmas(model_sampling, item.scheduler, item.steps),
+                item.start_step, item.end_step, item.force_full_denoise,
+            )
+            logger.info(
+                "MOSS two-pass %s: %d steps @ %dx%d, %s/%s, seed=%d",
+                item.pass_id, len(sigmas) - 1, item.width, item.height,
+                item.sampler, item.scheduler, pass_seed,
+            )
+            latent = sampling.sample(
+                velocity, noise, latent, sigmas, item.sampler, model_sampling,
+                seed=pass_seed,
+            )
+        if latent is None:
+            raise ValueError("MOSS two-pass sampling requires planned denoising passes")
+        return latent
 
     def component_bytes(self, role: str) -> int:
         return tensor_bytes(getattr(self, f"_{role}"))
@@ -236,12 +289,14 @@ class MossRenderSession:
     steps: int
     cfg: float
     batch_size: int = 1
+    passes: tuple[DenoisePassPlan, ...] = ()
 
     def sample(self, seed: int) -> Tensor:
         return self.runtime.sample(
             self.conditioning, self.negative_conditioning, width=self.width,
             height=self.height, steps=self.steps, cfg=self.cfg, seed=seed,
             batch_size=self.batch_size,
+            passes=self.passes,
         )
 
 
@@ -265,11 +320,18 @@ class MossBackend:
         protocol = {
             "revision": bundle.requirements["revision"],
             "shift": 5.0,
-            "uncond_skip_layers": [] if self.descriptor.variant == "dmd" else [22],
+            "uncond_skip_layers": [] if self.descriptor.variant == "dmd" or cfg.moss_workflow == "two-pass" else [22],
             "max_sequence_length": 4096,
             "noise_dtype": "float32",
             "vae_dtype": "float32",
+            "workflow": cfg.moss_workflow,
         }
+        if cfg.moss_workflow == "two-pass":
+            from ...planning import resolve_execution_plan
+
+            denoise = (plan or resolve_execution_plan(cfg)).render.denoise
+            protocol["passes"] = [item.as_json() for item in denoise.passes]
+            protocol["latent_upscale"] = {"method": "bicubic", "scale": 2}
         if self.descriptor.variant == "dmd":
             protocol["distillation"] = {
                 "repo": "lodestones/MOSS-Image-SFT-8-steps-dmd",
@@ -303,7 +365,7 @@ class MossBackend:
 
     def image_working_bytes(self, request: WorkflowConfig, plan: ExecutionPlan) -> int:
         width, height = request.resolve_size()
-        return width * height * request.batch_size * 1024
+        return width * height * request.batch_size * (1280 if plan.render.denoise.passes else 1024)
 
     def memory_reservation(
         self, environment: RuntimeEnvironment, request: WorkflowConfig, plan: ExecutionPlan,
@@ -317,7 +379,7 @@ class MossBackend:
             tuple(("model", path) for path in assets if path not in fp32_files),
             element_bytes=torch.empty((), dtype=models.dtype).element_size(),
             activation_bytes=2 * GIB + self.image_working_bytes(request, plan) * 4,
-            signature=(models, request.resolve_size(), request.batch_size),
+            signature=(models, request.resolve_size(), request.batch_size, plan.render.denoise),
             keep_foreign=True,
         )
         if regular is None:
@@ -377,6 +439,7 @@ class MossBackend:
         return MossRenderSession(
             runtime, positive, negative, request.prompt, request.width,
             request.height, denoise.steps, denoise.cfg, request.cfg.batch_size,
+            denoise.passes,
         )
 
     def refiner(self, session):

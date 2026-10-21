@@ -31,7 +31,11 @@ def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
     for feature, enabled in unsupported.items():
         if enabled:
             raise ValueError(f"MOSS-Image-SFT does not support {feature}")
-    if cfg.sampler_name != "euler" or cfg.scheduler != "moss":
+    two_pass = cfg.moss_workflow == "two-pass"
+    if two_pass:
+        if cfg.steps != 25 or cfg.sampler_name != "er_sde" or cfg.scheduler != "beta":
+            raise ValueError("MOSS two-pass requires 25 steps, sampler=er_sde and scheduler=beta")
+    elif cfg.sampler_name != "euler" or cfg.scheduler != "moss":
         raise ValueError("MOSS-Image-SFT requires sampler=euler and scheduler=moss (shift 5)")
     if dmd:
         if cfg.steps != 8 or cfg.cfg != 1:
@@ -41,13 +45,28 @@ def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
     width, height = cfg.resolve_size()
     if width % 16 or height % 16:
         raise ValueError("MOSS-Image-SFT dimensions must be multiples of 16")
+    if two_pass and (width % 32 or height % 32):
+        raise ValueError("MOSS two-pass dimensions must be multiples of 32")
 
 
 def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
-    from ...planning import AdapterPlan, DenoisePhase, DenoiseProgram, GuidancePlan
+    from ...planning import AdapterPlan, DenoisePassPlan, DenoisePhase, DenoiseProgram, GuidancePlan
 
     validate_settings(cfg, dmd=dmd)
     adapters = ()
+    passes = ()
+    two_pass = cfg.moss_workflow == "two-pass"
+    if two_pass:
+        width, height = cfg.resolve_size()
+        passes = (
+            DenoisePassPlan(
+                "coarse", width // 2, height // 2, "er_sde", "simple",
+                16, 0, 12, force_full_denoise=False,
+            ),
+            DenoisePassPlan(
+                "refine", width, height, "er_sde", "beta", 25, 9, 25, seed_offset=88,
+            ),
+        )
     if dmd:
         bundle = template_bundle("moss_image_dmd")
         if bundle is None:
@@ -62,18 +81,19 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
             ),
         )
     return CompiledRender(
-        strategy="single-pass",
+        strategy="moss-two-pass" if two_pass else "single-pass",
         conditioning="text",
         roles=(),
         denoise=DenoiseProgram(
-            "moss-image-dmd-8" if dmd else "moss-image",
+            "moss-image-dmd-8" if dmd else "moss-image-two-pass" if two_pass else "moss-image",
             1,
-            "euler",
-            "moss",
+            "er_sde" if two_pass else "euler",
+            "beta" if two_pass else "moss",
             cfg.steps,
             cfg.cfg,
             (DenoisePhase(0, cfg.steps),),
             guidance=GuidancePlan("none" if cfg.cfg == 1 else "cfg", cfg.cfg),
+            passes=passes,
         ),
         static_adapters=adapters,
     )

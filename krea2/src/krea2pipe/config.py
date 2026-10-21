@@ -64,6 +64,7 @@ _RECIPE_PARAMETER_KEYS = {
     "width": "width",
     "height": "height",
     "steps": "steps",
+    "moss_workflow": "moss-workflow",
     "model": "dit-model",
     "decode_vae": "decode-vae",
     "negative_prompt": "negative-prompt",

@@ -163,7 +163,7 @@ def default_noise_sampler(x: Tensor, seed: int | None = None):
         if x.device == torch.device("cpu"):
             seed += 1
         generator = torch.Generator(device=x.device)
-        generator.manual_seed(seed)
+        generator.manual_seed(seed % (1 << 64))
     else:
         generator = None
     return lambda sigma, sigma_next: torch.randn(

@@ -2191,6 +2191,7 @@ class HttpApiServer:
             "width",
             "height",
             "steps",
+            "moss_workflow",
             "dit_model_name",
             "decode_vae_name",
             "negative_prompt",
