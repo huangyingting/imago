@@ -496,6 +496,53 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
+  it.each(["en-US", "zh-CN"] as const)("keeps the custom MOSS workflow below its model and visible in collapsed summaries (%s)", async (locale) => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const model = "moodyMossMixFreeDownload_v1025STEPSCFG3_fp8.safetensors";
+    const workflowLabel = locale === "zh-CN" ? "MOSS 工作流" : "MOSS workflow";
+    const twoPassLabel = locale === "zh-CN" ? "两阶段（实验）" : "Two-pass (experimental)";
+    const harness = await mount({
+      ...DEFAULTS,
+      options: {
+        ...OPTIONS, models: [...OPTIONS.models, model],
+        model_backends: {
+          [model]: {
+            ...mossBackend,
+            backend_params: [...mossBackend.backend_params, "moss_workflow"],
+            default_steps: 50, default_cfg: 3,
+          },
+        },
+      },
+    }, false, locale);
+    expect(harness.container.querySelector("#moss-workflow")).toBeNull();
+    await openMenu(harness, "model");
+    await chooseOption(harness, model.replace(/\.safetensors$/, ""));
+    const modelField = harness.container.querySelector("#model")?.closest(".field");
+    const workflowField = harness.container.querySelector("#moss-workflow")?.closest(".field");
+    expect(workflowField).toBeInstanceOf(HTMLElement);
+    expect(modelField?.nextElementSibling).toBe(workflowField);
+    expect(harness.container.querySelector('label[for="moss-workflow"]')?.textContent).toContain(workflowLabel);
+    await openMenu(harness, "moss-workflow");
+    await chooseOption(harness, twoPassLabel);
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>("#settings-generation .settings-section__toggle")?.click();
+    });
+    expect(harness.container.querySelector("#moss-workflow")).toBeNull();
+    expect(harness.container.querySelector("#settings-generation-heading")?.textContent).toContain(twoPassLabel);
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      model, moss_workflow: "two-pass", steps: 25, cfg: 3, sampler: "er_sde", scheduler: "beta",
+    });
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>("#settings-generation .settings-section__toggle")?.click();
+    });
+    expect(harness.container.querySelector("#moss-workflow")?.textContent).toContain(twoPassLabel);
+    await openMenu(harness, "moss-workflow");
+    await chooseOption(harness, locale === "zh-CN" ? "标准" : "Standard");
+    expect(harness.container.querySelector("#settings-generation-heading")?.textContent).not.toContain(twoPassLabel);
+    harness.unmount();
+  });
+
   it("selects MOSS defaults, gates Krea controls, and submits the MOSS program", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({

@@ -416,6 +416,9 @@ function CreateViewComponent({
   const descriptionRequestRef = useRef(0);
   const latestValuesRef = useRef(values);
   const selectedBackend = options?.model_backends?.[values.model];
+  const mossTwoPass = values.mossWorkflow === "two-pass" && (selectedBackend
+    ? selectedBackend.family === "moss_image" && selectedBackend.variant !== "dmd"
+    : isMossModel(values.model) && !isMossDmdModel(values.model));
   const latentControlsAvailable = selectedBackend
     ? selectedBackend.tasks.includes("refine")
     : !isMossModel(values.model);
@@ -2937,7 +2940,8 @@ function CreateViewComponent({
                 id="settings-generation"
                 title={c("Base generation")}
                 summary={`${c(
-                  values.performanceMode === "fast" ? "Fast" : "Standard",
+                  mossTwoPass ? "Two-pass (experimental)"
+                    : values.performanceMode === "fast" ? "Fast" : "Standard",
                 )} · ${c(
                   values.variationMode === "explore" ? "Explore" : "Stable",
                 )} · ${c("{count} steps", { count: stepsValue })} · ${values.sampler || c("loading")} / ${values.scheduler || c("loading")} · CFG ${values.cfg || c("loading")}`}

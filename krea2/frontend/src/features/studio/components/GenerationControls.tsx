@@ -108,23 +108,6 @@ export function GenerationControls({
           ))}
         </div>
       </Field>
-      {moss && !dmd && <Field
-        id="moss-workflow" label={c("MOSS workflow")} inline
-        error={errorFor("mossWorkflow")}
-        hint={c("Standard is unchanged. Two-pass is experimental and does not replace existing recipes.")}
-      >
-        <Select
-          id="moss-workflow" compact value={values.mossWorkflow}
-          invalid={Boolean(errorFor("mossWorkflow"))}
-          describedBy={description("moss-workflow", errorFor("mossWorkflow"),
-            c("Standard is unchanged. Two-pass is experimental and does not replace existing recipes."))}
-          onChange={(value) => onFieldChange("mossWorkflow", value as GenerationFormValues["mossWorkflow"])}
-          options={[
-            { value: "standard", label: c("Standard") },
-            { value: "two-pass", label: c("Two-pass (experimental)") },
-          ]}
-        />
-      </Field>}
       <Field
         id="variation-mode" label={c("Variation")} groupLabel inline
         error={errorFor("variationMode")}
@@ -164,6 +147,23 @@ export function GenerationControls({
           />
         ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
       </Field>
+      {moss && !dmd && <Field
+        id="moss-workflow" label={c("MOSS workflow")} inline
+        error={errorFor("mossWorkflow")}
+        hint={c("Standard is unchanged. Two-pass is experimental and does not replace existing recipes.")}
+      >
+        <Select
+          id="moss-workflow" compact value={values.mossWorkflow}
+          invalid={Boolean(errorFor("mossWorkflow"))}
+          describedBy={description("moss-workflow", errorFor("mossWorkflow"),
+            c("Standard is unchanged. Two-pass is experimental and does not replace existing recipes."))}
+          onChange={(value) => onFieldChange("mossWorkflow", value as GenerationFormValues["mossWorkflow"])}
+          options={[
+            { value: "standard", label: c("Standard") },
+            { value: "two-pass", label: c("Two-pass (experimental)") },
+          ]}
+        />
+      </Field>}
       <Field id="steps" label={c("Base render steps")} inline error={errorFor("steps")} hint={stepsHint}>
         <div className="generation-settings__steps">
           <input
