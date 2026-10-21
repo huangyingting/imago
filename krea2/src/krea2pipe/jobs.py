@@ -87,6 +87,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "seed",
         "performance_mode",
         "variation_mode",
+        "moss_workflow",
         "width",
         "height",
         "steps",
@@ -1153,6 +1154,7 @@ class JobParameters:
     seed: int | None = None
     performance_mode: str | None = None
     variation_mode: str | None = None
+    moss_workflow: str | None = None
     width: int | None = None
     height: int | None = None
     steps: int | None = None
@@ -1203,6 +1205,7 @@ class JobParameters:
         for name, choices in (
             ("performance_mode", PERFORMANCE_MODES),
             ("variation_mode", VARIATION_MODES),
+            ("moss_workflow", {"standard", "two-pass"}),
         ):
             if name not in value:
                 continue
@@ -1418,7 +1421,7 @@ class JobParameters:
         from .bundles import backend_for_model
 
         current_backend = backend_for_model(base.model_root, base.dit_model_name)
-        selected_backend = backend_for_model(base.model_root, self.model)
+        selected_backend = backend_for_model(base.model_root, self.model or base.dit_model_name)
         if self.model is not None and selected_backend != current_backend:
             descriptor = descriptor_for(selected_backend)
             updates.update(
@@ -1428,6 +1431,7 @@ class JobParameters:
                 scheduler=descriptor.default_scheduler,
                 performance_mode="standard",
                 variation_mode="stable",
+                moss_workflow="standard",
                 loras=[],
                 lora_trigger_buckets=(),
                 decode_vae_name=None,
@@ -1445,10 +1449,21 @@ class JobParameters:
             )
             if "cfg" not in descriptor.guidance_modes:
                 updates["negative_prompt"] = ""
+        selected_workflow = self.moss_workflow or updates.get("moss_workflow", base.moss_workflow)
+        if selected_backend == "moss_image" and (
+            selected_workflow != base.moss_workflow
+            or selected_backend != current_backend and selected_workflow == "two-pass"
+        ):
+            updates.update(
+                steps=25 if selected_workflow == "two-pass" else 50,
+                sampler_name="er_sde" if selected_workflow == "two-pass" else "euler",
+                scheduler="beta" if selected_workflow == "two-pass" else "moss",
+            )
         for name in (
             "seed",
             "performance_mode",
             "variation_mode",
+            "moss_workflow",
             "width",
             "height",
             "steps",
@@ -1572,6 +1587,7 @@ class JobParameters:
             "seed": cfg.seed,
             "performance_mode": plan.intent.performance,
             "variation_mode": plan.intent.variation,
+            **({"moss_workflow": cfg.moss_workflow} if plan.render.foundation.backend_id == "moss_image" else {}),
             "width": width,
             "height": height,
             "steps": denoise.steps,

@@ -203,6 +203,7 @@ class WorkflowConfig:
     seed: int = 1099257494857840
     performance_mode: str = "standard"
     variation_mode: str = "stable"
+    moss_workflow: str = "standard"
     steps: int = 8
     cfg: float = 1.0
     sampler_name: str = "er_sde"

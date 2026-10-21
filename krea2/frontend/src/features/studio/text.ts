@@ -7,6 +7,10 @@ export type ComposerTranslate = (
 ) => string;
 
 const ZH_COMPOSER_TEXT: Record<string, string> = {
+  "MOSS workflow": "MOSS 工作流",
+  "Two-pass (experimental)": "两阶段（实验）",
+  "Standard is unchanged. Two-pass is experimental and does not replace existing recipes.": "标准流程保持不变。两阶段流程为实验功能，不替换现有配方。",
+  "Experimental: 12 coarse steps, 2x latent resize, then 16 refinement steps. Requested size is the refined image size.": "实验流程：12 步基础生成、潜空间放大 2 倍，再精修 16 步。所选尺寸为精修后的图像尺寸。",
   "Base generation": "基础生成",
   "Advanced settings": "高级设置",
   "{mode}: {steps} steps, euler / simple, CFG 1. Controlled by mode.": "{mode}：{steps} 步，euler / simple，CFG 1，由模式固定。",

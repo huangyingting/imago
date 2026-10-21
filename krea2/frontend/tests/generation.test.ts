@@ -83,6 +83,39 @@ describe("MOSS generation settings", () => {
     width: "1024", height: "1024", loras: [],
   };
 
+  it("keeps two-pass explicit, validates its fixed program, and restores it from metadata and jobs", () => {
+    const values = {
+      ...form, prompt: "A geometric poster", model: "pornmasterMoss_v1.safetensors",
+      mossWorkflow: "two-pass" as const, steps: "25",
+      sampler: "er_sde" as const, scheduler: "beta" as const,
+    };
+    const result = validateGenerationForm(values);
+    expect(result.errors).toEqual({});
+    expect(result.payload?.params).toMatchObject({
+      moss_workflow: "two-pass", steps: 25, sampler: "er_sde", scheduler: "beta",
+    });
+    expect(validateGenerationForm({ ...values, height: "1040" }).errors.dimensions).toContain("32");
+    expect(validateGenerationForm({ ...values, steps: "50" }).errors.steps).toBeTruthy();
+    expect(validateGenerationForm({ ...values, model: "moss_image_sft_dmd" }).errors.mossWorkflow).toBeTruthy();
+    const remix = generationRemixFromMetadata({
+      prompt: { positive: values.prompt },
+      models: { diffusion: values.model, decode_vae: "moss_image_flux2" },
+      base: { steps: 25, sampler: "er_sde", scheduler: "beta", moss_image: { workflow: "two-pass" } },
+    }, "two-pass.png");
+    expect(remix?.values).toMatchObject({ mossWorkflow: "two-pass", steps: "25" });
+    expect(remix?.values).not.toHaveProperty("decodeVae");
+    const job: Job = {
+      id: "two-pass", state: "succeeded",
+      request: { prompt: values.prompt, params: {
+        model: values.model, moss_workflow: "two-pass", steps: 25,
+        sampler: "er_sde", scheduler: "beta",
+      } },
+      attempts: 1, created_at: "", started_at: null, finished_at: null,
+      result: { paths: [] }, error: null, url: "/v1/jobs/two-pass",
+    };
+    expect(generationRemixFromJob(job)?.values).toMatchObject({ mossWorkflow: "two-pass", steps: "25" });
+  });
+
   it("preserves the official 50-step program without changing Krea limits", () => {
     expect(clampSteps(50, "base.safetensors")).toBe(12);
     expect(clampSteps(50, "moss_image_sft")).toBe(50);
@@ -1381,6 +1414,7 @@ describe("generationRemixFromMetadata", () => {
       source: "editorial/result.jpg",
       values: {
         prompt: "a quiet observatory at dusk",
+        mossWorkflow: "standard",
         modelUpscaleEnabled: false,
         dlss5Enabled: false,
         dlss5Position: "final",
@@ -1503,6 +1537,7 @@ describe("generationRemixFromMetadata", () => {
 
     expect(remix?.values).toEqual({
       prompt: "safe prompt",
+      mossWorkflow: "standard",
       modelUpscaleEnabled: false,
       dlss5Enabled: false,
       dlss5Position: "final",

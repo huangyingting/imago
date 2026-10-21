@@ -137,6 +137,8 @@ def normalize_settings(
     except (InvalidJobRequest, BundleError) as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
     moss = backend.family == "moss_image"
+    if backend.backend_id == "moss_image" and parsed.moss_workflow is None:
+        parsed = replace(parsed, moss_workflow="standard")
     if not allow_runtime_steps:
         if moss:
             if not 1 <= parsed.steps <= 100:

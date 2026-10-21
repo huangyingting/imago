@@ -76,6 +76,7 @@ _BASE_VALUES = {
     "multiple-of": 32,
     "performance-mode": "standard",
     "variation-mode": "stable",
+    "moss-workflow": "standard",
     "steps": 8,
     "cfg": 1.0,
     "sampler": "er_sde",
@@ -172,6 +173,25 @@ _IDENTITY_EDIT = {
 }
 
 _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
+    "moss-image-sft-two-pass": {
+        1: BaseProfile(
+            name="moss-image-sft-two-pass",
+            revision=1,
+            description="Experimental two-pass MOSS ER-SDE with 2x latent refinement",
+            values={
+                **_BASE_VALUES,
+                "dit-model": "moss_image_sft",
+                "moss-workflow": "two-pass",
+                "megapixels": 4.0,
+                "multiple-of": 32,
+                "steps": 25,
+                "cfg": 3.0,
+                "sampler": "er_sde",
+                "scheduler": "beta",
+                "loras": [],
+            },
+        ),
+    },
     "moss-image-sft-dmd": {
         1: BaseProfile(
             name="moss-image-sft-dmd",
@@ -410,6 +430,17 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
 }
 
 _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
+    "moss-image-sft-two-pass": {
+        1: ServiceProfile(
+            name="moss-image-sft-two-pass",
+            revision=1,
+            description="Experimental two-pass MOSS with shared 4K SeedVR2 and blend",
+            base_profile="moss-image-sft-two-pass",
+            base_revision=1,
+            enhancement_preset="seedvr2-blend",
+            enhancement_revision=1,
+        ),
+    },
     "moss-image-sft-dmd": {
         1: ServiceProfile(
             name="moss-image-sft-dmd",
