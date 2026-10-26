@@ -195,3 +195,60 @@ default.
 Evidence and resumable runners remain outside Git under
 `/data/krea2/media/evaluations/wanimal-style-3363697/`. The complete report and
 comparison images are published in [#165](https://github.com/huangyingting/imago/issues/165).
+
+## Wanimal and Luna Atlantis, 2026-10-26
+
+The requested Wanimal release was already installed and catalogued. Its full
+SHA-256 matched version `3363697`, file `3251520`, so it was re-probed without
+duplicating its catalog entry or changing its existing default of `1.0`.
+
+[Luna Atlantis Photography v1 for Krea 2 / 3344795](https://civitai.com/models/2953070?modelVersionId=3344795)
+is newly published in `loras/styles/`. File `3231676`,
+`luna_photography_style_waxa_c1-st8000.safetensors`, contains 528 tensors and
+passed target/shape checks against the installed Krea2 checkpoint. The download
+is 234,680,648 bytes and its full SHA-256 is
+`8e6f94f1092d46becdb5a7d7e3da7335a1d5d49323d265b3379a65b416e947b1`.
+This is the requested Krea 2 release, not the separate MOSS or Qwen adapter.
+The complete trained phrase is
+`luna_atlantis, a photography by luna_atlantis`; it is one required trigger,
+not two alternative triggers. The publisher permits commercial image use and
+does not require attribution.
+
+The follow-up suite compares a daylight window portrait, an evening hotel
+portrait, and an empty sunlit room. Human prompts specify fictional adults
+aged 40 and opaque clothing. Each case uses seeds `31415926` and `27182818`,
+with adapter-off and three nonzero strengths:
+
+| Adapter | Active strengths | Publication decision |
+| --- | --- | --- |
+| Wanimal Style | `0.6`, `1.0`, `1.4` | Retain default `1.0` and recommended `0.6-1.0`; existing sensitive-content and composition-drift warnings remain applicable. |
+| Luna Atlantis | `0.4`, `0.7`, `1.0` | Default `0.4`, recommended `0.4-0.7`, full range `0-1.0`; stronger values are not wardrobe- or identity-preserving. |
+
+All 48 renders completed through the serialized service queue using
+`moodyKrea2Mix_v50BF16.safetensors`, Qwen VAE, 1024x1024, eight steps,
+`er_sde` / `simple`, and CFG 1. Other LoRAs and all enhancement stages were
+disabled. The complete Luna trigger-prefixed prompt is identical between its
+adapter-off baseline and active panels. Embedded manifests verify the exact
+checkpoint, adapter stack, prompt, seed, sampling settings, and disabled
+finishing stages. Total recorded execution time was 296.769 seconds, excluding
+queue wait.
+
+Wanimal again showed stronger cool shadows and editorial subject separation,
+along with changes to faces, hair, clothing, and framing. Luna adds soft
+photographic light and changes portrait mood and interior arrangement. Its
+`0.4` panels are the gentler starting point. At `0.7-1.0`, the evening portrait
+sometimes changed an opaque dress into sheer lace; `1.0` also substantially
+changed faces and poses in the window portraits. Some adapter-off baselines
+already failed the fully buttoned or opaque clothing requirement, so not every
+wardrobe failure is attributable to the adapter. Neither model should be
+treated as a fidelity-preserving enhancement.
+
+Evidence is retained under
+`/data/krea2/media/evaluations/wanimal-luna-20261026/`: exact asset hashes,
+requests, service job IDs, original images, two comparison sheets, pixel
+differences, and `verification.json`. The resumable runner is `probe.py`.
+Service outputs use the gallery-excluded comparison run
+`0c0fe430802e357ff99ae1ec2662740b`; evidence copies remain outside the catalog.
+Pixel differences measure change, not image quality. These two-seed,
+three-scene findings are conservative starting guidance rather than a broad
+quality ranking. No Style Reference compatibility is asserted for Luna.

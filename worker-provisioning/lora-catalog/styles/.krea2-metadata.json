@@ -687,6 +687,27 @@
           "guidance": "无需触发词。发布默认强度为 1.0，可获得明显的低照度编辑摄影效果，包括冷蓝黑暗影、暖色实景灯和更突出的主体分离；若更重视服装、伴侣身份、性别、姿态或构图保持，请使用 0.6。配对测试发现 1.0 及以上会显著改变人物身份与内容、增加裸露，并可能改变伴侣性别。此模型具有成人／裸体艺术偏向，仅用于明确成人工作流。"
         }
       }
+    },
+    {
+      "id": "luna-atlantis",
+      "trigger_words": [
+        "luna_atlantis, a photography by luna_atlantis"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use the complete trained phrase at the conservative default strength 0.4 for soft light and a delicate photographic mood; 0.7 is stronger and 1.0 changes faces and composition further. Local paired probes at 0.7 to 1.0 sometimes replaced opaque clothing with sheer lace, so it is not suitable when strict wardrobe preservation matters. Training favors Asian female portraits; atmospheric empty rooms are also suitable. This exact release is for Krea 2, not the separate MOSS or Qwen versions.",
+      "source": {
+        "url": "https://civitai.com/models/2953070?modelVersionId=3344795",
+        "sha256": "8e6f94f1092d46becdb5a7d7e3da7335a1d5d49323d265b3379a65b416e947b1",
+        "original_filename": "luna_photography_style_waxa_c1-st8000.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Luna Atlantis 摄影风格",
+          "description": "柔和光影、安静情绪与自然环境的肖像摄影风格。",
+          "category": "摄影",
+          "guidance": "使用完整触发短语，默认强度 0.4 效果较克制，0.7 风格更明显，1.0 会进一步改变面容和构图。本地配对测试发现 0.7 至 1.0 可能将不透明服装改为透视材质，因此不适合要求严格保持服装的任务。训练素材以亚洲女性为主，空镜场景也可使用。此版本仅适用于 Krea 2，不适用于另行发布的 MOSS 或 Qwen 版本。"
+        }
+      }
     }
   ],
   "translations": {
