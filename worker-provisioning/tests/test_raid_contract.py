@@ -1064,7 +1064,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertEqual(metadata["collection"], "styles")
         self.assertEqual(collection["kind"], "style")
         self.assertEqual(collection["selection"], "multiple")
-        self.assertEqual(len(collection["items"]), 35)
+        self.assertEqual(len(collection["items"]), 36)
         redbook = next(
             item
             for item in collection["items"]
@@ -1300,7 +1300,7 @@ class RaidContractTests(unittest.TestCase):
         )
         sources = {item["id"]: item for item in metadata["items"]}
 
-        self.assertEqual(len(sources), 35)
+        self.assertEqual(len(sources), 36)
         for source in sources.values():
             self.assertTrue(source["guidance"])
             self.assertTrue(
@@ -1351,6 +1351,11 @@ class RaidContractTests(unittest.TestCase):
                 "wanimal-style__v1.0.0.safetensors", 1, (0.6, 1), [],
                 "e40c39a41a0ad023d30247a8dbd4a9608f2d29ccf7a95154ce72def258a11a55",
             ),
+            "luna-atlantis": (
+                "luna-atlantis__v1.0.0.safetensors", 0.4, (0.4, 0.7),
+                ["luna_atlantis, a photography by luna_atlantis"],
+                "8e6f94f1092d46becdb5a7d7e3da7335a1d5d49323d265b3379a65b416e947b1",
+            ),
         }
         for item_id, (filename, strength, bounds, triggers, digest) in expected.items():
             with self.subTest(item_id=item_id):
@@ -1379,6 +1384,17 @@ class RaidContractTests(unittest.TestCase):
             sources["wanimal-style"]["guidance"],
         )
         self.assertNotIn("style_reference", items["poppet"]["compatibility"])
+        self.assertFalse(items["luna-atlantis"]["sensitive"])
+        self.assertEqual(
+            items["luna-atlantis"]["compatibility"]["base_models"], ["krea2"],
+        )
+        self.assertEqual(
+            sources["luna-atlantis"]["source"]["original_filename"],
+            "luna_photography_style_waxa_c1-st8000.safetensors",
+        )
+        self.assertIn("models/3344795?fileId=3231676", MODEL_MANIFEST)
+        self.assertIn("size_bytes: 234680648", MODEL_MANIFEST)
+        self.assertIn("sheer lace", sources["luna-atlantis"]["guidance"])
 
     def test_lora_evaluation_contracts_are_complete_and_installed(self):
         expected = {

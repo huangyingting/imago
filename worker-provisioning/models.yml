@@ -603,6 +603,16 @@ comfyui_lora_assets:
     sha256: e40c39a41a0ad023d30247a8dbd4a9608f2d29ccf7a95154ce72def258a11a55
     authentication: civitai
 
+  - name: Luna Atlantis Photography V1 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3344795
+    file_id: 3231676
+    url: https://civitai.red/api/download/models/3344795?fileId=3231676
+    destination: loras/styles/luna-atlantis__v1.0.0.safetensors
+    size_bytes: 234680648
+    sha256: 8e6f94f1092d46becdb5a7d7e3da7335a1d5d49323d265b3379a65b416e947b1
+    authentication: civitai
+
   - name: Nana Ming Zhu Krea 2 character LoRA
     source: civitai
     model_version_id: 3207721

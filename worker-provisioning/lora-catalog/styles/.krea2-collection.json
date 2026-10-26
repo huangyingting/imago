@@ -692,6 +692,26 @@
           "krea2"
         ]
       }
+    },
+    {
+      "id": "luna-atlantis",
+      "label": "Luna Atlantis Photography",
+      "path": "luna-atlantis__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Soft natural light, delicate portrait mood, and quiet atmospheric interiors.",
+      "category": "Photography",
+      "default_strength": 0.4,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.4,
+      "recommended_max_strength": 0.7,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
     }
   ],
   "category": "Styles"
