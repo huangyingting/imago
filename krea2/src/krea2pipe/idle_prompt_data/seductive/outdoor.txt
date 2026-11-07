@@ -1,0 +1,527 @@
+Salt Flats at Twilight — Lighting: twilight; low-angle warm sunset (orange–magenta) backlight; soft-to-moderate quality; medium‑high contrast; strong specular reflection on salt.
+Moonlit Hayloft Meadow — Lighting: night (full/near‑full moon); cool moonlight with low ambient fill; soft shadows from bales; low‑medium contrast; optional warm interior lamp for localized contrast.
+Coastal Bluff Garden — Lighting: late afternoon / golden hour; warm side/backlight; soft to moderate quality; medium contrast; ocean highlights on foliage.
+Hidden Cove with Bioluminescent Tides — Lighting: dark night; primary local light = bioluminescent blue‑green (low intensity); keep background very dark; optional faint moon for silhouette; high local contrast.
+Old Quarry at Sunset — Lighting: sunset; low warm sun providing dramatic back/side light for silhouettes; hard rim highlights on rock faces; medium‑high contrast; reflective still water catches sky color.
+Rain‑Laced Olive Grove — Lighting: post‑rain diffuse or soft low sun; subtle side light to produce wet specular highlights on trunks/leaves; low‑medium contrast.
+Desert Road Under a Blood‑Red Dusk — Lighting: late dusk with saturated red sky; diffuse, low‑angle warm light; heat haze softens contrast and edges.
+Moon‑Drenched Salt Marsh — Lighting: moonlit night (bright moon); cool blue moonlight with strong reflections on pools; soft shadows; medium ambient fill from reflective flats.
+Forest Edge with Fireflies — Lighting: dusk → night transition; low ambient twilight plus many tiny warm/green point lights (fireflies); soft rim/moonlight optional; keep overall exposure low so points read.
+Alpine Meadow After First Snow — Lighting: clear cold morning; crisp cool side light with sharp shadows; snow provides strong ambient fill and bright reflections.
+Coastal Boardwalk at Night — Lighting: night; sparse warm lamps along the boardwalk creating localized pools of light with strong falloff; cool ambient from sea; wet wood reflects lamps.
+Old Stone Lido by a River — Lighting: late afternoon or dusk; warm low sun or soft evening light; moderate contrast; lichened stone and slow water show subtle speculars.
+Wind‑Swept Heathland — Lighting: overcast or low sun with moving clouds; soft diffuse light or grazing side light to emphasize texture; low‑medium contrast.
+Secluded Coral at Low Tide — Lighting: sunrise or sunset with pink sky; warm low‑angle light; strong specular highlights on exposed coral and limestone; medium contrast.
+Lantern‑Lit Vineyard Row — Lighting: twilight/night; warm localized lanterns along rows, strong local contrast and long soft shadows; minimal ambient to keep lanterns prominent.
+Dune‑Folded Bay at Sunset — Lighting: sunset; warm grazing side light to emphasize sand ribs; long shadows; medium‑high contrast.
+Frost‑Cracked Pond at Dawn — Lighting: early dawn; cool low‑angle light, crisp highlights on frost; snow/ice increases ambient fill; low‑medium contrast with sharp micro‑details.
+Ivy‑Wrapped Lighthouse Stairs — Lighting: golden hour or overcast; soft side/top light; damp stone gives subtle speculars; low‑medium contrast. (Alternate: moonlit — cool, soft rim light.)
+Mountain Pass with a Blue Hour — Lighting: blue hour (post‑sunset or pre‑sunrise); cool blue ambient fill, low directional light; low contrast; peaks gain crisp silhouette from cooler sky.
+Autumnal Maple Path — Lighting: late afternoon / golden hour; warm side light, long shadows, rich color saturation; medium contrast.
+Secluded Harbor Boathouse — Lighting: dusk/night; warm lamplight spilling onto water, deep surrounding shadows; localized high contrast with reflective ripples.
+Riverbend with Lantern Trees — Lighting: twilight/night; warm hanging lanterns create pools of light, soft falloff; low ambient; medium local contrast.
+Wet Meadow at Sunrise — Lighting: sunrise; warm directional light filtered through mist, volumetric rays, low overall contrast but strong mood.
+Coastal Cave Overlook — Lighting: daytime / golden hour; bright exterior sea light creates heavy silhouette/contrast inside cave; keep cave interior very dark unless adding fill.
+Night Harbor Under a Lantern Fog — Lighting: night with fog; warm lanterns producing halos and heavy volumetric scattering; contrast reduced away from lamps.
+Glassy Lake Mirror at Dawn — Lighting: pre‑dawn/dawn; soft low light and calm reflections; low contrast; mirror surface returns sky colors.
+Cyclone‑Trimmed Cliff Face — Lighting: bright daylight or late afternoon with hard grazing sun; sharp directional light to emphasize carved edges; medium‑high contrast; spray and salt add sparkles.
+Old Mill Wheel Shadowed Pool — Lighting: dappled forest light or low side light; shafts of sun create local highlights; pool remains mostly shadowed; moderate local contrast.
+Snow‑Silenced Pine Slope — Lighting: clear cold day (or moonlit night); daytime: crisp cool sunlight with high contrast but strong ambient fill from snow; night: cool moonlight amplified by snow brightness.
+Wet Cobblestone Courtyard — Lighting: evening/post‑rain; warm lanterns or streetlights pooling on slick stones; high local contrast and strong reflections.
+Cove with Low‑Hung Fog — Lighting: foggy morning or evening; diffuse soft light, very low contrast, silhouetted shapes softened by scattering.
+Twilight Pier with Sparse Lamps — Lighting: twilight; dim warm lamp pools on pier, cool ambient twilight fill; medium‑low overall contrast with strong local pools.
+Orchard Path in Early Mist — Lighting: early morning with mist; diffuse soft light, low contrast, volumetric rays if sun breaks through.
+Hilltop with a Single Bench — Lighting: sunrise/sunset or moonlit; golden hour: warm low sun and long shadows; moonlit: cool rim light; keep lighting simple and directional.
+Rocky Shore with Tide Pockets — Lighting: late afternoon / low sun; side/backlight to emphasize basins and textures; specular highlights in pockets; medium contrast.
+Marsh with Smooth Glass Water — Lighting: sunset/dawn; warm/cool gradient reflecting on water; soft shadows; high specular reflection.
+City Overlook with Far Neon — Lighting: night; distant neon creating colored haze and low‑intensity ambient, causing color cast on clouds; keep foreground silhouettes darker for depth.
+Clifftop Heath at Moonrise — Lighting: moonrise with low moonlight and horizon residual color; cool ambient with soft shadows; low‑medium contrast.
+Abandoned Boathouse Doorway — Lighting: dusk or moonlit; threshold contrast (darker interior with dim exterior lamp/mood light); emphasize texture with low side light.
+Rock Platform with Tidal Whisper — Lighting: daytime / golden hour; grazing light to catch small wavelets and spray; micro speculars on spray give sparkle.
+Sunken Garden Path — Lighting: dappled afternoon or late sun; pockets of sun with shadowed beds; moderate local contrast for fragrance zones.
+Coastal Orchard Breeze — Lighting: afternoon; warm side light with soft sea breezes; low‑medium contrast and gentle backlight on petals.
+Forest Pool with Rifted Light — Lighting: midday to afternoon with a shaft of sunlight piercing canopy to spotlight the pool; high local contrast in shaft, deep cool surrounding shade.
+Promenade Benches at Dusk — Lighting: dusk; even spaced lamp pools with cool ambient from sea; medium contrast between pools and gaps.
+Moor Lake with Refracted Sunset — Lighting: sunset; molten colors refract on water, soft shadows and warm saturation; medium contrast.
+Riverside with Old Brick Steps — Lighting: late afternoon; warm side light soaking into brick texture; medium contrast.
+Wind‑Raked Sandbar — Lighting: low sun/grazing light; strong texture emphasis on ripples via hard grazing light; medium‑high contrast.
+Mossy Tunnel Lighted by Lanterns — Lighting: night/dusk; warm lanterns inside tunnel creating beaded warm corridor with strong local contrast and soft moss highlights.
+Twilight Ridge with Scattered Boulders — Lighting: twilight / golden hour; long shadows cast by boulders, warm rim light, medium contrast.
+Isle of Rock Pools — Lighting: low sun or overcast; pools catch sky fragments—use low‑angle sun for color reflections; moderate contrast.
+Salt‑Sprayed Coconut Grove — Lighting: bright tropical sun or golden hour; strong highlights on fronds and glossy leaves; medium‑high contrast; salt haze warms horizon.
+Coastal Watchtower Ruins — Lighting: golden hour for silhouette and texture; backlight riming ruins, medium‑high contrast.
+Moonlit Lavender Path — Lighting: full moon; cool indigo overall, strong silhouettes and deep blacks only if ambient is very low; to get “deep blacks” minimize other light sources.
+Suburban Creek with Tangle of Willows — Lighting: late afternoon/dappled light; filtered shafts and soft reflections; low‑medium contrast.
+Cliff Road with Sweeping Views — Lighting: golden hour; warm side light and long caster shadows for drama; medium‑high contrast.
+Salt‑Marsh Boardwalk — Lighting: dawn/blue hour or overcast; early morning gives cool reflections; low contrast; fog increases volumetric scattering.
+Starlit Coastal Terrace — Lighting: starry night with little moon; very low ambient, sharp starlight points and cool reflections; add small lamps for reading light if needed.
+Hidden Glen with Hanging Moss — Lighting: deep shade / overcast; soft diffuse green light with very soft shadows; low contrast.
+Dewed Meadow at First Light — Lighting: first light dawn; low warm side light with dew sparkles and volumetric mist; low contrast with micro high‑lights.
+Beachfront with Folded Tents — Lighting: sunset/twilight; tents silhouetted against fading glow; strong backlight with medium contrast.
+Fog‑Filled River Cut — Lighting: foggy conditions; diffuse soft light, very low contrast, shapes bleed into fog.
+Rocky Headland with Low Clouds — Lighting: overcast/low cloud base; diffuse, cool light with muted contrast; wet rock speculars if damp.
+Sun‑Drenched Terrace Garden — Lighting: midday to late afternoon sun; strong directional sunlight producing lattice shadows and warm highlights; medium‑high contrast.
+Grove of Ancient Oaks — Lighting: dappled midday or golden hour; shafts of light through canopy create local contrast; overall warm and textured.
+Marshland Boardwalk in Blue Hour — Lighting: blue hour; cool ambient fill, low directional light, soft silhouettes; low contrast.
+Cliff‑Top Wildflower Patch — Lighting: golden hour; warm backlight highlights flower color and texture; medium contrast.
+Moon‑Glossed Peat Bog — Lighting: moonlit night; cool silver sheen across bog with soft reflections and low contrast but high mood.
+Night Harbor with Low Lanterns — Lighting: night; small low lanterns creating puddles of warm light, deep surrounding shadows, high local contrast.
+Snow‑Glazed Rooftop Garden — Lighting: clear cold morning or moonlit night; snow amplifies ambient light—day produces crisp cool shadows, night produces elevated ambient from moon.
+Tide‑Swept Boulder Cove — Lighting: midday or golden hour; wet rocks show deep shine and specular highlights; medium‑high contrast.
+Reed‑Fringed Lakebank — Lighting: calm dawn/dusk; soft side light, gentle reflections on water, low‑medium contrast.
+Lantern‑Gated Hilltop Chapel Grounds — Lighting: dusk/night; faint warm lamplight accenting stone and grass, deep surroundings in shadow—low ambient.
+Winding Cliff Path with Low Shrubs — Lighting: golden hour; warm side light grazing shrubs and path; medium contrast. (Alternate: cool moonlight for serene silvery mood.)
+Aurora Over Frozen Bay — Lighting: night with aurora as primary sky light (moving colored curtains); colored fill on ice if aurora strong; low ambient otherwise.
+Low‑Lit Floating Dock — Lighting: night; soft pool lamps on dock, low intensity, warm color; hulls reflect and rock gently.
+Sunset‑Smeared Salt Pans — Lighting: sunset; intense low warm light, high color saturation, geometric shallow pools reflecting color with strong speculars.
+Old Botanical Terrace at Twilight — Lighting: twilight; glass and stone hold leftover warmth, soft mixed warm/cool fill; low‑medium contrast.
+River Delta Path at Low Light — Lighting: dawn/dusk; low ambient with long horizontal color bands and channel reflections; gentle contrast.
+Moonlit Terrace with Olive Trees — Lighting: moonlit night; cool silver moonlight with shimmering leaves and soft low contrast; optional warm lamp pockets for accents.
+Slope of Wild Grasses Under Warm Light — Lighting: golden hour; warm grazing light emphasizing texture and motion; medium‑high contrast on blades.
+Fog‑Lined Coastal Highway Pullout — Lighting: foggy dusk with vehicle headlights; beam diffusion and halos; reduced visibility and softened contrast.
+Pebbled Shore with Polished Driftwood — Lighting: late afternoon; warm side light accentuating driftwood polish; medium contrast with tactile highlights.
+Moon‑Bathed Vineyard Slope — Lighting: moonlit night; cool moonlight with rows melting into shadow, subtle rim highlights; low ambient. (If you want golden hour, switch to warm low sun.)
+Basin with Still Reflective Water — Lighting: dawn/dusk; soft low light, mirror reflections, low contrast.
+Twilight Path Lined with Lanterns — Lighting: twilight/night; warm lantern procession with cool residual sky; localized high contrast and long alternating shadow pockets.
+Old Fort Wall Overlooking the Sea — Lighting: golden hour; warm low sun accenting weathered stone, high texture contrast.
+Garden Terrace with Scented Vines — Lighting: dusk/twilight; warm low light or soft moonlight filtering through leaves; medium‑low contrast.
+Rocky Inlet with Soft Foam — Lighting: soft daylight or overcast; foam appears bright under diffuse light; low‑medium contrast.
+Salt‑Craters Under a Pale Sky — Lighting: pale dawn / overcast; cool diffuse light with subtle muted hues; low contrast and gentle specular sheen on salt.
+Field of Tall Reed Grasses — Lighting: late afternoon backlight; warm rim light through reed tops producing mottled ribbons of light; medium contrast.
+Nighttime Promenade Beside a Calm Bay — Lighting: night; promenade lights reflecting on calm water, warm pools and cool ambient; moderate local contrast.
+Cliffside Olive Terrace — Lighting: late afternoon; terraced stone warmed by sun, olive scent emphasized; medium contrast.
+Wildflower‑Covered Ravine — Lighting: golden hour or dappled sun; warm side light draws out color; moderate contrast.
+Distant Lighthouse Glow Across a Bay — Lighting: night; single slow pulse beam across water; dark surrounds with high localized contrast in beam.
+Windswept Granite Plateau — Lighting: strong sun (high or low); warm sun on bare stone with sharp texture; medium‑high contrast.
+Moon‑Soaked Wetland Sprawl — Lighting: moonlit night; pale cool light pooling across shallow waters with low‑level reflections and soft shadows.
+Clay Path Through an Apple Orchard — Lighting: late afternoon; warm low sun tinting trunks and fruit; medium contrast.
+Night Harbor Crane Silhouettes — Lighting: night/dusk; cranes silhouetted against low light or sky glow; high silhouette contrast.
+Low Tide Kelp Gardens — Lighting: daytime with side sun or overcast underwater conditions; choose low sun grazing angle for texture and rim highlights; medium contrast.
+Old Pier with Lantern Rows — Lighting: dusk/night; repeated warm lamp rows receding into distance with reflections; medium‑high local contrast.
+Mistwashed Hilltop Vineyard — Lighting: foggy morning; soft diffuse light with lowered contrast and rows softened.
+Rocky Saddle Between Two Peaks — Lighting: high clarity morning/afternoon; crisp side light along ridge, sharp silhouettes; medium‑high contrast.
+Dewy Fern Hollow — Lighting: morning with dappled canopy light; dewdrops create micro specular highlights; low overall contrast.
+Crescent Beach with Sheltered Pools — Lighting: dusk/night; small tidal pools catch twilight/starlight, low ambient and delicate reflections.
+Moonlit Brackish Lagoon — Lighting: moonlit night; cool ambient with faint briny scent in air; soft reflections, low contrast.
+Harbor Promenade with Soft Music Echo — Lighting: evening; soft warm lamplight and low ambient music contributing to gentle mood; medium‑low contrast.
+Windswept Glacier Edge — Lighting: clear cold daylight; brilliant specular glints on ice and high contrast; cool white color.
+Twilight Orchard with Lanterns — Lighting: twilight to night; warm lanterns nestle among branches, soft pools, low ambient.
+Lowlit Marshland Pier — Lighting: dusk/night; narrow pier with minimal lamps and soft turbulence meeting cooling air; localized warm pools of light.
+Pebbled Creek Crossing — Lighting: day; soft side light to show pebble texture and small water reflections; low‑medium contrast.
+Coastal Scar with Algae Sheen — Lighting: low sun or overcast; grazing light emphasizes slippery sheen; moderate micro speculars.
+Open Field of Night‑Blooming Jasmine — Lighting: dusk/blue hour; low ambient with possibility of one or two warm lamps or moonlight; flowers appear softly luminous; low contrast.
+Stone‑Edged Canal at Dusk — Lighting: dusk; soft lights reflecting in elongated bands on canal surface; moderate contrast.
+Small Island Grove of Sculpted Pines — Lighting: golden hour or moonlit; golden hour gives warm rim light, medium contrast; moonlit keeps silhouettes cool and low contrast.
+Old Oak Gully with Fallen Leaves — Lighting: late afternoon; warm dappled light, soft shadows and deep texture; medium contrast.
+Windswept Sandspit with Low Vegetation — Lighting: midday to late afternoon; strong sun or warm low sun showing horizon openness; medium‑high contrast.
+Riverbend with Tranquil Reflections — Lighting: dawn/dusk; calm mirror reflections and gentle soft light; low contrast.
+Night Harbor with Lantern‑Flecked Waves — Lighting: night; scattered lanterns on boats creating trembling points across the water; low ambient, high local contrast.
+Thicket of Night‑Scented Flowers — Lighting: dusk/night; low ambient with small scattered light sources (moon/lamps) so flowers are perceived mainly via scent; low contrast.
+Cliff Road with Lavender Hedges — Lighting: golden hour; warm side light bathing lavender in cinematic glow; medium contrast.
+Moonlit Stone Quarry with Puddles — Lighting: moonlit night; cool moonlight and reflective puddles making small bright elements; low ambient.
+Snowed Coastal Path — Lighting: cold daylight or moonlit night with snow amplifying ambient light; daytime: crisp cool light with high overall brightness; night: elevated ambient from snow reflectivity.
+Hidden Pond with Froth of Algae — Lighting: warm afternoon or overcast (choose one). Recommendation: late afternoon soft warm light to match “warm air”; low‑medium contrast with gentle speculars on froth.
+Rain‑Polished Granite Shore — Lighting: post‑rain diffuse light with bright wet specular highlights; low‑medium contrast with strong micro‑highlights.
+Wind‑Scoured Cliff Garden — Lighting: strong side/light with sweeping wind; choose late afternoon to sculpt flowers and leaves with hard grazing light; medium‑high contrast.
+Salt‑Dusted Cactus Shelf — Lighting: moonlit night (or low sun); moonlight creates stark silhouettes and pale highlights; low ambient.
+Deep‑Green Valley Under a Low Cloud — Lighting: low cloud overcast; muted green‑tinted diffuse light, very soft shadows and low contrast.
+Quiet Embankment with Floating Lily Pads — Lighting: early morning/dusk; soft low light with delicate reflections on pads; low contrast.
+White‑Stone Beach with Glassy Sand — Lighting: low sun/dawn or overcast; choose low‑angle sun to emphasize glassy sand reflections; medium contrast.
+Sweeping Bay with Low‑Set Sun — Lighting: sunset; strong warm low sun, high color saturation and long shadows; medium‑high contrast.
+Marsh Island with Tall Grass Obscuring Shores — Lighting: soft morning or dusk; diffuse back/side light through grass, low contrast and partial silhouettes.
+Coastal Cliff with Old Anchors — Lighting: late afternoon with low warm sun; texture and rust warmed; medium contrast.
+Nighttime Cedar Ridge — Lighting: night with moonlight or starlight; cool low ambient and deep branch silhouettes; low contrast.
+Hidden Sandstone Alcove — Lighting: mellow soft niche light (filtered sun or dusk); warm tonalities, low contrast.
+Twilight Road through a Canopy of Vines — Lighting: twilight/golden hour with slatted warm light; patterned shadows and gentle perfume; medium contrast.
+Low‑Lying Fog Across a Wheat Field — Lighting: early morning with sun through fog; diffuse, low contrast, muted color.
+Ocean Overlook with Oystercatchers — Lighting: late afternoon; crisp side light highlights shells and rock; medium contrast.
+Ravine with Hanging Wild Petunias — Lighting: shaded ravine with dappled sunlight; low‑medium contrast letting petunia color stand out.
+Salt‑Mottled Stones at the Waterline — Lighting: variable day light with intermittent high speculars as waves rearrange foam; medium contrast.
+Grove of Ancient Junipers — Lighting: dappled light or late afternoon; warm resinous highlights with deep cool shadow; medium contrast.
+Rain‑Polished Botanical Walkway — Lighting: post‑rain diffuse light with saturated foliage and droplet micro highlights; low overall contrast.
+Nighttime Coastal Path with Mileposts — Lighting: night; mileposts as small lamp markers producing sequential warm points and low ambient; medium local contrast.
+Moonbeamed Pebble Beach — Lighting: moonlit night; cool moonlight making pebbles glint; low ambient with micro speculars.
+Orchard Slope with Scattered Stones — Lighting: late afternoon; warm side light softening across incline; medium contrast.
+Forest Ridge with Angled Light — Lighting: early or late sun producing oblique rays across trunks; medium‑high contrast and carved planes.
+Creekside with Flat Slate Steps — Lighting: soft morning/dappled shade; slate holds cool sheen; low‑medium contrast with small ripples catching light.
+Harbor View with Hanging Nets — Lighting: late day or dusk; nets create textile shadows against sky; warm low sun or lamplight; medium contrast.
+Coastal Meadow with Low Shrubs — Lighting: golden hour; warm backlight on low shrubs; low‑medium contrast.
+Sunset‑Bathe d Cliff Garden — Lighting: sunset; warm rays accenting textured leaves and stone; high color saturation and medium‑high contrast.
+Night‑Lit Channel with Moored Skiffs — Lighting: night; small discrete lights over water produce scattered constellations of reflection; low ambient.
+Wind‑Polished Beach Pebble Strip — Lighting: sun grazing or midday; specular polish shows faint sheen; medium contrast.
+Old Quarry Pond with Lichen‑Rimmed Rocks — Lighting: late afternoon; lichen warmed by sun with placid pond reflections; low‑medium contrast.
+Twilight Over Terrace of Box Hedging — Lighting: twilight; crisp silhouettes of clipped forms with low ambient and soft sky colors; medium‑low contrast.
+Seaside Garden with Sheltered Benches — Lighting: golden hour or soft overcast; choose golden hour for warm couching light and moderate contrast.
+Fern‑Grown Creek Hollow — Lighting: dappled canopy light with soft green filter; cool low ambient and subtle micro highlights.
+Rocky Coast with Low‑Set Fishing Huts — Lighting: late afternoon/dusk; huts cast long shadows and nets create linear textures; medium contrast.
+Moonlit Vineyard Terrace — Lighting: full moon; cool silver moonlight with subtle rim on vine rows and low ambient.
+Blufftop with Scarce Trees — Lighting: windy day or golden hour; choose golden hour for long silhouette shadows; medium contrast.
+Dew‑Kissed Clover Field — Lighting: early morning; warm low sun with dew sparkles producing micro speculars; low contrast overall.
+Rocky River Gorge Under Dimming Light — Lighting: dusk; deepening shadows in gorge with small bright water highlights; medium local contrast.
+Night‑Patrolled Marsh with Distant Croaks — Lighting: night; thin moonlight or lamplight and deep shadow, ambient very low for moody effect.
+Pale‑Dawn Salt Meadow — Lighting: pale dawn; cool soft pink‑blue light, low contrast, subtle salt reflection.
+Paved Coastal Loop with Scattered Lamps — Lighting: evening; intermittent warm lamps with cool sea ambient; medium local contrast.
+Cliff Garden with Night‑Blooming Cacti — Lighting: night; low moon/lamplight highlighting nocturnal blooms; high local contrast on flowers.
+Old Bridge Pier with Lantern Glow — Lighting: evening/night; lanterns forming columns of warm light across walkway with reflective pools on water.
+Pebbled Inlet with Seaweed Mats — Lighting: morning or overcast; soft directional light reveals texture and wet tang; medium micro speculars.
+Dune‑Encircled Salt Pond — Lighting: golden hour or dawn; warm low sun creating color in shallow basins; high specular reflections.
+Moon‑Dimmed Serpentine Path — Lighting: moonlit night; low even moonlight softening curves, low contrast.
+Wind‑Lashed Plateau with Short Grass — Lighting: hard daylight or low sun; grazing directional light to show wind patterns, medium‑high contrast.
+Low‑Lit Riverside with Hanging Wisteria — Lighting: evening lamplight under canopy; warm pockets of light with deep soft shadows; low ambient.
+Tidal Lagoon with Exposed Sandbars — Lighting: low sun or dawn; dramatic separation of highlights and shadow on sandbars with reflections; medium‑high contrast.
+Old Saltworks with Retired Basins — Lighting: late afternoon; shallow basins pick up warm light and crystalline salt glints; medium contrast.
+Juniper‑Scented Cliff Trail — Lighting: late afternoon/golden hour; sharp resin highlights and warm tones; medium contrast.
+Pebble Bar with Washed Timber — Lighting: late afternoon; warm grain and tactile textures on driftwood, medium contrast.
+Dusk‑Lit Harbor with Warehoused Sides — Lighting: dusk; tall walls flank water in deep shadow with warm lamplight near piers—high local contrast.
+Mist‑Softened Rock Shelf — Lighting: foggy/misty morning; diffuse white veil reducing contrast; edges suggested rather than explicit.
+Slope with Scattered Stone Benches — Lighting: golden hour; benches silhouette against receding light with long shadows; medium contrast.
+Shallow Estuary with Reed Islands — Lighting: dawn/dusk; channel reflections and soft diffuse light, low‑medium contrast.
+Moon‑Glossed Picnic Lawn — Lighting: moonlit night; cool even sheen with cleaner fragrances and low contrast.
+Coastal Headland with Ancient Cairns — Lighting: golden hour or moonlit; choose golden hour for warm texture and medium‑high contrast.
+Night‑Dewed Heather Patch — Lighting: night or pre‑dawn with dew catching moonlight; low ambient, micro specular highlights.
+Salt‑Flat Ridge at Dawn — Lighting: dawn; pale frost and pink sky, low‑angle soft light with specular salt flash; medium contrast.
+Dusk‑Shadowed Pine Walk — Lighting: dusk; vertical bands of shadow and deepening pine scent; medium contrast.
+Night Beach with Scattered Shells — Lighting: moonlit night; shells catch pinpricks of moonlight, low ambient.
+River Arch Under a Low Sky — Lighting: overcast or low sun; diffused lighting across arch with deep interior shadow; medium boundary contrast.
+Coastal Wetland with Distant Light Houses — Lighting: twilight/night; small distant beacons punctuate horizon; low ambient and subtle warm/cool contrasts.
+Windswept Cliff Top with Tiny Flowers — Lighting: golden hour; small warm highlights on flowers with wind motion, medium contrast.
+Twilight Meadow with Tall Wildgrass — Lighting: twilight/golden hour; backlit grass heads glowing like embers; medium contrast.
+Moon‑Edge Sandbar with Shell Ridges — Lighting: moonlit night; shell ridges catch faint moonlight producing delicate highlights; low ambient.
+Shoreline with Canoes at Rest — Lighting: dawn/dusk; warm low sun or soft moonlight; low contrast and subtle reflections on hulls.
+Star‑Cooled Lake Surface — Lighting: starry night with no moon; ultra‑low ambient, faint star reflections—very low contrast.
+Old Channel with Overgrown Banks — Lighting: dappled afternoon or misty morning; soft shafts and low‑medium contrast.
+Night Orchard with Soft Lamp Rows — Lighting: night; rows of soft warm lamps produce a grid of light with low ambient and warm scent.
+Rocky Breakwater at Dawn — Lighting: early dawn; cold sprays and glittering edges under rising sun; medium‑high micro contrast.
+Dune Garden with Coastal Grasses — Lighting: golden hour; grasses curl in warm grazing light, medium contrast.
+Wet Meadow with Moving Mist — Lighting: early morning; soft volumetric light through moving mist, low contrast.
+Salt‑Kissed Cliff Path — Lighting: low sun or golden hour; warm rim highlights on salt‑stiff vegetation and path; medium contrast.
+Riverbend with Floating Candled Lights — Lighting: evening/night; small floating candle lights create gentle warm reflections and moving embroidery; low ambient.
+Pine‑Fringed Sandbank — Lighting: morning/dawn; pine filtered warm light with dappled shadows and warm resin scent; medium contrast.
+Twilight Shoreline with Scattered Rocks — Lighting: twilight; last warmth on rocks with tide lines mapping pale patterns; medium contrast.
+Hidden Apple Grove at Night — Lighting: night; soft moonlight or lamp pockets, fruit scent becomes richer; low ambient.
+Low‑Dune Slope with Wild Grasses — Lighting: golden hour; grazing warm light and thin slanting shadows; medium contrast.
+River Delta with Silvery Mudflats — Lighting: dawn/dusk; silvery sheen on mudflats, low angle light and soft reflections; low‑medium contrast.
+Overgrown Pier with Tangle of Seaweed — Lighting: overcast or dusk; glossy wet textures, low direct light but local reflections; low‑medium contrast.
+Moonlit Basin with Mirror Puddles — Lighting: moonlit night; puddles multiply sky fragments, low ambient and strong little mirrors.
+Coastal Terrace with Quarry Ruins — Lighting: late afternoon/golden hour; blocky silhouettes with warm rim light, medium‑high contrast.
+Feverfew‑Covered Knoll at Twilight — Lighting: twilight; soft residual light with insect song; low‑medium contrast.
+Rocky Creek Mouth at Dusk — Lighting: dusk; shallow water catches last light and stone gleam, medium contrast.
+Salt‑Washed Cliffside Field — Lighting: midday or golden hour depending on mood; salt flecks catch bright light—medium contrast.
+Night‑Glazed Harbor with Reflected Neon — Lighting: night; neon sources produce saturated color reflections, medium‑high color contrast and visible haze.
+Isle with Stone Circle — Lighting: moonlit or dawn; for moody night use cool moonlight and low ambient so stones silhouette dramatically.
+Moonlit Sedge Bank — Lighting: full moon; cool silver highlights along sedge blades, low contrast.
+Coastal Gully with Small Falls — Lighting: dappled daylight or morning; water catch bright glints and damp leaves glow; medium local contrast.
+Shadowed Harbor Lane with Old Lamps — Lighting: night; warm lamps dropping gold disks on wet planks with deep side shadows; high local contrast.
+Beachfront with Framed Sunset — Lighting: sunset framed by rock or shrubs; intense warm backlight and vivid color pouring into sea; medium‑high contrast.
+Low‑Set Tidal Marsh with Mottled Pools — Lighting: dawn/dusk; low‑angle light creating patchwork of reflections and mud, medium contrast.
+Windswept Isle with Low Heath — Lighting: golden hour or midday depending on drama; choose golden hour for soft warm texture; medium contrast.
+Moon‑Bathed Wooden Jetty — Lighting: moonlit night; cool silver cast and soft reflections on ripples yielding low ambient.
+Night Harbor with Clustered Bows — Lighting: night; clustered bows form dark masses punctuated by lantern flecks with low ambient.
+Cliffside with Sprayed Lichen — Lighting: overcast or low sun; soft diffuse light shows lichen color without harsh shadows—low‑medium contrast.
+Small Lagoon with Brackish Touch — Lighting: early morning; soft cool light blending sea and freshwater tones with low contrast.
+Rolling Field with Distant Haystacks — Lighting: late afternoon; warm slanting sunlight warming hay and field with medium contrast.
+Hollow with Threaded Sunlight — Lighting: shafts of sun through narrow openings; high local contrast in beams and deep adjoining shadows.
+Night Beach with Small Bonfire Glow — Lighting: night; warm flickering bonfire as primary light with cool star/moon ambient—high local contrast near fire.
+Salt‑Scented Heath at Dusk — Lighting: dusk; warm‑cool transition light with lingering sea salt scent and low‑medium contrast.
+Moonlit Quarry Pool with Reflections — Lighting: moonlit night; still water mirrors rock faces, cool tone, low ambient.
+Wet Sand Spit with Scattered Shells — Lighting: early morning or low sun; wet sand glints and shells catch speculars; medium contrast.
+Coastal Mesa with Low Clouds — Lighting: overcast/low cloud with smudged soft light and muted contrast; dramatic if clouds break allow shafts.
+Night‑Gleamed River Reach — Lighting: night with distant light sources or moon; river holds smudged silver light, low ambient.
+Wind‑Trimmed Coastal Shrubland — Lighting: mid/late day with grazing sun to show wind shaping; medium contrast.
+Twilight Quarry with Residual Steam — Lighting: dusk with warm thermal steam visible; volumetric warm light and moderate local contrast.
+Fog‑Bordered Lake Walk — Lighting: foggy morning; diffuse white veil, low contrast, horizon softened.
+Moonlit Dune Road — Lighting: full moon; pale ribbon of moonlight, low contrast and soft edges.
+Night Beach with Drifting Sea Grass — Lighting: night; moonlight softly illuminating swaying grass, low ambient.
+Mangrove Fringe with Root‑Ladders — Lighting: low sun or morning with shafts between roots; choose low sun for dramatic shadows and texture; medium contrast.
+Salt‑Coated Windward Rock — Lighting: moonlit night where salt crusts catch glints; low ambient but high micro specular.
+Nighttime Orchard with Cool Shadows — Lighting: night with moonlight creating cool pools of shadow under trees; optional warm lamps for depth.
+Dune‑Laced Creek at Low Tide — Lighting: early morning/low sun; side light emphasizes channels and sand texture; medium contrast.
+Harbor Point with Low‑Slung Clouds — Lighting: low cloud/dusk; lamps appear as faint embers through haze; reduced contrast and soft halos.
+Cliff Staircase with Wind‑Swept Steps — Lighting: late afternoon/grazing sun; steps show texture with strong side light and medium‑high contrast.
+Moonlit Marsh Track — Lighting: moonlit night; luminous shallows create narrow ribbons of light with soft surroundings; low contrast.
+Stone Jetty with Tidal Pools — Lighting: low sun or moon; pools either reflect sunset colors or moon, choose time accordingly; medium micro contrast.
+Coastal Garden with Night‑Jasmine — Lighting: night; blossoms catching low lamplight or moonlight, strong scent emphasized by low light—localized high contrast on blooms.
+Beach Ridge with Wind‑Polished Pebbles — Lighting: golden hour or midday grazing sun; pebbles show tactile gleam with medium micro‑contrast.
+Quiet Channel with Floating Leaves — Lighting: morning/dusk; soft low light with slow leaf reflections; low contrast.
+Marshland with Threaded Light Patches — Lighting: dawn with sun shafts across reeds; local shafts produce medium local contrast.
+Moonlit Terrace with Low Stone Walls — Lighting: moonlit night; cool, low ambient with stone walls keeping gentle solidity; low contrast.
+Dune Hollow with Buried Shells — Lighting: low sun; warm rim light on shell fragments; low‑medium contrast.
+Slatted Sun‑Lit Boardwalk — Lighting: midday/afternoon; light slicing through slats producing high‑contrast stripes and graphic shadows.
+Night‑Scented Floral Border — Lighting: night; low moon or lamp light with flowers softly illuminated; low ambient contrast, high sensory emphasis on scent.
+Rocky Cloud‑Scored Ridge — Lighting: rapidly changing cloud cover; intermittent sun patches produce high contrast and dynamic exposure.
+Lagoon with Mirror‑Still Surface — Lighting: dawn/dusk with calm conditions; flawless reflections, soft light, low contrast.
+Coastal Meadow with Low‑Fringed Grasses — Lighting: golden hour; warm backlight on grass edges, gentle movement and low‑medium contrast.
+Ancient Stone Path Through Bracken — Lighting: dappled or soft morning light; moss and lichen glimmer softly; low‑medium contrast.
+Moonlit Bay with Distant Ship Light — Lighting: night; cool moon + single distant ship light as pinpoint—low ambient.
+Rain‑Softened Cliff Garden — Lighting: post‑rain diffuse light with saturated colors and droplet micro speculars; low‑medium contrast.
+Coastal Outcrop with Tough Succulents — Lighting: bright sunlight or low sun grazing; choose low sun for texture; medium contrast.
+Low‑Cloud Harbor Silhouette — Lighting: low cloud/dusk; boats as flattened silhouettes against smudged light; low contrast.
+Secluded Sand Pocket with Shell Clusters — Lighting: golden hour; warm curved pockets with gentle speculars on shells; medium micro contrast.
+Dusk‑Washed Terrace of Aromatic Herbs — Lighting: dusk; warm low light that amplifies herb aroma visually via saturated color and soft shadows.
+Moonlit River Mouth with Pale Foam — Lighting: moonlit night; foam lines catch moonlight giving pale trails and subtle contrast.
+Nighttime Beach with Distant Lighthouse Blink — Lighting: night; lighthouse blinking is the primary temporal highlight; otherwise dark beach with low ambient.
+Low‑Set Bushland with Scattered Rocks — Lighting: morning/dusk; warm side light and soft shadows across textured patchwork; medium contrast.
+Pebbled Creek with Shallow Riffles — Lighting: late afternoon; gentle glints across small riffles, localized micro highlights, low‑medium contrast.
+Coastal Ridge with Low‑Slung Fog — Lighting: fog hugs ridge; diffuse halos around lights and softened edges; low contrast.
+Night‑Smoothed Sand with Ripple Patterns — Lighting: moonlit night; ripples hold faint long soft shadows; low contrast but high tactile detail.
+Moonlit Reed Island — Lighting: full moon with narrow ribbons of reflected light through reeds; cool color and low contrast.
+Cliffside Garden with Scattered Eucalyptus — Lighting: late afternoon; bright highlights from eucalyptus leaf oils and sharp wind‑accented shadows; medium contrast.
+Low Marsh Island with White Wading Birds — Lighting: dawn/dusk; soft warm/cool side light outlines birds with medium local contrast.
+Nighttime Quarry Overlook — Lighting: night; deep dark planes with minimal spill light; emphasize mineral smell by keeping lighting low and tactile.
+Moonlit Coastal Road with Quiet Pullouts — Lighting: moonlit night; faint moonlight with optional car or lamp pullout pockets providing warm accents; low ambient.
+Sand‑Domed Beach with Sparse Dunegrass — Lighting: golden hour; warm grazing light accentuating dome shapes and ripples; medium contrast.
+Tidal Sound with Distant Low Bells — Lighting: foggy dusk/night with halos around distant light sources and soft low contrast; bells carry across low light.
+Night Harbor with Glassy Reflection — Lighting: night; calm water produces perfect mirror reflections of lights—keep lights isolated for clear reflections.
+Windswept Island Ridge with Scattered Pines — Lighting: late afternoon/golden hour for warm rim light and silhouette shape; medium contrast.
+Lowland Marsh with Slow, Silent Water — Lighting: overcast dawn or dusk; very soft ambient, low contrast, dense stillness.
+Moonlit Rocky Shore with Tiny Pools — Lighting: moonlit; small pools act as little mirrors reflecting moon with micro specular points; low ambient.
+Coastal Ravine with Thick Moss Cover — Lighting: shaded, moist environment with diffuse green light; low contrast and saturated greens.
+Night Orchard with Drifting Petals — Lighting: night with soft lamplight or moonlit pockets; drifting petals catch highlights occasionally—low ambient.
+Low Cliff Overhang with Sheltered Cove — Lighting: bright exterior with dark overhang creating high contrast at mouth; inside sheltered and warmer in tone if sheltered from wind.
+Moonlit Wet Meadow with Spangled Dew — Lighting: moonlit night; dew beads scatter micro specular highlights, low ambient but high luminous micro detail.
+Rock‑Edged Creek with Luminous Stones — Lighting: dusk or twilight with wet stones catching residual light; if stones are bioluminescent, ensure overall darkness; otherwise use low side light and micro speculars.
+Night Harbor with Brackish Dampness — Lighting: night; damp stone and briny air catch scarce lamplight and reflections—low ambient, tactile mood.
+Low Dune with Wind‑Worn Grass — Lighting: golden hour; grazing side light sculpting grass movement; medium contrast.
+Secluded Pool in a Rocky Basin — Lighting: shaded basin with scattered shafts of light; pool often darker with mirrored highlight; medium local contrast.
+Nighttime Sandspit with Scattered Driftwood — Lighting: night; moonlight or campfire as main source giving driftwood sculptural silhouettes; low ambient.
+Fog‑Lined Meadow Lane — Lighting: morning fog; diffuse veiling light, low contrast, shapes and scent softened.
+Moonlit Terrace with Water Feature — Lighting: moonlit night; fountain droplets catch small sparkles of moonlight producing delicate highlights; low ambient.
+Coastal Slope with Low Rock Faces — Lighting: late afternoon; terraces catch different light angles producing layered contrast; medium contrast.
+Night Beach with Softly Swaying Grasses — Lighting: moonlit night; grasses move with tide breeze and catch faint moon glints; low ambient.
+Small Cove with Overhanging Lichen — Lighting: soft diffuse light (morning/overcast); lichen colors show clearly with low contrast.
+Dusk‑Rolled Sand with Tiny Tracks — Lighting: dusk; gentle warm ambient preserving fine tracks; low‑medium contrast.
+Moonlit Salt Lagoon with Tall Stalks — Lighting: moonlit night; silhouettes of tall stalks against pale water, low ambient.
+Night Harbor with Low Moored Dinghies — Lighting: night; small warm lamps on dinghies or moonlight, low ambient and soft reflections.
+Ridge Path with Sparse Heather — Lighting: golden hour; warm grazing light accentuating heather—low‑medium contrast.
+Coastal Tarn with Smooth, Dark Water — Lighting: dusk/dawn; subdued light and mirror‑like surface; low contrast.
+Moonlit Swale with Dewed Grass — Lighting: moonlit night; dew pearls reflect moon with micro highlights, low overall contrast.
+Nighttime Boardwalk with Faint Music Drift — Lighting: night; low lamplight, faint warm pockets blending with ambient music—low contrast.
+Cliffside with Pockets of Wild Herbs — Lighting: late afternoon; warm flecks accent herbs with small localized highlights; medium contrast.
+Moon‑Softened Riverbank with Overhangs — Lighting: moonlit night; soft wash of moonlight into sheltered overhangs, low contrast.
+Low Beach with Curved Sandbanks — Lighting: low sun revealing curves with ridged shadowing; medium‑high contrast.
+Nighttime Outcrop with Coral Stain — Lighting: moonlit night; pale coral stains show faint pink tones under moonlight—low ambient and delicate color.
+Slope with Buried Stone Paths — Lighting: dappled afternoon; shafts of light over hidden paths, medium local contrast to reveal traces.
+Tide‑Cut Platform with Starfish Pockets — Lighting: low tide in daylight; shallow pools hold life visible under bright but diffuse light—medium micro contrast.
+Moonlit Heath with Thin Birch Stems — Lighting: moonlit night; birch stems catch silver light and create linear highlights; low ambient.
+Night Harbor with Shrouded Sails — Lighting: night; sails as soft silhouettes with sparse harbor light on water; low ambient.
+Rocky Cove with Sheltered Pools — Lighting: calm dawn/dusk; pools reflect sky and hold bits of color—low‑medium contrast.
+Morning Mist over the Dunes — Lighting: dawn with mist; soft pastel ribbons of light; low contrast and delicate color.
+Moon‑Bleached Beach with Worn Shells — Lighting: moonlit night; shells show inner sheen softly, low ambient.
+Fog‑Lined Coastal Path with Pebbled Steps — Lighting: foggy dawn; diffuse soft light with muted contrast and softened steps.
+Nighttime Terrace with Candlelit Jars — Lighting: night; many small warm candle jars forming constellation of contained glow; localized high contrast near jars.
+Salt‑Patterned Cliff with Small Wildflowers — Lighting: low sun or overcast; choose low sun to warm flowers against pale salt stains with medium contrast.
+Coastal Mire with Stubborn Shrubs — Lighting: overcast or low sun; diffuse light with subdued contrast, shrubs stand resilient.
+Moonlit Rivermead with Floating Mist — Lighting: moonlit night with floating mist; volumetric moonlight and soft scatter; low ambient.
+Coastal Fringe with Pale Lichen — Lighting: soft diffuse light; pale lichen colors become more visible with low to medium micro contrast.
+Night‑Oiled Pier with Scattered Light — Lighting: night; oiled wood catches elongate bands of lamp light—keep light sources sparse for mood.
+Hidden Inlet with Sheltered Sands — Lighting: warm morning/dusk sun in protected cove; gentle soft light and low contrast—intimate pocket.
+Moonlit Tidal Marsh with Crawling Fog — Lighting: moonlit night; thin fog rolls producing narrow shafts and halos from moon; volumetric and low ambient.
+Coastal Terrace with Roosting Birds — Lighting: dawn/dusk; silhouette birds resting on edges with soft warm/cool light and low‑medium contrast.
+Twilight Jetty with Pollard Trees — Lighting: twilight; low residual sky with pollard tree silhouettes and soft lamplight pockets; medium low contrast.
+Low‑Dune Trail with Staccato Grasses — Lighting: golden hour; rhythmic slanted shadows across trail from short grasses; medium contrast.
+Night Harbor with Swaying Light Buoys — Lighting: night with buoys emitting repeating soft glows; moving dotted luminescence and low ambient.
+Misty River Crossing with Old Stones — Lighting: morning mist; diffused soft light with wet stone gleams; low contrast.
+Moonlit Saltmarsh with Soft Puffball Flowers — Lighting: moonlit night; tiny puffball seedheads catch moonlight making micro highlights; low ambient.
+Cliffside Path with Wind‑Scarred Shrubs — Lighting: late afternoon; grazing sun accentuates twisted shapes and texture with medium contrast.
+Night‑Tensed Dune with Sparse Seeds — Lighting: night; minimal moonlight or distant glow with deep shadows and tiny seed silhouettes; low ambient.
+Moonlit Creek with Overlapping Stones — Lighting: moonlit night; overlapping stones cast soft layered shadows and silver ripples; low ambient.
+Secluded Bay with Rock‑Walled Nooks — Lighting: low sun or evening; sheltered nooks hold quieter light and stronger warmth contrasted with open sea—medium contrast.
+Nighttime Meadow with Half‑Moon Light — Lighting: half‑moon night; soft crescent of illumination producing gentle crescented highlight band; low contrast.
+Coastal Bluff with Low‑Shrub Perfume — Lighting: golden hour; warm side light accentuating shrub oils and salt tang; medium contrast.
+Moon‑Kissed Lake with Fog Fingers — Lighting: moonlit night with thin fog fingers lifting; volumetric moonlight and dreamy blur with low ambient.
+Nighttime Shoreline with Scattered Rock Pools — Lighting: night; isolated rock pools mirror faint sky shimmer—low ambient with localized micro highlights.
+Cliff‑Lined Beach with Golden Runnels — Lighting: sunset; low sun catches small streams and creates bright narrow ribbons of light—high local contrast.
+Moonlit Path with Chalky Soil — Lighting: moonlit night; chalk dust catches cool moonlight making path feel pale and soft; low ambient.
+Peaceful Cove with Swaying Kelp — Lighting: underwater surface and above water midday/afternoon; surface shimmer, soft side light and low‑medium contrast.
+Evening Reedbed with Low‑Toned Calls — Lighting: dusk; low warm/cool mixed light and soft ambient with low contrast.
+Night‑Cliff Overhang with Soft Echoes — Lighting: night/dusk; low moon or lamp light producing deep shadows and soft echoes; choose moody, low fill for dramatic shadows.
+Moonlit Coastal Lane with Drift Flowers — Lighting: moonlit night; cool silver fill and faint highlights on drift flowers—low ambient.
+Hidden Loch with Pale Water Lilies — Lighting: moonlit night; lilies reflect cool moon and appear as soft bright coins—low contrast.
+Wind‑Pressed Sand Path with Folded Ridges — Lighting: grazing sun; side light emphasizing folded ridges and relief; medium‑high contrast.
+Night Harbor with Scattered Fishing Lights — Lighting: night; sparse fishing lights bobbing—low ambient with localized bright points.
+Moonlit Dune Ridge with Crisp Horizon — Lighting: clear moonlit night; sharp silhouette of ridge against sky; low ambient with crisp edge contrast.
+Coastal Copse with Salt‑Glazed Bark — Lighting: low sun or moon; choose late afternoon to show salt sheen on bark with medium contrast.
+Moonlit Creek with Rippled Stones — Lighting: moonlit night; ripple lines form thin silver highlights along stones; low ambient.
+Sheltered Sandy Bay with Hidden Pools — Lighting: late afternoon; pools hidden behind rocks reflect sky and warm light—moderate contrast.
+Night‑Bordered Dune with Starlit Curve — Lighting: starry night; starlight haloing dune curve with ultra low ambient; very soft contrast.
+Twilight Path with Low Bamboo Sway — Lighting: twilight/dusk with slatted fading light between bamboo; soft warm rim and medium‑low contrast.
+Moonlit Bay with Floating Cloud Reflection — Lighting: moonlit night with low clouds reflecting in water—soft mirrored clouds and low ambient.
+Salt‑Encircled Pool with Tiny Whiteflies — Lighting: moonlit or dark night; tiny whiteflies catch faint light making small glittering points; keep background dark for clarity.
+Night Harbor with Old Wooden Fingers — Lighting: night; old pier fingers illuminated sparsely by lamps, producing long lines of light and deep shadows.
+Coastal Meadow with Soft Buttercup Glow — Lighting: golden hour; buttercups face last warm light and glow; medium contrast.
+Moonlit Slope with Scattered Basalt — Lighting: moonlit night; basalt blocks hold deep cool tones with low ambient and subtle highlights.
+Low Dune Hollow with Silvered Grass Tops — Lighting: moonlight or early dawn; grass tips silvered with soft sheltered hollow feeling and low contrast.
+Night Shoreline with Low‑Set Glow — Lighting: distant horizon glow or light pollution; diffuse low band of glow, soft seam between sea and sky.
+Coastal Path with Smoothed Pebble Steps — Lighting: low sun or morning; small pebble faces catch light and micro speculars appear; moderate micro contrast.
+Moon‑Kissed Estuary Mouth — Lighting: moonlit night; moon pools at mouth where fresh and salt meet creating textured air and soft reflections.
+Night Meadow with Blanket of Low Fog — Lighting: night with low fog; flattened luminous blanket of fog and very low contrast.
+Rocky Shelf with Tiny Spawning Pools — Lighting: dawn/dusk; microhabitats gleam under soft light; emphasize micro specular highlights and low ambient.
+Moonlit Cedar Knoll — Lighting: full moon; cedar trunks produce narrow shafts of moonlight through branches with cool tone and low contrast.
+Coastal Ridge with Sparse Heather and Stone — Lighting: golden hour; warm raking light across heather and stone; medium contrast.
+Nighttime Sand Bank with Rippled Texture — Lighting: moonlit night; soft shadows reveal rippled topography with low ambient.
+Moonlit Stream with Overarching Willows — Lighting: moonlit night; willows bow and thread light into scattered jewels—low ambient and soft contrast.
+Salt‑Edged Pond with Floating Moss — Lighting: morning/dusk; soft side light and subtle reflections, low contrast.
+Dusk‑Outlined Coastal Road with Gnarled Hedges — Lighting: dusk; hedges silhouetted against low sky with medium‑low contrast along road.
+Moon‑Bathed Dune Crest with Sharp Horizon — Lighting: strong moonlight; sharp horizon silhouette and cool rim on crest with low ambient.
+Low‑Lighted Harbor with Narrow Channels — Lighting: night; narrow water channels carry dim pools of light—low ambient with local contrast.
+Moonlit Ridge with Distant City Glow — Lighting: moonlit night with faint city light on horizon adding warm tint; low ambient.
+Coastal Meadow with Intermittent Rock Fingers — Lighting: golden hour; rock fingers punctuate flora with warm contrast; medium contrast.
+Night‑Lined River with Distant Lanterns — Lighting: night; distant lanterns mark river edges and create procession of faint warm points—low ambient.
+Moonlit Salt Valley with Thin Pools — Lighting: moonlit night; slender pools reflect moon in delicate lines—low contrast.
+Night Harbor with Chalked Boat Edges — Lighting: night with very low lamplight; chalked edges show as faded lines in soft light—low ambient.
+Coastal Green with Low‑Set Rocks and Ferns — Lighting: dappled morning; fern fronds catch soft cool fill with low‑medium contrast.
+Moonlit Shore with Smooth Tidal Ruts — Lighting: moonlit night; ruts sculpted into shallow shadows and highlights—low ambient.
+Moonlit Beach — Lighting: moonlit night; broad silver across wet sand, low ambient and soft surf sound as background.
+Cliffside Viewing Platform — Lighting: dramatic sunset; rich crimson clouds and mirrored sea—high color and medium‑high contrast.
+Rooftop Garden — Lighting: night; warm string lights and subtle city glow; low‑medium contrast localized to seating areas.
+Bamboo Path — Lighting: day with dappled beams; moving leaf patterns give high micro contrast and fresh green tones.
+Lantern‑Lit Bridge — Lighting: night with red lanterns; warm saturated color and reflections on water; medium contrast near lanterns.
+Alley After the Night Market — Lighting: night with neon and wet surfaces; mixed color temperatures into puddle reflections and high color contrast.
+Gorge Secret — Lighting: dappled light with mist; soft cool shafts, mossy texture, low‑medium contrast.
+Grassland at Dusk — Lighting: dusk; warm wash over meadow with long grasses backlit and low‑medium contrast.
+Canopy Clearing — Lighting: moonlit or soft shafts of sun depending on time; moonlit: soft gauze moonlight and insect chorus; low ambient.
+Old Pier End — Lighting: dusk or early night; glints of light between posts and salty air; low‑medium contrast.
+Peach Blossom Lane — Lighting: spring midday or golden hour; filtered pink light with soft blush tones; low‑medium contrast.
+Stone‑Stair Waterfall — Lighting: morning with mist; droplets catch light producing micro highlights; moderate local contrast.
+Abandoned Amusement Park — Lighting: dusk/night; faded bulbs or neon produce isolated warm/cold points, deep long shadows for a nostalgic, eerie mood.
+Vineyard at Twilight — Lighting: twilight; heavy clusters in silhouette with residual horizon glow—low ambient and medium silhouette contrast.
+Beacon Under the Bay — Lighting: lighthouse beam sweeping at night; beam is dominant bright directional light against dark sea.
+City Rooftop Bar — Lighting: night; warm string lights create intimate pockets and city skyline provides ambient glow; medium localized contrast.
+Wet Stone Street After Rain — Lighting: night; lamplight and neon reflections in puddles produce vivid color and elongated reflections—high color contrast.
+Bench Beneath a Bridge — Lighting: streetlight reflecting on river surface; gentle warm pool of light and deep ambient shadow under bridge.
+Snowy Park at Night — Lighting: lamplight and moonlight softened by snow with elevated ambient due to reflective snowfield; low‑medium contrast.
+Creekside Picnic Spot — Lighting: slanted sun beams through clouds; dappled color, warm micro highlights and low‑medium contrast.
+Tropical Waterfall Platform — Lighting: bright filtered daylight with steam softening hard edges and small rainbow highlights; warm saturated color and low‑medium contrast.
+Old City Wall Top — Lighting: night; distant lights scatter below producing a bed of soft ambient stars of city glow; wall picks up low lamplight.
+Misty Valley Lookout — Lighting: morning with heavy cloud and mist; diffused, clarifying cool light and low contrast.
+Crescent‑Isle Beach — Lighting: crescent moon night; slim silver across calm surf and starry backdrop; very low ambient.
+Moonlit Pine Grove — Lighting: full moon; needles carve silver lines and forest floor is cushioned in cool light with deep shadows.
+Open‑Air Hot Spring — Lighting: cool night with warm steam glow; warm radiance from spring contrasts with cool ambient; localized high contrast.
+Last‑Train Platform Light — Lighting: night; long dramatic shadows under platform lights, neon and exhaust color casts—medium‑high local contrast.
+White Dune Crest — Lighting: sunset; warm gilding across sand waves and sharp wind‑etched patterns; medium‑high contrast.
+Reedbank at the Estuary — Lighting: late afternoon; reeds whisper in warm light and estuary glint, medium contrast.
+Flowerfield Pavilion — Lighting: daylight to golden hour; saturated bloom color and patterned light around pavilion; medium contrast.
+Red‑Tiled Alley — Lighting: dusk; roofs and walls warmed by last light, windows leak soft lamp glow—medium local contrast.
+Stone Archway over Creek — Lighting: morning or late afternoon; strong shadow under arch with bright exterior; high local contrast at the threshold.
+Wisteria Corridor — Lighting: dappled afternoon/late day; cascading purple clusters lit softly through petals; low‑medium contrast.
+Piled Fishing Nets on the Shore — Lighting: evening/late afternoon; warm low sun on nets showing texture and fiber detail; medium contrast.
+Open‑Air Movie Lawn — Lighting: night with screen glow; screen as cool primary source filling faces in silhouette and soft ambient; high local contrast between screen and surrounding dark.
+Fogbound Old Stone Bridge — Lighting: foggy evening; haloed lamps and dreamy low contrast—bridge forms appear intermittently through mist.
+Marshside Birdstand at Dusk — Lighting: dusk with copper/yellow light; reed‑fringed water reflects last light—low‑medium contrast.
+Orchard Lights After Dark — Lighting: night with orchard lamps and thinning moon; fruit scent thicker and lamp light warm pockets—low ambient.
+Riverside Warehouse Wall — Lighting: evening lamplight pooling on damp brick and ivy; warm local contrast and tactile texture.
+Lighthouse Rail — Lighting: night with sweeping beacon; strong directional bright beam and deep surrounding shadow—high local contrast.
+Small Town Clocktower Square — Lighting: evening; lamplight carving silhouettes around square and bakery aromas carried—medium localized contrast.
+Dusk Garden Maze — Lighting: dusk with fading light and cornered shadows; scent intensifies in shaded nooks—medium contrast, directional pockets.
+Half‑Curtained Open‑Air Theatre — Lighting: evening stage floods with amber; stage is bright and high contrast versus dark audience and night sky.
+Rain‑Washed Greenhouse Eaves — Lighting: post‑rain diffuse, warm humid interior glow; soft, even illumination with low shadows.
+Riverside Bike Path at Sundown — Lighting: sundown orange wash across rails and water; calm tempo and medium contrast.
+Starry Desert Camp — Lighting: starry night; primary warm campfire or tent light; deep black sky with high contrast near fire.
+Midnight Botanica — Lighting: night greenhouse glow; bright interior lamps, foliage lit in saturated color with high local contrast.
+Ancient Fig Under a Lamp — Lighting: night with single lamp overhead; strong warm localized pool with dappled shadow and high local contrast.
+Old Train Car by the River — Lighting: dusk/night with scattered lamplight and warm interior glow; reflections fracture in glass—moody, medium contrast.
+Small Fishing Hamlet at Dusk — Lighting: dusk with warm window rectangles and lanterns; low ambient with comforting warm contrast.
+Tidal Cliff Observation Deck — Lighting: bright daytime or dramatic sunset; spray and wave highlights give high micro contrast; choose time per desired drama.
+Misty Bamboo Raft Channel — Lighting: foggy night/dawn with soft lamp glow and vapor; diffused, low contrast, shimmering droplets.
+Grape Arbor Twilight Walk — Lighting: twilight with dense canopy making shadow pools; small warm lamps or residual sky provide low ambient and moderate local contrast.
+Pastoral Outskirts with Faint Lights — Lighting: night with distant house lights; low ambient and faint warm points scattered—very low contrast overall.
+Sunlit Stone Forest — Lighting: late sun; golden textures on pillars with strong directional light and warm mineral tones; medium‑high contrast.
+Littoral Beacon Path — Lighting: night with spaced lamps marking the way; warm local pools, ocean timbre and moderate local contrast.
+Mooring Under Starlight — Lighting: starry night; no moon, faint starlight barely illuminating boats—ultra low ambient and very low contrast.
+Mossy River Stone Seat — Lighting: dappled canopy light and cool soft fill; low contrast and yielding textures.
+Lily‑Pond Platform — Lighting: night/dusk with night‑bloom scent and firefly motes; low ambient with small warm/green points and micro specular highlights.
+Mountain Pavilion Bend — Lighting: clear morning or late day; panoramic light with crisp air and medium‑high contrast depending on sun angle.
+Sunset on the Old Bridge Railing — Lighting: sunset; warm iron glow with last light swallows—medium‑high contrast.
+Rain‑Fresh Flowerbed Bench — Lighting: post‑rain soft diffuse daylight; saturated colors and soft shadows—low contrast.
+Ivy‑Draped Ancient Gate — Lighting: dappled light with narrow slivers of sun; subtle warm highlights and medium micro contrast.
+Timber Boardwalk at Sundown — Lighting: sundown warm grain glow and long shadows; medium contrast and tactile texture.
+Nighttime Greenhouse Roofline — Lighting: night; internal warm grow lights make leaf shapes luminous and humidity softens scene—high localized contrast.
+Meandering River Bend — Lighting: afternoon or golden hour; gentle wrinkles of light across water and soft shore shadows—medium contrast.
+Neon‑Reflected Rain‑Slick Street — Lighting: night with neon; strong saturated color reflections in puddles and high color contrast.
+Hilltop Windmills at Dusk — Lighting: dusk; rotors silhouetted against fading sky, slow-moving shadows across ground—medium contrast.
+Sunflower Field Beyond the City — Lighting: bright warm sun; petals face sun giving vibrant gold and medium‑high contrast.
+Birchwood Under Moonlight — Lighting: full moon; white trunks shimmer with cool silver and filtered leaf specks—low‑medium contrast.
+Stone Steps by an Old Café — Lighting: evening; warm lamp glow mixing with river murmurs and soft ambient—low‑medium contrast.
+Island Cave Mouth — Lighting: cave interior shadowed vs bright outside sea light; silhouette interior is very dark—high threshold contrast.
+Flower Market at Dusk — Lighting: dusk with stall lights; warm local glows, market color saturation, medium contrast.
+Pine‑Ocean’s Midnight Murmur — Lighting: midnight with faint moon or starlight; cool low ambient and whispering needles—very low contrast.
+Promontory Sunrise Deck — Lighting: sunrise; first pale strip of morning with cool to warm transition and medium contrast.
+Quiet Cherry Blossom Tunnel — Lighting: soft filtered daylight or golden hour; petals and blush tones with low contrast and gentle diffuse light.
+Pier‑Head Lighthouse Walk — Lighting: night; rhythmic sweeping lighthouse beam provides sharp bright directional light across otherwise dark sea—high local contrast within beam.
+Old Docking Walkway — Lighting: dusk/night with amber lights and salted timber; nostalgic warm glow and moderate contrast.
+Bay Steps in Rain‑Mist — Lighting: rain‑mist with low lamp halos; diffuse soft light and low contrast.
+Fog‑Shrouded Paddy Path — Lighting: misty morning; vapor rolls low, diffuse steel soft light and low contrast.
+Vined Swing Frame in the Park — Lighting: day with light filtering through leaves; dappled sun patterns and low‑medium contrast.
+Dimly Lit Coastal Trail — Lighting: night/dusk with distant lights pulsing; low ambient and moody silhouettes.
+Mountain‑Rooted Thermal Brook — Lighting: morning with steam; warm mineral glow and soft diffusion from steam; medium‑low contrast.
+Lavender Field in Violet Night — Lighting: blue hour or twilight with violet saturation; low ambient and soft contrast to enhance scent mood.
+Sun‑Spotted Wildflower Slope — Lighting: broken cloud/daylight; sun patches create strong local highlights and high micro contrast where hit.
+Isolated Riverlet Islet — Lighting: calm morning or golden hour; soft side light through reeds and low‑medium contrast.
+Night‑Rimmed Rooftop Pool — Lighting: night with edge lights; calm mirror surface with quiet reflections and low ambient.
+Lighthouse‑Adjacent Tide Rocks — Lighting: sweeping beam at night or low sun day; beam creates hard bright line across wet stone—high local contrast in beam.
+Stone Tea Table Beside the Stream — Lighting: morning with soft filtered light; gentle even illumination and low micro contrast.
+Timbered Canopy Hallway — Lighting: slatted roof light creating narrow bright bands and dramatic strip contrast; medium‑high contrast.
+Fogged River Embankment — Lighting: foggy morning; forms melt into vapor, far lights soften to pillowy pearls—low contrast.
+Half‑Buried Shells on the Shore — Lighting: morning or low sun; exposed shells gleam with inner sheen under warm light and micro speculars.
+Afternoon Vineyard Pergola — Lighting: afternoon sun creating dappled spots through pergola leaves; moving light with medium local contrast.
+Moonwashed White‑Walled Alley — Lighting: moonlit night; pale walls reflect cool moonlight evenly and feel pure and hushed—low‑medium contrast.
+Coastal Highway Overlook — Lighting: dusk with passing beams; vehicle lights diffuse and mix with sea hush—medium dynamic contrast.
+Under‑Bridge Green Patch — Lighting: patchy sun entering under bridge; deep shadows with bright spots—high local contrast.
+Night‑Blooming Conservatory — Lighting: artificial internal light at night; saturated colors pop and humidity multiplies soft diffusion—high local contrast.
+Dusk‑Outlined Fishing Boats — Lighting: dusk; hulls absorb last glow producing long delicate linear shadows and warm rim highlights—medium contrast.
+Fog‑Lit Old Cemetery Path — Lighting: fog with soft lamplight; stone inscriptions and lichen blur into low contrast forms.
+Starlit Cliff Swing (Empty) — Lighting: starry night without moon; swing silhouette faintly visible with tiny star reflections on sea—very low ambient and contrast.
+Pier‑Head Lighthouse Walk — Lighting: night with a sweeping beacon; the lighthouse beam is the dominant bright directional source cutting across dark sea, while small deck lamps give warm localized pools; high contrast inside the beam, low ambient elsewhere.
+Old Docking Walkway — Lighting: dusk/night with amber lights; warm lamp pools and varnished timber glints create local highlights and deep shadows; reflections in puddles produce color streaks—medium localized contrast.
+Bay Steps in Rain‑Mist — Lighting: rain‑mist morning or dusk; diffused, soft light with halos around any lamps; wet stone micro‑speculars but generally low contrast because of scattering.
+Fog‑Shrouded Paddy Path — Lighting: heavy low mist at dawn; diffuse, even light with very low contrast; any shafts are soft and ephemeral.
+Vined Swing Frame in the Park — Lighting: dappled day light through leaves; pockets of sun and soft shadow patterns on swing and ground; medium micro contrast on textured surfaces.
+Dimly Lit Coastal Trail — Lighting: late dusk with sparse distant lamps; low ambient, silhouettes against horizon glow, with light pooling conditionally where lamps are present—low overall contrast with local peaks.
+Mountain‑Rooted Thermal Brook — Lighting: morning with steam; warm thermal steam creates soft diffusion and subtle backlight rim on rock and steam; medium‑low contrast.
+Lavender Field in Violet Night — Lighting: blue hour/twilight with deep violet tonality; low ambient, soft residual light with muted contrast to keep scent mood—consider subtle warm side lamps to add dimensionality.
+Sun‑Spotted Wildflower Slope — Lighting: broken cloud/afternoon; sun patches create bright local highlights on flowers against darker shadowed patches; high local contrast in sun spots.
+Isolated Riverlet Islet — Lighting: calm golden hour or dawn; soft side light through reeds and low ambient with mirror reflections—low‑medium contrast.
+Night‑Rimmed Rooftop Pool — Lighting: night with subtle edge lighting; cool pool edge lights produce calm reflections; ambient city glow softens sky—low to medium localized contrast.
+Lighthouse‑Adjacent Tide Rocks — Lighting: night with sweeping beam or low sun; beam produces hard bright line across wet stone; high local contrast in beam path, low elsewhere.
+Stone Tea Table Beside the Stream — Lighting: soft morning or dappled afternoon; gentle even illumination and delicate micro highlights on wet stone; low contrast.
+Timbered Canopy Hallway — Lighting: slatted roof/day; narrow bright bands of sun and deep shadow strips between timbers produce graphic high‑contrast stripes.
+Fogged River Embankment — Lighting: thick morning fog; forms dissolve into vapor with distant lights softened to glowing pearls—very low contrast.
+Half‑Buried Shells on the Shore — Lighting: low sun or early morning; shells catch inner sheen and micro speculars under warm light—moderate micro contrast.
+Afternoon Vineyard Pergola — Lighting: afternoon dappled light under pergola; moving leaf shadows across ground and vines produce moderate localized contrast.
+Moonwashed White‑Walled Alley — Lighting: clear full moon night; pale walls bounce cool moonlight uniformly giving a serene low‑contrast glow.
+Coastal Highway Overlook — Lighting: dusk with passing beams; vehicle headlights and low sunset glow combine to create moving highlights and soft long shadows—medium dynamic contrast.
+Under‑Bridge Green Patch — Lighting: patchy sun around bridge; sharp bright spots filtered into deep shade under span—high local contrast at edges.
+Night‑Blooming Conservatory — Lighting: interior artificial lamps at night; bright warm/neutral grow lights make colors pop against dark exterior—high local contrast.
+Dusk‑Outlined Fishing Boats — Lighting: dusk; last light creates warm riming on hulls with long linear shadows—medium contrast.
+Fog‑Lit Old Cemetery Path — Lighting: evening fog with lamplight; haloed light around lamps, stone names softened into low‑contrast forms—moody, low overall contrast.
+Pine‑Ocean’s Midnight Murmur — Lighting: midnight with faint moon or starlight; cool low ambient with needles throwing soft rhythmic shadows; very low contrast.
+Promontory Sunrise Deck — Lighting: sunrise; first pale strip of morning light, cool to warm transition, crisp horizon and medium contrast as light grows.
+Quiet Cherry Blossom Tunnel — Lighting: soft filtered daylight or golden hour; petals and blushtones lit softly with low contrast and gentle diffusion.
+Timbered Boardwalk Ends / Old Docking Walkway variations — Lighting: dusk with warm amber highlights; wood grain warm and tactile; strong local contrast near lights, softer as you step away.
+Midnight Botanica — Lighting: greenhouse lit at night from inside; bright interior light yields high local contrast, leaves and glass catch speculars, steam/ humidity softens edges.
+Ancient Fig Under a Lamp — Lighting: night with single overhead lamp; strong warm localized pool, crisp shadow edges immediately outside the light; high local contrast.
+Old Train Car by the River — Lighting: dusk/night with interior lamp spill and window reflections; warm interior vs cool exterior creates clear color temperature separation—medium contrast.
+Small Fishing Hamlet at Dusk — Lighting: dusk with warm window rectangles and sparse lanterns; local warm contrast and low ambient.
+Tidal Cliff Observation Deck — Lighting: daytime or sunset; spray catches highlights and creates micro speculars, choose sun angle to control drama and contrast.
+Misty Bamboo Raft Channel — Lighting: dawn/dusk mist with lamp glow; vapor softens and diffuses light creating low contrast with shimmering highlights on droplets.
+Grape Arbor Twilight Walk — Lighting: twilight with dense canopy; residual sky provides cool fill, small warm lamps add depth—low ambient overall, medium local contrast.
+Pastoral Outskirts with Faint Lights — Lighting: night with distant homestands; very low ambient with faint warm points on horizon—low contrast overall.
+Sunlit Stone Forest — Lighting: late afternoon sun; golden textures and strong warm directional light; medium‑high contrast and deep shadows between pillars.
+Littoral Beacon Path — Lighting: night with spaced lamps; warm pools of light marking path and cool ocean ambient below—medium localized contrast.
+Mooring Under Starlight — Lighting: starry night without moon; ultra‑low ambient with very faint starlight reflections on water—very low contrast.
+Mossy River Stone Seat — Lighting: dappled canopy light; soft green‑filtered illumination with low contrast and yielding textures.
+Lily‑Pond Platform — Lighting: dusk/night with night‑bloom scent and fireflies; low ambient, small bioluminescent/ firefly points and micro specular highlights on water—low contrast with bright pinpoints.
+Mountain Pavilion Bend — Lighting: clear morning/late day; panoramic directional light with crisp atmospheric clarity and medium‑high contrast.
+Sunset on the Old Bridge Railing — Lighting: sunset; warm iron and copper tones with strong directional rim light; medium‑high contrast.
+Rain‑Fresh Flowerbed Bench — Lighting: post‑rain diffuse daylight; saturated petals and raindrop micro highlights with low global contrast.
+Ivy‑Draped Ancient Gate — Lighting: dappled light with narrow slivers of sun; soft warm highlights and deep green shadows—medium micro contrast.
+Timber Boardwalk at Sundown — Lighting: warm late sun; long slatted shadows and glowing grain—medium contrast.
+Nighttime Greenhouse Roofline — Lighting: interior bright grow lights at night; plants luminous from within and humidity softening outlines—high localized contrast.
+Meandering River Bend — Lighting: afternoon or golden hour; warm wrinkles of light and soft shore shadows—medium contrast.
+Neon‑Reflected Rain‑Slick Street — Lighting: night with neon; saturated color casts in puddles, high chromatic contrast, strong speculars.
+Hilltop Windmills at Dusk — Lighting: dusk; rotors silhouetted against fading sky and slow moving shadow bands across terrain—medium contrast.
+Sunflower Field Beyond the City — Lighting: midday or late day sun; vibrant gold faces to the sun with medium‑high contrast and strong directional light.
+Birchwood Under Moonlight — Lighting: full moon; white trunks shimmer against dark undergrowth with cool tonality—low to medium contrast.
+Stone Steps by an Old Café — Lighting: evening lamplight and river murmur; warm localized pools with soft reflective surfaces—medium localized contrast.
+Island Cave Mouth — Lighting: cave interior dark vs bright exterior; exterior sun/sea acts as strong silhouette backlight—high threshold contrast.
+Flower Market at Dusk — Lighting: evening market lights and fading daylight; warm stall lights and colorful goods create high localized color and contrast.
