@@ -119,6 +119,14 @@ They automatically use native FP8 tensor-core linears on supported GPUs;
 other devices convert the scaled weights to the compute dtype. The existing
 `--fp8-backend` option applies to MOSS as well.
 
+`Moody-Moss-Mix-V4.1_00001__clean-{fp8,int8_convrot}.safetensors` uses its
+published V2 compatibility recipe instead of the official SFT defaults:
+25-step Euler with the beta scheduler, CFG 3, full-model positive/negative CFG,
+and 3-megapixel framings snapped to multiples of 32. In Studio, selecting this
+checkpoint automatically switches to those sampling and framing defaults.
+Other MOSS finetunes continue to use the official 50-step `moss` schedule and
+negative block-22 skip.
+
 MOSS currently supports BF16/FP16/FP32 resident inference, seeded batches, and
 the existing nondiffusion enhancements (including SeedVR2, model upscale,
 DLSS5NR, cleanup and restoration). FP32 noise, CFG accumulation, Euler updates

@@ -363,9 +363,11 @@ export interface ModelBackend {
   default_cfg: number;
   minimum_cfg?: number | null;
   fixed_steps?: number | null;
+  sampling_profile?: string;
   default_sampler: Sampler;
   default_scheduler: Scheduler;
   lora_formats: string[];
+  sizes?: SizePresetOption[];
   resolution: {
     multiple: number;
     max_dimension: number;

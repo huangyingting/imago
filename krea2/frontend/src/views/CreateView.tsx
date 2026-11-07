@@ -548,7 +548,8 @@ function CreateViewComponent({
   const recipeSwitchCancelRef = useRef<HTMLButtonElement>(null);
   const recipeManagementCancelRef = useRef<HTMLButtonElement>(null);
   const restoreRecipeFocusRef = useRef(false);
-  const standardSizes = options?.sizes ?? [];
+  const deploymentSizes = options?.sizes ?? [];
+  const standardSizes = selectedBackend?.sizes ?? deploymentSizes;
   const visualRelayModes = useMemo(
     () => composeVisualRelayModes(locale, options?.visual_relay_modes),
     [locale, options?.visual_relay_modes],
@@ -588,7 +589,7 @@ function CreateViewComponent({
         presetSizes &&
         matchingSize(presetSizes, values.width, values.height),
     );
-  const sizes =
+  const sizes = selectedBackend?.sizes ??
     selectedEnhancementPreset?.sizes ?? carriedPresetSizes ?? standardSizes;
   const selectedSize = matchingSize(sizes, values.width, values.height);
   const toggleSettings = (group: StudioSettingsGroup) => {
@@ -781,17 +782,25 @@ function CreateViewComponent({
       const nextBackend = typeof value === "string" ? options?.model_backends?.[value] : undefined;
       const backendId = (model: string) => options?.model_backends?.[model]?.id
         ?? (isMossDmdModel(model) ? "moss_image_dmd" : isMossModel(model) ? "moss_image" : "krea2");
+      const samplingProfile = (model: string) =>
+        options?.model_backends?.[model]?.sampling_profile ?? "";
       const backendChanged = typeof value === "string"
         && backendId(value) !== backendId(latestValuesRef.current.model);
-      if (field === "model" && typeof value === "string" && backendChanged) {
+      const samplingProfileChanged = typeof value === "string"
+        && samplingProfile(value) !== samplingProfile(latestValuesRef.current.model);
+      if (field === "model" && typeof value === "string" && (backendChanged || samplingProfileChanged)) {
         const moss = isMossModel(value);
         const withoutCfg = nextBackend
           ? !nextBackend.guidance_modes.includes("cfg")
           : isMossDmdModel(value);
+        const nextSizes = nextBackend?.sizes ?? deploymentSizes;
+        const remapped = remapFraming(latestValuesRef.current, sizes, nextSizes);
         dispatchForm({
           type: "patch-fields",
           values: {
             model: value,
+            width: remapped.width,
+            height: remapped.height,
             steps: String(nextBackend?.default_steps ?? (moss && !withoutCfg ? 50 : 8)),
             cfg: String(nextBackend?.default_cfg ?? (moss && !withoutCfg ? 3 : 1)),
             sampler: nextBackend?.default_sampler ?? (moss ? "euler" : "er_sde"),
@@ -813,13 +822,16 @@ function CreateViewComponent({
         setVisualGuidanceSource("off");
         setStructureReference(null);
       } else if (field === "mossWorkflow" && (value === "standard" || value === "two-pass")) {
+        const standardSteps = selectedBackend?.default_steps ?? 50;
+        const standardSampler = selectedBackend?.default_sampler ?? "euler";
+        const standardScheduler = selectedBackend?.default_scheduler ?? "moss";
         dispatchForm({
           type: "patch-fields",
           values: {
             mossWorkflow: value,
-            steps: value === "two-pass" ? "25" : "50",
-            sampler: value === "two-pass" ? "er_sde" : "euler",
-            scheduler: value === "two-pass" ? "beta" : "moss",
+            steps: value === "two-pass" ? "25" : String(standardSteps),
+            sampler: value === "two-pass" ? "er_sde" : standardSampler,
+            scheduler: value === "two-pass" ? "beta" : standardScheduler,
           },
         });
       } else {
@@ -827,7 +839,13 @@ function CreateViewComponent({
       }
       setSubmitError(null);
     },
-    [defaults?.params.decode_vae, options?.model_backends],
+    [
+      defaults?.params.decode_vae,
+      deploymentSizes,
+      options?.model_backends,
+      selectedBackend,
+      sizes,
+    ],
   );
 
   const setStyleReferenceMode = useCallback(

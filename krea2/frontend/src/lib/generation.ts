@@ -2552,10 +2552,12 @@ export function validateGenerationForm(
   const enhancement = validateEnhancement(values, errors);
   if (moss) {
     const unsupported = "MOSS-Image-SFT does not support Krea-only features.";
+    const expectedSampler = twoPass ? "er_sde" : context.backend?.default_sampler ?? "euler";
+    const expectedScheduler = twoPass ? "beta" : context.backend?.default_scheduler ?? "moss";
     if (values.performanceMode !== "standard") errors.performanceMode = unsupported;
     if (values.variationMode !== "stable") errors.variationMode = unsupported;
-    if (values.sampler !== (twoPass ? "er_sde" : "euler")) errors.sampler = unsupported;
-    if (values.scheduler !== (twoPass ? "beta" : "moss")) errors.scheduler = unsupported;
+    if (values.sampler !== expectedSampler) errors.sampler = unsupported;
+    if (values.scheduler !== expectedScheduler) errors.scheduler = unsupported;
     if (values.loras.some((entry) => entry.strength !== 0)) errors.loras = unsupported;
     if (values.tiledRedrawEnabled) errors.tiledRedrawEnabled = unsupported;
     if (values.anatomyReview) errors.anatomyReview = unsupported;
@@ -2564,11 +2566,9 @@ export function validateGenerationForm(
     if (context.identityEnabled) errors.identity = unsupported;
     if (context.structureControlReference) errors.structureControl = unsupported;
     if (context.styleReferenceEnabled) errors.styleReference = unsupported;
-    if (Number(values.width) % 16 || Number(values.height) % 16) {
-      errors.dimensions = "MOSS-Image-SFT dimensions must be multiples of 16.";
-    }
-    if (twoPass && (Number(values.width) % 32 || Number(values.height) % 32)) {
-      errors.dimensions = "MOSS two-pass dimensions must be multiples of 32.";
+    const multiple = context.backend?.resolution.multiple ?? (twoPass ? 32 : 16);
+    if (Number(values.width) % multiple || Number(values.height) % multiple) {
+      errors.dimensions = `MOSS-Image-SFT dimensions must be multiples of ${multiple}.`;
     }
   }
   const hasErrors = Object.keys(errors).length > 0;

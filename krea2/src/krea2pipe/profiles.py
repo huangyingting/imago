@@ -173,6 +173,24 @@ _IDENTITY_EDIT = {
 }
 
 _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
+    "moss-image-moody-v2": {
+        1: BaseProfile(
+            name="moss-image-moody-v2",
+            revision=1,
+            description="Moody MOSS V4.1 single-pass V2 compatibility recipe",
+            values={
+                **_BASE_VALUES,
+                "dit-model": "Moody-Moss-Mix-V4.1_00001__clean-fp8.safetensors",
+                "megapixels": 3.0,
+                "multiple-of": 32,
+                "steps": 25,
+                "cfg": 3.0,
+                "sampler": "euler",
+                "scheduler": "beta",
+                "loras": [],
+            },
+        ),
+    },
     "moss-image-sft-two-pass": {
         1: BaseProfile(
             name="moss-image-sft-two-pass",

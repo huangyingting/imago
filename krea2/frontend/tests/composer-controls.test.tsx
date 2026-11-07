@@ -438,6 +438,72 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
+  it("applies the Moody V2 sampling and 3 MP framing profile", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const model = "Moody-Moss-Mix-V4.1_00001__clean-fp8.safetensors";
+    const harness = await mount({
+      ...DEFAULTS,
+      options: {
+        ...OPTIONS,
+        models: [...OPTIONS.models, model],
+        model_backends: {
+          [model]: {
+            ...mossBackend,
+            sampling_profile: "moody-v2",
+            default_steps: 25,
+            default_cfg: 3,
+            default_sampler: "euler",
+            default_scheduler: "beta",
+            fixed_steps: 25,
+            schedulers: ["beta"],
+            resolution: {
+              ...mossBackend.resolution,
+              multiple: 32,
+            },
+            sizes: [
+              {
+                ratio: "3:2",
+                label: "Photo",
+                width: 2176,
+                height: 1440,
+                orientation: "landscape",
+              },
+              {
+                ratio: "9:16",
+                label: "Portrait Widescreen",
+                width: 1344,
+                height: 2368,
+                orientation: "portrait",
+              },
+            ],
+          },
+        },
+      },
+    });
+    await openMenu(harness, "model");
+    await chooseOption(harness, model.replace(/\.safetensors$/, ""));
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(true);
+    expect(harness.container.querySelector("#size-preset")?.textContent).toContain("3:2");
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      model,
+      width: 2176,
+      height: 1440,
+      steps: 25,
+      cfg: 3,
+      sampler: "euler",
+      scheduler: "beta",
+      moss_workflow: "standard",
+    });
+    await openMenu(harness, "moss-workflow");
+    await chooseOption(harness, "Two-pass (experimental)");
+    await openMenu(harness, "moss-workflow");
+    await chooseOption(harness, "Standard");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
+    harness.unmount();
+  });
+
   it("switches between standard MOSS and managed eight-step DMD", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
