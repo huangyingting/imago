@@ -56,7 +56,7 @@ from .http_api import (
     ImageCatalog,
     RuntimeStatus,
 )
-from .idle_prompt import PromptGenerator, load_bundled_generator
+from .idle_prompt import TemplatePromptGenerator, load_bundled_generator
 from .int8 import INT8_BACKENDS
 from .labels import LabelStore
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
@@ -179,7 +179,7 @@ class IdleJobScheduler:
         state_dir: str | os.PathLike,
         output_dir: str | os.PathLike = "media/idle",
     ) -> None:
-        self._generator: PromptGenerator = load_bundled_generator(prompt_seed)
+        self._generator: TemplatePromptGenerator = load_bundled_generator(prompt_seed)
         self._state_path = Path(state_dir).expanduser() / IDLE_STATE_FILE
         self._output_dir = os.fspath(Path(output_dir).expanduser())
         self._last_job_id: str | None = None

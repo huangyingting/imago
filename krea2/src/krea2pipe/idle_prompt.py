@@ -534,29 +534,75 @@ def _seed_paths(config_dir: Path, pattern: object) -> list[Path]:
     return paths
 
 
-def load_bundled_generator(seed: int | None = None) -> PromptGenerator:
-    """Load the packaged wldga seed archive and wildcard configuration."""
+class TemplatePromptGenerator:
+    """Expand the bundled fashion templates without invoking external tools."""
 
-    config_path = ROOT / "config.json"
-    config = _load_config(config_path)
-    replacements = config.get("replacements", {})
-    if not isinstance(replacements, dict):
-        raise PromptError("config 'replacements' must be an object")
-    women = _config_int(config, "women", 1)
-    men = _config_int(config, "men", 0)
-    if women + men > 1:
-        group_replacements = config.get("group_replacements", {})
-        if not isinstance(group_replacements, dict):
-            raise PromptError("config 'group_replacements' must be an object")
-        replacements = {**replacements, **group_replacements}
-    return PromptGenerator(
-        _seed_paths(ROOT, config.get("seeds")),
-        _config_path(ROOT, config.get("wildcards"), "wildcards"),
-        replacements=replacements,
-        women=women,
-        men=men,
-        seed=seed,
+    _wildcard = re.compile(r"__seductive/([a-z][a-z0-9_]*)__")
+    _choice = re.compile(r"\{([^{}]+)\}")
+    _subject = (
+        "A photograph of exactly one beautiful, sexy 28-year-old adult "
+        "Chinese woman, the sole subject."
     )
+
+    def __init__(self, directory: Path, seed: int | None = None) -> None:
+        self.random = random.Random(seed)
+        self.wildcards = WildcardCatalog(directory, self.random)
+        try:
+            lines = (directory / "prompt.md").read_text(
+                encoding="utf-8"
+            ).splitlines()
+        except OSError as error:
+            raise PromptError(f"cannot read prompt templates: {error}") from error
+        self.templates = tuple(
+            line.strip()
+            for line in lines
+            if not line.lstrip().startswith(("#", "*", "`"))
+            and self._wildcard.search(line)
+        )
+        if not self.templates:
+            raise PromptError("no idle prompt templates found")
+        for template in self.templates:
+            for name in self._wildcard.findall(template):
+                self.wildcards._load(name)
+
+    def _expand(self, template: str) -> str:
+        for _attempt in range(32):
+            choice = self._choice.search(template)
+            if choice:
+                options = choice[1].split("|")
+                if any(not option.strip() for option in options):
+                    raise PromptError("empty idle template choice")
+                template = (
+                    template[:choice.start()]
+                    + self.random.choice(options)
+                    + template[choice.end():]
+                )
+                continue
+            if self._wildcard.search(template):
+                template = self._wildcard.sub(
+                    lambda match: self.wildcards.choose(match[1]),
+                    template,
+                )
+                continue
+            if "__" in template or "{" in template or "}" in template:
+                raise PromptError("unresolved idle template syntax")
+            return " ".join(template.split())
+        raise PromptError("idle template expansion exceeded its depth limit")
+
+    def generate(self, count: int) -> Iterator[str]:
+        if count < 1:
+            raise PromptError("count must be at least 1")
+        for _ in range(count):
+            prompt = self._expand(self.random.choice(self.templates))
+            yield (
+                f"{self._subject} {prompt} "
+                "Tasteful, non-explicit fashion photography; intimate areas "
+                "remain fully covered by opaque clothing. No nudity or other people."
+            )
+
+
+def load_bundled_generator(seed: int | None = None) -> TemplatePromptGenerator:
+    return TemplatePromptGenerator(ROOT / "seductive", seed)
 
 
 def build_parser() -> argparse.ArgumentParser:
