@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/huangyingting/t2i",
+  "revision": "cc02eabf837f7b25aea1ee784acc87b5c239271e",
+  "directory": "prompts/support/wildcards/seductive",
+  "changes": "179 explicit or age-ambiguous catalog entries excluded; all 12 positive templates retained; camera clauses removed because the source directory has no camera.txt."
+}

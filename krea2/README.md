@@ -1574,9 +1574,17 @@ idle-prompt-seed = "random"
 media-dir = "/data/krea2/media"
 ```
 
-The packaged archive contains all 18 `wldga` JSONL seed batches (87,680
-templates) and its wildcard catalogs. It does not depend on a checkout under a
-user home directory. Each idle prompt is assembled locally, assigned a
+Idle generation uses the 12 positive templates from
+`huangyingting/t2i/prompts/support/wildcards/seductive/prompt.md` and their
+20 wildcard catalogs, bundled in `src/krea2pipe/idle_prompt_data/seductive/`.
+Explicit entries are excluded from the imported catalogs. Each template is
+equally likely; `{a|b}` choices and `__seductive/name__` wildcards are expanded
+locally. The upstream directory has no `camera.txt`, so its camera clauses are
+omitted rather than borrowing another catalog. The sole subject is always a
+beautiful, sexy 28-year-old adult Chinese woman in non-explicit fashion
+photography with covered intimate areas.
+It does not depend on a checkout under a user home directory or network access.
+Each idle prompt is assembled locally, assigned a
 concrete 64-bit image seed, and submitted through the existing durable job
 contract into the dedicated
 `state-dir/.krea2pipe-idle-job-queue.sqlite3` FIFO. Its images are written
@@ -1585,11 +1593,10 @@ job history. An integer `idle-prompt-seed` makes the prompt and image-seed
 sequence repeatable within a service run; `"random"` starts a new sequence
 after each restart.
 
-The built-in generator applies the original mappings
-`composition=composition`, `main.camera_angle=viewpoints`, and
-`main.pose=suggestive_poses` to every idle prompt. These are equivalent to the
-three corresponding `promptgen.py --wildcard` arguments; no external command
-or repository is invoked.
+Generation and enhancement settings come from the service's current default
+recipe; unsaved Studio changes do not affect idle generation. The legacy JSONL
+generator remains available through `python -m krea2pipe.idle_prompt` but is no
+longer used by the idle scheduler.
 
 Only one idle job is queued at a time. Submitted jobs and source/theme work
 always take priority over a queued idle job. Work that arrives during an active
