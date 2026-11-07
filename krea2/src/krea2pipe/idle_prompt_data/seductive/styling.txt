@@ -1,4 +1,5 @@
 Classic Femme Fatale: red lip, winged liner, black lace dress, cigarette holder prop, noir lighting, black+red palette.
+Modern Minimalist Seduction: wet-look hair, clean skin, nude lip, oversized blazer, no bra, cool neutral palette.
 Bohemian Siren: loose waves, flower crown, crochet bikini, layered jewelry, sunset lighting, warm earth tones.
 Cyberpunk Vixen: neon graphic liner, sleek bob, latex bodysuit, LED accessories, neon city background, blue+pink palette.
 Vintage Pin-up: victory rolls, red lip, polka dot lingerie, high heels, bright studio lighting, pastel+red palette.
@@ -7,6 +8,7 @@ Ethereal Nymph: messy braid, glitter makeup, sheer flowing dress, nature backgro
 Office Siren: pencil skirt, silk blouse unbuttoned, glasses, messy bun, office background, cool blue+grey palette.
 Luxury Boudoir: silk robe, diamond jewelry, champagne glass, satin sheets, warm lamp light, gold+cream palette.
 Sporty Spice: crop top, biker shorts, high ponytail, sweat sheen, gym background, harsh lighting, neon+black palette.
+Artistic Nude: body paint, abstract poses, dramatic shadows, studio background, monochrome palette.
 Retro Glamour: finger waves, fur stole, satin gown, diamond earrings, spotlight, gold+black palette.
 Beach Babe: salt spray hair, bronzed skin, bikini, sunglasses, ocean background, natural sunlight, blue+sand palette.
 Urban Streetwear: oversized hoodie, fishnets, sneakers, beanie, graffiti background, street lights, gritty palette.
@@ -17,6 +19,7 @@ Vampire Queen: fangs, blood red lip, pale skin, victorian dress, castle backgrou
 Bond Girl: sequin gown, gun prop, sleek hair, casino background, glamorous lighting, gold+silver palette.
 Rockstar Girlfriend: leather jacket, band tee, messy hair, smudged liner, backstage background, stage lights, black+red palette.
 Country Cutie: plaid shirt tied, denim shorts, cowboy boots, hat, barn background, golden hour, warm brown+blue palette.
+Schoolgirl Chic: plaid skirt, white shirt, knee socks, glasses, library background, soft light, navy+white palette.
 Maid Service: french maid outfit, feather duster, knee highs, headband, bedroom background, bright light, black+white palette.
 Nurse Ratched: vintage nurse uniform, cap, red lip, syringe prop, hospital background, clinical light, white+red palette.
 Police Officer: uniform shirt open, hat, handcuffs, sunglasses, car background, flashing lights, blue+black palette.
