@@ -99,7 +99,11 @@ from .loaders import (
 )
 from .metadata import manifest_from_image, read_generation_manifest
 from .profiles import enhancement_preset_options, get_base_profile
-from .resolution import aspect_ratio_presets, resolve_dimensions
+from .resolution import (
+    aspect_ratio_presets,
+    megapixel_aspect_ratio_presets,
+    resolve_dimensions,
+)
 from .recipes import (
     Recipe,
     RecipeStore,
@@ -253,21 +257,52 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     diffusion_models = available_generation_models(cfg.model_root)
     from .backends.registry import descriptor_for
     from .bundles import backend_for_model
+    from .moss_profiles import standard_moss_profile
     from .planning import capabilities_for
 
     model_backends = {}
     for model in diffusion_models:
         backend_id = backend_for_model(cfg.model_root, model)
         contracts = capabilities_for(backend_id)
+        profile = standard_moss_profile(model) if backend_id == "moss_image" else None
+        if profile is not None:
+            excluded = (
+                "denoise.moss-image"
+                if profile.profile_id == "moody-v2"
+                else "denoise.moss-image-moody-v2"
+            )
+            contracts = {
+                capability_id: contract
+                for capability_id, contract in contracts.items()
+                if capability_id != excluded
+            }
         exact_steps = {
             contract.exact_steps for contract in contracts.values()
             if contract.slot == "denoise"
         }
-        model_backends[model] = {
+        model_backend = {
             **descriptor_for(backend_id).as_json(),
             "capabilities": list(contracts),
             "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
         }
+        if profile is not None:
+            model_backend.update(
+                sampling_profile=profile.profile_id,
+                default_steps=profile.steps,
+                default_cfg=profile.cfg,
+                default_sampler=profile.sampler,
+                default_scheduler=profile.scheduler,
+            )
+            if profile.profile_id == "moody-v2":
+                model_backend["fixed_steps"] = profile.steps
+                model_backend["resolution"] = {
+                    **model_backend["resolution"],
+                    "multiple": profile.multiple,
+                }
+                model_backend["sizes"] = megapixel_aspect_ratio_presets(
+                    profile.megapixels, profile.multiple,
+                )
+        model_backends[model] = model_backend
     decode_vaes = available_models("vae", cfg.model_root)
     structure_control_models_by_mode = {
         mode: [

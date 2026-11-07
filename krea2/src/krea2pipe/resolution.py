@@ -170,3 +170,30 @@ def aspect_ratio_presets(
             }
         )
     return presets
+
+
+def megapixel_aspect_ratio_presets(
+    megapixels: float,
+    multiple: int = PRESET_MULTIPLE,
+) -> list[dict[str, object]]:
+    """Describe every framing at a shared pixel budget."""
+    presets: list[dict[str, object]] = []
+    for label, (width_ratio, height_ratio) in ASPECT_RATIOS.items():
+        ratio, _, name = label.partition(" ")
+        width, height = resolve_dimensions(ratio, megapixels, multiple)
+        presets.append(
+            {
+                "ratio": ratio,
+                "label": name.strip("()") or ratio,
+                "width": width,
+                "height": height,
+                "orientation": (
+                    "square"
+                    if width_ratio == height_ratio
+                    else "landscape"
+                    if width_ratio > height_ratio
+                    else "portrait"
+                ),
+            }
+        )
+    return presets

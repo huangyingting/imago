@@ -6,19 +6,21 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
-from krea2pipe import loaders, workflow
+from krea2pipe import http_api, loaders, workflow
 from krea2pipe.backends.configuration import RuntimeEnvironment
 from krea2pipe.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
 from krea2pipe.bundles import declared_bundle
 from krea2pipe.jobs import InvalidJobRequest, JobParameters
 from krea2pipe.metadata import build_generation_manifest
 from krea2pipe.models.moss_image import MOSSImageTransformer, moss_sigmas
+from krea2pipe.moss_profiles import is_moody_v2_model
 from krea2pipe.planning import resolve_execution_plan
 from krea2pipe.recipes import InvalidRecipeRequest, RecipeStore, normalize_settings
 from krea2pipe.validation import validate_models, validate_settings
 
 MODEL_NAME = "moss_image_sft"
 DMD_NAME = "moss_image_sft_dmd"
+MOODY_V2_NAME = "Moody-Moss-Mix-V4.1_00001__clean-fp8.safetensors"
 
 
 def install_shared_bundle(root, bundle_id):
@@ -502,6 +504,141 @@ def single_file_checkpoint(path, *, fused=True, quantized=False, fp8=None, prefi
     path.parent.mkdir(parents=True, exist_ok=True)
     save_file({prefix + key: value.contiguous() for key, value in state.items()}, path)
     return model
+
+
+def test_moody_v2_profile_is_filename_specific_and_keeps_other_finetunes_official(shared_bundle):
+    assert is_moody_v2_model(MOODY_V2_NAME)
+    assert is_moody_v2_model(
+        r"converted\Moody-Moss-Mix-V4.1_00001__clean-int8_convrot.safetensors"
+    )
+    assert not is_moody_v2_model("custom_checkpoint.safetensors")
+
+    path = shared_bundle.parent / MOODY_V2_NAME
+    single_file_checkpoint(path, shared=True)
+    cfg = moss_config(
+        model_root=str(shared_bundle.parents[1]),
+        dit_model_name=path.name,
+        steps=25,
+        sampler_name="euler",
+        scheduler="beta",
+        width=1_344,
+        height=2_368,
+    )
+    plan = resolve_execution_plan(cfg)
+    assert plan.render.denoise.program_id == "moss-image-moody-v2"
+    assert (
+        plan.render.denoise.steps,
+        plan.render.denoise.sampler,
+        plan.render.denoise.scheduler,
+    ) == (25, "euler", "beta")
+    manifest = build_generation_manifest(
+        cfg, cfg.prompt, 1_344, 2_368, execution_plan=plan,
+    )
+    assert manifest["base"]["moss_image"]["sampling_profile"] == "moody-v2"
+    assert manifest["base"]["moss_image"]["uncond_skip_layers"] == []
+
+    options = http_api._composer_options(cfg)
+    backend = options["model_backends"][path.name]
+    assert (
+        backend["sampling_profile"],
+        backend["default_steps"],
+        backend["default_scheduler"],
+        backend["fixed_steps"],
+        backend["resolution"]["multiple"],
+    ) == ("moody-v2", 25, "beta", 25, 32)
+    portrait = next(item for item in backend["sizes"] if item["ratio"] == "9:16")
+    assert (portrait["width"], portrait["height"]) == (1_344, 2_368)
+
+
+@pytest.mark.parametrize(
+    ("updates", "message"),
+    [
+        ({"steps": 24}, "25 steps"),
+        ({"scheduler": "moss"}, "scheduler=beta"),
+        ({"sampler_name": "er_sde"}, "sampler=euler"),
+        ({"width": 1_328}, "multiples of 32"),
+    ],
+)
+def test_moody_v2_rejects_settings_from_the_official_moss_profile(updates, message):
+    cfg = moss_config(
+        dit_model_name=MOODY_V2_NAME,
+        steps=25,
+        scheduler="beta",
+        width=1_344,
+        height=2_368,
+    )
+    with pytest.raises(ValueError, match=message):
+        resolve_execution_plan(replace(cfg, **updates))
+
+
+def test_selecting_moody_v2_applies_its_defaults_and_restores_them_after_two_pass(shared_bundle):
+    path = shared_bundle.parent / MOODY_V2_NAME
+    single_file_checkpoint(path, shared=True)
+    base = moss_config(model_root=str(shared_bundle.parents[1]))
+    selected = JobParameters(model=path.name).apply_recipe(base, "portrait")
+    assert (
+        selected.steps,
+        selected.cfg,
+        selected.sampler_name,
+        selected.scheduler,
+    ) == (25, 3, "euler", "beta")
+    two_pass = JobParameters(moss_workflow="two-pass").apply_recipe(
+        selected, "portrait",
+    )
+    assert (
+        two_pass.steps,
+        two_pass.sampler_name,
+        two_pass.scheduler,
+    ) == (25, "er_sde", "beta")
+    restored = JobParameters(moss_workflow="standard").apply_recipe(
+        two_pass, "portrait",
+    )
+    assert (
+        restored.steps,
+        restored.sampler_name,
+        restored.scheduler,
+    ) == (25, "euler", "beta")
+
+
+def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle):
+    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
+    pipe = MossRuntime(model_config(
+        RuntimeEnvironment.from_config(cfg),
+        resolve_execution_plan(cfg),
+    ))
+    calls = []
+
+    def dit(latent, timestep, cond, *, skip_layers=()):
+        calls.append((float(timestep), skip_layers))
+        return torch.zeros_like(latent)
+
+    pipe._dit = dit
+    pipe._vae = SimpleNamespace(
+        bn=SimpleNamespace(
+            running_var=torch.ones(128),
+            running_mean=torch.zeros(128),
+        ),
+        config=SimpleNamespace(batch_norm_eps=0),
+        decode=lambda z, **kwargs: (torch.zeros(1, 3, 32, 32),),
+    )
+    conditioning = torch.zeros(1, 3, 16)
+    pipe.sample(
+        conditioning,
+        conditioning,
+        width=32,
+        height=32,
+        steps=25,
+        cfg=3,
+        seed=42,
+        scheduler="beta",
+        uncond_skip_layers=(),
+    )
+    assert len(calls) == 50
+    assert calls[0] == (1_000.0, ())
+    assert calls[1] == (1_000.0, ())
+    assert calls[2][0] == pytest.approx(998.1868, abs=1e-3)
+    assert calls[3][0] == pytest.approx(998.1868, abs=1e-3)
+    assert {skip_layers for _timestep, skip_layers in calls} == {()}
 
 
 @pytest.mark.parametrize("prefix", ["", "diffusion_model.", "model.diffusion_model."])

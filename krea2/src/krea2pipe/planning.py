@@ -240,6 +240,13 @@ MOSS_IMAGE_CAPABILITIES = {
         exact_sampler="euler", exact_scheduler="moss",
         allows_creative_adapters=False,
     ),
+    "denoise.moss-image-moody-v2": CapabilityContract(
+        "denoise.moss-image-moody-v2", 1, "denoise",
+        "Moody MOSS V2 Euler/beta sampling with full-model CFG",
+        allowed_conditioning=("text",),
+        exact_sampler="euler", exact_scheduler="beta", exact_steps=25,
+        allows_creative_adapters=False,
+    ),
     "denoise.moss-image-two-pass": CapabilityContract(
         "denoise.moss-image-two-pass", 1, "denoise",
         "MOSS ER-SDE coarse generation and 2x latent refinement",
@@ -259,7 +266,12 @@ MOSS_IMAGE_CAPABILITIES = {
 MOSS_IMAGE_DMD_CAPABILITIES = {
     **{
         key: contract for key, contract in MOSS_IMAGE_CAPABILITIES.items()
-        if key not in {"guidance.cfg", "denoise.moss-image", "denoise.moss-image-two-pass"}
+        if key not in {
+            "guidance.cfg",
+            "denoise.moss-image",
+            "denoise.moss-image-moody-v2",
+            "denoise.moss-image-two-pass",
+        }
     },
     "denoise.moss-image-dmd-8": CapabilityContract(
         "denoise.moss-image-dmd-8", 1, "denoise",
