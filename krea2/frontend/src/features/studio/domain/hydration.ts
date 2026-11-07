@@ -7,6 +7,7 @@ import {
 import type {
   ComposerOptions,
   GenerationDefaults,
+  ModelBackend,
   Recipe,
   VisualRelayMode,
   VisualRelayPresetOption,
@@ -49,6 +50,7 @@ export function formFromDefaults(
   defaults: GenerationDefaults,
 ): GenerationFormValues {
   const params = defaults.params;
+  const backend = defaults.options.model_backends?.[params.model];
   const sourcePrefix =
     params.visual_relay_source_prefix ?? current.visualRelaySourcePrefix;
   const targetPrefix =
@@ -70,7 +72,7 @@ export function formFromDefaults(
       ),
     ),
     model: params.model,
-    decodeVae: isMossModel(params.model) || params.scheduler === "moss" || params.moss_workflow === "two-pass" ? "" : params.decode_vae ?? current.decodeVae,
+    decodeVae: (backend ? !backend.backend_params.includes("decode_vae") : isMossModel(params.model) || params.scheduler === "moss") || params.moss_workflow === "two-pass" ? "" : params.decode_vae ?? current.decodeVae,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,
@@ -119,6 +121,7 @@ export function formFromRecipe(
   recipe: Recipe,
   presets?: ComposerOptions["visual_relay_presets"],
   defaultDecodeVae?: string,
+  backend?: ModelBackend,
 ): GenerationFormValues {
   const params = recipe.params;
   const sourcePrefix =
@@ -133,11 +136,11 @@ export function formFromRecipe(
     width: String(params.width),
     height: String(params.height),
     steps: String(
-      params.performance_mode === "fast" ? 4 : clampSteps(params.steps, params.model, undefined, params.scheduler, params.moss_workflow),
+      params.performance_mode === "fast" ? 4 : clampSteps(params.steps, params.model, backend, params.scheduler, params.moss_workflow),
     ),
     seed: String(params.seed),
     model: params.model,
-    decodeVae: isMossModel(params.model) || params.scheduler === "moss" || params.moss_workflow === "two-pass" ? "" : params.decode_vae ?? defaultDecodeVae ?? current.decodeVae,
+    decodeVae: (backend ? !backend.backend_params.includes("decode_vae") : isMossModel(params.model) || params.scheduler === "moss") || params.moss_workflow === "two-pass" ? "" : params.decode_vae ?? defaultDecodeVae ?? current.decodeVae,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,
