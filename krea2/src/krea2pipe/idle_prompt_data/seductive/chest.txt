@@ -40,6 +40,7 @@ Tassel necklace
 Fringe necklace
 Chain fringe bib
 Body chain
+Breast chain
 Sternum chain
 Chest drape chain
 Shoulder-to-bust chain
@@ -85,6 +86,9 @@ Tassel pasties
 Feather pasties
 Metallic pasties
 Lace pasties
+Nipple shields (decorative)
+Magnetic breast jewelry
+Clip-on nipple jewelry
 Adhesive rhinestones
 Adhesive pearls
 Body gems
