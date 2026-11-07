@@ -1419,9 +1419,17 @@ class JobParameters:
         }
         from .backends.registry import descriptor_for
         from .bundles import backend_for_model
+        from .moss_profiles import moss_profile, standard_moss_profile
 
+        selected_model = self.model or base.dit_model_name
         current_backend = backend_for_model(base.model_root, base.dit_model_name)
-        selected_backend = backend_for_model(base.model_root, self.model or base.dit_model_name)
+        selected_backend = backend_for_model(base.model_root, selected_model)
+        moss_profile_changed = (
+            selected_backend == current_backend == "moss_image"
+            and self.model is not None
+            and standard_moss_profile(selected_model).profile_id
+            != standard_moss_profile(base.dit_model_name).profile_id
+        )
         if self.model is not None and selected_backend != current_backend:
             descriptor = descriptor_for(selected_backend)
             updates.update(
@@ -1452,12 +1460,15 @@ class JobParameters:
         selected_workflow = self.moss_workflow or updates.get("moss_workflow", base.moss_workflow)
         if selected_backend == "moss_image" and (
             selected_workflow != base.moss_workflow
-            or selected_backend != current_backend and selected_workflow == "two-pass"
+            or selected_backend != current_backend
+            or moss_profile_changed
         ):
+            profile = moss_profile(selected_model, selected_workflow)
             updates.update(
-                steps=25 if selected_workflow == "two-pass" else 50,
-                sampler_name="er_sde" if selected_workflow == "two-pass" else "euler",
-                scheduler="beta" if selected_workflow == "two-pass" else "moss",
+                steps=profile.steps,
+                cfg=profile.cfg,
+                sampler_name=profile.sampler,
+                scheduler=profile.scheduler,
             )
         for name in (
             "seed",

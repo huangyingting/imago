@@ -16,6 +16,7 @@ from torch import Tensor, nn
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
 from ...memory_admission import GIB, weights_reservation
+from ...moss_profiles import standard_moss_profile
 from ...residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from ..base import RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
@@ -179,7 +180,12 @@ class MossRuntime:
         ).last_hidden_state
 
     @torch.inference_mode()
-    def sample(self, positive: Tensor, negative: Tensor | None, *, width: int, height: int, steps: int, cfg: float, seed: int, batch_size: int = 1, passes: tuple[DenoisePassPlan, ...] = ()) -> Tensor:
+    def sample(
+        self, positive: Tensor, negative: Tensor | None, *, width: int, height: int,
+        steps: int, cfg: float, seed: int, batch_size: int = 1,
+        scheduler: str = "moss", uncond_skip_layers: tuple[int, ...] = (22,),
+        passes: tuple[DenoisePassPlan, ...] = (),
+    ) -> Tensor:
         from ...models.moss_image import moss_sigmas
 
         if self.models.dmd and (steps != 8 or cfg != 1 or negative is not None):
@@ -198,11 +204,23 @@ class MossRuntime:
                 (batch_size, 128, height // 16, width // 16),
                 generator=torch.Generator("cpu").manual_seed(seed), dtype=torch.float32,
             ).to(self.models.device)
-            sigmas = moss_sigmas(steps).to(self.models.device)
+            if scheduler == "moss":
+                sigmas = moss_sigmas(steps)
+            elif scheduler == "beta":
+                from ... import sampling
+                from .sampling import MossFlowSampling
+
+                sigmas = sampling.calculate_sigmas(MossFlowSampling(), scheduler, steps)
+            else:
+                raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
+            sigmas = sigmas.to(self.models.device)
             for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
                 prediction = self.dit(noise, sigma * 1000, positive).float()
                 if cfg != 1:
-                    uncond = self.dit(noise, sigma * 1000, negative, skip_layers=(22,)).float()
+                    uncond = self.dit(
+                        noise, sigma * 1000, negative,
+                        skip_layers=uncond_skip_layers,
+                    ).float()
                     prediction = uncond + cfg * (prediction - uncond)
                 noise = noise + (next_sigma - sigma) * prediction
         if self._vae is None:
@@ -292,6 +310,8 @@ class MossRenderSession:
     steps: int
     cfg: float
     batch_size: int = 1
+    scheduler: str = "moss"
+    uncond_skip_layers: tuple[int, ...] = (22,)
     passes: tuple[DenoisePassPlan, ...] = ()
 
     def sample(self, seed: int) -> Tensor:
@@ -299,6 +319,8 @@ class MossRenderSession:
             self.conditioning, self.negative_conditioning, width=self.width,
             height=self.height, steps=self.steps, cfg=self.cfg, seed=seed,
             batch_size=self.batch_size,
+            scheduler=self.scheduler,
+            uncond_skip_layers=self.uncond_skip_layers,
             passes=self.passes,
         )
 
@@ -320,14 +342,32 @@ class MossBackend:
     def generation_metadata(self, cfg, plan=None):
         model = plan.render.foundation.model if plan is not None else cfg.dit_model_name
         bundle = resolve_bundle(cfg, model, self.descriptor.backend_id)
+        profile = standard_moss_profile(model)
+        moody_v2 = (
+            plan is not None
+            and plan.render.denoise.program_id == "moss-image-moody-v2"
+        ) or cfg.moss_workflow == "standard" and profile.profile_id == "moody-v2"
         protocol = {
             "revision": bundle.requirements["revision"],
             "shift": 5.0,
-            "uncond_skip_layers": [] if self.descriptor.variant == "dmd" or cfg.moss_workflow == "two-pass" else [22],
+            "uncond_skip_layers": (
+                []
+                if self.descriptor.variant == "dmd"
+                or cfg.moss_workflow == "two-pass"
+                or moody_v2
+                else [22]
+            ),
             "max_sequence_length": 4096,
             "noise_dtype": "float32",
             "vae_dtype": "float32",
             "workflow": cfg.moss_workflow,
+            "sampling_profile": (
+                "dmd"
+                if self.descriptor.variant == "dmd"
+                else "two-pass"
+                if cfg.moss_workflow == "two-pass"
+                else profile.profile_id
+            ),
         }
         if cfg.moss_workflow == "two-pass":
             from ...planning import resolve_execution_plan
@@ -442,6 +482,8 @@ class MossBackend:
         return MossRenderSession(
             runtime, positive, negative, request.prompt, request.width,
             request.height, denoise.steps, denoise.cfg, request.cfg.batch_size,
+            denoise.scheduler,
+            () if denoise.program_id == "moss-image-moody-v2" else (22,),
             denoise.passes,
         )
 

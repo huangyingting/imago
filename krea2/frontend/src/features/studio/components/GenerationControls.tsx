@@ -53,9 +53,14 @@ export function GenerationControls({
     ? backend.capabilities.includes("denoise.explore-8")
     : !moss;
   const cfgAvailable = backend ? backend.guidance_modes.includes("cfg") : !dmd;
+  const moodyV2 = backend?.sampling_profile === "moody-v2";
   const decodeVaeAvailable = backend ? backend.backend_params.includes("decode_vae") : !moss;
-  const samplers = moss ? [twoPass ? "er_sde" : "euler"] as const : backend?.samplers ?? SAMPLERS;
-  const schedulers = moss ? [twoPass ? "beta" : "moss"] as const : backend?.schedulers ?? SCHEDULERS.filter((scheduler) => scheduler !== "moss");
+  const samplers = moss
+    ? [twoPass ? "er_sde" : backend?.default_sampler ?? "euler"] as const
+    : backend?.samplers ?? SAMPLERS;
+  const schedulers = moss
+    ? [twoPass ? "beta" : backend?.default_scheduler ?? "moss"] as const
+    : backend?.schedulers ?? SCHEDULERS.filter((scheduler) => scheduler !== "moss");
   const fixedMode = values.performanceMode === "fast" ? "Fast"
     : values.variationMode === "explore" ? "Explore" : null;
   const steps = fixedMode === "Fast" ? 4 : fixedMode === "Explore" ? 8
@@ -71,6 +76,7 @@ export function GenerationControls({
     : c("Filename or model ID only; paths are not accepted.");
   const stepsHint = twoPass ? c("Experimental: 12 coarse steps, 2x latent resize, then 16 refinement steps. Requested size is the refined image size.")
     : dmd ? c("MOSS DMD: 8 steps, no CFG, Euler, shift 5.")
+    : moodyV2 ? c("Moody MOSS V2: 25 steps, CFG 3, Euler, beta schedule, 3 MP.")
     : moss ? c("MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.")
     : fixedMode
     ? c("{mode} uses a fixed sampling program.", { mode: c(fixedMode) })

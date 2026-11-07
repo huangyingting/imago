@@ -8,6 +8,7 @@ from krea2pipe.resolution import (
     PRESET_MULTIPLE,
     aspect_ratio_presets,
     expected_output_dimensions,
+    megapixel_aspect_ratio_presets,
     preset_dimensions,
     resolve_dimensions,
 )
@@ -51,6 +52,22 @@ def test_the_catalogue_covers_the_requested_framings():
     offered = {preset["ratio"] for preset in aspect_ratio_presets()}
 
     assert {"1:1", "2:3", "3:2", "16:9", "9:16", "3:5", "5:3"} <= offered
+
+
+def test_megapixel_presets_match_comfy_resolution_selector():
+    presets = {
+        preset["ratio"]: preset
+        for preset in megapixel_aspect_ratio_presets(3, 32)
+    }
+
+    assert (presets["9:16"]["width"], presets["9:16"]["height"]) == (
+        1_344,
+        2_368,
+    )
+    assert (presets["3:2"]["width"], presets["3:2"]["height"]) == (
+        2_176,
+        1_440,
+    )
 
 
 def test_presets_are_labelled_and_oriented():
