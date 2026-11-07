@@ -504,6 +504,56 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
+  it("submits Moody defaults and recipes without inheriting a hidden Krea decoder", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const model = "Moody-Moss-Mix-V4.1_00001__clean-fp8.safetensors";
+    const params: GenerationDefaults["params"] = {
+      ...DEFAULTS.params, model, steps: 25, cfg: 3,
+      width: 1440, height: 2176,
+      sampler: "euler", scheduler: "beta", moss_workflow: "standard",
+      decode_vae: "qwen_image_vae.safetensors", loras: [],
+    };
+    const recipe: Recipe = {
+      id: "moody", name: "Moody", description: "", params,
+      output: { subdir: "", format: "jpg" }, created_at: "", updated_at: "",
+    };
+    vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes: [recipe], total: 1, default_recipe_id: recipe.id,
+      original_recipe_id: "default",
+    });
+    const harness = await mount({
+      ...DEFAULTS, params, default_recipe_id: recipe.id,
+      options: {
+        ...OPTIONS, models: [...OPTIONS.models, model],
+        model_backends: {
+          [model]: {
+            ...mossBackend, default_steps: 25, fixed_steps: 25,
+            default_cfg: 3, default_scheduler: "beta", schedulers: ["beta"],
+            resolution: { ...mossBackend.resolution, multiple: 32 },
+          },
+        },
+      },
+    });
+    expect(harness.container.querySelector("#decode-vae")).toBeNull();
+    await promptAndSubmit(harness);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[0]?.[0]?.params).not.toHaveProperty("decode_vae");
+    await openMenu(harness, "model");
+    await chooseOption(harness, "krea2-flux");
+    await harness.act(() => {
+      [...harness.container.querySelectorAll<HTMLButtonElement>(".recipe-bar__actions button")]
+        .find((button) => button.textContent?.includes("Discard changes"))
+        ?.click();
+    });
+    await promptAndSubmit(harness);
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submit.mock.calls[1]?.[0]?.params).toMatchObject({
+      model, steps: 25, cfg: 3, sampler: "euler", scheduler: "beta",
+    });
+    expect(submit.mock.calls[1]?.[0]?.params).not.toHaveProperty("decode_vae");
+    harness.unmount();
+  });
+
   it("switches between standard MOSS and managed eight-step DMD", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
@@ -2017,6 +2067,8 @@ describe("Composer multiline prompt queue", () => {
     });
 
     expect(submit).not.toHaveBeenCalled();
+    expect(harness.container.querySelector(".composer__error-summary")?.textContent)
+      .toContain("Prompt must be at most 32,768 characters.");
     expect(harness.container.querySelector("#prompt-error")?.textContent)
       .toContain("Line 2");
     harness.unmount();
@@ -2597,6 +2649,8 @@ describe("Configuration sections", () => {
       .toBe(false);
     expect(harness.container.querySelector("#generation-advanced")?.hasAttribute("hidden"))
       .toBe(false);
+    expect(harness.container.querySelector(".composer__error-summary")?.textContent)
+      .toContain("CFG must be greater than zero.");
     expect(harness.container.querySelectorAll('.settings-section__toggle[aria-expanded="true"]'))
       .toHaveLength(1);
     expect(document.activeElement?.id).toBe("cfg");

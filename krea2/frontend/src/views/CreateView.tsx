@@ -1759,6 +1759,8 @@ function CreateViewComponent({
         : INITIAL_GENERATION_FORM,
       recipe,
       visualRelayPresets,
+      undefined,
+      options?.model_backends?.[recipe.params.model],
     ),
     ...(recipe.id === originalRecipeId && restoredSeedRef.current !== null
       ? { seed: restoredSeedRef.current }
@@ -1878,6 +1880,7 @@ function CreateViewComponent({
         recipe,
         visualRelayPresets,
         defaultDecodeVae,
+        options?.model_backends?.[recipe.params.model],
       ),
       ...(recipe.id === originalRecipeId &&
       restoredSeedRef.current !== null
@@ -2858,6 +2861,7 @@ function CreateViewComponent({
               <span>
                 {configurationError ??
                   submitError ??
+                  Object.values(validation.errors)[0] ??
                   c("Review the highlighted fields before generating.")}
               </span>
             </div>
