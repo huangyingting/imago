@@ -62,7 +62,7 @@ MOSS_IMAGE_DESCRIPTOR = BackendDescriptor(
     resolution=ResolutionPolicy(multiple=16),
     backend_params=("model", "steps", "seed", "cfg", "loras", "moss_workflow"),
     samplers=("euler", "er_sde"),
-    schedulers=("moss", "beta"),
+    schedulers=("moss", "beta", "simple"),
     default_sampler="euler",
     default_scheduler="moss",
     default_steps=50,

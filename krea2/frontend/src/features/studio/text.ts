@@ -377,6 +377,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "MOSS-Image-SFT：50 步，CFG 3，Euler，偏移 5。",
   "Moody MOSS V2: 25 steps, CFG 3, Euler, beta schedule, 3 MP.":
     "Moody MOSS V2：25 步，CFG 3，Euler，beta 调度，3 MP。",
+  "PornMaster MOSS V2: 25 steps, CFG 2.5, ER-SDE, simple schedule, 1 MP.":
+    "PornMaster MOSS V2：25 步，CFG 2.5，ER-SDE，simple 调度，1 MP。",
   "MOSS DMD: 8 steps, no CFG, Euler, shift 5.":
     "MOSS DMD：8 步，无 CFG，Euler，偏移 5。",
   "Content to avoid": "要避免的内容",

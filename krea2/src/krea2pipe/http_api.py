@@ -266,15 +266,14 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         contracts = capabilities_for(backend_id)
         profile = standard_moss_profile(model) if backend_id == "moss_image" else None
         if profile is not None:
-            excluded = (
-                "denoise.moss-image"
-                if profile.profile_id == "moody-v2"
-                else "denoise.moss-image-moody-v2"
-            )
+            selected_denoise = {
+                f"denoise.{profile.program_id}",
+                "denoise.moss-image-two-pass",
+            }
             contracts = {
                 capability_id: contract
                 for capability_id, contract in contracts.items()
-                if capability_id != excluded
+                if contract.slot != "denoise" or capability_id in selected_denoise
             }
         exact_steps = {
             contract.exact_steps for contract in contracts.values()
@@ -293,7 +292,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 default_sampler=profile.sampler,
                 default_scheduler=profile.scheduler,
             )
-            if profile.profile_id == "moody-v2":
+            if profile.profile_id != "official-v2":
                 model_backend["fixed_steps"] = profile.steps
                 model_backend["resolution"] = {
                     **model_backend["resolution"],

@@ -173,6 +173,24 @@ _IDENTITY_EDIT = {
 }
 
 _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
+    "moss-image-pornmaster-v2": {
+        1: BaseProfile(
+            name="moss-image-pornmaster-v2",
+            revision=1,
+            description="PornMaster MOSS V2 easy T2I 25-step compatibility recipe",
+            values={
+                **_BASE_VALUES,
+                "dit-model": "PornMaster_Moss_MIX_V2_int8_convrot.safetensors",
+                "megapixels": 1.0,
+                "multiple-of": 16,
+                "steps": 25,
+                "cfg": 2.5,
+                "sampler": "er_sde",
+                "scheduler": "simple",
+                "loras": [],
+            },
+        ),
+    },
     "moss-image-moody-v2": {
         1: BaseProfile(
             name="moss-image-moody-v2",

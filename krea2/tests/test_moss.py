@@ -13,7 +13,7 @@ from krea2pipe.bundles import declared_bundle
 from krea2pipe.jobs import InvalidJobRequest, JobParameters
 from krea2pipe.metadata import build_generation_manifest
 from krea2pipe.models.moss_image import MOSSImageTransformer, moss_sigmas
-from krea2pipe.moss_profiles import is_moody_v2_model
+from krea2pipe.moss_profiles import is_moody_v2_model, is_pornmaster_v2_model
 from krea2pipe.planning import resolve_execution_plan
 from krea2pipe.recipes import InvalidRecipeRequest, RecipeStore, normalize_settings
 from krea2pipe.validation import validate_models, validate_settings
@@ -21,6 +21,7 @@ from krea2pipe.validation import validate_models, validate_settings
 MODEL_NAME = "moss_image_sft"
 DMD_NAME = "moss_image_sft_dmd"
 MOODY_V2_NAME = "Moody-Moss-Mix-V4.1_00001__clean-fp8.safetensors"
+PORNMASTER_V2_NAME = "PornMaster_Moss_MIX_V2_int8_convrot.safetensors"
 
 
 def install_shared_bundle(root, bundle_id):
@@ -639,6 +640,136 @@ def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle)
     assert calls[2][0] == pytest.approx(998.1868, abs=1e-3)
     assert calls[3][0] == pytest.approx(998.1868, abs=1e-3)
     assert {skip_layers for _timestep, skip_layers in calls} == {()}
+
+
+def test_pornmaster_v2_profile_matches_easy_t2i_workflow(shared_bundle):
+    assert is_pornmaster_v2_model(PORNMASTER_V2_NAME)
+    assert is_pornmaster_v2_model(
+        r"moss\PornMaster_Moss_MIX_V2_int8_convrot.safetensors"
+    )
+    assert not is_pornmaster_v2_model("pornmasterKrea2_v25Turbo_bf16.safetensors")
+
+    path = shared_bundle.parent / PORNMASTER_V2_NAME
+    single_file_checkpoint(path, quantized=True, shared=True)
+    cfg = moss_config(
+        model_root=str(shared_bundle.parents[1]),
+        dit_model_name=path.name,
+        steps=25,
+        cfg=2.5,
+        sampler_name="er_sde",
+        scheduler="simple",
+        width=832,
+        height=1_248,
+    )
+    plan = resolve_execution_plan(cfg)
+    assert plan.render.denoise.program_id == "moss-image-pornmaster-v2"
+    assert (
+        plan.render.denoise.steps,
+        plan.render.denoise.cfg,
+        plan.render.denoise.sampler,
+        plan.render.denoise.scheduler,
+    ) == (25, 2.5, "er_sde", "simple")
+    manifest = build_generation_manifest(
+        cfg, cfg.prompt, 832, 1_248, execution_plan=plan,
+    )
+    protocol = manifest["base"]["moss_image"]
+    assert protocol["sampling_profile"] == "pornmaster-v2"
+    assert protocol["uncond_skip_layers"] == [22]
+    assert protocol["uncond_skip_percent_range"] == [0.0, 0.5]
+
+    backend = http_api._composer_options(cfg)["model_backends"][path.name]
+    assert (
+        backend["sampling_profile"],
+        backend["default_steps"],
+        backend["default_cfg"],
+        backend["default_sampler"],
+        backend["default_scheduler"],
+        backend["fixed_steps"],
+        backend["resolution"]["multiple"],
+    ) == ("pornmaster-v2", 25, 2.5, "er_sde", "simple", 25, 16)
+    portrait = next(item for item in backend["sizes"] if item["ratio"] == "2:3")
+    assert (portrait["width"], portrait["height"]) == (832, 1_248)
+
+
+@pytest.mark.parametrize(
+    ("updates", "message"),
+    [
+        ({"steps": 24}, "25 steps"),
+        ({"scheduler": "moss"}, "scheduler=simple"),
+        ({"sampler_name": "euler"}, "sampler=er_sde"),
+        ({"width": 824}, "multiples of 16"),
+    ],
+)
+def test_pornmaster_v2_rejects_incompatible_sampling(
+    shared_bundle, updates, message,
+):
+    path = shared_bundle.parent / PORNMASTER_V2_NAME
+    single_file_checkpoint(path, quantized=True, shared=True)
+    cfg = moss_config(
+        model_root=str(shared_bundle.parents[1]),
+        dit_model_name=PORNMASTER_V2_NAME,
+        steps=25,
+        cfg=2.5,
+        sampler_name="er_sde",
+        scheduler="simple",
+        width=832,
+        height=1_248,
+    )
+    with pytest.raises(ValueError, match=message):
+        resolve_execution_plan(replace(cfg, **updates))
+
+
+def test_pornmaster_v2_uses_simple_sigmas_er_sde_and_early_negative_skip(shared_bundle, monkeypatch):
+    from krea2pipe import sampling
+
+    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
+    pipe = MossRuntime(model_config(
+        RuntimeEnvironment.from_config(cfg),
+        resolve_execution_plan(cfg),
+    ))
+    calls = []
+
+    def dit(latent, timestep, cond, *, skip_layers=()):
+        calls.append((float(timestep.reshape(-1)[0]), skip_layers))
+        return torch.zeros_like(latent)
+
+    def sample(velocity, noise, latent, sigmas, sampler, model_sampling, **kwargs):
+        assert sampler == "er_sde"
+        assert len(sigmas) == 26
+        assert float(sigmas[13]) == pytest.approx(0.8219178)
+        for sigma in sigmas[:-1]:
+            velocity(noise, sigma.reshape(1))
+        return latent
+
+    monkeypatch.setattr(sampling, "sample", sample)
+    pipe._dit = dit
+    pipe._vae = SimpleNamespace(
+        bn=SimpleNamespace(
+            running_var=torch.ones(128),
+            running_mean=torch.zeros(128),
+        ),
+        config=SimpleNamespace(batch_norm_eps=0),
+        decode=lambda z, **kwargs: (torch.zeros(1, 3, 32, 32),),
+    )
+    conditioning = torch.zeros(1, 3, 16)
+    pipe.sample(
+        conditioning,
+        conditioning,
+        width=32,
+        height=32,
+        steps=25,
+        cfg=2.5,
+        seed=42,
+        sampler="er_sde",
+        scheduler="simple",
+        uncond_skip_layers=(22,),
+        uncond_skip_start_percent=0.0,
+        uncond_skip_end_percent=0.5,
+    )
+    negative_calls = calls[1::2]
+    assert len(negative_calls) == 25
+    assert [skip for _sigma, skip in negative_calls].count((22,)) == 13
+    assert [skip for _sigma, skip in negative_calls].count(()) == 12
 
 
 @pytest.mark.parametrize("prefix", ["", "diffusion_model.", "model.diffusion_model."])
