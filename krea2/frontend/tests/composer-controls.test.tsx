@@ -554,6 +554,57 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
+  it("applies the PornMaster V2 Easy T2I sampling and 1 MP framing profile", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const model = "PornMaster_Moss_MIX_V2_int8_convrot.safetensors";
+    const harness = await mount({
+      ...DEFAULTS,
+      options: {
+        ...OPTIONS,
+        models: [...OPTIONS.models, model],
+        model_backends: {
+          [model]: {
+            ...mossBackend,
+            sampling_profile: "pornmaster-v2",
+            default_steps: 25,
+            default_cfg: 2.5,
+            default_sampler: "er_sde",
+            default_scheduler: "simple",
+            fixed_steps: 25,
+            samplers: ["er_sde"],
+            schedulers: ["simple"],
+            sizes: [
+              {
+                ratio: "2:3",
+                label: "Portrait Photo",
+                width: 832,
+                height: 1248,
+                orientation: "portrait",
+              },
+            ],
+          },
+        },
+      },
+    });
+    await openMenu(harness, "model");
+    await chooseOption(harness, model.replace(/\.safetensors$/, ""));
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("2.5");
+    expect(harness.container.querySelector("#size-preset")?.textContent).toContain("2:3");
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
+      model,
+      width: 832,
+      height: 1248,
+      steps: 25,
+      cfg: 2.5,
+      sampler: "er_sde",
+      scheduler: "simple",
+      moss_workflow: "standard",
+    });
+    harness.unmount();
+  });
+
   it("switches between standard MOSS and managed eight-step DMD", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({

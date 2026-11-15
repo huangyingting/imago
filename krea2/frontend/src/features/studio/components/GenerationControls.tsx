@@ -54,6 +54,7 @@ export function GenerationControls({
     : !moss;
   const cfgAvailable = backend ? backend.guidance_modes.includes("cfg") : !dmd;
   const moodyV2 = backend?.sampling_profile === "moody-v2";
+  const pornmasterV2 = backend?.sampling_profile === "pornmaster-v2";
   const decodeVaeAvailable = backend ? backend.backend_params.includes("decode_vae") : !moss;
   const samplers = moss
     ? [twoPass ? "er_sde" : backend?.default_sampler ?? "euler"] as const
@@ -77,6 +78,7 @@ export function GenerationControls({
   const stepsHint = twoPass ? c("Experimental: 12 coarse steps, 2x latent resize, then 16 refinement steps. Requested size is the refined image size.")
     : dmd ? c("MOSS DMD: 8 steps, no CFG, Euler, shift 5.")
     : moodyV2 ? c("Moody MOSS V2: 25 steps, CFG 3, Euler, beta schedule, 3 MP.")
+    : pornmasterV2 ? c("PornMaster MOSS V2: 25 steps, CFG 2.5, ER-SDE, simple schedule, 1 MP.")
     : moss ? c("MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.")
     : fixedMode
     ? c("{mode} uses a fixed sampling program.", { mode: c(fixedMode) })

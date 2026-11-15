@@ -247,6 +247,13 @@ MOSS_IMAGE_CAPABILITIES = {
         exact_sampler="euler", exact_scheduler="beta", exact_steps=25,
         allows_creative_adapters=False,
     ),
+    "denoise.moss-image-pornmaster-v2": CapabilityContract(
+        "denoise.moss-image-pornmaster-v2", 1, "denoise",
+        "PornMaster MOSS V2 ER-SDE/simple with early negative layer-22 skipping",
+        allowed_conditioning=("text",),
+        exact_sampler="er_sde", exact_scheduler="simple", exact_steps=25,
+        allows_creative_adapters=False,
+    ),
     "denoise.moss-image-two-pass": CapabilityContract(
         "denoise.moss-image-two-pass", 1, "denoise",
         "MOSS ER-SDE coarse generation and 2x latent refinement",
@@ -270,6 +277,7 @@ MOSS_IMAGE_DMD_CAPABILITIES = {
             "guidance.cfg",
             "denoise.moss-image",
             "denoise.moss-image-moody-v2",
+            "denoise.moss-image-pornmaster-v2",
             "denoise.moss-image-two-pass",
         }
     },
