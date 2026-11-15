@@ -16,7 +16,7 @@ from torch import Tensor, nn
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
 from ...memory_admission import GIB, weights_reservation
-from ...moss_profiles import standard_moss_profile
+from ...moss_profiles import moss_profile
 from ...residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from ..base import RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
@@ -183,10 +183,14 @@ class MossRuntime:
     def sample(
         self, positive: Tensor, negative: Tensor | None, *, width: int, height: int,
         steps: int, cfg: float, seed: int, batch_size: int = 1,
-        scheduler: str = "moss", uncond_skip_layers: tuple[int, ...] = (22,),
+        sampler: str = "euler", scheduler: str = "moss",
+        uncond_skip_layers: tuple[int, ...] = (22,),
+        uncond_skip_start_percent: float = 0.0,
+        uncond_skip_end_percent: float = 1.0,
         passes: tuple[DenoisePassPlan, ...] = (),
     ) -> Tensor:
         from ...models.moss_image import moss_sigmas
+        from .sampling import MossFlowSampling
 
         if self.models.dmd and (steps != 8 or cfg != 1 or negative is not None):
             raise ValueError("MOSS DMD requires 8 steps, CFG 1, and no negative conditioning")
@@ -200,29 +204,51 @@ class MossRuntime:
                 raise ValueError("MOSS DMD does not support two-pass sampling")
             noise = self._sample_passes(positive, negative, cfg, seed, batch_size, passes)
         else:
+            model_sampling = MossFlowSampling()
+            sigma_start = model_sampling.percent_to_sigma(uncond_skip_start_percent)
+            sigma_end = model_sampling.percent_to_sigma(uncond_skip_end_percent)
+
+            def skip_layers_for(sigma: Tensor) -> tuple[int, ...]:
+                if not uncond_skip_layers:
+                    return ()
+                if uncond_skip_start_percent <= 0 and uncond_skip_end_percent >= 1:
+                    return uncond_skip_layers
+                value = float(sigma.reshape(-1)[0].detach().cpu())
+                return uncond_skip_layers if sigma_end <= value <= sigma_start else ()
+
+            def velocity(latent: Tensor, sigma: Tensor) -> Tensor:
+                prediction = self.dit(latent, sigma * 1000, positive).float()
+                if cfg != 1:
+                    uncond = self.dit(
+                        latent, sigma * 1000, negative,
+                        skip_layers=skip_layers_for(sigma),
+                    ).float()
+                    prediction = uncond + cfg * (prediction - uncond)
+                return prediction
+
             noise = torch.randn(
                 (batch_size, 128, height // 16, width // 16),
                 generator=torch.Generator("cpu").manual_seed(seed), dtype=torch.float32,
             ).to(self.models.device)
             if scheduler == "moss":
                 sigmas = moss_sigmas(steps)
-            elif scheduler == "beta":
+            elif scheduler in {"beta", "simple"}:
                 from ... import sampling
-                from .sampling import MossFlowSampling
 
                 sigmas = sampling.calculate_sigmas(MossFlowSampling(), scheduler, steps)
             else:
                 raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
             sigmas = sigmas.to(self.models.device)
-            for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
-                prediction = self.dit(noise, sigma * 1000, positive).float()
-                if cfg != 1:
-                    uncond = self.dit(
-                        noise, sigma * 1000, negative,
-                        skip_layers=uncond_skip_layers,
-                    ).float()
-                    prediction = uncond + cfg * (prediction - uncond)
-                noise = noise + (next_sigma - sigma) * prediction
+            if sampler == "euler":
+                for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
+                    noise = noise + (next_sigma - sigma) * velocity(noise, sigma)
+            else:
+                from ... import sampling
+
+                noise = sampling.sample(
+                    velocity, noise, torch.zeros_like(noise), sigmas, sampler,
+                    model_sampling, seed=seed,
+                )
         if self._vae is None:
             from diffusers import AutoencoderKLFlux2
 
@@ -310,8 +336,11 @@ class MossRenderSession:
     steps: int
     cfg: float
     batch_size: int = 1
+    sampler: str = "euler"
     scheduler: str = "moss"
     uncond_skip_layers: tuple[int, ...] = (22,)
+    uncond_skip_start_percent: float = 0.0
+    uncond_skip_end_percent: float = 1.0
     passes: tuple[DenoisePassPlan, ...] = ()
 
     def sample(self, seed: int) -> Tensor:
@@ -319,8 +348,11 @@ class MossRenderSession:
             self.conditioning, self.negative_conditioning, width=self.width,
             height=self.height, steps=self.steps, cfg=self.cfg, seed=seed,
             batch_size=self.batch_size,
+            sampler=self.sampler,
             scheduler=self.scheduler,
             uncond_skip_layers=self.uncond_skip_layers,
+            uncond_skip_start_percent=self.uncond_skip_start_percent,
+            uncond_skip_end_percent=self.uncond_skip_end_percent,
             passes=self.passes,
         )
 
@@ -342,20 +374,19 @@ class MossBackend:
     def generation_metadata(self, cfg, plan=None):
         model = plan.render.foundation.model if plan is not None else cfg.dit_model_name
         bundle = resolve_bundle(cfg, model, self.descriptor.backend_id)
-        profile = standard_moss_profile(model)
-        moody_v2 = (
-            plan is not None
-            and plan.render.denoise.program_id == "moss-image-moody-v2"
-        ) or cfg.moss_workflow == "standard" and profile.profile_id == "moody-v2"
+        profile = moss_profile(model, cfg.moss_workflow)
+        skip_layers = (
+            ()
+            if self.descriptor.variant == "dmd" or cfg.moss_workflow == "two-pass"
+            else profile.uncond_skip_layers
+        )
         protocol = {
             "revision": bundle.requirements["revision"],
             "shift": 5.0,
-            "uncond_skip_layers": (
-                []
-                if self.descriptor.variant == "dmd"
-                or cfg.moss_workflow == "two-pass"
-                or moody_v2
-                else [22]
+            "uncond_skip_layers": list(skip_layers),
+            "uncond_skip_percent_range": (
+                [profile.uncond_skip_start_percent, profile.uncond_skip_end_percent]
+                if skip_layers else []
             ),
             "max_sequence_length": 4096,
             "noise_dtype": "float32",
@@ -474,17 +505,31 @@ class MossBackend:
 
     def prepare_render(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> MossRenderSession:
         denoise = request.plan.render.denoise
+        profile = moss_profile(
+            request.plan.render.foundation.model,
+            request.cfg.moss_workflow,
+        )
         say(f"[1/8] encoding prompt with Qwen3.5 ({self.descriptor.display_name})")
         # Accelerate's meta-initialization hooks are process-global: never prefetch DiT here.
         with stage("text_encode"):
             positive = runtime.encode(request.prompt)
             negative = runtime.encode(request.cfg.negative_prompt) if denoise.cfg != 1 else None
         return MossRenderSession(
-            runtime, positive, negative, request.prompt, request.width,
-            request.height, denoise.steps, denoise.cfg, request.cfg.batch_size,
-            denoise.scheduler,
-            () if denoise.program_id == "moss-image-moody-v2" else (22,),
-            denoise.passes,
+            runtime=runtime,
+            conditioning=positive,
+            negative_conditioning=negative,
+            rendered_prompt=request.prompt,
+            width=request.width,
+            height=request.height,
+            steps=denoise.steps,
+            cfg=denoise.cfg,
+            batch_size=request.cfg.batch_size,
+            sampler=denoise.sampler,
+            scheduler=denoise.scheduler,
+            uncond_skip_layers=profile.uncond_skip_layers,
+            uncond_skip_start_percent=profile.uncond_skip_start_percent,
+            uncond_skip_end_percent=profile.uncond_skip_end_percent,
+            passes=denoise.passes,
         )
 
     def refiner(self, session):

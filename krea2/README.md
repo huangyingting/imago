@@ -127,6 +127,12 @@ checkpoint automatically switches to those sampling and framing defaults.
 Other MOSS finetunes continue to use the official 50-step `moss` schedule and
 negative block-22 skip.
 
+`PornMaster_Moss_MIX_V2_int8_convrot.safetensors` follows its Easy T2I V2
+workflow: 25-step ER-SDE with the simple scheduler, CFG 2.5, 1-megapixel
+framings aligned to 16 pixels, and negative-branch layer 22 skipping only
+during the first half of denoising. Its optional Comfy LoRA manager is empty
+in the supplied workflow, so Studio keeps creative LoRAs disabled.
+
 MOSS currently supports BF16/FP16/FP32 resident inference, seeded batches, and
 the existing nondiffusion enhancements (including SeedVR2, model upscale,
 DLSS5NR, cleanup and restoration). FP32 noise, CFG accumulation, Euler updates

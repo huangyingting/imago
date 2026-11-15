@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ...bundles import template_bundle
-from ...moss_profiles import standard_moss_profile
+from ...moss_profiles import moss_profile
 from ..render_planning import CompiledRender
 
 if TYPE_CHECKING:
@@ -32,31 +32,27 @@ def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
     for feature, enabled in unsupported.items():
         if enabled:
             raise ValueError(f"MOSS-Image-SFT does not support {feature}")
-    two_pass = cfg.moss_workflow == "two-pass"
-    profile = standard_moss_profile(cfg.dit_model_name)
-    if two_pass:
-        if cfg.steps != 25 or cfg.sampler_name != "er_sde" or cfg.scheduler != "beta":
-            raise ValueError("MOSS two-pass requires 25 steps, sampler=er_sde and scheduler=beta")
-    elif (
+    profile = moss_profile(cfg.dit_model_name, cfg.moss_workflow)
+    if (
         cfg.sampler_name != profile.sampler
         or cfg.scheduler != profile.scheduler
-        or profile.profile_id == "moody-v2" and cfg.steps != profile.steps
+        or profile.fixed_steps and cfg.steps != profile.steps
     ):
-        if profile.profile_id == "moody-v2":
-            raise ValueError("Moody MOSS V2 requires 25 steps, sampler=euler and scheduler=beta")
-        raise ValueError("MOSS-Image-SFT requires sampler=euler and scheduler=moss (shift 5)")
+        steps = f"{profile.steps} steps, " if profile.fixed_steps else ""
+        raise ValueError(
+            f"{profile.label} requires {steps}sampler={profile.sampler} "
+            f"and scheduler={profile.scheduler}"
+        )
     if dmd:
         if cfg.steps != 8 or cfg.cfg != 1:
             raise ValueError("MOSS DMD requires 8 steps and CFG 1 (no CFG)")
         if cfg.negative_prompt:
             raise ValueError("MOSS DMD does not support negative prompts")
     width, height = cfg.resolve_size()
-    if width % 16 or height % 16:
-        raise ValueError("MOSS-Image-SFT dimensions must be multiples of 16")
-    if two_pass and (width % 32 or height % 32):
-        raise ValueError("MOSS two-pass dimensions must be multiples of 32")
-    if profile.profile_id == "moody-v2" and (width % 32 or height % 32):
-        raise ValueError("Moody MOSS V2 dimensions must be multiples of 32")
+    if width % profile.multiple or height % profile.multiple:
+        raise ValueError(
+            f"{profile.label} dimensions must be multiples of {profile.multiple}"
+        )
 
 
 def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
@@ -66,7 +62,7 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
     adapters = ()
     passes = ()
     two_pass = cfg.moss_workflow == "two-pass"
-    profile = standard_moss_profile(cfg.dit_model_name)
+    profile = moss_profile(cfg.dit_model_name, cfg.moss_workflow)
     if two_pass:
         width, height = cfg.resolve_size()
         passes = (
@@ -96,18 +92,10 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
         conditioning="text",
         roles=(),
         denoise=DenoiseProgram(
-            (
-                "moss-image-dmd-8"
-                if dmd
-                else "moss-image-two-pass"
-                if two_pass
-                else "moss-image-moody-v2"
-                if profile.profile_id == "moody-v2"
-                else "moss-image"
-            ),
+            "moss-image-dmd-8" if dmd else profile.program_id,
             1,
-            "er_sde" if two_pass else profile.sampler,
-            "beta" if two_pass else profile.scheduler,
+            profile.sampler,
+            profile.scheduler,
             cfg.steps,
             cfg.cfg,
             (DenoisePhase(0, cfg.steps),),
