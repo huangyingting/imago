@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically check krea2pipe queues for automatic shutdown
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=krea2-queue-stop.service
+
+[Install]
+WantedBy=timers.target
