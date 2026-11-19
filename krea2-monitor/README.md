@@ -127,6 +127,14 @@ Each service has an independent durable recovery incident. A terminal failure
 or recovery timeout in any critical service creates the aggregate VM lockout
 and deallocates the VM. Operator recovery resets clear all service incidents.
 
+## Automatic queue-empty shutdown
+
+The optional AgentOS queue watcher can stop monitoring and deallocate VMs
+after their pending prompt queues are confirmed empty. It coordinates with
+the scheduled prompt distributor and both monitor control planes. See
+[queue-empty shutdown](docs/queue-empty-shutdown.md) for conditions,
+recovery behavior, and operations.
+
 ## Azure Function management API
 
 The Azure Function exposes Function-key-protected runtime controls without
