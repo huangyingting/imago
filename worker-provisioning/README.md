@@ -156,14 +156,15 @@ capacity for `Standard_NC40ads_H100_v5`.
 `Standard_NC40ads_H100_v5`, four 256 GiB Standard SSD data disks (about 1 TiB
 RAID 0), and a 128 GiB Premium SSD OS disk. It uses `azureuser`, restricts SSH
 to the supplied CIDR, and does not change the OS disk size of other profiles.
-Authenticate as `<operator-account>` in the <tenant-name> tenant, then pass the
-subscription ID that Azure exposes to that account:
+Authenticate as `<operator-account>` in the <tenant-name> tenant. The profile
+defaults to that account's `<subscription-name>` subscription
+(`***REMOVED-SUBSCRIPTION***`); override it with `-SubscriptionId`
+if necessary:
 
 ```powershell
 az login --tenant ***REMOVED-TENANT*** --use-device-code
 az account list --query "[].{name:name,id:id,tenant:tenantId}" -o table
 .\worker-provisioning\infra\deploy-vm05.ps1 `
-  -SubscriptionId '<subscription-id>' `
   -SshSourceAddressPrefix '203.0.113.10/32' `
   -SkipModelDownloads
 ```
