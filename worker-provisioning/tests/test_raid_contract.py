@@ -137,6 +137,31 @@ class RaidContractTests(unittest.TestCase):
             "value = $DataDiskStorageAccountType", DEPLOY
         )
 
+    def test_os_disk_size_is_configurable_without_changing_the_default(self):
+        self.assertIn("param osDiskSizeGB int = 64", BICEP)
+        self.assertIn("diskSizeGB: osDiskSizeGB", BICEP)
+        self.assertIn("output osDiskSizeGB int = osDiskSizeGB", BICEP)
+        self.assertIn("[int]$OsDiskSizeGB = 64", DEPLOY)
+        self.assertIn("osDiskSizeGB = @{ value = $OsDiskSizeGB }", DEPLOY)
+
+    def test_vm05_deployment_profile_pins_requested_disk_sizes(self):
+        profile = (ROOT / "infra" / "deploy-vm05.ps1").read_text()
+        for expected in (
+            "SubscriptionId = $SubscriptionId",
+            "ResourceGroup = 'VM05'",
+            "Location = 'indonesiacentral'",
+            "VmName = 'VM05'",
+            "VmSize = 'Standard_NC40ads_H100_v5'",
+            "VmPriority = 'Spot'",
+            "DataDiskSizeGB = 256",
+            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
+            "OsDiskSizeGB = 128",
+            "AdminUsername = 'azureuser'",
+            "SshSourceAddressPrefix = $SshSourceAddressPrefix",
+            "SkipModelDownloads = $SkipModelDownloads",
+        ):
+            self.assertIn(expected, profile)
+
     def test_vm01_deployment_profile_pins_requested_infrastructure(self):
         expected_values = (
             "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",

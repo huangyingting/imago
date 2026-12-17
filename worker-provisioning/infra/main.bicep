@@ -29,6 +29,11 @@ param dataDiskSizeGB int = 128
 ])
 param dataDiskStorageAccountType string = 'StandardSSD_LRS'
 
+@description('Premium SSD OS disk size in GiB. Azure cannot shrink an existing OS disk.')
+@minValue(30)
+@maxValue(4095)
+param osDiskSizeGB int = 64
+
 @description('Set Standard security type when creating the VM; omit it on updates because Azure treats the property as immutable.')
 param applyStandardSecurityType bool = true
 
@@ -276,7 +281,7 @@ resource workerVm 'Microsoft.Compute/virtualMachines@2024-11-01' = {
         name: '${vmName}-os'
         createOption: 'FromImage'
         deleteOption: 'Delete'
-        diskSizeGB: 64
+        diskSizeGB: osDiskSizeGB
         managedDisk: {
           storageAccountType: 'Premium_LRS'
         }
@@ -315,4 +320,5 @@ output sshPort int = sshPort
 output vmPriority string = vmPriority
 output dataDiskSizeGB int = dataDiskSizeGB
 output dataDiskStorageAccountType string = dataDiskStorageAccountType
+output osDiskSizeGB int = osDiskSizeGB
 output dataDiskLuns array = range(0, dataDiskCount)
