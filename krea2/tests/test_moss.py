@@ -1007,6 +1007,35 @@ def test_single_file_preflight_rejects_bad_weights_without_loading_gpu(tmp_path,
         validate_checkpoint(path)
 
 
+def test_single_file_header_only_int8_is_validated_and_loaded(tmp_path):
+    from safetensors.torch import load_file
+    from krea2pipe.backends.moss_image.checkpoint import load_checkpoint, validate_checkpoint
+
+    path = tmp_path / "finetune.safetensors"
+    single_file_checkpoint(path, quantized=True)
+    state = load_file(path)
+    layers = {}
+    for key in tuple(state):
+        if key.endswith(".comfy_quant"):
+            marker = state.pop(key)
+            layers[key.removesuffix(".comfy_quant")] = json.loads(
+                bytes(marker.tolist()).decode()
+            )
+    save_file(
+        state, path, metadata={"_quantization_metadata": json.dumps({
+            "format_version": "1.0", "layers": layers,
+        })},
+    )
+
+    assert validate_checkpoint(path) == (8, 16, 2)
+    model = load_checkpoint(path, device="cpu", dtype=torch.bfloat16,
+                            int8_backend="convert")
+
+    assert model.layers[0].proj.q.weight.dtype == torch.bfloat16
+    assert model.layers[0].proj.k.weight.dtype == torch.bfloat16
+    assert model.layers[0].proj.v.weight.dtype == torch.bfloat16
+
+
 def test_native_moss_padding_mask_batch_and_skipping():
     torch.manual_seed(4)
     model = tiny_dit()

@@ -930,6 +930,181 @@ def test_int8_convrot_requires_metadata_and_row_scales():
         })
 
 
+@pytest.mark.parametrize("header_prefix", ["", "model.diffusion_model.", "diffusion_model."])
+@pytest.mark.parametrize("state_prefix", ["", "model.diffusion_model.", "diffusion_model."])
+def test_int8_header_metadata_matches_layer_prefixes(header_prefix, state_prefix):
+    from krea2pipe.int8 import extract_int8_convrot
+
+    key = state_prefix + "layer"
+    state = {
+        key + ".weight": torch.ones(8, 16, dtype=torch.int8),
+        key + ".weight_scale": torch.ones(8, 1),
+        "other.weight": torch.ones(8, 16),
+        "other.weight_scale": torch.ones(8, 1),
+    }
+    metadata = {
+        "_quantization_metadata": json.dumps({
+            "format": "int8_convrot",
+            "layers": {
+                header_prefix + "layer": {
+                    "format": "int8_tensorwise",
+                    "convrot": True,
+                    "convrot_groupsize": 4,
+                },
+                header_prefix + "other": {"format": "float8_e4m3fn"},
+            },
+        }),
+    }
+
+    cleaned, specs = extract_int8_convrot(state, metadata)
+
+    assert set(cleaned) == {key + ".weight", "other.weight", "other.weight_scale"}
+    assert set(specs) == {key + ".weight"}
+    assert specs[key + ".weight"].group_size == 4
+    assert torch.equal(specs[key + ".weight"].scale, torch.ones(8, 1))
+
+
+def test_int8_embedded_marker_takes_precedence_over_header_metadata():
+    from krea2pipe.int8 import extract_int8_convrot
+
+    marker = torch.tensor(
+        list(json.dumps({"convrot": True, "convrot_groupsize": 4}).encode()),
+        dtype=torch.uint8,
+    )
+    state = {
+        "layer.weight": torch.ones(8, 16, dtype=torch.int8),
+        "layer.weight_scale": torch.ones(8, 1),
+        "layer.comfy_quant": marker,
+    }
+    metadata = {
+        "layers": {
+            "layer": {"convrot": True, "convrot_groupsize": 16},
+        },
+    }
+
+    cleaned, specs = extract_int8_convrot(state, metadata)
+
+    assert set(cleaned) == {"layer.weight"}
+    assert specs["layer.weight"].group_size == 4
+
+
+@pytest.mark.parametrize(
+    ("payload", "error"),
+    [
+        ("{", "not valid JSON"),
+        ({"format": "int8_convrot"}, "layers must be an object"),
+        ({"layers": []}, "layers must be an object"),
+        ({"layers": {"layer": None}}, "must contain a JSON object"),
+        ({"layers": {"layer": {"format": "int8_tensorwise", "convrot": False}}},
+         "unsupported non-ConvRot INT8"),
+        ({"layers": {"layer": {"format": "int8_unknown", "convrot": True}}},
+         "unsupported INT8 format"),
+        ({"layers": {"layer": {"convrot": True, "convrot_groupsize": 3}}},
+         "invalid ConvRot group size"),
+        ({"layers": {"unrelated": {"convrot": True}}}, "missing ConvRot metadata"),
+    ],
+)
+def test_int8_header_metadata_rejects_invalid_or_missing_layer_config(payload, error):
+    from krea2pipe.int8 import extract_int8_convrot
+
+    state = {
+        "layer.weight": torch.ones(8, 16, dtype=torch.int8),
+        "layer.weight_scale": torch.ones(8, 1),
+    }
+    metadata = {
+        "_quantization_metadata": (
+            payload if isinstance(payload, str) else json.dumps(payload)
+        ),
+    }
+    with pytest.raises(ValueError, match=error):
+        extract_int8_convrot(state, metadata)
+
+
+@pytest.mark.parametrize("backend", ["convert", "kernel"])
+def test_krea2_loads_header_only_int8_checkpoint(tmp_path, monkeypatch, backend):
+    from krea2pipe.int8 import regular_hadamard
+    from krea2pipe.models.dit import Krea2Config, SingleStreamDiT
+
+    model = SingleStreamDiT(Krea2Config(
+        features=128, heads=1, kvheads=1, layers=1,
+        txtdim=160, txtlayers=1, txtheads=20, txtkvheads=20,
+    ))
+    state = model.state_dict()
+    key = "blocks.0.attn.wq.weight"
+    weight = torch.arange(128 * 128).remainder(7).sub(3).to(torch.int8).reshape(128, 128)
+    scale = torch.linspace(0.01, 0.02, 128).reshape(128, 1)
+    state[key] = weight
+    state["blocks.0.attn.wq.weight_scale"] = scale
+    path = tmp_path / "header-int8.safetensors"
+    save_file(
+        {f"model.diffusion_model.{name}": tensor.contiguous()
+         for name, tensor in state.items()},
+        path,
+        metadata={"_quantization_metadata": json.dumps({
+            "format": "int8_convrot",
+            "layers": {
+                f"model.diffusion_model.{key.removesuffix('.weight')}": {
+                    "format": "int8_tensorwise", "convrot": True,
+                    "convrot_groupsize": 4,
+                },
+            },
+        })},
+    )
+
+    if backend == "kernel":
+        monkeypatch.setattr("krea2pipe.int8.resolve_int8_backend", lambda *_args: "kernel")
+    loaded = loaders.load_dit(str(path), device="cpu", dtype=torch.bfloat16,
+                              int8_backend=backend)
+
+    hadamard = regular_hadamard(4, device=torch.device("cpu"), dtype=torch.float32)
+    expected = (
+        (weight.float() * scale).reshape(128, -1, 4) @ hadamard
+    ).reshape(128, 128).to(torch.bfloat16)
+    if backend == "kernel":
+        assert loaded.blocks[0].attn.wq.weight.dtype == torch.int8
+        assert torch.equal(loaded.blocks[0].attn.wq.weight, weight)
+        assert loaded._int8_load_plan.specs[key].group_size == 4
+        assert torch.equal(loaded._int8_load_plan.specs[key].scale, scale)
+    else:
+        assert loaded.blocks[0].attn.wq.weight.dtype == torch.bfloat16
+        assert torch.equal(loaded.blocks[0].attn.wq.weight, expected)
+
+
+def test_header_int8_metadata_survives_component_projection(tmp_path):
+    from krea2pipe.int8 import extract_int8_convrot
+    from krea2pipe.quantization import parse_quantized_checkpoint
+
+    path = tmp_path / "qwen.safetensors"
+    save_file(
+        {
+            "model.language_model.layer.weight": torch.ones(8, 16, dtype=torch.int8),
+            "model.language_model.layer.weight_scale": torch.ones(8, 1),
+            "model.visual.layer.weight": torch.ones(8, 16),
+        },
+        path,
+        metadata={"_quantization_metadata": json.dumps({
+            "format_version": "1.0",
+            "layers": {
+                "model.language_model.layer": {
+                    "format": "int8_tensorwise", "convrot": True,
+                    "convrot_groupsize": 4,
+                },
+            },
+        })},
+    )
+    state = loaders.load_state_dict(str(path))
+    _, direct_specs = extract_int8_convrot(state)
+    checkpoint = parse_quantized_checkpoint(state, label="Qwen", allow_mixed=True)
+    text = checkpoint.select_prefix("model.language_model.", {"layer.weight"})
+    visual = checkpoint.select_prefix("model.visual.", {"layer.weight"})
+
+    assert set(direct_specs) == {"model.language_model.layer.weight"}
+    assert checkpoint.kind == text.kind == "int8"
+    assert set(text.int8_specs) == {"layer.weight"}
+    assert visual.kind == "compute"
+    assert not visual.int8_specs
+
+
 def test_int8_convrot_cpu_conversion_unrotates_weight():
     from krea2pipe.int8 import (
         ConvRotSpec,
