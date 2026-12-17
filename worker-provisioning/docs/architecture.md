@@ -34,7 +34,8 @@ flowchart LR
 - one subnet NSG and one NIC NSG using the same rules;
 - a NIC with dynamic private IP and attached public IP;
 - four empty managed data disks;
-- an Ubuntu 24.04 x64 Gen2 VM with a 64 GiB Premium SSD OS disk; and
+- an Ubuntu 24.04 x64 Gen2 VM with a 64 GiB Premium SSD OS disk by default
+  (configurable, e.g. 128 GiB for VM05); and
 - a system-assigned managed identity.
 
 The default VM priority is Spot with `Deallocate` eviction and `maxPrice: -1`.
