@@ -756,6 +756,17 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Verify the combined ComfyUI Python environment", CUSTOM_NODE_TASKS)
         self.assertIn("- check", CUSTOM_NODE_TASKS)
 
+    def test_optional_kernels_are_constrained_before_dependency_validation(self):
+        self.assertIn("pip\n      - show\n      - kernels", CUSTOM_NODE_TASKS)
+        self.assertIn("failed_when: comfyui_kernels_package.rc not in [0, 1]", CUSTOM_NODE_TASKS)
+        self.assertIn("name: kernels==0.9.0", CUSTOM_NODE_TASKS)
+        self.assertIn("when: comfyui_kernels_package.rc == 0", CUSTOM_NODE_TASKS)
+        self.assertIn("when: comfyui_kernels_constraint.changed", CUSTOM_NODE_TASKS)
+        self.assertLess(
+            CUSTOM_NODE_TASKS.index("name: kernels==0.9.0"),
+            CUSTOM_NODE_TASKS.index("Verify the combined ComfyUI Python environment"),
+        )
+
     def test_custom_node_submodules_ignore_only_untracked_runtime_artifacts(self):
         self.assertEqual(
             CUSTOM_NODE_INSTALL_TASKS.count('"submodule.$name.ignore" untracked'),
