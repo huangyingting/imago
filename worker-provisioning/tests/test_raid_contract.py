@@ -147,6 +147,7 @@ class RaidContractTests(unittest.TestCase):
     def test_vm05_deployment_profile_pins_requested_disk_sizes(self):
         profile = (ROOT / "infra" / "deploy-vm05.ps1").read_text()
         for expected in (
+            "[string]$SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
             "SubscriptionId = $SubscriptionId",
             "ResourceGroup = 'VM05'",
             "Location = 'indonesiacentral'",
