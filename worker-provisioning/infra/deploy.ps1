@@ -29,6 +29,9 @@ param(
     [ValidateSet('Standard_LRS', 'StandardSSD_LRS', 'Premium_LRS')]
     [string]$DataDiskStorageAccountType = 'StandardSSD_LRS',
 
+    [ValidateRange(30, 4095)]
+    [int]$OsDiskSizeGB = 64,
+
     [ValidateSet('azadmin')]
     [string]$AdminUsername = 'azadmin',
 
@@ -401,6 +404,7 @@ $deploymentParameters = [ordered]@{
         dataDiskStorageAccountType = @{
             value = $DataDiskStorageAccountType
         }
+        osDiskSizeGB = @{ value = $OsDiskSizeGB }
         applyStandardSecurityType = @{ value = $applyStandardSecurityType }
         applyBootstrapCustomData = @{ value = $applyBootstrapCustomData }
         adminUsername = @{ value = $AdminUsername }

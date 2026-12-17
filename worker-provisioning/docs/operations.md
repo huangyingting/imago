@@ -75,6 +75,7 @@ Important switches:
 | --- | --- |
 | `VmPriority` | `Spot` by default; `Regular` for capacity-independent runs |
 | `DataDiskSizeGB` | Size of each of four disks |
+| `OsDiskSizeGB` | Premium SSD OS disk size; defaults to 64 GiB |
 | `DataDiskStorageAccountType` | Standard HDD, Standard SSD, or Premium SSD |
 | `SshPrivateKeyFile` | Override private key derived by removing `.pub` |
 | `SshCertificateFile` | Optional OpenSSH user certificate |

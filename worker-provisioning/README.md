@@ -150,6 +150,31 @@ Before running it, authenticate Azure CLI to a tenant in which the configured
 subscription is visible and confirm that Indonesia Central has both quota and
 capacity for `Standard_NC40ads_H100_v5`.
 
+### MLID deployment profile
+
+`infra/deploy-mlid.ps1` provisions `MLID` in Indonesia Central with Spot
+`Standard_NC40ads_H100_v5`, four 256 GiB Standard SSD data disks (about 1 TiB
+RAID 0), and a 128 GiB Premium SSD OS disk. It uses `azadmin`, restricts SSH
+to the supplied CIDR, and does not change the OS disk size of other profiles.
+Authenticate as `ythuang@agentsall.net` in the AgentsAll tenant, then pass the
+subscription ID that Azure exposes to that account:
+
+```powershell
+az login --tenant 421196fc-d252-4284-a460-122585d24c36 --use-device-code
+az account list --query "[].{name:name,id:id,tenant:tenantId}" -o table
+.\worker-provisioning\infra\deploy-mlid.ps1 `
+  -SubscriptionId '<subscription-id>' `
+  -SshSourceAddressPrefix '203.0.113.10/32' `
+  -SkipModelDownloads
+```
+
+`-SkipModelDownloads` is intentional when copying all model assets from AIID
+instead of downloading them: copy `/data/ComfyUI/models/` from AIID to the
+same path on MLID after `/data` is mounted, retaining hidden catalog sidecars.
+Use `rsync -aH --partial --info=progress2` from a host that can reach both VMs,
+then rerun the profile without `-SkipModelDownloads` to verify all assets
+against the manifest (this requires the Civitai and Hugging Face tokens).
+
 ### AISEA2 deployment profile
 
 `infra/deploy-aisea2.ps1` contains the fixed Southeast Asia A100 worker values:
