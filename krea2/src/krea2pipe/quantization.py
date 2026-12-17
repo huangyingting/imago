@@ -32,6 +32,18 @@ _AUTO_MEMORY_RESERVATIONS: dict[str, int] = {}
 QuantizationKind = Literal["compute", "fp8", "int8", "mixed"]
 
 
+class CheckpointState(dict[str, Tensor]):
+    """Raw tensors with optional safetensors file metadata."""
+
+    def __init__(
+        self,
+        state: Mapping[str, Tensor],
+        metadata: Mapping[str, object] | None = None,
+    ) -> None:
+        super().__init__(state)
+        self.metadata = metadata
+
+
 def _device_key(device: torch.device) -> str:
     if device.type != "cuda" or device.index is not None:
         return str(device)
@@ -153,12 +165,13 @@ def parse_quantized_checkpoint(
     *,
     label: str = "model",
     allow_mixed: bool = False,
+    metadata: Mapping[str, object] | None = None,
 ) -> QuantizedCheckpoint:
     """Extract supported quantization metadata into one shared representation."""
     from .int8 import extract_int8_convrot
     from .marlin import extract_fp8_scale_metadata
 
-    cleaned, int8_specs = extract_int8_convrot(state)
+    cleaned, int8_specs = extract_int8_convrot(state, metadata)
     cleaned, fp8_scales, scaled_fp8 = extract_fp8_scale_metadata(cleaned)
     return _build_quantized_checkpoint(
         cleaned,

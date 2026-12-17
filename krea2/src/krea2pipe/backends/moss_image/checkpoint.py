@@ -68,7 +68,9 @@ def _read(path: Path, *, header_only: bool = False) -> QuantizedCheckpoint:
                     state[key] = torch.empty(item.get_shape(), device="meta", dtype=dtype)
                 else:
                     state[key] = handle.get_tensor(raw_key)
-        checkpoint = parse_quantized_checkpoint(state, label="MOSS")
+            checkpoint = parse_quantized_checkpoint(
+                state, label="MOSS", metadata=handle.metadata(),
+            )
     except (SafetensorError, RuntimeError) as exc:
         raise ValueError(f"Invalid MOSS checkpoint {path}: {exc}") from exc
     if checkpoint.kind not in {"compute", "fp8", "int8"}:

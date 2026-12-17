@@ -23,12 +23,14 @@ from pathlib import Path
 from typing import Any
 
 import torch
+from safetensors import safe_open
 from safetensors.torch import load_file
 
 from . import accel, compatibility
 from .int8 import ConvRotSpec
 from .models.dit import Krea2Config, SingleStreamDiT
 from .models.vae import WanVAE
+from .quantization import CheckpointState
 
 logger = logging.getLogger(__name__)
 
@@ -855,6 +857,22 @@ def require_krea2_lora(
     return path
 
 
+def attach_checkpoint_metadata(
+    path: str,
+    state: dict[str, torch.Tensor],
+) -> dict[str, torch.Tensor]:
+    """Retain file-header quantization when tensors may need it."""
+    if (
+        isinstance(state, CheckpointState)
+        or Path(path).suffix.lower() == ".pth"
+        or not any(tensor.dtype == torch.int8 for tensor in state.values())
+    ):
+        return state
+    with safe_open(path, framework="pt", device="cpu") as checkpoint:
+        metadata = checkpoint.metadata()
+    return CheckpointState(state, metadata) if metadata else state
+
+
 def load_state_dict(path: str, prefix: str | None = None) -> dict[str, torch.Tensor]:
     if not os.path.isfile(path):
         raise FileNotFoundError(f"checkpoint not found: {path}")
@@ -868,6 +886,7 @@ def load_state_dict(path: str, prefix: str | None = None) -> dict[str, torch.Ten
         sd = loaded
     else:
         sd = load_file(path, device="cpu")
+        sd = attach_checkpoint_metadata(path, sd)
     if prefix:
         prefixed = {
             k[len(prefix):]: v
@@ -875,7 +894,11 @@ def load_state_dict(path: str, prefix: str | None = None) -> dict[str, torch.Ten
             if k.startswith(prefix)
         }
         if prefixed:
-            sd = prefixed
+            sd = (
+                CheckpointState(prefixed, sd.metadata)
+                if isinstance(sd, CheckpointState)
+                else prefixed
+            )
     return sd
 
 
