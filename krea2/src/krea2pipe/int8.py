@@ -9,10 +9,11 @@ from typing import Mapping
 import torch
 from torch import Tensor, nn
 
-from .quantization import COMPUTE_DTYPES, get_low_rank_adapters
+from .quantization import COMPUTE_DTYPES, CheckpointState, get_low_rank_adapters
 
 
 INT8_BACKENDS = ("auto", "kernel", "convert")
+_MISSING = object()
 
 
 @dataclass(frozen=True)
@@ -104,47 +105,94 @@ def _valid_group_size(group_size: int) -> bool:
     return group_size == 1
 
 
+def _header_layer_configs(metadata: Mapping[str, object] | None) -> Mapping[str, object]:
+    if not metadata:
+        return {}
+    payload = metadata.get("_quantization_metadata")
+    if payload is None:
+        if "layers" not in metadata:
+            return {}
+        payload = metadata
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except json.JSONDecodeError as exc:
+            raise ValueError("_quantization_metadata is not valid JSON") from exc
+    if not isinstance(payload, Mapping):
+        raise ValueError("_quantization_metadata must contain a JSON object")
+    layers = payload.get("layers")
+    if layers is None:
+        if payload.get("format") in ("int8_convrot", "int8_tensorwise"):
+            raise ValueError("_quantization_metadata INT8 layers must be an object")
+        return {}
+    if not isinstance(layers, Mapping) or not all(
+        isinstance(key, str) for key in layers
+    ):
+        raise ValueError("_quantization_metadata layers must be an object keyed by layer")
+    return layers
+
+
+def _header_config(
+    layers: Mapping[str, object],
+    base: str,
+) -> object:
+    prefixes = ("model.diffusion_model.", "diffusion_model.")
+    candidates = [base]
+    for prefix in prefixes:
+        if base.startswith(prefix):
+            base = base[len(prefix):]
+            break
+    candidates.append(base)
+    candidates.extend(prefix + base for prefix in prefixes)
+    return next((layers[key] for key in candidates if key in layers), _MISSING)
+
+
 def extract_int8_convrot(
     state: Mapping[str, Tensor],
+    metadata: Mapping[str, object] | None = None,
 ) -> tuple[dict[str, Tensor], dict[str, ConvRotSpec]]:
-    """Remove INT8 ConvRot metadata/scales and validate every marked weight."""
+    """Remove embedded or file-header ConvRot metadata and validate each weight."""
+    if metadata is None and isinstance(state, CheckpointState):
+        metadata = state.metadata
     cleaned = dict(state)
     specs: dict[str, ConvRotSpec] = {}
-    for key, marker in state.items():
-        if not key.endswith(".comfy_quant"):
-            continue
-        config = _parse_quant_config(key, marker)
-        base = key[: -len(".comfy_quant")]
+    header_layers = _header_layer_configs(metadata)
+
+    def add_spec(base: str, config: object, marker_key: str | None = None) -> None:
+        label = marker_key or f"_quantization_metadata layer {base!r}"
+        if not isinstance(config, Mapping):
+            raise ValueError(f"{label} must contain a JSON object")
         weight_key = f"{base}.weight"
         weight = state.get(weight_key)
         quant_format = config.get("format")
-        if (
-            quant_format not in {None, "int8_tensorwise"}
-            or (
-                quant_format is None
-                and (weight is None or weight.dtype != torch.int8)
-            )
-        ):
-            continue
+        if quant_format not in (None, "int8_tensorwise", "int8_convrot"):
+            if weight is not None and weight.dtype == torch.int8:
+                raise ValueError(f"{label} uses unsupported INT8 format {quant_format!r}")
+            return
+        if weight is None or weight.dtype != torch.int8:
+            if marker_key is not None and quant_format is None:
+                return
+            if marker_key is None:
+                return
         params = config.get("params", {})
         if not isinstance(params, dict):
             params = {}
         if not config.get("convrot", params.get("convrot", False)):
-            raise ValueError(f"{key} uses unsupported non-ConvRot INT8")
+            raise ValueError(f"{label} uses unsupported non-ConvRot INT8")
         group_size = config.get(
             "convrot_groupsize",
             params.get("convrot_groupsize", 256),
         )
         if not isinstance(group_size, int) or not _valid_group_size(group_size):
             raise ValueError(
-                f"{key} has invalid ConvRot group size {group_size!r}"
+                f"{label} has invalid ConvRot group size {group_size!r}"
             )
 
         scale_key = f"{base}.weight_scale"
         scale = state.get(scale_key)
         if weight is None or weight.dtype != torch.int8 or weight.ndim != 2:
             raise ValueError(
-                f"{key} requires a 2D INT8 tensor at {weight_key}"
+                f"{label} requires a 2D INT8 tensor at {weight_key}"
             )
         if weight.shape[1] % group_size:
             raise ValueError(
@@ -153,12 +201,31 @@ def extract_int8_convrot(
             )
         if scale is None or scale.numel() != weight.shape[0]:
             raise ValueError(
-                f"{key} requires {weight.shape[0]} row scales at {scale_key}"
+                f"{label} requires {weight.shape[0]} row scales at {scale_key}"
             )
 
         specs[weight_key] = ConvRotSpec(scale.float(), group_size)
-        cleaned.pop(key)
+        if marker_key is not None:
+            cleaned.pop(marker_key)
         cleaned.pop(scale_key)
+
+    for key, marker in state.items():
+        if key.endswith(".comfy_quant"):
+            add_spec(
+                key[: -len(".comfy_quant")],
+                _parse_quant_config(key, marker),
+                key,
+            )
+    for key, weight in state.items():
+        if (
+            not key.endswith(".weight")
+            or weight.dtype != torch.int8
+            or key in specs
+        ):
+            continue
+        base = key[: -len(".weight")]
+        if (config := _header_config(header_layers, base)) is not _MISSING:
+            add_spec(base, config)
 
     unmarked = [
         key

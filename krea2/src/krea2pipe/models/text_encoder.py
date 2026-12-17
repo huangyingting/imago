@@ -441,7 +441,7 @@ class Krea2TextEncoder(torch.nn.Module):
         )
 
         checkpoint_state = parse_quantized_checkpoint(
-            load_file(checkpoint),
+            loaders.attach_checkpoint_metadata(checkpoint, load_file(checkpoint)),
             label="Qwen",
             allow_mixed=True,
         )
@@ -631,6 +631,7 @@ class Krea2TextEncoder(torch.nn.Module):
                 Qwen3VLVisionModel,
             )
 
+            from ..loaders import attach_checkpoint_metadata
             from ..quantization import parse_quantized_checkpoint
 
             with torch.device("meta"):
@@ -638,7 +639,7 @@ class Krea2TextEncoder(torch.nn.Module):
             visual = visual.to(self.dtype)
             expected_keys = set(visual.state_dict())
             checkpoint = parse_quantized_checkpoint(
-                load_file(self.checkpoint),
+                attach_checkpoint_metadata(self.checkpoint, load_file(self.checkpoint)),
                 label="Qwen",
                 allow_mixed=True,
             ).select_prefix(

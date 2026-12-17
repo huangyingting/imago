@@ -643,11 +643,16 @@ ABI-compatible kernel build.
 
 `int8-backend = "auto"` recognizes tensorwise INT8 ConvRot
 serialization independently in the Krea2 DiT and Qwen text encoder. It reads
-the per-row `weight_scale`, `convrot`, `convrot_groupsize`, and optional format
-metadata directly from safetensors. The packed path
-uses `comfy-kitchen` W8A8 tensor-core kernels: each input is rotated and
-dynamically row-quantized while the checkpoint remains INT8. `convert`
-reconstructs BF16/FP16 weights with the inverse regular Hadamard rotation.
+the per-row `weight_scale` and `convrot`, `convrot_groupsize`, and optional
+format metadata from per-layer `.comfy_quant` tensors or the safetensors file
+header's `_quantization_metadata.layers`. Header-only Krea2 checkpoints from
+StarNodes (including the `Moody-Krea-Mix-v8` and `v8SE` INT8 files) are
+supported without rewriting the files; `model.diffusion_model.` layer names
+are also recognized when the checkpoint is loaded without that prefix. The
+packed path uses `comfy-kitchen` W8A8 tensor-core kernels: each input is
+rotated and dynamically row-quantized while the checkpoint remains INT8.
+`convert` reconstructs BF16/FP16 weights with the inverse regular Hadamard
+rotation.
 
 Automatic selection follows measured workload performance. The Krea2 DiT uses
 the faster packed kernel whenever supported. Qwen uses faster compute-dtype
