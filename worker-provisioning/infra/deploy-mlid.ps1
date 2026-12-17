@@ -1,7 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)]
-    [string]$SubscriptionId,
+    [string]$SubscriptionId = 'cdd0385c-93ee-45bb-9792-79dd00793511',
 
     [Parameter(Mandatory)]
     [string]$SshSourceAddressPrefix,

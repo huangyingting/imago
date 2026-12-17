@@ -147,6 +147,7 @@ class RaidContractTests(unittest.TestCase):
     def test_mlid_deployment_profile_pins_requested_disk_sizes(self):
         profile = (ROOT / "infra" / "deploy-mlid.ps1").read_text()
         for expected in (
+            "[string]$SubscriptionId = 'cdd0385c-93ee-45bb-9792-79dd00793511'",
             "SubscriptionId = $SubscriptionId",
             "ResourceGroup = 'MLID'",
             "Location = 'indonesiacentral'",
