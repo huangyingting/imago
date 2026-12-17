@@ -327,6 +327,9 @@ The playbook also installs:
   local modifications are never force-reset. When a repository has a
   root-level `requirements.txt`, its packages are installed into the shared
   `/data/ComfyUI/.venv`; a final `pip check` rejects dependency conflicts.
+  If an optional `kernels` package is installed, provisioning constrains it to
+  `0.9.0`: newer releases require Hugging Face Hub 1.x, incompatible with the
+  pinned custom nodes' Transformers 4.x dependency.
 - One hundred seventy-seven pinned model and LoRA assets plus 15 versioned
   catalog sidecars under `/data/ComfyUI/models`. The 18 model assets include
   Moody Krea 2 Mix V5 and
