@@ -68,6 +68,36 @@
     loop_var: custom_node
     label: "{{ custom_node.name }}"
 
+- name: Inspect the optional Transformers kernels package
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ comfyui_path }}/.venv/bin/python"
+      - -m
+      - pip
+      - show
+      - kernels
+  register: comfyui_kernels_package
+  changed_when: false
+  failed_when: comfyui_kernels_package.rc not in [0, 1]
+
+- name: Constrain optional kernels to the Transformers 4-compatible release
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.pip:
+    name: kernels==0.9.0
+    state: present
+    virtualenv: "{{ comfyui_path }}/.venv"
+  register: comfyui_kernels_constraint
+  when: comfyui_kernels_package.rc == 0
+
+- name: Record a validated kernels compatibility change
+  ansible.builtin.set_fact:
+    comfyui_restart_required: true
+  when: comfyui_kernels_constraint.changed
+  changed_when: false
+
 - name: Verify the combined ComfyUI Python environment
   become: true
   become_user: "{{ worker_admin_user }}"
