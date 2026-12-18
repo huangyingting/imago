@@ -1717,7 +1717,6 @@ def _run_workflow(config: WorkflowConfig | None = None,
                 refine_cfg = replace(
                     cfg,
                     dit_model_name=redraw_model,
-                    backend_id=refine_backend_id,
                     loras=[],
                     edit_source_image=None,
                     edit_subject_image=None,

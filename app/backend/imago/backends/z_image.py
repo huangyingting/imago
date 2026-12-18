@@ -486,16 +486,21 @@ class ZImageBackend:
         self.residency = residency
 
     def _register_runtime(self, runtime: ZImageRuntime) -> ZImageRuntime:
+        dtype_name = str(runtime.models.dtype).removeprefix("torch.")
         for role, label in (
             ("dit", runtime.models.dit.name),
             ("text_encoder", runtime.models.text_encoder.name),
             ("vae", runtime.models.vae.name),
         ):
+            def release_role(rt=runtime, name=role):
+                with self._lock:
+                    rt.release_component(name)
+                    self.residency.forget_owner(BACKEND_ID, (name,))
+
             self.residency.register(
-                ComponentKey(BACKEND_ID, role, f"{label}:{runtime.models.device}"),
-                size_bytes=lambda rt=runtime, name=role: rt.component_bytes(name),
-                evict=lambda rt=runtime, name=role: rt.release_component(name),
-                device=runtime.models.device,
+                ComponentKey(BACKEND_ID, role, label, dtype_name),
+                release_role,
+                lambda rt=runtime, name=role: rt.component_bytes(name),
             )
         return runtime
 
@@ -516,17 +521,27 @@ class ZImageBackend:
         del cfg
         models = model_config(environment, plan)
         return weights_reservation(
-            f"render:{BACKEND_ID}",
-            models.device,
-            (models.dit, models.text_encoder, models.vae),
-            extra_bytes=3 * GIB,
-            protected_owners=(BACKEND_ID,),
+            BACKEND_ID,
+            environment,
+            (
+                ("dit", models.dit),
+                ("text_encoder", models.text_encoder),
+                ("vae", models.vae),
+            ),
+            element_bytes=2,
+            activation_bytes=3 * GIB,
+            signature=(
+                models.dit.name,
+                models.text_encoder.name,
+                models.vae.name,
+                str(models.dtype),
+            ),
         )
 
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> ZImageRuntime:
         from ..planning import resolve_execution_plan
 
-        environment = RuntimeEnvironment.from_object(cfg)
+        environment = RuntimeEnvironment.from_config(cfg)
         resolved = plan or resolve_execution_plan(cfg)
         models = model_config(environment, resolved)
         with self._lock:
@@ -545,7 +560,7 @@ class ZImageBackend:
         return self.runtime(cfg)
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> ZImageRuntime:
-        models = model_config(RuntimeEnvironment.from_object(cfg), plan)
+        models = model_config(RuntimeEnvironment.from_config(cfg), plan)
         return ZImageRuntime(models)
 
     def prepare_render(
