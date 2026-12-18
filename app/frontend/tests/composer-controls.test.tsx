@@ -215,6 +215,7 @@ const OPTIONS: ComposerOptions = {
       "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
       "1xSkinContrast-SuperUltraCompact.pth",
     ],
+    refiner_models: ["1xSkinContrast-SuperUltraCompact.pth"],
     upscale_model_options: [
       {
         id: "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
@@ -2475,6 +2476,8 @@ describe("Configuration sections", () => {
     await harness.act(() => { if (factor) setNativeValue(factor, "0.65"); });
     await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#blend-models-toggle")?.click());
     await openMenu(harness, "blend-refiner-model");
+    expect(menuOptions()).toContain("1xSkinContrast-SuperUltraCompact.pth");
+    expect(menuOptions().some((option) => option.includes("4xNomosWebPhoto"))).toBe(false);
     await chooseOption(harness, "None");
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({ preset: "seedvr2-blend", revision: 1, blend: { enabled: true, factor: 0.65, refiner_model: null } });
