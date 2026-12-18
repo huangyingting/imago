@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically check Imago queues for automatic shutdown
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=imago-queue-stop.service
+
+[Install]
+WantedBy=timers.target

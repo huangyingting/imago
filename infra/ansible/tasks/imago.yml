@@ -1,0 +1,159 @@
+---
+- name: Require the imago installer service account
+  ansible.builtin.assert:
+    that:
+      - worker_admin_user == 'azureuser'
+    fail_msg: >-
+      install-imago-service.sh owns the imago service contract and
+      currently requires the azureuser account. Deploy with AdminUsername
+      azureuser or update the application-owned installer first.
+    quiet: true
+
+- name: Require the RAID-backed data mount for imago source
+  ansible.builtin.command:
+    argv:
+      - findmnt
+      - --mountpoint
+      - "{{ raid_mount_point }}"
+  changed_when: false
+
+- name: Create the persistent imago source checkout directory
+  ansible.builtin.file:
+    path: "{{ imago_source_path }}"
+    state: directory
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
+    mode: '0755'
+
+- name: Update imago source from the remote default branch  # noqa: latest[git]
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.git:
+    repo: "{{ imago_repository }}"
+    dest: "{{ imago_source_path }}"
+    update: true
+    force: false
+
+- name: Refresh the imago remote default branch
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ imago_source_path }}"
+      - remote
+      - set-head
+      - origin
+      - --auto
+  changed_when: false
+
+- name: Read the imago local revision
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ imago_source_path }}"
+      - rev-parse
+      - HEAD
+  register: imago_local_revision
+  changed_when: false
+
+- name: Read the imago remote default revision
+  become: true
+  become_user: "{{ worker_admin_user }}"
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ imago_source_path }}"
+      - rev-parse
+      - origin/HEAD
+  register: imago_remote_revision
+  changed_when: false
+
+- name: Verify imago is current with its remote default branch
+  ansible.builtin.assert:
+    that:
+      - >-
+        imago_local_revision.stdout | trim
+        == imago_remote_revision.stdout | trim
+    fail_msg: >-
+      The imago source checkout is not current with origin/HEAD. Resolve
+      local changes or a non-fast-forward branch state before provisioning.
+    quiet: true
+
+- name: Install and start imago with its application-owned installer
+  ansible.builtin.command:
+    argv:
+      - >-
+        {{ imago_source_path }}/app/deploy/install-imago-service.sh
+  environment:
+    UV_VERSION: "{{ imago_uv_version }}"
+    UV_INSTALLER_SHA256: "{{ imago_uv_installer_sha256 }}"
+  changed_when: true
+
+- name: Create application-versioned LoRA evaluation directories
+  ansible.builtin.file:
+    path: >-
+      {{ imago_model_root }}/{{ lora_catalog_file.destination | dirname }}
+    state: directory
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
+    mode: '0755'
+  loop: "{{ comfyui_lora_catalog_files }}"
+  loop_control:
+    loop_var: lora_catalog_file
+    label: "{{ lora_catalog_file.name }}"
+  when: >-
+    (lora_catalog_file.destination | basename)
+    == '.imago-evaluation.json'
+
+- name: Install application-compatible LoRA evaluation contracts
+  ansible.builtin.copy:
+    src: >-
+      {{ imago_source_path }}/infra/{{
+      lora_catalog_file.source }}
+    dest: "{{ imago_model_root }}/{{ lora_catalog_file.destination }}"
+    remote_src: true
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
+    mode: '0644'
+  loop: "{{ comfyui_lora_catalog_files }}"
+  loop_control:
+    loop_var: lora_catalog_file
+    label: "{{ lora_catalog_file.name }}"
+  when: >-
+    (lora_catalog_file.destination | basename)
+    == '.imago-evaluation.json'
+
+- name: Remove superseded LoRA collection directories
+  ansible.builtin.file:
+    path: "{{ imago_model_root }}/{{ obsolete_lora_directory }}"
+    state: absent
+  loop: "{{ comfyui_obsolete_lora_directories }}"
+  loop_control:
+    loop_var: obsolete_lora_directory
+    label: "{{ obsolete_lora_directory }}"
+  when: model_downloads_enabled | default(true) | bool
+
+- name: Verify the imago service is enabled
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-enabled
+      - --quiet
+      - imago.service
+  changed_when: false
+
+- name: Verify the imago service is active
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - is-active
+      - --quiet
+      - imago.service
+  changed_when: false
+...
