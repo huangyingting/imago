@@ -8,7 +8,7 @@ from intent to implementation without reconstructing the system from code.
 | --- | --- | --- |
 | [Design](design.md) | Why is the system built this way? | Maintainers and feature authors |
 | [Architecture](architecture.md) | What are the components and boundaries? | Maintainers and operators |
-| [Migration](migration.md) | How are Krea2Pipe installations moved to Imago? | Operators |
+| [Migration](migration.md) | How are existing installations moved to Imago? | Operators |
 | [Studio design system](studio-design.md) | How do Studio layout, controls, state and capabilities stay consistent? | UI and product contributors |
 | [Core flow](core-flow.md) | What happens from input to saved image? | Maintainers, operators, and integrators |
 | [Algorithms](algorithms.md) | How are the numerical stages implemented? | Model and performance engineers |

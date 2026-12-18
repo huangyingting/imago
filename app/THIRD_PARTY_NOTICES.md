@@ -19,8 +19,7 @@ boundaries only. They are not Imago APIs or runtime stage names.
   published by lodestones, pinned to `f95df83b5e90ae91ea412434b3f9b7f1c8c6314f`.
   Downloaded separately, not redistributed. The native integration uses
   `lora.safetensors` at strength 1 on the official MOSS base with flow Euler,
-  shift 5, eight steps and no CFG; it does not use the deprecated data-space
-  sampler or remote Python.
+  shift 5, eight steps and no CFG; it does not use remote Python.
 
 - DLSS5NR-PyTorch, ported from the local `~/DLSS5NR-PyTorch` checkout at
   `24c6974d114aac777c63a6378ca3410826965f3b` — MIT, copyright 2026

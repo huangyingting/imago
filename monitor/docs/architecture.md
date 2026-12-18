@@ -106,7 +106,7 @@ per command with ETag-conditional lifecycle updates. The action owner writes
 `dispatching` before RunCommand, so a crash cannot cause automatic replay.
 Schema 2 command records bind both the operator-facing alias and the normalized
 Azure VM resource ID. Dispatch resolves the immutable resource ID, so alias
-renames remain safe and legacy or mismatched pending records fail closed.
+renames remain safe and mismatched pending records fail closed.
 Built-in actions cover structured service status, restart, and bounded host/
 GPU/process diagnostics. Service actions derive the already validated per-VM
 systemd unit; API callers cannot supply service names or shell fragments.
@@ -187,21 +187,17 @@ require an explicitly added telemetry sink.
 
 ## Durable state model
 
-Each VM's normalized Azure resource ID is its top-level state key. On upgrade,
-a matching legacy display-name key is atomically migrated before monitoring.
-Display-name changes after migration therefore retain containment state.
-If legacy and stable records both exist with different content, loading fails
-closed rather than choosing one.
+Each VM's normalized Azure resource ID is its top-level state key. Display-name
+changes retain containment state; conflicting records fail closed rather than
+choosing one.
 Missing fields receive the following defaults when read:
 
 | Field | Meaning |
 | --- | --- |
-| `restart_attempts` | Legacy migration input; not the current recovery counter |
 | `cloud_recovery_issued` | The incident's one cloud recovery is consumed |
 | `recovery_started_at` | Unix timestamp for known non-active timeout evaluation |
 | `recovery_lockout` | Auto-start is blocked and containment is active |
 | `recovery_lockout_reason` | Operator-facing containment explanation |
-| `recovery_service_name` | Legacy single-service incident owner for safe configuration migration |
 | `recovery_reset_token_hash` | SHA-256 of the last applied reset generation |
 | `permanently_disabled` | Useful-work failure blocks future auto-start |
 | `disabled_reason` | Operator-facing permanent-disable explanation |
@@ -246,11 +242,11 @@ Blob with `overwrite=False`, or updates an existing Blob with
 ### Operator control Blob
 
 `BlobControlStore` stores schema version 1 with explicit controls keyed by the
-same normalized Azure resource IDs used by runtime state. Legacy display-name
-keys are atomically migrated when the configured VM is first loaded. Each record
+same normalized Azure resource IDs used by runtime state. Configured VM names
+resolve to those IDs. Each record
 contains mode, optional desired power, reason, monotonically increasing
 generation, request timestamp, and caller identity when supplied by platform
-authentication. Conflicting legacy and stable controls also fail closed.
+authentication. Conflicting controls fail closed.
 
 No record implies `managed` generation 0. `suspended` requires a reason and is
 the only mode that accepts `desired_power: deallocated`. Repeating an identical

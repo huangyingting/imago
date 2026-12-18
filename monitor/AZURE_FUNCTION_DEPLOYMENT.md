@@ -201,9 +201,8 @@ Use only managed-identity credentials:
 }
 ```
 
-Configure the recovery timeout in `global`. The previous
-`max_restart_attempts` setting is deprecated and ignored because Azure now
-grants one recovery per incident:
+Configure the recovery timeout in `global`. Azure grants one recovery per
+incident:
 
 ```json
 "global": {
@@ -490,11 +489,11 @@ failure to an older cloud policy:
 3. Run `systemctl daemon-reload` and inspect effective unit properties.
 4. Confirm the next Function invocation completes normally.
 
-Run the application installer locally on each VM from a `imago` checkout, or
+Run the application installer locally on each VM from the repository root, or
 invoke the equivalent deployment through Azure RunCommand:
 
 ```bash
-cd imago
+cd app
 sudo deploy/install-imago-service.sh
 sudo systemctl show imago.service \
   -p Restart -p RestartUSec -p StartLimitIntervalUSec \
@@ -511,9 +510,7 @@ StartLimitBurst=5
 OnFailure=
 ```
 
-The empty `OnFailure` clears any legacy restart-capable helper. The installer
-also removes the former monitor-owned `10-recovery-policy.conf` drop-in because
-the base unit now owns these settings. The installer updates and restarts the
+The empty `OnFailure` leaves guest recovery to the base unit. The installer updates and restarts the
 application service by design. If the timer can overlap guest RunCommand work,
 temporarily disable the timer during installation and always restore it after
 verification.
@@ -579,7 +576,7 @@ code.
 
 Azure resource-group deployments use incremental mode. If this resource group
 was deployed with an older template, rerunning does not delete resources that
-the current template no longer declares. Delete legacy resources explicitly
+the current template no longer declares. Delete undeclared resources explicitly
 only after confirming no other workload uses them.
 
 Removing a VM resource group from the configuration does not automatically

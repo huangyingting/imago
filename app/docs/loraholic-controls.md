@@ -15,13 +15,8 @@ the ordinary word `eyebrow` in the prompt. A slider value of zero is neutral
 and omits the adapter from the render stack.
 
 The source audit covered the latest Krea2 model-file release from all 37
-Loraholic LoRA model cards visible through the Civitai API: 34 controls here
-and three evaluated visual adapters. The active catalog retains Wetness and
-Candid under `styles/`; Realistic was removed after a controlled overlap
-comparison. Its temporary comparison winner, Adjust details and photorealism,
-was also removed after continued use found no useful contribution. No
-superseded Breast Size, Ass and Thighs, Penis Size, Skin Tone, or Weight file is
-retained.
+Loraholic LoRA model cards visible through the Civitai API; 34 controls are
+retained. The active catalog includes Wetness and Candid under `styles/`.
 
 ## Configured ranges
 
@@ -158,8 +153,6 @@ recommended range that Studio opens by default.
 | `loraholic-skin-detail__v1.0.0.safetensors` | `skindetails_krea2_loraholic.safetensors` | `9c8537c435fade7e2251c817d5d66512af0203a1496161a4d9e65af05874148b` |
 
 The two retained Loraholic visual adapters live in `styles/` rather than this
-control table: Wetness and Candid. Realistic's source record and generated
-comparison remain in the probe evidence as historical audit material.
-Their release identities and guidance are recorded in
+control table: Wetness and Candid. Their release identities and guidance are recorded in
 `styles/.imago-metadata.json` and summarized in
 [LoRA metadata](lora-metadata.md).
