@@ -397,6 +397,7 @@ function rows(harness: RenderHarness) {
 }
 
 afterEach(() => {
+  window.localStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -1394,7 +1395,7 @@ describe("Composer LoRA stack", () => {
       sensitive,
       compatibility: { base_models: ["krea2"] },
     });
-    const harness = await mount({
+    const defaults: GenerationDefaults = {
       ...DEFAULTS,
       params: {
         ...DEFAULTS.params,
@@ -1477,7 +1478,8 @@ describe("Composer LoRA stack", () => {
           },
         ],
       },
-    });
+    };
+    const harness = await mount(defaults);
 
     const categories = [
       ...harness.container.querySelectorAll(".semantic-controls__category"),
@@ -1532,6 +1534,10 @@ describe("Composer LoRA stack", () => {
         )
         ?.click();
     });
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
+    expect(harness.container.querySelector("#human-control-anatomy")).toBeNull();
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
+    expect(harness.container.querySelector('[role="switch"][aria-label="Show all: Women"]')?.getAttribute("aria-checked")).toBe("true");
     const anatomySlider = harness.container.querySelector<HTMLInputElement>(
       "#human-control-anatomy",
     );
@@ -1547,6 +1553,9 @@ describe("Composer LoRA stack", () => {
     expect(
       harness.container.querySelector("#human-control-anatomy"),
     ).not.toBeNull();
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
+    expect(harness.container.querySelector('[role="switch"][aria-label="Show all: Women"]')?.getAttribute("aria-checked")).toBe("false");
 
     await harness.act(() => {
       harness.container
@@ -1567,17 +1576,22 @@ describe("Composer LoRA stack", () => {
       extremeSwitch?.click();
     });
     expect(extremeSwitch?.getAttribute("aria-checked")).toBe("true");
-    expect(globalSlider?.min).toBe("-2");
-    expect(globalSlider?.max).toBe("2");
-    expect(globalSlider?.classList).toContain(
+    const reopenedGlobalSlider = harness.container.querySelector<HTMLInputElement>("#human-control-head-size");
+    expect(reopenedGlobalSlider?.min).toBe("-2");
+    expect(reopenedGlobalSlider?.max).toBe("2");
+    expect(reopenedGlobalSlider?.classList).toContain(
       "semantic-control__slider--extreme",
     );
-    expect(globalSlider?.style.getPropertyValue("--recommended-start")).toBe(
+    expect(reopenedGlobalSlider?.style.getPropertyValue("--recommended-start")).toBe(
       "25%",
     );
-    expect(globalSlider?.style.getPropertyValue("--recommended-end")).toBe(
+    expect(reopenedGlobalSlider?.style.getPropertyValue("--recommended-end")).toBe(
       "75%",
     );
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
+    expect(harness.container.querySelector('[role="switch"][aria-label="Extreme range: Global"]')?.getAttribute("aria-checked")).toBe("true");
+    expect(harness.container.querySelector<HTMLInputElement>("#human-control-head-size")?.min).toBe("-2");
 
     await harness.act(() => {
       harness.container
@@ -1589,6 +1603,11 @@ describe("Composer LoRA stack", () => {
     expect(
       harness.container.querySelector("#image-control-light"),
     ).not.toBeNull();
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-image-heading button")?.click());
+    expect(harness.container.querySelector("#image-control-light")).toBeNull();
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-image-heading button")?.click());
+    expect(harness.container.querySelector('[role="switch"][aria-label="Show all: Lighting & color"]')?.getAttribute("aria-checked")).toBe("true");
+    expect(harness.container.querySelector("#image-control-light")).not.toBeNull();
 
     await openMenu(harness, "style-add");
     expect(menuOptions()).toEqual([
@@ -1610,6 +1629,11 @@ describe("Composer LoRA stack", () => {
     await openMenu(harness, "style-add");
     expect(menuOptions()).toEqual(["Adult helperAdult concepts"]);
     harness.unmount();
+    const next = await mount(defaults);
+    expect(next.container.querySelector('[role="switch"][aria-label="Show all: Lighting & color"]')?.getAttribute("aria-checked")).toBe("true");
+    expect(next.container.querySelector("#image-control-light")).not.toBeNull();
+    expect(next.container.querySelector('[role="switch"][aria-label="Show all: Women"]')?.getAttribute("aria-checked")).toBe("false");
+    next.unmount();
   });
 
   it("keeps the selected required concept in its LoRA trigger bucket", async () => {
@@ -2358,7 +2382,7 @@ describe("Configuration sections", () => {
     const target = harness.container.querySelector<HTMLInputElement>("#model-upscale-resolution");
     await harness.act(() => setNativeValue(target!, "3072"));
     expect(harness.container.querySelector(".pipeline-summary")?.textContent).toContain("3072");
-    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Model upscale");
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Custom");
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.click());
     await harness.act(() => setNativeValue(harness.container.querySelector<HTMLInputElement>("#dlss5-intensity")!, "0.7"));
     await openMenu(harness, "dlss5-position");
@@ -2448,6 +2472,9 @@ describe("Configuration sections", () => {
     expect(factor?.value).toBe("0.4");
     await harness.act(() => { if (factor) setNativeValue(factor, "0.65"); });
     expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Custom");
+    await harness.act(() => { if (factor) setNativeValue(factor, "0.4"); });
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("SeedVR2 + Blend");
+    await harness.act(() => { if (factor) setNativeValue(factor, "0.65"); });
     await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#blend-models-toggle")?.click());
     await openMenu(harness, "blend-refiner-model");
     await chooseOption(harness, "None");
@@ -2460,6 +2487,47 @@ describe("Configuration sections", () => {
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-model-upscale")?.click());
     expect(harness.container.querySelector<HTMLInputElement>("#pipeline-seedvr2")?.checked).toBe(false);
     expect(harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.checked).toBe(false);
+    harness.unmount();
+  });
+
+  it("keeps a 25% service default custom and restores the named 40% preset on selection", async () => {
+    const defaults = structuredClone(DEFAULTS);
+    defaults.enhancement = {
+      ...ENHANCEMENT, preset: "custom", revision: undefined,
+      blend: { ...ENHANCEMENT.blend, factor: 0.25 },
+    };
+    const harness = await mount(defaults);
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Custom");
+    expect(harness.container.querySelector<HTMLInputElement>("#blend-factor")?.value).toBe("0.25");
+    await openMenu(harness, "pipeline-preset");
+    await chooseOption(harness, "SeedVR2 + Blend");
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("SeedVR2 + Blend");
+    expect(harness.container.querySelector<HTMLInputElement>("#blend-factor")?.value).toBe("0.4");
+    harness.unmount();
+  });
+
+  it("keeps expanded stage controls across section toggles and remounts", async () => {
+    const harness = await mount();
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#blend-models-toggle")?.click());
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-upscale-heading button")?.click());
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-upscale-heading button")?.click());
+    expect(harness.container.querySelector("#blend-models-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    harness.unmount();
+    const next = await mount();
+    expect(next.container.querySelector("#blend-models-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    next.unmount();
+  });
+
+  it("keeps DLSS advanced settings expanded when finishing is reopened", async () => {
+    const harness = await mount();
+    await harness.act(() => harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.click());
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#dlss5-advanced-toggle")?.click());
+    expect(harness.container.querySelector("#settings-finishing-heading button")?.getAttribute("aria-expanded")).toBe("true");
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-finishing-heading button")?.click());
+    expect(harness.container.querySelector("#settings-finishing-heading button")?.getAttribute("aria-expanded")).toBe("false");
+    expect(harness.container.querySelector("#dlss5-advanced-toggle")).toBeNull();
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-finishing-heading button")?.click());
+    expect(harness.container.querySelector("#dlss5-advanced-toggle")?.getAttribute("aria-expanded")).toBe("true");
     harness.unmount();
   });
 
@@ -2479,7 +2547,7 @@ describe("Configuration sections", () => {
     await harness.act(async () => colorMatch?.click());
     expect(
       harness.container.querySelector("#pipeline-preset")?.textContent,
-    ).toContain("Tiled redraw");
+    ).toContain("Custom");
 
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({

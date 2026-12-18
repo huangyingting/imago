@@ -63,7 +63,7 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/generationSpec";
-import { composeVisualRelayModes, isActiveVisualRelayMode, localizedImageError, matchingSize, remapFraming, sizeKey, visualRelayHint } from "../features/studio/domain/presentation";
+import { composeVisualRelayModes, isActiveVisualRelayMode, localizedImageError, matchingEnhancementPreset, matchingSize, remapFraming, sizeKey, visualRelayHint } from "../features/studio/domain/presentation";
 import {
   MAX_MULTILINE_PROMPT_BYTES,
   planPromptQueue,
@@ -454,15 +454,7 @@ function CreateViewComponent({
     [locale],
   );
   const visualRelayPresets = options?.visual_relay_presets;
-  const selectedEnhancementPreset = options?.enhancement?.presets.find(
-    (preset) => preset.id === values.enhancementPreset,
-  ) ?? options?.enhancement?.presets.find(({ settings }) =>
-    (settings.model_upscale?.enabled ?? false) === values.modelUpscaleEnabled &&
-    settings.tiled_redraw.enabled === values.tiledRedrawEnabled &&
-    settings.seedvr2.enabled === values.seedvr2Enabled &&
-    settings.blend.enabled === values.blendEnabled &&
-    (!values.blendEnabled || (settings.blend.factor === Number(values.blendFactor) && settings.blend.mode === values.blendMode && settings.blend.upscale_model === values.blendUpscaleModel && (settings.blend.refiner_model ?? "") === values.blendRefinerModel)),
-  );
+  const selectedEnhancementPreset = matchingEnhancementPreset(options?.enhancement?.presets ?? [], values);
   const carriedPresetSizes = options?.enhancement?.presets
     .map((preset) => preset.sizes)
     .find(
@@ -1370,17 +1362,17 @@ function CreateViewComponent({
   };
 
   const setColorMatchEnabled = (enabled: boolean) => {
-    const updates = {
-      colorMatchEnabled: enabled,
-      enhancementPreset: "custom",
-      enhancementRevision: "",
-    } satisfies Partial<GenerationFormValues>;
-    dispatchForm({ type: "patch-fields", values: updates });
-    setSubmitError(null);
+    setEnhancementFields({ colorMatchEnabled: enabled });
   };
 
   const setEnhancementFields = (updates: Partial<GenerationFormValues>) => {
-    dispatchForm({ type: "patch-fields", values: { ...updates, enhancementPreset: "custom", enhancementRevision: "" } });
+    const next = { ...values, ...updates };
+    const preset = matchingEnhancementPreset(options?.enhancement?.presets ?? [], next);
+    dispatchForm({ type: "patch-fields", values: {
+      ...updates,
+      enhancementPreset: preset?.id ?? "custom",
+      enhancementRevision: preset ? String(preset.revision) : "",
+    } });
     setSubmitError(null);
   };
 

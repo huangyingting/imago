@@ -1,5 +1,7 @@
 import { ChevronDown } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+
+import { useStudioDisclosure } from "../state/useStudioPreferences";
 
 interface Props {
   id: string;
@@ -9,7 +11,7 @@ interface Props {
 }
 
 export function StudioDisclosure({ id, title, forceOpen = false, children }: Props) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useStudioDisclosure(id);
   const open = expanded || forceOpen;
 
   useEffect(() => {
