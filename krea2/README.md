@@ -14,9 +14,10 @@ prompt ─▶ Krea 2 txt2img (2048²) ──────────────
 ```
 
 Model weights are loaded from the configurable `model-root` directory (default
-`/data/krea2/models`; `/data/ComfyUI/models` may remain as a compatibility
-link) in their original `safetensors` / `.pth` format. Absolute checkpoint paths are also
-accepted, and no conversion or external workflow runtime is required.
+`/data/ComfyUI/models`) in their original `safetensors` / `.pth` format.
+An alternative root such as `/data/krea2/models` is optional; set `model-root`
+in TOML or `KREA2_MODEL_ROOT` in the environment. Absolute checkpoint paths are
+also accepted, and no conversion or external workflow runtime is required.
 
 ---
 
@@ -55,14 +56,14 @@ Install the pinned official bundle (about 26 GiB) with:
 ```bash
 cd krea2
 uv sync
-uv run python tools/download_moss_image.py --model-root /data/krea2/models
+uv run python tools/download_moss_image.py --model-root /data/ComfyUI/models
 ```
 
 Components use the same shared library categories as Krea, not a private
 Hugging Face snapshot nested inside a checkpoint directory:
 
 ```text
-/data/krea2/models/
+/data/ComfyUI/models/
   diffusion_models/moss_image_sft/          # config, index, transformer shards
   text_encoders/moss_image_qwen35_9b/       # config, index, encoder shards
   text_encoders/moss_image_tokenizer/      # tokenizer and chat template
@@ -184,7 +185,7 @@ is available as the `moss_image_dmd` backend. Install its pinned `lora.safetenso
 (about 1.1 GiB) alongside the official base bundle:
 
 ```bash
-uv run python tools/download_moss_image.py --variant dmd --model-root /data/krea2/models
+uv run python tools/download_moss_image.py --variant dmd --model-root /data/ComfyUI/models
 ```
 
 Select **moss_image_sft_dmd** in Studio, or apply the CLI profile
@@ -1645,7 +1646,7 @@ journalctl -u krea2pipe -f
 ```
 
 The installer runs the service as `azureuser`, configures
-`/data/krea2/models` as the model root, and enables the systemd service.
+`/data/ComfyUI/models` as the model root, and enables the systemd service.
 Application code and its locked environment occupy alternating
 `/data/krea2/releases/release-a` and `release-b` slots; the
 `/data/krea2/current` symlink selects the active release. Configuration,
@@ -1667,7 +1668,7 @@ upgrade, without replacing existing evaluations; conflicting destinations
 stop the installer before it changes output. Pass `--no-start` to
 install or update the service without starting it. The deployment script
 targets a Debian/Ubuntu systemd host; the `azureuser` account and
-`/data/krea2/models` must already exist.
+`/data/ComfyUI/models` must already exist.
 
 Deployment does not change the selected pipeline unless requested. To switch
 profiles after installing the new code:

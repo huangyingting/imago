@@ -38,7 +38,7 @@ are retained only where interoperability requires them:
 
 - the `comfy-kitchen` package and `torch.ops.comfy_kitchen` operator namespace;
 - the serialized `.comfy_quant` checkpoint metadata suffix;
-- the installed `/data/krea2/models` model-library path;
+- the installed `/data/ComfyUI/models` model-library path;
 - legal attribution centralized in `THIRD_PARTY_NOTICES.md`.
 
 ### Reproducible, resumable batch generation
