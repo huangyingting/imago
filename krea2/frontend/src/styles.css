@@ -74,8 +74,6 @@
   --page: 1200px;
   --page-wide: 1560px;
   --side-panel-width: clamp(340px, 25vw, 400px);
-  --workbench-input-min: 280px;
-  --workbench-program-min: 300px;
   --workbench-gap: 12px;
   --workspace-canvas: var(--paper-sunk);
   --chrome-surface: var(--paper);
@@ -1954,22 +1952,9 @@ textarea:focus-visible {
   max-width: min(240px, calc(100vw - 16px));
 }
 
-.composer[data-workbench="true"] { grid-template-columns: minmax(0, 1fr) var(--side-panel-width); grid-template-areas: "program inspector" "canvas inspector"; grid-template-rows: auto minmax(0, 1fr); }
+.composer[data-workbench="true"] { grid-template-columns: minmax(0, 1fr) var(--side-panel-width); grid-template-areas: "canvas inspector"; }
 .composer[data-workbench="true"] .composer__canvas { grid-area: canvas; }
 .composer[data-workbench="true"] .composer__rail { grid-area: inspector; }
-.program-panel { grid-area: program; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 8px var(--workbench-gap); overflow: auto; border-left: 1px solid var(--line); background: var(--workspace-canvas); }
-.program-panel__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.program-panel__header span { color: var(--muted); font-size: var(--step-0); text-transform: uppercase; letter-spacing: 0.08em; }
-.program-panel__header h2 { margin: 0; font-size: var(--step-3); }
-.program-panel__header small, .program-panel__empty { color: var(--muted); font-size: var(--step-1); }
-.program-panel__error { margin: 0; color: var(--hot); font-size: var(--step-1); }
-.program-panel__selection { padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-surface); }
-.program-panel__selection dl { display: grid; gap: 6px; margin: 6px 0 0; }
-.program-panel__selection dl div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 6px; }
-.program-panel__selection dt { color: var(--muted); }
-.program-panel__selection dd { margin: 0; overflow-wrap: anywhere; }
-.pipeline-graph__node[data-selected="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.pipeline-graph__node[tabindex] { cursor: pointer; }
 
 .composer__canvas {
   display: flex;
@@ -2398,20 +2383,6 @@ textarea:focus-visible {
 .pipeline-controls { display: grid; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .pipeline-controls .studio-disclosure { grid-column: 1 / -1; }
 .pipeline-blend-controls { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
-
-.composer__plan-preview { display: grid; gap: 8px; }
-.pipeline-graph { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
-.pipeline-graph__scroll { overflow: auto; }
-.pipeline-graph__canvas { position: relative; min-width: 100%; }
-.pipeline-graph__canvas svg { position: absolute; inset: 0; pointer-events: none; }
-.pipeline-graph__canvas svg path { fill: none; stroke: var(--accent); stroke-width: 1.5; }
-.pipeline-graph__canvas svg path[data-skip="true"] { stroke-dasharray: 4 4; opacity: 0.7; }
-.pipeline-graph__canvas svg marker path { fill: var(--accent); stroke: none; }
-.pipeline-graph__node { position: absolute; display: grid; align-content: center; justify-items: start; gap: 2px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-surface); color: var(--ink); font-size: var(--step-0); }
-.pipeline-graph__node strong { font-weight: 650; }
-.pipeline-graph__node small { display: none; }
-.pipeline-graph__node span { color: var(--accent-ink); font-size: 0.62rem; }
-.pipeline-graph__node[data-kind="input"], .pipeline-graph__node[data-kind="output"] { border-style: dashed; }
 
 .pipeline-summary {
   margin: 0;
@@ -5666,11 +5637,6 @@ textarea:focus-visible {
 
 /* ------------------------------------------------------------ responsive */
 
-@media (min-width: 981px) and (max-width: 1199px) {
-  .composer[data-workbench="true"] { grid-template-columns: minmax(0, 1fr) var(--side-panel-width); grid-template-areas: "program inspector" "canvas inspector"; grid-template-rows: auto minmax(0, 1fr); }
-  .program-panel { border-top: 1px solid var(--line); border-left: 0; }
-}
-
 /* Below the two-column breakpoint the composer stacks and the page — rather
    than the rail — takes over the scrolling. */
 @media (max-width: 980px) {
@@ -5682,10 +5648,9 @@ textarea:focus-visible {
 
   .composer, .composer[data-workbench="true"] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "canvas" "program" "inspector";
+    grid-template-areas: "canvas" "inspector";
     height: auto;
   }
-  .program-panel { max-height: 320px; border-left: 0; border-top: 1px solid var(--line); }
 
   .recipe-bar {
     grid-template-columns: auto minmax(0, 1fr);

@@ -31,7 +31,6 @@ import { Select } from "../components/Select";
 import { SettingsSection } from "../components/SettingsSection";
 import { FinishingControls } from "../features/studio/components/FinishingControls";
 import { PipelineControls } from "../features/studio/components/PipelineControls";
-import { ProgramPanel } from "../features/studio/components/ProgramPanel";
 import { StudioWorkbench } from "../features/studio/components/StudioWorkbench";
 import { StudioSettingsOrder } from "../features/studio/components/StudioSettingsOrder";
 import { GenerationControls } from "../features/studio/components/GenerationControls";
@@ -113,7 +112,6 @@ import type {
   ComposerChoiceOption,
   ComposerOptions,
   GenerationDefaults,
-  GenerationPlanPreview,
   IdentityReference,
   Recipe,
   RecipeDraft,
@@ -348,9 +346,6 @@ function CreateViewComponent({
   const [localQueueEachLine, setLocalQueueEachLine] = useState(false);
   const queueEachLine = controlledQueueEachLine ?? localQueueEachLine;
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [previewPlan, setPreviewPlan] = useState<GenerationPlanPreview | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [autoPreviewBusy, setAutoPreviewBusy] = useState(false);
   const [configurationError, setConfigurationError] = useState<string | null>(
     null,
   );
@@ -531,26 +526,6 @@ function CreateViewComponent({
       selectedBackend,
     ],
   );
-  useEffect(() => {
-    if (!options?.program_preview || !values.model) return;
-    const candidate = planPromptQueue({ ...values, prompt: values.prompt.trim() || "program preview" }, false, locale, {
-      backend: selectedBackend, identityEnabled: false, structureControlAvailable,
-      structureControlReference: activeStructureReference, styleReferenceAvailable,
-      styleReferenceEnabled, styleReferences, unavailableStyleReferenceIds,
-      characterPaths: styleReferenceCharacterPaths, styleReferenceCompatiblePaths,
-    }).payloads[0];
-    if (!candidate) { setPreviewPlan(null); setPreviewError(null); setAutoPreviewBusy(false); return; }
-    setAutoPreviewBusy(true);
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => {
-      void api.previewProgram(candidate, controller.signal).then((result) => {
-        setPreviewPlan(result.plan); setPreviewError(null);
-      }).catch((error) => {
-        if (!controller.signal.aborted) setPreviewError(errorMessage(error));
-      }).finally(() => { if (!controller.signal.aborted) setAutoPreviewBusy(false); });
-    }, 350);
-    return () => { window.clearTimeout(timeout); controller.abort(); };
-  }, [options?.program_preview, values.model, values.mossWorkflow, values.workflow, values.tiledRedrawEnabled, values.colorMatchEnabled, values.seedvr2Enabled, values.blendEnabled, values.modelUpscaleEnabled, values.dlss5Enabled, values.dlss5Position, values.restorationMode, values.anatomyReview, values.visualRelayMode, values.editMode, values.editSource, values.editMask, Boolean(values.prompt.trim()), locale, selectedBackend, structureControlAvailable, activeStructureReference, styleReferenceAvailable, styleReferenceEnabled, styleReferences, unavailableStyleReferenceIds, styleReferenceCharacterPaths, styleReferenceCompatiblePaths]);
   const promptQueueOverLimit =
     queueEachLine &&
     promptQueue.totalBytes > MAX_MULTILINE_PROMPT_BYTES;
@@ -2279,16 +2254,6 @@ function CreateViewComponent({
     }
   };
 
-  const selectProgramStage = (stage: string) => {
-    const group: StudioSettingsGroup = ["conditioning", "sampling", "decode", "sample"].includes(stage) ? "generation"
-      : ["tiled-redraw", "color-match", "model-upscale", "seedvr2", "blend"].includes(stage) ? "upscale"
-      : ["cleanup", "restoration", "tonal-balance", "dlss5"].includes(stage) ? "finishing"
-      : stage === "review" ? "checks" : "generation";
-    if (!visibleSettingsGroups.includes(group)) return;
-    setOpenSettings((current) => new Set(current).add(group));
-    document.getElementById(`settings-${group}-heading`)?.scrollIntoView?.({ block: "nearest" });
-  };
-
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (structureUploadBusy || styleReferenceUploadBusy) {
@@ -2606,7 +2571,7 @@ function CreateViewComponent({
   return (
     <div className="view create-view">
       <h1 className="sr-only">{c("Studio")}</h1>
-      <StudioWorkbench formRef={formRef} onSubmit={handleSubmit} program={<ProgramPanel plan={previewPlan} busy={autoPreviewBusy} error={previewError} onSelect={selectProgramStage} text={c} />}>
+      <StudioWorkbench formRef={formRef} onSubmit={handleSubmit}>
         <section className="composer__canvas">
           <RecipeBar
             state={{
