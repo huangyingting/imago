@@ -152,12 +152,10 @@ class WorkflowConfig:
         ]
     )
     lora_trigger_buckets: tuple[LoraTriggerBucket, ...] = ()
-    upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
-    blend_upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
-    blend_refiner_model_name: str | None = (
-        "1xSkinContrast-SuperUltraCompact.pth"
-    )
-    model_upscale_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
+    upscale_model_name: str = "4x-UltraSharpV2_Lite.pth"
+    blend_upscale_model_name: str = "4x-UltraSharpV2_Lite.pth"
+    blend_refiner_model_name: str | None = None
+    model_upscale_name: str = "4x-UltraSharpV2_Lite.pth"
     model_upscale_resolution: int = 4096
     run_model_upscale: bool = False
     run_dlss5: bool = False

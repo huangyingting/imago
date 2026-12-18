@@ -177,6 +177,40 @@ EVENT_HEARTBEAT_SECONDS = 15.0
 EVENT_RETRY_MS = 3_000
 
 _UPSCALE_MODEL_PRESENTATION = {
+    "4x-UltraSharpV2_Lite.pth": {
+        "label": "UltraSharp V2 Lite · Fast natural skin",
+        "description": (
+            "Fastest natural skin pores and crisp detail without stripes or "
+            "color shift."
+        ),
+    },
+    "2xNomosUni_esrgan_multijpg.safetensors": {
+        "label": "NomosUni 2x · Fast smooth",
+        "description": (
+            "Native 2x upscale with smooth skin transitions and no downscale "
+            "aliasing."
+        ),
+    },
+    "4xFaceUpDAT.pth": {
+        "label": "FaceUp DAT · Portrait filmic skin",
+        "description": (
+            "Dedicated portrait model for soft, natural filmic human skin."
+        ),
+    },
+    "4xFaceUpSharpDAT.pth": {
+        "label": "FaceUp Sharp DAT · Portrait crisp detail",
+        "description": (
+            "Dedicated portrait model for crisp eyelashes, hair, and fine "
+            "skin pores."
+        ),
+    },
+    "4xNomos2_hq_atd.safetensors": {
+        "label": "Nomos2 HQ ATD · Clean photography",
+        "description": (
+            "High-fidelity clean photography and portraits with near-zero "
+            "color shift."
+        ),
+    },
     "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth": {
         "label": "SwinIR classical x4 · Fidelity",
         "description": (
@@ -191,6 +225,58 @@ _UPSCALE_MODEL_PRESENTATION = {
         ),
     },
 }
+
+_BLEND_PRESETS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "fast-natural-skin",
+        "label": "Fast natural skin",
+        "description": "Fastest (~1–2s), natural skin pores, no stripes or color shift.",
+        "upscale_model": "4x-UltraSharpV2_Lite.pth",
+        "refiner_model": None,
+    },
+    {
+        "id": "fast-2x-smooth",
+        "label": "Fast 2x smooth",
+        "description": "Native 2x upscale (~1–2s) with smooth skin transitions.",
+        "upscale_model": "2xNomosUni_esrgan_multijpg.safetensors",
+        "refiner_model": None,
+    },
+    {
+        "id": "portrait-filmic",
+        "label": "Portrait filmic skin",
+        "description": "Dedicated portrait model for soft, filmic human skin (~20s).",
+        "upscale_model": "4xFaceUpDAT.pth",
+        "refiner_model": None,
+    },
+    {
+        "id": "portrait-crisp",
+        "label": "Portrait crisp detail",
+        "description": "Dedicated portrait model for crisp lashes, hair, and fine pores (~20s).",
+        "upscale_model": "4xFaceUpSharpDAT.pth",
+        "refiner_model": None,
+    },
+    {
+        "id": "photo-clean-hq",
+        "label": "Clean HQ photography",
+        "description": "High-fidelity photography and portraits with near-zero color shift (~14s).",
+        "upscale_model": "4xNomos2_hq_atd.safetensors",
+        "refiner_model": None,
+    },
+    {
+        "id": "archival-fidelity",
+        "label": "Archival fidelity (SwinIR)",
+        "description": "Non-GAN reconstruction for maximum source fidelity (~22s).",
+        "upscale_model": "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
+        "refiner_model": None,
+    },
+    {
+        "id": "nomos-web-photo",
+        "label": "NomosWebPhoto · Fast photo",
+        "description": "Fast photographic enhancement with stronger texture changes.",
+        "upscale_model": "4xNomosWebPhoto_RealPLKSR.pth",
+        "refiner_model": None,
+    },
+)
 
 
 def _upscale_model_options(names: list[str]) -> list[dict[str, str]]:
@@ -208,6 +294,38 @@ def _upscale_model_options(names: list[str]) -> list[dict[str, str]]:
         }
         for name in names
     ]
+
+
+def _blend_presets(
+    upscale_models: list[str],
+    refiner_models: list[str],
+) -> list[dict[str, Any]]:
+    available = set(upscale_models)
+    refiners = set(refiner_models)
+    presets: list[dict[str, Any]] = []
+    covered_models: set[str] = set()
+    for preset in _BLEND_PRESETS:
+        upscaler = preset["upscale_model"]
+        refiner = preset["refiner_model"]
+        if upscaler not in available:
+            continue
+        if refiner is not None and refiner not in refiners:
+            continue
+        presets.append(dict(preset))
+        if refiner is None:
+            covered_models.add(upscaler)
+    for name in upscale_models:
+        if name in covered_models or name in refiners:
+            continue
+        meta = _UPSCALE_MODEL_PRESENTATION.get(name, {})
+        presets.append({
+            "id": name,
+            "label": meta.get("label", name),
+            "description": meta.get("description", ""),
+            "upscale_model": name,
+            "refiner_model": None,
+        })
+    return presets
 
 
 def _refiner_models(names: list[str], model_root: str) -> list[str]:
@@ -507,7 +625,8 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "presets": presets,
             "upscale_models": upscale_models,
             "upscale_model_options": _upscale_model_options(upscale_models),
-            "refiner_models": _refiner_models(upscale_models, cfg.model_root),
+            "refiner_models": (refiner_models := _refiner_models(upscale_models, cfg.model_root)),
+            "blend_presets": _blend_presets(upscale_models, refiner_models),
             "seedvr2_models": seedvr2_models,
             "samplers": sorted(sampling.SAMPLERS),
             "schedulers": sorted(sampling.SCHEDULERS),

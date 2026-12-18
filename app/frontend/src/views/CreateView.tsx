@@ -3512,7 +3512,7 @@ function CreateViewComponent({
                       ]}
                     />
                   </Field>
-                  <PipelineControls values={values} options={options} onChange={setEnhancementField} onStage={setPipelineStage} onBlur={touch} errorFor={displayedError} text={c} />
+                  <PipelineControls values={values} options={options} onChange={setEnhancementField} onFields={setEnhancementFields} onStage={setPipelineStage} onBlur={touch} errorFor={displayedError} text={c} />
                   {values.modelUpscaleEnabled && (
                     <>
                       <Field
