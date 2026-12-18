@@ -349,7 +349,6 @@ function CreateViewComponent({
   const queueEachLine = controlledQueueEachLine ?? localQueueEachLine;
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [previewPlan, setPreviewPlan] = useState<GenerationPlanPreview | null>(null);
-  const [previewBusy, setPreviewBusy] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [autoPreviewBusy, setAutoPreviewBusy] = useState(false);
   const [configurationError, setConfigurationError] = useState<string | null>(
@@ -2290,27 +2289,6 @@ function CreateViewComponent({
     document.getElementById(`settings-${group}-heading`)?.scrollIntoView?.({ block: "nearest" });
   };
 
-  const previewGeneration = async () => {
-    setAttempted(true);
-    if (!promptQueue.payloads[0]) {
-      setPreviewPlan(null);
-      revealInvalidSettings(promptQueue.validation.errors);
-      return;
-    }
-    setPreviewBusy(true);
-    try {
-      const result = await api.previewGeneration(promptQueue.payloads[0]);
-      setPreviewPlan(result.plan);
-      setPreviewError(null);
-      setSubmitError(null);
-    } catch (error) {
-      setPreviewError(errorMessage(error));
-      setSubmitError(errorMessage(error));
-    } finally {
-      setPreviewBusy(false);
-    }
-  };
-
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (structureUploadBusy || styleReferenceUploadBusy) {
@@ -2628,8 +2606,7 @@ function CreateViewComponent({
   return (
     <div className="view create-view">
       <h1 className="sr-only">{c("Studio")}</h1>
-      <header className="studio-heading"><div><span>{c("Studio")}</span><h2>{c("Create images")}</h2></div><p>{c("Start with a prompt. Tune only what matters.")}</p></header>
-      <StudioWorkbench formRef={formRef} onSubmit={handleSubmit} program={<ProgramPanel plan={previewPlan} busy={previewBusy || autoPreviewBusy} error={previewError} model={values.model} onSelect={selectProgramStage} text={c} />}>
+      <StudioWorkbench formRef={formRef} onSubmit={handleSubmit} program={<ProgramPanel plan={previewPlan} busy={autoPreviewBusy} error={previewError} onSelect={selectProgramStage} text={c} />}>
         <section className="composer__canvas">
           <RecipeBar
             state={{
@@ -2956,7 +2933,6 @@ function CreateViewComponent({
             </div>
           ) : null}
 
-          {previewPlan && <p className="composer__service-note" role="status">{c("Plan details")}: {previewPlan.finish.map((stage) => stage.id).join(" / ") || "base"}</p>}
           <footer className="composer__footer">
             <div className="composer__submit">
               <div className="composer__primary-actions">
@@ -2979,9 +2955,6 @@ function CreateViewComponent({
                     <ImagePlus size={15} aria-hidden="true" />
                   )}
                   {c("Describe image")}
-                </button>
-                <button type="button" className="button button--secondary" disabled={previewBusy || defaults === null} onClick={() => void previewGeneration()}>
-                  {c("Plan details")}
                 </button>
                 <button
                   type="submit"
@@ -3032,8 +3005,7 @@ function CreateViewComponent({
         >
           <div className="inspector-heading">
             <div>
-              <span>{c("Studio")}</span>
-              <h2>{c("Generation setup")}</h2>
+              <h2>{c("Parameters")}</h2>
             </div>
             <button
               type="button"
