@@ -6,10 +6,10 @@ global:
   poll_interval_seconds: 600       # how often to check every VM
   start_retry_interval_seconds: 900 # first retry after 15 minutes
   start_retry_max_interval_seconds: 1800 # later retries capped at 30 minutes
-  state_file: /var/lib/monitor/state.json
-  log_file: /var/log/monitor/monitor.log
+  state_file: /var/lib/imago-monitor/state.json
+  log_file: /var/log/imago-monitor/monitor.log
   log_level: INFO
-  command_store_dir: /var/lib/monitor/commands
+  command_store_dir: /var/lib/imago-monitor/commands
   command_ttl_seconds: 3600       # pending commands expire after one hour
   command_retention_seconds: 604800 # retain terminal results for seven days
   recovery_timeout_seconds: 900    # max time to remain non-active after the one cloud recovery
