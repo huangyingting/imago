@@ -480,6 +480,58 @@ def test_image_catalog_builds_bounded_cached_thumbnails(tmp_path):
         assert image.size == (512, 512)
 
 
+def test_thumbnail_pruning_survives_restart_and_preserves_current_tiles(tmp_path):
+    output = tmp_path / "output"
+    state = tmp_path / "state"
+    removed = output / "removed.png"
+    current = output / "current.png"
+    _image(removed)
+    _image(current)
+    catalog = ImageCatalog(output, state)
+    items = {record.path.name: record for record in catalog.list()[0]}
+    orphan = catalog.thumbnail(items["removed.png"].image_id, 256)
+    active = catalog.thumbnail(items["current.png"].image_id, 256)
+    removed.unlink()
+    catalog.close()
+    unrelated = active.parent / "keep.webp"
+    unrelated.write_bytes(b"unrelated")
+    fake = active.parent / f"{items['current.png'].image_id}-{'0' * 24}-9999.webp"
+    fake.write_bytes(b"not a supported size")
+    old = active.parent / f"{items['current.png'].image_id}-{'0' * 24}-256.webp"
+    old.write_bytes(b"obsolete revision")
+
+    restarted = ImageCatalog(output, state)
+    assert restarted.warm_missing_thumbnails() == 1
+    assert restarted.wait_for_thumbnail_warm()
+    assert not orphan.exists() and not old.exists()
+    assert active.exists() and unrelated.exists() and fake.exists()
+    assert restarted.prune_thumbnails() == 0
+    restarted.close()
+
+
+def test_thumbnail_pruning_skips_inflight_and_incomplete_scans(tmp_path, monkeypatch):
+    output = tmp_path / "output"
+    state = tmp_path / "state"
+    _image(output / "current.png")
+    catalog = ImageCatalog(output, state)
+    record = catalog.list()[0][0]
+    orphan = catalog.thumbnail_root / f"{'a' * 32}-{'b' * 24}-256.webp"
+    orphan.parent.mkdir(parents=True, exist_ok=True)
+    orphan.write_bytes(b"tile")
+    gate = catalog._acquire_thumbnail_gate(orphan.name, 0)
+    assert catalog.prune_thumbnails() == 0
+    assert orphan.exists()
+    catalog._release_thumbnail_gate(orphan.name)
+    assert not gate.locked()
+    catalog._scan_incomplete = True
+    assert catalog.prune_thumbnails() == 0
+    assert orphan.exists()
+    catalog._scan_incomplete = False
+    assert catalog.prune_thumbnails() == 1
+    assert not orphan.exists()
+    catalog.close()
+
+
 def test_image_revision_changes_after_same_timestamp_inode_replacement(
     tmp_path,
 ):
@@ -1166,6 +1218,29 @@ def test_http_api_searches_images_across_unloaded_pages(tmp_path):
     assert payload["images"][0]["origin"] == "job"
     assert invalid_code == HTTPStatus.BAD_REQUEST
     assert json.loads(invalid_body)["error"]["code"] == "invalid_request"
+
+
+def test_readiness_failure_is_exposed_until_prerequisites_recover(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime, backfill_thumbnails=False) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        runtime.readiness_failed(FileNotFoundError("missing model"))
+        code, _, body = _request(base, "/health")
+        assert code == HTTPStatus.SERVICE_UNAVAILABLE
+        assert json.loads(body) == {
+            "status": "degraded", "ready": False, "readiness_error": "missing model",
+        }
+        _, _, body = _request(base, "/v1/status")
+        assert json.loads(body)["readiness_error"] == "missing model"
+        runtime.ready()
+        code, _, body = _request(base, "/health")
+        assert code == HTTPStatus.OK
+        assert json.loads(body) == {"status": "ok", "ready": True}
+        _, _, body = _request(base, "/v1/status")
+        assert json.loads(body)["readiness_error"] is None
+        assert json.loads(body)["last_error"] is None
 
 
 def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
@@ -2626,6 +2701,68 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         code, _content_type, body = _request(base, "/v1/defaults?verbose=1")
         assert code == HTTPStatus.BAD_REQUEST
         assert json.loads(body)["error"]["code"] == "invalid_request"
+
+
+def test_defaults_discovery_does_not_block_submissions(tmp_path, monkeypatch):
+    entered = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def options(_cfg):
+        calls.append(1)
+        entered.set()
+        assert release.wait(5)
+        return {"cached": True}
+
+    monkeypatch.setattr(http_api, "_composer_options", options)
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"), job_output_dir=str(tmp_path / "jobs"),
+        model_root=str(tmp_path / "models"), loras=[],
+    )
+    with SubmittedJobQueue(tmp_path / "state") as jobs, HttpApiServer(
+        "127.0.0.1", 0, ImageCatalog(config.output_dir, tmp_path / "state"),
+        RuntimeStatus("source"), jobs, config, backfill_thumbnails=False,
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        with ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(_request, base, "/v1/defaults")
+            try:
+                assert entered.wait(5)
+                code, _, body = _request(base, "/v1/jobs", method="POST",
+                    data=json.dumps({"prompt": "urgent"}).encode(),
+                    headers={"Content-Type": "application/json"})
+                assert code == HTTPStatus.ACCEPTED
+                assert json.loads(body)["job"]["request"]["prompt"] == "urgent"
+            finally:
+                release.set()
+            assert pending.result(5)[0] == HTTPStatus.OK
+        assert _request(base, "/v1/defaults")[0] == HTTPStatus.OK
+        assert len(calls) == 1
+
+
+def test_composer_cache_invalidates_for_model_sidecars(tmp_path, monkeypatch):
+    root = tmp_path / "models"
+    collection = root / "loras" / "characters"
+    collection.mkdir(parents=True)
+    manifest = collection / ".krea2-collection.json"
+    manifest.write_text("{}")
+    calls = []
+    monkeypatch.setattr(http_api, "_composer_options", lambda _cfg: {"call": len(calls)})
+    original = http_api._composer_options
+
+    def options(cfg):
+        calls.append(1)
+        return original(cfg)
+
+    monkeypatch.setattr(http_api, "_composer_options", options)
+    config = WorkflowConfig(model_root=str(root), loras=[])
+    api = HttpApiServer("127.0.0.1", 0, ImageCatalog(tmp_path / "output", tmp_path / "state"),
+                        RuntimeStatus("source"), job_config=config, backfill_thumbnails=False)
+    assert api._composer_options_for(config) == {"call": 1}
+    assert api._composer_options_for(config) == {"call": 1}
+    manifest.write_text('{"changed": true}')
+    assert api._composer_options_for(config) == {"call": 2}
 
 
 def _recipe_payload(name: str = "Portrait") -> dict:

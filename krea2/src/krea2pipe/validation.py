@@ -1236,7 +1236,7 @@ def validate_device(device_name: str) -> None:
         )
 
 
-def _prepare_writable_directory(value: str, option: str) -> Path:
+def prepare_writable_directory(value: str, option: str) -> Path:
     path = Path(value).expanduser()
     try:
         path.mkdir(parents=True, exist_ok=True)
@@ -1258,10 +1258,10 @@ def prepare_output(cfg: WorkflowConfig) -> None:
     """Create state and image destinations before expensive inference begins."""
     if not cfg.save:
         return
-    _prepare_writable_directory(cfg.state_dir, "state-dir")
-    path = _prepare_writable_directory(cfg.output_dir, "output-dir")
+    prepare_writable_directory(cfg.state_dir, "state-dir")
+    path = prepare_writable_directory(cfg.output_dir, "output-dir")
     if cfg.service_mode:
-        job_path = _prepare_writable_directory(
+        job_path = prepare_writable_directory(
             cfg.job_output_dir,
             "job-output-dir",
         )

@@ -428,8 +428,9 @@ class SourceQueue:
     """Compact incremental SQLite index backed by immutable source-file ranges."""
 
     # Bump this for every table or index change so incompatible state is rejected.
-    _SCHEMA_VERSION = 6
+    _SCHEMA_VERSION = 7
     _TAIL_BYTES = 4096
+    _OOM_RETRY_DELAYS = (60, 120, 240)
     _INSERT_BATCH = 1000
     _PROMPT_UPSERT = """
         INSERT INTO source_prompts(
@@ -474,6 +475,7 @@ class SourceQueue:
         self._verified_dispatch_files: dict[
             str, tuple[int, int, int, int, int]
         ] = {}
+        self._retry_table_ready = False
         try:
             self._initialize()
         except BaseException:
@@ -509,7 +511,7 @@ class SourceQueue:
                 f"unversioned source queue schema in {self.path}; "
                 "remove the development state database and restart"
             )
-        if version not in {0, 2, 3, 4, 5, self._SCHEMA_VERSION}:
+        if version not in {0, 2, 3, 4, 5, 6, self._SCHEMA_VERSION}:
             raise SourceQueueSchemaError(
                 f"unsupported source queue schema {version} in {self.path}; "
                 f"expected {self._SCHEMA_VERSION}"
@@ -558,6 +560,9 @@ class SourceQueue:
                         "ADD COLUMN rejected_error TEXT"
                     )
             self._create_schema()
+            self._retry_table_ready = self._db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'source_prompt_retries'"
+            ).fetchone() is not None
             self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             self._db.commit()
         except BaseException:
@@ -1286,12 +1291,27 @@ class SourceQueue:
             changed += self._remove_path(path)
         return changed
 
-    def next_pending(self) -> Prompt | None:
+    def next_pending(self, *, now: float | None = None) -> Prompt | None:
+        now = time.time() if now is None else now
         unstable_file: Path | None = None
         unstable_attempts = 0
         while True:
+            retry_filter = """
+                AND NOT EXISTS (
+                    SELECT 1 FROM source_prompt_retries AS retry
+                    WHERE retry.source_id = q.source_id
+                      AND retry.prompt_id = q.prompt_id AND retry.retry_at > ?
+                )
+            """ if self._retry_table_ready else ""
+            ready_retry_filter = """
+                AND NOT EXISTS (
+                    SELECT 1 FROM source_prompt_retries AS retry
+                    WHERE retry.source_id = ready.source_id
+                      AND retry.prompt_id = ready.prompt_id AND retry.retry_at > ?
+                )
+            """ if self._retry_table_ready else ""
             row = self._db.execute(
-                """
+                f"""
                 SELECT f.path, f.file_id, f.file_key, q.line_number,
                        q.byte_offset, q.byte_length, q.text_hash,
                        q.occurrence, q.prompt_id,
@@ -1301,7 +1321,7 @@ class SourceQueue:
                 FROM source_prompts AS q INDEXED BY source_prompts_ready
                 JOIN source_files AS f ON f.file_id = q.file_id
                 WHERE q.source_id = ? AND q.active = 1
-                  AND q.pending = 1 AND q.file_id = (
+                  AND q.pending = 1 {retry_filter} AND q.file_id = (
                       SELECT first.file_id FROM source_files AS first
                       WHERE first.source_id = ? AND first.active = 1
                         AND EXISTS (
@@ -1310,6 +1330,7 @@ class SourceQueue:
                             WHERE ready.source_id = first.source_id
                               AND ready.file_id = first.file_id
                               AND ready.active = 1 AND ready.pending = 1
+                              {ready_retry_filter}
                         )
                       ORDER BY first.path
                       LIMIT 1
@@ -1317,7 +1338,8 @@ class SourceQueue:
                 ORDER BY q.line_number, q.prompt_id
                 LIMIT 1
                 """,
-                (self.source_id, self.source_id),
+                ((self.source_id, now, self.source_id, now) if self._retry_table_ready
+                 else (self.source_id, self.source_id)),
             ).fetchone()
             if row is None:
                 return None
@@ -1440,8 +1462,80 @@ class SourceQueue:
         ).fetchone()
         return int(row["failed"])
 
+    def retry_oom(self, prompt: Prompt, error: str, *, now: float | None = None) -> bool:
+        """Defer a transient failure; return false when retries are exhausted."""
+        now = time.time() if now is None else now
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            if not self._retry_table_ready:
+                self._db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS source_prompt_retries (
+                        source_id BLOB NOT NULL,
+                        prompt_id BLOB NOT NULL,
+                        attempts INTEGER NOT NULL,
+                        retry_at REAL NOT NULL,
+                        error TEXT NOT NULL,
+                        PRIMARY KEY (source_id, prompt_id)
+                    ) WITHOUT ROWID
+                    """
+                )
+            row = self._db.execute(
+                """
+                SELECT attempts FROM source_prompt_retries
+                WHERE source_id = ? AND prompt_id = ?
+                """,
+                (self.source_id, prompt.identifier),
+            ).fetchone()
+            attempts = int(row["attempts"]) if row is not None else 0
+            if attempts >= len(self._OOM_RETRY_DELAYS):
+                self._reject_locked(prompt, error)
+                return False
+            self._db.execute(
+                """
+                INSERT INTO source_prompt_retries
+                    (source_id, prompt_id, attempts, retry_at, error)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(source_id, prompt_id) DO UPDATE SET
+                    attempts = excluded.attempts, retry_at = excluded.retry_at,
+                    error = excluded.error
+                """,
+                (
+                    self.source_id, prompt.identifier, attempts + 1,
+                    now + self._OOM_RETRY_DELAYS[attempts], error,
+                ),
+            )
+        self._retry_table_ready = True
+        return True
+
+    def next_retry_delay(self, *, now: float | None = None) -> float | None:
+        if not self._retry_table_ready:
+            return None
+        now = time.time() if now is None else now
+        row = self._db.execute(
+            """
+            SELECT MIN(retry.retry_at) AS retry_at
+            FROM source_prompt_retries AS retry
+            JOIN source_prompts AS q
+              ON q.source_id = retry.source_id AND q.prompt_id = retry.prompt_id
+            WHERE retry.source_id = ? AND q.active = 1 AND q.pending = 1
+              AND retry.retry_at > ?
+            """,
+            (self.source_id, now),
+        ).fetchone()
+        return max(0.0, float(row["retry_at"]) - now) if row["retry_at"] is not None else None
+
+    def _clear_retry_locked(self, prompt: Prompt) -> None:
+        if not self._retry_table_ready:
+            return
+        self._db.execute(
+            "DELETE FROM source_prompt_retries WHERE source_id = ? AND prompt_id = ?",
+            (self.source_id, prompt.identifier),
+        )
+
     def mark(self, prompt: Prompt) -> None:
         with self._db:
+            self._clear_retry_locked(prompt)
             self._db.execute(
                 """
                 INSERT OR IGNORE INTO source_prompt_completions(
@@ -1454,14 +1548,18 @@ class SourceQueue:
 
     def reject(self, prompt: Prompt, error: str) -> None:
         with self._db:
-            cursor = self._db.execute(
-                """
-                UPDATE source_prompts
-                SET pending = 0, rejected_error = ?
-                WHERE source_id = ? AND prompt_id = ? AND active = 1
-                """,
-                (error, self.source_id, prompt.identifier),
-            )
+            self._reject_locked(prompt, error)
+
+    def _reject_locked(self, prompt: Prompt, error: str) -> None:
+        self._clear_retry_locked(prompt)
+        cursor = self._db.execute(
+            """
+            UPDATE source_prompts
+            SET pending = 0, rejected_error = ?
+            WHERE source_id = ? AND prompt_id = ? AND active = 1
+            """,
+            (error, self.source_id, prompt.identifier),
+        )
         if cursor.rowcount != 1:
             raise RuntimeError(
                 f"cannot reject unavailable source prompt "
@@ -1490,7 +1588,13 @@ class SourceQueue:
                 """,
                 (self.source_id,),
             )
-        return max(completed.rowcount, 0) + max(rejected.rowcount, 0)
+            retries = (
+                self._db.execute(
+                    "DELETE FROM source_prompt_retries WHERE source_id = ?",
+                    (self.source_id,),
+                ).rowcount if self._retry_table_ready else 0
+            )
+        return max(completed.rowcount, 0) + max(rejected.rowcount, 0) + max(retries, 0)
 
 
 class SourceWatcher:
