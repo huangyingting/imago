@@ -809,6 +809,7 @@ class RaidContractTests(unittest.TestCase):
             "upscale_models/4xFaceUpSharpDAT.pth",
             "upscale_models/4xNomos2_hq_atd.safetensors",
             "upscale_models/001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
+            "upscale_models/1x-SuperScale_RPLKSR_S.safetensors",
             "loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors",
             "loras/_internal/krea2-turbo-distill-4step__v1.0.0.safetensors",
             "loras/_internal/krea2-turbo-sda__v1.0.0.safetensors",

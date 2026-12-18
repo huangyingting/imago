@@ -77,6 +77,28 @@ def test_resize_bchw_center_crop_keeps_aspect():
     assert out.shape == (1, 3, 16, 16)
 
 
+def test_resize_bchw_noop_when_size_matches():
+    image = torch.rand(1, 3, 16, 24)
+    assert image_ops.resize_bchw(image, 24, 16, "lanczos", "disabled") is image
+
+
+def test_separable_lanczos_tensor_matches_pil_lanczos():
+    y_grid, x_grid = torch.meshgrid(
+        torch.linspace(0, 1, 64), torch.linspace(0, 1, 96), indexing="ij"
+    )
+    image = torch.stack(
+        [
+            torch.sin(x_grid * 20) * 0.5 + 0.5,
+            torch.cos(y_grid * 15) * 0.5 + 0.5,
+            (x_grid + y_grid) * 0.5,
+        ],
+        dim=0,
+    ).unsqueeze(0)
+    pil_out = image_ops.resize_lanczos_bchw(image, 48, 32)
+    tensor_out = image_ops._resize_lanczos_tensor(image, 48, 32)
+    assert torch.allclose(pil_out, tensor_out, atol=2 / 255)
+
+
 def test_count_upscale_tiles():
     assert image_ops.count_upscale_tiles(1024, 1024, 512, 512, 32) > 0
     assert image_ops.count_upscale_tiles(512, 512, 512, 512, 0) == 1

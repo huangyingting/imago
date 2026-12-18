@@ -314,6 +314,14 @@ comfyui_model_assets:
     size_bytes: 67869037
     sha256: 4e78e33f22c1aa8a773db0cf4a7381bae97c2362c717f155439ebc690cbd9215
 
+  - name: 1x SuperScale RPLKSR S
+    source: github
+    url: >-
+      https://github.com/Kim2091/Kim2091-Models/releases/download/1x-SuperScale/1x-SuperScale_RPLKSR_S.safetensors
+    destination: upscale_models/1x-SuperScale_RPLKSR_S.safetensors
+    size_bytes: 9395932
+    sha256: 8620aa99ef5421d5d0614c103cffa7c605f77050745247f894eb24d41b5fb0ed
+
   - name: "Moody Krea 2 Mix V7 BF16"
     source: huggingface
     url: https://huggingface.co/catlover1937/moody-krea-mix/resolve/e50cbbf63ea3f3bb2c2c25843375868207fd6f48/Moody-Krea-Mix-v7_00002__clean.safetensors

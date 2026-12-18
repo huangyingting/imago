@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import math
 from typing import Callable
 
 import numpy as np
@@ -27,12 +28,83 @@ def tensor_to_pil(image: Tensor, index: int = 0) -> Image.Image:
 
 # --- resizing ----------------------------------------------------------------------
 
+def _lanczos_weights(
+    in_len: int,
+    out_len: int,
+    device: torch.device,
+    dtype: torch.dtype,
+) -> tuple[Tensor, Tensor]:
+    scale = in_len / out_len
+    support = 3.0 * max(1.0, scale)
+    ksize = int(math.ceil(support)) * 2 + 1
+    center = (
+        torch.arange(out_len, device=device, dtype=torch.float32) + 0.5
+    ) * scale - 0.5
+    left = torch.floor(center - support).to(torch.long) + 1
+    idx = left.unsqueeze(1) + torch.arange(
+        ksize, device=device, dtype=torch.long
+    ).unsqueeze(0)
+    dist = (idx.to(torch.float32) - center.unsqueeze(1)) / max(1.0, scale)
+    weights = torch.sinc(dist) * torch.sinc(dist / 3.0)
+    valid = (dist.abs() < 3.0) & (idx >= 0) & (idx < in_len)
+    weights = torch.where(valid, weights, torch.zeros_like(weights))
+    weights = weights / weights.sum(dim=1, keepdim=True).clamp_min(1e-8)
+    return idx.clamp(0, in_len - 1), weights.to(dtype)
+
+
+@torch.no_grad()
+def _resize_lanczos_tensor(
+    samples: Tensor,
+    width: int,
+    height: int,
+) -> Tensor:
+    """Separable float32 Lanczos-3 resize on GPU (or tensor) without uint8 loss."""
+    batch, channels, in_h, in_w = samples.shape
+    if in_h == height and in_w == width:
+        return samples
+    out = samples.float() if samples.dtype not in (torch.float32, torch.float16, torch.bfloat16) else samples
+    if in_w != width:
+        idx, wt = _lanczos_weights(in_w, width, out.device, out.dtype)
+        resized = torch.empty(
+            (batch, channels, in_h, width), device=out.device, dtype=out.dtype
+        )
+        step = 512
+        for y0 in range(0, in_h, step):
+            chunk = out[:, :, y0 : y0 + step, :]
+            gathered = chunk.index_select(-1, idx.reshape(-1)).view(
+                batch, channels, chunk.shape[2], width, idx.shape[1]
+            )
+            resized[:, :, y0 : y0 + step, :] = (gathered * wt).sum(dim=-1)
+        out = resized
+    if in_h != height:
+        idx, wt = _lanczos_weights(in_h, height, out.device, out.dtype)
+        resized = torch.empty(
+            (batch, channels, height, width), device=out.device, dtype=out.dtype
+        )
+        step = 512
+        for x0 in range(0, width, step):
+            chunk = out[:, :, :, x0 : x0 + step]
+            gathered = chunk.index_select(-2, idx.reshape(-1)).view(
+                batch, channels, height, idx.shape[1], chunk.shape[3]
+            )
+            resized[:, :, :, x0 : x0 + step] = (
+                gathered * wt.unsqueeze(-1)
+            ).sum(dim=-2)
+        out = resized
+    return out.clamp_(0.0, 1.0).to(samples.dtype)
+
+
 def resize_lanczos_bchw(
     samples: Tensor,
     width: int,
     height: int,
 ) -> Tensor:
-    """PIL-based Lanczos resize operating on BCHW tensors."""
+    """Lanczos-3 resize operating on BCHW tensors (CUDA fast path, PIL on CPU)."""
+    if samples.shape[-2] == height and samples.shape[-1] == width:
+        return samples
+    if samples.is_cuda:
+        return _resize_lanczos_tensor(samples, width, height)
+
     def resize_one(image: Tensor) -> Tensor:
         array = np.clip(
             255.0 * image.movedim(0, -1).cpu().float().numpy(),
@@ -78,6 +150,8 @@ def resize_bchw(
     else:
         s = samples
 
+    if s.shape[-2] == height and s.shape[-1] == width:
+        return s
     if method == "lanczos":
         return resize_lanczos_bchw(s, width, height)
     return torch.nn.functional.interpolate(
