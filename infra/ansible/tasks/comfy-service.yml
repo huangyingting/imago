@@ -50,12 +50,12 @@
     state: absent
   when: not (comfyui_restart_required | default(false) | bool)
 
-- name: Enable and start the ComfyUI service
+- name: Enforce the configured ComfyUI service state
   ansible.builtin.systemd_service:
     name: comfy.service
-    enabled: true
+    enabled: "{{ comfyui_service_enabled | default(false) | bool }}"
     daemon_reload: true
-    state: started
+    state: "{{ 'started' if (comfyui_service_enabled | default(false) | bool) else 'stopped' }}"
 
 - name: Apply pending ComfyUI restart
   ansible.builtin.meta: flush_handlers
@@ -67,6 +67,7 @@
     connect_timeout: 5
     delay: 2
     timeout: 600
+  when: comfyui_service_enabled | default(false) | bool
 
 - name: Verify the ComfyUI service is active
   ansible.builtin.command:
@@ -76,4 +77,21 @@
       - --quiet
       - comfy.service
   changed_when: false
+  when: comfyui_service_enabled | default(false) | bool
+
+- name: Verify the ComfyUI service stays disabled and stopped
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - --property=UnitFileState
+      - --property=ActiveState
+      - comfy.service
+  register: comfy_service_state
+  changed_when: false
+  failed_when: >-
+    comfy_service_state.rc != 0
+    or 'UnitFileState=disabled' not in comfy_service_state.stdout
+    or 'ActiveState=inactive' not in comfy_service_state.stdout
+  when: not (comfyui_service_enabled | default(false) | bool)
 ...
