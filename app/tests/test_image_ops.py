@@ -141,6 +141,51 @@ def test_tiled_upscale_matches_direct_upscale_for_identity():
     assert torch.allclose(out, image, atol=2e-2)
 
 
+@pytest.mark.parametrize(
+    "height,width",
+    [(64, 64), (48, 64), (36, 64), (64, 44), (20, 48), (12, 20)],
+)
+def test_uniform_batched_tiled_upscale_handles_all_aspect_ratios(height, width):
+    image = torch.rand(1, 3, height, width)
+    seen_shapes = []
+
+    def double(tile):
+        seen_shapes.append(tuple(tile.shape[2:]))
+        return tile.repeat_interleave(2, dim=2).repeat_interleave(2, dim=3)
+
+    unbatched = image_ops.tiled_upscale(
+        image,
+        double,
+        tile_x=32,
+        tile_y=32,
+        overlap=8,
+        upscale_amount=2.0,
+        uniform_tiles=True,
+        tile_batch=1,
+    )
+    batched_shapes = []
+
+    def double_batched(tile):
+        batched_shapes.append(tuple(tile.shape))
+        return tile.repeat_interleave(2, dim=2).repeat_interleave(2, dim=3)
+
+    batched = image_ops.tiled_upscale(
+        image,
+        double_batched,
+        tile_x=32,
+        tile_y=32,
+        overlap=8,
+        upscale_amount=2.0,
+        uniform_tiles=True,
+        tile_batch=4,
+    )
+    expected = image.repeat_interleave(2, dim=2).repeat_interleave(2, dim=3)
+    assert set(seen_shapes) == {(32, 32)}
+    assert all(shape[2:] == (32, 32) for shape in batched_shapes)
+    torch.testing.assert_close(unbatched, expected, atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(batched, expected, atol=1e-5, rtol=1e-5)
+
+
 def test_tiled_upscale_batches_matching_tiles_across_images():
     seen = []
 

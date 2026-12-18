@@ -1260,6 +1260,9 @@ def load_upscale_model(name: str, device="cuda",
             # transformers recompile slowly across varying edge tile shapes.
             logger.info("using eager execution for %s upscale model %s", architecture, name)
         else:
+            if getattr(out, "supports_half", False):
+                out = out.half()
+                logger.info("using FP16 compiled execution for %s upscale model %s", architecture, name)
             out._model = accel.compile_module(accel.channels_last(out.model))
     return out
 

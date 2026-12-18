@@ -236,6 +236,32 @@ def test_upscale_descriptor_loads_safetensors(tmp_path, monkeypatch):
     assert len(seen) == 1 and "weight" in seen[0]
 
 
+def test_load_upscale_model_uses_fp16_when_supported_by_compiled_cnn(tmp_path, monkeypatch):
+    directory = tmp_path / "upscale_models"
+    directory.mkdir()
+    torch.save({"weight": 1}, directory / "cnn.pth")
+    descriptor = _RestorationDescriptor()
+    descriptor.architecture = types.SimpleNamespace(id="PLKSR")
+    descriptor.model = torch.nn.Conv2d(3, 3, 3)
+    descriptor.supports_half = True
+    halved = []
+
+    def half():
+        halved.append(True)
+        descriptor.model = descriptor.model.half()
+        return descriptor
+
+    descriptor.half = half
+    _install_fake_spandrel(monkeypatch, descriptor)
+    monkeypatch.setattr(loaders.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(loaders.accel, "channels_last", lambda model: model)
+    monkeypatch.setattr(loaders.accel, "compile_module", lambda model: model)
+    loaded = loaders.load_upscale_model("cnn.pth", device="cuda", model_root=str(tmp_path))
+    assert loaded is descriptor
+    assert halved == [True]
+    assert next(descriptor.model.parameters()).dtype == torch.float16
+
+
 def test_available_models_recursively_returns_relative_posix_ids(tmp_path):
     directory = tmp_path / "loras"
     nested = directory / "girlslike"

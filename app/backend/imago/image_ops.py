@@ -192,6 +192,32 @@ def _tile_starts(length: int, tile: int, overlap: int) -> range:
     return range(0, max(1, length - overlap), tile - overlap)
 
 
+def _uniform_tile_starts(length: int, tile: int, overlap: int) -> tuple[int, ...]:
+    if length < 1 or tile < 1 or not 0 <= overlap < tile:
+        raise ValueError("tile dimensions must be positive and overlap smaller than the tile")
+    if length <= tile:
+        return (0,)
+    count = math.ceil((length - overlap) / (tile - overlap))
+    span = length - tile
+    return tuple(round(i * span / (count - 1)) for i in range(count))
+
+
+def _pad_tile_to_size(tile: Tensor, target_h: int, target_w: int) -> Tensor:
+    cur_h, cur_w = tile.shape[2], tile.shape[3]
+    if cur_h == target_h and cur_w == target_w:
+        return tile
+    pad_w = target_w - cur_w
+    pad_h = target_h - cur_h
+    out = tile
+    if pad_w > 0:
+        mode = "reflect" if pad_w < cur_w else "replicate"
+        out = torch.nn.functional.pad(out, (0, pad_w, 0, 0), mode=mode)
+    if pad_h > 0:
+        mode = "reflect" if pad_h < cur_h else "replicate"
+        out = torch.nn.functional.pad(out, (0, 0, 0, pad_h), mode=mode)
+    return out
+
+
 @torch.no_grad()
 def tiled_upscale(
     samples: Tensor,
@@ -203,6 +229,9 @@ def tiled_upscale(
     out_channels: int = 3,
     output_device: str | torch.device = "cpu",
     pbar=None,
+    *,
+    uniform_tiles: bool = False,
+    tile_batch: int = 1,
 ) -> Tensor:
     """Scale tiled images while batching corresponding tiles across images."""
     out = torch.zeros(
@@ -218,34 +247,76 @@ def tiled_upscale(
     mask_cache: dict[tuple[int, int, torch.dtype, torch.device], Tensor] = {}
     feather = round(overlap * upscale_amount)
 
-    for y in _tile_starts(samples.shape[2], tile_y, overlap):
-        for x in _tile_starts(samples.shape[3], tile_x, overlap):
-            s_in = samples[:, :, y : y + tile_y, x : x + tile_x]
+    def _mask_for(h: int, w: int, dtype: torch.dtype, device: torch.device) -> Tensor:
+        mask_key = (h, w, dtype, device)
+        mask = mask_cache.get(mask_key)
+        if mask is None:
+            mask = torch.ones((1, 1, h, w), device=device, dtype=dtype)
+            edge = min(feather, h, w)
+            for t in range(edge):
+                factor = (1.0 / feather) * (t + 1)
+                mask[:, :, t : 1 + t, :] *= factor
+                mask[:, :, h - 1 - t : h - t, :] *= factor
+                mask[:, :, :, t : 1 + t] *= factor
+                mask[:, :, :, w - 1 - t : w - t] *= factor
+            mask_cache[mask_key] = mask
+        return mask
 
-            ps = function(s_in).to(output_device)
-            mask_key = (ps.shape[2], ps.shape[3], ps.dtype, ps.device)
-            mask = mask_cache.get(mask_key)
-            if mask is None:
-                mask = torch.ones(
-                    (1, 1, ps.shape[2], ps.shape[3]),
-                    device=ps.device,
-                    dtype=ps.dtype,
-                )
-                for t in range(feather):
-                    factor = (1.0 / feather) * (t + 1)
-                    mask[:, :, t : 1 + t, :] *= factor
-                    mask[:, :, mask.shape[2] - 1 - t : mask.shape[2] - t, :] *= factor
-                    mask[:, :, :, t : 1 + t] *= factor
-                    mask[:, :, :, mask.shape[3] - 1 - t : mask.shape[3] - t] *= factor
-                mask_cache[mask_key] = mask
+    starts_y = (
+        _uniform_tile_starts(samples.shape[2], tile_y, overlap)
+        if uniform_tiles
+        else _tile_starts(samples.shape[2], tile_y, overlap)
+    )
+    starts_x = (
+        _uniform_tile_starts(samples.shape[3], tile_x, overlap)
+        if uniform_tiles
+        else _tile_starts(samples.shape[3], tile_x, overlap)
+    )
+    coords = [(y, x) for y in starts_y for x in starts_x]
 
-            o_y = round(y * upscale_amount)
-            o_x = round(x * upscale_amount)
-            out[:, :, o_y : o_y + ps.shape[2], o_x : o_x + ps.shape[3]] += ps * mask
-            out_div[:, :, o_y : o_y + ps.shape[2], o_x : o_x + ps.shape[3]] += mask
-            if pbar is not None:
-                for _ in range(samples.shape[0]):
+    if uniform_tiles and tile_batch > 1 and samples.shape[0] == 1:
+        for idx in range(0, len(coords), tile_batch):
+            group = coords[idx : idx + tile_batch]
+            slices = []
+            shapes = []
+            for y, x in group:
+                s_in = samples[:, :, y : y + tile_y, x : x + tile_x]
+                shapes.append((s_in.shape[2], s_in.shape[3]))
+                slices.append(_pad_tile_to_size(s_in, tile_y, tile_x))
+            batch_in = torch.cat(slices, dim=0)
+            batch_out = function(batch_in).to(output_device, dtype=out.dtype)
+            for i, (y, x) in enumerate(group):
+                in_h, in_w = shapes[i]
+                out_h = round(in_h * upscale_amount)
+                out_w = round(in_w * upscale_amount)
+                ps = batch_out[i : i + 1, :, :out_h, :out_w]
+                mask = _mask_for(out_h, out_w, ps.dtype, ps.device)
+                o_y = round(y * upscale_amount)
+                o_x = round(x * upscale_amount)
+                out[:, :, o_y : o_y + out_h, o_x : o_x + out_w] += ps * mask
+                out_div[:, :, o_y : o_y + out_h, o_x : o_x + out_w] += mask
+                if pbar is not None:
                     pbar()
+        return out.div_(out_div)
+
+    for y, x in coords:
+        s_in = samples[:, :, y : y + tile_y, x : x + tile_x]
+        in_h, in_w = s_in.shape[2], s_in.shape[3]
+        if uniform_tiles:
+            s_in = _pad_tile_to_size(s_in, tile_y, tile_x)
+        ps = function(s_in).to(output_device, dtype=out.dtype)
+        if uniform_tiles:
+            out_h = round(in_h * upscale_amount)
+            out_w = round(in_w * upscale_amount)
+            ps = ps[:, :, :out_h, :out_w]
+        mask = _mask_for(ps.shape[2], ps.shape[3], ps.dtype, ps.device)
+        o_y = round(y * upscale_amount)
+        o_x = round(x * upscale_amount)
+        out[:, :, o_y : o_y + ps.shape[2], o_x : o_x + ps.shape[3]] += ps * mask
+        out_div[:, :, o_y : o_y + ps.shape[2], o_x : o_x + ps.shape[3]] += mask
+        if pbar is not None:
+            for _ in range(samples.shape[0]):
+                pbar()
     return out.div_(out_div)
 
 
@@ -255,7 +326,13 @@ def count_upscale_tiles(
     tile_x: int,
     tile_y: int,
     overlap: int,
+    *,
+    uniform_tiles: bool = False,
 ) -> int:
-    rows = len(_tile_starts(height, tile_y, overlap))
-    cols = len(_tile_starts(width, tile_x, overlap))
+    if uniform_tiles:
+        rows = len(_uniform_tile_starts(height, tile_y, overlap))
+        cols = len(_uniform_tile_starts(width, tile_x, overlap))
+    else:
+        rows = len(_tile_starts(height, tile_y, overlap))
+        cols = len(_tile_starts(width, tile_x, overlap))
     return rows * cols
