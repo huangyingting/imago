@@ -426,6 +426,30 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
+  it("draws backend-declared fan-in and fan-out connections", async () => {
+    vi.spyOn(api, "previewGeneration").mockResolvedValue({ valid: true, plan: {
+      fingerprint: "graph", finish: [{ id: "seedvr2" }, { id: "blend" }],
+      render_graph: { inputs: { text: "text" }, nodes: [
+        { id: "conditioning", stage: "conditioning", revision: 1, inputs: { text: { node: "input", port: "text" } } },
+        { id: "decode", stage: "decode", revision: 1, inputs: { latent: { node: "conditioning", port: "conditioning" } } },
+      ], outputs: { image: { node: "decode", port: "image" } } },
+      finish_graph: { inputs: { base: "image" }, nodes: [
+        { id: "seedvr2", stage: "seedvr2", revision: 1, inputs: { image: { node: "input", port: "base" } } },
+        { id: "blend", stage: "blend", revision: 1, inputs: { base: { node: "input", port: "base" }, seedvr2: { node: "seedvr2", port: "image" } } },
+      ], outputs: { final: { node: "blend", port: "image" } } },
+    } });
+    const harness = await mount();
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>("textarea#prompt");
+    await harness.act(() => { if (prompt) setNativeValue(prompt, "a quiet street"); });
+    await harness.act(() => { [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Plan details")?.click(); });
+    const graph = harness.container.querySelector(".pipeline-graph");
+    expect(graph?.querySelector('[data-stage="blend"]')?.textContent).toContain("fan-in 2");
+    expect(graph?.querySelector('[data-stage="decode"]')?.textContent).toContain("fan-out 2");
+    expect(graph?.querySelector('[data-source="render:decode"][data-target="finish:blend"]')).not.toBeNull();
+    expect(graph?.querySelector('[data-source="finish:seedvr2"][data-target="finish:blend"]')).not.toBeNull();
+    harness.unmount();
+  });
+
   it("shows generic editing only for a backend that declares edit modes", async () => {
     const model = "future-model";
     const harness = await mount({ ...DEFAULTS, options: { ...OPTIONS, models: [...OPTIONS.models, model], model_backends: {

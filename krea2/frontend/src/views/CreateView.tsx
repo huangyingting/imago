@@ -32,6 +32,7 @@ import { SettingsSection } from "../components/SettingsSection";
 import { FinishingControls } from "../features/studio/components/FinishingControls";
 import { PipelineControls } from "../features/studio/components/PipelineControls";
 import { PipelineFlow } from "../features/studio/components/PipelineFlow";
+import { PipelineGraph } from "../features/studio/components/PipelineGraph";
 import { StudioSettingsOrder } from "../features/studio/components/StudioSettingsOrder";
 import { GenerationControls } from "../features/studio/components/GenerationControls";
 import { Tooltip } from "../components/Tooltip";
@@ -112,6 +113,7 @@ import type {
   ComposerChoiceOption,
   ComposerOptions,
   GenerationDefaults,
+  GenerationPlanPreview,
   IdentityReference,
   Recipe,
   RecipeDraft,
@@ -346,7 +348,7 @@ function CreateViewComponent({
   const [localQueueEachLine, setLocalQueueEachLine] = useState(false);
   const queueEachLine = controlledQueueEachLine ?? localQueueEachLine;
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [previewStages, setPreviewStages] = useState<string[] | null>(null);
+  const [previewPlan, setPreviewPlan] = useState<GenerationPlanPreview | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [configurationError, setConfigurationError] = useState<string | null>(
     null,
@@ -2265,7 +2267,7 @@ function CreateViewComponent({
     setPreviewBusy(true);
     try {
       const result = await api.previewGeneration(promptQueue.payloads[0]);
-      setPreviewStages(result.plan.finish.map((stage) => stage.id));
+      setPreviewPlan(result.plan);
       setSubmitError(null);
     } catch (error) {
       setSubmitError(errorMessage(error));
@@ -2923,7 +2925,10 @@ function CreateViewComponent({
             </div>
           ) : null}
 
-          {previewStages && <p className="composer__service-note" role="status">{c("Plan details")}: {previewStages.join(" / ") || "base"}</p>}
+          {previewPlan && <div className="composer__plan-preview">
+            <p className="composer__service-note" role="status">{c("Plan details")}: {previewPlan.finish.map((stage) => stage.id).join(" / ") || "base"}</p>
+            <PipelineGraph render={previewPlan.render_graph} finish={previewPlan.finish_graph} stages={previewPlan.finish} text={c} />
+          </div>}
           <footer className="composer__footer">
             <div className="composer__submit">
               <div className="composer__primary-actions">

@@ -8,6 +8,13 @@ export type ComposerTranslate = (
 
 const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Processing flow": "处理流程",
+  "Stage connections": "阶段连接",
+  "fan-in: multiple inputs · fan-out: shared output": "fan-in：多个输入合并 · fan-out：一个输出复用",
+  "Text": "文本",
+  "References": "参考图",
+  "Final image": "最终图像",
+  "Decode": "解码",
+  "Sample": "采样并解码",
   "Conditioning": "条件输入",
   "Base render": "基础生成",
   "Review": "检查",
