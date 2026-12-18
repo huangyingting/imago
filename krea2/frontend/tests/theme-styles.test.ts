@@ -23,12 +23,11 @@ describe("shared theme styles", () => {
     expect(styles).not.toContain('.finishing-strength input[type="range"]');
   });
 
-  it("uses a unified Studio workbench hierarchy and scoped visual tokens", () => {
+  it("uses the workbench layout without overriding the shared visual tokens", () => {
     expect(styles).toMatch(/\.composer\[data-workbench="true"\]\s*\{[^}]*grid-template-areas:\s*"program inspector"\s*"canvas inspector"/s);
-    expect(styles).toMatch(/\.program-panel\s*\{[^}]*border-radius:\s*var\(--radius-lg\)/s);
-    expect(styles).toMatch(/\.composer__canvas\s*\{[^}]*background:\s*var\(--surface\)/s);
-    expect(styles).toContain("--studio-light-paper:");
-    expect(styles).toContain("--studio-dark-paper:");
+    expect(styles).not.toContain("--studio-light-paper:");
+    expect(styles).not.toContain("--studio-dark-paper:");
+    expect(styles).toContain("--paper: #f6f5f1");
   });
 
   it("keeps literal colors in the shared token palette", () => {
