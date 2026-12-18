@@ -34,7 +34,7 @@ const COMPLETE_FORM = {
 const EXPECTED_ENHANCEMENT = {
   model_upscale: {
     enabled: false,
-    model: "4xNomosWebPhoto_RealPLKSR.pth",
+    model: "4x-UltraSharpV2_Lite.pth",
     resolution: 4096,
   },
   dlss5: {
@@ -45,7 +45,7 @@ const EXPECTED_ENHANCEMENT = {
   revision: 1,
   tiled_redraw: {
     enabled: false,
-    upscale_model: "4xNomosWebPhoto_RealPLKSR.pth",
+    upscale_model: "4x-UltraSharpV2_Lite.pth",
     upscale_by: 2,
     steps: 2,
     sampler: "euler",
@@ -69,8 +69,8 @@ const EXPECTED_ENHANCEMENT = {
   },
   blend: {
     enabled: true,
-    upscale_model: "4xNomosWebPhoto_RealPLKSR.pth",
-    refiner_model: "1xSkinContrast-SuperUltraCompact.pth",
+    upscale_model: "4x-UltraSharpV2_Lite.pth",
+    refiner_model: null,
     factor: 0.4,
     mode: "normal",
   },

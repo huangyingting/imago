@@ -211,11 +211,36 @@ const OPTIONS: ComposerOptions = {
       },
     ],
     upscale_models: [
+      "4x-UltraSharpV2_Lite.pth",
+      "4xFaceUpDAT.pth",
       "4xNomosWebPhoto_RealPLKSR.pth",
       "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
       "1xSkinContrast-SuperUltraCompact.pth",
     ],
     refiner_models: ["1xSkinContrast-SuperUltraCompact.pth"],
+    blend_presets: [
+      {
+        id: "fast-natural-skin",
+        label: "Fast natural skin",
+        description: "Fastest (~1–2s), natural skin pores, no stripes or color shift.",
+        upscale_model: "4x-UltraSharpV2_Lite.pth",
+        refiner_model: null,
+      },
+      {
+        id: "portrait-filmic",
+        label: "Portrait filmic skin",
+        description: "Dedicated portrait model for soft, filmic human skin (~20s).",
+        upscale_model: "4xFaceUpDAT.pth",
+        refiner_model: null,
+      },
+      {
+        id: "archival-fidelity",
+        label: "Archival fidelity (SwinIR)",
+        description: "Non-GAN reconstruction for maximum source fidelity (~22s).",
+        upscale_model: "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
+        refiner_model: null,
+      },
+    ],
     upscale_model_options: [
       {
         id: "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
@@ -2474,13 +2499,24 @@ describe("Configuration sections", () => {
     await harness.act(() => { if (factor) setNativeValue(factor, "0.4"); });
     expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("SeedVR2 + Blend");
     await harness.act(() => { if (factor) setNativeValue(factor, "0.65"); });
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#blend-models-toggle")?.click());
-    await openMenu(harness, "blend-refiner-model");
-    expect(menuOptions()).toContain("1xSkinContrast-SuperUltraCompact.pth");
-    expect(menuOptions().some((option) => option.includes("4xNomosWebPhoto"))).toBe(false);
-    await chooseOption(harness, "None");
+    expect(harness.container.querySelector("#blend-mode")).toBeNull();
+    expect(harness.container.querySelector("#blend-models-toggle")).toBeNull();
+    await openMenu(harness, "blend-preset");
+    expect(menuOptions().some((item) => item.includes("Fast natural skin"))).toBe(true);
+    expect(menuOptions().some((item) => item.includes("Portrait filmic skin"))).toBe(true);
+    await chooseOption(harness, "Portrait filmic skin");
     await promptAndSubmit(harness);
-    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({ preset: "seedvr2-blend", revision: 1, blend: { enabled: true, factor: 0.65, refiner_model: null } });
+    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
+      preset: "seedvr2-blend",
+      revision: 1,
+      blend: {
+        enabled: true,
+        upscale_model: "4xFaceUpDAT.pth",
+        refiner_model: null,
+        factor: 0.65,
+        mode: "normal",
+      },
+    });
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-seedvr2")?.click());
     expect(harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.checked).toBe(false);
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.click());
@@ -2509,13 +2545,13 @@ describe("Configuration sections", () => {
 
   it("keeps expanded stage controls across section toggles and remounts", async () => {
     const harness = await mount();
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#blend-models-toggle")?.click());
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#seedvr2-settings-toggle")?.click());
     await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-upscale-heading button")?.click());
     await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-upscale-heading button")?.click());
-    expect(harness.container.querySelector("#blend-models-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    expect(harness.container.querySelector("#seedvr2-settings-toggle")?.getAttribute("aria-expanded")).toBe("true");
     harness.unmount();
     const next = await mount();
-    expect(next.container.querySelector("#blend-models-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    expect(next.container.querySelector("#seedvr2-settings-toggle")?.getAttribute("aria-expanded")).toBe("true");
     next.unmount();
   });
 

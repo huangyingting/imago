@@ -118,7 +118,7 @@ _BASE_VALUES = {
 }
 
 _ENHANCEMENT_VALUES = {
-    "upscale-model": "4xNomosWebPhoto_RealPLKSR.pth",
+    "upscale-model": "4x-UltraSharpV2_Lite.pth",
     "tiled-redraw-upscale-by": 2.0,
     "tiled-redraw-steps": 2,
     "tiled-redraw-sampler": "euler",
@@ -136,12 +136,12 @@ _ENHANCEMENT_VALUES = {
     "seedvr2-fp8-backend": "auto",
     "seedvr2-color-correction": "lab",
     "run-blend": False,
-    "blend-upscale-model": "4xNomosWebPhoto_RealPLKSR.pth",
-    "blend-refiner-model": "1xSkinContrast-SuperUltraCompact.pth",
+    "blend-upscale-model": "4x-UltraSharpV2_Lite.pth",
+    "blend-refiner-model": None,
     "blend-factor": 0.4,
     "blend-mode": "normal",
     "run-model-upscale": False,
-    "model-upscale-model": "4xNomosWebPhoto_RealPLKSR.pth",
+    "model-upscale-model": "4x-UltraSharpV2_Lite.pth",
     "model-upscale-resolution": 4096,
     "run-dlss5": False,
     "dlss5-position": "final",

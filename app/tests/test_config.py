@@ -2497,11 +2497,8 @@ def test_canonical_config_exposes_every_optional_stage():
     assert cfg.seedvr2.fp8_backend == "auto"
     assert cfg.fp8_backend == "auto"
     assert cfg.color_match_method == "hm-mkl-hm"
-    assert cfg.blend_upscale_model_name == "4xNomosWebPhoto_RealPLKSR.pth"
-    assert (
-        cfg.blend_refiner_model_name
-        == "1xSkinContrast-SuperUltraCompact.pth"
-    )
+    assert cfg.blend_upscale_model_name == "4x-UltraSharpV2_Lite.pth"
+    assert cfg.blend_refiner_model_name is None
     assert cfg.state_dir == "state"
     assert cfg.subdir == "%hostname"
     assert cfg.service_mode

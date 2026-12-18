@@ -483,6 +483,13 @@ export interface ComposerOptions {
     }>;
     upscale_models: string[];
     refiner_models?: string[];
+    blend_presets?: Array<{
+      id: string;
+      label: string;
+      description: string;
+      upscale_model: string;
+      refiner_model: string | null;
+    }>;
     upscale_model_options?: Array<{
       id: string;
       label: string;

@@ -266,29 +266,53 @@ comfyui_model_assets:
     size_bytes: 501324814
     sha256: 20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1
 
-  - name: 4x Nomos WebPhoto RealPLKSR
+  - name: 4x UltraSharp V2 Lite
+    source: huggingface
+    url: >-
+      https://huggingface.co/Kim2091/UltraSharpV2/resolve/2d1db39ff692c111da92112d49f833e4ad7035ae/4x-UltraSharpV2_Lite.pth
+    destination: upscale_models/4x-UltraSharpV2_Lite.pth
+    size_bytes: 14907138
+    sha256: 42d325adf580f689644feb847de333aafed8022a5d4a00be0cb3ab532d8e3aee
+
+  - name: 2x NomosUni ESRGAN MultiJPG
+    source: huggingface
+    url: >-
+      https://huggingface.co/Phips/2xNomosUni_esrgan_multijpg/resolve/6d4be1a90e2f272053f2402b74df8977acd12e44/2xNomosUni_esrgan_multijpg.safetensors
+    destination: upscale_models/2xNomosUni_esrgan_multijpg.safetensors
+    size_bytes: 33478206
+    sha256: d71c55cc1c70fbb7ac42a25e37bcb99a46672de0bc750924bea81e57c163b5ab
+
+  - name: 4x FaceUp DAT
+    source: huggingface
+    url: >-
+      https://huggingface.co/notkenski/upscalers/resolve/b7da2e9be0d6ebb304e12ac3995c4606a5f71ea4/4xFaceUpDAT.pth
+    destination: upscale_models/4xFaceUpDAT.pth
+    size_bytes: 154685037
+    sha256: c4f1680c47ec461114fea4ec41516afee9a677ef1514d61ecce7a23062ab6ff5
+
+  - name: 4x FaceUp Sharp DAT
+    source: huggingface
+    url: >-
+      https://huggingface.co/notkenski/upscalers/resolve/b7da2e9be0d6ebb304e12ac3995c4606a5f71ea4/4xFaceUpSharpDAT.pth
+    destination: upscale_models/4xFaceUpSharpDAT.pth
+    size_bytes: 154695627
+    sha256: a3219a4fa4a5e61a8f10488dda0082a19f45eb99dfa556591c4647767b82cec2
+
+  - name: 4x Nomos2 HQ ATD
+    source: huggingface
+    url: >-
+      https://huggingface.co/Phips/4xNomos2_hq_atd/resolve/1d445fba46779712f69fd93c40cc4e617ef33ccd/4xNomos2_hq_atd.safetensors
+    destination: upscale_models/4xNomos2_hq_atd.safetensors
+    size_bytes: 81689540
+    sha256: 0fc5d114b19d1fe3c444e27e87a742f3584fb9bef412339f0c71474e93df39a6
+
+  - name: SwinIR Classical SR DF2K x4
     source: github
     url: >-
-      https://github.com/Phhofm/models/releases/download/4xNomosWebPhoto_RealPLKSR/4xNomosWebPhoto_RealPLKSR.pth
-    destination: upscale_models/4xNomosWebPhoto_RealPLKSR.pth
-    size_bytes: 29683482
-    sha256: a9db66c9b674c6a5025b6ef3bee71a57c33b8605d8a2de0980470f89002efbbe
-
-  - name: 1x Skin Contrast High SuperUltraCompact
-    source: huggingface
-    url: >-
-      https://huggingface.co/notkenski/upscalers/resolve/023068d0474db52e3315ec2fa3cad93435a08c4b/1xSkinContrast-High-SuperUltraCompact.pth
-    destination: upscale_models/1xSkinContrast-High-SuperUltraCompact.pth
-    size_bytes: 181474
-    sha256: 7bbea62563203f099ea1cf60ce483ac60d22eb93d30f11be4cb1a229e3585e9e
-
-  - name: 4x ClearReality V1
-    source: huggingface
-    url: >-
-      https://huggingface.co/LS110824/upscale/resolve/cf4f0464b6ef9443e6cc671e9aba5c4c5a284964/4x-ClearRealityV1.pth
-    destination: upscale_models/4x-ClearRealityV1.pth
-    size_bytes: 9016074
-    sha256: a4cd3a25b00e0be949d4302fc774eb4d7f2ed5f47cdb51551e2d75fa6562e51e
+      https://github.com/JingyunLiang/SwinIR/releases/download/v0.0/001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth
+    destination: upscale_models/001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth
+    size_bytes: 67869037
+    sha256: 4e78e33f22c1aa8a773db0cf4a7381bae97c2362c717f155439ebc690cbd9215
 
   - name: "Moody Krea 2 Mix V7 BF16"
     source: huggingface
@@ -324,13 +348,6 @@ comfyui_model_assets:
     destination: depth_anything/Depth-Anything-V2-Large-hf__7581137e/preprocessor_config.json
     size_bytes: 775
     sha256: d41175c0d889477ca8fc67191e540faef14baf6275157b3fdecf78469e6bbf84
-
-  - name: "1x Skin Contrast SuperUltraCompact"
-    source: huggingface
-    url: https://huggingface.co/risunobushi/1xSkinContrast/resolve/ff8d2620154c11eedd4e03c1c15b38bf330aaa71/1xSkinContrast-SuperUltraCompact.pth
-    destination: upscale_models/1xSkinContrast-SuperUltraCompact.pth
-    size_bytes: 181474
-    sha256: 2713e618f12995f243aafd1963e1fcc23d49b5ae6f151c14e12b6ce65e711663
 
 comfyui_lora_assets:
   - name: Atmospheric Photography Krea 2 LoRA

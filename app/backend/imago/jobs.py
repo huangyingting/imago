@@ -565,7 +565,7 @@ class JobBlend:
 @dataclass(frozen=True)
 class JobModelUpscale:
     enabled: bool = False
-    model: str = "4xNomosWebPhoto_RealPLKSR.pth"
+    model: str = "4x-UltraSharpV2_Lite.pth"
     resolution: int = 4096
 
     def as_json(self) -> dict[str, Any]:
