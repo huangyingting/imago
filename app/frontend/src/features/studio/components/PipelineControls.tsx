@@ -11,13 +11,14 @@ interface Props {
   values: GenerationFormValues;
   options: ComposerOptions | null;
   onChange: (field: PipelineField, value: string) => void;
+  onFields: (updates: Partial<GenerationFormValues>) => void;
   onStage: (stage: "modelUpscaleEnabled" | "tiledRedrawEnabled" | "seedvr2Enabled" | "blendEnabled" | "colorMatchEnabled", enabled: boolean) => void;
   onBlur: (field: GenerationField) => void;
   errorFor: (field: GenerationField) => string | undefined;
   text: ComposerTranslate;
 }
 
-export function PipelineControls({ values, options, onChange, onStage, onBlur, errorFor, text: c }: Props) {
+export function PipelineControls({ values, options, onChange, onFields, onStage, onBlur, errorFor, text: c }: Props) {
   const enhancement = options?.enhancement;
   const backend = options?.model_backends?.[values.model];
   const available = (stage: string) => !backend || backend.capabilities.includes(`finish.${stage}`);
@@ -30,13 +31,45 @@ export function PipelineControls({ values, options, onChange, onStage, onBlur, e
     ...(enhancement?.upscale_model_options ?? []).map((item) => ({ value: item.id, label: c(item.label), hint: item.description ? c(item.description) : undefined })),
     ...Array.from(new Set([...(enhancement?.upscale_models ?? []), ...(current ? [current] : [])])).filter((value) => !enhancement?.upscale_model_options?.some((item) => item.id === value)).map((value) => ({ value, label: value })),
   ];
-  const refiners = (current: string) => {
-    const names = enhancement?.refiner_models ?? (enhancement?.upscale_models ?? []).filter((name) => /^1x/i.test(name));
-    return [
-      { value: "", label: c("None") },
-      ...upscalers("", false).filter((item) => names.includes(item.value)),
-      ...(current && !names.includes(current) ? [{ value: current, label: `${current} (${c("Invalid: 1x required")})` }] : []),
-    ];
+  const blendPresets = enhancement?.blend_presets ?? upscalers("", false)
+    .filter((item) => !enhancement?.refiner_models?.includes(item.value) && !/^1x/i.test(item.value))
+    .map((item) => ({
+      id: item.value,
+      label: item.label,
+      description: "hint" in item ? (item.hint ?? "") : "",
+      upscale_model: item.value,
+      refiner_model: null as string | null,
+    }));
+  const matchedBlendPreset = blendPresets.find(
+    (preset) =>
+      preset.upscale_model === values.blendUpscaleModel &&
+      (preset.refiner_model ?? "") === values.blendRefinerModel,
+  );
+  const customBlendSummary = values.blendRefinerModel
+    ? `${values.blendUpscaleModel} + ${values.blendRefinerModel}`
+    : values.blendUpscaleModel;
+  const blendPresetOptions = [
+    ...(!matchedBlendPreset && values.blendUpscaleModel
+      ? [{
+          value: "__custom__",
+          label: c("Custom"),
+          hint: customBlendSummary,
+        }]
+      : []),
+    ...blendPresets.map((preset) => ({
+      value: preset.id,
+      label: c(preset.label),
+      hint: preset.description ? c(preset.description) : undefined,
+    })),
+  ];
+  const selectBlendPreset = (presetId: string) => {
+    const preset = blendPresets.find((entry) => entry.id === presetId);
+    if (!preset) return;
+    onFields({
+      blendUpscaleModel: preset.upscale_model,
+      blendRefinerModel: preset.refiner_model ?? "",
+      blendMode: "normal",
+    });
   };
   const field = (id: string, key: GenerationField, label: string, children: React.ReactNode, hint?: string) => (
     <Field id={id} label={c(label)} inline error={errorFor(key)} hint={hint ? c(hint) : undefined} className="field--wide">{children}</Field>
@@ -90,18 +123,21 @@ export function PipelineControls({ values, options, onChange, onStage, onBlur, e
     </StudioDisclosure>}
     {available("blend") && toggle("pipeline-blend", "blendEnabled", "Final blend")}
     {values.blendEnabled && <div id="pipeline-blend-controls" className="pipeline-blend-controls">
+      {field("blend-preset", "blendUpscaleModel", "Blend preset",
+        <Select
+          id="blend-preset"
+          compact
+          value={matchedBlendPreset?.id ?? "__custom__"}
+          options={blendPresetOptions}
+          onChange={selectBlendPreset}
+          invalid={Boolean(errorFor("blendUpscaleModel") || errorFor("blendRefinerModel"))}
+        />,
+        "Recommended upscaler and refiner pairing for conventional detail.",
+      )}
       {field("blend-factor", "blendFactor", "Conventional detail", <div className="generation-settings__steps">
         <input id="blend-factor" className="slider" type="range" min="0" max="1" step="0.05" value={values.blendFactor} onChange={(event) => onChange("blendFactor", event.target.value)} onBlur={() => onBlur("blendFactor")} aria-invalid={Boolean(errorFor("blendFactor"))} />
         <output htmlFor="blend-factor">{Math.round(Number(values.blendFactor) * 100)}%</output>
       </div>, "0 keeps SeedVR2; 1 uses all conventional detail. The selected type supplies the initial value.")}
-      {select("blend-mode", "blendMode", "Blend mode", choices(enhancement?.blend_modes, values.blendMode))}
-      <StudioDisclosure
-        id="blend-models" title={c("Blend models")}
-        forceOpen={hasError("blendUpscaleModel", "blendRefinerModel")}
-      >
-        {select("blend-upscale-model", "blendUpscaleModel", "Blend upscaler", upscalers(values.blendUpscaleModel))}
-        {select("blend-refiner-model", "blendRefinerModel", "Optional refiner", refiners(values.blendRefinerModel), "A 1x model can refine conventional detail before blending.")}
-      </StudioDisclosure>
     </div>}
   </div>;
 }

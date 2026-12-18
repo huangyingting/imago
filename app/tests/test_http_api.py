@@ -1649,6 +1649,24 @@ def test_composer_refiner_models_only_include_1x_models(monkeypatch):
     ) == ["custom.pth"]
 
 
+def test_composer_blend_presets_filter_to_installed_models():
+    presets = http_api._blend_presets(
+        [
+            "4x-UltraSharpV2_Lite.pth",
+            "4xFaceUpDAT.pth",
+            "1xRefiner.pth",
+            "custom-upscaler.pth",
+        ],
+        ["1xRefiner.pth"],
+    )
+    assert [p["id"] for p in presets] == [
+        "fast-natural-skin",
+        "portrait-filmic",
+        "custom-upscaler.pth",
+    ]
+    assert all(p["refiner_model"] is None for p in presets)
+
+
 def test_http_api_capabilities_and_preview_do_not_enqueue(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")

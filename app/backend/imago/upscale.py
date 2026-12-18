@@ -14,6 +14,15 @@ from .resolution import longest_side_dimensions
 logger = logging.getLogger(__name__)
 
 DEFAULT_TILE = 1024
+_TRANSFORMER_UPSCALE_ARCHITECTURES = frozenset({
+    "DAT",
+    "ATD",
+    "DRCT",
+    "HAT",
+    "SwinIR",
+    "Swin2SR",
+})
+_TRANSFORMER_MAX_TILE = 512
 
 
 def upscale_to_resolution(
@@ -45,6 +54,9 @@ def upscale_with_model(
     device: str = "cuda",
 ) -> Tensor:
     """BHWC [0,1] -> BHWC [0,1] upscaled by ``upscale_model.scale``."""
+    architecture = getattr(getattr(upscale_model, "architecture", None), "id", None)
+    if architecture in _TRANSFORMER_UPSCALE_ARCHITECTURES:
+        tile = min(tile, _TRANSFORMER_MAX_TILE)
     upscale_model.to(device)
     in_img = image.movedim(-1, -3).to(device)
     output_device = _stitch_device(image, upscale_model.scale, device)

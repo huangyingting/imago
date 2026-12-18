@@ -181,7 +181,7 @@ def test_upscale_model_scale_reads_descriptor_and_caches(tmp_path, monkeypatch):
     assert loaders.upscale_model_scale_hint("001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth") == 4
 
 
-@pytest.mark.parametrize("architecture", ["SPAN", "PLKSR"])
+@pytest.mark.parametrize("architecture", ["SPAN", "DAT", "ATD", "SwinIR", "PLKSR"])
 def test_upscale_model_preserves_span_weight_layout_before_compile(tmp_path, monkeypatch, architecture):
     directory = tmp_path / "upscale_models"
     directory.mkdir()
@@ -204,13 +204,36 @@ def test_upscale_model_preserves_span_weight_layout_before_compile(tmp_path, mon
     monkeypatch.setattr(loaders.accel, "compile_module", compile_module)
     loaded = loaders.load_upscale_model("model.pth", device="cuda", model_root=str(tmp_path))
     assert loaded is descriptor
-    if architecture == "SPAN":
+    if architecture in {"SPAN", "DAT", "ATD", "SwinIR"}:
         assert not converted
         assert not compiled
     else:
         assert converted == [descriptor.model]
         assert compiled == [descriptor.model]
         assert descriptor.model.weight.is_contiguous(memory_format=torch.channels_last)
+
+
+def test_upscale_descriptor_loads_safetensors(tmp_path, monkeypatch):
+    from safetensors.torch import save_file
+
+    directory = tmp_path / "upscale_models"
+    directory.mkdir()
+    save_file({"weight": torch.zeros(1)}, str(directory / "model.safetensors"))
+    descriptor = _RestorationDescriptor()
+    descriptor.scale = 2
+    seen = []
+
+    class FakeModelLoader:
+        def load_from_state_dict(self, state):
+            seen.append(state)
+            return descriptor
+
+    fake = types.ModuleType("spandrel")
+    fake.ImageModelDescriptor = _RestorationDescriptor
+    fake.ModelLoader = FakeModelLoader
+    monkeypatch.setitem(sys.modules, "spandrel", fake)
+    assert loaders.upscale_model_scale("model.safetensors", str(tmp_path)) == 2
+    assert len(seen) == 1 and "weight" in seen[0]
 
 
 def test_available_models_recursively_returns_relative_posix_ids(tmp_path):
