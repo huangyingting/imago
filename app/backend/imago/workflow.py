@@ -246,6 +246,7 @@ class WorkflowConfig:
     edit_strength: float = 1.0
 
     # --- tiled diffusion upscale ---
+    tiled_redraw_model_name: str | None = None
     tiled_redraw_seed: int = 82616517812345
     tiled_redraw_steps: int = 2
     tiled_redraw_cfg: float = 1.0
@@ -1706,20 +1707,92 @@ def _run_workflow(config: WorkflowConfig | None = None,
                 tile_padding=cfg.tiled_redraw_tile_padding,
                 force_uniform_tiles=cfg.tiled_redraw_force_uniform_tiles,
             )
-            if not isinstance(backend, RedrawBackend):
-                raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement tiled redraw")
-            upscaled = backend.redraw(
-                pipe,
-                finishing_input,
-                cond,
-                negative_cond,
-                upscale_model,
-                params,
-                negative_guidance_strength=(
-                    cfg.negative_guidance_strength
-                ),
-                negative_guidance_steps=cfg.negative_guidance_steps,
-            )
+            redraw_model = cfg.tiled_redraw_model_name
+            if redraw_model and redraw_model != cfg.dit_model_name:
+                from .backends.registry import descriptor_for
+                from .bundles import backend_for_model
+
+                refine_backend_id = backend_for_model(cfg.model_root, redraw_model)
+                refine_desc = descriptor_for(refine_backend_id)
+                refine_cfg = replace(
+                    cfg,
+                    dit_model_name=redraw_model,
+                    backend_id=refine_backend_id,
+                    loras=(),
+                    edit_source_image=None,
+                    edit_subject_image=None,
+                    edit_scene_image=None,
+                    edit_subject_boost_mask=None,
+                    edit_mask_image=None,
+                    style_reference_images=(),
+                    structure_control_image=None,
+                    visual_relay_mode="off",
+                    performance_mode="standard",
+                    variation_mode="stable",
+                    moss_workflow="standard",
+                    workflow="standard",
+                    anatomy_review=False,
+                    run_tiled_redraw=False,
+                    run_color_match=False,
+                    run_model_upscale=False,
+                    run_seedvr2=False,
+                    run_blend=False,
+                    run_dlss5=False,
+                    negative_guidance_strength=0.0,
+                    seed_variance_strength=0.0,
+                    prompt_adherence_strength=0.0,
+                    prompt_adherence_text_scale=1.0,
+                    decode_vae_name=None,
+                    width=max(refine_desc.resolution.multiple, (width // refine_desc.resolution.multiple) * refine_desc.resolution.multiple),
+                    height=max(refine_desc.resolution.multiple, (height // refine_desc.resolution.multiple) * refine_desc.resolution.multiple),
+                    steps=cfg.tiled_redraw_steps,
+                    cfg=1.0 if refine_desc.guidance_modes == ("none",) else cfg.tiled_redraw_cfg,
+                    sampler_name=refine_desc.default_sampler or cfg.tiled_redraw_sampler_name,
+                    scheduler=refine_desc.default_scheduler or cfg.tiled_redraw_scheduler,
+                )
+                refine_plan = resolve_execution_plan(refine_cfg)
+                refine_backend = resolve_backend(refine_plan)
+                if not isinstance(refine_backend, RedrawBackend):
+                    raise ValueError(
+                        f"backend {refine_backend.descriptor.backend_id!r} does not implement tiled redraw"
+                    )
+                refine_pipe = _cached_pipeline(refine_cfg, refine_plan)
+                if hasattr(refine_pipe, "encode_prompt"):
+                    refine_cond = refine_pipe.encode_prompt(rendered_prompt)
+                    refine_neg = (
+                        refine_pipe.encode_prompt(cfg.negative_prompt)
+                        if refine_desc.guidance_modes != ("none",) and cfg.tiled_redraw_cfg != 1.0
+                        else None
+                    )
+                else:
+                    refine_cond = rendered_prompt
+                    refine_neg = None
+                upscaled = refine_backend.redraw(
+                    refine_pipe,
+                    finishing_input,
+                    refine_cond,
+                    refine_neg,
+                    upscale_model,
+                    params,
+                    negative_guidance_strength=0.0,
+                    negative_guidance_steps=0,
+                )
+                del refine_pipe, refine_cond, refine_neg
+            else:
+                if not isinstance(backend, RedrawBackend):
+                    raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement tiled redraw")
+                upscaled = backend.redraw(
+                    pipe,
+                    finishing_input,
+                    cond,
+                    negative_cond,
+                    upscale_model,
+                    params,
+                    negative_guidance_strength=(
+                        cfg.negative_guidance_strength
+                    ),
+                    negative_guidance_steps=cfg.negative_guidance_steps,
+                )
             gc.collect()
             torch.cuda.empty_cache()
     else:

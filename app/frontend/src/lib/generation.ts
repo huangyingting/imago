@@ -158,6 +158,7 @@ export interface GenerationFormValues {
   enhancementPreset: string;
   enhancementRevision: string;
   tiledRedrawEnabled: boolean;
+  tiledRedrawModel: string;
   tiledRedrawUpscaleModel: string;
   tiledRedrawUpscaleBy: string;
   tiledRedrawSteps: string;
@@ -441,6 +442,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   enhancementPreset: "seedvr2-blend",
   enhancementRevision: "1",
   tiledRedrawEnabled: false,
+  tiledRedrawModel: "",
   tiledRedrawUpscaleModel: "4x-UltraSharpV2_Lite.pth",
   tiledRedrawUpscaleBy: "2",
   tiledRedrawSteps: "2",
@@ -478,6 +480,7 @@ export function generationFormFromEnhancement(
   | "enhancementPreset"
   | "enhancementRevision"
   | "tiledRedrawEnabled"
+  | "tiledRedrawModel"
   | "tiledRedrawUpscaleModel"
   | "tiledRedrawUpscaleBy"
   | "tiledRedrawSteps"
@@ -521,6 +524,7 @@ export function generationFormFromEnhancement(
       ? ""
       : String(enhancement.revision),
     tiledRedrawEnabled: enhancement.tiled_redraw.enabled,
+    tiledRedrawModel: enhancement.tiled_redraw.model ?? "",
     tiledRedrawUpscaleModel: enhancement.tiled_redraw.upscale_model,
     tiledRedrawUpscaleBy: String(enhancement.tiled_redraw.upscale_by),
     tiledRedrawSteps: String(enhancement.tiled_redraw.steps),
@@ -1764,6 +1768,7 @@ function validateEnhancement(
     },
     tiled_redraw: {
       enabled: values.tiledRedrawEnabled,
+      model: values.tiledRedrawModel.trim() || null,
       upscale_model: tiledModel,
       upscale_by: tiledUpscale,
       steps: tiledSteps,
@@ -2581,7 +2586,7 @@ export function validateGenerationForm(
     if (values.sampler !== expectedSampler) errors.sampler = unsupported;
     if (values.scheduler !== expectedScheduler) errors.scheduler = unsupported;
     if (values.loras.some((entry) => entry.strength !== 0)) errors.loras = unsupported;
-    if (values.tiledRedrawEnabled) errors.tiledRedrawEnabled = unsupported;
+    if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim()) errors.tiledRedrawEnabled = unsupported;
     if (values.anatomyReview) errors.anatomyReview = unsupported;
     if (Number(values.negativeGuidanceStrength) !== 0) errors.negativeGuidanceStrength = unsupported;
     if (values.visualRelayMode !== "off") errors.visualRelayMode = unsupported;

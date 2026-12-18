@@ -1395,6 +1395,13 @@ function CreateViewComponent({
     } else if (enabled && ["tiledRedrawEnabled", "seedvr2Enabled", "blendEnabled"].includes(stage)) {
       updates.modelUpscaleEnabled = false;
     }
+    if (stage === "tiledRedrawEnabled" && enabled && !values.tiledRedrawModel) {
+      const nativeRedraw = !selectedBackend || selectedBackend.capabilities.includes("finish.tiled-redraw");
+      const refinementModels = options?.enhancement?.refinement_models ?? [];
+      if (!nativeRedraw && refinementModels.length > 0) {
+        updates.tiledRedrawModel = refinementModels.find((m) => /z_image/i.test(m)) ?? refinementModels[0];
+      }
+    }
     if (stage === "tiledRedrawEnabled" && !enabled) updates.colorMatchEnabled = false;
     if (stage === "seedvr2Enabled" && !enabled) updates.blendEnabled = false;
     if (stage === "blendEnabled" && enabled) updates.seedvr2Enabled = true;

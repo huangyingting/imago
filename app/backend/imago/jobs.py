@@ -520,6 +520,7 @@ class JobTiledRedraw:
     denoise: float
     traversal: str
     seed: int
+    model: str | None = None
 
     def as_json(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -625,6 +626,7 @@ class JobEnhancement:
             ),
             tiled_redraw=JobTiledRedraw(
                 enabled=cfg.run_tiled_redraw,
+                model=cfg.tiled_redraw_model_name,
                 upscale_model=cfg.upscale_model_name,
                 upscale_by=cfg.tiled_redraw_upscale_by,
                 steps=cfg.tiled_redraw_steps,
@@ -725,6 +727,7 @@ class JobEnhancement:
             frozenset(
                 {
                     "enabled",
+                    "model",
                     "upscale_model",
                     "upscale_by",
                     "steps",
@@ -857,6 +860,18 @@ class JobEnhancement:
                 enabled=(
                     _boolean(tiled["enabled"], "enhancement.tiled_redraw.enabled")
                     if "enabled" in tiled else current.tiled_redraw.enabled
+                ),
+                model=(
+                    current.tiled_redraw.model
+                    if "model" not in tiled
+                    else (
+                        None
+                        if tiled["model"] is None or tiled["model"] == ""
+                        else _model_id(
+                            tiled["model"],
+                            "enhancement.tiled_redraw.model",
+                        )
+                    )
                 ),
                 upscale_model=(
                     _model_id(
@@ -1082,6 +1097,7 @@ class JobEnhancement:
             "run-tiled-redraw": self.tiled_redraw.enabled,
             "upscale-model": self.tiled_redraw.upscale_model,
             "tiled-redraw-upscale-by": self.tiled_redraw.upscale_by,
+            "tiled-redraw-model": self.tiled_redraw.model or "",
             "tiled-redraw-steps": self.tiled_redraw.steps,
             "tiled-redraw-sampler": self.tiled_redraw.sampler,
             "tiled-redraw-scheduler": self.tiled_redraw.scheduler,
@@ -1125,6 +1141,7 @@ class JobEnhancement:
             dlss5_auto_mask=self.dlss5.auto_mask,
             dlss5_seed=self.dlss5.seed,
             run_tiled_redraw=self.tiled_redraw.enabled,
+            tiled_redraw_model_name=self.tiled_redraw.model,
             upscale_model_name=self.tiled_redraw.upscale_model,
             tiled_redraw_upscale_by=self.tiled_redraw.upscale_by,
             tiled_redraw_steps=self.tiled_redraw.steps,

@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 
 def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
+    external_refiner = bool(getattr(cfg, "tiled_redraw_model_name", None))
     unsupported = {
         "LoRAs": any(strength for _, strength in cfg.loras),
         "Identity Edit": cfg.edit_enabled,
@@ -21,7 +22,7 @@ def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
         "visual relay": cfg.visual_relay_mode != "off",
         "Fast performance": cfg.performance_mode != "standard",
         "Explore variation": cfg.variation_mode != "stable",
-        "tiled redraw": cfg.run_tiled_redraw,
+        "tiled redraw": cfg.run_tiled_redraw and not external_refiner,
         "anatomy review": cfg.anatomy_review,
         "seed variance": bool(cfg.seed_variance_strength),
         "prompt adherence": bool(cfg.prompt_adherence_strength) or cfg.prompt_adherence_text_scale != 1,

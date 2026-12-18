@@ -45,6 +45,7 @@ const EXPECTED_ENHANCEMENT = {
   revision: 1,
   tiled_redraw: {
     enabled: false,
+    model: null,
     upscale_model: "4x-UltraSharpV2_Lite.pth",
     upscale_by: 2,
     steps: 2,
@@ -1878,5 +1879,30 @@ describe("validateGenerationSettings", () => {
       sampler: expect.any(String),
       scheduler: expect.any(String),
     });
+  });
+
+  it("allows MOSS base renders with an explicit cross-model Z-Image refiner", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "Editorial portrait in soft window light",
+      model: "moss_image_sft",
+      decodeVae: "",
+      steps: "50",
+      cfg: "3",
+      sampler: "euler",
+      scheduler: "moss",
+      width: "1024",
+      height: "1024",
+      loras: [],
+      tiledRedrawEnabled: true,
+      tiledRedrawModel: "z_image_turbo_bf16.safetensors",
+      tiledRedrawSteps: "9",
+      tiledRedrawDenoise: "0.35",
+    });
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.enhancement?.tiled_redraw.model).toBe(
+      "z_image_turbo_bf16.safetensors",
+    );
   });
 });

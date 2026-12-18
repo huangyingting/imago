@@ -5,7 +5,7 @@ import type { ComposerTranslate } from "../text";
 import { StudioDisclosure } from "./StudioDisclosure";
 import { StudioField as Field } from "./StudioField";
 
-type PipelineField = "modelUpscaleModel" | "modelUpscaleResolution" | "tiledRedrawUpscaleModel" | "tiledRedrawUpscaleBy" | "tiledRedrawSteps" | "tiledRedrawSampler" | "tiledRedrawScheduler" | "tiledRedrawDenoise" | "tiledRedrawTraversal" | "tiledRedrawSeed" | "colorMatchMethod" | "colorMatchStrength" | "seedvr2Model" | "seedvr2Resolution" | "seedvr2MaxResolution" | "seedvr2ColorCorrection" | "seedvr2Seed" | "blendUpscaleModel" | "blendRefinerModel" | "blendFactor" | "blendMode";
+type PipelineField = "modelUpscaleModel" | "modelUpscaleResolution" | "tiledRedrawModel" | "tiledRedrawUpscaleModel" | "tiledRedrawUpscaleBy" | "tiledRedrawSteps" | "tiledRedrawSampler" | "tiledRedrawScheduler" | "tiledRedrawDenoise" | "tiledRedrawTraversal" | "tiledRedrawSeed" | "colorMatchMethod" | "colorMatchStrength" | "seedvr2Model" | "seedvr2Resolution" | "seedvr2MaxResolution" | "seedvr2ColorCorrection" | "seedvr2Seed" | "blendUpscaleModel" | "blendRefinerModel" | "blendFactor" | "blendMode";
 
 interface Props {
   values: GenerationFormValues;
@@ -22,6 +22,13 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   const enhancement = options?.enhancement;
   const backend = options?.model_backends?.[values.model];
   const available = (stage: string) => !backend || backend.capabilities.includes(`finish.${stage}`);
+  const refinementModels = enhancement?.refinement_models ?? [];
+  const tiledRedrawNative = available("tiled-redraw");
+  const tiledRedrawAvailable = tiledRedrawNative || refinementModels.length > 0;
+  const refinementChoices = [
+    ...(tiledRedrawNative ? [{ value: "", label: c("Same as base model") }] : []),
+    ...Array.from(new Set([...refinementModels, ...(values.tiledRedrawModel ? [values.tiledRedrawModel] : [])])).map((value) => ({ value, label: value })),
+  ];
   const choices = (items: string[] | undefined, current: string, none = false) => [
     ...(none ? [{ value: "", label: c("None") }] : []),
     ...Array.from(new Set([...(items ?? []), ...(current ? [current] : [])])).map((value) => ({ value, label: value })),
@@ -102,11 +109,12 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   return <div className="pipeline-controls field--wide" aria-describedby="pipeline-stage-hint">
     <p className="sr-only" id="pipeline-stage-hint">{c("Stages run in order. Direct upscale cannot be combined with tiled redraw, SeedVR2, or blend.")}</p>
     {available("model-upscale") && toggle("pipeline-model-upscale", "modelUpscaleEnabled", "Direct model upscale", "Enlarge directly with an upscale model only. Fastest, without AI redraw.")}
-    {available("tiled-redraw") && toggle("pipeline-tiled-redraw", "tiledRedrawEnabled", "Tiled redraw", "Split the image into tiles and redraw with diffusion to add fine detail.")}
+    {tiledRedrawAvailable && toggle("pipeline-tiled-redraw", "tiledRedrawEnabled", "Tiled redraw", "Split the image into tiles and redraw with diffusion to add fine detail.")}
     {values.tiledRedrawEnabled && <StudioDisclosure
       id="tiled-redraw-settings" title={c("Tiled redraw settings")}
-      forceOpen={hasError("tiledRedrawUpscaleModel", "tiledRedrawUpscaleBy", "tiledRedrawSteps", "tiledRedrawSampler", "tiledRedrawScheduler", "tiledRedrawDenoise", "tiledRedrawTraversal", "tiledRedrawSeed")}
+      forceOpen={hasError("tiledRedrawModel", "tiledRedrawUpscaleModel", "tiledRedrawUpscaleBy", "tiledRedrawSteps", "tiledRedrawSampler", "tiledRedrawScheduler", "tiledRedrawDenoise", "tiledRedrawTraversal", "tiledRedrawSeed")}
     >
+      {refinementChoices.length > 0 && select("tiled-redraw-refine-model", "tiledRedrawModel", "Refine model", refinementChoices, "Use the base model by default, or pick another model such as Z-Image Turbo for second-stage refinement.")}
       {select("tiled-redraw-model", "tiledRedrawUpscaleModel", "Upscale model", blendUpscalers(values.tiledRedrawUpscaleModel))}
       {number("tiled-redraw-scale", "tiledRedrawUpscaleBy", "Redraw scale", 1, 4, 0.5)}
       {number("tiled-redraw-steps", "tiledRedrawSteps", "Redraw steps", 1, 100, 1)}

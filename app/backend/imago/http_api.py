@@ -644,6 +644,11 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "program_preview": True,
         "enhancement": {
             "presets": presets,
+            "refinement_models": [
+                model
+                for model in diffusion_models
+                if "refine" in model_backends[model]["tasks"]
+            ],
             "upscale_models": upscale_models,
             "upscale_model_options": _upscale_model_options(upscale_models),
             "refiner_models": (refiner_models := _refiner_models(upscale_models, cfg.model_root)),
