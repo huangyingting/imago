@@ -2500,11 +2500,19 @@ describe("Configuration sections", () => {
     expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("SeedVR2 + Blend");
     await harness.act(() => { if (factor) setNativeValue(factor, "0.65"); });
     expect(harness.container.querySelector("#blend-mode")).toBeNull();
-    expect(harness.container.querySelector("#blend-models-toggle")).toBeNull();
     await openMenu(harness, "blend-preset");
     expect(menuOptions().some((item) => item.includes("Fast natural skin"))).toBe(true);
     expect(menuOptions().some((item) => item.includes("Portrait filmic skin"))).toBe(true);
     await chooseOption(harness, "Portrait filmic skin");
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#blend-models-toggle")?.click());
+    await openMenu(harness, "blend-refiner-model");
+    expect(menuOptions()).toContain("1xSkinContrast-SuperUltraCompact.pth");
+    expect(menuOptions().some((option) => option.includes("4xNomosWebPhoto"))).toBe(false);
+    await chooseOption(harness, "1xSkinContrast-SuperUltraCompact.pth");
+    expect(harness.container.querySelector("#blend-preset")?.textContent).toContain("Custom");
+    await openMenu(harness, "blend-refiner-model");
+    await chooseOption(harness, "None");
+    expect(harness.container.querySelector("#blend-preset")?.textContent).toContain("Portrait filmic skin");
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
       preset: "seedvr2-blend",
