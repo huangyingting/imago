@@ -2,6 +2,7 @@ import importlib.util
 import json
 import sqlite3
 import struct
+import subprocess
 import zlib
 import piexif
 from pathlib import Path
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
+import pytest
 
 
 MODULE = Path(__file__).parents[1] / "deploy" / "migrate-imago.py"
@@ -21,6 +23,29 @@ def args(tmp_path, **overrides):
     values = dict(source=tmp_path / "old", target=tmp_path / "new", training_source=tmp_path / "old-training", training_target=tmp_path / "new-training", checkout_source=tmp_path / "old-checkout", checkout_target=tmp_path / "new-checkout", queue_state_source=tmp_path / "old-queue", queue_state_target=tmp_path / "new-queue", model_root=tmp_path / "models", skip_service=True, skip_images=False, dry_run=False)
     values.update(overrides)
     return SimpleNamespace(**values)
+
+
+def legacy_service(tmp_path, monkeypatch):
+    unit_dir = tmp_path / "systemd"
+    unit_dir.mkdir()
+    unit = unit_dir / "krea2pipe.service"
+    unit.write_text("legacy service")
+    driver = tmp_path / "libexec" / "krea2pipe-service"
+    driver.parent.mkdir()
+    driver.write_text("legacy driver")
+    monkeypatch.setattr(migration, "SYSTEMD_DIRECTORY", unit_dir)
+    monkeypatch.setattr(migration, "LEGACY_SERVICE_DRIVER", driver)
+    return unit, driver
+
+
+def fake_systemctl(monkeypatch, *, active=4):
+    calls = []
+    def run(command, check):
+        calls.append(command)
+        assert command[0] == "systemctl"
+        return subprocess.CompletedProcess(command, active if command[1] == "is-active" else 0)
+    monkeypatch.setattr(migration.subprocess, "run", run)
+    return calls
 
 
 def test_migration_moves_state_config_prompts_and_sidecars(tmp_path):
@@ -48,6 +73,92 @@ def test_migration_moves_state_config_prompts_and_sidecars(tmp_path):
     assert (options.target / "prompts" / "a.txt").read_text().startswith("# imago-profile")
     assert (loras / ".imago-collection.json").exists()
     migration.migrate(options)
+
+
+def test_migration_retires_legacy_service_and_is_repeatable(tmp_path, monkeypatch):
+    options = args(tmp_path, skip_service=False)
+    options.source.mkdir()
+    unit, driver = legacy_service(tmp_path, monkeypatch)
+    unrelated = unit.parent / "other.service"
+    unrelated.write_text("other")
+    calls = fake_systemctl(monkeypatch)
+    migration.migrate(options)
+    assert not unit.exists() and not driver.exists()
+    assert unrelated.read_text() == "other"
+    assert calls == [
+        ["systemctl", "disable", "--now", "krea2pipe.service"],
+        ["systemctl", "disable", "--now", "lora-training.service"],
+        ["systemctl", "disable", "--now", "krea2-queue-stop.timer"],
+        ["systemctl", "daemon-reload"],
+    ]
+    migration.migrate(options)
+    assert calls[-1] == ["systemctl", "is-active", "--quiet", "krea2pipe.service"]
+    assert len(calls) == 5
+
+
+def test_migration_retires_service_after_data_was_already_moved(tmp_path, monkeypatch):
+    options = args(tmp_path, skip_service=False)
+    options.target.mkdir()
+    unit, driver = legacy_service(tmp_path, monkeypatch)
+    calls = fake_systemctl(monkeypatch)
+    migration.migrate(options)
+    assert not unit.exists() and not driver.exists()
+    assert calls == [
+        ["systemctl", "disable", "--now", "krea2pipe.service"],
+        ["systemctl", "daemon-reload"],
+    ]
+
+
+def test_migration_service_cleanup_obeys_skip_and_dry_run(tmp_path, monkeypatch, capsys):
+    options = args(tmp_path)
+    options.source.mkdir()
+    unit, driver = legacy_service(tmp_path, monkeypatch)
+    calls = fake_systemctl(monkeypatch)
+    migration.migrate(options)
+    assert not calls
+    assert unit.exists() and driver.exists()
+    options.dry_run = True
+    options.skip_service = False
+    migration.migrate(options)
+    assert not calls
+    assert unit.exists() and driver.exists()
+    assert "stop and disable krea2pipe.service" in capsys.readouterr().out
+
+
+def test_migration_keeps_unit_if_data_migration_fails(tmp_path, monkeypatch):
+    options = args(tmp_path, skip_service=False)
+    options.source.mkdir()
+    (options.source / "state").mkdir()
+    unit, driver = legacy_service(tmp_path, monkeypatch)
+    calls = fake_systemctl(monkeypatch)
+
+    def fail(*_):
+        raise RuntimeError("state migration failed")
+
+    monkeypatch.setattr(migration, "migrate_source_queue", fail)
+    with pytest.raises(RuntimeError, match="state migration failed"):
+        migration.migrate(options)
+    assert unit.exists() and driver.exists()
+    assert calls == [
+        ["systemctl", "disable", "--now", "krea2pipe.service"],
+        ["systemctl", "disable", "--now", "lora-training.service"],
+        ["systemctl", "disable", "--now", "krea2-queue-stop.timer"],
+    ]
+
+
+def test_migration_stops_active_service_without_local_unit(tmp_path, monkeypatch):
+    options = args(tmp_path, skip_service=False)
+    options.target.mkdir()
+    unit, driver = legacy_service(tmp_path, monkeypatch)
+    unit.unlink()
+    calls = fake_systemctl(monkeypatch, active=0)
+    migration.migrate(options)
+    assert not driver.exists()
+    assert calls == [
+        ["systemctl", "is-active", "--quiet", "krea2pipe.service"],
+        ["systemctl", "stop", "krea2pipe.service"],
+        ["systemctl", "daemon-reload"],
+    ]
 
 
 def test_png_migration_preserves_pixel_chunks_and_updates_manifest(tmp_path):
