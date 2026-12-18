@@ -64,8 +64,9 @@ four-disk RAID 0 volume, Go 1.26.5, GitHub CLI, NVM with Node.js 24 and GitHub
 Copilot CLI, pinned Oh My Zsh with autosuggestion and syntax-highlighting
 plugins, the enabled manually configured Caddy service, and rolling ComfyUI
 plus 21 rolling custom-node repositories and verified, pinned model/LoRA assets
-under `/data`. It installs and starts `comfy.service`, updates a persistent
-monorepo clone for imago, then invokes the application-owned service
+under `/data`. It installs `comfy.service` but leaves it disabled and stopped
+unless explicitly enabled, updates a persistent monorepo clone for imago, then
+invokes the application-owned service
 installer as its final step. It uses cloud-init only for first-boot SSH port
 setup and deploys no Azure VM extensions.
 

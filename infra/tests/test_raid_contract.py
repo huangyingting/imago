@@ -1578,16 +1578,26 @@ class RaidContractTests(unittest.TestCase):
             (ROOT / "ansible" / "templates" / "Caddyfile.j2").exists()
         )
 
-    def test_comfy_service_is_hardened_enabled_and_loopback_only(self):
+    def test_comfy_service_is_hardened_disabled_by_default_and_loopback_only(self):
         self.assertIn(
             "dest: /etc/systemd/system/comfy.service", COMFY_SERVICE_TASKS
         )
         self.assertIn("name: comfy.service", COMFY_SERVICE_TASKS)
-        self.assertIn("enabled: true", COMFY_SERVICE_TASKS)
-        self.assertIn("state: started", COMFY_SERVICE_TASKS)
+        self.assertIn("comfyui_service_enabled: false", PLAYBOOK)
+        self.assertIn("enabled: \"{{ comfyui_service_enabled | default(false) | bool }}\"", COMFY_SERVICE_TASKS)
+        self.assertIn("state: \"{{ 'started' if (comfyui_service_enabled | default(false) | bool) else 'stopped' }}\"", COMFY_SERVICE_TASKS)
+        self.assertIn("when: comfyui_service_enabled | default(false) | bool", COMFY_SERVICE_TASKS)
+        self.assertIn("when: not (comfyui_service_enabled | default(false) | bool)", COMFY_SERVICE_TASKS)
+        self.assertIn("UnitFileState=disabled", COMFY_SERVICE_TASKS)
+        self.assertIn("ActiveState=inactive", COMFY_SERVICE_TASKS)
         self.assertIn("notify: Restart ComfyUI", COMFY_SERVICE_TASKS)
         self.assertIn("ansible.builtin.meta: flush_handlers", COMFY_SERVICE_TASKS)
-        self.assertNotIn("Stop ComfyUI", COMFYUI_TASKS)
+        self.assertIn("Disable an existing ComfyUI service before runtime updates", COMFYUI_TASKS)
+        self.assertIn("comfy_existing_unit.stat.exists", COMFYUI_TASKS)
+        self.assertLess(
+            COMFYUI_TASKS.index("Disable an existing ComfyUI service before runtime updates"),
+            COMFYUI_TASKS.index("Check out the reviewed ComfyUI revision"),
+        )
         self.assertIn("comfyui_restart_marker_path", COMFYUI_TASKS)
         self.assertIn("comfyui_restart_marker_path", CUSTOM_NODE_TASKS)
         self.assertIn("comfyui_restart_marker_path", COMFY_SERVICE_TASKS)
@@ -1634,6 +1644,8 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertIn("notify: Restart ComfyUI", CUSTOM_NODE_TASKS)
         self.assertIn("name: Restart ComfyUI", PLAYBOOK)
+        self.assertIn("enabled: \"{{ comfyui_service_enabled | default(false) | bool }}\"", PLAYBOOK)
+        self.assertIn("state: \"{{ 'restarted' if (comfyui_service_enabled | default(false) | bool) else 'stopped' }}\"", PLAYBOOK)
         self.assertIn("notify: Clear ComfyUI restart request", PLAYBOOK)
         self.assertIn("name: Clear ComfyUI restart request", PLAYBOOK)
         self.assertIn("host: 127.0.0.1", COMFY_SERVICE_TASKS)
@@ -1646,6 +1658,8 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("Restart=on-failure", COMFY_SERVICE)
         self.assertIn("NoNewPrivileges=true", COMFY_SERVICE)
         self.assertIn("ProtectSystem=strict", COMFY_SERVICE)
+        self.assertIn("imago_model_root", COMFY_SERVICE)
+        self.assertNotIn("krea2_model_root", COMFY_SERVICE)
 
     def test_imago_source_tracks_remote_default_and_installer_runs_last(self):
         self.assertIn("worker_admin_user == 'azureuser'", IMAGO_TASKS)
