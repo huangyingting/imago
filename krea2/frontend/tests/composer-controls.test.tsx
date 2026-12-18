@@ -413,6 +413,35 @@ describe("Composer model selection", () => {
     resolution: { multiple: 16, max_dimension: 4096, max_pixels: 16777216 },
   };
 
+  it("previews a plan without submitting a job", async () => {
+    const preview = vi.spyOn(api, "previewGeneration").mockResolvedValue({ valid: true, plan: { fingerprint: "x", finish: [{ id: "seedvr2" }] } });
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+    const prompt = harness.container.querySelector<HTMLTextAreaElement>("textarea#prompt");
+    await harness.act(() => { if (prompt) setNativeValue(prompt, "a quiet street"); });
+    await harness.act(() => { [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Plan details")?.click(); });
+    expect(preview).toHaveBeenCalledOnce();
+    expect(submit).not.toHaveBeenCalled();
+    expect(harness.container.textContent).toContain("seedvr2");
+    harness.unmount();
+  });
+
+  it("shows generic editing only for a backend that declares edit modes", async () => {
+    const model = "future-model";
+    const harness = await mount({ ...DEFAULTS, options: { ...OPTIONS, models: [...OPTIONS.models, model], model_backends: {
+      [model]: { ...mossBackend, id: "future", family: "future", display_name: "Future", edit_modes: ["instruction", "inpaint"], edit_mask: true },
+    } } });
+    expect(harness.container.querySelector("#edit-mode")).toBeNull();
+    await openMenu(harness, "model");
+    await chooseOption(harness, model);
+    expect(harness.container.querySelector("#edit-mode")).not.toBeNull();
+    await openMenu(harness, "edit-mode");
+    await chooseOption(harness, "inpaint");
+    expect(harness.container.querySelector("#edit-source")).not.toBeNull();
+    expect(harness.container.querySelector("#edit-mask")).not.toBeNull();
+    harness.unmount();
+  });
+
   it("uses backend metadata for shared-library IDs rather than filename rules", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const model = "shared_poster_model";

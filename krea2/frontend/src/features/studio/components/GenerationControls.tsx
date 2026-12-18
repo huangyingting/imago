@@ -41,11 +41,16 @@ export function GenerationControls({
   const backend = options?.model_backends?.[values.model];
   const moss = backend ? backend.family === "moss_image" : isMossModel(values.model);
   const dmd = backend ? backend.variant === "dmd" : isMossDmdModel(values.model);
+  const policy = backend?.composer;
+  const workflowOptions = policy?.workflows ?? (moss && !dmd ? [
+    { id: "standard", label: "Standard", description: "" },
+    { id: "two-pass", label: "Two-pass (experimental)", description: "", steps: 25, sampler: "er_sde", scheduler: "beta" },
+  ] : []);
+  const workflow = workflowOptions.find((item) => item.id === (values.workflow ?? values.mossWorkflow));
   const twoPass = moss && !dmd && values.mossWorkflow === "two-pass";
-  const fixedSteps = twoPass ? 25 : backend ? backend.fixed_steps : dmd ? 8 : undefined;
-  const fullStepRange = backend
-    ? !backend.capabilities.includes("denoise.fast-4")
-    : moss;
+  const fixedSteps = workflow?.steps ?? (policy ? policy.fixed_steps : backend ? backend.fixed_steps : dmd ? 8 : undefined);
+  const fullStepRange = policy ? policy.steps_max > MAX_COMPOSER_STEPS : backend
+    ? !backend.capabilities.includes("denoise.fast-4") : moss;
   const fastAvailable = backend
     ? backend.capabilities.includes("denoise.fast-4")
     : !moss;
@@ -56,12 +61,8 @@ export function GenerationControls({
   const moodyV2 = backend?.sampling_profile === "moody-v2";
   const pornmasterV2 = backend?.sampling_profile === "pornmaster-v2";
   const decodeVaeAvailable = backend ? backend.backend_params.includes("decode_vae") : !moss;
-  const samplers = moss
-    ? [twoPass ? "er_sde" : backend?.default_sampler ?? "euler"] as const
-    : backend?.samplers ?? SAMPLERS;
-  const schedulers = moss
-    ? [twoPass ? "beta" : backend?.default_scheduler ?? "moss"] as const
-    : backend?.schedulers ?? SCHEDULERS.filter((scheduler) => scheduler !== "moss");
+  const samplers = workflow?.sampler ? [workflow.sampler] : backend?.samplers ?? (moss ? ["euler"] : SAMPLERS);
+  const schedulers = workflow?.scheduler ? [workflow.scheduler] : backend?.schedulers ?? (moss ? ["moss"] : SCHEDULERS.filter((scheduler) => scheduler !== "moss"));
   const fixedMode = values.performanceMode === "fast" ? "Fast"
     : values.variationMode === "explore" ? "Explore" : null;
   const steps = fixedMode === "Fast" ? 4 : fixedMode === "Explore" ? 8
@@ -75,7 +76,9 @@ export function GenerationControls({
       ? "{count} base model is available on this machine."
       : "{count} base models are available on this machine.", { count: modelChoices.length })
     : c("Filename or model ID only; paths are not accepted.");
-  const stepsHint = twoPass ? c("Experimental: 12 coarse steps, 2x latent resize, then 16 refinement steps. Requested size is the refined image size.")
+  const stepsHint = policy && (policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
+    ? c(policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
+    : twoPass ? c("Experimental: 12 coarse steps, 2x latent resize, then 16 refinement steps. Requested size is the refined image size.")
     : dmd ? c("MOSS DMD: 8 steps, no CFG, Euler, shift 5.")
     : moodyV2 ? c("Moody MOSS V2: 25 steps, CFG 3, Euler, beta schedule, 3 MP.")
     : pornmasterV2 ? c("PornMaster MOSS V2: 25 steps, CFG 2.5, ER-SDE, simple schedule, 1 MP.")
@@ -155,21 +158,18 @@ export function GenerationControls({
           />
         ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
       </Field>
-      {moss && !dmd && <Field
-        id="moss-workflow" label={c("MOSS workflow")} inline
+      {workflowOptions.length > 0 && <Field
+        id="moss-workflow" label={c(policy?.workflow_label ?? "MOSS workflow")} inline
         error={errorFor("mossWorkflow")}
-        hint={c("Standard is unchanged. Two-pass is experimental and does not replace existing recipes.")}
+        hint={c(policy?.workflow_hint ?? "Standard is unchanged. Two-pass is experimental and does not replace existing recipes.")}
       >
         <Select
-          id="moss-workflow" compact value={values.mossWorkflow}
+          id="moss-workflow" compact value={values.workflow ?? values.mossWorkflow}
           invalid={Boolean(errorFor("mossWorkflow"))}
           describedBy={description("moss-workflow", errorFor("mossWorkflow"),
-            c("Standard is unchanged. Two-pass is experimental and does not replace existing recipes."))}
-          onChange={(value) => onFieldChange("mossWorkflow", value as GenerationFormValues["mossWorkflow"])}
-          options={[
-            { value: "standard", label: c("Standard") },
-            { value: "two-pass", label: c("Two-pass (experimental)") },
-          ]}
+            c(policy?.workflow_hint ?? "Standard is unchanged. Two-pass is experimental and does not replace existing recipes."))}
+          onChange={(value) => onFieldChange(policy?.workflow_param === "workflow" ? "workflow" : "mossWorkflow", value)}
+          options={workflowOptions.map((option) => ({ value: option.id, label: c(option.label) }))}
         />
       </Field>}
       <Field id="steps" label={c("Base render steps")} inline error={errorFor("steps")} hint={stepsHint}>

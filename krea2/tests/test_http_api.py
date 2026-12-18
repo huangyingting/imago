@@ -1641,6 +1641,28 @@ def test_http_api_distinguishes_missing_and_invalid_generation_data(tmp_path):
         assert json.loads(body)["error"]["code"] == "invalid_request"
 
 
+def test_http_api_capabilities_and_preview_do_not_enqueue(tmp_path):
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config = WorkflowConfig(output_dir=str(tmp_path / "output"), job_output_dir=str(tmp_path / "jobs"),
+                            loras=[], run_seedvr2=False, run_blend=False)
+    with SubmittedJobQueue(tmp_path / "state") as jobs, HttpApiServer("127.0.0.1", 0, catalog, runtime, jobs, config) as server:
+        base = f"http://{server.address[0]}:{server.address[1]}"
+        code, _, body = _request(base, "/v1/capabilities")
+        assert code == HTTPStatus.OK
+        capabilities = json.loads(body)
+        assert "seedvr2" in capabilities["stages"]
+        assert capabilities["stages"]["blend"]["inputs"][1]["name"] == "seedvr2"
+        code, _, body = _request(base, "/v1/generation/validate", method="POST",
+                                  data=json.dumps({"prompt": "preview"}).encode(), headers={"Content-Type": "application/json"})
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["plan"]["finish_graph"]["nodes"] == []
+        assert jobs.counts()["queued"] == 0
+        code, _, _ = _request(base, "/v1/generation/validate", method="POST",
+                              data=json.dumps({"prompt": ""}).encode(), headers={"Content-Type": "application/json"})
+        assert code == HTTPStatus.BAD_REQUEST
+
+
 def test_http_api_submits_and_reports_jobs(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")

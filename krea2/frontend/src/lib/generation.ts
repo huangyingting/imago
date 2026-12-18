@@ -59,18 +59,21 @@ export function isMossDmdModel(model: string): boolean {
 }
 
 export function clampSteps(value: number, model = "", backend?: ModelBackend, scheduler?: Scheduler, workflow: MossWorkflow = "standard"): number {
-  if (workflow === "two-pass") return 25;
-  const fixed = backend ? backend.fixed_steps : isMossDmdModel(model) ? 8 : undefined;
+  const policy = backend?.composer;
+  const option = policy?.workflows.find((item) => item.id === workflow);
+  if (option?.steps != null) return option.steps;
+  if (!backend && workflow === "two-pass") return 25;
+  const fixed = policy ? policy.fixed_steps : backend ? backend.fixed_steps : isMossDmdModel(model) ? 8 : undefined;
   if (fixed != null) return fixed;
-  const fullRange = backend
+  const fullRange = policy ? policy.steps_max > MAX_COMPOSER_STEPS : backend
     ? !backend.capabilities.includes("denoise.fast-4")
     : isMossModel(model) || scheduler === "moss";
   if (!Number.isFinite(value)) {
     return backend?.default_steps ?? (fullRange ? 50 : DEFAULT_COMPOSER_STEPS);
   }
   return Math.min(
-    fullRange ? MAX_STEPS : MAX_COMPOSER_STEPS,
-    Math.max(fullRange ? 1 : MIN_COMPOSER_STEPS, Math.round(value)),
+    policy?.steps_max ?? (fullRange ? MAX_STEPS : MAX_COMPOSER_STEPS),
+    Math.max(policy?.steps_min ?? (fullRange ? 1 : MIN_COMPOSER_STEPS), Math.round(value)),
   );
 }
 
@@ -118,6 +121,11 @@ export interface GenerationFormValues {
   performanceMode: PerformanceMode;
   variationMode: VariationMode;
   mossWorkflow: MossWorkflow;
+  workflow?: string;
+  editSource?: string;
+  editMask?: string;
+  editMode?: string;
+  editStrength?: string;
   width: string;
   height: string;
   steps: string;
@@ -1089,6 +1097,7 @@ export function jobResubmission(job: Job): JobSubmission | null {
   if (job.request.control) {
     submission.control = { ...job.request.control };
   }
+  if (job.request.edit) submission.edit = { ...job.request.edit };
   if (job.request.style_reference) {
     submission.style_reference = {
       images: [...job.request.style_reference.images],
@@ -1143,6 +1152,11 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     variationMode:
       requested?.variation_mode ?? effective?.variation_mode ?? "stable",
     mossWorkflow: requested?.moss_workflow ?? effective?.moss_workflow ?? "standard",
+    workflow: requested?.workflow,
+    editMode: job.request.edit?.mode,
+    editSource: job.request.edit?.source,
+    editMask: job.request.edit?.mask,
+    editStrength: job.request.edit?.strength === undefined ? undefined : String(job.request.edit.strength),
     // Experimental anatomy screening must never be re-enabled implicitly.
     anatomyReview: false,
     finalCleanup: false,
@@ -2043,8 +2057,12 @@ export function validateGenerationForm(
   params.performance_mode = values.performanceMode;
   params.variation_mode = values.variationMode;
   const twoPass = values.mossWorkflow === "two-pass";
-  if (moss && !dmd) params.moss_workflow = values.mossWorkflow;
+  const policy = context.backend?.composer;
+  const workflowOption = policy?.workflows.find((item) => item.id === (values.workflow ?? values.mossWorkflow));
+  if (policy?.workflow_param === "workflow" && values.workflow) params.workflow = values.workflow;
+  else if (moss && !dmd) params.moss_workflow = values.mossWorkflow;
   if (twoPass && (!moss || dmd)) errors.mossWorkflow = "MOSS two-pass requires a MOSS SFT model.";
+  if (policy?.workflow_param === "workflow" && values.workflow && !workflowOption) errors.mossWorkflow = "Choose a supported workflow.";
   if (
     values.performanceMode === "fast" &&
     values.variationMode === "explore"
@@ -2097,9 +2115,10 @@ export function validateGenerationForm(
       errors,
     );
     if (steps !== null) {
-      const minimumSteps =
-        twoPass ? 25 : context.backend?.fixed_steps ?? (dmd ? 8 : moss ? 1 : values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS);
-      const maximumSteps = twoPass ? 25 : context.backend?.fixed_steps ?? (dmd ? 8 : moss ? MAX_STEPS : MAX_COMPOSER_STEPS);
+      const minimumSteps = workflowOption?.steps ?? (policy ? policy.fixed_steps ?? (values.performanceMode === "fast" ? 4 : policy.steps_min) :
+        twoPass ? 25 : context.backend?.fixed_steps ?? (dmd ? 8 : moss ? 1 : values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS));
+      const maximumSteps = workflowOption?.steps ?? (policy ? policy.fixed_steps ?? policy.steps_max :
+        twoPass ? 25 : context.backend?.fixed_steps ?? (dmd ? 8 : moss ? MAX_STEPS : MAX_COMPOSER_STEPS));
       if (steps < minimumSteps || steps > maximumSteps) {
         errors.steps =
           `Steps must be between ${minimumSteps} and ` +
@@ -2571,6 +2590,18 @@ export function validateGenerationForm(
       errors.dimensions = `MOSS-Image-SFT dimensions must be multiples of ${multiple}.`;
     }
   }
+  const editModes = context.backend?.edit_modes ?? [];
+  const edit = values.editMode && editModes.includes(values.editMode) ? {
+    source: values.editSource ?? "", mode: values.editMode,
+    ...(values.editMask ? { mask: values.editMask } : {}),
+    ...(values.editStrength ? { strength: Number(values.editStrength) } : {}),
+  } : undefined;
+  if (values.editMode && !editModes.includes(values.editMode)) errors.editMode = "This model does not support this edit mode.";
+  if (edit && !edit.source) errors.editSource = "Upload a source image before editing.";
+  if (edit?.mode === "inpaint" && !edit.mask) errors.editMask = "Inpainting requires a mask.";
+  if (edit?.mask && !context.backend?.edit_mask) errors.editMask = "This model does not support edit masks.";
+  if (edit?.strength !== undefined && (!Number.isFinite(edit.strength) || edit.strength < 0 || edit.strength > 1)) errors.editStrength = "Edit strength must be between 0 and 1.";
+  if (edit && (control || styleReferenceEnabled || context.identityEnabled || context.structureControlReference)) errors.editMode = "Image editing cannot be combined with other reference modes.";
   const hasErrors = Object.keys(errors).length > 0;
   if (hasErrors) {
     return { errors: localizeGenerationErrors(errors, locale), payload: null };
@@ -2582,6 +2613,7 @@ export function validateGenerationForm(
       prompt,
       params,
       ...(control ? { control } : {}),
+      ...(edit ? { edit } : {}),
       ...(styleReferenceEnabled
         ? {
             style_reference: {

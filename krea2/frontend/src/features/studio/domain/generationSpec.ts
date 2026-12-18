@@ -33,6 +33,7 @@ export interface StudioGenerationSpec {
   render: {
     model: string;
     mossWorkflow?: GenerationFormValues["mossWorkflow"];
+    workflow?: string;
     decodeVae?: string;
     seed: string;
     sampling: {
@@ -42,6 +43,7 @@ export interface StudioGenerationSpec {
       scheduler: GenerationFormValues["scheduler"];
     };
   };
+  edit?: { mode?: string; source?: string; mask?: string; strength?: string };
   conditioning: {
     negativeGuidance: {
       strength: string;
@@ -151,6 +153,7 @@ export function generationSpecFromForm(
     render: {
       model: values.model,
       mossWorkflow: values.mossWorkflow,
+      workflow: values.workflow,
       decodeVae: values.decodeVae,
       seed: values.seed,
       sampling: {
@@ -160,6 +163,7 @@ export function generationSpecFromForm(
         scheduler: values.scheduler,
       },
     },
+    ...(values.editMode ? { edit: { mode: values.editMode, source: values.editSource, mask: values.editMask, strength: values.editStrength } } : {}),
     conditioning: {
       negativeGuidance: {
         strength: values.negativeGuidanceStrength,
@@ -249,6 +253,11 @@ export function generationFormFromSpec(
     height: spec.canvas.height,
     model: spec.render.model,
     mossWorkflow: spec.render.mossWorkflow ?? "standard",
+    workflow: spec.render.workflow,
+    editMode: spec.edit?.mode,
+    editSource: spec.edit?.source,
+    editMask: spec.edit?.mask,
+    editStrength: spec.edit?.strength,
     decodeVae: spec.render.decodeVae ?? "",
     seed: spec.render.seed,
     performanceMode: spec.mode.performance,
@@ -393,6 +402,7 @@ export function jobSubmissionFromGenerationSpec(
       variation_mode: spec.mode.variation,
       ...(spec.render.mossWorkflow === "two-pass" || spec.render.sampling.scheduler === "moss" || isMossModel(spec.render.model)
         ? { moss_workflow: spec.render.mossWorkflow ?? "standard" } : {}),
+      ...(spec.render.workflow && spec.render.workflow !== "standard" ? { workflow: spec.render.workflow } : {}),
       width: Number(spec.canvas.width),
       height: Number(spec.canvas.height),
       steps: Number(spec.render.sampling.steps),
@@ -423,6 +433,7 @@ export function jobSubmissionFromGenerationSpec(
           }),
       loras: structuredClone(spec.conditioning.adapters),
     },
+    ...(spec.edit?.mode && spec.edit.source ? { edit: { mode: spec.edit.mode, source: spec.edit.source, ...(spec.edit.mask ? { mask: spec.edit.mask } : {}), ...(spec.edit.strength ? { strength: Number(spec.edit.strength) } : {}) } } : {}),
     enhancement: enhancementFromSpec(spec),
     output: {
       subdir: spec.output.subdir.trim(),
@@ -482,6 +493,13 @@ export function generationSpecFromJobSubmission(
   const params = submission.params;
   values.prompt = submission.prompt;
   values.mossWorkflow = params?.moss_workflow ?? "standard";
+  values.workflow = params?.workflow;
+  if (submission.edit) {
+    values.editMode = submission.edit.mode;
+    values.editSource = submission.edit.source;
+    values.editMask = submission.edit.mask;
+    values.editStrength = submission.edit.strength === undefined ? undefined : String(submission.edit.strength);
+  }
   if (params) {
     if (params.seed !== undefined) values.seed = String(params.seed);
     if (params.performance_mode !== undefined) {

@@ -98,7 +98,7 @@
 - name: Create application-versioned LoRA evaluation directories
   ansible.builtin.file:
     path: >-
-      {{ comfyui_path }}/models/{{ lora_catalog_file.destination | dirname }}
+      {{ krea2_model_root }}/{{ lora_catalog_file.destination | dirname }}
     state: directory
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_group }}"
@@ -116,7 +116,7 @@
     src: >-
       {{ krea2pipe_source_path }}/worker-provisioning/{{
       lora_catalog_file.source }}
-    dest: "{{ comfyui_path }}/models/{{ lora_catalog_file.destination }}"
+    dest: "{{ krea2_model_root }}/{{ lora_catalog_file.destination }}"
     remote_src: true
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_group }}"
@@ -131,7 +131,7 @@
 
 - name: Remove superseded LoRA collection directories
   ansible.builtin.file:
-    path: "{{ comfyui_path }}/models/{{ obsolete_lora_directory }}"
+    path: "{{ krea2_model_root }}/{{ obsolete_lora_directory }}"
     state: absent
   loop: "{{ comfyui_obsolete_lora_directories }}"
   loop_control:

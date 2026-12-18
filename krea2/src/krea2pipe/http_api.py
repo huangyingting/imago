@@ -299,6 +299,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     except OSError:
         seedvr2_models = []
     diffusion_models = available_generation_models(cfg.model_root)
+    from .backends.descriptors import composer_for_model
     from .backends.registry import descriptor_for
     from .bundles import backend_for_model
     from .moss_profiles import standard_moss_profile
@@ -323,8 +324,10 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             contract.exact_steps for contract in contracts.values()
             if contract.slot == "denoise"
         }
+        descriptor = descriptor_for(backend_id)
         model_backend = {
-            **descriptor_for(backend_id).as_json(),
+            **descriptor.as_json(),
+            "composer": composer_for_model(descriptor, model),
             "capabilities": list(contracts),
             "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
         }
@@ -3158,6 +3161,20 @@ class HttpApiServer:
                         payload["options"] = api._composer_options_for(snapshot)
                         self._json(HTTPStatus.OK, payload)
                         return
+                    if target.path == "/v1/capabilities":
+                        if target.query or job_config is None:
+                            self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND,
+                                        "invalid_request" if target.query else "not_found", "capabilities unavailable")
+                            return
+                        from .stages import FINISH_SPECS, RENDER_SPECS
+                        with api._defaults_lock:
+                            options = api._composer_options_for(job_config)
+                        self._json(HTTPStatus.OK, {"schema": 1, "models": options["model_backends"],
+                            "stages": {key: {"id": spec.stage_id, "revision": spec.revision,
+                                "inputs": [{"name": p.name, "kind": p.kind, "required": p.required} for p in spec.inputs],
+                                "outputs": [{"name": p.name, "kind": p.kind} for p in spec.outputs]}
+                                for key, spec in {**RENDER_SPECS, **FINISH_SPECS}.items()}})
+                        return
                     if target.path == "/v1/recipes":
                         if target.query:
                             raise InvalidImageRequest(
@@ -4044,6 +4061,7 @@ class HttpApiServer:
                     # skips the upload machinery below entirely.
                     self._describe_catalog_image(parts[2], target.query)
                     return
+                is_generation_preview = target.path in {"/v1/generation/validate", "/v1/plans/preview"} and submitted_jobs is not None and job_config is not None
                 is_jobs = target.path == "/v1/jobs" and submitted_jobs is not None
                 is_labels = target.path == "/v1/labels" and labels is not None
                 is_bulk_delete = target.path == "/v1/images/delete"
@@ -4063,15 +4081,18 @@ class HttpApiServer:
                     target.path == "/v1/images/describe"
                     and image_describer is not None
                 )
+                is_edit_reference = target.path == "/v1/edit-references" and identity_references is not None
                 is_identity_reference = (
                     target.path == "/v1/identity-references"
                     and identity_references is not None
                 )
                 if not (
                     is_jobs
+                    or is_generation_preview
                     or is_labels
                     or is_description
                     or is_identity_reference
+                    or is_edit_reference
                     or is_bulk_delete
                     or is_archive
                     or is_recipes
@@ -4080,11 +4101,11 @@ class HttpApiServer:
                 ):
                     self._method_not_allowed()
                     return
-                if target.query:
+                if target.query and (not is_edit_reference or set(parse_qs(target.query)) != {"kind"}):
                     self._error(
                         HTTPStatus.BAD_REQUEST,
                         "invalid_request",
-                        "this endpoint does not accept query parameters",
+                        "this endpoint does not accept these query parameters",
                     )
                     return
                 if self.headers.get("Transfer-Encoding") is not None:
@@ -4097,7 +4118,7 @@ class HttpApiServer:
                 content_type = self.headers.get_content_type()
                 supported_content_types = (
                     IMAGE_DESCRIPTION_CONTENT_TYPES
-                    if is_description or is_identity_reference
+                    if is_description or is_identity_reference or is_edit_reference
                     else {"application/json"}
                 )
                 if content_type not in supported_content_types:
@@ -4107,7 +4128,7 @@ class HttpApiServer:
                         (
                             "Content-Type must be image/png, image/jpeg, or "
                             "image/webp"
-                            if is_description or is_identity_reference
+                            if is_description or is_identity_reference or is_edit_reference
                             else "Content-Type must be application/json"
                         ),
                     )
@@ -4138,7 +4159,7 @@ class HttpApiServer:
                     return
                 max_length = (
                     MAX_IMAGE_DESCRIPTION_BYTES
-                    if is_description or is_identity_reference
+                    if is_description or is_identity_reference or is_edit_reference
                     else MAX_JOB_REQUEST_BYTES
                 )
                 if length > max_length:
@@ -4148,7 +4169,7 @@ class HttpApiServer:
                         (
                             (
                                 "image upload"
-                                if is_description or is_identity_reference
+                                if is_description or is_identity_reference or is_edit_reference
                                 else "job request"
                             )
                             + f" must be at most {max_length} bytes"
@@ -4192,9 +4213,15 @@ class HttpApiServer:
                         description_gate.release()
                     self._json(HTTPStatus.OK, result.as_json())
                     return
-                if is_identity_reference:
+                if is_identity_reference or is_edit_reference:
                     try:
-                        reference = identity_references.put(raw, content_type)
+                        if is_edit_reference:
+                            kind = parse_qs(target.query).get("kind", ["source"])
+                            if len(kind) != 1 or kind[0] not in {"source", "mask"}:
+                                raise InvalidIdentityReference("edit upload kind must be source or mask")
+                            reference = identity_references.put_edit(raw, content_type, kind[0])
+                        else:
+                            reference = identity_references.put(raw, content_type)
                     except InvalidIdentityReference as exc:
                         self._error(
                             HTTPStatus.BAD_REQUEST,
@@ -4228,6 +4255,22 @@ class HttpApiServer:
                         "invalid_json",
                         "request body must be valid UTF-8 JSON",
                     )
+                    return
+                if is_generation_preview:
+                    try:
+                        if not isinstance(payload, dict):
+                            raise InvalidJobRequest("request body must be a JSON object")
+                        with api._defaults_lock:
+                            output = recipes.default_output()
+                            preview = submitted_jobs.preview(
+                                payload, job_config,
+                                identity_references.resolve if identity_references is not None else None,
+                                (output.get("subdir", ""), output.get("format")),
+                            )
+                    except InvalidJobRequest as exc:
+                        self._error(HTTPStatus.BAD_REQUEST, "invalid_job", str(exc))
+                        return
+                    self._json(HTTPStatus.OK, preview)
                     return
                 if is_bulk_delete:
                     self._delete_images(payload)
@@ -4413,6 +4456,7 @@ class HttpApiServer:
                                 payload.get("identity") is not None
                                 or payload.get("control") is not None
                                 or payload.get("style_reference") is not None
+                                or payload.get("edit") is not None
                             )
                         )
                         else nullcontext()

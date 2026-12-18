@@ -7,6 +7,11 @@ export type ComposerTranslate = (
 ) => string;
 
 const ZH_COMPOSER_TEXT: Record<string, string> = {
+  "Plan details": "生成详情",
+  "Image editing": "图像编辑",
+  "The selected model does not support the current edit mode; edit inputs were cleared.": "所选模型不支持当前编辑模式，已清除编辑输入。",
+  "Source image": "源图",
+  "Mask": "遮罩",
   "MOSS workflow": "MOSS 工作流",
   "Two-pass (experimental)": "两阶段（实验）",
   "Standard is unchanged. Two-pass is experimental and does not replace existing recipes.": "标准流程保持不变。两阶段流程为实验功能，不替换现有配方。",

@@ -1238,7 +1238,7 @@ def test_schema15_jobs_preserve_saved_enhancements(
         )
 
 
-@pytest.mark.parametrize("field", ["backend", "program", "accepted_program", "edit"])
+@pytest.mark.parametrize("field", ["backend", "program", "accepted_program", "unknown_edit_field"])
 @pytest.mark.parametrize("state", ["queued", "running", "succeeded", "failed"])
 def test_persisted_jobs_reject_unknown_request_fields(tmp_path, field, state):
     base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))

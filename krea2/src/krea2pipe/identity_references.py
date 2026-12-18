@@ -151,8 +151,39 @@ class IdentityReferenceStore:
 
     def put(self, data: bytes, content_type: str) -> IdentityReference:
         """Normalize an upload and persist one deduplicated local reference."""
-
         normalized, source_size = self._normalize(data, content_type)
+        return self._store(normalized, source_size)
+
+    def put_edit(self, data: bytes, content_type: str, kind: str) -> IdentityReference:
+        if kind not in {"source", "mask"}:
+            raise InvalidIdentityReference("edit upload kind must be source or mask")
+        if content_type not in SUPPORTED_CONTENT_TYPES or not data or len(data) > MAX_UPLOAD_BYTES:
+            raise InvalidIdentityReference("invalid or oversized edit image upload")
+        try:
+            with Image.open(io.BytesIO(data)) as opened:
+                if opened.format != SUPPORTED_CONTENT_TYPES[content_type] or getattr(opened, "n_frames", 1) != 1:
+                    raise InvalidIdentityReference("edit upload must be a static matching image")
+                opened.load()
+                transposed = ImageOps.exif_transpose(opened)
+                size = transposed.size
+                if size[0] < 1 or size[1] < 1 or size[0] * size[1] > MAX_IMAGE_PIXELS:
+                    raise InvalidIdentityReference("edit image dimensions exceed the supported limit")
+                if kind == "mask":
+                    if "A" in transposed.getbands() and transposed.getchannel("A").getextrema() != (255, 255):
+                        normalized = transposed.getchannel("A")
+                    else:
+                        normalized = transposed.convert("L")
+                else:
+                    normalized = transposed.convert("RGBA" if "A" in transposed.getbands() else "RGB")
+                output = io.BytesIO()
+                normalized.save(output, format="PNG", compress_level=6)
+                return self._store(output.getvalue(), size)
+        except InvalidIdentityReference:
+            raise
+        except (Image.DecompressionBombError, OSError, ValueError) as exc:
+            raise InvalidIdentityReference("edit image is corrupt or unsupported") from exc
+
+    def _store(self, normalized: bytes, source_size: tuple[int, int]) -> IdentityReference:
         reference_id = blake2b(normalized, digest_size=16).hexdigest()
         path = self.root / f"{reference_id}.png"
         with self._write_lock:

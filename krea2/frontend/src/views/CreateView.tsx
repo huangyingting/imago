@@ -343,6 +343,8 @@ function CreateViewComponent({
   const [localQueueEachLine, setLocalQueueEachLine] = useState(false);
   const queueEachLine = controlledQueueEachLine ?? localQueueEachLine;
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [previewStages, setPreviewStages] = useState<string[] | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
   const [configurationError, setConfigurationError] = useState<string | null>(
     null,
   );
@@ -434,6 +436,7 @@ function CreateViewComponent({
   const anatomyReviewAvailable = selectedBackend
     ? selectedBackend.capabilities.includes("review.anatomy")
     : !isMossModel(values.model);
+  const genericEditModes = selectedBackend?.edit_modes?.filter((mode) => mode !== "identity") ?? [];
   latestValuesRef.current = values;
   const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
   latestVisualGuidanceSourceRef.current = visualGuidanceSource;
@@ -807,6 +810,9 @@ function CreateViewComponent({
             scheduler: nextBackend?.default_scheduler ?? (moss ? "moss" : "simple"),
             performanceMode: "standard", variationMode: "stable",
             mossWorkflow: "standard",
+            workflow: "standard",
+            ...(latestValuesRef.current.editMode && !nextBackend?.edit_modes?.includes(latestValuesRef.current.editMode)
+              ? { editMode: "", editSource: "", editMask: "" } : {}),
             loras: [],
             decodeVae: (nextBackend ? !nextBackend.backend_params.includes("decode_vae") : moss)
               ? "" : defaults?.params.decode_vae ?? "",
@@ -821,23 +827,29 @@ function CreateViewComponent({
         setStyleReferenceEnabled(false);
         setVisualGuidanceSource("off");
         setStructureReference(null);
-      } else if (field === "mossWorkflow" && (value === "standard" || value === "two-pass")) {
-        const standardSteps = selectedBackend?.default_steps ?? 50;
-        const standardSampler = selectedBackend?.default_sampler ?? "euler";
-        const standardScheduler = selectedBackend?.default_scheduler ?? "moss";
+      } else if ((field === "mossWorkflow" || field === "workflow") && typeof value === "string") {
+        const workflow = selectedBackend?.composer?.workflows.find((item) => item.id === value);
         dispatchForm({
           type: "patch-fields",
           values: {
-            mossWorkflow: value,
-            steps: value === "two-pass" ? "25" : String(standardSteps),
-            sampler: value === "two-pass" ? "er_sde" : standardSampler,
-            scheduler: value === "two-pass" ? "beta" : standardScheduler,
+            [field]: value,
+            ...(field === "mossWorkflow" ? { workflow: value } : {}),
+            ...(workflow ? {
+              steps: String(workflow.steps ?? selectedBackend?.default_steps ?? 50),
+              sampler: workflow.sampler ?? selectedBackend?.default_sampler ?? "euler",
+              scheduler: workflow.scheduler ?? selectedBackend?.default_scheduler ?? "moss",
+            } : value === "two-pass" ? { steps: "25", sampler: "er_sde", scheduler: "beta" }
+              : field === "mossWorkflow" && value === "standard" ? { steps: "50", sampler: "euler", scheduler: "moss" } : {}),
           },
         });
       } else {
         dispatchForm({ type: "patch-fields", values: { [field]: value } });
       }
-      setSubmitError(null);
+      if (field === "model" && latestValuesRef.current.editMode && nextBackend && !nextBackend.edit_modes?.includes(latestValuesRef.current.editMode)) {
+        setSubmitError(c("The selected model does not support the current edit mode; edit inputs were cleared."));
+      } else {
+        setSubmitError(null);
+      }
     },
     [
       defaults?.params.decode_vae,
@@ -2219,6 +2231,34 @@ function CreateViewComponent({
     }
   };
 
+  const uploadEdit = async (file: File | undefined, kind: "source" | "mask") => {
+    if (!file) return;
+    try {
+      const response = await api.uploadEditReference(file, kind);
+      setField(kind === "source" ? "editSource" : "editMask", response.reference.id);
+    } catch (error) {
+      setSubmitError(errorMessage(error));
+    }
+  };
+
+  const previewGeneration = async () => {
+    setAttempted(true);
+    if (!promptQueue.payloads[0]) {
+      revealInvalidSettings(promptQueue.validation.errors);
+      return;
+    }
+    setPreviewBusy(true);
+    try {
+      const result = await api.previewGeneration(promptQueue.payloads[0]);
+      setPreviewStages(result.plan.finish.map((stage) => stage.id));
+      setSubmitError(null);
+    } catch (error) {
+      setSubmitError(errorMessage(error));
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (structureUploadBusy || styleReferenceUploadBusy) {
@@ -2867,6 +2907,7 @@ function CreateViewComponent({
             </div>
           ) : null}
 
+          {previewStages && <p className="composer__service-note" role="status">{c("Plan details")}: {previewStages.join(" / ") || "base"}</p>}
           <footer className="composer__footer">
             <div className="composer__submit">
               <div className="composer__primary-actions">
@@ -2889,6 +2930,9 @@ function CreateViewComponent({
                     <ImagePlus size={15} aria-hidden="true" />
                   )}
                   {c("Describe image")}
+                </button>
+                <button type="button" className="button button--secondary" disabled={previewBusy || defaults === null} onClick={() => void previewGeneration()}>
+                  {c("Plan details")}
                 </button>
                 <button
                   type="submit"
@@ -2956,6 +3000,22 @@ function CreateViewComponent({
               {c(allVisibleSettingsOpen ? "Collapse all" : "Expand all")}
             </button>
           </div>
+          {genericEditModes.length > 0 && <section className="advanced-grid" aria-label={c("Image editing")}>
+            <Field id="edit-mode" label={c("Image editing")} inline error={displayedError("editMode")}>
+              <Select id="edit-mode" compact value={values.editMode ?? ""} onChange={(value) => setField("editMode", value)} options={[{ value: "", label: c("Off") }, ...genericEditModes.map((mode) => ({ value: mode, label: mode }))]} />
+            </Field>
+            {values.editMode && <>
+              <Field id="edit-source" label={c("Source image")} inline error={displayedError("editSource")}>
+                <input id="edit-source" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void uploadEdit(event.target.files?.[0], "source")} />
+              </Field>
+              {selectedBackend?.edit_mask && <Field id="edit-mask" label={c("Mask")} inline error={displayedError("editMask")}>
+                <input id="edit-mask" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void uploadEdit(event.target.files?.[0], "mask")} />
+              </Field>}
+              <Field id="edit-strength" label={c("Strength")} inline error={displayedError("editStrength")}>
+                <input id="edit-strength" type="number" min="0" max="1" step="0.05" value={values.editStrength ?? "1"} onChange={(event) => setField("editStrength", event.target.value)} />
+              </Field>
+            </>}
+          </section>}
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
               <SettingsSection
