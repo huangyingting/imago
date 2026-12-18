@@ -167,6 +167,20 @@ def test_load_restoration_model_rejects_upscalers(tmp_path, monkeypatch):
         )
 
 
+def test_upscale_model_scale_reads_descriptor_and_caches(tmp_path, monkeypatch):
+    directory = tmp_path / "upscale_models"
+    directory.mkdir()
+    path = directory / "model.pth"
+    torch.save({"weight": 1}, path)
+    descriptor = _RestorationDescriptor()
+    descriptor.scale = 4
+    _install_fake_spandrel(monkeypatch, descriptor)
+    assert loaders.upscale_model_scale("model.pth", str(tmp_path)) == 4
+    assert loaders.upscale_model_scale("model.pth", str(tmp_path)) == 4
+    assert loaders.upscale_model_scale_hint("1xSkinContrast.pth") == 1
+    assert loaders.upscale_model_scale_hint("001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth") == 4
+
+
 @pytest.mark.parametrize("architecture", ["SPAN", "PLKSR"])
 def test_upscale_model_preserves_span_weight_layout_before_compile(tmp_path, monkeypatch, architecture):
     directory = tmp_path / "upscale_models"

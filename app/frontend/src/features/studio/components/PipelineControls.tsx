@@ -30,6 +30,14 @@ export function PipelineControls({ values, options, onChange, onStage, onBlur, e
     ...(enhancement?.upscale_model_options ?? []).map((item) => ({ value: item.id, label: c(item.label), hint: item.description ? c(item.description) : undefined })),
     ...Array.from(new Set([...(enhancement?.upscale_models ?? []), ...(current ? [current] : [])])).filter((value) => !enhancement?.upscale_model_options?.some((item) => item.id === value)).map((value) => ({ value, label: value })),
   ];
+  const refiners = (current: string) => {
+    const names = enhancement?.refiner_models ?? (enhancement?.upscale_models ?? []).filter((name) => /^1x/i.test(name));
+    return [
+      { value: "", label: c("None") },
+      ...upscalers("", false).filter((item) => names.includes(item.value)),
+      ...(current && !names.includes(current) ? [{ value: current, label: `${current} (${c("Invalid: 1x required")})` }] : []),
+    ];
+  };
   const field = (id: string, key: GenerationField, label: string, children: React.ReactNode, hint?: string) => (
     <Field id={id} label={c(label)} inline error={errorFor(key)} hint={hint ? c(hint) : undefined} className="field--wide">{children}</Field>
   );
@@ -78,7 +86,7 @@ export function PipelineControls({ values, options, onChange, onStage, onBlur, e
       {select("blend-mode", "blendMode", "Blend mode", choices(enhancement?.blend_modes, values.blendMode))}
       <StudioDisclosure id="blend-models" title={c("Blend models")}>
         {select("blend-upscale-model", "blendUpscaleModel", "Blend upscaler", upscalers(values.blendUpscaleModel))}
-        {select("blend-refiner-model", "blendRefinerModel", "Optional refiner", upscalers(values.blendRefinerModel, true), "A 1x model can refine conventional detail before blending.")}
+        {select("blend-refiner-model", "blendRefinerModel", "Optional refiner", refiners(values.blendRefinerModel), "A 1x model can refine conventional detail before blending.")}
       </StudioDisclosure>
     </div>}
   </div>;

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .dlss5 import LEGACY_CONTROLS as LEGACY_DLSS5_CONTROLS
+from .loaders import resolve_model, upscale_model_scale
 from .jobs import (
     InvalidJobRequest,
     JobEnhancement,
@@ -106,6 +107,7 @@ def normalize_settings(
     base_config: WorkflowConfig | None = None,
     *,
     allow_runtime_steps: bool = False,
+    validate_refiner: bool = False,
 ) -> tuple[dict[str, Any], JobParameters, JobEnhancement | None]:
     """Validate settings while retaining the useful ``random`` seed token."""
     if not isinstance(value, dict):
@@ -260,6 +262,15 @@ def normalize_settings(
                 inherited,
                 validate_resources=False,
             )
+            if validate_refiner and enhancement.blend.enabled and enhancement.blend.refiner_model:
+                path = Path(resolve_model("upscale_models", enhancement.blend.refiner_model, inherited.model_root))
+                if path.is_file():
+                    try:
+                        scale = upscale_model_scale(enhancement.blend.refiner_model, inherited.model_root)
+                    except (OSError, ValueError) as exc:
+                        raise InvalidRecipeRequest(str(exc)) from exc
+                    if scale != 1:
+                        raise InvalidRecipeRequest("blend refiner model must have a 1x scale")
         except InvalidJobRequest as exc:
             raise InvalidRecipeRequest(str(exc)) from exc
     settings = {
@@ -619,6 +630,7 @@ class RecipeStore:
             },
             base_config,
             allow_runtime_steps=allow_runtime_steps,
+            validate_refiner=not allow_server_fields,
         )
         if runtime.loras is not None:
             try:
