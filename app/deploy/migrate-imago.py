@@ -204,7 +204,7 @@ def migrate(args) -> None:
     new_config = target / "imago.toml"
     if old_config.exists():
         text = old_config.read_text(encoding="utf-8")
-        text = text.replace(str(args.training_source), str(args.training_target)).replace(str(source), str(target)).replace("krea2pipe", "imago")
+        text = text.replace(str(args.training_source), str(args.training_target)).replace(str(source), str(target)).replace("krea2pipe", "imago").replace("Krea2Pipe", "Imago")
         replace(old_config, text.encode(), args.dry_run)
         move(old_config, new_config, args.dry_run)
     state = target / "state"
@@ -221,6 +221,12 @@ def migrate(args) -> None:
                 finally:
                     db.close()
             move(old_path, new_path, args.dry_run)
+        idle_state = state / ".imago-idle-generation.json"
+        if idle_state.exists():
+            data = json.loads(idle_state.read_text(encoding="utf-8"))
+            if data.get("queue_database") == ".krea2pipe-idle-job-queue.sqlite3":
+                data["queue_database"] = ".imago-idle-job-queue.sqlite3"
+                replace(idle_state, (json.dumps(data, separators=(",", ":")) + "\n").encode(), args.dry_run)
     for old, new in ((args.training_source, args.training_target), (args.checkout_source, args.checkout_target), (args.queue_state_source, args.queue_state_target)):
         if old.exists() and new.exists():
             raise ValueError(f"both {old} and {new} exist")

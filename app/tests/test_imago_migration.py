@@ -29,6 +29,7 @@ def test_migration_moves_state_config_prompts_and_sidecars(tmp_path):
     (options.source / "krea2pipe.toml").write_text(f'root = "{options.source}"\n')
     state = options.source / "state"
     state.mkdir()
+    (state / ".krea2pipe-idle-generation.json").write_text(json.dumps({"schema":2,"queue_database":".krea2pipe-idle-job-queue.sqlite3"}))
     database = state / ".krea2pipe-submitted-job-queue.sqlite3"
     with sqlite3.connect(database) as db:
         db.execute("CREATE TABLE example (id INTEGER)")
@@ -43,6 +44,7 @@ def test_migration_moves_state_config_prompts_and_sidecars(tmp_path):
     assert not options.source.exists()
     assert (options.target / "imago.toml").read_text() == f'root = "{options.target}"\n'
     assert (options.target / "state" / ".imago-submitted-job-queue.sqlite3").exists()
+    assert json.loads((options.target / "state" / ".imago-idle-generation.json").read_text())["queue_database"] == ".imago-idle-job-queue.sqlite3"
     assert (options.target / "prompts" / "a.txt").read_text().startswith("# imago-profile")
     assert (loras / ".imago-collection.json").exists()
     migration.migrate(options)
