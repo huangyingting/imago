@@ -54,6 +54,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Blend upscaler": "混合放大模型",
   "Optional refiner": "可选精修模型",
   "A 1x model can refine conventional detail before blending.": "可用 1x 模型在混合前精修常规细节。",
+  "Invalid: 1x required": "无效：必须使用 1x 模型",
   "Image editing": "图像编辑",
   "The selected model does not support the current edit mode; edit inputs were cleared.": "所选模型不支持当前编辑模式，已清除编辑输入。",
   "Source image": "源图",
