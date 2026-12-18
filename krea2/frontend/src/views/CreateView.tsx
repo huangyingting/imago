@@ -30,6 +30,9 @@ import {
 import { Select } from "../components/Select";
 import { SettingsSection } from "../components/SettingsSection";
 import { FinishingControls } from "../features/studio/components/FinishingControls";
+import { PipelineControls } from "../features/studio/components/PipelineControls";
+import { PipelineFlow } from "../features/studio/components/PipelineFlow";
+import { StudioSettingsOrder } from "../features/studio/components/StudioSettingsOrder";
 import { GenerationControls } from "../features/studio/components/GenerationControls";
 import { Tooltip } from "../components/Tooltip";
 import {
@@ -334,7 +337,7 @@ function CreateViewComponent({
       new Set(
         initialRemix
           ? STUDIO_SETTINGS_GROUPS
-          : ["generation", "upscale", "finishing"],
+          : ["generation", "guidance", "upscale", "finishing"],
       ),
   );
   const [attempted, setAttempted] = useState(false);
@@ -583,7 +586,8 @@ function CreateViewComponent({
     (settings.model_upscale?.enabled ?? false) === values.modelUpscaleEnabled &&
     settings.tiled_redraw.enabled === values.tiledRedrawEnabled &&
     settings.seedvr2.enabled === values.seedvr2Enabled &&
-    settings.blend.enabled === values.blendEnabled,
+    settings.blend.enabled === values.blendEnabled &&
+    (!values.blendEnabled || (settings.blend.factor === Number(values.blendFactor) && settings.blend.mode === values.blendMode && settings.blend.upscale_model === values.blendUpscaleModel && (settings.blend.refiner_model ?? "") === values.blendRefinerModel)),
   );
   const carriedPresetSizes = options?.enhancement?.presets
     .map((preset) => preset.sizes)
@@ -1499,19 +1503,30 @@ function CreateViewComponent({
     setSubmitError(null);
   };
 
-  const setEnhancementField = <K extends keyof GenerationFormValues,>(
-    field: K,
-    value: GenerationFormValues[K],
-  ) => {
-    dispatchForm({
-      type: "patch-fields",
-      values: {
-        [field]: value,
-        enhancementPreset: "custom",
-        enhancementRevision: "",
-      },
-    });
+  const setEnhancementFields = (updates: Partial<GenerationFormValues>) => {
+    dispatchForm({ type: "patch-fields", values: { ...updates, enhancementPreset: "custom", enhancementRevision: "" } });
     setSubmitError(null);
+  };
+
+  const setEnhancementField = <K extends keyof GenerationFormValues,>(field: K, value: GenerationFormValues[K]) => {
+    setEnhancementFields({ [field]: value });
+  };
+
+  const setPipelineStage = (stage: "modelUpscaleEnabled" | "tiledRedrawEnabled" | "seedvr2Enabled" | "blendEnabled" | "colorMatchEnabled", enabled: boolean) => {
+    if (stage === "colorMatchEnabled") {
+      setColorMatchEnabled(enabled);
+      return;
+    }
+    const updates: Partial<GenerationFormValues> = { [stage]: enabled };
+    if (stage === "modelUpscaleEnabled" && enabled) {
+      Object.assign(updates, { tiledRedrawEnabled: false, colorMatchEnabled: false, seedvr2Enabled: false, blendEnabled: false });
+    } else if (enabled && ["tiledRedrawEnabled", "seedvr2Enabled", "blendEnabled"].includes(stage)) {
+      updates.modelUpscaleEnabled = false;
+    }
+    if (stage === "tiledRedrawEnabled" && !enabled) updates.colorMatchEnabled = false;
+    if (stage === "seedvr2Enabled" && !enabled) updates.blendEnabled = false;
+    if (stage === "blendEnabled" && enabled) updates.seedvr2Enabled = true;
+    setEnhancementFields(updates);
   };
 
   const prefillNegativePrompt = useCallback(() => {
@@ -2521,6 +2536,7 @@ function CreateViewComponent({
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
+    if (group === "guidance" && (values.tiledRedrawEnabled || styleReferenceEnabled || (!structureControlSourceAvailable && generatedVisualRelayModes.length === 0))) return false;
     if (!cfgAvailable && group === "negative") return false;
     if (!loraControlsAvailable && ["style", "character", "human", "image"].includes(group)) return false;
     if (!anatomyReviewAvailable && group === "checks") return false;
@@ -3000,6 +3016,19 @@ function CreateViewComponent({
               {c(allVisibleSettingsOpen ? "Collapse all" : "Expand all")}
             </button>
           </div>
+          <PipelineFlow text={c} onSelect={(id) => {
+            const group = id as StudioSettingsGroup;
+            if (!visibleSettingsGroups.includes(group)) return;
+            setOpenSettings((current) => new Set(current).add(group));
+            document.getElementById(`settings-${group}-heading`)?.scrollIntoView?.({ block: "nearest" });
+          }} steps={[
+            { id: "style", label: "Conditioning", active: styleReferenceEnabled || stack.length > 0 || visualGuidanceSource !== "off" },
+            { id: "generation", label: "Base render", active: true },
+            { id: "checks", label: "Review", active: values.anatomyReview },
+            { id: "upscale", label: "Upscale & blend", active: values.modelUpscaleEnabled || values.tiledRedrawEnabled || values.seedvr2Enabled || values.blendEnabled, detail: values.blendEnabled ? c("Base + SeedVR2 to blend") : undefined },
+            { id: "finishing", label: "Finishing", active: values.finalCleanup || values.restorationMode !== "off" || values.tonalBalance || values.dlss5Enabled },
+            { id: "delivery", label: "Save", active: true },
+          ]} />
           {genericEditModes.length > 0 && <section className="advanced-grid" aria-label={c("Image editing")}>
             <Field id="edit-mode" label={c("Image editing")} inline error={displayedError("editMode")}>
               <Select id="edit-mode" compact value={values.editMode ?? ""} onChange={(value) => setField("editMode", value)} options={[{ value: "", label: c("Off") }, ...genericEditModes.map((mode) => ({ value: mode, label: mode }))]} />
@@ -3018,6 +3047,7 @@ function CreateViewComponent({
           </section>}
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
+              <StudioSettingsOrder>
               <SettingsSection
                 id="settings-generation"
                 title={c("Base generation")}
@@ -3047,218 +3077,14 @@ function CreateViewComponent({
                 />
               </SettingsSection>
 
-              <SettingsSection
-                id="settings-upscale"
-                title={c("Image pipeline")}
-                summary={imagePipelineSummary}
-                open={openSettings.has("upscale")}
-                onToggle={() => toggleSettings("upscale")}
+              {visualGuidanceEligible && <SettingsSection
+                id="settings-guidance"
+                title={c("Visual guidance")}
+                summary={visualGuidanceSummary}
+                open={openSettings.has("guidance")}
+                onToggle={() => toggleSettings("guidance")}
               >
                 <div className="advanced-grid">
-                  <Field
-                    id="size-preset"
-                    label={c("Framing")}
-                    inline
-                    error={dimensionsError}
-                    className="field--wide"
-                  >
-                    {sizeChoices.length > 0 ? (
-                      <Select
-                        id="size-preset"
-                        compact
-                        describedBy={controlDescription(
-                          "size-preset",
-                          dimensionsError,
-                        )}
-                        value={sizeKey(values.width, values.height)}
-                        onChange={selectSize}
-                        options={sizeChoices}
-                        placeholder={c("Choose framing")}
-                        invalid={Boolean(dimensionsError)}
-                      />
-                    ) : (
-                      <p className="field__hint">
-                        {c(
-                          "No framing choices are available. The configured output size will be used.",
-                        )}
-                      </p>
-                    )}
-                  </Field>
-                  <Field
-                    id="pipeline-preset"
-                    label={c("Output processing")}
-                    inline
-                    error={displayedError("tiledRedrawEnabled")}
-                    hint={c(
-                      "Choose how the generated image is processed before delivery.",
-                    )}
-                    className="field--wide"
-                  >
-                    <Select
-                      id="pipeline-preset"
-                      compact
-                      disabled={styleReferenceEnabled}
-                      value={selectedEnhancementPreset?.id ?? "custom"}
-                      invalid={Boolean(
-                        displayedError("tiledRedrawEnabled"),
-                      )}
-                      describedBy={controlDescription(
-                        "pipeline-preset",
-                        displayedError("tiledRedrawEnabled"),
-                      )}
-                      onChange={selectEnhancementPreset}
-                      options={[
-                        ...(!selectedEnhancementPreset
-                          ? [
-                              {
-                                value: "custom",
-                                label: c("Custom"),
-                                hint: c(
-                                  "Stage settings differ from every preset",
-                                ),
-                              },
-                            ]
-                          : []),
-                        ...(options?.enhancement?.presets ?? [])
-                          .filter((preset) => latentControlsAvailable || !preset.settings.tiled_redraw.enabled).map(
-                          (preset) => ({
-                            value: preset.id,
-                            label: c(preset.label),
-                            hint: c(preset.description),
-                          }),
-                        ),
-                      ]}
-                    />
-                  </Field>
-                  {values.modelUpscaleEnabled && (
-                    <>
-                      <Field
-                        id="model-upscale-model"
-                        label={c("Upscale model")}
-                        inline
-                        error={displayedError("modelUpscaleModel")}
-                        className="field--wide"
-                      >
-                        <Select
-                          id="model-upscale-model"
-                          compact
-                          value={values.modelUpscaleModel}
-                          onChange={(value) =>
-                            setEnhancementField("modelUpscaleModel", value)
-                          }
-                          options={
-                            options?.enhancement?.upscale_model_options?.map(
-                              (model) => ({
-                                value: model.id,
-                                label: c(model.label),
-                                hint: model.description
-                                  ? c(model.description)
-                                  : undefined,
-                              }),
-                            ) ??
-                            (options?.enhancement?.upscale_models ?? []).map(
-                              (model) => ({ value: model, label: model }),
-                            )
-                          }
-                          invalid={Boolean(
-                            displayedError("modelUpscaleModel"),
-                          )}
-                          describedBy={controlDescription(
-                            "model-upscale-model",
-                            displayedError("modelUpscaleModel"),
-                          )}
-                        />
-                      </Field>
-                      <Field
-                        id="model-upscale-resolution"
-                        label={c("Output longest side")}
-                        inline
-                        error={
-                          displayedError("modelUpscaleResolution") ??
-                          displayedError("modelUpscaleEnabled")
-                        }
-                        className="field--wide"
-                      >
-                        <input
-                          id="model-upscale-resolution"
-                          type="number"
-                          min="64"
-                          max="4096"
-                          step="1"
-                          value={values.modelUpscaleResolution}
-                          onChange={(event) =>
-                            setEnhancementField(
-                              "modelUpscaleResolution",
-                              event.target.value,
-                            )
-                          }
-                          onBlur={() => touch("modelUpscaleResolution")}
-                          aria-invalid={Boolean(
-                            displayedError("modelUpscaleResolution"),
-                          )}
-                          aria-describedby={controlDescription(
-                            "model-upscale-resolution",
-                            displayedError("modelUpscaleResolution") ??
-                              displayedError("modelUpscaleEnabled"),
-                          )}
-                        />
-                      </Field>
-                    </>
-                  )}
-                  {values.tiledRedrawEnabled && (
-                    <Field
-                      id="color-match-enabled"
-                      label="ColorMatch"
-                      inline
-                      optional
-                      hint={c(
-                        "Matches tiled-redraw color back to the base render. It is unavailable when tiled redraw is disabled.",
-                      )}
-                      className="field--wide"
-                    >
-                      <label
-                        className="field__switch"
-                        htmlFor="color-match-enabled"
-                      >
-                        <input
-                          id="color-match-enabled"
-                          type="checkbox"
-                          checked={values.colorMatchEnabled}
-                          onChange={(event) =>
-                            setColorMatchEnabled(event.target.checked)
-                          }
-                          aria-describedby={controlDescription(
-                            "color-match-enabled",
-                            undefined,
-                            c(
-                              "Matches tiled-redraw color back to the base render. It is unavailable when tiled redraw is disabled.",
-                            ),
-                          )}
-                        />
-                        <span>
-                          {c(values.colorMatchEnabled ? "On" : "Off")}
-                        </span>
-                      </label>
-                    </Field>
-                  )}
-                  {finalSize && (
-                    <p className="pipeline-summary field--wide">
-                      {c("Final image: {width} × {height}", finalSize)}
-                    </p>
-                  )}
-                  {values.blendEnabled && (
-                    <div
-                      id="pipeline-blend-summary"
-                      className="pipeline-stage-summary field--wide"
-                    >
-                      <span>{c("Final blend")}</span>
-                      <strong>
-                        {c("{percent}% conventional detail", {
-                          percent: Math.round(Number(values.blendFactor) * 100),
-                        })}
-                      </strong>
-                    </div>
-                  )}
                   {visualGuidanceEligible && (
                     <section
                       className="pipeline-subsection field--wide"
@@ -3708,6 +3534,187 @@ function CreateViewComponent({
                       </div>
                     </section>
                   )}
+                </div>
+              </SettingsSection>}
+
+              <SettingsSection
+                id="settings-upscale"
+                title={c("Image pipeline")}
+                summary={imagePipelineSummary}
+                open={openSettings.has("upscale")}
+                onToggle={() => toggleSettings("upscale")}
+              >
+                <div className="advanced-grid">
+                  <Field
+                    id="size-preset"
+                    label={c("Framing")}
+                    inline
+                    error={dimensionsError}
+                    className="field--wide"
+                  >
+                    {sizeChoices.length > 0 ? (
+                      <Select
+                        id="size-preset"
+                        compact
+                        describedBy={controlDescription(
+                          "size-preset",
+                          dimensionsError,
+                        )}
+                        value={sizeKey(values.width, values.height)}
+                        onChange={selectSize}
+                        options={sizeChoices}
+                        placeholder={c("Choose framing")}
+                        invalid={Boolean(dimensionsError)}
+                      />
+                    ) : (
+                      <p className="field__hint">
+                        {c(
+                          "No framing choices are available. The configured output size will be used.",
+                        )}
+                      </p>
+                    )}
+                  </Field>
+                  <Field
+                    id="pipeline-preset"
+                    label={c("Output processing")}
+                    inline
+                    error={displayedError("tiledRedrawEnabled")}
+                    hint={c(
+                      "Choose how the generated image is processed before delivery.",
+                    )}
+                    className="field--wide"
+                  >
+                    <Select
+                      id="pipeline-preset"
+                      compact
+                      disabled={styleReferenceEnabled}
+                      value={selectedEnhancementPreset?.id ?? "custom"}
+                      invalid={Boolean(
+                        displayedError("tiledRedrawEnabled"),
+                      )}
+                      describedBy={controlDescription(
+                        "pipeline-preset",
+                        displayedError("tiledRedrawEnabled"),
+                      )}
+                      onChange={selectEnhancementPreset}
+                      options={[
+                        ...(!selectedEnhancementPreset
+                          ? [
+                              {
+                                value: "custom",
+                                label: c("Custom"),
+                                hint: c(
+                                  "Stage settings differ from every preset",
+                                ),
+                              },
+                            ]
+                          : []),
+                        ...(options?.enhancement?.presets ?? [])
+                          .filter((preset) => latentControlsAvailable || !preset.settings.tiled_redraw.enabled).map(
+                          (preset) => ({
+                            value: preset.id,
+                            label: c(preset.label),
+                            hint: c(preset.description),
+                          }),
+                        ),
+                      ]}
+                    />
+                  </Field>
+                  <PipelineControls values={values} options={options} onChange={setEnhancementField} onStage={setPipelineStage} onBlur={touch} errorFor={displayedError} text={c} />
+                  {values.modelUpscaleEnabled && (
+                    <>
+                      <Field
+                        id="model-upscale-model"
+                        label={c("Upscale model")}
+                        inline
+                        error={displayedError("modelUpscaleModel")}
+                        className="field--wide"
+                      >
+                        <Select
+                          id="model-upscale-model"
+                          compact
+                          value={values.modelUpscaleModel}
+                          onChange={(value) =>
+                            setEnhancementField("modelUpscaleModel", value)
+                          }
+                          options={
+                            options?.enhancement?.upscale_model_options?.map(
+                              (model) => ({
+                                value: model.id,
+                                label: c(model.label),
+                                hint: model.description
+                                  ? c(model.description)
+                                  : undefined,
+                              }),
+                            ) ??
+                            (options?.enhancement?.upscale_models ?? []).map(
+                              (model) => ({ value: model, label: model }),
+                            )
+                          }
+                          invalid={Boolean(
+                            displayedError("modelUpscaleModel"),
+                          )}
+                          describedBy={controlDescription(
+                            "model-upscale-model",
+                            displayedError("modelUpscaleModel"),
+                          )}
+                        />
+                      </Field>
+                      <Field
+                        id="model-upscale-resolution"
+                        label={c("Output longest side")}
+                        inline
+                        error={
+                          displayedError("modelUpscaleResolution") ??
+                          displayedError("modelUpscaleEnabled")
+                        }
+                        className="field--wide"
+                      >
+                        <input
+                          id="model-upscale-resolution"
+                          type="number"
+                          min="64"
+                          max="4096"
+                          step="1"
+                          value={values.modelUpscaleResolution}
+                          onChange={(event) =>
+                            setEnhancementField(
+                              "modelUpscaleResolution",
+                              event.target.value,
+                            )
+                          }
+                          onBlur={() => touch("modelUpscaleResolution")}
+                          aria-invalid={Boolean(
+                            displayedError("modelUpscaleResolution"),
+                          )}
+                          aria-describedby={controlDescription(
+                            "model-upscale-resolution",
+                            displayedError("modelUpscaleResolution") ??
+                              displayedError("modelUpscaleEnabled"),
+                          )}
+                        />
+                      </Field>
+                    </>
+                  )}
+                  {finalSize && (
+                    <p className="pipeline-summary field--wide">
+                      {c("Final image: {width} × {height}", finalSize)}
+                    </p>
+                  )}
+                  {values.blendEnabled && (
+                    <div
+                      id="pipeline-blend-summary"
+                      className="pipeline-stage-summary field--wide"
+                    >
+                      <span>{c("Final blend")}</span>
+                      <strong>
+                        {c("{percent}% conventional detail", {
+                          percent: Math.round(Number(values.blendFactor) * 100),
+                        })}
+                      </strong>
+                    </div>
+                  )}
+
                 </div>
               </SettingsSection>
 
@@ -4403,6 +4410,7 @@ function CreateViewComponent({
                   </Field>
                 </div>
               </SettingsSection>
+              </StudioSettingsOrder>
             </div>
           </div>
         </aside>

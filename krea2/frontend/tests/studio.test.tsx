@@ -218,7 +218,7 @@ describe("studio shell", () => {
     expect(
       harness.container
         .querySelector("#visual-guidance-enabled")
-        ?.closest("#settings-upscale-content"),
+        ?.closest("#settings-guidance-content"),
     ).not.toBeNull();
     expect(
       harness.container.querySelector("input#structure-reference"),

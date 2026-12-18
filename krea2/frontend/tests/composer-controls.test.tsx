@@ -892,13 +892,13 @@ describe("Composer feature exposure", () => {
 
     expect(sections.slice(0, 3)).toEqual([
       "settings-generation-heading",
-      "settings-upscale-heading",
-      "settings-finishing-heading",
+      "settings-guidance-heading",
+      "settings-style-heading",
     ]);
     expect(
       harness.container
         .querySelector("#visual-guidance-enabled")
-        ?.closest("#settings-upscale-content"),
+        ?.closest("#settings-guidance-content"),
     ).not.toBeNull();
     harness.unmount();
   });
@@ -1210,12 +1210,12 @@ describe("Composer LoRA stack", () => {
         .slice(0, 7),
     ).toEqual([
       "settings-generation-heading",
-      "settings-upscale-heading",
-      "settings-finishing-heading",
+      "settings-guidance-heading",
       "settings-style-heading",
-      "settings-image-heading",
       "settings-character-heading",
       "settings-human-heading",
+      "settings-image-heading",
+      "settings-negative-heading",
     ]);
     await openMenu(harness, "character");
     expect(menuOptions()).toContain("IULeejieun");
@@ -2424,6 +2424,29 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
+  it("exposes blend controls and keeps dependent stages consistent", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+    const harness = await mount();
+    expect(harness.container.querySelector(".pipeline-flow")?.textContent).toContain("Upscale & blend");
+    const factor = harness.container.querySelector<HTMLInputElement>("#blend-factor");
+    expect(factor?.value).toBe("0.4");
+    await harness.act(() => { if (factor) setNativeValue(factor, "0.65"); });
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Custom");
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#blend-models-toggle")?.click());
+    await openMenu(harness, "blend-refiner-model");
+    await chooseOption(harness, "None");
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({ preset: "custom", blend: { enabled: true, factor: 0.65, refiner_model: null } });
+    await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-seedvr2")?.click());
+    expect(harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.checked).toBe(false);
+    await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.click());
+    expect(harness.container.querySelector<HTMLInputElement>("#pipeline-seedvr2")?.checked).toBe(true);
+    await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-model-upscale")?.click());
+    expect(harness.container.querySelector<HTMLInputElement>("#pipeline-seedvr2")?.checked).toBe(false);
+    expect(harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.checked).toBe(false);
+    harness.unmount();
+  });
+
   it("shows ColorMatch only for tiled-redraw flows and saves overrides as custom", async () => {
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
@@ -2889,11 +2912,12 @@ describe("Composer rail density", () => {
       );
     expect(sections).toEqual([
       "Base generation",
-      "Image pipeline",
-      "Image enhancements",
+      "Visual guidance",
       "Style",
       "Negative prompt",
       "Generation checks",
+      "Image pipeline",
+      "Image enhancements",
       "Saving",
     ]);
     expect(
