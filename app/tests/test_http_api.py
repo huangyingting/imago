@@ -1641,6 +1641,14 @@ def test_http_api_distinguishes_missing_and_invalid_generation_data(tmp_path):
         assert json.loads(body)["error"]["code"] == "invalid_request"
 
 
+def test_composer_refiner_models_only_include_1x_models(monkeypatch):
+    monkeypatch.setattr(http_api, "upscale_model_scale", lambda name, root: 1 if name == "custom.pth" else 4)
+    assert http_api._refiner_models(
+        ["4x-known.pth", "001_model_x4.pth", "custom.pth"],
+        "/models",
+    ) == ["custom.pth"]
+
+
 def test_http_api_capabilities_and_preview_do_not_enqueue(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")

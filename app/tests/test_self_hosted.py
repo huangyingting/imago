@@ -12,7 +12,7 @@ import torch
 from PIL import Image
 from model_fixtures import write_model_root
 
-from imago import backup, cli, http_api, jobs, workflow
+from imago import backup, cli, http_api, jobs, loaders, recipes, validation, workflow
 from imago.identity_references import IdentityReferenceStore
 
 
@@ -258,3 +258,30 @@ def test_storage_warning_thresholds(tmp_path):
     assert warning[0]["level"] == "warning"
     critical = backup.storage_status([tmp_path], warning_bytes=10**20, critical_bytes=10**20)
     assert critical[0]["level"] == "critical"
+
+
+def test_recipe_rejects_non_1x_blend_refiner(tmp_path, monkeypatch):
+    cfg = config(tmp_path)
+    model = Path(cfg.model_root) / "upscale_models" / "4x-invalid.pth"
+    model.parent.mkdir(parents=True, exist_ok=True)
+    model.write_bytes(b"model")
+    monkeypatch.setattr(recipes, "upscale_model_scale", lambda *_: 4)
+    store = recipes.RecipeStore(tmp_path / "recipes", initial_config=cfg)
+    payload = store.get_default().as_json()
+    payload.pop("id")
+    payload.pop("created_at")
+    payload.pop("updated_at")
+    payload["name"] = "invalid refiner"
+    payload["enhancement"]["seedvr2"]["enabled"] = True
+    payload["enhancement"]["blend"]["enabled"] = True
+    payload["enhancement"]["blend"]["refiner_model"] = "4x-invalid.pth"
+    with pytest.raises(recipes.InvalidRecipeRequest, match="1x scale"):
+        store.create(payload)
+
+
+def test_enhancement_validation_rejects_non_1x_refiner(tmp_path, monkeypatch):
+    cfg = replace(config(tmp_path), run_blend=True, blend_refiner_model_name="4x-invalid.pth")
+    monkeypatch.setattr(validation, "_required_model", lambda *args: None)
+    monkeypatch.setattr(loaders, "upscale_model_scale", lambda *_: 4)
+    with pytest.raises(ValueError, match="1x scale"):
+        validation.validate_enhancement_models(cfg)
