@@ -30,6 +30,10 @@ STATE_NAMES = {
     ".krea2pipe.lock": ".imago.lock",
 }
 
+LEGACY_SERVICE = "krea2pipe.service"
+SYSTEMD_DIRECTORY = Path("/etc/systemd/system")
+LEGACY_SERVICE_DRIVER = Path("/usr/local/libexec/krea2pipe-service")
+
 
 def move(source: Path, target: Path, dry: bool) -> None:
     if source == target or not source.exists():
@@ -221,6 +225,47 @@ def migrate_source_queue(state: Path, source: Path, target: Path, config: Path, 
         db.close()
 
 
+def stop_legacy_service(dry: bool) -> bool:
+    unit = SYSTEMD_DIRECTORY / LEGACY_SERVICE
+    exists = unit.exists() or unit.is_symlink()
+    if exists:
+        if dry:
+            print(f"service: stop and disable {LEGACY_SERVICE}")
+            return True
+        subprocess.run(["systemctl", "disable", "--now", LEGACY_SERVICE], check=True)
+        return True
+    status = subprocess.run(
+        ["systemctl", "is-active", "--quiet", LEGACY_SERVICE],
+        check=False,
+    )
+    if status.returncode == 0:
+        if dry:
+            print(f"service: stop {LEGACY_SERVICE}")
+        else:
+            subprocess.run(["systemctl", "stop", LEGACY_SERVICE], check=True)
+        return True
+    if status.returncode not in (3, 4):
+        status.check_returncode()
+    return False
+
+
+def remove_legacy_service(dry: bool, was_present: bool) -> None:
+    unit = SYSTEMD_DIRECTORY / LEGACY_SERVICE
+    paths = (unit, LEGACY_SERVICE_DRIVER)
+    existing = [path for path in paths if path.exists() or path.is_symlink()]
+    if not existing and not was_present:
+        return
+    if dry:
+        for path in existing:
+            print(f"service: remove {path}")
+        if existing or was_present:
+            print("service: reload systemd")
+        return
+    for path in existing:
+        path.unlink()
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+
+
 def migrate(args) -> None:
     source, target = args.source.resolve(), args.target.resolve()
     if source == target:
@@ -229,15 +274,19 @@ def migrate(args) -> None:
         raise ValueError(f"both {source} and {target} exist; refusing to merge")
     if not source.exists() and not target.exists():
         raise ValueError(f"neither {source} nor {target} exists")
+    legacy_service_present = False
+    if not args.skip_service:
+        legacy_service_present = stop_legacy_service(args.dry_run)
     if args.dry_run:
         print(f"data: {source} -> {target}")
         print(f"training: {args.training_source} -> {args.training_target}")
         if source.exists():
             for old, new in STATE_NAMES.items():
                 if (source / "state" / old).exists(): print(f"state: {old} -> {new}")
+        if not args.skip_service:
+            remove_legacy_service(args.dry_run, legacy_service_present)
         return
-    if not args.skip_service and source.exists() and not args.dry_run:
-        subprocess.run(["systemctl", "disable", "--now", "krea2pipe.service"], check=False)
+    if not args.skip_service and source.exists():
         subprocess.run(["systemctl", "disable", "--now", "lora-training.service"], check=False)
         subprocess.run(["systemctl", "disable", "--now", "krea2-queue-stop.timer"], check=False)
     raid_old, raid_new = Path("/dev/md/krea2-data"), Path("/dev/md/imago-data")
@@ -322,6 +371,8 @@ def migrate(args) -> None:
                         exif(path, args.dry_run)
                     except (ValueError, KeyError):
                         continue
+    if not args.skip_service:
+        remove_legacy_service(args.dry_run, legacy_service_present)
 
 
 def main() -> int:
