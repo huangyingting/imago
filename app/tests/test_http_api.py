@@ -1654,17 +1654,28 @@ def test_composer_blend_presets_filter_to_installed_models():
         [
             "4x-UltraSharpV2_Lite.pth",
             "4xFaceUpDAT.pth",
-            "1xRefiner.pth",
+            "1x-SuperScale_RPLKSR_S.safetensors",
             "custom-upscaler.pth",
         ],
-        ["1xRefiner.pth"],
+        ["1x-SuperScale_RPLKSR_S.safetensors"],
     )
     assert [p["id"] for p in presets] == [
         "fast-natural-skin",
+        "fast-natural-skin-refined",
         "portrait-filmic",
+        "portrait-filmic-refined",
         "custom-upscaler.pth",
     ]
-    assert all(p["refiner_model"] is None for p in presets)
+    assert presets[1]["refiner_model"] == "1x-SuperScale_RPLKSR_S.safetensors"
+    assert presets[3]["refiner_model"] == "1x-SuperScale_RPLKSR_S.safetensors"
+    without_refiner = http_api._blend_presets(
+        ["4x-UltraSharpV2_Lite.pth", "4xFaceUpDAT.pth"],
+        [],
+    )
+    assert [p["id"] for p in without_refiner] == [
+        "fast-natural-skin",
+        "portrait-filmic",
+    ]
 
 
 def test_http_api_capabilities_and_preview_do_not_enqueue(tmp_path):
