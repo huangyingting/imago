@@ -40,7 +40,7 @@ Azure Function package. Sharing a local environment does not combine those
 production artifacts.
 
 - Application setup and tests: see `app/README.md`.
-- Krea2Pipe installation migration: see `app/docs/migration.md`.
+- Installation migration: see `app/docs/migration.md`.
 - LoKR training automation: see `app/training/README.md`.
 - Monitor setup, tests, and Azure deployment: see `monitor/README.md` and
   `monitor/AZURE_FUNCTION_DEPLOYMENT.md`.
@@ -68,27 +68,6 @@ under `/data`. It installs and starts `comfy.service`, updates a persistent
 monorepo clone for imago, then invokes the application-owned service
 installer as its final step. It uses cloud-init only for first-boot SSH port
 setup and deploys no Azure VM extensions.
-
-## Imported krea2 history
-
-The original `huangyingting/krea2` commit graph is preserved in this
-repository. Commit `6e03198` is a subtree merge whose second parent is the
-original krea2 tip, so the pre-monorepo commits remain reachable rather than
-being copied as a history-less snapshot.
-
-Git remotes are local configuration and are not cloned with the repository. To
-inspect or import later upstream changes, configure the original repository as
-fetch-only:
-
-```powershell
-git remote add krea2-upstream https://github.com/huangyingting/krea2.git
-git remote set-url --push krea2-upstream DISABLED
-git fetch krea2-upstream main
-```
-
-All monorepo pushes go to `origin`. A future history-preserving import can use
-`git subtree pull --prefix=app krea2-upstream main` after the working tree is
-clean and the incoming changes have been reviewed.
 
 ## Deployment order for recovery-contract changes
 

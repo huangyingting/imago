@@ -104,8 +104,7 @@ the full guest playbook automatically. Specify `-SshPrivateKeyFile` when the pri
 key uses another path. For an OpenSSH certificate, also pass
 `-SshCertificateFile`; the private key is still required. Use
 `-SkipGuestConfiguration` only when an infrastructure-only deployment is
-intentional. The older `-SkipRaidConfiguration` name remains as an alias. The
-deployment reads port <ssh-port> from the Bicep outputs and passes it to Ansible
+intentional. The deployment reads port <ssh-port> from the Bicep outputs and passes it to Ansible
 automatically. Standard security type and cloud-init custom data are supplied
 only when creating a VM because Azure treats both properties as create-only.
 `DataDiskSizeGB` is also creation-time policy for this wrapper. A later size
@@ -256,15 +255,6 @@ configuration are skipped. When a Hugging Face token is unavailable, pass
 while explicitly excluding Hugging Face-authenticated entries. Add
 `-ModelDownloadsOnly` for subsequent download or verification runs that should
 execute only the tagged model tasks instead of reconverging the entire guest.
-
-For historical context only, the smoke profile validated on August 12, 2026
-used Korea Central,
-`Standard_NC4as_T4_v3`, Spot priority, and four 16 GiB `Standard_LRS` HDDs.
-The SKU supplied one Tesla T4, 4 vCPUs, 28 GiB RAM, and support for eight data
-disks. Spot deployments consume the regional low-priority vCPU quota; this can
-be available even when the pay-as-you-go NCASv3_T4 family quota is zero. This
-historical validation profile is not the generic deployment default or the
-canonical VM01 profile above.
 
 Install Ansible or `uv` in WSL before running the deployment. When only `uv`
 is present, the script runs `ansible-core` ephemerally through `uvx`. To install

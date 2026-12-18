@@ -21,8 +21,7 @@ flowchart TD
     Verify --> Cleanup[Remove temporary controller material]
 ```
 
-`-SkipGuestConfiguration` intentionally stops after Azure deployment. The older
-`-SkipRaidConfiguration` name is only an alias for that whole switch; it does
+`-SkipGuestConfiguration` intentionally stops after Azure deployment; it does
 not run a partial guest play without RAID.
 
 ## Controller preflight

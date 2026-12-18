@@ -210,7 +210,7 @@ the `imago` unit and its local recovery policy. Install or update the guest
 application from the repository root:
 
 ```bash
-cd imago
+cd app
 sudo deploy/install-imago-service.sh
 sudo systemctl show imago.service \
   -p Restart -p RestartUSec -p StartLimitIntervalUSec \
@@ -219,10 +219,8 @@ sudo systemctl show imago.service \
 
 Expected effective values are `Restart=on-failure`, `RestartUSec=30s`,
 `StartLimitIntervalUSec=5min`, `StartLimitBurst=5`, and an empty `OnFailure`.
-The installer removes the former monitor-owned
-`10-recovery-policy.conf` drop-in after installing the same policy directly in
-the base unit, so subsequent application deployments cannot silently restore
-unlimited retries.
+The base unit owns this policy, so subsequent application deployments cannot
+silently restore unlimited retries.
 
 The rate limit is intentionally a systemd policy, not an Azure counter. Azure
 polling is slower and more expensive, and resetting systemd repeatedly from the
@@ -367,10 +365,6 @@ sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
 sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
   /opt/monitor/admin_cli.py enable vm1
 
-# Deprecated compatibility alias for unlock-recovery
-sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
-  /opt/monitor/admin_cli.py reset-attempts vm1
-
 # Queue a reviewed guest action; it runs instead of the VM's next service probe
 sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
   /opt/monitor/admin_cli.py command submit vm1 inspect-imago \
@@ -479,9 +473,6 @@ per-VM fields:
 - `control_generation_applied`, `control_mode_applied`, and
   `control_applied_at` — acknowledgement of the latest runtime control applied
   by the timer.
-- `restart_attempts` — retained only to conservatively migrate old state. A
-  non-zero legacy value is treated as an already-consumed cloud recovery.
-
 Incident fields survive monitor and Function restarts. `active` clears the
 incident fields but deliberately preserves `recovery_reset_token_hash` so one
 token cannot be replayed against a future lockout.

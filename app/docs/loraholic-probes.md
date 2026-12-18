@@ -42,8 +42,8 @@ The probe evidence was organized by technical purpose:
 The active Studio taxonomy instead groups human controls by applicability:
 Global, Women, and Men. Generic appearance and anatomy controls verified for
 both sexes are Global; sex-specific anatomy remains under Women or Men. Adult
-detail is published as a Global image control. The older purpose labels below
-identify the retained evidence groups, not the current UI subcategories.
+detail is published as a Global image control. The purpose labels below
+identify evidence groups, not the current UI subcategories.
 
 Each adapter directory contains the raw strength images, `comparison.jpg`, and
 `evidence.json`. The JSON records the exact prompt, seed, sampler, scheduler,
@@ -55,9 +55,8 @@ against the adapter-off base. Root-level `manifest.json`, `groups.json`, and
 values. The same values are appended to the metadata-driven Studio guidance;
 they do not replace the wider creator-documented slider endpoints.
 
-The completed run contains 181 source renders, 37 per-adapter comparison
-grids, and seven grouped overview grids. Every adapter has an adapter-off base
-generated with the same prompt and seed as its nonzero panels.
+Each retained adapter has an adapter-off base generated with the same prompt
+and seed as its nonzero panels, plus a comparison grid and grouped overview.
 
 Recommendations select a rendered interior value with a clear directional
 effect. This deliberately avoids publishing an extreme endpoint as the normal
@@ -103,7 +102,6 @@ at zero until selected.
 | Human controls / Adult anatomy | Genital color | -3 | +3 |
 | Human controls / Adult anatomy | Flaccid / erection | -3 | +3 |
 | Human controls / Adult anatomy | Penis length | -1.5 | +5 |
-| Historical style (removed) | Realistic | -1 | +1.5 |
 | Human controls / Skin & appearance | Skin detail | n/a | +1 |
 | Styles / Effects | Wetness | -1 | +1 |
 | Styles / Photography | Candid | n/a | +3 |
@@ -114,8 +112,3 @@ The grids are evidence for a conservative operational recommendation, not a
 claim that one seed captures every prompt interaction. Creator-documented
 ranges remain in the metadata sidecars, while any narrower recommendation
 derived from this run is labeled as local probe guidance.
-
-Realistic was removed from the active catalog after a later same-seed overlap
-suite. The suite's temporary winner, Adjust details and photorealism, was later
-removed after continued use found no useful contribution. This row remains
-only to identify the retained historical comparison.

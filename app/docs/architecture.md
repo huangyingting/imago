@@ -150,11 +150,9 @@ The public override layer is deliberately narrower than TOML. It maps
 allowlisted generation fields onto the already-resolved service configuration;
 operational paths other than the relative job subdirectory are never accepted
 from clients. `"random"` seeds become concrete before the SQLite transaction.
-Job request schema 11 added optional `performance_mode` and `variation_mode`
-intent fields. Schema 12 adds the ordered `style_reference.images` contract.
-Readers remain compatible with older records; missing intent fields resolve to
-`standard` and `stable`, and existing SQLite rows are never rewritten or
-migrated for either change.
+Job request schema 11 defines optional `performance_mode` and `variation_mode`
+intent fields; missing values resolve to `standard` and `stable`. Schema 12
+adds the ordered `style_reference.images` contract.
 
 `RuntimeStatus` is a lock-protected snapshot shared between the worker and HTTP
 threads. Its state machine is:
@@ -256,17 +254,15 @@ existing managed-reference store and retained while a job is queued or running,
 but never become recipe data. Schema 12 introduced this protocol. The request
 envelope and generation manifest now use schema 15 for DLSS placement. Schema 14
 introduced recipe-owned DLSS5NR conditioning and an independent finishing seed.
-Schema 13 introduced optional
-direct model upscaling and DLSS5NR finishing; old requests remain readable,
-with the new stages disabled when absent and historical DLSS controls preserved.
-The submitted-job SQLite schema remains version 2 and
-needs no data migration. Compare and MCP intentionally remain direct-text-only.
+Schema 13 introduced optional direct model upscaling and DLSS5NR finishing;
+absent stages remain disabled. The submitted-job SQLite schema remains version
+2. Compare and MCP intentionally remain direct-text-only.
 
-Six service profiles are exposed publicly: `fast`, `balanced`,
-`maximum-detail`, `visual-relay`, `visual-relay-4k`, and `model-upscale-dlss5`. Semantic Fast
-performance is an intent axis within compatible direct-text profiles, not the
-same concept as the historical `fast` service bundle. Identity Edit is an
-independent layer that can be enabled on compatible non-tiled profiles.
+Service profiles include `fast`, `balanced`, `maximum-detail`, `visual-relay`,
+and `visual-relay-4k`.
+Fast performance is an intent axis within compatible direct-text profiles.
+Identity Edit is an independent layer that can be enabled on compatible
+non-tiled profiles.
 
 `finish.model-upscale` is an alternative to tiled redraw/SeedVR2/blend, using
 Spandrel followed by an aspect-preserving Lanczos resize. `finish.dlss5` is
@@ -275,21 +271,17 @@ after cleanup and tonal balance) or `before-upscale`. Early placement runs on th
 accepted base image after anatomy review, before any tiled redraw, model upscale,
 or SeedVR2/blend, including relay and image-conditioned generation. It preserves
 the raw base intermediate and runs exactly once. The ordered execution plan and
-image manifest record the placement. Older Krea2 settings lacking placement keep
-`final`; no submitted-job SQLite migration is needed. The MIT-licensed
+image manifest record the placement. Missing placement defaults to `final`.
+The MIT-licensed
 DLSS5NR graph is ported locally and runs one image at a time. Style, intensity,
 tone, structure, skin response, automatic mask, seed, and placement are recipe-owned and
-exposed in Studio. New defaults use bright-natural (0 / 0.5 / 1.5 / 1 / -1 /
-automatic / seed 0); old snapshots and recipes retain natural conditioning
-and generation-derived seeds. The visible `model-upscale` preset only selects
-upscaling. DLSS is an independent addon and is excluded from processing-preset
-matching, while all its settings remain in recipes and request snapshots.
-Studio preserves the addon when switching processing methods. The hidden
-`model-upscale-dlss5` compatibility preset and service profile retain their
-original revision-specific defaults.
-Its weights stay outside
-the package under `model-root/DLSS5NR`. Neither new stage is enabled in existing
-profiles or historical custom recipes.
+exposed in Studio. Bright-natural defaults are 0 / 0.5 / 1.5 / 1 / -1 /
+automatic / seed 0. The visible `model-upscale` preset only selects upscaling.
+DLSS is an independent addon and is excluded from processing-preset matching,
+while all its settings remain in recipes and request snapshots. Studio
+preserves the addon when switching processing methods. Its weights stay outside
+the package under `model-root/DLSS5NR`. Neither stage is enabled by default in
+profiles or custom recipes.
 
 ### Validation and preflight
 
@@ -337,8 +329,8 @@ pairwise distinct and non-overlapping so every catalog record has one
 unambiguous `source`, `job`, or `idle` namespace.
 
 The runtime opens only canonical Imago queue names. The separate
-`deploy/migrate-imago.py` script checkpoints and renames legacy databases and
-rejects conflicting files before deployment.
+`deploy/migrate-imago.py` script handles installation migration and rejects
+conflicting files before deployment.
 
 ### Source queue
 
@@ -514,7 +506,7 @@ stage samples, queue waits, and cold model-load/switch samples. Each group repor
 sample count, P50, P95, and maximum; recent samples are capped and contain no
 prompt text or paths. Queue wait is the time between durable job creation and
 claim, or source prompt indexing and dispatch for rows indexed after schema 8;
-older source rows have no timestamp and are not assigned a fabricated wait.
+Rows without a timestamp are not assigned a fabricated wait.
 Model loads report actual cold loads, not cache hits; Krea switches also
 identify whether the DiT or adapter configuration changed.
 
@@ -562,10 +554,11 @@ The supplied installer targets a Debian/Ubuntu systemd host:
   imago.toml         preserved installation config
   state/                 queue and API state, including comparison plans
   prompts/               default source root
-  output/                source/theme images
-  job-output/            submitted-job images
-  idle-output/           lowest-priority generated images
-  probe-output/          uncatalogued probe and benchmark evidence
+  media/
+    source/              source/theme images
+    jobs/                submitted-job images
+    idle/                lowest-priority generated images
+    evaluations/         uncatalogued probe and benchmark evidence
 
 /usr/local/libexec/imago-service
 /etc/systemd/system/imago.service
@@ -579,15 +572,14 @@ single systemd restart policy.
 
 The installer preserves shared config, state, cache, prompts, and outputs. It
 builds the inactive release at its final path from `uv.lock`, validates the
-effective config, drains the old worker, atomically changes `current`, starts
+effective config, drains the running worker, atomically changes `current`, starts
 the service, and waits for HTTP health. A failed deployment selects the
 previous release and restores its configuration, submitted-job and idle-job
 queues, driver, and unit. The lock therefore upgrades PyTorch and every other dependency as
 one reviewed release rather than mutating the active environment in place. A
 fsynced transaction journal preserves rollback intent across an interrupted
 installer or host; the next invocation restores the recorded snapshot before
-staging another release. A migrated legacy source/environment remains
-untouched but inactive because custom operational paths may live beneath it.
+staging another release.
 
 ## External dependencies
 
@@ -627,16 +619,14 @@ catalog supplies backend identity and component paths; planning uses declared or
 template metadata without requiring installed weights. Existence and compatibility
 checks belong to preflight.
 
-`WorkflowConfig` remains the compatibility boundary for TOML, recipes and old
-jobs. Rendering adapters now consume typed `RenderInputs` (conditioning,
-workflow, sampling, guidance and edit intent); `RenderRequest.cfg` is retained
-only as a legacy object. Shared finishing is compiled to a typed `StageGraph`
-with explicit image ports and dependencies, while the original finish list and
-ordered executor remain available to existing consumers. Studio reads a
-versioned composer policy from the backend descriptor and can preview a plan
-without enqueueing. Generic image editing is available only when an adapter
-explicitly declares edit modes and mask support; Krea's existing Identity Edit
-is a separate compatibility mode, and MOSS currently declares no editing.
+`WorkflowConfig` is the configuration boundary for TOML, recipes and jobs.
+Rendering adapters consume typed `RenderInputs` (conditioning, workflow,
+sampling, guidance and edit intent). Shared finishing is compiled to a typed
+`StageGraph` with explicit image ports and dependencies. Studio reads a
+versioned composer policy from the backend descriptor. Generic image editing
+is available only when an adapter explicitly declares edit modes and mask
+support; Krea's Identity Edit is a separate mode, and MOSS currently declares
+no editing.
 No Z-Image or Qwen-Image runtime is registered, and arbitrary graph editing is
 not exposed.
 
@@ -662,9 +652,7 @@ location, not a runtime dependency on that application. Set `model-root` in TOML
 `IMAGO_MODEL_ROOT` to use a separate root such as `/data/imago/models`.
 Provisioning and systemd use the configured path. The optional migration script
 `app/deploy/migrate-model-root.py` renames on one filesystem and can be
-reversed with `--rollback`; it is not required. `loaders.resolve_model` also
-retargets known legacy absolute asset paths when their category matches the
-requested role.
+reversed with `--rollback`; it is not required.
 
 A backend declares `required_roles`, supported tasks and edit modes, mask and
 unedited-region capabilities, and a `ComposerPolicy` (steps, workflow choices,
@@ -673,12 +661,10 @@ sampling overrides and translated hint keys). Shared finish specs live in
 conditioning/denoise contracts and reuse shared finish specs. Unknown known
 checkpoint architectures without a registered backend fail explicitly.
 
-Studio previews the backend's `render_graph` and `finish_graph` as a typed
-node/port diagram: external inputs, shared outputs, and explicit fan-in edges
-such as ColorMatch (`source` + `redraw`) and blend (`base` + `seedvr2`). The
-finish graph's external base/conditioning ports connect to the render graph;
-fan-out is represented when multiple consumers reference the same output.
-The diagram is read-only; arbitrary graph editing is not exposed.
+The API exposes typed render and finish graphs for diagnostics. They describe
+external inputs, shared outputs, and explicit fan-in edges such as ColorMatch
+(`source` + `redraw`) and blend (`base` + `seedvr2`). The Studio UI does not
+render this diagram or expose graph editing.
 
 `GET /v1/capabilities` returns model policies and typed finish ports.
 `POST /v1/generation/validate` (alias `/v1/plans/preview`) compiles the same job
@@ -701,9 +687,9 @@ stay in the workflow. Multi-pass strategies use `backend.isolated_runtime`, and
 
 Planning is equally backend-scoped: `register_capabilities` binds a capability
 table to a pure render compiler returning `CompiledRender`. A backend cannot
-select another backend's conditioning or denoising contracts. Plan schema 2 adds
-foundation backend/bundle identity and explicit guidance to the fingerprint;
-historical schema 1 manifests remain historical records. Krea's configured,
+select another backend's conditioning or denoising contracts. The current plan
+schema includes foundation backend/bundle identity and explicit guidance in
+the fingerprint. Krea's configured,
 Fast, Explore, identity, style-reference, relay, and structure-control kernels
 retain their original schedules and adapter lifecycles.
 
