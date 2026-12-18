@@ -205,6 +205,9 @@ def migrate_source_queue(state: Path, source: Path, target: Path, config: Path, 
                 if new in existing:
                     if db.execute("SELECT COUNT(*) FROM source_prompts q JOIN source_prompt_completions c USING(prompt_id) WHERE q.source_id=?", (new,)).fetchone()[0]:
                         raise ValueError("both source queue identities contain completed work")
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='source_prompt_retries'").fetchone():
+                        if db.execute("SELECT 1 FROM source_prompt_retries WHERE source_id=? LIMIT 1", (new,)).fetchone():
+                            raise ValueError("both source queue identities contain retry work")
                     db.execute("DELETE FROM source_prompts WHERE source_id=?", (new,))
                     db.execute("DELETE FROM source_files WHERE source_id=?", (new,))
                 db.execute("UPDATE source_files SET source_id=? WHERE source_id=?", (new, old))
