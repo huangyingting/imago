@@ -339,6 +339,7 @@ export type ActiveVisualGuidanceSource = Exclude<
 export interface GenerationDraft {
   values: Partial<GenerationFormValues>;
   recipeId: string;
+  draftOnly?: boolean;
   identityEnabled?: boolean;
   identity?: {
     subject: IdentityReference | null;
@@ -1075,7 +1076,9 @@ export function jobResubmission(job: Job): JobSubmission | null {
     return null;
   }
   const submission: JobSubmission = { prompt };
-  if (job.request.enhancement) {
+  if (job.draft) submission.draft = true;
+  if (job.promote_job_id) submission.promote = job.promote_job_id;
+  if (job.request.enhancement && !job.draft) {
     submission.enhancement = {
       model_upscale: {
         enabled: false,

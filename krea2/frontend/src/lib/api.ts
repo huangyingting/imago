@@ -513,6 +513,14 @@ export const api = {
     return requestJson(`/v1/jobs/${encodeURIComponent(id)}`, { signal });
   },
 
+  promoteJob(id: string, signal?: AbortSignal): Promise<JobResponse> {
+    return requestJson(`/v1/jobs/${encodeURIComponent(id)}/promote`, {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}", signal});
+  },
+
+  pauseSource(paused: boolean, signal?: AbortSignal): Promise<{source_paused:boolean}> {
+    return requestJson(`/v1/source/${paused ? "pause" : "resume"}`, {method:"POST", signal});
+  },
+
   async cancelJob(id: string, signal?: AbortSignal): Promise<void> {
     await requestJson<undefined>(`/v1/jobs/${encodeURIComponent(id)}`, {
       method: "DELETE",

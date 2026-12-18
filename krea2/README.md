@@ -974,6 +974,25 @@ is absent from the committed subset.
 
 ---
 
+## Self-hosted backup and drafts
+
+Run `krea2pipe --config FILE --backup DIR` to snapshot configuration, recipes,
+favorites, queue databases and favorited originals. SQLite uses its backup API,
+so the service can stay running. The destination must be empty and separate
+from state/configuration. Copy it to independent storage; deployment rollback
+is not a backup. To restore, stop the service and run
+`krea2pipe --config FILE --restore-backup DIR`; the command takes the state lock
+and refuses to replace differing existing image files. If the configuration is
+missing, restore uses the original state and output roots recorded in the backup.
+Backups report missing
+favorites rather than silently omitting them.
+
+Studio's **Draft only** checkbox writes a lossless base PNG and skips finishing.
+A succeeded draft offers **Make final** in Jobs; promotion reuses that exact
+base and seed, and runs the selected finishing stages without diffusion.
+Drafts require one image per job. The service status includes disk warnings at
+20 GiB free and critical alerts at 5 GiB; no image is automatically deleted.
+
 ## Performance (A100 80 GB, default profile)
 
 | Stage | Output | Warm time |
@@ -2616,6 +2635,9 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /health` | Returns HTTP 200 when rendering prerequisites are ready and 503 while starting, degraded, or stopping; startup prerequisite failures include `readiness_error` |
 | `GET /v1/status` | Process instance ID, active mode, worker stage, current source/theme item, queue progress, uptime, last error, and `readiness_error` |
 | `GET /v1/performance` | Bounded process-local stage wall/CUDA timings, queue wait, and model load/switch samples with P50/P95/max; no prompt text or paths |
+| `POST /v1/jobs/{id}/promote` | Enhance a succeeded lossless draft without rerunning diffusion; accepts optional `enhancement` |
+| `POST /v1/source/pause` / `POST /v1/source/resume` | Pause or resume source dispatch without interrupting the active render or foreground jobs |
+| `DELETE /v1/jobs/{id}` | Cancel queued work immediately or request running foreground cancellation at the next safe stage (HTTP 202) |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
 | `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity, Style Reference, and structure-control availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
 | `PUT /v1/defaults` | Select a saved `recipe_id` as the default and apply it to subsequent submitted and source/theme renders without mutating either recipe |

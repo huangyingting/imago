@@ -1959,6 +1959,10 @@ class RuntimeStatus:
         self._observer: Callable[[str, dict[str, Any]], None] | None = None
         self._token = 0
         self.output_writer: OutputWriter | None = None
+        self._source_paused = False
+        self._cancel_job: str | None = None
+        self._eta: float | None = None
+        self._eta_started = 0.0
 
     def set_observer(
         self,
@@ -2005,9 +2009,47 @@ class RuntimeStatus:
             self._token += 1
             self._state = "running"
             self._stage = stage
+            self._eta = None
+            self._cancel_job = None
             self._current = dict(current)
             self._last_error = None
         self._notify("started")
+
+    @property
+    def source_paused(self) -> bool:
+        with self._lock:
+            return self._source_paused
+
+    def pause_source(self, paused: bool) -> None:
+        with self._lock:
+            self._source_paused = paused
+        self._notify("source_paused")
+
+    def request_cancel(self, job_id: str) -> bool:
+        with self._lock:
+            if not self._current or self._current.get("job_id") != job_id or self._current.get("source") not in {"submitted", "idle"}:
+                return False
+            self._cancel_job = job_id
+        self._notify("cancelling")
+        return True
+
+    def cancel_requested(self, job_id: str) -> bool:
+        with self._lock:
+            return self._cancel_job == job_id
+
+    def cancelled(self) -> None:
+        with self._lock:
+            self._cancel_job = None
+            self._state = "idle"
+            self._stage = None
+            self._current = None
+            self._eta = None
+        self._notify("cancelled")
+
+    def set_eta(self, seconds: float | None) -> None:
+        with self._lock:
+            self._eta = seconds
+            self._eta_started = time.monotonic()
 
     def current_token(self) -> int:
         with self._lock:
@@ -2102,6 +2144,9 @@ class RuntimeStatus:
                 "ready": self._ready,
                 "uptime_seconds": max(0, round(time.time() - self._started_at, 3)),
                 "stage": self._stage,
+                "source_paused": self._source_paused,
+                "cancel_job_id": self._cancel_job,
+                "eta_seconds": max(0, round(self._eta - (time.monotonic() - self._eta_started))) if self._state == "running" and self._eta is not None else None,
                 "current": dict(self._current) if self._current is not None else None,
                 "queue": dict(self._queue) if self._queue is not None else None,
                 "idle_queue": (
@@ -3213,7 +3258,10 @@ class HttpApiServer:
                             raise InvalidImageRequest(
                                 "status does not accept query parameters"
                             )
-                        self._json(HTTPStatus.OK, runtime.snapshot())
+                        from .backup import storage_status
+                        snapshot = runtime.snapshot()
+                        snapshot["storage"] = storage_status([str(root) for root in catalog.output_roots.values()])
+                        self._json(HTTPStatus.OK, snapshot)
                         return
                     if target.path == "/v1/performance":
                         if target.query:
@@ -3904,6 +3952,13 @@ class HttpApiServer:
                     )
                     return
                 try:
+                    job = submitted_jobs.get(job_id)
+                    if job.state == "running":
+                        if not runtime.request_cancel(job_id) or not submitted_jobs.request_cancel(job_id):
+                            self._error(HTTPStatus.CONFLICT, "job_not_cancellable", "job is not active in this worker")
+                            return
+                        self._json(HTTPStatus.ACCEPTED, {"cancelling": True})
+                        return
                     submitted_jobs.cancel(job_id)
                 except JobNotFoundError as exc:
                     self._error(
@@ -4160,6 +4215,13 @@ class HttpApiServer:
                     return
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
+                if target.path in {"/v1/source/pause", "/v1/source/resume"}:
+                    if target.query:
+                        self._error(HTTPStatus.BAD_REQUEST, "invalid_request", "source controls do not accept query parameters")
+                        return
+                    runtime.pause_source(target.path.endswith("/pause"))
+                    self._json(HTTPStatus.OK, {"source_paused": runtime.source_paused})
+                    return
                 if (
                     len(parts) == 4
                     and parts[:2] == ["v1", "images"]
@@ -4173,6 +4235,7 @@ class HttpApiServer:
                 is_program_preview = target.path == "/v1/program/preview"
                 is_generation_preview = target.path in {"/v1/generation/validate", "/v1/plans/preview", "/v1/program/preview"} and submitted_jobs is not None and job_config is not None
                 is_jobs = target.path == "/v1/jobs" and submitted_jobs is not None
+                is_promote = len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "promote" and submitted_jobs is not None and job_config is not None
                 is_labels = target.path == "/v1/labels" and labels is not None
                 is_bulk_delete = target.path == "/v1/images/delete"
                 is_archive = target.path == "/v1/images/archive"
@@ -4198,6 +4261,7 @@ class HttpApiServer:
                 )
                 if not (
                     is_jobs
+                    or is_promote
                     or is_generation_preview
                     or is_labels
                     or is_description
@@ -4365,6 +4429,27 @@ class HttpApiServer:
                         "invalid_json",
                         "request body must be valid UTF-8 JSON",
                     )
+                    return
+                if is_promote:
+                    try:
+                        if not isinstance(payload, dict) or set(payload) - {"enhancement"}:
+                            raise InvalidJobRequest("promotion accepts only enhancement")
+                        original = submitted_jobs.get(parts[2])
+                        if not original.config_snapshot or not original.config_snapshot.get("draft") or original.state != "succeeded":
+                            raise InvalidJobRequest("promotion requires a succeeded draft job")
+                        request = {"prompt": original.prompt, "promote": original.job_id,
+                                   "params": {"seed": original.config_snapshot["seed"]}}
+                        if "enhancement" in payload:
+                            request["enhancement"] = payload["enhancement"]
+                        with api._defaults_lock:
+                            job = submitted_jobs.submit(request, job_config)
+                    except JobNotFoundError:
+                        self._error(HTTPStatus.NOT_FOUND, "job_not_found", "submitted job not found")
+                        return
+                    except InvalidJobRequest as exc:
+                        self._error(HTTPStatus.BAD_REQUEST, "invalid_job", str(exc))
+                        return
+                    self._json(HTTPStatus.ACCEPTED, {"job": job.as_json()})
                     return
                 if is_generation_preview:
                     try:
