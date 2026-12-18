@@ -548,8 +548,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Finish preset": "收尾预设",
   "Matches tiled-redraw color back to the base render. It is unavailable when tiled redraw is disabled.":
     "将分块重绘后的色彩匹配回基础图；未启用分块重绘时此选项不可用。",
-  "Final image: {width} × {height}": "最终图像：{width} × {height}",
-  "{percent}% conventional detail": "{percent}% 常规细节",
   "This combination of stages has no named processing type.": "这组处理阶段没有对应的命名类型。",
   "Tiled redraw": "分块重绘",
   "Native tiled redraw. It runs before SeedVR2.":

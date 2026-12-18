@@ -3529,25 +3529,6 @@ function CreateViewComponent({
                       </Field>
                     </>
                   )}
-                  {finalSize && (
-                    <p className="pipeline-summary field--wide">
-                      {c("Final image: {width} × {height}", finalSize)}
-                    </p>
-                  )}
-                  {values.blendEnabled && (
-                    <div
-                      id="pipeline-blend-summary"
-                      className="pipeline-stage-summary field--wide"
-                    >
-                      <span>{c("Final blend")}</span>
-                      <strong>
-                        {c("{percent}% conventional detail", {
-                          percent: Math.round(Number(values.blendFactor) * 100),
-                        })}
-                      </strong>
-                    </div>
-                  )}
-
                 </div>
               </SettingsSection>
 

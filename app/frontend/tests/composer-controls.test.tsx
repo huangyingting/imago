@@ -2378,10 +2378,10 @@ describe("Configuration sections", () => {
     await chooseOption(harness, "SwinIR classical x4 · Fidelity");
     expect(harness.container.querySelector("#model-upscale-model")?.textContent)
       .toContain("SwinIR classical x4");
-    expect(harness.container.querySelector("#pipeline-blend-summary")).toBeNull();
+    expect(harness.container.querySelector("#pipeline-blend-controls")).toBeNull();
     const target = harness.container.querySelector<HTMLInputElement>("#model-upscale-resolution");
     await harness.act(() => setNativeValue(target!, "3072"));
-    expect(harness.container.querySelector(".pipeline-summary")?.textContent).toContain("3072");
+    expect(harness.container.querySelector("#settings-upscale-heading")?.textContent).toContain("3072 × 3072");
     expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Model upscale");
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.click());
     await harness.act(() => setNativeValue(harness.container.querySelector<HTMLInputElement>("#dlss5-intensity")!, "0.7"));
@@ -2455,12 +2455,10 @@ describe("Configuration sections", () => {
       height: 1248,
       visual_relay_mode: "off",
     });
-    expect(
-      harness.container.querySelector(".pipeline-summary")?.textContent,
-    ).toBe("Final image: 4096 × 4096");
-    expect(
-      harness.container.querySelector("#pipeline-blend-summary")?.textContent,
-    ).toBe("Final blend40% conventional detail");
+    expect(harness.container.querySelector("#settings-upscale-heading")?.textContent).toContain("4096 × 4096");
+    expect(harness.container.querySelector("#pipeline-blend-controls output")?.textContent).toBe("40%");
+    expect(harness.container.querySelector(".pipeline-summary")).toBeNull();
+    expect(harness.container.querySelector("#pipeline-blend-summary")).toBeNull();
     harness.unmount();
   });
 
@@ -2596,11 +2594,9 @@ describe("Configuration sections", () => {
       seedvr2: { enabled: false },
       blend: { enabled: false },
     });
+    expect(harness.container.querySelector("#settings-upscale-heading")?.textContent).toContain("2496 × 2496");
     expect(
-      harness.container.querySelector(".pipeline-summary")?.textContent,
-    ).toBe("Final image: 2496 × 2496");
-    expect(
-      harness.container.querySelector("#pipeline-blend-summary"),
+      harness.container.querySelector("#pipeline-blend-controls"),
     ).toBeNull();
     harness.unmount();
   });
@@ -2613,9 +2609,7 @@ describe("Configuration sections", () => {
     await openMenu(harness, "size-preset");
     await chooseOption(harness, "9:16");
 
-    expect(
-      harness.container.querySelector(".pipeline-summary")?.textContent,
-    ).toBe("Final image: 2272 × 4096");
+    expect(harness.container.querySelector("#settings-upscale-heading")?.textContent).toContain("2272 × 4096");
     harness.unmount();
   });
 
