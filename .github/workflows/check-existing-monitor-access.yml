@@ -1,0 +1,27 @@
+name: Check existing monitor access
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Sign in with the monitor deployment identity
+        uses: azure/login@v2
+        with:
+          client-id: f3fdf6ff-7a01-452e-be2b-66afe88cc5b5
+          tenant-id: 16b3c013-d300-468d-ac64-7eda0820b6d3
+          subscription-id: 611f3010-1b15-4826-b93d-8de76fcd6484
+      - name: Find the existing monitor Function App
+        shell: bash
+        run: |
+          set -euo pipefail
+          sites="$(az resource list --name krea2-monitor --resource-type Microsoft.Web/sites --query '[].{id:id,name:name,resourceGroup:resourceGroup}' -o json)"
+          printf '%s\n' "$sites"
+          python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d)==1, "Expected exactly one existing Function App"' <<< "$sites"
