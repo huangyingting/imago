@@ -1,0 +1,310 @@
+---
+- name: Require the supported model manifest
+  ansible.builtin.assert:
+    that:
+      - model_manifest_version | int == 1
+      - comfyui_model_assets is sequence
+      - comfyui_lora_assets is sequence
+      - comfyui_lora_catalog_files is sequence
+      - comfyui_obsolete_lora_directories is sequence
+      - (model_bundles | map(attribute='model') | unique | length) == (model_bundles | length)
+      - model_download_authentications is sequence
+      - model_download_authentications | length > 0
+      - model_download_authentications | difference(['', 'civitai', 'huggingface']) | length == 0
+      - (comfyui_model_assets + comfyui_lora_assets) | length > 0
+      - comfyui_lora_catalog_files | length > 0
+      - >-
+        (
+          (comfyui_model_assets + comfyui_lora_assets)
+          | map(attribute='destination')
+          | list
+          | unique
+          | length
+        )
+        ==
+        (
+          (comfyui_model_assets + comfyui_lora_assets) | length
+        )
+      - >-
+        (
+          comfyui_lora_catalog_files
+          | map(attribute='destination')
+          | list
+          | unique
+          | length
+        )
+        == (comfyui_lora_catalog_files | length)
+    fail_msg: >-
+      infra/models.yml must contain a supported, non-empty
+      manifest with unique destinations.
+
+- name: Validate model manifest entries
+  ansible.builtin.assert:
+    that:
+      - model_asset.name | length > 0
+      - model_asset.url is match('^https://')
+      - not model_asset.destination.startswith('/')
+      - "'..' not in model_asset.destination.split('/')"
+      - model_asset.destination is match('^[A-Za-z0-9._ /-]+$')
+      - model_asset.size_bytes | int > 0
+      - model_asset.sha256 is match('^[0-9a-f]{64}$')
+      - model_asset.authentication | default('') in ['', 'civitai', 'huggingface']
+    fail_msg: "Invalid model manifest entry: {{ model_asset.name | default('unnamed') }}"
+    quiet: true
+  loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"
+  loop_control:
+    loop_var: model_asset
+    label: "{{ model_asset.name | default('unnamed') }}"
+
+- name: Validate shared model bundles
+  ansible.builtin.assert:
+    that:
+      - model_bundle.id is match('^[a-z0-9][a-z0-9-]*$')
+      - model_bundle.model is string
+      - model_bundle.model | length > 0
+      - model_bundle.backend is match('^[a-z0-9_]+$')
+      - model_bundle.family is match('^[a-z0-9_]+$')
+      - model_bundle.components | length > 0
+      - model_bundle.components | selectattr('role', 'equalto', 'dit') | list | length == 1
+    fail_msg: "Invalid model bundle: {{ model_bundle.id | default('unnamed') }}"
+    quiet: true
+  loop: "{{ model_bundles }}"
+  loop_control:
+    loop_var: model_bundle
+    label: "{{ model_bundle.id | default('unnamed') }}"
+
+- name: Validate bundle component assets
+  ansible.builtin.assert:
+    that:
+      - bundle_component.1.role is match('^[a-z_]+$')
+      - >-
+        bundle_component.1.asset in
+        ((comfyui_model_assets + comfyui_lora_assets) | map(attribute='destination') | list)
+        or
+        ((comfyui_model_assets + comfyui_lora_assets)
+        | selectattr('destination', 'match', '^' ~ (bundle_component.1.asset | regex_escape) ~ '/')
+        | list | length > 0)
+    fail_msg: "Unknown bundle component: {{ bundle_component.1.asset }}"
+    quiet: true
+  loop: "{{ model_bundles | subelements('components') }}"
+  loop_control:
+    loop_var: bundle_component
+    label: "{{ bundle_component.0.id }}:{{ bundle_component.1.role }}"
+
+- name: Validate LoRA catalog file entries
+  ansible.builtin.assert:
+    that:
+      - lora_catalog_file.name | length > 0
+      - >-
+        lora_catalog_file.source
+        is match('^lora-catalog/[A-Za-z0-9._/-]+$')
+      - >-
+        lora_catalog_file.destination
+        is match('^loras/[A-Za-z0-9._/-]+$')
+      - "'..' not in lora_catalog_file.source.split('/')"
+      - "'..' not in lora_catalog_file.destination.split('/')"
+    fail_msg: >-
+      Invalid LoRA catalog file entry:
+      {{ lora_catalog_file.name | default('unnamed') }}
+    quiet: true
+  loop: "{{ comfyui_lora_catalog_files }}"
+  loop_control:
+    loop_var: lora_catalog_file
+    label: "{{ lora_catalog_file.name | default('unnamed') }}"
+
+- name: Validate obsolete LoRA directory entries
+  ansible.builtin.assert:
+    that:
+      - obsolete_lora_directory is string
+      - obsolete_lora_directory is match('^loras/[A-Za-z0-9._-]+$')
+      - "'..' not in obsolete_lora_directory.split('/')"
+    fail_msg: >-
+      Invalid obsolete LoRA directory: {{ obsolete_lora_directory }}
+    quiet: true
+  loop: "{{ comfyui_obsolete_lora_directories }}"
+  loop_control:
+    loop_var: obsolete_lora_directory
+    label: "{{ obsolete_lora_directory }}"
+
+- name: Require a controller-side Civitai token file
+  ansible.builtin.assert:
+    that:
+      - civitai_token_file is defined
+      - civitai_token_file | length > 0
+    fail_msg: >-
+      A Civitai token file is required for authenticated model downloads. Pass
+      CivitaiToken to deploy.ps1 or set civitai_token_file in the ignored
+      inventory.
+    quiet: true
+  when: >-
+    'civitai' in model_download_authentications
+    and
+    (comfyui_model_assets + comfyui_lora_assets)
+    | selectattr('authentication', 'defined')
+    | selectattr('authentication', 'equalto', 'civitai')
+    | list
+    | length > 0
+
+- name: Inspect the controller-side Civitai token file
+  become: false
+  ansible.builtin.stat:
+    path: "{{ civitai_token_file }}"
+    get_checksum: false
+  delegate_to: localhost
+  register: civitai_token_file_status
+  when: >-
+    'civitai' in model_download_authentications
+    and
+    (comfyui_model_assets + comfyui_lora_assets)
+    | selectattr('authentication', 'defined')
+    | selectattr('authentication', 'equalto', 'civitai')
+    | list
+    | length > 0
+
+- name: Require a protected Civitai token file
+  ansible.builtin.assert:
+    that:
+      - civitai_token_file_status.stat.exists
+      - civitai_token_file_status.stat.isreg
+      - civitai_token_file_status.stat.mode in ['0400', '0600']
+      - civitai_token_file_status.stat.size | int > 0
+    fail_msg: >-
+      civitai_token_file must be a non-empty controller-side file with mode
+      0400 or 0600.
+    quiet: true
+  when: civitai_token_file_status is not skipped
+
+- name: Require a controller-side Hugging Face token file
+  ansible.builtin.assert:
+    that:
+      - huggingface_token_file is defined
+      - huggingface_token_file | length > 0
+    fail_msg: >-
+      A Hugging Face token file is required for private model downloads. Pass
+      HuggingFaceToken to deploy.ps1 or set huggingface_token_file in the
+      ignored inventory.
+    quiet: true
+  when: >-
+    'huggingface' in model_download_authentications
+    and
+    (comfyui_model_assets + comfyui_lora_assets)
+    | selectattr('authentication', 'defined')
+    | selectattr('authentication', 'equalto', 'huggingface')
+    | list
+    | length > 0
+
+- name: Inspect the controller-side Hugging Face token file
+  become: false
+  ansible.builtin.stat:
+    path: "{{ huggingface_token_file }}"
+    get_checksum: false
+  delegate_to: localhost
+  register: huggingface_token_file_status
+  when: >-
+    'huggingface' in model_download_authentications
+    and
+    (comfyui_model_assets + comfyui_lora_assets)
+    | selectattr('authentication', 'defined')
+    | selectattr('authentication', 'equalto', 'huggingface')
+    | list
+    | length > 0
+
+- name: Require a protected Hugging Face token file
+  ansible.builtin.assert:
+    that:
+      - huggingface_token_file_status.stat.exists
+      - huggingface_token_file_status.stat.isreg
+      - huggingface_token_file_status.stat.mode in ['0400', '0600']
+      - huggingface_token_file_status.stat.size | int > 0
+    fail_msg: >-
+      huggingface_token_file must be a non-empty controller-side file with
+      mode 0400 or 0600.
+    quiet: true
+  when: huggingface_token_file_status is not skipped
+
+- name: Create the Krea2 model root
+  ansible.builtin.file:
+    path: "{{ imago_model_root }}"
+    state: directory
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
+    mode: '0755'
+
+- name: Inspect the optional legacy ComfyUI model path
+  ansible.builtin.stat:
+    path: "{{ comfyui_path }}/models"
+    follow: false
+  register: legacy_comfy_models
+  when: imago_model_root != (comfyui_path ~ '/models')
+
+- name: Inspect contents of an unmigrated legacy model directory
+  ansible.builtin.find:
+    paths: "{{ comfyui_path }}/models"
+    file_type: any
+    hidden: true
+  register: legacy_comfy_contents
+  when: imago_model_root != (comfyui_path ~ '/models') and legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
+
+- name: Require legacy migration before provisioning a separate model root
+  ansible.builtin.assert:
+    that:
+      - legacy_comfy_contents.matched | default(0) == 0
+    fail_msg: >-
+      Run app/deploy/migrate-model-root.py before provisioning: a real legacy
+      model directory contains weights and must not be duplicated or replaced.
+  when: imago_model_root != (comfyui_path ~ '/models') and legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
+
+- name: Remove an empty legacy model directory before linking
+  ansible.builtin.command:
+    argv: [rmdir, "{{ comfyui_path }}/models"]
+  when: imago_model_root != (comfyui_path ~ '/models') and legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
+  changed_when: true
+
+- name: Keep a ComfyUI compatibility link to the owned library
+  ansible.builtin.file:
+    src: "{{ imago_model_root }}"
+    path: "{{ comfyui_path }}/models"
+    state: link
+  when: imago_model_root != (comfyui_path ~ '/models') and (not legacy_comfy_models.stat.exists or legacy_comfy_models.stat.islnk | default(false) or legacy_comfy_models.stat.isdir | default(false))
+
+- name: Install pinned ComfyUI model assets
+  ansible.builtin.include_tasks: download-model.yml
+  loop: "{{ comfyui_model_assets + comfyui_lora_assets }}"
+  loop_control:
+    loop_var: model_asset
+    label: "{{ model_asset.name }}"
+  when: >-
+    model_asset.authentication | default('')
+    in model_download_authentications
+
+- name: Create LoRA catalog directories
+  ansible.builtin.file:
+    path: >-
+      {{ imago_model_root }}/{{ lora_catalog_file.destination | dirname }}
+    state: directory
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
+    mode: '0755'
+  loop: "{{ comfyui_lora_catalog_files }}"
+  loop_control:
+    loop_var: lora_catalog_file
+    label: "{{ lora_catalog_file.name }}"
+  when: >-
+    (lora_catalog_file.destination | basename)
+    != '.imago-evaluation.json'
+
+- name: Install verified LoRA catalog files
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../{{ lora_catalog_file.source }}"
+    dest: "{{ imago_model_root }}/{{ lora_catalog_file.destination }}"
+    owner: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
+    mode: '0644'
+  loop: "{{ comfyui_lora_catalog_files }}"
+  loop_control:
+    loop_var: lora_catalog_file
+    label: "{{ lora_catalog_file.name }}"
+  when: >-
+    (lora_catalog_file.destination | basename)
+    != '.imago-evaluation.json'
+...

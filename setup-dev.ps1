@@ -20,13 +20,13 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
 $env:VIRTUAL_ENV = $venv
 $env:PATH = "$(Join-Path $venv 'Scripts');$env:PATH"
 
-Push-Location (Join-Path $root 'krea2')
+Push-Location (Join-Path $root 'app')
 try {
     # --active selects the root environment; --inexact preserves monitor
-    # packages that are intentionally outside krea2's deployment lock.
+    # packages that are intentionally outside Imago's deployment lock.
     & uv sync --active --inexact --frozen
     if ($LASTEXITCODE -ne 0) {
-        throw 'Could not install krea2 development dependencies.'
+        throw 'Could not install Imago development dependencies.'
     }
 }
 finally {
@@ -34,9 +34,9 @@ finally {
 }
 
 & uv pip install --python $python `
-    --requirements (Join-Path $root 'krea2-monitor\requirements.txt')
+    --requirements (Join-Path $root 'monitor\requirements.txt')
 if ($LASTEXITCODE -ne 0) {
-    throw 'Could not install krea2-monitor development dependencies.'
+    throw 'Could not install Imago monitor development dependencies.'
 }
 
 Write-Host "Development environment ready: $venv"

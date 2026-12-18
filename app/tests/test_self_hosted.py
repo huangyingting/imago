@@ -1,0 +1,260 @@
+import json
+import io
+import os
+import sqlite3
+import stat
+from dataclasses import replace
+from http.client import HTTPConnection
+from pathlib import Path
+
+import pytest
+import torch
+from PIL import Image
+from model_fixtures import write_model_root
+
+from imago import backup, cli, http_api, jobs, workflow
+from imago.identity_references import IdentityReferenceStore
+
+
+def config(tmp_path):
+    root = write_model_root(tmp_path / "models")
+    return workflow.WorkflowConfig(model_root=root, loras=[], width=32, height=32, device="cpu", dtype=torch.float32, save=False, run_seedvr2=False, run_blend=False, output_dir=str(tmp_path / "source"), job_output_dir=str(tmp_path / "jobs"))
+
+
+def test_draft_promotion_reuses_base_without_sampling(monkeypatch, tmp_path):
+    cfg = config(tmp_path)
+    path = tmp_path / "base.png"
+    Image.new("RGB", (32, 32), (73, 73, 73)).save(path)
+    monkeypatch.setattr(workflow, "preflight", lambda cfg: None)
+    monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
+    monkeypatch.setattr(workflow, "_cached_pipeline", lambda *_: pytest.fail("diffusion runtime loaded"))
+    seen = []
+    def finish(cfg, plan, image, stages, timings, say, width, height):
+        seen.append((image, stages))
+        return image
+    monkeypatch.setattr(workflow, "_run_nondiffusion_enhancements", finish)
+    result = workflow.run_workflow(replace(cfg, prompt="same", promote_job_id="old", promote_image=str(path)))
+    assert result.image[0, 0, 0, 0].item() == pytest.approx(73 / 255)
+    assert seen[0][1]["base"] is seen[0][0]
+    assert "load_base" in result.timings
+
+
+def test_draft_jobs_are_lossless_and_promotion_preserves_seed(tmp_path):
+    cfg = config(tmp_path)
+    with jobs.SubmittedJobQueue(tmp_path / "state") as queue:
+        draft = queue.submit({"prompt":"same", "draft":True, "params":{"seed":123}}, cfg)
+        assert draft.config_snapshot["draft"] is True
+        assert draft.config_snapshot["extension"] == "png"
+        assert draft.config_snapshot["run_seedvr2"] is False
+        path = Path(cfg.job_output_dir) / "base.png"
+        path.parent.mkdir(parents=True)
+        Image.new("RGB", (32,32)).save(path)
+        queue.claim_next()
+        queue.complete(draft.job_id, [str(path)])
+        promoted = queue.submit({"prompt":"same", "promote":draft.job_id, "params":{"seed":123}}, cfg)
+        assert promoted.config_snapshot["promote_job_id"] == draft.job_id
+        assert promoted.config_snapshot["promote_image"] == str(path)
+        assert promoted.config_snapshot["seed"] == 123
+        assert promoted.config_snapshot["draft"] is False
+        with pytest.raises(jobs.InvalidJobRequest, match="original seed"):
+            queue.submit({"prompt":"same", "promote":draft.job_id, "params":{"seed":124}}, cfg)
+
+
+def test_running_cancellation_is_stage_bound_and_source_can_pause(tmp_path):
+    runtime = http_api.RuntimeStatus("source")
+    runtime.begin({"source":"submitted", "job_id":"job"})
+    assert runtime.request_cancel("job")
+    assert runtime.cancel_requested("job")
+    runtime.pause_source(True)
+    assert runtime.snapshot()["source_paused"] is True
+    runtime.cancelled()
+    assert runtime.snapshot()["state"] == "idle"
+    assert not runtime.cancel_requested("job")
+    with jobs.SubmittedJobQueue(tmp_path) as queue:
+        job = queue.submit("same")
+        queue.claim_next()
+        assert queue.request_cancel(job.job_id)
+        assert queue.cancel_requested(job.job_id)
+        assert queue.cancel_running(job.job_id).state == "cancelled"
+        assert queue.counts()["running"] == 0
+        another = queue.submit("restart")
+        queue.claim_next()
+        assert queue.request_cancel(another.job_id)
+        assert queue.recover_running() == 0
+        with pytest.raises(jobs.JobNotFoundError): queue.get(another.job_id)
+
+
+def test_backup_restores_consistent_state_and_selected_images(tmp_path):
+    cfg = config(tmp_path)
+    state = tmp_path / "state"
+    state.mkdir()
+    config_path = tmp_path / "config.toml"
+    config_path.write_text("test config")
+    (state / "recipes.json").write_text('{"recipes":[]}')
+    image = Path(cfg.output_dir) / "selected.png"
+    image.parent.mkdir(parents=True)
+    Image.new("RGB", (32,32)).save(image)
+    image_id = http_api.ImageCatalog._image_id("selected.png")
+    (state / "favorites.json").write_text(json.dumps({"favorites":[{"id":image_id,"path":"selected.png"}]}))
+    with jobs.SubmittedJobQueue(state) as queue:
+        job = queue.submit("queued")
+        destination = tmp_path / "backup"
+        manifest = backup.create_backup(config_path, state, {"source":cfg.output_dir}, destination)
+        assert manifest["images"][0]["id"] == image_id
+    restored = tmp_path / "restored"
+    restored_state = restored / "state"
+    restored_image = restored / "source"
+    backup.restore_backup(destination, restored / "config.toml", restored_state, {"source":restored_image})
+    assert (restored / "config.toml").read_text() == "test config"
+    assert (restored_image / "selected.png").read_bytes() == image.read_bytes()
+    with jobs.SubmittedJobQueue(restored_state) as queue:
+        assert queue.get(job.job_id).prompt == "queued"
+    config_path.unlink()
+    assert cli.main(["--config", str(config_path), "--restore-backup", str(destination)]) == 0
+    assert config_path.read_text() == "test config"
+
+
+def test_backup_is_private_and_includes_managed_references(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    config = tmp_path / "config.toml"
+    config.write_text("test")
+    image = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(image, format="PNG")
+    reference = IdentityReferenceStore(state).put(image.getvalue(), "image/png")
+    with sqlite3.connect(state / ".imago-submitted-job-queue.sqlite3") as db:
+        db.execute("CREATE TABLE example (id INTEGER)")
+    (state / ".imago-submitted-job-queue.sqlite3").chmod(0o640)
+    destination = tmp_path / "backup"
+    destination.mkdir(mode=0o755)
+    previous = os.umask(0o022)
+    try:
+        manifest = backup.create_backup(config, state, {}, destination)
+    finally:
+        os.umask(previous)
+    assert manifest["references"] == [reference.reference_id]
+    assert stat.S_IMODE(destination.stat().st_mode) == 0o700
+    assert stat.S_IMODE((destination / "state").stat().st_mode) == 0o700
+    assert stat.S_IMODE((destination / "state" / "identity-references").stat().st_mode) == 0o700
+    assert stat.S_IMODE((destination / "state" / ".imago-submitted-job-queue.sqlite3").stat().st_mode) == 0o600
+    assert stat.S_IMODE((destination / "config.toml").stat().st_mode) == 0o600
+    assert stat.S_IMODE((destination / "manifest.json").stat().st_mode) == 0o600
+    assert stat.S_IMODE((destination / "state" / "identity-references" / reference.path.name).stat().st_mode) == 0o600
+    restored = tmp_path / "restored-state"
+    backup.restore_backup(destination, tmp_path / "restored.toml", restored, {})
+    assert (restored / "identity-references" / reference.path.name).read_bytes() == reference.path.read_bytes()
+
+
+def test_restore_preflights_all_conflicts_before_replacing_state(tmp_path):
+    backup_root = tmp_path / "backup"
+    (backup_root / "state").mkdir(parents=True)
+    (backup_root / "images" / "source").mkdir(parents=True)
+    (backup_root / "config.toml").write_text("backup config")
+    (backup_root / "state" / "recipes.json").write_text("backup state")
+    (backup_root / "images" / "source" / "a.png").write_bytes(b"backup image")
+    (backup_root / "manifest.json").write_text(json.dumps({
+        "schema": 1, "files": ["recipes.json"],
+        "images": [{"origin": "source", "path": "a.png"}],
+    }))
+    state = tmp_path / "live-state"
+    state.mkdir()
+    (state / "recipes.json").write_text("live state")
+    config = tmp_path / "live.toml"
+    config.write_text("live config")
+    output = tmp_path / "live-output"
+    output.mkdir()
+    (output / "a.png").write_bytes(b"live image")
+    with pytest.raises(ValueError, match="different existing output"):
+        backup.restore_backup(backup_root, config, state, {"source": output})
+    assert (state / "recipes.json").read_text() == "live state"
+    assert config.read_text() == "live config"
+    assert (output / "a.png").read_bytes() == b"live image"
+
+
+def test_restore_rejects_corrupt_references_before_replacing_state(tmp_path):
+    backup_root = tmp_path / "backup"
+    (backup_root / "state" / "identity-references").mkdir(parents=True)
+    (backup_root / "config.toml").write_text("backup config")
+    (backup_root / "state" / "recipes.json").write_text("backup state")
+    reference = "0" * 32
+    (backup_root / "state" / "identity-references" / f"{reference}.png").write_bytes(b"invalid")
+    (backup_root / "manifest.json").write_text(json.dumps({
+        "schema": 1, "files": ["recipes.json"], "references": [reference],
+    }))
+    state = tmp_path / "live-state"
+    state.mkdir()
+    (state / "recipes.json").write_text("live state")
+    config = tmp_path / "live.toml"
+    config.write_text("live config")
+    with pytest.raises(ValueError, match="reference hash"):
+        backup.restore_backup(backup_root, config, state, {})
+    assert (state / "recipes.json").read_text() == "live state"
+    assert config.read_text() == "live config"
+
+
+def test_restore_rolls_back_state_and_config_if_commit_fails(tmp_path, monkeypatch):
+    backup_root = tmp_path / "backup"
+    (backup_root / "state").mkdir(parents=True)
+    (backup_root / "config.toml").write_text("backup config")
+    (backup_root / "state" / "recipes.json").write_text("backup state")
+    (backup_root / "manifest.json").write_text(json.dumps({"schema": 1, "files": ["recipes.json"]}))
+    state = tmp_path / "live-state"
+    state.mkdir()
+    (state / "recipes.json").write_text("live state")
+    config = tmp_path / "live.toml"
+    config.write_text("live config")
+    original = backup.os.replace
+    failed = False
+
+    def replace(source, target):
+        nonlocal failed
+        if target == config and not failed:
+            failed = True
+            raise OSError("simulated replacement failure")
+        return original(source, target)
+
+    monkeypatch.setattr(backup.os, "replace", replace)
+    with pytest.raises(OSError, match="simulated replacement failure"):
+        backup.restore_backup(backup_root, config, state, {})
+    assert (state / "recipes.json").read_text() == "live state"
+    assert config.read_text() == "live config"
+    assert not list(state.glob("*.restore-*"))
+
+
+def test_restore_rolls_back_database_sidecars_on_failure(tmp_path, monkeypatch):
+    backup_root = tmp_path / "backup"
+    (backup_root / "state").mkdir(parents=True)
+    (backup_root / "config.toml").write_text("backup config")
+    (backup_root / "state" / ".imago-submitted-job-queue.sqlite3").write_bytes(b"backup database")
+    (backup_root / "manifest.json").write_text(json.dumps({"schema": 1, "files": [".imago-submitted-job-queue.sqlite3"]}))
+    state = tmp_path / "live-state"
+    state.mkdir()
+    database = state / ".imago-submitted-job-queue.sqlite3"
+    database.write_bytes(b"live database")
+    wal = state / ".imago-submitted-job-queue.sqlite3-wal"
+    wal.write_bytes(b"live wal")
+    config = tmp_path / "live.toml"
+    config.write_text("live config")
+    original = backup.os.replace
+    failed = False
+
+    def replace(source, target):
+        nonlocal failed
+        if target == config and not failed:
+            failed = True
+            raise OSError("simulated replacement failure")
+        return original(source, target)
+
+    monkeypatch.setattr(backup.os, "replace", replace)
+    with pytest.raises(OSError, match="simulated replacement failure"):
+        backup.restore_backup(backup_root, config, state, {})
+    assert database.read_bytes() == b"live database"
+    assert wal.read_bytes() == b"live wal"
+    assert config.read_text() == "live config"
+
+
+def test_storage_warning_thresholds(tmp_path):
+    warning = backup.storage_status([tmp_path], warning_bytes=10**20, critical_bytes=0)
+    assert warning[0]["level"] == "warning"
+    critical = backup.storage_status([tmp_path], warning_bytes=10**20, critical_bytes=10**20)
+    assert critical[0]["level"] == "critical"
