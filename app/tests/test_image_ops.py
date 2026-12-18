@@ -239,7 +239,7 @@ def test_tiled_upscale_reuses_broadcast_feather_mask_without_output_drift():
     assert torch.equal(optimized, reference_tiled_upscale())
 
 
-def test_upscale_model_defaults_to_1024_and_retries_512_on_oom(monkeypatch):
+def test_upscale_model_defaults_to_aligned_tile_and_retries_halved_on_oom(monkeypatch):
     class IdentityUpscaler:
         scale = 1
 
@@ -250,7 +250,7 @@ def test_upscale_model_defaults_to_1024_and_retries_512_on_oom(monkeypatch):
 
     def fake_tiled_upscale(samples, _function, *, tile_x, tile_y, **_kwargs):
         attempted_tiles.append((tile_x, tile_y))
-        if tile_x == 1024:
+        if tile_x == upscale.DEFAULT_TILE:
             raise torch.cuda.OutOfMemoryError
         return samples
 
@@ -262,7 +262,10 @@ def test_upscale_model_defaults_to_1024_and_retries_512_on_oom(monkeypatch):
         IdentityUpscaler(), image, device="cpu"
     )
 
-    assert attempted_tiles == [(1024, 1024), (512, 512)]
+    assert attempted_tiles == [
+        (upscale.DEFAULT_TILE, upscale.DEFAULT_TILE),
+        (upscale.DEFAULT_TILE // 2, upscale.DEFAULT_TILE // 2),
+    ]
     assert torch.equal(output, image)
 
 
@@ -297,7 +300,7 @@ def test_upscale_retries_cpu_stitching_before_reducing_tile(monkeypatch):
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     image = torch.rand(1, 16, 16, 3)
     assert torch.equal(upscale.upscale_with_model(IdentityUpscaler(), image, device="cpu"), image)
-    assert attempts == [("cuda", 1024), ("cpu", 1024)]
+    assert attempts == [("cuda", upscale.DEFAULT_TILE), ("cpu", upscale.DEFAULT_TILE)]
 
 
 # --- TiledRedraw helpers -----------------------------------------------------------

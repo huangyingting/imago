@@ -98,7 +98,7 @@ def upscale_with_model(
     input_dtype = _model_dtype(upscale_model)
     uniform_tiles = (
         torch.device(device).type == "cuda"
-        and max(in_img.shape[2], in_img.shape[3]) >= tile
+        and max(in_img.shape[2], in_img.shape[3]) >= 512
     )
     tile_batch = (
         _transformer_tile_batch(architecture, device)
