@@ -195,6 +195,18 @@ describe("QueuePanel", () => {
     harness.unmount();
   });
 
+  it("offers promotion only for a completed draft", async () => {
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({jobs:[], counts:{queued:0,running:0,succeeded:1,failed:0}, next_cursor:null});
+    const promote = vi.spyOn(api, "promoteJob").mockResolvedValue({job:job({id:"final"})});
+    const harness = render(<QueuePanel acceptedJobs={[job({draft:true})]} revision={0} live status={status()} onOpenGallery={() => {}} />);
+    await harness.act(async () => { harness.container.querySelector<HTMLButtonElement>(".job-row__summary")?.click(); });
+    const button = [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "Make final");
+    expect(button).toBeDefined();
+    await harness.act(async () => { button?.click(); });
+    expect(promote).toHaveBeenCalledWith(job().id);
+    harness.unmount(); load.mockRestore(); promote.mockRestore();
+  });
+
   it("lists jobs as dense collapsed rows instead of cards", () => {
     const html = renderToString(
       <QueuePanel

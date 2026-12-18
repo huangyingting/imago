@@ -41,6 +41,7 @@ function isDraft(value: unknown): value is GenerationDraft {
   ) {
     return false;
   }
+  if ("draftOnly" in value && typeof value.draftOnly !== "boolean") return false;
   if (
     "identityEnabled" in value &&
     typeof value.identityEnabled !== "boolean"

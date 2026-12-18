@@ -114,6 +114,23 @@ class PerformanceRecorder:
         finally:
             self.record(kind, name, time.perf_counter() - started, outcome=outcome, **fields)
 
+    def estimate(self, model: str, width: int, height: int, batch: int = 1, *, draft: bool = False, finishing_only: bool = False) -> float | None:
+        with self._lock:
+            samples = {}
+            for (kind, name, *_), (tags, values) in self._groups.items():
+                if kind == "stage" and tags.get("clock") == "wall" and tags.get("model") == model and tags.get("width") == width and tags.get("height") == height and tags.get("batch") == batch and values:
+                    ordered = sorted(values)
+                    samples[name] = ordered[(len(ordered)-1)//2]
+        if draft:
+            samples = {name:value for name,value in samples.items() if name in {"text_encode","sampling","decode","base_sample","save"}}
+        if finishing_only:
+            samples = {name:value for name,value in samples.items() if name not in {"text_encode","sampling","decode","base_sample"}}
+        if not finishing_only and "base_sample" not in samples and "sampling" not in samples:
+            return None
+        if "sampling" in samples and "decode" in samples:
+            samples.pop("base_sample", None)
+        return sum(samples.values()) if samples else None
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             groups = []

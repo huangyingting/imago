@@ -11,6 +11,7 @@ import time
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Literal, Optional
@@ -126,6 +127,10 @@ class WorkflowConfig:
 
     # --- prompt ---
     prompt: Optional[str] = None
+    draft: bool = False
+    promote_job_id: str | None = None
+    promote_image: str | None = None
+    job_id: str | None = None
     negative_prompt: str = ""
     prompt_theme: Optional[str] = None
     prompt_index: Optional[int] = None
@@ -595,6 +600,19 @@ class PipelineOutOfMemoryError(RuntimeError):
     """A CUDA allocation failure annotated with the active pipeline stage."""
 
 
+class WorkflowCancelled(RuntimeError):
+    """A foreground job was cancelled at a safe stage boundary."""
+
+
+_CANCEL_REQUESTED: ContextVar[Callable[[], bool] | None] = ContextVar("workflow_cancel_requested", default=None)
+
+
+def _check_cancelled() -> None:
+    callback = _CANCEL_REQUESTED.get()
+    if callback is not None and callback():
+        raise WorkflowCancelled("cancelled by user")
+
+
 class _Timer:
     def __init__(self, sink: dict[str, float], name: str, device: torch.device | None = None, **tags):
         self.sink, self.name, self.tags = sink, name, tags
@@ -658,6 +676,7 @@ def _oom_message(stage: str, cfg: WorkflowConfig, width: int, height: int) -> st
 @contextmanager
 def _stage(timings: dict[str, float], name: str, cfg: WorkflowConfig,
            width: int, height: int):
+    _check_cancelled()
     device = torch.device(cfg.device)
     track_cuda = device.type == "cuda" and torch.cuda.is_available()
     nested = isinstance(timings, performance.StageTimings) and bool(timings._stack)
@@ -1408,7 +1427,8 @@ def _run_structure_control_workflow(
 
 def run_workflow(config: WorkflowConfig | None = None,
                  progress: Callable[[str], None] | None = None, *,
-                 output_writer: OutputWriter | None = None) -> WorkflowResult:
+                 output_writer: OutputWriter | None = None,
+                 cancel_requested: Callable[[], bool] | None = None) -> WorkflowResult:
     """Execute one GPU workflow without racing other resident-model tasks."""
     cfg = config or WorkflowConfig()
     if cfg.edit_enabled:
@@ -1427,12 +1447,17 @@ def run_workflow(config: WorkflowConfig | None = None,
             for image in cfg.style_reference_images
         ),
     )
-    with _INFERENCE_COORDINATOR.acquire():
-        try:
-            output = _run_workflow(cfg, progress, inputs=inputs)
-        except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError):
-            _release_cached_models()
-            raise
+    token = _CANCEL_REQUESTED.set(cancel_requested)
+    try:
+        with _INFERENCE_COORDINATOR.acquire():
+            try:
+                output = _run_workflow(cfg, progress, inputs=inputs)
+            except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError):
+                _release_cached_models()
+                raise
+        _check_cancelled()
+    finally:
+        _CANCEL_REQUESTED.reset(token)
     result = output.result
     if cfg.save and output_writer is not None:
         result.output_future = output_writer.submit(output)
@@ -1483,6 +1508,19 @@ def _run_workflow(config: WorkflowConfig | None = None,
 
     width, height = cfg.resolve_size()
     say(f"base resolution: {width}x{height}")
+    if cfg.promote_image:
+        if cfg.run_tiled_redraw or cfg.run_color_match:
+            raise ValueError("promotion cannot rerun tiled redraw or color matching")
+        with _stage(timings, "load_base", cfg, width, height):
+            with Image.open(cfg.promote_image) as source:
+                base = image_ops.pil_to_tensor(source)
+        if image_dimensions(base)[:2] != (width, height):
+            raise ValueError("draft base dimensions do not match the original job")
+        stages = {"base": base}
+        final = _run_dlss5(cfg, base, stages, timings, say, width, height, position="before-upscale")
+        final = _run_nondiffusion_enhancements(cfg, plan, final, stages, timings, say, width, height)
+        out_w, out_h, _ = image_dimensions(final)
+        return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=cfg.resolve_effective_prompt(), width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, {}, None, cfg.resolve_effective_prompt())
     if plan.render.strategy == "structure-control":
         return _run_structure_control_workflow(
             cfg,
@@ -1761,6 +1799,7 @@ def _save_workflow(output: _WorkflowOutput) -> None:
         result.paths = image_output.save_image_batch(
             result.image, cfg.output_dir, cfg.filename, cfg.subdir, cfg.extension,
             cfg.quality, cfg.time_format, metadata=meta, generation_manifest=manifest,
+            image_stage="base" if cfg.draft else "final",
         )
         if cfg.save_intermediates:
             saved = {_image_alias_key(result.image)}

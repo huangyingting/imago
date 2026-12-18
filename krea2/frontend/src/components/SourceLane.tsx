@@ -7,6 +7,7 @@ import { Tooltip } from "./Tooltip";
 
 interface SourceLaneProps {
   status: ServiceStatus | null;
+  onPause?: (paused: boolean) => void;
 }
 
 interface CurrentItem {
@@ -47,7 +48,7 @@ function describeItem(
  * Progress of the background source or theme lane, which submitted jobs
  * temporarily pre-empt.
  */
-export function SourceLane({ status }: SourceLaneProps) {
+export function SourceLane({ status, onPause }: SourceLaneProps) {
   const { locale, t } = useI18n();
   const queue = status?.queue ?? null;
   if (!status || !queue) {
@@ -90,6 +91,7 @@ export function SourceLane({ status }: SourceLaneProps) {
           {theme ? t("Theme queue") : t("Source queue")}
         </span>
 
+        {onPause && status.mode === "source" && <button type="button" className="text-button" onClick={() => onPause(!status.source_paused)}>{status.source_paused ? t("Resume source") : t("Pause source")}</button>}
         {preempted || waitingForIdle ? (
           <span className="lane__item lane__item--paused">
             <Pause size={12} aria-hidden="true" />

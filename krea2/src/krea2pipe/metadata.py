@@ -99,6 +99,9 @@ def build_generation_manifest(
     manifest = {
         "schema": SCHEMA,
         "schema_version": SCHEMA_VERSION,
+        "draft": cfg.draft,
+        **({"job_id": cfg.job_id} if cfg.job_id else {}),
+        **({"promoted_from": cfg.promote_job_id} if cfg.promote_job_id else {}),
         "profile": {
             "config_schema": cfg.config_schema,
             "name": cfg.pipeline_profile,

@@ -6,6 +6,7 @@ import base64
 import json
 import socket
 import threading
+from http.client import HTTPConnection
 from contextlib import AbstractContextManager
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,6 +21,7 @@ from krea2pipe.mcp_server import (
     McpHttpServer,
     base_dimensions,
     build_mcp_server,
+    transport_security,
 )
 
 
@@ -444,6 +446,26 @@ async def test_streamable_http_mcp_calls_local_api():
         "resolution": {"width": 1024, "height": 1024},
         "attempts": 0,
     }
+
+
+def test_mcp_alternate_loopback_rejects_foreign_host_and_origin():
+    policy = transport_security("127.0.0.2", 8790)
+    assert policy.enable_dns_rebinding_protection
+    assert policy.allowed_hosts == ["127.0.0.2:8790"]
+    assert policy.allowed_origins == ["http://127.0.0.2:8790"]
+    assert "[0:0:0:0:0:0:0:1]:8790" in transport_security("0:0:0:0:0:0:0:1", 8790).allowed_hosts
+    with StubApi() as api, McpHttpServer("127.0.0.2", _unused_port(), api_base_url=api.base_url) as service:
+        port = int(service.url.rsplit(":", 1)[1].split("/")[0])
+        body = json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/list"})
+        for host, origin, expected in ((f"127.0.0.2:{port}", None, 200), (f"attacker.example:{port}", None, 421), (f"127.0.0.2:{port}", "http://attacker.example", 403)):
+            connection = HTTPConnection("127.0.0.2", port, timeout=5)
+            headers = {"Host":host, "Content-Type":"application/json", "Accept":"application/json, text/event-stream"}
+            if origin: headers["Origin"] = origin
+            connection.request("POST", "/mcp", body, headers)
+            response = connection.getresponse()
+            assert response.status == expected
+            response.read()
+            connection.close()
 
 
 def test_streamable_http_startup_failure_is_fatal():
