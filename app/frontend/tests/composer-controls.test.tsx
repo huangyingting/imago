@@ -2382,7 +2382,7 @@ describe("Configuration sections", () => {
     const target = harness.container.querySelector<HTMLInputElement>("#model-upscale-resolution");
     await harness.act(() => setNativeValue(target!, "3072"));
     expect(harness.container.querySelector(".pipeline-summary")?.textContent).toContain("3072");
-    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Custom");
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Model upscale");
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.click());
     await harness.act(() => setNativeValue(harness.container.querySelector<HTMLInputElement>("#dlss5-intensity")!, "0.7"));
     await openMenu(harness, "dlss5-position");
@@ -2471,7 +2471,7 @@ describe("Configuration sections", () => {
     const factor = harness.container.querySelector<HTMLInputElement>("#blend-factor");
     expect(factor?.value).toBe("0.4");
     await harness.act(() => { if (factor) setNativeValue(factor, "0.65"); });
-    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Custom");
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("SeedVR2 + Blend");
     await harness.act(() => { if (factor) setNativeValue(factor, "0.4"); });
     expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("SeedVR2 + Blend");
     await harness.act(() => { if (factor) setNativeValue(factor, "0.65"); });
@@ -2479,7 +2479,7 @@ describe("Configuration sections", () => {
     await openMenu(harness, "blend-refiner-model");
     await chooseOption(harness, "None");
     await promptAndSubmit(harness);
-    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({ preset: "custom", blend: { enabled: true, factor: 0.65, refiner_model: null } });
+    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({ preset: "seedvr2-blend", revision: 1, blend: { enabled: true, factor: 0.65, refiner_model: null } });
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-seedvr2")?.click());
     expect(harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.checked).toBe(false);
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.click());
@@ -2490,14 +2490,14 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
-  it("keeps a 25% service default custom and restores the named 40% preset on selection", async () => {
+  it("keeps a 25% service default under its named type and loads 40% on selection", async () => {
     const defaults = structuredClone(DEFAULTS);
     defaults.enhancement = {
       ...ENHANCEMENT, preset: "custom", revision: undefined,
       blend: { ...ENHANCEMENT.blend, factor: 0.25 },
     };
     const harness = await mount(defaults);
-    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Custom");
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("SeedVR2 + Blend");
     expect(harness.container.querySelector<HTMLInputElement>("#blend-factor")?.value).toBe("0.25");
     await openMenu(harness, "pipeline-preset");
     await chooseOption(harness, "SeedVR2 + Blend");
@@ -2531,7 +2531,7 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
-  it("shows ColorMatch only for tiled-redraw flows and saves overrides as custom", async () => {
+  it("shows ColorMatch only for tiled-redraw flows and keeps that processing type when disabled", async () => {
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
@@ -2547,21 +2547,31 @@ describe("Configuration sections", () => {
     await harness.act(async () => colorMatch?.click());
     expect(
       harness.container.querySelector("#pipeline-preset")?.textContent,
-    ).toContain("Custom");
+    ).toContain("Tiled redraw");
 
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
-      preset: "custom",
+      preset: "tiled-redraw",
+      revision: 2,
       tiled_redraw: { enabled: true },
       color_match: { enabled: false },
     });
-    expect(submit.mock.calls[0]?.[0]?.enhancement).not.toHaveProperty(
-      "revision",
-    );
 
     await openMenu(harness, "pipeline-preset");
     await chooseOption(harness, "SeedVR2 + Blend");
     expect(harness.container.querySelector("#color-match-enabled")).toBeNull();
+    harness.unmount();
+  });
+
+  it("uses Custom only when manually combined primary stages have no named type", async () => {
+    const harness = await mount();
+    await openMenu(harness, "pipeline-preset");
+    await chooseOption(harness, "Maximum detail");
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Maximum detail");
+    await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.click());
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Custom");
+    await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.click());
+    expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("Maximum detail");
     harness.unmount();
   });
 
@@ -2982,7 +2992,7 @@ describe("Composer rail density", () => {
       "Check anatomy and retry",
       "Automatic tonal correction",
       "Storage format",
-      "Output processing",
+      "Processing type",
     ]));
     const sections = [
       ...harness.container.querySelectorAll(".settings-section"),

@@ -63,7 +63,7 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/generationSpec";
-import { composeVisualRelayModes, isActiveVisualRelayMode, localizedImageError, matchingEnhancementPreset, matchingSize, remapFraming, sizeKey, visualRelayHint } from "../features/studio/domain/presentation";
+import { composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, localizedImageError, matchingEnhancementType, matchingSize, remapFraming, sizeKey, visualRelayHint } from "../features/studio/domain/presentation";
 import {
   MAX_MULTILINE_PROMPT_BYTES,
   planPromptQueue,
@@ -454,7 +454,7 @@ function CreateViewComponent({
     [locale],
   );
   const visualRelayPresets = options?.visual_relay_presets;
-  const selectedEnhancementPreset = matchingEnhancementPreset(options?.enhancement?.presets ?? [], values);
+  const selectedEnhancementPreset = matchingEnhancementType(options?.enhancement?.presets ?? [], values);
   const carriedPresetSizes = options?.enhancement?.presets
     .map((preset) => preset.sizes)
     .find(
@@ -692,7 +692,12 @@ function CreateViewComponent({
             visualRelayMode: "off",
             ...(withoutCfg ? { negativePrompt: "" } : {}),
             ...(latestValuesRef.current.tiledRedrawEnabled
-              ? { tiledRedrawEnabled: false, enhancementPreset: "custom", enhancementRevision: "" }
+              ? {
+                  tiledRedrawEnabled: false, colorMatchEnabled: false,
+                  ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
+                    ...latestValuesRef.current, tiledRedrawEnabled: false, colorMatchEnabled: false,
+                  }),
+                }
               : {}),
           },
         });
@@ -726,6 +731,7 @@ function CreateViewComponent({
     [
       defaults?.params.decode_vae,
       deploymentSizes,
+      options?.enhancement?.presets,
       options?.model_backends,
       selectedBackend,
       sizes,
@@ -769,12 +775,11 @@ function CreateViewComponent({
             loras: values.loras.filter(({ name }) =>
               styleReferenceCompatiblePaths.has(name)
             ),
-            enhancementPreset: values.tiledRedrawEnabled
-              ? "custom"
-              : values.enhancementPreset,
-            enhancementRevision: values.tiledRedrawEnabled
-              ? ""
-              : values.enhancementRevision,
+            ...(values.tiledRedrawEnabled
+              ? enhancementTypeFields(options?.enhancement?.presets ?? [], {
+                  ...values, tiledRedrawEnabled: false, colorMatchEnabled: false,
+                })
+              : {}),
             tiledRedrawEnabled: false,
             colorMatchEnabled: false,
           },
@@ -801,6 +806,7 @@ function CreateViewComponent({
     },
     [
       c,
+      options?.enhancement?.presets,
       styleReferenceAvailable,
       styleReferenceCompatiblePaths,
       values,
@@ -1367,11 +1373,9 @@ function CreateViewComponent({
 
   const setEnhancementFields = (updates: Partial<GenerationFormValues>) => {
     const next = { ...values, ...updates };
-    const preset = matchingEnhancementPreset(options?.enhancement?.presets ?? [], next);
     dispatchForm({ type: "patch-fields", values: {
       ...updates,
-      enhancementPreset: preset?.id ?? "custom",
-      enhancementRevision: preset ? String(preset.revision) : "",
+      ...enhancementTypeFields(options?.enhancement?.presets ?? [], next),
     } });
     setSubmitError(null);
   };
@@ -3405,11 +3409,11 @@ function CreateViewComponent({
                   </Field>
                   <Field
                     id="pipeline-preset"
-                    label={c("Output processing")}
+                    label={c("Processing type")}
                     inline
                     error={displayedError("tiledRedrawEnabled")}
                     hint={c(
-                      "Choose how the generated image is processed before delivery.",
+                      "Choose a processing type, then adjust its parameters.",
                     )}
                     className="field--wide"
                   >
@@ -3433,7 +3437,7 @@ function CreateViewComponent({
                                 value: "custom",
                                 label: c("Custom"),
                                 hint: c(
-                                  "Stage settings differ from every preset",
+                                  "This combination of stages has no named processing type.",
                                 ),
                               },
                             ]
