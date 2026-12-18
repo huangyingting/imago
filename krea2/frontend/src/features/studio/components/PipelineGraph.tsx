@@ -12,10 +12,10 @@ interface GraphNode {
 interface GraphEdge { source: string; target: string; port: string }
 interface PositionedNode extends GraphNode { x: number; y: number }
 
-const WIDTH = 158;
-const HEIGHT = 70;
-const GAP = 42;
-const PAD = 12;
+const WIDTH = 108;
+const HEIGHT = 62;
+const GAP = 16;
+const PAD = 8;
 
 function graphNodes(render?: StageGraph, finish?: StageGraph, stages: Array<{ id: string }> = [], program?: StageGraph) {
   const nodes = new Map<string, GraphNode>();
@@ -109,8 +109,10 @@ export function PipelineGraph({ render, finish, stages, program, selected, onSel
   };
   for (const node of nodes.values()) depth(node.id);
   const rows = new Map<number, number>();
-  const positioned: PositionedNode[] = Array.from(nodes.values()).map((node) => {
-    const level = levels.get(node.id) ?? 0;
+  const stageLevels = Array.from(nodes.values()).filter((node) => node.kind === "stage").map((node) => levels.get(node.id) ?? 0);
+  const offset = stageLevels.length ? Math.min(...stageLevels) : 0;
+  const positioned: PositionedNode[] = Array.from(nodes.values()).filter((node) => node.kind === "stage").map((node) => {
+    const level = (levels.get(node.id) ?? 0) - offset;
     const row = rows.get(level) ?? 0; rows.set(level, row + 1);
     return { ...node, x: PAD + level * (WIDTH + GAP), y: PAD + row * (HEIGHT + 18) };
   });
@@ -133,7 +135,7 @@ export function PipelineGraph({ render, finish, stages, program, selected, onSel
           const skip = (levels.get(target.id) ?? 0) - (levels.get(source.id) ?? 0) > 1;
           const lane = height - 10 - (index % 3) * 6;
           const path = skip ? `M${x1} ${y1} C${x1 + 20} ${y1},${x1 + 20} ${lane},${x1 + GAP / 2} ${lane} L${x2 - GAP / 2} ${lane} C${x2 - 20} ${lane},${x2 - 20} ${y2},${x2} ${y2}` : `M${x1} ${y1} C${x1 + GAP / 2} ${y1},${x2 - GAP / 2} ${y2},${x2} ${y2}`;
-          return <path key={`${edge.source}-${edge.target}-${edge.port}`} data-source={edge.source} data-target={edge.target} data-port={edge.port} d={path} markerEnd="url(#pipeline-graph-arrow)" />;
+          return <path key={`${edge.source}-${edge.target}-${edge.port}`} data-source={edge.source} data-target={edge.target} data-port={edge.port} data-skip={skip} d={path} markerEnd="url(#pipeline-graph-arrow)" />;
         })}
       </svg>
       {positioned.map((node) => <article key={node.id} className="pipeline-graph__node" data-stage={node.stage} data-kind={node.kind} data-selected={selected === node.stage} style={{ left: node.x, top: node.y, width: WIDTH, height: HEIGHT }} title={Object.keys(node.inputs).join(", ")} tabIndex={node.kind === "stage" && onSelect ? 0 : undefined} onClick={() => node.kind === "stage" && onSelect?.(node.stage)} onKeyDown={(event) => { if (node.kind === "stage" && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onSelect?.(node.stage); } }}>

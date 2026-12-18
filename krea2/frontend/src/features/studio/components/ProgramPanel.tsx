@@ -26,9 +26,8 @@ export function ProgramPanel({ plan, busy, error, model, onSelect, text: c }: {
   const node = graph?.nodes.find((item) => item.stage === selected);
   const outputs = graph?.nodes.filter((item) => Object.values(item.inputs).some((ref) => ref.node === node?.id)) ?? [];
   return <section className="program-panel" aria-label={c("Program")}>
-    <header className="program-panel__header"><div><span>{c("Studio")}</span><h2>{c("Program")}</h2></div><small>{busy ? c("Updating plan…") : plan ? c("Live plan") : c("Not previewed")}</small></header>
+    <header className="program-panel__header"><div><span>{c("Studio")}</span><h2>{c("Program")}</h2></div><div className="program-panel__actions"><small>{busy ? c("Updating plan…") : plan ? c("Live plan") : c("Not previewed")}</small><button type="button" className="button button--secondary" aria-expanded={catalogOpen} aria-controls="program-model-catalog" onClick={() => void openCatalog()}>{c("Model library")}</button></div></header>
     {error && <p className="program-panel__error" role="alert">{error}</p>}
-    <button type="button" className="button button--secondary" aria-expanded={catalogOpen} aria-controls="program-model-catalog" onClick={() => void openCatalog()}>{c("Model library")}</button>
     {catalogOpen && <div id="program-model-catalog" className="program-panel__catalog">
       {catalogError && <p className="program-panel__error" role="alert">{catalogError}</p>}
       {catalog && <><p>{catalog.root}</p><ul>{catalog.models.map((entry) => <li key={entry.id} data-selected={entry.model === model}><strong>{entry.name}</strong><span>{entry.selectable ? c("Available") : entry.installed ? c("Installed") : c("Missing assets")}</span>{entry.missing.length > 0 && <small>{entry.missing.join(", ")}</small>}{entry.license.id && <small>{entry.license.id}</small>}</li>)}</ul></>}
