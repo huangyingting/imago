@@ -10,13 +10,17 @@ sudo .venv/bin/python deploy/migrate-imago.py
 sudo deploy/install-imago-service.sh
 ```
 
-The migration stops and disables `krea2pipe.service`, renames `/data/krea2` to
-`/data/imago`, updates the active release symlink and configuration, checkpoints
-and renames SQLite state, rewrites prompt profile directives, renames LoRA
-sidecars, and updates embedded generation metadata without changing image
-pixels. It refuses conflicting source and target paths. The ComfyUI model root
-is unchanged. Training data moves separately from `/data/krea2-training` to
-`/data/imago-training` when present.
+The migration stops and disables `krea2pipe.service` before moving data, then
+removes its systemd unit and `/usr/local/libexec/krea2pipe-service` after a
+successful migration. It renames `/data/krea2` to `/data/imago`, updates the
+active release symlink and configuration, checkpoints and renames SQLite state,
+rewrites prompt profile directives, renames LoRA sidecars, and updates embedded
+generation metadata without changing image pixels. It refuses conflicting
+source and target paths. The ComfyUI model root is unchanged. Training data
+moves separately from `/data/krea2-training` to `/data/imago-training` when
+present. If data was already migrated, rerun the script to remove the old
+service; add `--skip-images` to skip the already-migrated image scan. Use
+`--skip-service` to leave service management untouched.
 
 Browser drafts, theme, gallery density, and selected comparisons are stored in
 browser storage, so the server cannot migrate them. Once, on the Imago origin,
