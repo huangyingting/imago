@@ -845,6 +845,45 @@ def test_enhancement_preset_is_normalized_and_snapshotted(tmp_path):
     assert render.run_blend is False
 
 
+def test_processing_type_keeps_named_stages_when_parameters_change():
+    base = WorkflowConfig()
+    configured = replace(base, blend_factor=0.25)
+    current = JobEnhancement.from_config(configured)
+    assert (current.preset, current.revision, current.blend.factor) == ("seedvr2-blend", 1, 0.25)
+    changed = JobEnhancement.from_json({
+        "preset": "custom",
+        "blend": {"factor": 0.65, "refiner_model": None},
+        "seedvr2": {"resolution": 3072},
+    }, configured)
+    assert (changed.preset, changed.revision) == ("seedvr2-blend", 1)
+    assert changed.blend.factor == 0.65
+    assert changed.blend.refiner_model is None
+    assert changed.seedvr2.resolution == 3072
+    restored = JobEnhancement.from_json(changed.as_json(), base)
+    assert restored == changed
+
+
+def test_processing_type_distinguishes_primary_stages_not_optional_color():
+    base = WorkflowConfig()
+    tiled = JobEnhancement.from_json({
+        "preset": "tiled-redraw", "revision": 2,
+        "color_match": {"enabled": False},
+    }, base)
+    assert (tiled.preset, tiled.revision, tiled.color_match.enabled) == ("tiled-redraw", 2, False)
+    historical = JobEnhancement.from_json({"preset": "tiled-redraw", "revision": 1}, base)
+    assert (historical.preset, historical.revision, historical.color_match.enabled) == ("tiled-redraw", 1, False)
+    maximum = JobEnhancement.from_json({
+        "preset": "tiled-redraw-seedvr2-blend", "revision": 2,
+        "color_match": {"enabled": False},
+    }, base)
+    assert (maximum.preset, maximum.revision, maximum.color_match.enabled) == ("tiled-redraw-seedvr2-blend", 2, False)
+    custom = JobEnhancement.from_json({
+        "tiled_redraw": {"enabled": True}, "seedvr2": {"enabled": True},
+        "blend": {"enabled": False},
+    }, base)
+    assert (custom.preset, custom.revision) == ("custom", None)
+
+
 def test_job_can_enable_neutral_tonal_balancing():
     parameters = JobParameters.from_json({"tonal_balance": True})
 

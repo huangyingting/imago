@@ -74,7 +74,7 @@ export function PipelineControls({ values, options, onChange, onStage, onBlur, e
       {field("blend-factor", "blendFactor", "Conventional detail", <div className="generation-settings__steps">
         <input id="blend-factor" className="slider" type="range" min="0" max="1" step="0.05" value={values.blendFactor} onChange={(event) => onChange("blendFactor", event.target.value)} onBlur={() => onBlur("blendFactor")} aria-invalid={Boolean(errorFor("blendFactor"))} />
         <output htmlFor="blend-factor">{Math.round(Number(values.blendFactor) * 100)}%</output>
-      </div>, "0 keeps SeedVR2; 1 uses all conventional detail. 0.4 is the default.")}
+      </div>, "0 keeps SeedVR2; 1 uses all conventional detail. The selected type supplies the initial value.")}
       {select("blend-mode", "blendMode", "Blend mode", choices(enhancement?.blend_modes, values.blendMode))}
       <StudioDisclosure id="blend-models" title={c("Blend models")}>
         {select("blend-upscale-model", "blendUpscaleModel", "Blend upscaler", upscalers(values.blendUpscaleModel))}

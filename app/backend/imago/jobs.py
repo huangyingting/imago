@@ -590,8 +590,9 @@ class JobDLSS5:
 
 @dataclass(frozen=True)
 class JobEnhancement:
-    """Normalized per-job configuration for the fixed enhancement pipeline."""
+    """Processing type and independently editable parameters for a job."""
 
+    # The wire field is named preset; its value identifies the processing type.
     preset: str
     revision: int | None
     tiled_redraw: JobTiledRedraw
@@ -658,7 +659,7 @@ class JobEnhancement:
     @classmethod
     def from_config(cls, cfg: WorkflowConfig) -> JobEnhancement:
         value = cls._from_config(cfg)
-        matched = value.matching_preset()
+        matched = value.matching_type(value.preset, value.revision)
         return replace(
             value,
             preset=matched[0] if matched else "custom",
@@ -1010,33 +1011,41 @@ class JobEnhancement:
                 ),
             ),
         )
-        matched = normalized.matching_preset()
+        matched = normalized.matching_type(preset, revision)
         return replace(
             normalized,
             preset=matched[0] if matched else "custom",
             revision=matched[1] if matched else None,
         )
 
-    def matching_preset(self) -> tuple[str, int] | None:
-        candidate = self._matching_json()
-        for name in enhancement_preset_names():
+    def _processing_type(self) -> tuple[bool, bool, bool, bool]:
+        return (
+            self.model_upscale.enabled,
+            self.tiled_redraw.enabled,
+            self.seedvr2.enabled,
+            self.blend.enabled,
+        )
+
+    def matching_type(
+        self, preferred: str | None = None, revision: int | None = None,
+    ) -> tuple[str, int] | None:
+        names = enhancement_preset_names()
+        if preferred is not None and preferred in names:
+            preset = get_enhancement_preset(preferred, revision or None)
+            if self._from_config(_apply_enhancement_values(
+                WorkflowConfig(), resolve_enhancement_preset(preferred, preset.revision),
+                preset=preferred, revision=preset.revision,
+            ))._processing_type() == self._processing_type():
+                return preferred, preset.revision
+        for name in names:
             preset = get_enhancement_preset(name)
             defaults = _apply_enhancement_values(
-                WorkflowConfig(),
-                resolve_enhancement_preset(name, preset.revision),
-                preset=name,
-                revision=preset.revision,
+                WorkflowConfig(), resolve_enhancement_preset(name, preset.revision),
+                preset=name, revision=preset.revision,
             )
-            if self._from_config(defaults)._matching_json() == candidate:
+            if self._from_config(defaults)._processing_type() == self._processing_type():
                 return name, preset.revision
         return None
-
-    def _matching_json(self) -> dict[str, Any]:
-        payload = self._stage_json()
-        payload.pop("dlss5")
-        payload["tiled_redraw"].pop("seed")
-        payload["seedvr2"].pop("seed")
-        return payload
 
     def _stage_json(self) -> dict[str, Any]:
         return {
