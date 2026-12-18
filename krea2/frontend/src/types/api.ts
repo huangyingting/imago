@@ -30,19 +30,8 @@ export interface HealthResponse {
   ready: boolean;
 }
 
-export type Sampler =
-  | "dpm_2_ancestral"
-  | "dpmpp_2s_ancestral"
-  | "dpmpp_sde_gpu"
-  | "er_sde"
-  | "euler"
-  | "euler_ancestral"
-  | "exp_heun_2_x0"
-  | "heun"
-  | "heunpp2"
-  | "res_multistep"
-  | "sa_solver_pece";
-export type Scheduler = "beta" | "normal" | "sgm_uniform" | "simple" | "moss";
+export type Sampler = string;
+export type Scheduler = string;
 export type OutputFormat = "png" | "jpg" | "webp";
 export type VisualRelayMode = "off" | "fast" | "fidelity";
 
@@ -193,7 +182,7 @@ export interface EnhancementSettings {
 
 export type PerformanceMode = "standard" | "fast";
 export type VariationMode = "stable" | "explore";
-export type MossWorkflow = "standard" | "two-pass";
+export type MossWorkflow = string;
 export type RestorationMode =
   | "off"
   | "smart-sharpen"
@@ -206,6 +195,7 @@ export interface JobSubmitParams {
   performance_mode?: PerformanceMode;
   variation_mode?: VariationMode;
   moss_workflow?: MossWorkflow;
+  workflow?: string;
   width?: number;
   height?: number;
   steps?: number;
@@ -253,6 +243,7 @@ export interface JobSubmission {
   };
   control?: ImageControlReference;
   style_reference?: StyleReferenceRequest;
+  edit?: { source: string; mode: string; mask?: string; strength?: number };
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -274,6 +265,7 @@ export interface JobRequest {
   };
   control?: ImageControlReference;
   style_reference?: StyleReferenceRequest;
+  edit?: { source: string; mode: string; mask?: string; strength?: number };
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -348,6 +340,27 @@ export interface SizePresetOption {
   orientation: "square" | "portrait" | "landscape";
 }
 
+export interface WorkflowOption {
+  id: string;
+  label: string;
+  description: string;
+  steps?: number | null;
+  sampler?: string | null;
+  scheduler?: string | null;
+}
+
+export interface ModelComposerPolicy {
+  steps_min: number;
+  steps_max: number;
+  fixed_steps?: number | null;
+  workflow_param?: string | null;
+  workflow_label: string;
+  workflow_hint: string;
+  workflows: WorkflowOption[];
+  steps_hint: string;
+  steps_hints: Record<string, string>;
+}
+
 export interface ModelBackend {
   id: string;
   family: string;
@@ -366,6 +379,11 @@ export interface ModelBackend {
   sampling_profile?: string;
   default_sampler: Sampler;
   default_scheduler: Scheduler;
+  composer?: ModelComposerPolicy;
+  edit_modes?: string[];
+  edit_mask?: boolean;
+  edit_preserve_unedited?: boolean;
+  render_stages?: string[];
   lora_formats: string[];
   sizes?: SizePresetOption[];
   resolution: {

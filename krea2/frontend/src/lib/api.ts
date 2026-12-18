@@ -422,6 +422,17 @@ export const api = {
     );
   },
 
+  capabilities(signal?: AbortSignal): Promise<{ schema: number; models: Record<string, import("../types/api").ModelBackend>; stages: Record<string, unknown> }> {
+    return requestJson("/v1/capabilities", { signal });
+  },
+
+  previewGeneration(payload: JobSubmission, signal?: AbortSignal): Promise<{ valid: boolean; plan: { fingerprint: string; finish: Array<{ id: string }> } }> {
+    return requestJson("/v1/generation/validate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: serializeJobSubmission(payload), signal,
+    });
+  },
+
   submitJob(
     payload: JobSubmission,
     signal?: AbortSignal,
@@ -432,6 +443,10 @@ export const api = {
       body: serializeJobSubmission(payload),
       signal,
     });
+  },
+
+  uploadEditReference(image: Blob, kind: "source" | "mask", signal?: AbortSignal): Promise<IdentityReferenceResponse> {
+    return requestJson(`/v1/edit-references?kind=${kind}`, { method: "POST", headers: { "Content-Type": image.type }, body: image, signal });
   },
 
   uploadIdentityReference(

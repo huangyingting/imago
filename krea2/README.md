@@ -13,8 +13,9 @@ prompt ─▶ Krea 2 txt2img (2048²) ──────────────
                                                    4096² JPEG
 ```
 
-Model weights are loaded from the configurable `model-root` directory in their
-original `safetensors` / `.pth` format. Absolute checkpoint paths are also
+Model weights are loaded from the configurable `model-root` directory (default
+`/data/krea2/models`; `/data/ComfyUI/models` may remain as a compatibility
+link) in their original `safetensors` / `.pth` format. Absolute checkpoint paths are also
 accepted, and no conversion or external workflow runtime is required.
 
 ---
@@ -54,14 +55,14 @@ Install the pinned official bundle (about 26 GiB) with:
 ```bash
 cd krea2
 uv sync
-uv run python tools/download_moss_image.py --model-root /data/ComfyUI/models
+uv run python tools/download_moss_image.py --model-root /data/krea2/models
 ```
 
 Components use the same shared library categories as Krea, not a private
 Hugging Face snapshot nested inside a checkpoint directory:
 
 ```text
-/data/ComfyUI/models/
+/data/krea2/models/
   diffusion_models/moss_image_sft/          # config, index, transformer shards
   text_encoders/moss_image_qwen35_9b/       # config, index, encoder shards
   text_encoders/moss_image_tokenizer/      # tokenizer and chat template
@@ -183,7 +184,7 @@ is available as the `moss_image_dmd` backend. Install its pinned `lora.safetenso
 (about 1.1 GiB) alongside the official base bundle:
 
 ```bash
-uv run python tools/download_moss_image.py --variant dmd --model-root /data/ComfyUI/models
+uv run python tools/download_moss_image.py --variant dmd --model-root /data/krea2/models
 ```
 
 Select **moss_image_sft_dmd** in Studio, or apply the CLI profile
@@ -1644,7 +1645,7 @@ journalctl -u krea2pipe -f
 ```
 
 The installer runs the service as `azadmin`, configures
-`/data/ComfyUI/models` as the model root, and enables the systemd service.
+`/data/krea2/models` as the model root, and enables the systemd service.
 Application code and its locked environment occupy alternating
 `/data/krea2/releases/release-a` and `release-b` slots; the
 `/data/krea2/current` symlink selects the active release. Configuration,
@@ -1666,7 +1667,7 @@ upgrade, without replacing existing evaluations; conflicting destinations
 stop the installer before it changes output. Pass `--no-start` to
 install or update the service without starting it. The deployment script
 targets a Debian/Ubuntu systemd host; the `azadmin` account and
-`/data/ComfyUI/models` must already exist.
+`/data/krea2/models` must already exist.
 
 Deployment does not change the selected pipeline unless requested. To switch
 profiles after installing the new code:
@@ -2624,7 +2625,10 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
-| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, one mutually exclusive managed conditioning request (`identity`, depth `control`, or one/two ordered `style_reference.images` ids), and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
+| `GET /v1/capabilities` | Model-specific composer policies and shared typed finish ports. |
+| `POST /v1/generation/validate` | Preview the same plan as submission without enqueueing or loading models; `/v1/plans/preview` is an alias. |
+| `POST /v1/edit-references?kind=source\|mask` | Upload a lossless source or mask for generic editing; existing `/v1/identity-references/{id}` URLs can read either. |
+| `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, one mutually exclusive managed conditioning request (`identity`, depth `control`, one/two ordered `style_reference.images` ids, or adapter-declared `edit` with `source`, `mode`, optional `mask` and `strength`), and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `DELETE /v1/jobs/{id}` | Cancel a still-queued job; HTTP 409 once it is running or finished |

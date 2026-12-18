@@ -19,6 +19,7 @@ from .backends.render_planning import (
     compile_standard_render,
 )
 from .loaders import LoraCatalogEntry
+from .stages import RENDER_SPECS, StageGraph, finish_graph, render_graph
 
 
 PLAN_SCHEMA = 2
@@ -114,6 +115,21 @@ class CapabilityContract:
             "required_assets": list(self.required_assets),
         }
 
+
+SHARED_FINISH_CAPABILITIES = {
+    item.capability_id: item for item in (
+        CapabilityContract(f"finish.{name}", 1, "finish", description)
+        for name, description in (
+            ("model-upscale", "Direct model upscale to the output size"),
+            ("seedvr2", "SeedVR2 neural upscaling"),
+            ("blend", "Conventional detail blend"),
+            ("cleanup", "Edge-aware final cleanup"),
+            ("restoration", "Selectable same-resolution restoration"),
+            ("tonal-balance", "Neutral final tonal balance"),
+            ("dlss5", "DLSS5NR same-resolution enhancement"),
+        )
+    )
+}
 
 KREA2_CAPABILITIES = {
     item.capability_id: item
@@ -215,15 +231,9 @@ KREA2_CAPABILITIES = {
             for name, description in (
                 ("tiled-redraw", "Tiled latent redraw"),
                 ("color-match", "Base-to-redraw color matching"),
-                ("model-upscale", "Direct model upscale to the output size"),
-                ("seedvr2", "SeedVR2 neural upscaling"),
-                ("blend", "Conventional detail blend"),
-                ("cleanup", "Edge-aware final cleanup"),
-                ("restoration", "Selectable same-resolution restoration"),
-                ("tonal-balance", "Neutral final tonal balance"),
-                ("dlss5", "DLSS5NR same-resolution enhancement"),
             )
         ),
+        *SHARED_FINISH_CAPABILITIES.values(),
     )
 }
 
@@ -261,13 +271,10 @@ MOSS_IMAGE_CAPABILITIES = {
         exact_sampler="er_sde", exact_scheduler="beta", exact_steps=25,
         allows_creative_adapters=False,
     ),
+    **SHARED_FINISH_CAPABILITIES,
     **{
         key: KREA2_CAPABILITIES[key]
-        for key in (
-            "guidance.none", "guidance.cfg", "finish.model-upscale",
-            "finish.seedvr2", "finish.blend", "finish.cleanup",
-            "finish.restoration", "finish.tonal-balance", "finish.dlss5",
-        )
+        for key in ("guidance.none", "guidance.cfg")
     },
 }
 MOSS_IMAGE_DMD_CAPABILITIES = {
@@ -345,11 +352,12 @@ def unregister_capabilities(backend_id: str) -> None:
 
 def capabilities_for(backend_id: str) -> dict[str, CapabilityContract]:
     try:
-        return _CAPABILITY_TABLES[backend_id]
+        table = _CAPABILITY_TABLES[backend_id]
     except KeyError:
         raise ValueError(
             f"no capability contracts registered for backend {backend_id!r}"
         ) from None
+    return {**SHARED_FINISH_CAPABILITIES, **table}
 
 
 @dataclass(frozen=True)
@@ -363,9 +371,11 @@ class GenerationIntent:
     performance: str = "standard"
     variation: str = "stable"
     reference_roles: tuple[str, ...] = ()
+    task: str = "text_to_image"
 
     def as_json(self) -> dict[str, Any]:
         return {
+            "task": self.task,
             "canvas": {"width": self.width, "height": self.height},
             "seed": str(self.seed),
             "batch_size": self.batch_size,
@@ -555,6 +565,7 @@ class RenderPlan:
 class FinishStagePlan:
     stage_id: str
     revision: int = 1
+    position: str | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {"id": self.stage_id, "revision": self.revision}
@@ -600,6 +611,19 @@ class ExecutionPlan:
     schema: int = PLAN_SCHEMA
     fingerprint: str = field(init=False)
 
+    @property
+    def finish_graph(self) -> StageGraph:
+        return finish_graph(self.finish)
+
+    @property
+    def render_graph(self) -> StageGraph:
+        from .backends.registry import UnknownBackend, descriptor_for
+        try:
+            stages = descriptor_for(self.render.foundation.backend_id).render_stages
+        except UnknownBackend:
+            stages = ("conditioning", "sample")
+        return render_graph(stages, self.intent.reference_roles)
+
     def __post_init__(self) -> None:
         payload = self.as_json(include_fingerprint=False)
         canonical = json.dumps(
@@ -635,7 +659,9 @@ class ExecutionPlan:
                 for capability_id in self.capability_ids
             ],
             "render": self.render.as_json(),
+            "render_graph": self.render_graph.as_json(),
             "finish": [stage.as_json() for stage in self.finish],
+            "finish_graph": self.finish_graph.as_json(),
             "reviews": [gate.as_json() for gate in self.reviews],
             "delivery": self.delivery.as_json(),
         }
@@ -645,7 +671,7 @@ class ExecutionPlan:
 
 
 def _capability_revision(backend_id: str, capability_id: str) -> int | None:
-    contract = _CAPABILITY_TABLES.get(backend_id, {}).get(capability_id)
+    contract = _CAPABILITY_TABLES.get(backend_id, {}).get(capability_id) or SHARED_FINISH_CAPABILITIES.get(capability_id)
     return contract.revision if contract is not None else None
 
 
@@ -706,7 +732,7 @@ def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
         ("dlss5", cfg.run_dlss5 and cfg.dlss5_position == "final"),
     )
     return tuple(
-        FinishStagePlan(stage_id)
+        FinishStagePlan(stage_id, position=cfg.dlss5_position if stage_id == "dlss5" else None)
         for stage_id, is_enabled in enabled
         if is_enabled
     )
@@ -723,6 +749,8 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
         raise ValueError(
             f"unsupported variation mode {plan.intent.variation!r}"
         )
+    plan.finish_graph.validate()
+    plan.render_graph.validate(RENDER_SPECS)
     if not plan.render.denoise.phases:
         raise ValueError("denoise program must contain at least one phase")
     expected_start = 0
@@ -846,6 +874,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
             cfg.performance_mode,
             cfg.variation_mode,
             roles,
+            "edit" if getattr(cfg, "edit_source_image", None) else "text_to_image",
         ),
         render=RenderPlan(
             strategy,

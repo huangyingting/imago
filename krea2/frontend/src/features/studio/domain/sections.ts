@@ -6,7 +6,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
     id: "settings-generation",
     fields: [
       "performanceMode", "variationMode", "mossWorkflow", "model", "decodeVae",
-      "steps", "sampler", "scheduler", "cfg",
+      "steps", "sampler", "scheduler", "cfg", "editMode", "editSource", "editMask", "editStrength",
     ],
   },
   {

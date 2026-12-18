@@ -79,6 +79,7 @@ JOB_REQUEST_FIELDS = frozenset(
         "identity",
         "control",
         "style_reference",
+        "edit",
         "output",
     }
 )
@@ -88,6 +89,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "performance_mode",
         "variation_mode",
         "moss_workflow",
+        "workflow",
         "width",
         "height",
         "steps",
@@ -1155,6 +1157,7 @@ class JobParameters:
     performance_mode: str | None = None
     variation_mode: str | None = None
     moss_workflow: str | None = None
+    workflow: str | None = None
     width: int | None = None
     height: int | None = None
     steps: int | None = None
@@ -1216,6 +1219,12 @@ class JobParameters:
                     f"params.{name} must be one of: {allowed}"
                 )
             normalized[name] = selected
+
+        if "workflow" in value:
+            workflow = _text(value["workflow"], "params.workflow")
+            if len(workflow) > 64 or not all(ch.isalnum() or ch in "-_" for ch in workflow):
+                raise InvalidJobRequest("params.workflow must be a model workflow ID")
+            normalized["workflow"] = workflow
 
         for name in ("width", "height"):
             if name in value:
@@ -1457,6 +1466,17 @@ class JobParameters:
             )
             if "cfg" not in descriptor.guidance_modes:
                 updates["negative_prompt"] = ""
+        selected_descriptor = descriptor_for(selected_backend)
+        if self.workflow is not None:
+            options = selected_descriptor.composer.workflows
+            if not options or self.workflow not in {option.id for option in options}:
+                raise InvalidJobRequest(f"model {selected_model!r} does not support workflow {self.workflow!r}")
+            if selected_descriptor.composer.workflow_param == "moss_workflow":
+                if self.moss_workflow is not None and self.moss_workflow != self.workflow:
+                    raise InvalidJobRequest("params.workflow and params.moss_workflow disagree")
+                updates["moss_workflow"] = self.workflow
+            else:
+                updates["workflow"] = self.workflow
         selected_workflow = self.moss_workflow or updates.get("moss_workflow", base.moss_workflow)
         if selected_backend == "moss_image" and (
             selected_workflow != base.moss_workflow
@@ -1599,6 +1619,7 @@ class JobParameters:
             "performance_mode": plan.intent.performance,
             "variation_mode": plan.intent.variation,
             **({"moss_workflow": cfg.moss_workflow} if plan.render.foundation.backend_id == "moss_image" else {}),
+            **({"workflow": cfg.workflow} if cfg.workflow != "standard" else {}),
             "width": width,
             "height": height,
             "steps": denoise.steps,
@@ -1791,6 +1812,69 @@ class JobIdentityReferences:
 
 
 @dataclass(frozen=True)
+class JobImageEdit:
+    source: str
+    mode: str = "instruction"
+    mask: str | None = None
+    strength: float = 1.0
+
+    @classmethod
+    def from_json(cls, value: object) -> JobImageEdit | None:
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise InvalidJobRequest("edit must be a JSON object")
+        unknown = set(value) - {"source", "mode", "mask", "strength"}
+        if unknown:
+            raise InvalidJobRequest(f"unknown edit field: {sorted(unknown)[0]}")
+        source = _text(value.get("source"), "edit.source")
+        mode = _text(value.get("mode", "instruction"), "edit.mode")
+        mask = _text(value["mask"], "edit.mask") if value.get("mask") is not None else None
+        strength = _number(value.get("strength", 1.0), "edit.strength")
+        if not 0 <= strength <= 1:
+            raise InvalidJobRequest("edit.strength must be between 0 and 1")
+        return cls(source, mode, mask, strength)
+
+    def as_json(self) -> dict:
+        return {"source": self.source, "mode": self.mode, "strength": self.strength,
+                **({"mask": self.mask} if self.mask else {})}
+
+    def apply(self, cfg: WorkflowConfig, resolve: Callable[[str], os.PathLike]) -> WorkflowConfig:
+        from .backends.registry import descriptor_for
+        from .bundles import backend_for_model
+        from PIL import Image
+
+        descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
+        if self.mode not in descriptor.edit_modes:
+            raise InvalidJobRequest(f"model {cfg.dit_model_name!r} does not support edit mode {self.mode!r}")
+        if self.mask and not descriptor.edit_mask:
+            raise InvalidJobRequest(f"model {cfg.dit_model_name!r} does not support edit masks")
+        if self.mode == "inpaint" and not self.mask:
+            raise InvalidJobRequest("inpaint requires edit.mask")
+        try:
+            source = resolve(self.source)
+            mask = resolve(self.mask) if self.mask else None
+            if mask is not None:
+                with Image.open(source) as source_image, Image.open(mask) as mask_image:
+                    if source_image.size != mask_image.size:
+                        raise InvalidJobRequest("edit mask dimensions must match the source image")
+        except (InvalidIdentityReference, OSError, ValueError) as exc:
+            if isinstance(exc, InvalidJobRequest):
+                raise
+            raise InvalidJobRequest(str(exc)) from exc
+        cfg = replace(cfg, edit_source_image=os.fspath(source), edit_mask_image=os.fspath(mask) if mask else None,
+                      edit_mode=self.mode, edit_strength=self.strength)
+        if descriptor.family == "krea2" and self.mode == "identity":
+            cfg = cfg.with_identity_references(source)
+            try:
+                validate_settings(cfg)
+                validate_identity_edit_models(cfg)
+            except (OSError, ValueError) as exc:
+                raise InvalidJobRequest(str(exc)) from exc
+        return cfg
+
+
+@dataclass(frozen=True)
 class JobStyleReferences:
     """One or two uploaded images used for Style Reference conditioning."""
 
@@ -1977,6 +2061,7 @@ class SubmittedJob:
     result_paths: tuple[str, ...]
     error: str | None
     request_schema_version: int | None = None
+    edit: JobImageEdit | None = None
 
     @staticmethod
     def _timestamp(value: int | None) -> str | None:
@@ -2000,6 +2085,8 @@ class SubmittedJob:
             request["control"] = self.control.as_json()
         if self.style_reference is not None:
             request["style_reference"] = self.style_reference.as_json()
+        if self.edit is not None:
+            request["edit"] = self.edit.as_json()
         if self.output_subdir or self.output_format:
             request["output"] = {"subdir": self.output_subdir}
             if self.output_format:
@@ -2115,6 +2202,7 @@ class _PreparedSubmission:
     output_format: str | None
     config_snapshot: dict[str, Any] | None
     request_json: str
+    edit: JobImageEdit | None = None
 
 
 class SubmittedJobQueue:
@@ -2328,6 +2416,9 @@ class SubmittedJobQueue:
                 reference_id = control.get("image")
                 if isinstance(reference_id, str):
                     reference_ids.add(reference_id)
+            edit = request.get("edit")
+            if isinstance(edit, dict):
+                reference_ids.update(edit[role] for role in ("source", "mask") if isinstance(edit.get(role), str))
             style_reference = request.get("style_reference")
             if isinstance(style_reference, dict):
                 images = style_reference.get("images")
@@ -2357,6 +2448,16 @@ class SubmittedJobQueue:
             identity_resolver,
             default_output,
         )[0]
+
+    def preview(
+        self, request: object, base_config: WorkflowConfig,
+        identity_resolver: Callable[[str], os.PathLike] | None = None,
+        default_output: tuple[str, str | None] | None = None,
+    ) -> dict[str, Any]:
+        prepared = self._prepare_submission(request, base_config, identity_resolver, default_output, False, False)
+        cfg = _restore_config(prepared.config_snapshot)
+        plan = resolve_execution_plan(cfg)
+        return {"valid": True, "request": json.loads(prepared.request_json), "plan": plan.as_json()}
 
     def submit_if_idle(
         self,
@@ -2428,12 +2529,13 @@ class SubmittedJobQueue:
         style_reference = JobStyleReferences.from_json(
             payload.get("style_reference")
         )
+        edit = JobImageEdit.from_json(payload.get("edit"))
         if sum(
             item is not None
-            for item in (identity, control, style_reference)
+            for item in (identity, control, style_reference, edit)
         ) > 1:
             raise InvalidJobRequest(
-                "identity, control, and style_reference are mutually exclusive"
+                "identity, control, style_reference, and edit are mutually exclusive"
             )
         raw_output = payload.get("output")
         if default_output is not None:
@@ -2488,6 +2590,10 @@ class SubmittedJobQueue:
                 render_config,
                 validate_resources=payload.get("enhancement") is not None,
             )
+            if edit is not None:
+                if identity_resolver is None:
+                    raise InvalidJobRequest("image edit is unavailable in this service")
+                render_config = edit.apply(render_config, identity_resolver)
             if identity is not None:
                 if identity_resolver is None:
                     raise InvalidJobRequest(
@@ -2589,6 +2695,7 @@ class SubmittedJobQueue:
             or identity is not None
             or control is not None
             or style_reference is not None
+            or edit is not None
             or output_subdir
             or output_format is not None
         ):
@@ -2616,6 +2723,7 @@ class SubmittedJobQueue:
                     if style_reference is not None
                     else None
                 ),
+                **({"edit": edit.as_json()} if edit is not None else {}),
                 "output": {
                     "subdir": output_subdir,
                     "format": output_format,
@@ -2636,6 +2744,7 @@ class SubmittedJobQueue:
             output_format=output_format,
             config_snapshot=config_snapshot,
             request_json=request_json,
+            edit=edit,
         )
 
     def submit_many(
@@ -2706,6 +2815,7 @@ class SubmittedJobQueue:
                         result_paths=(),
                         error=None,
                         request_schema_version=JOB_REQUEST_SCHEMA_VERSION,
+                        edit=item.edit,
                     )
                 )
             if before_commit is not None:
@@ -3258,6 +3368,7 @@ class SubmittedJobQueue:
             ),
             error=row["error"],
             request_schema_version=schema_version,
+            edit=JobImageEdit.from_json(request.get("edit")),
         )
 
 

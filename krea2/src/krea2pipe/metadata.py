@@ -461,6 +461,11 @@ def build_generation_manifest(
                 "color_space": "cielab-d65",
             },
         },
+        **({"edit": {
+            "mode": cfg.edit_mode, "strength": cfg.edit_strength,
+            "source": dict(edit_reference_ids.get("source", {})) if edit_reference_ids else {},
+            "mask": dict(edit_reference_ids.get("mask", {})) if edit_reference_ids else {},
+        }} if cfg.edit_source_image else {}),
         "output": {
             "format": cfg.extension,
             "quality": cfg.quality,

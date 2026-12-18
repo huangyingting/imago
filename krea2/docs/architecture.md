@@ -598,11 +598,18 @@ catalog supplies backend identity and component paths; planning uses declared or
 template metadata without requiring installed weights. Existence and compatibility
 checks belong to preflight.
 
-This is a backend/storage integration, not the full image-program redesign.
-The existing flat `WorkflowConfig`, Studio authoring model, queue, output
-handling, and Krea-specific reference programs remain intact. No Z-Image or
-Qwen-Image runtime is registered. A typed `GenerationRequest` union, generic
-image-program graph, and replacement Studio are outside this scope.
+`WorkflowConfig` remains the compatibility boundary for TOML, recipes and old
+jobs. Rendering adapters now consume typed `RenderInputs` (conditioning,
+workflow, sampling, guidance and edit intent); `RenderRequest.cfg` is retained
+only as a legacy object. Shared finishing is compiled to a typed `StageGraph`
+with explicit image ports and dependencies, while the original finish list and
+ordered executor remain available to existing consumers. Studio reads a
+versioned composer policy from the backend descriptor and can preview a plan
+without enqueueing. Generic image editing is available only when an adapter
+explicitly declares edit modes and mask support; Krea's existing Identity Edit
+is a separate compatibility mode, and MOSS currently declares no editing.
+No Z-Image or Qwen-Image runtime is registered, and arbitrary graph editing is
+not exposed.
 
 ```mermaid
 flowchart TB
@@ -618,6 +625,31 @@ flowchart TB
     B1 & B2 & B3 --> F[Existing ordered finishing stages]
     F --> M[Manifest with backend identity and component hashes]
 ```
+
+### Model library ownership and extension points
+
+The canonical root is `/data/krea2/models`; `/data/ComfyUI/models` is an
+optional compatibility symlink, not an application dependency. The migration
+script `krea2/deploy/migrate-model-root.py` renames the directory on one
+filesystem, preserves inode identity, links the legacy path and updates TOML;
+`--dry-run` checks safety and `--rollback` reverses the rename. Provisioning and
+systemd use the owned root. `loaders.resolve_model` also retargets legacy
+absolute asset paths when their category matches the requested role.
+
+A backend declares `required_roles`, supported tasks and edit modes, mask and
+unedited-region capabilities, and a `ComposerPolicy` (steps, workflow choices,
+sampling overrides and translated hint keys). Shared finish specs live in
+`stages.py`, not in Krea's capability table. New adapters register their own
+conditioning/denoise contracts and reuse shared finish specs. Unknown known
+checkpoint architectures without a registered backend fail explicitly.
+
+`GET /v1/capabilities` returns model policies and typed finish ports.
+`POST /v1/generation/validate` (alias `/v1/plans/preview`) compiles the same job
+request used by submission without persisting a job or loading models. Generic
+`edit` requests use `source`, `mode`, optional `mask` and `strength`; upload
+source/mask through `POST /v1/edit-references?kind=source|mask`. The managed
+store retains edit geometry and alpha, protects queued/running inputs, and
+writes edit hashes and mode to output provenance.
 
 ### Backend seam
 

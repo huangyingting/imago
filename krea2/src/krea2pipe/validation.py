@@ -308,6 +308,15 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         if not isinstance(value, bool):
             raise ValueError(f"{option} must be true or false")
     descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
+    if cfg.edit_source_image:
+        if cfg.edit_mode not in descriptor.edit_modes:
+            raise ValueError(f"model does not support edit mode {cfg.edit_mode!r}")
+        if cfg.edit_mask_image and not descriptor.edit_mask:
+            raise ValueError("model does not support edit masks")
+        if cfg.edit_mode == "inpaint" and not cfg.edit_mask_image:
+            raise ValueError("inpaint requires an edit mask")
+        if not 0 <= cfg.edit_strength <= 1:
+            raise ValueError("edit strength must be between 0 and 1")
     if "krea2_negative" in descriptor.guidance_modes:
         validate_negative_prompt(cfg.negative_prompt)
     loaders.normalize_model_root(cfg.model_root)

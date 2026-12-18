@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from .base import BackendDescriptor, LicensePolicy, ResolutionPolicy
+from .base import BackendDescriptor, ComposerPolicy, LicensePolicy, ResolutionPolicy, WorkflowOption
 
 KREA2_DESCRIPTOR = BackendDescriptor(
     backend_id="krea2",
@@ -16,6 +16,9 @@ KREA2_DESCRIPTOR = BackendDescriptor(
     latent_channels=16,
     latent_downsample=8,
     max_references={"edit": 2, "style_reference": 2, "structure_control": 1},
+    edit_modes=("identity",),
+    required_roles=("dit", "text_encoder", "vae"),
+    render_stages=("conditioning", "sampling", "decode"),
     resolution=ResolutionPolicy(
         multiple=8,
         task_max_pixels={"visual_relay": 4_300_000, "structure_control": 4_300_000},
@@ -35,6 +38,7 @@ KREA2_DESCRIPTOR = BackendDescriptor(
     default_scheduler="simple",
     default_steps=8,
     default_cfg=1,
+    composer=ComposerPolicy(steps_min=6, steps_max=12),
     lora_families=("krea2",),
     lora_formats=(
         "peft_transformer", "native_diffusion_model", "kohya_lora_unet", "lokr",
@@ -67,7 +71,17 @@ MOSS_IMAGE_DESCRIPTOR = BackendDescriptor(
     default_scheduler="moss",
     default_steps=50,
     default_cfg=3,
+    composer=ComposerPolicy(
+        workflow_param="moss_workflow", workflow_label="MOSS workflow",
+        workflow_hint="Standard is unchanged. Two-pass is experimental and does not replace existing recipes.",
+        workflows=(WorkflowOption("standard", "Standard"),
+                   WorkflowOption("two-pass", "Two-pass (experimental)", steps=25, sampler="er_sde", scheduler="beta")),
+        steps_hint="MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.",
+        steps_hints={"two-pass": "Experimental: 12 coarse steps, 2x latent resize, then 16 refinement steps. Requested size is the refined image size."},
+    ),
     minimum_cfg=1,
+    required_roles=("dit", "text_encoder", "tokenizer", "vae"),
+    render_stages=("conditioning", "sampling", "decode"),
     lora_families=(),
     lora_formats=(),
     license=LicensePolicy(
@@ -88,8 +102,26 @@ MOSS_IMAGE_DMD_DESCRIPTOR = replace(
     schedulers=("moss",),
     default_steps=8,
     default_cfg=1,
+    composer=ComposerPolicy(fixed_steps=8, steps_hint="MOSS DMD: 8 steps, no CFG, Euler, shift 5."),
+    required_roles=("dit", "text_encoder", "tokenizer", "vae", "adapter"),
     lora_formats=(),
 )
+
+def composer_for_model(descriptor: BackendDescriptor, model: str) -> dict:
+    policy = descriptor.composer
+    if descriptor.family != "moss_image" or descriptor.variant == "dmd":
+        return policy.as_json()
+    from ..moss_profiles import standard_moss_profile
+
+    profile = standard_moss_profile(model)
+    hints = {"official-v2": "MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.",
+             "moody-v2": "Moody MOSS V2: 25 steps, CFG 3, Euler, beta schedule, 3 MP.",
+             "pornmaster-v2": "PornMaster MOSS V2: 25 steps, CFG 2.5, ER-SDE, simple schedule, 1 MP."}
+    workflows = tuple(replace(option, sampler=profile.sampler, scheduler=profile.scheduler)
+                      if option.id == "standard" else option for option in policy.workflows)
+    return replace(policy, fixed_steps=profile.steps if profile.fixed_steps else None,
+                   workflows=workflows, steps_hint=hints.get(profile.profile_id, policy.steps_hint)).as_json()
+
 
 BUILTIN_DESCRIPTORS = {
     descriptor.backend_id: descriptor

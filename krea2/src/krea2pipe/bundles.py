@@ -420,6 +420,8 @@ def backend_for_model(model_root: str, model: str | None) -> str:
             f"{model} has the {family} architecture but its variant is unknown; "
             "declare a model bundle with the correct backend before using it",
         )
+    if family and not candidates:
+        raise BundleError("model.backend_unavailable", f"{model} is a {family} checkpoint but no backend is registered for it")
     return candidates[0] if candidates else "krea2"
 
 
@@ -473,7 +475,8 @@ def generate(manifest_text: str) -> dict[str, Any]:
     manifest = yaml.safe_load(manifest_text)
     assets = {
         asset["destination"]: asset
-        for asset in manifest.get("comfyui_model_assets", [])
+        for asset in (*manifest.get("model_assets", []), *manifest.get("comfyui_model_assets", []),
+                      *manifest.get("lora_assets", []), *manifest.get("comfyui_lora_assets", []))
     }
     bundles = []
     seen = set()
@@ -506,7 +509,7 @@ def generate(manifest_text: str) -> dict[str, Any]:
         roles = [component["role"] for component in components]
         if roles.count("dit") != 1:
             raise ValueError(f"bundle {entry['id']!r} needs exactly one dit")
-        for role in REQUIRED_ROLES.get(entry["backend"], ("dit",)):
+        for role in entry.get("required_roles", REQUIRED_ROLES.get(entry["backend"], ("dit",))):
             if role not in roles:
                 raise ValueError(f"bundle {entry['id']!r} lacks {role}")
         model = entry.get("model")
