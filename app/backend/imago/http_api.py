@@ -218,6 +218,13 @@ _UPSCALE_MODEL_PRESENTATION = {
             "and source-preserving work."
         ),
     },
+    "1x-SuperScale_RPLKSR_S.safetensors": {
+        "label": "SuperScale 1x · Clean clarity refiner",
+        "description": (
+            "Clean 1x micro-clarity refiner (~1.7s at 4K) without skin spots "
+            "or grid artifacts."
+        ),
+    },
     "4xNomosWebPhoto_RealPLKSR.pth": {
         "label": "NomosWebPhoto · Fast photo",
         "description": (
@@ -235,6 +242,13 @@ _BLEND_PRESETS: tuple[dict[str, Any], ...] = (
         "refiner_model": None,
     },
     {
+        "id": "fast-natural-skin-refined",
+        "label": "Fast natural skin + 1x clarity",
+        "description": "Adds clean 1x clarity refinement (~3s total) without spots or grid artifacts.",
+        "upscale_model": "4x-UltraSharpV2_Lite.pth",
+        "refiner_model": "1x-SuperScale_RPLKSR_S.safetensors",
+    },
+    {
         "id": "fast-2x-smooth",
         "label": "Fast 2x smooth",
         "description": "Native 2x upscale (~1–2s) with smooth skin transitions.",
@@ -247,6 +261,13 @@ _BLEND_PRESETS: tuple[dict[str, Any], ...] = (
         "description": "Dedicated portrait model for soft, filmic human skin (~20s).",
         "upscale_model": "4xFaceUpDAT.pth",
         "refiner_model": None,
+    },
+    {
+        "id": "portrait-filmic-refined",
+        "label": "Portrait filmic skin + 1x clarity",
+        "description": "Soft filmic portrait skin with clean 1x clarity refinement (~22s).",
+        "upscale_model": "4xFaceUpDAT.pth",
+        "refiner_model": "1x-SuperScale_RPLKSR_S.safetensors",
     },
     {
         "id": "portrait-crisp",

@@ -8,7 +8,7 @@ import torch
 from torch import Tensor
 from tqdm.auto import tqdm
 
-from .image_ops import count_upscale_tiles, resize_bhwc, tiled_upscale
+from .image_ops import count_upscale_tiles, resize_lanczos_bchw, tiled_upscale
 from .resolution import longest_side_dimensions
 
 logger = logging.getLogger(__name__)
@@ -31,8 +31,12 @@ def upscale_to_resolution(
     width, height = longest_side_dimensions(
         image.shape[2], image.shape[1], resolution
     )
-    hires = upscale_with_model(model, image, device=device)
-    return resize_bhwc(hires, "lanczos", width, height, "disabled")
+    return upscale_with_model(
+        model,
+        image,
+        device=device,
+        output_size=(width, height),
+    )
 
 
 def _stitch_device(image: Tensor, scale: float, device: str) -> str:
@@ -52,6 +56,7 @@ def upscale_with_model(
     tile: int = DEFAULT_TILE,
     overlap: int = 32,
     device: str = "cuda",
+    output_size: tuple[int, int] | None = None,
 ) -> Tensor:
     """BHWC [0,1] -> BHWC [0,1] upscaled by ``upscale_model.scale``."""
     architecture = getattr(getattr(upscale_model, "architecture", None), "id", None)
@@ -88,4 +93,11 @@ def upscale_with_model(
             torch.cuda.empty_cache()
             if tile < 128:
                 raise
-    return s.clamp_(min=0, max=1.0).movedim(-3, -1).cpu()
+    s.clamp_(min=0, max=1.0)
+    if output_size is not None:
+        target_w, target_h = output_size
+        if s.shape[-1] != target_w or s.shape[-2] != target_h:
+            resized = resize_lanczos_bchw(s, target_w, target_h)
+            del s
+            s = resized
+    return s.movedim(-3, -1).cpu()
