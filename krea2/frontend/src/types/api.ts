@@ -361,6 +361,24 @@ export interface ModelComposerPolicy {
   steps_hints: Record<string, string>;
 }
 
+export interface StageRef {
+  node: string;
+  port: string;
+}
+
+export interface StageGraph {
+  inputs: Record<string, string>;
+  nodes: Array<{ id: string; stage: string; revision: number; inputs: Record<string, StageRef> }>;
+  outputs: Record<string, StageRef>;
+}
+
+export interface GenerationPlanPreview {
+  fingerprint: string;
+  finish: Array<{ id: string }>;
+  render_graph?: StageGraph;
+  finish_graph?: StageGraph;
+}
+
 export interface ModelBackend {
   id: string;
   family: string;

@@ -426,7 +426,7 @@ export const api = {
     return requestJson("/v1/capabilities", { signal });
   },
 
-  previewGeneration(payload: JobSubmission, signal?: AbortSignal): Promise<{ valid: boolean; plan: { fingerprint: string; finish: Array<{ id: string }> } }> {
+  previewGeneration(payload: JobSubmission, signal?: AbortSignal): Promise<{ valid: boolean; plan: import("../types/api").GenerationPlanPreview }> {
     return requestJson("/v1/generation/validate", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: serializeJobSubmission(payload), signal,
