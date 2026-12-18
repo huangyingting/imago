@@ -604,9 +604,18 @@ export function canonicalRecipeFingerprint(
   values: GenerationFormValues | StudioGenerationSpec,
 ): string {
   const spec = "version" in values ? values : generationSpecFromForm(values);
+  const { edit: _edit, ...persistent } = spec;
+  const workflow =
+    spec.render.workflow && spec.render.workflow !== "standard"
+      ? spec.render.workflow
+      : undefined;
   return JSON.stringify({
-    ...spec,
+    ...persistent,
     prompt: { ...spec.prompt, positive: "" },
+    render: {
+      ...spec.render,
+      workflow,
+    },
     mode: {
       ...spec.mode,
       visualRelay: {

@@ -712,6 +712,9 @@ class RecipeStore:
             resolved,
             validate_resources=validate_resources,
         )
+        output_format = recipe.settings.get("output", {}).get("format")
+        if output_format is not None:
+            resolved = replace(resolved, extension=output_format)
         validate_lora_trigger_policy(
             resolved,
             allow_missing_required={

@@ -525,6 +525,7 @@ export interface GenerationDefaults {
     performance_mode?: PerformanceMode;
     variation_mode?: VariationMode;
     moss_workflow?: MossWorkflow;
+    workflow?: string;
     width: number;
     height: number;
     steps: number;
@@ -562,6 +563,7 @@ export interface RecipeSettings {
     performance_mode?: PerformanceMode;
     variation_mode?: VariationMode;
     moss_workflow?: MossWorkflow;
+    workflow?: string;
     width: number;
     height: number;
     steps: number;

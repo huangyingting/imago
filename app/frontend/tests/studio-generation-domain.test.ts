@@ -330,6 +330,9 @@ describe("canonicalRecipeFingerprint", () => {
     const changed = {
       ...FORM,
       prompt: "a different prompt",
+      workflow: "standard",
+      editMode: "instruction",
+      editSource: "abc",
       visualRelaySourcePreset: "custom",
       visualRelayTargetPreset: "renamed-catalog-entry",
     };
