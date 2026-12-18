@@ -108,6 +108,10 @@ def normalize_model_root(model_root: str) -> str:
     return os.path.normpath(root)
 
 
+def canonical_lora_name(name: str) -> str:
+    return _QUEUED_LORA_PATH_ALIASES.get(name, name)
+
+
 def resolve_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT) -> str:
     """Resolve an asset relative to the owned root, including legacy root aliases."""
     if not isinstance(name, str) or not name:
@@ -122,7 +126,7 @@ def resolve_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT) ->
                     return os.path.join(root, relative)
         return name
     if kind == "loras":
-        name = _QUEUED_LORA_PATH_ALIASES.get(name, name)
+        name = canonical_lora_name(name)
     return os.path.join(root, kind, name)
 
 

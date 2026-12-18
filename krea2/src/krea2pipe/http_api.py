@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from . import blend, color_match, sampling, visual_relay
+from . import blend, color_match, performance, sampling, visual_relay
 from .config import prune_recipe_generation_settings
 from .comparisons import (
     ComparisonNotFoundError,
@@ -64,6 +64,7 @@ from .events import (
     encode as encode_event,
 )
 from .favorites import FavoriteStore
+from .image_catalog_index import GalleryIndex
 from .image_description import (
     CONTENT_TYPES_BY_FORMAT as IMAGE_DESCRIPTION_FORMATS,
     MAX_UPLOAD_BYTES as MAX_IMAGE_DESCRIPTION_BYTES,
@@ -119,7 +120,7 @@ from .validation import (
 )
 
 if TYPE_CHECKING:
-    from .workflow import WorkflowConfig
+    from .workflow import OutputWriter, WorkflowConfig
 
 logger = logging.getLogger(__name__)
 
@@ -706,6 +707,26 @@ class ImageCatalog:
         # for dimensions. Searches then operate on revision-keyed documents.
         self._search_documents: dict[str, tuple[str, str]] = {}
         self._search_index_lock = threading.Lock()
+        try:
+            self._index: GalleryIndex | None = GalleryIndex(state_dir)
+            for row in self._index.load():
+                root = self.output_roots.get(row["origin"])
+                relative = Path(row["relative"])
+                if root is None or relative.is_absolute() or ".." in relative.parts or not relative.parts:
+                    continue
+                record = ImageRecord(
+                    row["id"], row["origin"], row["relative"], root / relative,
+                    row["width"], row["height"], row["format"], row["device"],
+                    row["inode"], row["size"], row["mtime"], row["ctime"],
+                )
+                if record.revision != row["revision"]:
+                    continue
+                self._records[record.image_id] = record
+                if row["document"] is not None:
+                    self._search_documents[record.image_id] = (record.revision, row["document"])
+        except (OSError, sqlite3.Error) as exc:
+            self._index = None
+            logger.warning("gallery index unavailable; filesystem reconciliation remains authoritative: %s", exc)
         self._reconciled_at = 0.0
         self._direct_update_at = 0.0
         self._scan_incomplete = False
@@ -836,6 +857,22 @@ class ImageCatalog:
             self._warm_queue.clear()
             self._backfill_queue = iter(())
             self._backfill_pending = False
+
+    def _sync_index(self, records: Iterable[ImageRecord], removed: Iterable[str] = ()) -> None:
+        if self._index is None:
+            return
+        rows = []
+        for record in records:
+            with self._lock:
+                document = self._search_documents.get(record.image_id)
+            rows.append((record.image_id, record.revision, record.origin, record.relative_path,
+                         record.width, record.height, record.image_format, record.device,
+                         record.inode, record.size, record.mtime_ns, record.ctime_ns,
+                         document[1] if document is not None and document[0] == record.revision else None))
+        try:
+            self._index.update(rows, removed)
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("could not update gallery index; filesystem reconciliation remains authoritative: %s", exc)
 
     @staticmethod
     def _image_id(relative_path: str, origin: str = "source") -> str:
@@ -1122,6 +1159,7 @@ class ImageCatalog:
                     if invalidations == self._invalidations else 0.0
                 )
                 self._mutations.clear()
+                changed = [record for key, record in discovered.items() if before.get(key) is not record]
                 for image_id in obsolete:
                     current = discovered.get(image_id)
                     for cache in (self._search_documents, self._manifest_cache):
@@ -1130,6 +1168,7 @@ class ImageCatalog:
                             current is None or cached[0] != current.revision
                         ):
                             cache.pop(image_id, None)
+            self._sync_index(changed, obsolete)
             self._remove_thumbnails_many(obsolete)
 
     def invalidate(self) -> None:
@@ -1149,6 +1188,7 @@ class ImageCatalog:
         filesystem changes.
         """
         published: list[str] = []
+        indexed: list[ImageRecord] = []
         obsolete: set[str] = set()
         with self._lock:
             had_snapshot = self._reconciled_at > 0.0
@@ -1192,6 +1232,7 @@ class ImageCatalog:
                 if previous is not record:
                     self._changed_locked(record.image_id)
                 self._records[record.image_id] = record
+                indexed.append(record)
                 if self._visible_in_gallery(record):
                     published.append(record.image_id)
             if complete and had_snapshot:
@@ -1202,6 +1243,7 @@ class ImageCatalog:
                 self._reconciled_at = 0.0
                 self._direct_update_at = 0.0
         # Encoding must never hold the catalog lock.
+        self._sync_index(indexed)
         self._remove_thumbnails_many(obsolete)
         if published:
             self.warm_thumbnails(published)
@@ -1302,7 +1344,9 @@ class ImageCatalog:
                 manifest = self._manifest_for_record(record)
             except (OSError, ValueError):
                 manifest = None
-            return self._document_for_record(record, manifest)
+            document = self._document_for_record(record, manifest)
+            self._sync_index((record,))
+            return document
 
     def search(
         self,
@@ -1657,6 +1701,7 @@ class ImageCatalog:
 
     def delete(
         self, image_id: str, *, _reconcile: bool = True, _cleanup: bool = True,
+        _index_sync: bool = True,
     ) -> ImageRecord:
         while True:
             record = self.get(image_id, _reconcile=_reconcile)
@@ -1673,6 +1718,8 @@ class ImageCatalog:
                 self._changed_locked(image_id)
                 self._direct_update_at = time.monotonic()
                 break
+        if _index_sync:
+            self._sync_index((), (image_id,))
         if _cleanup:
             self._remove_thumbnails(image_id)
         return record
@@ -1693,7 +1740,7 @@ class ImageCatalog:
             image_id = record.image_id
             try:
                 record = self.delete(
-                    image_id, _reconcile=False, _cleanup=False,
+                    image_id, _reconcile=False, _cleanup=False, _index_sync=False,
                 )
             except ImageNotFoundError:
                 missing.append(image_id)
@@ -1702,6 +1749,7 @@ class ImageCatalog:
                 failed.append(image_id)
             else:
                 deleted.append(record.image_id)
+        self._sync_index((), deleted)
         self._remove_thumbnails_many(deleted)
         return deleted, missing, failed
 
@@ -1909,6 +1957,8 @@ class RuntimeStatus:
         self._readiness_error: str | None = None
         self._last_outputs: list[str] = []
         self._observer: Callable[[str, dict[str, Any]], None] | None = None
+        self._token = 0
+        self.output_writer: OutputWriter | None = None
 
     def set_observer(
         self,
@@ -1952,11 +2002,32 @@ class RuntimeStatus:
 
     def begin(self, current: dict[str, Any], stage: str = "preparing") -> None:
         with self._lock:
+            self._token += 1
             self._state = "running"
             self._stage = stage
             self._current = dict(current)
             self._last_error = None
         self._notify("started")
+
+    def current_token(self) -> int:
+        with self._lock:
+            return self._token
+
+    def finish_output(self, paths: list[str], token: int) -> None:
+        with self._lock:
+            current = token == self._token
+            if current:
+                self._state = "idle"
+                self._stage = None
+                self._current = None
+            self._last_outputs = list(paths)
+        self._notify("completed" if current else "outputs", {"outputs": list(paths)})
+
+    def fail_output(self, error: BaseException, token: int) -> None:
+        with self._lock:
+            if token != self._token:
+                return
+        self.job_failed(error)
 
     def set_prompt(self, prompt: str) -> None:
         with self._lock:
@@ -2269,7 +2340,7 @@ class HttpApiServer:
     def _publish_status(self, reason: str, payload: dict[str, Any]) -> None:
         snapshot = dict(payload)
         outputs = snapshot.pop("outputs", None)
-        if reason == "completed":
+        if reason in {"completed", "outputs"}:
             registered = bool(outputs) and self.catalog.register_output_paths(
                 outputs
             )
@@ -2282,7 +2353,7 @@ class HttpApiServer:
                         "completed outputs could not be registered directly"
                     )
         self.events.publish("status", snapshot)
-        if reason == "completed" and outputs:
+        if reason in {"completed", "outputs"} and outputs:
             self.events.publish(
                 "images",
                 {"outputs": list(outputs), "count": len(outputs)},
@@ -3143,6 +3214,11 @@ class HttpApiServer:
                                 "status does not accept query parameters"
                             )
                         self._json(HTTPStatus.OK, runtime.snapshot())
+                        return
+                    if target.path == "/v1/performance":
+                        if target.query:
+                            raise InvalidImageRequest("performance does not accept query parameters")
+                        self._json(HTTPStatus.OK, performance.PERFORMANCE.snapshot())
                         return
                     if target.path == "/v1/defaults":
                         if target.query:

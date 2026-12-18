@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import Tensor, nn
 
+from ... import performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
 from ...memory_admission import GIB, weights_reservation
@@ -138,20 +139,22 @@ class MossRuntime:
             from ...models.moss_image import MOSSImageTransformer
             from ...lora import load_lora_file
 
-            if self.models.dit.is_file():
-                from .checkpoint import load_checkpoint
+            with performance.PERFORMANCE.measure("model_load", "moss_image:dit", model=self.models.dit.name):
+                if self.models.dit.is_file():
+                    from .checkpoint import load_checkpoint
 
-                model = load_checkpoint(
-                    self.models.dit, dtype=self.models.dtype, device=self.models.device,
-                    int8_backend=self.models.int8_backend,
-                    fp8_backend=self.models.fp8_backend,
-                )
-            else:
-                model = MOSSImageTransformer.from_pretrained(
-                    self.models.dit, torch_dtype=self.models.dtype, local_files_only=True,
-                ).eval().requires_grad_(False).to(self.models.device)
+                    model = load_checkpoint(
+                        self.models.dit, dtype=self.models.dtype, device=self.models.device,
+                        int8_backend=self.models.int8_backend,
+                        fp8_backend=self.models.fp8_backend,
+                    )
+                else:
+                    model = MOSSImageTransformer.from_pretrained(
+                        self.models.dit, torch_dtype=self.models.dtype, local_files_only=True,
+                    ).eval().requires_grad_(False).to(self.models.device)
             for path, strength, managed in self.models.adapters:
-                count = apply_adapter(model, load_lora_file(str(path)), strength, complete=managed)
+                with performance.PERFORMANCE.measure("model_load", "moss_image:adapter", model=path.name):
+                    count = apply_adapter(model, load_lora_file(str(path)), strength, complete=managed)
                 logger.info("MOSS: attached %d unmerged FP32 projections from %s", count, path)
             self._dit = model
         return self._dit
@@ -161,13 +164,14 @@ class MossRuntime:
         if self._text_encoder is None:
             from transformers import AutoModel, AutoTokenizer
 
-            self._tokenizer = AutoTokenizer.from_pretrained(
-                self.models.tokenizer, local_files_only=True, trust_remote_code=False,
-            )
-            self._text_encoder = AutoModel.from_pretrained(
-                self.models.text_encoder, dtype=self.models.dtype,
-                local_files_only=True, trust_remote_code=False,
-            ).eval().requires_grad_(False).to(self.models.device)
+            with performance.PERFORMANCE.measure("model_load", "moss_image:text_encoder", model=self.models.text_encoder.name):
+                self._tokenizer = AutoTokenizer.from_pretrained(
+                    self.models.tokenizer, local_files_only=True, trust_remote_code=False,
+                )
+                self._text_encoder = AutoModel.from_pretrained(
+                    self.models.text_encoder, dtype=self.models.dtype,
+                    local_files_only=True, trust_remote_code=False,
+                ).eval().requires_grad_(False).to(self.models.device)
         formatted = self._tokenizer.apply_chat_template(
             [{"role": "user", "content": prompt}], tokenize=False,
             add_generation_prompt=True, enable_thinking=True,
@@ -260,10 +264,11 @@ class MossRuntime:
         if self._vae is None:
             from diffusers import AutoencoderKLFlux2
 
-            self._vae = AutoencoderKLFlux2.from_pretrained(
-                self.models.vae, torch_dtype=torch.float32, local_files_only=True,
-            ).eval().requires_grad_(False).to(self.models.device)
-            self._vae.enable_tiling()
+            with performance.PERFORMANCE.measure("model_load", "moss_image:vae", model=self.models.vae.name):
+                self._vae = AutoencoderKLFlux2.from_pretrained(
+                    self.models.vae, torch_dtype=torch.float32, local_files_only=True,
+                ).eval().requires_grad_(False).to(self.models.device)
+                self._vae.enable_tiling()
         bn, eps = self._vae.bn, self._vae.config.batch_norm_eps
         z = noise * (bn.running_var + eps).sqrt().view(1, -1, 1, 1) + bn.running_mean.view(1, -1, 1, 1)
         b, c, h, w = z.shape
