@@ -3,7 +3,7 @@
   block:
     - name: "Inspect installed model | {{ model_asset.name }}"
       ansible.builtin.stat:
-        path: "{{ comfyui_path }}/models/{{ model_asset.destination }}"
+        path: "{{ krea2_model_root }}/{{ model_asset.destination }}"
         checksum_algorithm: sha256
       register: installed_model_asset
 
@@ -20,7 +20,7 @@
     - name: "Create model destination directory | {{ model_asset.name }}"
       ansible.builtin.file:
         path: >-
-          {{ comfyui_path }}/models/{{ model_asset.destination | dirname }}
+          {{ krea2_model_root }}/{{ model_asset.destination | dirname }}
         state: directory
         owner: "{{ worker_admin_user }}"
         group: "{{ worker_admin_user }}"
@@ -28,14 +28,14 @@
 
     - name: "Inspect partial model download | {{ model_asset.name }}"
       ansible.builtin.stat:
-        path: "{{ comfyui_path }}/models/{{ model_asset.destination }}.part"
+        path: "{{ krea2_model_root }}/{{ model_asset.destination }}.part"
         get_checksum: false
       register: partial_model_asset
       when: not installed_model_asset_valid | bool
 
     - name: "Discard an oversized partial model | {{ model_asset.name }}"
       ansible.builtin.file:
-        path: "{{ comfyui_path }}/models/{{ model_asset.destination }}.part"
+        path: "{{ krea2_model_root }}/{{ model_asset.destination }}.part"
         state: absent
       when:
         - not installed_model_asset_valid | bool
@@ -62,7 +62,7 @@
           - df
           - --output=avail
           - -B1
-          - "{{ comfyui_path }}/models/{{ model_asset.destination | dirname }}"
+          - "{{ krea2_model_root }}/{{ model_asset.destination | dirname }}"
       changed_when: false
       register: model_storage_free
       when: not installed_model_asset_valid | bool
@@ -159,7 +159,7 @@
         MODEL_SIZE: "{{ model_asset.size_bytes }}"
         MODEL_SHA256: "{{ model_asset.sha256 }}"
         MODEL_PART: >-
-          {{ comfyui_path }}/models/{{ model_asset.destination }}.part
+          {{ krea2_model_root }}/{{ model_asset.destination }}.part
         MODEL_HEADER_FILE: "{{ model_header_file.path | default('') }}"
       register: model_download
       retries: 4
@@ -170,7 +170,7 @@
 
     - name: "Verify downloaded model | {{ model_asset.name }}"
       ansible.builtin.stat:
-        path: "{{ comfyui_path }}/models/{{ model_asset.destination }}.part"
+        path: "{{ krea2_model_root }}/{{ model_asset.destination }}.part"
         checksum_algorithm: sha256
       register: downloaded_model_asset
       when: not installed_model_asset_valid | bool
@@ -197,14 +197,14 @@
         argv:
           - mv
           - --
-          - "{{ comfyui_path }}/models/{{ model_asset.destination }}.part"
-          - "{{ comfyui_path }}/models/{{ model_asset.destination }}"
+          - "{{ krea2_model_root }}/{{ model_asset.destination }}.part"
+          - "{{ krea2_model_root }}/{{ model_asset.destination }}"
       changed_when: true
       when: not installed_model_asset_valid | bool
 
     - name: "Set installed model ownership | {{ model_asset.name }}"
       ansible.builtin.file:
-        path: "{{ comfyui_path }}/models/{{ model_asset.destination }}"
+        path: "{{ krea2_model_root }}/{{ model_asset.destination }}"
         state: file
         owner: "{{ worker_admin_user }}"
         group: "{{ worker_admin_user }}"

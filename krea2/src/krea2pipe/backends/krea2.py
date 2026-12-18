@@ -77,32 +77,38 @@ class Krea2RenderSession:
     source_latents: list[Tensor] | None = None
     subject_boost_mask: Tensor | None = None
 
+    def decode(self, latent: Tensor) -> Tensor:
+        return self.runtime.vae_decode(latent)
+
     def sample(self, seed: int) -> Tensor:
+        return self.decode(self.sample_latent(seed))
+
+    def sample_latent(self, seed: int) -> Tensor:
         pipe = self.runtime
         request = self.request
-        cfg = request.cfg
+        cfg = request.inputs
         width, height = request.width, request.height
         latent = pipe.empty_latent(width, height, cfg.batch_size)
-        if cfg.style_reference_enabled:
+        if cfg.conditioning == "style-reference":
             samples = pipe.sample_style_reference(
                 self.conditioning,
                 self.source_latents,
                 latent,
                 seed,
                 cfg.steps,
-                cfg.sampler_name,
+                cfg.sampler,
                 cfg.scheduler,
                 source_cache_key=request.reference_keys,
             )
-        elif cfg.edit_enabled:
+        elif cfg.conditioning == "identity":
             samples = pipe.sample_edit(
                 self.conditioning,
                 self.source_latents,
                 latent,
                 seed,
                 cfg.steps,
-                cfg.cfg,
-                cfg.sampler_name,
+                cfg.guidance_scale,
+                cfg.sampler,
                 cfg.scheduler,
                 negative_cond=self.negative_conditioning,
                 subject_boost=cfg.edit_subject_boost,
@@ -116,8 +122,8 @@ class Krea2RenderSession:
             )
         else:
             samples = pipe.sample(
-                self.conditioning, latent, seed, cfg.steps, cfg.cfg,
-                cfg.sampler_name, cfg.scheduler,
+                self.conditioning, latent, seed, cfg.steps, cfg.guidance_scale,
+                cfg.sampler, cfg.scheduler,
                 latent_is_empty=True,
                 prompt_adherence_strength=cfg.prompt_adherence_strength,
                 prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
@@ -126,7 +132,7 @@ class Krea2RenderSession:
                 negative_guidance_steps=cfg.negative_guidance_steps,
                 runtime_adapter_windows=runtime_adapter_windows(request.plan),
             )
-        return pipe.vae_decode(samples)
+        return samples
 
 
 class Krea2Backend:
@@ -246,6 +252,16 @@ class Krea2Backend:
             self.residency.forget_owner(BACKEND_ID)
 
     # --- rendering ----------------------------------------------------------
+    def redraw(self, runtime, image, conditioning, negative, upscale_model, params, *,
+               negative_guidance_strength, negative_guidance_steps):
+        from .. import tiled_redraw
+
+        return tiled_redraw.run_tiled_redraw(
+            runtime, image, conditioning, upscale_model, params, negative_cond=negative,
+            negative_guidance_strength=negative_guidance_strength,
+            negative_guidance_steps=negative_guidance_steps,
+        )
+
     def prepare_render(
         self,
         runtime: Any,
@@ -255,7 +271,7 @@ class Krea2Backend:
         say: Callable[[str], None],
     ) -> Krea2RenderSession:
         pipe = runtime
-        cfg = request.cfg
+        cfg = request.inputs
         prompt = request.prompt
         references = list(request.references)
         keys = request.reference_keys
@@ -265,23 +281,23 @@ class Krea2Backend:
         # release the GIL, so it overlaps with the CPU-bound text-encoder import.
         wait_for_dit = (
             (lambda: None)
-            if cfg.edit_enabled or cfg.style_reference_enabled
+            if cfg.conditioning == "identity" or cfg.conditioning == "style-reference"
             else prefetch(lambda: pipe.dit)
         )
 
         say("[1/8] encoding prompt")
         with stage("text_encode"):
             negative_required = bool(
-                cfg.cfg != 1.0
+                cfg.guidance_scale != 1.0
                 or cfg.negative_guidance_strength
                 or ("tiled-redraw" in finish_ids and cfg.tiled_redraw_cfg != 1.0)
             )
-            if cfg.style_reference_enabled:
+            if cfg.conditioning == "style-reference":
                 cond = pipe.encode_style_references(
                     prompt, references, reference_keys=keys,
                 )
                 negative_cond = None
-            elif cfg.edit_enabled:
+            elif cfg.conditioning == "identity":
                 cond = pipe.encode_grounded(
                     prompt,
                     references,
@@ -334,13 +350,13 @@ class Krea2Backend:
             rendered_prompt=prompt,
         )
         plural = "s" if len(references) != 1 else ""
-        if cfg.style_reference_enabled:
+        if cfg.conditioning == "style-reference":
             say(f"preparing {len(references)} style reference{plural}")
             with stage("style_reference_source_encode"):
                 session.source_latents = pipe.prepare_style_reference_sources(
                     references, reference_keys=keys,
                 )
-        elif cfg.edit_enabled:
+        elif cfg.conditioning == "identity":
             say(f"preparing {len(references)} edit reference{plural}")
             with stage("edit_source_encode"):
                 session.source_latents = pipe.prepare_edit_sources(

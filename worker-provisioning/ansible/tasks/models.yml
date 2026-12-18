@@ -222,13 +222,49 @@
     quiet: true
   when: huggingface_token_file_status is not skipped
 
-- name: Create the ComfyUI model root
+- name: Create the Krea2 model root
   ansible.builtin.file:
-    path: "{{ comfyui_path }}/models"
+    path: "{{ krea2_model_root }}"
     state: directory
     owner: "{{ worker_admin_user }}"
-    group: "{{ worker_admin_user }}"
+    group: "{{ worker_admin_group }}"
     mode: '0755'
+
+- name: Inspect the optional legacy ComfyUI model path
+  ansible.builtin.stat:
+    path: "{{ comfyui_path }}/models"
+    follow: false
+  register: legacy_comfy_models
+
+- name: Inspect contents of an unmigrated legacy model directory
+  ansible.builtin.find:
+    paths: "{{ comfyui_path }}/models"
+    file_type: any
+    hidden: true
+  register: legacy_comfy_contents
+  when: legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
+
+- name: Require legacy migration before provisioning a separate model root
+  ansible.builtin.assert:
+    that:
+      - legacy_comfy_contents.matched | default(0) == 0
+    fail_msg: >-
+      Run krea2/deploy/migrate-model-root.py before provisioning: a real legacy
+      model directory contains weights and must not be duplicated or replaced.
+  when: legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
+
+- name: Remove an empty legacy model directory before linking
+  ansible.builtin.command:
+    argv: [rmdir, "{{ comfyui_path }}/models"]
+  when: legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
+  changed_when: true
+
+- name: Keep a ComfyUI compatibility link to the owned library
+  ansible.builtin.file:
+    src: "{{ krea2_model_root }}"
+    path: "{{ comfyui_path }}/models"
+    state: link
+  when: not legacy_comfy_models.stat.exists or legacy_comfy_models.stat.islnk | default(false) or legacy_comfy_models.stat.isdir | default(false)
 
 - name: Install pinned ComfyUI model assets
   ansible.builtin.include_tasks: download-model.yml
@@ -243,7 +279,7 @@
 - name: Create LoRA catalog directories
   ansible.builtin.file:
     path: >-
-      {{ comfyui_path }}/models/{{ lora_catalog_file.destination | dirname }}
+      {{ krea2_model_root }}/{{ lora_catalog_file.destination | dirname }}
     state: directory
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_group }}"
@@ -259,7 +295,7 @@
 - name: Install verified LoRA catalog files
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../{{ lora_catalog_file.source }}"
-    dest: "{{ comfyui_path }}/models/{{ lora_catalog_file.destination }}"
+    dest: "{{ krea2_model_root }}/{{ lora_catalog_file.destination }}"
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_group }}"
     mode: '0644'

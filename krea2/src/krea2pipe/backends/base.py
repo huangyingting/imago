@@ -11,6 +11,8 @@ from torch import Tensor
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
+    from ..workflow import WorkflowConfig
+    from ..tiled_redraw import TiledRedrawParams
     from ..residency import MemoryReservation
     from .configuration import RuntimeEnvironment
 
@@ -71,6 +73,40 @@ class LicensePolicy:
 
 
 @dataclass(frozen=True)
+class WorkflowOption:
+    id: str
+    label: str
+    description: str = ""
+    steps: int | None = None
+    sampler: str | None = None
+    scheduler: str | None = None
+
+    def as_json(self) -> dict[str, Any]:
+        return {"id": self.id, "label": self.label, "description": self.description,
+                "steps": self.steps, "sampler": self.sampler, "scheduler": self.scheduler}
+
+
+@dataclass(frozen=True)
+class ComposerPolicy:
+    steps_min: int = 1
+    steps_max: int = 100
+    fixed_steps: int | None = None
+    workflow_param: str | None = None
+    workflow_label: str = "Workflow"
+    workflow_hint: str = ""
+    workflows: tuple[WorkflowOption, ...] = ()
+    steps_hint: str = ""
+    steps_hints: Mapping[str, str] = field(default_factory=dict)
+
+    def as_json(self) -> dict[str, Any]:
+        return {"steps_min": self.steps_min, "steps_max": self.steps_max,
+                "fixed_steps": self.fixed_steps, "workflow_param": self.workflow_param,
+                "workflow_label": self.workflow_label, "workflow_hint": self.workflow_hint,
+                "workflows": [option.as_json() for option in self.workflows],
+                "steps_hint": self.steps_hint, "steps_hints": dict(self.steps_hints)}
+
+
+@dataclass(frozen=True)
 class BackendDescriptor:
     """Static facts a planner, validator, or client may rely on."""
 
@@ -98,6 +134,12 @@ class BackendDescriptor:
     minimum_cfg: float | None = None
     lora_families: tuple[str, ...] = ()
     license: LicensePolicy = field(default_factory=LicensePolicy)
+    composer: ComposerPolicy = field(default_factory=ComposerPolicy)
+    edit_modes: tuple[str, ...] = ()
+    edit_mask: bool = False
+    edit_preserve_unedited: bool = False
+    required_roles: tuple[str, ...] = ("dit",)
+    render_stages: tuple[str, ...] = ("conditioning", "sample")
 
     def __post_init__(self) -> None:
         unknown_tasks = set(self.tasks) - TASKS
@@ -142,18 +184,61 @@ class BackendDescriptor:
             "minimum_cfg": self.minimum_cfg,
             "license": self.license.as_json(),
             "output_alpha": self.output_alpha,
+            "composer": self.composer.as_json(),
+            "edit_modes": list(self.edit_modes),
+            "edit_mask": self.edit_mask,
+            "edit_preserve_unedited": self.edit_preserve_unedited,
+            "required_roles": list(self.required_roles),
+            "render_stages": list(self.render_stages),
         }
 
 
 @dataclass(frozen=True)
+class RenderInputs:
+    batch_size: int = 1
+    seed: int = 0
+    negative_prompt: str = ""
+    workflow: str = "standard"
+    conditioning: str = "text"
+    steps: int = 8
+    guidance_scale: float = 1.0
+    sampler: str = "er_sde"
+    scheduler: str = "simple"
+    negative_guidance_strength: float = 0.0
+    negative_guidance_steps: int = 0
+    prompt_adherence_strength: float = 0.0
+    prompt_adherence_text_scale: float = 1.0
+    seed_variance_strength: float = 0.0
+    seed_variance_percent: float = 50.0
+    seed_variance_distribution: str = "uniform"
+    seed_variance_granularity: str = "values"
+    seed_variance_mask_percent: float = 0.0
+    seed_variance_mask_starts_at: str = "beginning"
+    edit_grounding_px: int = 768
+    edit_system_prompt: str = ""
+    edit_subject_boost: float = 1.0
+    edit_scene_boost: float = 1.0
+    tiled_redraw_cfg: float = 1.0
+    edit_mode: str | None = None
+    edit_strength: float = 1.0
+
+    @classmethod
+    def from_config(cls, cfg: WorkflowConfig) -> RenderInputs:
+        values = {name: getattr(cfg, name) for name in cls.__dataclass_fields__
+                  if name != "conditioning" and hasattr(cfg, name)}
+        if values.get("workflow", "standard") == "standard" and getattr(cfg, "moss_workflow", "standard") != "standard":
+            values["workflow"] = cfg.moss_workflow
+        for target, source in (("guidance_scale", "cfg"), ("sampler", "sampler_name")):
+            if hasattr(cfg, source):
+                values[target] = getattr(cfg, source)
+        return cls(**values)
+
+
+@dataclass(frozen=True)
 class RenderRequest:
-    """Everything a backend needs for one single-pass render.
+    """Typed single-pass inputs; cfg is retained only for legacy integrations."""
 
-    ``cfg`` remains the legacy ``WorkflowConfig`` until the typed request
-    union replaces it; backends must treat it as read-only.
-    """
-
-    cfg: Any
+    cfg: object | None
     plan: ExecutionPlan
     prompt: str
     width: int
@@ -161,6 +246,8 @@ class RenderRequest:
     references: tuple[Tensor, ...] = ()
     reference_keys: tuple[str, ...] = ()
     subject_mask: Tensor | None = None
+    edit_mask: Tensor | None = None
+    inputs: RenderInputs = field(default_factory=RenderInputs)
 
 
 @runtime_checkable
@@ -203,6 +290,19 @@ class ModelBackend(Protocol):
 
     def release(self) -> None:
         """Drop every resident component owned by this backend."""
+
+
+@runtime_checkable
+class RenderStages(Protocol):
+    def sample_latent(self, seed: int) -> Tensor: ...
+    def decode(self, latent: Tensor) -> Tensor: ...
+
+
+@runtime_checkable
+class RedrawBackend(Protocol):
+    def redraw(self, runtime: Any, image: Tensor, conditioning: Any, negative: Any,
+               upscale_model: Any, params: TiledRedrawParams, *, negative_guidance_strength: float,
+               negative_guidance_steps: int) -> Tensor: ...
 
 
 @runtime_checkable

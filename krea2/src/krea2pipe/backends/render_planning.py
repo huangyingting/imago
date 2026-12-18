@@ -61,8 +61,9 @@ def compile_standard_render(cfg: SupportsPlanning) -> CompiledRender:
     for feature, enabled in unsupported.items():
         if enabled:
             raise ValueError(f"this render compiler does not implement {feature}")
+    editing = bool(getattr(cfg, "edit_source_image", None))
     return CompiledRender(
-        "single-pass", "text", (),
+        "single-pass", "edit" if editing else "text", ("source", "mask") if editing and getattr(cfg, "edit_mask_image", None) else (("source",) if editing else ()),
         DenoiseProgram(
             "configured", 1, cfg.sampler_name, cfg.scheduler, cfg.steps, cfg.cfg,
             (DenoisePhase(0, cfg.steps),),

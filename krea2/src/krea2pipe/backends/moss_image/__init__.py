@@ -180,7 +180,11 @@ class MossRuntime:
         ).last_hidden_state
 
     @torch.inference_mode()
-    def sample(
+    def sample(self, positive: Tensor, negative: Tensor | None, **kwargs) -> Tensor:
+        return self.decode(self.sample_latent(positive, negative, **kwargs))
+
+    @torch.inference_mode()
+    def sample_latent(
         self, positive: Tensor, negative: Tensor | None, *, width: int, height: int,
         steps: int, cfg: float, seed: int, batch_size: int = 1,
         sampler: str = "euler", scheduler: str = "moss",
@@ -249,6 +253,10 @@ class MossRuntime:
                     velocity, noise, torch.zeros_like(noise), sigmas, sampler,
                     model_sampling, seed=seed,
                 )
+        return noise
+
+    @torch.inference_mode()
+    def decode(self, noise: Tensor) -> Tensor:
         if self._vae is None:
             from diffusers import AutoencoderKLFlux2
 
@@ -342,9 +350,22 @@ class MossRenderSession:
     uncond_skip_start_percent: float = 0.0
     uncond_skip_end_percent: float = 1.0
     passes: tuple[DenoisePassPlan, ...] = ()
+    split_stages: bool = True
 
     def sample(self, seed: int) -> Tensor:
-        return self.runtime.sample(
+        if self.split_stages:
+            return self.decode(self.sample_latent(seed))
+        return self.runtime.sample(self.conditioning, self.negative_conditioning, width=self.width,
+            height=self.height, steps=self.steps, cfg=self.cfg, seed=seed, batch_size=self.batch_size,
+            sampler=self.sampler, scheduler=self.scheduler, uncond_skip_layers=self.uncond_skip_layers,
+            uncond_skip_start_percent=self.uncond_skip_start_percent, uncond_skip_end_percent=self.uncond_skip_end_percent,
+            passes=self.passes)
+
+    def decode(self, latent: Tensor) -> Tensor:
+        return self.runtime.decode(latent)
+
+    def sample_latent(self, seed: int) -> Tensor:
+        return self.runtime.sample_latent(
             self.conditioning, self.negative_conditioning, width=self.width,
             height=self.height, steps=self.steps, cfg=self.cfg, seed=seed,
             batch_size=self.batch_size,
@@ -507,13 +528,13 @@ class MossBackend:
         denoise = request.plan.render.denoise
         profile = moss_profile(
             request.plan.render.foundation.model,
-            request.cfg.moss_workflow,
+            request.inputs.workflow,
         )
         say(f"[1/8] encoding prompt with Qwen3.5 ({self.descriptor.display_name})")
         # Accelerate's meta-initialization hooks are process-global: never prefetch DiT here.
         with stage("text_encode"):
             positive = runtime.encode(request.prompt)
-            negative = runtime.encode(request.cfg.negative_prompt) if denoise.cfg != 1 else None
+            negative = runtime.encode(request.inputs.negative_prompt) if denoise.cfg != 1 else None
         return MossRenderSession(
             runtime=runtime,
             conditioning=positive,
@@ -523,13 +544,14 @@ class MossBackend:
             height=request.height,
             steps=denoise.steps,
             cfg=denoise.cfg,
-            batch_size=request.cfg.batch_size,
+            batch_size=request.inputs.batch_size,
             sampler=denoise.sampler,
             scheduler=denoise.scheduler,
             uncond_skip_layers=profile.uncond_skip_layers,
             uncond_skip_start_percent=profile.uncond_skip_start_percent,
             uncond_skip_end_percent=profile.uncond_skip_end_percent,
             passes=denoise.passes,
+            split_stages=getattr(type(runtime), "sample", None) is MossRuntime.sample,
         )
 
     def refiner(self, session):

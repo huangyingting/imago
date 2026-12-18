@@ -34,7 +34,12 @@ from .quantization import CheckpointState
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT", "/data/ComfyUI/models")
+OWN_MODEL_ROOT = "/data/krea2/models"
+LEGACY_MODEL_ROOT = "/data/ComfyUI/models"
+DEFAULT_MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT") or (
+    LEGACY_MODEL_ROOT if not Path(OWN_MODEL_ROOT).exists() and Path(LEGACY_MODEL_ROOT).exists()
+    else OWN_MODEL_ROOT
+)
 # Durable submitted jobs can still contain paths from before this adapter moved.
 _QUEUED_LORA_PATH_ALIASES = {
     "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors":
@@ -107,15 +112,21 @@ def normalize_model_root(model_root: str) -> str:
 
 
 def resolve_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT) -> str:
-    """Resolve absolute paths directly and relative names below ``model_root/kind``."""
+    """Resolve an asset relative to the owned root, including legacy root aliases."""
     if not isinstance(name, str) or not name:
         raise ValueError("model name must be a non-empty path")
     name = os.path.expanduser(name)
+    root = normalize_model_root(model_root)
     if os.path.isabs(name):
+        for alias in (LEGACY_MODEL_ROOT, OWN_MODEL_ROOT):
+            if name.startswith(alias + os.sep):
+                relative = os.path.relpath(name, alias)
+                if relative.split(os.sep, 1)[0] == kind:
+                    return os.path.join(root, relative)
         return name
     if kind == "loras":
         name = _QUEUED_LORA_PATH_ALIASES.get(name, name)
-    return os.path.join(normalize_model_root(model_root), kind, name)
+    return os.path.join(root, kind, name)
 
 
 #: Weight containers the composer can offer for selection.

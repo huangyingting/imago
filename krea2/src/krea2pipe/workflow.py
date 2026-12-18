@@ -45,7 +45,7 @@ from .anatomy_review import (
 )
 from .image_ops import image_dimensions
 from .backends import RenderRequest, instantiated_backends, resolve_backend
-from .backends.base import ModelBackend, prefetch as _prefetch
+from .backends.base import ModelBackend, RedrawBackend, RenderInputs, RenderStages, prefetch as _prefetch
 from .backends.configuration import RuntimeEnvironment
 from .memory_admission import admit_render
 from .planning import (
@@ -204,6 +204,7 @@ class WorkflowConfig:
     performance_mode: str = "standard"
     variation_mode: str = "stable"
     moss_workflow: str = "standard"
+    workflow: str = "standard"
     steps: int = 8
     cfg: float = 1.0
     sampler_name: str = "er_sde"
@@ -234,6 +235,10 @@ class WorkflowConfig:
     edit_grounding_px: int = 768
     edit_system_prompt: str = ""
     edit_prompt_prefix: str = DEFAULT_EDIT_PROMPT_PREFIX
+    edit_source_image: str | None = None
+    edit_mask_image: str | None = None
+    edit_mode: str | None = None
+    edit_strength: float = 1.0
 
     # --- tiled diffusion upscale ---
     tiled_redraw_seed: int = 82616517812345
@@ -450,6 +455,9 @@ class WorkflowConfig:
             edit_subject_image=None,
             edit_scene_image=None,
             edit_subject_boost_mask=None,
+            edit_source_image=None,
+            edit_mask_image=None,
+            edit_mode=None,
             structure_control_image=None,
             style_reference_images=(),
             style_reference_ids=(),
@@ -999,123 +1007,76 @@ def _run_nondiffusion_enhancements(
 ) -> Tensor:
     """Run the shared post-diffusion stages for direct and relay generation."""
     finish_ids = {stage.stage_id for stage in plan.finish}
-    if "model-upscale" in finish_ids:
-        say(f"Model upscale -> {cfg.model_upscale_resolution}px longest side")
-        with _stage(timings, "model_upscale", cfg, width, height):
-            image = upscale.upscale_to_resolution(
-                _cached_upscale_model(
-                    cfg.model_upscale_name, cfg.device, cfg.model_root
-                ),
-                image,
-                cfg.model_upscale_resolution,
-                device=cfg.device,
-            )
-        stages["model_upscale"] = image
-    if "seedvr2" in finish_ids:
-        say(f"[5/8] SeedVR2 -> {cfg.seedvr2.resolution}px")
-        with _stage(timings, "seedvr2", cfg, width, height):
-            from .seedvr2 import seedvr2_upscale
-
-            seed_out = seedvr2_upscale(image, cfg.resolve_seedvr2())
-        stages["seedvr2"] = seed_out
-    else:
+    if "seedvr2" not in finish_ids:
         say("[5/8] SeedVR2 skipped")
-        seed_out = image
-
-    if (
-        "blend" in finish_ids
-        and "seedvr2" in finish_ids
-        and cfg.blend_factor != 0
-    ):
-        target_width, target_height, _ = image_dimensions(seed_out)
-        refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
-        say(
-            f"[6/8] model upscale + lanczos to {target_width}x{target_height}"
-            f"{refinement} + blend {cfg.blend_factor}"
-        )
-        with _stage(timings, "blend", cfg, width, height):
-            final = blend.upscale_and_blend(
-                _cached_upscale_model(
-                    cfg.blend_upscale_model_name,
-                    cfg.device,
-                    cfg.model_root,
-                ),
-                image,
-                seed_out,
-                cfg.blend_factor,
-                cfg.blend_mode,
-                (
-                    _cached_upscale_model(
-                        cfg.blend_refiner_model_name,
-                        cfg.device,
-                        cfg.model_root,
-                    )
-                    if cfg.blend_refiner_model_name
-                    else None
-                ),
-            )
-        stages["blend"] = final
-    else:
+    if "blend" not in finish_ids or cfg.blend_factor == 0:
         say("[6/8] blend skipped")
-        final = seed_out
-
-    if "cleanup" in finish_ids:
-        say(f"[7/8] edge-aware final cleanup @ {cfg.final_cleanup_strength:g}")
-        with _stage(timings, "final_cleanup", cfg, width, height):
-            final = final_cleanup.finish(
-                final.to(cfg.device),
-                cfg.final_cleanup_strength,
-            )
-        stages["final_cleanup"] = final
-    else:
+    if "cleanup" not in finish_ids:
         say("[7/8] edge-aware final cleanup skipped")
-
-    if "restoration" in finish_ids:
-        say(
-            f"Restoration {cfg.restoration_mode} "
-            f"@ {cfg.restoration_strength:g}"
-        )
-        model_name = restoration.required_model_name(
-            cfg.restoration_mode
-        )
-        with _stage(timings, "restoration", cfg, width, height):
-            final = restoration.apply(
-                final,
-                cfg.restoration_mode,
-                cfg.restoration_strength,
-                model=(
-                    _cached_restoration_model(
-                        model_name,
-                        cfg.device,
-                        cfg.model_root,
-                    )
-                    if model_name is not None
-                    else None
-                ),
-                device=cfg.device,
-            )
-        stages["restoration"] = final
-
-    if "tonal-balance" in finish_ids:
-        say(
-            "[8/8] neutral tonal balance "
-            f"{cfg.tonal_balance_black_percentile:g}–"
-            f"{cfg.tonal_balance_white_percentile:g} percentiles"
-        )
-        with _stage(timings, "tonal_balance", cfg, width, height):
-            final = tonal_balance.finish(
-                final,
-                cfg.tonal_balance_black_percentile,
-                cfg.tonal_balance_white_percentile,
-                cfg.tonal_balance_neutral_strength,
-            )
-        stages["tonal_balance"] = final
-    else:
+    if "tonal-balance" not in finish_ids:
         say("[8/8] neutral tonal balance skipped")
 
-    return _run_dlss5(
-        cfg, final, stages, timings, say, width, height, position="final",
-    )
+    values = {("input", "base"): image}
+    for node in plan.finish_graph.ordered():
+        def value(port: str = "image") -> Tensor:
+            ref = node.inputs[port]
+            return values[(ref.node, ref.port)]
+
+        if node.stage_id == "model-upscale":
+            say(f"Model upscale -> {cfg.model_upscale_resolution}px longest side")
+            with _stage(timings, "model_upscale", cfg, width, height):
+                image = upscale.upscale_to_resolution(
+                    _cached_upscale_model(cfg.model_upscale_name, cfg.device, cfg.model_root),
+                    value(), cfg.model_upscale_resolution, device=cfg.device,
+                )
+            stages["model_upscale"] = image
+        elif node.stage_id == "seedvr2":
+            say(f"[5/8] SeedVR2 -> {cfg.seedvr2.resolution}px")
+            with _stage(timings, "seedvr2", cfg, width, height):
+                from .seedvr2 import seedvr2_upscale
+
+                image = seedvr2_upscale(value(), cfg.resolve_seedvr2())
+            stages["seedvr2"] = image
+        elif node.stage_id == "blend" and cfg.blend_factor != 0:
+            base, seed_out = value("base"), value("seedvr2")
+            target_width, target_height, _ = image_dimensions(seed_out)
+            refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
+            say(f"[6/8] model upscale + lanczos to {target_width}x{target_height}{refinement} + blend {cfg.blend_factor}")
+            with _stage(timings, "blend", cfg, width, height):
+                image = blend.upscale_and_blend(
+                    _cached_upscale_model(cfg.blend_upscale_model_name, cfg.device, cfg.model_root),
+                    base, seed_out, cfg.blend_factor, cfg.blend_mode,
+                    _cached_upscale_model(cfg.blend_refiner_model_name, cfg.device, cfg.model_root)
+                    if cfg.blend_refiner_model_name else None,
+                )
+            stages["blend"] = image
+        elif node.stage_id == "cleanup":
+            say(f"[7/8] edge-aware final cleanup @ {cfg.final_cleanup_strength:g}")
+            with _stage(timings, "final_cleanup", cfg, width, height):
+                image = final_cleanup.finish(value().to(cfg.device), cfg.final_cleanup_strength)
+            stages["final_cleanup"] = image
+        elif node.stage_id == "restoration":
+            say(f"Restoration {cfg.restoration_mode} @ {cfg.restoration_strength:g}")
+            model_name = restoration.required_model_name(cfg.restoration_mode)
+            with _stage(timings, "restoration", cfg, width, height):
+                image = restoration.apply(
+                    value(), cfg.restoration_mode, cfg.restoration_strength,
+                    model=_cached_restoration_model(model_name, cfg.device, cfg.model_root)
+                    if model_name is not None else None, device=cfg.device,
+                )
+            stages["restoration"] = image
+        elif node.stage_id == "tonal-balance":
+            say("[8/8] neutral tonal balance " f"{cfg.tonal_balance_black_percentile:g}–{cfg.tonal_balance_white_percentile:g} percentiles")
+            with _stage(timings, "tonal_balance", cfg, width, height):
+                image = tonal_balance.finish(
+                    value(), cfg.tonal_balance_black_percentile,
+                    cfg.tonal_balance_white_percentile, cfg.tonal_balance_neutral_strength,
+                )
+            stages["tonal_balance"] = image
+        elif node.stage_id == "dlss5" and node.node_id == "dlss5-final":
+            image = _run_dlss5(cfg, value(), stages, timings, say, width, height, position="final")
+        values[(node.node_id, "image")] = image
+    return image
 
 
 def _run_visual_relay_workflow(
@@ -1367,10 +1328,10 @@ def run_workflow(config: WorkflowConfig | None = None,
         )
     preflight(cfg)
     inputs = (
-        _load_input_image(cfg.edit_subject_image) if cfg.edit_subject_image else None,
+        _load_input_image(cfg.edit_source_image or cfg.edit_subject_image) if cfg.edit_source_image or cfg.edit_subject_image else None,
         _load_input_image(cfg.edit_scene_image) if cfg.edit_scene_image else None,
-        _load_input_mask(cfg.edit_subject_boost_mask)
-        if cfg.edit_enabled and cfg.edit_subject_boost_mask else None,
+        _load_input_mask(cfg.edit_mask_image or cfg.edit_subject_boost_mask)
+        if cfg.edit_mask_image or (cfg.edit_enabled and cfg.edit_subject_boost_mask) else None,
         tuple(
             _load_input_image(image)
             for image in cfg.style_reference_images
@@ -1460,7 +1421,11 @@ def _run_workflow(config: WorkflowConfig | None = None,
         ]
     )
     references = [reference.tensor for reference in loaded_references]
-    if cfg.style_reference_enabled:
+    if cfg.edit_source_image:
+        reference_ids = {"source": {**loaded_subject.identifier, "id": Path(cfg.edit_source_image).stem}} if loaded_subject is not None else {}
+        if loaded_mask is not None:
+            reference_ids["mask"] = {**loaded_mask.identifier, "id": Path(cfg.edit_mask_image).stem}
+    elif cfg.style_reference_enabled:
         reference_ids = {
             f"style-reference-{index}": {
                 **reference.identifier,
@@ -1506,6 +1471,8 @@ def _run_workflow(config: WorkflowConfig | None = None,
             references=tuple(references),
             reference_keys=reference_cache_keys,
             subject_mask=subject_mask,
+            edit_mask=loaded_mask.tensor if cfg.edit_mask_image and loaded_mask is not None else None,
+            inputs=replace(RenderInputs.from_config(cfg), conditioning=plan.render.conditioning.protocol),
         ),
         stage=lambda name: _stage(timings, name, cfg, width, height),
         say=say,
@@ -1513,7 +1480,13 @@ def _run_workflow(config: WorkflowConfig | None = None,
     rendered_prompt = session.rendered_prompt
     cond = session.conditioning
     negative_cond = session.negative_conditioning
-    _sample_base = session.sample
+    def _sample_base(seed: int) -> Tensor:
+        if isinstance(session, RenderStages) and getattr(session, "split_stages", True):
+            with _stage(timings, "sampling", cfg, width, height):
+                latent = session.sample_latent(seed)
+            with _stage(timings, "decode", cfg, width, height):
+                return session.decode(latent)
+        return session.sample(seed)
 
     review = (
         cfg.resolve_anatomy_review()
@@ -1599,13 +1572,15 @@ def _run_workflow(config: WorkflowConfig | None = None,
                 tile_padding=cfg.tiled_redraw_tile_padding,
                 force_uniform_tiles=cfg.tiled_redraw_force_uniform_tiles,
             )
-            upscaled = tiled_redraw.run_tiled_redraw(
+            if not isinstance(backend, RedrawBackend):
+                raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement tiled redraw")
+            upscaled = backend.redraw(
                 pipe,
                 finishing_input,
                 cond,
+                negative_cond,
                 upscale_model,
                 params,
-                negative_cond=negative_cond,
                 negative_guidance_strength=(
                     cfg.negative_guidance_strength
                 ),
