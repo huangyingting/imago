@@ -12,10 +12,15 @@ interface GraphNode {
 interface GraphEdge { source: string; target: string; port: string }
 interface PositionedNode extends GraphNode { x: number; y: number }
 
-const WIDTH = 108;
-const HEIGHT = 62;
-const GAP = 16;
+const WIDTH = 140;
+const HEIGHT = 70;
+const GAP = 18;
 const PAD = 8;
+
+const STAGE_LABELS: Record<string, string> = { text: "Text", references: "References", mask: "Mask", base: "Base image", final: "Final image", conditioning: "Prepare inputs", sampling: "Generate base", decode: "Make image", sample: "Generate image", review: "Review", delivery: "Save", "tiled-redraw": "Refine detail", "color-match": "Match color", "model-upscale": "Model upscale", seedvr2: "Upscale (SeedVR2)", blend: "Blend detail", cleanup: "Artifact cleanup", restoration: "Restoration", "tonal-balance": "Tonal correction", dlss5: "DLSS 5" };
+const PORT_LABELS: Record<string, string> = { text: "Text", references: "References", mask: "Mask", base: "Base image", image: "Image", source: "Source image", redraw: "Refine detail", seedvr2: "SeedVR2", conditioning: "Prepare inputs", latent: "Latent" };
+export const stageLabel = (stage: string) => STAGE_LABELS[stage] ?? stage;
+export const portLabel = (port: string) => PORT_LABELS[port] ?? port;
 
 function graphNodes(render?: StageGraph, finish?: StageGraph, stages: Array<{ id: string }> = [], program?: StageGraph) {
   const nodes = new Map<string, GraphNode>();
@@ -121,10 +126,8 @@ export function PipelineGraph({ render, finish, stages, program, selected, onSel
   const height = Math.max(1, ...positioned.map((node) => node.y + HEIGHT + PAD)) + 28;
   const incoming = (id: string) => edges.filter((edge) => edge.target === id).length;
   const outgoing = (id: string) => edges.filter((edge) => edge.source === id).length;
-  const labels: Record<string, string> = { text: "Text", references: "References", mask: "Mask", base: "Base image", final: "Final image", conditioning: "Conditioning", sampling: "Sampling", decode: "Decode", sample: "Sample", review: "Review", delivery: "Save", "tiled-redraw": "Tiled redraw", "color-match": "ColorMatch", "model-upscale": "Model upscale", seedvr2: "SeedVR2", blend: "Final blend", cleanup: "Artifact cleanup", restoration: "Restoration", "tonal-balance": "Tonal correction", dlss5: "DLSS 5" };
-  const label = (node: GraphNode) => text(labels[node.stage] ?? node.stage);
-  return <section className="pipeline-graph" aria-label={text("Stage connections")}>
-    <header><strong>{text("Stage connections")}</strong><span>{text("fan-in: multiple inputs · fan-out: shared output")}</span></header>
+  const label = (node: GraphNode) => text(stageLabel(node.stage));
+  return <section className="pipeline-graph" aria-label={text("Processing flow")}>
     <div className="pipeline-graph__scroll"><div className="pipeline-graph__canvas" style={{ width, height }}>
       <svg width={width} height={height} aria-hidden="true">
         <defs><marker id="pipeline-graph-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" /></marker></defs>
@@ -141,8 +144,8 @@ export function PipelineGraph({ render, finish, stages, program, selected, onSel
       {positioned.map((node) => <article key={node.id} className="pipeline-graph__node" data-stage={node.stage} data-kind={node.kind} data-selected={selected === node.stage} style={{ left: node.x, top: node.y, width: WIDTH, height: HEIGHT }} title={Object.keys(node.inputs).join(", ")} tabIndex={node.kind === "stage" && onSelect ? 0 : undefined} onClick={() => node.kind === "stage" && onSelect?.(node.stage)} onKeyDown={(event) => { if (node.kind === "stage" && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onSelect?.(node.stage); } }}>
         <strong>{label(node)}</strong>
         {node.kind === "stage" && <small>{node.stage}</small>}
-        {incoming(node.id) > 1 && <span>fan-in {incoming(node.id)}</span>}
-        {outgoing(node.id) > 1 && <span>fan-out {outgoing(node.id)}</span>}
+        {incoming(node.id) > 1 && <span>{text("{count} inputs", { count: incoming(node.id) })}</span>}
+        {outgoing(node.id) > 1 && <span>{text("{count} outputs", { count: outgoing(node.id) })}</span>}
       </article>)}
     </div></div>
     <ul className="sr-only">{edges.map((edge) => <li key={`${edge.source}-${edge.target}-${edge.port}`}>{edge.source} to {edge.target}: {edge.port}</li>)}</ul>

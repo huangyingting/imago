@@ -413,21 +413,20 @@ describe("Composer model selection", () => {
     resolution: { multiple: 16, max_dimension: 4096, max_pixels: 16777216 },
   };
 
-  it("previews a plan without submitting a job", async () => {
-    const preview = vi.spyOn(api, "previewGeneration").mockResolvedValue({ valid: true, plan: { fingerprint: "x", finish: [{ id: "seedvr2" }] } });
+  it("previews automatically without adding a redundant button", async () => {
+    const preview = vi.spyOn(api, "previewProgram").mockResolvedValue({ valid: true, plan: { fingerprint: "x", finish: [{ id: "seedvr2" }] } });
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
-    const harness = await mount();
-    const prompt = harness.container.querySelector<HTMLTextAreaElement>("textarea#prompt");
-    await harness.act(() => { if (prompt) setNativeValue(prompt, "a quiet street"); });
-    await harness.act(() => { [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Plan details")?.click(); });
-    expect(preview).toHaveBeenCalledOnce();
+    const harness = await mount({ ...DEFAULTS, options: { ...OPTIONS, program_preview: true } });
+    await harness.act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    expect(preview).toHaveBeenCalled();
     expect(submit).not.toHaveBeenCalled();
+    expect([...harness.container.querySelectorAll("button")].some((button) => button.textContent === "Plan details")).toBe(false);
     expect(harness.container.textContent).toContain("seedvr2");
     harness.unmount();
   });
 
   it("draws backend-declared fan-in and fan-out connections", async () => {
-    vi.spyOn(api, "previewGeneration").mockResolvedValue({ valid: true, plan: {
+    vi.spyOn(api, "previewProgram").mockResolvedValue({ valid: true, plan: {
       fingerprint: "graph", finish: [{ id: "seedvr2" }, { id: "blend" }],
       render_graph: { inputs: { text: "text" }, nodes: [
         { id: "conditioning", stage: "conditioning", revision: 1, inputs: { text: { node: "input", port: "text" } } },
@@ -438,13 +437,11 @@ describe("Composer model selection", () => {
         { id: "blend", stage: "blend", revision: 1, inputs: { base: { node: "input", port: "base" }, seedvr2: { node: "seedvr2", port: "image" } } },
       ], outputs: { final: { node: "blend", port: "image" } } },
     } });
-    const harness = await mount();
-    const prompt = harness.container.querySelector<HTMLTextAreaElement>("textarea#prompt");
-    await harness.act(() => { if (prompt) setNativeValue(prompt, "a quiet street"); });
-    await harness.act(() => { [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Plan details")?.click(); });
+    const harness = await mount({ ...DEFAULTS, options: { ...OPTIONS, program_preview: true } });
+    await harness.act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
     const graph = harness.container.querySelector(".pipeline-graph");
-    expect(graph?.querySelector('[data-stage="blend"]')?.textContent).toContain("fan-in 2");
-    expect(graph?.querySelector('[data-stage="decode"]')?.textContent).toContain("fan-out 2");
+    expect(graph?.querySelector('[data-stage="blend"]')?.textContent).toContain("2 inputs");
+    expect(graph?.querySelector('[data-stage="decode"]')?.textContent).toContain("2 outputs");
     expect(graph?.querySelector('[data-source="render:decode"][data-target="finish:blend"]')).not.toBeNull();
     expect(graph?.querySelector('[data-source="finish:seedvr2"][data-target="finish:blend"]')).not.toBeNull();
     harness.unmount();
@@ -460,12 +457,13 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
-  it("opens the model library and shows asset status", async () => {
-    vi.spyOn(api, "models").mockResolvedValue({ root: "/models", models: [{ id: "model", name: "Model", model: "model", backend: "fake", family: "fake", variant: "", installed: false, selectable: false, missing: ["vae"], tasks: [], edit_modes: [], render_stages: [], license: {}, components: [] }] });
+  it("keeps model selection in the inspector without a duplicate library entry", async () => {
+    const models = vi.spyOn(api, "models");
     const harness = await mount();
-    await harness.act(() => { [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Model library")?.click(); });
-    expect(harness.container.querySelector("#program-model-catalog")?.textContent).toContain("Missing assets");
-    expect(harness.container.querySelector("#program-model-catalog")?.textContent).toContain("vae");
+    expect(harness.container.querySelector("#model")).not.toBeNull();
+    expect(harness.container.querySelector("#program-model-catalog")).toBeNull();
+    expect([...harness.container.querySelectorAll("button")].some((button) => button.textContent === "Model library")).toBe(false);
+    expect(models).not.toHaveBeenCalled();
     harness.unmount();
   });
 
@@ -2872,6 +2870,8 @@ describe("Composer layout", () => {
     expect(generate?.getAttribute("type")).toBe("submit");
     expect(harness.container.querySelector(".run-summary")).toBeNull();
     expect(harness.container.querySelector(".composer__defaults-note")).toBeNull();
+    expect(harness.container.querySelector(".studio-heading")).toBeNull();
+    expect(harness.container.querySelector("h1.sr-only")?.textContent).toBe("Studio");
     harness.unmount();
   });
 });

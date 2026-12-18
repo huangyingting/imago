@@ -8,7 +8,7 @@ Studio is a capability-driven workbench, not a collection of model-specific page
 - **Program:** the live, read-only backend plan. Show typed inputs, outputs, fan-in and fan-out. Select a node to reveal its inspector.
 - **Inspector:** selected stage controls, grouped in processing order: conditioning, base render, review, upscale/blend, finishing, delivery.
 - Desktop uses two columns: a wide input/program workspace and a consistent inspector. Place the compact program above the prompt so the flow is visible without competing with the editor. At 981–1199px retain that order with a narrower workspace; at 980px and below stack input, program and inspector, with page scrolling rather than nested panels.
-- The Studio palette is neutral paper/slate with emerald accents; light and dark share the same semantic tokens. Use larger headings, readable 13–16px controls, generous spacing and restrained borders. Do not duplicate the process navigator in both the graph and inspector.
+- Keep the original paper, graphite and deep-green palette and shared typography tokens. Do not introduce separate Studio font sizes or color overrides. The process navigator lives in the graph; do not duplicate it in the inspector.
 
 Use `StudioWorkbench` for the shell, `ProgramPanel` for plan state, `PipelineGraph` for typed connections, `StudioField` for labels/errors/hints, `StudioDisclosure` for advanced settings, and the shared `Select` for choices. Do not add model-name conditionals to these components. New capabilities are declared by the backend and rendered by the existing controls.
 
@@ -23,8 +23,8 @@ Use `StudioWorkbench` for the shell, `ProgramPanel` for plan state, `PipelineGra
 ## State and data
 
 - `GenerationFormValues` is the legacy form projection. New UI state must not store duplicated model rules or infer capabilities from filenames.
-- `Program v2` is the immutable backend plan: render and finish nodes share one graph and explicit external ports. The API returns it with `program_graph`; legacy `render_graph` and `finish_graph` remain for older clients.
-- `/v1/program/preview` may compile an empty prompt for structural preview without enqueueing. Live Studio previews are debounced and cancellable; a failed preview does not submit a job or discard the draft.
+- `Program v2` is the immutable backend plan: render and finish nodes share one graph and explicit external ports. The API returns it with `program_graph`; legacy `render_graph` and `finish_graph` remain for older clients. Model selection stays in the inspector; the model catalog API is diagnostic and is not a duplicate selector.
+- `/v1/program/preview` may compile an empty prompt for structural preview without enqueueing. Live Studio previews are automatic, debounced and cancellable; there is no duplicate manual preview button. A failed preview does not submit a job or discard the draft.
 - Recipes and durable jobs remain compatible. New stage controls should map to typed program fields rather than adding ad-hoc flags to the shell.
 
 ## Extension checklist

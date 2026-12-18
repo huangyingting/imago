@@ -131,7 +131,8 @@ describe("App", () => {
     expect(html).not.toContain("A clear direction goes a long way.");
     expect(html).not.toContain("Frame &amp; detail");
     expect(html).toContain(">Prompt</label>");
-    expect(html).toContain(">Generation setup</h2>");
+    expect(html).toContain(">Parameters</h2>");
+    expect(html).not.toContain("Start with a prompt. Tune only what matters.");
   });
 
   it("keeps service health in the shell instead of the compose page", () => {
