@@ -97,6 +97,8 @@ from .loaders import (
     available_krea2_lora_collections,
     available_generation_models,
     available_models,
+    upscale_model_scale,
+    upscale_model_scale_hint,
 )
 from .metadata import manifest_from_image, read_generation_manifest
 from .profiles import enhancement_preset_options, get_base_profile
@@ -206,6 +208,20 @@ def _upscale_model_options(names: list[str]) -> list[dict[str, str]]:
         }
         for name in names
     ]
+
+
+def _refiner_models(names: list[str], model_root: str) -> list[str]:
+    refiners = []
+    for name in names:
+        hint = upscale_model_scale_hint(name)
+        if hint is not None and hint != 1:
+            continue
+        try:
+            if upscale_model_scale(name, model_root) == 1:
+                refiners.append(name)
+        except (OSError, RuntimeError, ValueError, TypeError, EOFError):
+            logger.warning("could not inspect upscale model scale for %s", name)
+    return refiners
 
 
 def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple:
@@ -491,6 +507,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "presets": presets,
             "upscale_models": upscale_models,
             "upscale_model_options": _upscale_model_options(upscale_models),
+            "refiner_models": _refiner_models(upscale_models, cfg.model_root),
             "seedvr2_models": seedvr2_models,
             "samplers": sorted(sampling.SAMPLERS),
             "schedulers": sorted(sampling.SCHEDULERS),
