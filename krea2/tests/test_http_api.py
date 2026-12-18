@@ -499,11 +499,19 @@ def test_thumbnail_pruning_survives_restart_and_preserves_current_tiles(tmp_path
     fake.write_bytes(b"not a supported size")
     old = active.parent / f"{items['current.png'].image_id}-{'0' * 24}-256.webp"
     old.write_bytes(b"obsolete revision")
+    legacy = active.parent / f"{items['current.png'].image_id}-1786991672856948157-1787001381065576003-8290530-512.webp"
+    legacy.write_bytes(b"legacy revision")
+    stale_temp = active.parent / f".{items['current.png'].image_id}-{'0' * 24}-256-abcdefgh.webp"
+    stale_temp.write_bytes(b"interrupted")
+    os.utime(stale_temp, (1, 1))
+    fresh_temp = active.parent / f".{items['current.png'].image_id}-{'0' * 24}-256-ijklmnop.webp"
+    fresh_temp.write_bytes(b"in flight")
 
     restarted = ImageCatalog(output, state)
     assert restarted.warm_missing_thumbnails() == 1
     assert restarted.wait_for_thumbnail_warm()
-    assert not orphan.exists() and not old.exists()
+    assert not orphan.exists() and not old.exists() and not legacy.exists()
+    assert not stale_temp.exists() and fresh_temp.exists()
     assert active.exists() and unrelated.exists() and fake.exists()
     assert restarted.prune_thumbnails() == 0
     restarted.close()
@@ -523,12 +531,19 @@ def test_thumbnail_pruning_skips_inflight_and_incomplete_scans(tmp_path, monkeyp
     assert orphan.exists()
     catalog._release_thumbnail_gate(orphan.name)
     assert not gate.locked()
+    temp = catalog.thumbnail_root / f".{orphan.stem}-abcdefgh.webp"
+    temp.write_bytes(b"interrupted")
+    os.utime(temp, (1, 1))
+    catalog._acquire_thumbnail_gate(orphan.name, 0)
+    assert catalog.prune_thumbnails() == 0
+    assert temp.exists()
+    catalog._release_thumbnail_gate(orphan.name)
     catalog._scan_incomplete = True
     assert catalog.prune_thumbnails() == 0
     assert orphan.exists()
     catalog._scan_incomplete = False
-    assert catalog.prune_thumbnails() == 1
-    assert not orphan.exists()
+    assert catalog.prune_thumbnails() == 2
+    assert not orphan.exists() and not temp.exists()
     catalog.close()
 
 

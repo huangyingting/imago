@@ -2448,8 +2448,10 @@ publications and deletions before replacing the snapshot. Sorted catalog
 views, revision-keyed metadata, and search documents are reused; a bulk action
 reconciles missing IDs once and removes cached thumbnails in one directory
 pass rather than once per image. Startup backfill also prunes orphaned and
-obsolete-revision thumbnail files after a complete catalog scan; in-flight
-encodes, active revisions, and unrelated files are preserved. On the roughly 700-image local catalog,
+obsolete-revision thumbnail files, including legacy filename revisions, after
+a complete catalog scan; it also removes interrupted thumbnail encodes older
+than an hour. In-flight encodes, active revisions, and unrelated files are
+preserved. On the roughly 700-image local catalog,
 requests separated by the reconciliation interval fell from 149-173 ms to
 43-71 ms.
 
