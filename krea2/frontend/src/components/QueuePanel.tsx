@@ -86,7 +86,7 @@ const FILTERS: Array<{ id: Filter; label: MessageKey }> = [
 
 function countsFor(jobs: Job[]): JobCounts {
   return jobs.reduce<JobCounts>(
-    (counts, job) => ({
+    (counts, job) => job.state === "cancelled" ? counts : ({
       ...counts,
       [job.state]: counts[job.state] + 1,
     }),
@@ -119,6 +119,7 @@ const STATE_ICONS = {
   running: LoaderCircle,
   succeeded: Check,
   failed: CircleAlert,
+  cancelled: X,
 } as const;
 
 function runtime(job: Job, locale: string): string | null {
@@ -140,6 +141,7 @@ const JobRow = memo(function JobRow({
   onCancel,
   onRetry,
   onReuse,
+  onPromote,
   busy,
 }: {
   job: Job;
@@ -149,6 +151,7 @@ const JobRow = memo(function JobRow({
   onCancel: ((job: Job) => void) | null;
   onRetry: ((job: Job) => void) | null;
   onReuse: ((job: Job) => void) | null;
+  onPromote: ((job: Job) => void) | null;
   busy: boolean;
 }) {
   const { locale, t } = useI18n();
@@ -228,7 +231,7 @@ const JobRow = memo(function JobRow({
         ? t("Failed")
         : job.state === "running"
           ? t("Generating")
-          : t("queued");
+          : job.state === "cancelled" ? t("Job cancelled") : t("queued");
 
   const detailFacts = [
     behavior,
@@ -485,8 +488,9 @@ const JobRow = memo(function JobRow({
             </div>
           )}
 
-          {(onReuse || onRetry || onCancel) && (
+          {(onReuse || onRetry || onCancel || onPromote) && (
             <div className="job-row__actions">
+              {onPromote && <button type="button" className="button button--secondary button--small" onClick={() => onPromote(job)} disabled={busy}>{t("Make final")}</button>}
               {onReuse && (
                 <Tooltip label={t("Reuse prompt")}>
                   <button
@@ -710,13 +714,13 @@ export function QueuePanel({
       setJobBusy(job.id, true);
       try {
         await api.cancelJob(job.id);
-        setCancelled((current) =>
+        if (job.state === "queued") setCancelled((current) =>
           current.includes(job.id) ? current : [...current, job.id],
         );
         onNotify?.({
           key: `job:${job.id}`,
           tone: "info",
-          title: t("Job cancelled"),
+          title: t(job.state === "running" ? "Cancellation requested" : "Job cancelled"),
         });
       } catch (error) {
         onNotify?.({
@@ -763,6 +767,22 @@ export function QueuePanel({
     },
     [locale, onAccepted, onNotify, refresh, setJobBusy, t],
   );
+
+  const handlePromote = useCallback(async (job: Job) => {
+    setJobBusy(job.id, true);
+    try {
+      const response = await api.promoteJob(job.id);
+      onAccepted?.(response.job);
+      onNotify?.({tone:"success", title:t("Final queued")});
+    } catch (error) {
+      onNotify?.({tone:"error", title:t("Could not promote draft"), description:errorMessage(error, locale)});
+    } finally { setJobBusy(job.id, false); refresh(); }
+  }, [locale, onAccepted, onNotify, refresh, setJobBusy, t]);
+
+  const handleSourcePause = useCallback(async (paused: boolean) => {
+    try { await api.pauseSource(paused); refresh(); }
+    catch (error) { onNotify?.({tone:"error", title:t("Could not change source queue"), description:errorMessage(error, locale)}); }
+  }, [locale, onNotify, refresh, t]);
 
   const handleReuse = useCallback(
     (job: Job) => {
@@ -925,7 +945,7 @@ export function QueuePanel({
         </div>
       )}
 
-      <SourceLane status={status} />
+      <SourceLane status={status} onPause={handleSourcePause} />
       <IdleLane status={status} />
 
       {Boolean(polling.error) && jobs.length > 0 && (
@@ -959,7 +979,8 @@ export function QueuePanel({
               expanded={expanded === job.id}
               onToggle={toggleExpanded}
               onOpenGallery={onOpenGallery}
-              onCancel={job.state === "queued" ? handleCancel : null}
+              onCancel={job.state === "queued" || (job.state === "running" && status?.current?.job_id === job.id && status.cancel_job_id !== job.id) ? handleCancel : null}
+              onPromote={job.draft && job.state === "succeeded" ? handlePromote : null}
               onRetry={job.state === "failed" ? handleRetry : null}
               onReuse={onRemix ? handleReuse : null}
               busy={busyJobs.has(job.id)}

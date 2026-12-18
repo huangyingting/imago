@@ -1,6 +1,6 @@
 export type ViewId = "studio" | "gallery" | "compare";
 
-export type JobState = "queued" | "running" | "succeeded" | "failed";
+export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface StatusQueue {
   total?: number;
@@ -23,6 +23,10 @@ export interface ServiceStatus {
   idle_queue?: StatusQueue | null;
   last_error: string | null;
   last_outputs: string[];
+  source_paused?: boolean;
+  cancel_job_id?: string | null;
+  eta_seconds?: number | null;
+  storage?: Array<{path:string; total:number; free:number; used:number; level:string}>;
 }
 
 export interface HealthResponse {
@@ -235,6 +239,8 @@ export interface StyleReferenceRequest {
 
 export interface JobSubmission {
   prompt: string;
+  draft?: boolean;
+  promote?: string;
   params?: JobSubmitParams;
   enhancement?: EnhancementSettings;
   identity?: {
@@ -257,6 +263,8 @@ export interface JobRequestParams
 
 export interface JobRequest {
   prompt: string;
+  draft?: boolean;
+  promote?: string;
   params?: JobRequestParams;
   enhancement?: EnhancementSettings;
   identity?: {
@@ -311,6 +319,8 @@ export interface EffectiveJob {
 
 export interface Job {
   id: string;
+  draft?: boolean;
+  promote_job_id?: string | null;
   state: JobState;
   request: JobRequest;
   attempts: number;

@@ -7,6 +7,7 @@ export type ComposerTranslate = (
 ) => string;
 
 const ZH_COMPOSER_TEXT: Record<string, string> = {
+  "Draft only": "仅生成草稿",
   "Processing flow": "处理流程",
   "Live plan": "已预检",
   "Not previewed": "尚未预检",

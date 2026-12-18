@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 import uvicorn
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, ImageContent, ToolAnnotations
 from pydantic import Field
 from starlette.requests import Request as StarletteRequest
@@ -92,6 +93,22 @@ def loopback_http_url(host: str, port: int) -> str:
         raise ValueError("host must be a loopback IP address")
     authority = f"[{address}]" if address.version == 6 else str(address)
     return f"http://{authority}:{port}"
+
+
+def transport_security(host: str, port: int) -> TransportSecuritySettings:
+    address = ipaddress.ip_address(host)
+    if not address.is_loopback:
+        raise ValueError("host must be a loopback IP address")
+    authorities = {f"[{host}]" if address.version == 6 else host,
+                   f"[{address}]" if address.version == 6 else str(address)}
+    if address in {ipaddress.ip_address("127.0.0.1"), ipaddress.ip_address("::1")}:
+        authorities.update({"127.0.0.1", "localhost", "[::1]"})
+    suffix = str(port) if port else "*"
+    hosts = [f"{authority}:{suffix}" for authority in sorted(authorities)]
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True, allowed_hosts=hosts,
+        allowed_origins=[f"http://{authority}" for authority in hosts],
+    )
 
 
 def _validate_api_base_url(value: str) -> str:
@@ -710,6 +727,7 @@ class McpHttpServer:
             json_response=True,
             stateless_http=True,
             max_request_body_size=MAX_MCP_REQUEST_BYTES,
+            transport_security=transport_security(self.host, self.port),
             host=self.host,
         )
         config = uvicorn.Config(

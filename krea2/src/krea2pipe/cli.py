@@ -85,6 +85,7 @@ from .workflow import (
     OutputWriter,
     PipelineOutOfMemoryError,
     WorkflowConfig,
+    WorkflowCancelled,
     describe_image,
     expand_theme,
     run_workflow,
@@ -1130,6 +1131,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="generate this prompt once, ignoring the configured source or theme",
     )
+    action.add_argument("--backup", metavar="DIR", help="back up configuration, durable state, and favorited originals")
+    action.add_argument("--restore-backup", metavar="DIR", help="restore a backup while the service is stopped")
     action.add_argument(
         "--reset-status",
         action="store_true",
@@ -1421,7 +1424,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ):
         return cli_args
     settings_parser = build_config_parser()
-    if cli_args.config and not cli_args.generate_config:
+    if cli_args.config and not cli_args.generate_config and not cli_args.restore_backup:
         configured = load_config(
             cli_args.config,
             config_options(settings_parser),
@@ -1443,10 +1446,17 @@ def _render(
             runtime.progress(message)
 
     writer = getattr(runtime, "output_writer", None)
-    result = (
-        run_workflow(cfg, progress=report, output_writer=writer)
-        if writer is not None else run_workflow(cfg, progress=report)
-    )
+    current = runtime.snapshot().get("current") if writer is not None else None
+    job_id = current.get("job_id") if isinstance(current, dict) else None
+    if writer is not None:
+        width, height = cfg.resolve_size()
+        from .planning import resolve_execution_plan
+        model = resolve_execution_plan(cfg).render.foundation.model
+        runtime.set_eta(performance.PERFORMANCE.estimate(model, width, height, cfg.batch_size, draft=cfg.draft, finishing_only=bool(cfg.promote_image)))
+        result = run_workflow(cfg, progress=report, output_writer=writer,
+                              cancel_requested=(lambda: runtime.cancel_requested(job_id)) if job_id else None)
+    else:
+        result = run_workflow(cfg, progress=report)
     for path in result.paths:
         print(path)
     if not result.paths and getattr(result, "output_future", None) is None:
@@ -1552,6 +1562,12 @@ def _render_next_submitted(
     token = _render_token(runtime)
 
     def failed(exc):
+        if isinstance(exc, WorkflowCancelled):
+            submitted_jobs.cancel_running(job.job_id)
+            if runtime is not None:
+                runtime.cancelled()
+            logger.info("%s job %s cancelled at stage boundary", source, job.job_id)
+            return
         submitted_jobs.fail(job.job_id, exc)
         _fail_runtime(runtime, exc, token)
         if isinstance(exc, (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError)):
@@ -1940,6 +1956,9 @@ def _run_source_queue(
                         ):
                             announce = False
                             continue
+                        if isinstance(runtime, RuntimeStatus) and runtime.source_paused:
+                            watcher.wait(0.5)
+                            continue
                         options = {"announce_empty": announce, "max_prompts": 1}
                         if runtime is not None:
                             options["runtime"] = runtime
@@ -2115,6 +2134,12 @@ def _run_reconciliation_fallback(
             stop_event,
         ):
             announce = False
+            continue
+        if isinstance(runtime, RuntimeStatus) and runtime.source_paused:
+            if submitted_jobs is not None:
+                submitted_jobs.wait(0.5)
+            else:
+                time.sleep(0.5)
             continue
         options = {"announce_empty": announce, "max_prompts": 1}
         if runtime is not None:
@@ -2570,6 +2595,24 @@ def _reset_status(
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.backup or args.restore_backup:
+        from .backup import create_backup, restore_backup
+        if not args.config:
+            raise SystemExit("backup operations require --config FILE")
+        if args.restore_backup and not Path(args.config).exists():
+            manifest = json.loads((Path(args.restore_backup) / "manifest.json").read_text(encoding="utf-8"))
+            state = manifest["state"]
+            roots = manifest.get("roots", {})
+        else:
+            cfg = config_from_args(args)
+            state = cfg.state_dir
+            roots = {"source": cfg.output_dir, "job": cfg.job_output_dir, "idle": args.idle_output_dir}
+        if args.backup:
+            print(json.dumps(create_backup(args.config, state, roots, args.backup), ensure_ascii=False, indent=2))
+        else:
+            with batch.OutputLock(state):
+                print(json.dumps(restore_backup(args.restore_backup, args.config, state, roots), ensure_ascii=False, indent=2))
+        return 0
     if args.list_profiles:
         for name in profile_names():
             profile = get_profile(name)
@@ -2884,6 +2927,10 @@ def main(argv: list[str] | None = None) -> int:
                 _migrate_legacy_idle_jobs(submitted_jobs, idle_queue)
                 if idle_scheduler is not None:
                     _update_idle_status(idle_queue, runtime)
+            from .backup import storage_status
+            for storage in storage_status([cfg.output_dir, cfg.job_output_dir]):
+                if storage["level"] != "ok":
+                    logger.warning("disk space %s: %.1f GiB free on %s", storage["level"], storage["free"] / 1024**3, storage["path"])
             logger.info(
                 "starting device=%s batch-size=%d model-root=%s "
                 "state-dir=%s media-dir/source=%s",

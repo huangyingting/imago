@@ -267,6 +267,7 @@ export function ImageDetailDrawer({
 }: ImageDetailDrawerProps) {
   const { locale, t } = useI18n();
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
+  const [promoting, setPromoting] = useState(false);
   const [metadataLoading, setMetadataLoading] = useState(true);
   const [metadataMissing, setMetadataMissing] = useState(false);
   const [metadataError, setMetadataError] = useState<string | null>(null);
@@ -736,6 +737,7 @@ export function ImageDetailDrawer({
         <aside className="image-detail__drawer">
           <header className="image-detail__head">
             <div className="image-detail__tools">
+              {metadata?.draft === true && typeof metadata.job_id === "string" && <button type="button" className="button button--secondary button--small" disabled={promoting} onClick={async () => { setPromoting(true); try { await api.promoteJob(metadata.job_id as string); onNotify({tone:"success",title:t("Final queued")}); } catch (error) { onNotify({tone:"error",title:t("Could not promote draft"),description:errorMessage(error,locale)}); } finally { setPromoting(false); } }}>{t("Make final")}</button>}
               {remix && onRemix && (
                 <Tooltip label={t("Remix in Studio")} placement="bottom">
                   <button

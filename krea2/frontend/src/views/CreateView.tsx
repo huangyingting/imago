@@ -221,6 +221,7 @@ function CreateViewComponent({
   const [localQueueEachLine, setLocalQueueEachLine] = useState(false);
   const queueEachLine = controlledQueueEachLine ?? localQueueEachLine;
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [draftOnly, setDraftOnly] = useState(initialDraft?.draftOnly ?? false);
   const [configurationError, setConfigurationError] = useState<string | null>(
     null,
   );
@@ -501,6 +502,7 @@ function CreateViewComponent({
           ? dlss5FormValues(values) : {}),
       },
       recipeId: selectedRecipeId,
+      ...(draftOnly ? {draftOnly: true} : {}),
       identityEnabled: false,
       identity: {
         subject: null,
@@ -531,6 +533,7 @@ function CreateViewComponent({
     values.dlss5AutoMask,
     values.dlss5Seed,
     selectedRecipeId,
+    draftOnly,
     structureReference,
     styleReferenceEnabled,
     styleReferences,
@@ -2188,7 +2191,8 @@ function CreateViewComponent({
     setSubmitting(true);
     if (!queueEachLine) {
       try {
-        const response = await api.submitJob(nextPlan.payloads[0]);
+        const payload = nextPlan.payloads[0];
+        const response = await api.submitJob(draftOnly ? {...payload, draft:true, enhancement:undefined} : payload);
         onNotify({
           key: `job:${response.job.id}`,
           tone: "success",
@@ -2213,7 +2217,7 @@ function CreateViewComponent({
     let queued = 0;
     for (const [index, payload] of nextPlan.payloads.entries()) {
       try {
-        const response = await api.submitJob(payload);
+        const response = await api.submitJob(draftOnly ? {...payload, draft:true, enhancement:undefined} : payload);
         queued += 1;
         onAccepted(response.job);
       } catch (error) {
@@ -2677,6 +2681,7 @@ function CreateViewComponent({
               </span>
             </div>
             <div className="prompt-queue-control">
+              <label htmlFor="prompt-draft-only"><input id="prompt-draft-only" type="checkbox" checked={draftOnly} disabled={submitting} onChange={(event) => setDraftOnly(event.target.checked)} /><span>{c("Draft only")}</span></label>
               <label htmlFor="prompt-queue-each-line">
                 <input
                   id="prompt-queue-each-line"

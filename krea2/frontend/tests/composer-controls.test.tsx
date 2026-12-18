@@ -401,6 +401,15 @@ afterEach(() => {
 });
 
 describe("Composer model selection", () => {
+  it("submits a lossless draft without enhancement", async () => {
+    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({job:{id:"draft"}} as never);
+    const harness = await mount();
+    await harness.act(async () => { harness.container.querySelector<HTMLInputElement>("#prompt-draft-only")?.click(); });
+    await promptAndSubmit(harness);
+    expect(submit.mock.calls[0][0].draft).toBe(true);
+    expect(submit.mock.calls[0][0].enhancement).toBeUndefined();
+    harness.unmount();
+  });
   const mossBackend: ModelBackend = {
     id: "moss_image", family: "moss_image", variant: "sft",
     display_name: "MOSS-Image SFT", tasks: ["text_to_image"],

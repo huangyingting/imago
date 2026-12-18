@@ -373,6 +373,11 @@ export default function App() {
     }
   }, [acceptStatus, fallback.data]);
 
+  const storage = usePolling({load: loadStatus, intervalMs: 60_000});
+  useEffect(() => {
+    if (storage.data?.storage) setStatus((current) => current ? {...current, storage: storage.data!.storage} : current);
+  }, [storage.data]);
+
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [view]);

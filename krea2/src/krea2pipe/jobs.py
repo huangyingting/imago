@@ -82,6 +82,8 @@ JOB_REQUEST_FIELDS = frozenset(
         "style_reference",
         "edit",
         "output",
+        "draft",
+        "promote",
     }
 )
 JOB_PARAMETER_NAMES = frozenset(
@@ -2098,6 +2100,8 @@ class SubmittedJob:
                 request["output"]["format"] = self.output_format
         response = {
             "id": self.job_id,
+            "draft": bool(self.config_snapshot and self.config_snapshot.get("draft")),
+            "promote_job_id": self.config_snapshot.get("promote_job_id") if self.config_snapshot else None,
             "state": self.state,
             "request": request,
             "attempts": self.attempts,
@@ -2113,6 +2117,10 @@ class SubmittedJob:
             "url": f"/v1/jobs/{self.job_id}",
         }
         if self.config_snapshot is not None:
+            if self.config_snapshot.get("draft"):
+                request["draft"] = True
+            if self.config_snapshot.get("promote_job_id"):
+                request["promote"] = self.config_snapshot["promote_job_id"]
             cfg = _restore_config(
                 self.config_snapshot,
                 legacy=_uses_legacy_snapshot_semantics(
@@ -2161,6 +2169,7 @@ class SubmittedJob:
             return replace(
                 snapshot,
                 prompt=self.prompt,
+                job_id=self.job_id,
                 model_root=base.model_root,
                 state_dir=base.state_dir,
                 output_dir=base.job_output_dir,
@@ -2534,6 +2543,16 @@ class SubmittedJobQueue:
                 "comparison trigger-policy exemptions must be unique LoRA names"
             )
         normalized = self._normalize_prompt(payload.get("prompt"))
+        draft = payload.get("draft", False)
+        if not isinstance(draft, bool):
+            raise InvalidJobRequest("draft must be true or false")
+        promote = payload.get("promote")
+        if promote is not None and (not isinstance(promote, str) or not JOB_ID_PATTERN.fullmatch(promote)):
+            raise InvalidJobRequest("promote must be a job ID")
+        if draft and promote is not None:
+            raise InvalidJobRequest("draft and promote are mutually exclusive")
+        if draft and payload.get("enhancement") is not None:
+            raise InvalidJobRequest("draft cannot include enhancement; promote it after selection")
         parameters = JobParameters.from_json(payload.get("params"))
         identity = JobIdentityReferences.from_json(payload.get("identity"))
         control = JobImageControl.from_json(payload.get("control"))
@@ -2571,7 +2590,7 @@ class SubmittedJobQueue:
         if base_config is not None:
             raw_enhancement = payload.get("enhancement")
             enhancement = JobEnhancement.from_json(
-                raw_enhancement,
+                {"preset": "base-only", "revision": 1} if draft else raw_enhancement,
                 base_config,
             )
             raw_tiled_redraw = (
@@ -2592,6 +2611,27 @@ class SubmittedJobQueue:
                 normalized,
                 output_subdir,
             )
+            if promote is not None:
+                original = self.get(promote)
+                if original.state != "succeeded" or not original.config_snapshot or not original.config_snapshot.get("draft"):
+                    raise InvalidJobRequest("promotion requires a succeeded draft job")
+                if original.prompt != normalized or len(original.result_paths) != 1:
+                    raise InvalidJobRequest("promotion requires the original draft prompt and one base image")
+                if set(parameters.as_json()) - {"seed"} or (parameters.seed is not None and parameters.seed != original.config_snapshot.get("seed")):
+                    raise InvalidJobRequest("promotion preserves the draft model and settings; only its original seed may be supplied")
+                path = Path(original.result_paths[0]).resolve()
+                if not path.is_relative_to(Path(base_config.job_output_dir).resolve()) or not path.is_file():
+                    raise InvalidJobRequest("draft base image is unavailable")
+                render_config = replace(_restore_config(original.config_snapshot), prompt=normalized,
+                                        promote_job_id=promote, promote_image=str(path), draft=False)
+                enhancement = JobEnhancement.from_json(raw_enhancement, base_config)
+                if enhancement.tiled_redraw.enabled or enhancement.color_match.enabled:
+                    raise InvalidJobRequest("promotion cannot rerun tiled redraw or color matching")
+            if draft:
+                if render_config.batch_size != 1:
+                    raise InvalidJobRequest("draft requires batch-size=1 so one base can be promoted")
+                render_config = replace(render_config, draft=True, extension="png", run_final_cleanup=False, restoration_mode="off", run_tonal_balance=False)
+                output_format = "png"
             if output_format is not None:
                 render_config = replace(
                     render_config,
@@ -2701,7 +2741,7 @@ class SubmittedJobQueue:
                 raise InvalidJobRequest(str(exc)) from exc
             config_snapshot = _snapshot_config(render_config)
         elif (
-            parameters.as_json()
+            draft or promote is not None or parameters.as_json()
             or payload.get("enhancement") is not None
             or identity is not None
             or control is not None
@@ -2717,6 +2757,8 @@ class SubmittedJobQueue:
             {
                 "schema_version": JOB_REQUEST_SCHEMA_VERSION,
                 "prompt": normalized,
+                "draft": draft,
+                **({"promote": promote} if promote is not None else {}),
                 "params": parameters.as_json(),
                 "enhancement": (
                     enhancement.as_json()
@@ -2923,6 +2965,35 @@ class SubmittedJobQueue:
                 )
             self._sync_available_locked()
         self._counts_changed(1, queued=-1)
+        cancelled = replace(job, state="cancelled")
+        self._notify_change("cancelled", cancelled)
+        return cancelled
+
+    def request_cancel(self, job_id: str) -> bool:
+        with self._lock:
+            row = self._db.execute("SELECT request_json FROM submitted_jobs WHERE job_id=? AND state='running'", (job_id,)).fetchone()
+            if row is None:
+                return False
+            request = json.loads(row["request_json"])
+            request["_cancel_requested"] = True
+            with self._db:
+                self._db.execute("UPDATE submitted_jobs SET request_json=? WHERE job_id=? AND state='running'", (json.dumps(request, ensure_ascii=False), job_id))
+        return True
+
+    def cancel_requested(self, job_id: str) -> bool:
+        with self._lock:
+            row = self._db.execute("SELECT request_json FROM submitted_jobs WHERE job_id=?", (job_id,)).fetchone()
+        return bool(row is not None and json.loads(row["request_json"]).get("_cancel_requested"))
+
+    def cancel_running(self, job_id: str) -> SubmittedJob:
+        with self._lock:
+            job = self.get(job_id)
+            if job.state != "running":
+                raise JobNotCancellableError(f"submitted job {job_id} is {job.state}")
+            with self._db:
+                self._db.execute("DELETE FROM submitted_jobs WHERE job_id=? AND state='running'", (job_id,))
+            self._sync_available_locked()
+        self._counts_changed(1, running=-1)
         cancelled = replace(job, state="cancelled")
         self._notify_change("cancelled", cancelled)
         return cancelled
@@ -3210,8 +3281,13 @@ class SubmittedJobQueue:
         return finished
 
     def recover_running(self) -> int:
-        """Requeue work interrupted before its terminal state was recorded."""
+        """Requeue interrupted work except durable cancellation requests."""
+        cancelled = []
         with self._lock, self._db:
+            for row in self._db.execute("SELECT * FROM submitted_jobs WHERE state='running'").fetchall():
+                if json.loads(row["request_json"]).get("_cancel_requested"):
+                    cancelled.append(self._record(row))
+                    self._db.execute("DELETE FROM submitted_jobs WHERE job_id=?", (row["job_id"],))
             cursor = self._db.execute(
                 """
                 UPDATE submitted_jobs
@@ -3225,7 +3301,9 @@ class SubmittedJobQueue:
             )
             queued = self._sync_available_locked()
             recovered = max(cursor.rowcount, 0)
-        self._counts_changed(recovered, running=-recovered, queued=recovered)
+        self._counts_changed(recovered + len(cancelled), running=-(recovered + len(cancelled)), queued=recovered)
+        for job in cancelled:
+            self._notify_change("cancelled", replace(job, state="cancelled"))
         if queued:
             self._notify_worker()
         return recovered
@@ -3272,7 +3350,7 @@ class SubmittedJobQueue:
         request = json.loads(row["request_json"])
         if not isinstance(request, dict):
             raise SubmittedJobSchemaError("invalid submitted-job request")
-        unknown = set(request) - JOB_REQUEST_FIELDS - {"schema_version", "config"}
+        unknown = set(request) - JOB_REQUEST_FIELDS - {"schema_version", "config", "_cancel_requested"}
         if unknown:
             raise SubmittedJobSchemaError(
                 f"unknown submitted-job request field: {sorted(unknown)[0]}"

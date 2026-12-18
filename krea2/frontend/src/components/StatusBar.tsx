@@ -75,7 +75,7 @@ export function StatusBar({
           <Tooltip label={stage} placement="bottom">
             <span className="status__stage">
               <Activity size={12} aria-hidden="true" />
-              <span>{stage}</span>
+              <span>{stage}{status?.current?.source === "submitted" && status.eta_seconds != null ? ` · ${t("Estimated remaining")} ${formatDuration(status.eta_seconds, locale)}` : ""}</span>
             </span>
           </Tooltip>
         ) : uptime ? (
@@ -85,6 +85,7 @@ export function StatusBar({
         ) : null}
       </span>
 
+      {status?.storage?.some((entry) => entry.level !== "ok") && <span className="status__stage status__stage--error"><CircleAlert size={12} aria-hidden="true" />{t("Disk space warning")}</span>}
       {lane && (
         <span className="status__lane">
           <span>

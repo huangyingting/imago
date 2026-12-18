@@ -2,7 +2,7 @@ import type { Job } from "../types/api";
 
 export const RECENT_JOBS_LIMIT = 100;
 
-const STATE_ORDER = { queued: 0, running: 1, succeeded: 2, failed: 2 };
+const STATE_ORDER = { queued: 0, running: 1, succeeded: 2, failed: 2, cancelled: 3 };
 
 /** A response started before an SSE event must not roll a job backwards. */
 export function latestJob(previous: Job, next: Job): Job {
