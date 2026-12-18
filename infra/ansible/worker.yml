@@ -1,0 +1,204 @@
+---
+- name: Verify Krea 2 worker access
+  hosts: workers
+  gather_facts: false
+  become: true
+  force_handlers: true
+  vars_files:
+    - ../models.yml
+    - ../custom-nodes.yml
+  vars:
+    raid_device: /dev/md/imago-data
+    raid_mount_point: /data
+    raid_filesystem: ext4
+    raid_level: '0'
+    raid_chunk_kib: 512
+    raid_luns:
+      - 0
+      - 1
+      - 2
+      - 3
+    nvidia_cuda_keyring_url: >-
+      https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+    nvidia_cuda_keyring_sha256: d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba
+    go_version: '1.26.5'
+    go_archive_url: https://go.dev/dl/go1.26.5.linux-amd64.tar.gz
+    go_archive_size: 66879095
+    go_archive_sha256: 5c2c3b16caefa1d968a94c1daca04a7ca301a496d9b086e17ad77bb81393f053
+    caddy_version: v2.11.4
+    xcaddy_version: v0.4.5
+    caddy_security_module: github.com/greenpau/caddy-security
+    caddy_security_version: v1.1.64
+    imago_uv_version: '0.12.3'
+    imago_uv_installer_sha256: >-
+      a7e3924ea1cd06bf1518c577d635c624ae2e2db030e0fc8ff8cf426224384e17
+    imago_repository: https://github.com/huangyingting/imago.git
+    imago_source_path: /data/imago-source
+    model_download_authentications: >-
+      {{
+        requested_model_download_authentications
+        | default(['', 'civitai', 'huggingface'])
+      }}
+    nvm_version: v0.40.6
+    nvm_installer_sha256: 2ef7e8d4373c1ffd70daa55f919f629e98a619543ffc0a8d892d77a5247e50e4
+    nvm_revision: b6cf55f6adf3b953d0e5e00a4049444e300e3af8
+    node_major_version: '24'
+    oh_my_zsh_repository: https://github.com/ohmyzsh/ohmyzsh.git
+    oh_my_zsh_version: b54a71977574cfcf659cc2f15a5e6422f17a8da7
+    zsh_autosuggestions_repository: >-
+      https://github.com/zsh-users/zsh-autosuggestions.git
+    zsh_autosuggestions_version: 85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5
+    zsh_syntax_highlighting_repository: >-
+      https://github.com/zsh-users/zsh-syntax-highlighting.git
+    zsh_syntax_highlighting_version: c4d95591843d49838b7ad30081e7aba3135a6703
+    comfyui_repository: https://github.com/Comfy-Org/ComfyUI.git
+    comfyui_revision: 1f641fd9337f0ec4d635a28415a8d25a8d15f753
+    comfyui_path: /data/ComfyUI
+    imago_model_root: /data/ComfyUI/models
+    comfyui_restart_marker_path: >-
+      {{ raid_mount_point }}/.comfyui-provisioning-restart-required
+
+  pre_tasks:
+    - name: Wait for SSH after Azure provisioning
+      ansible.builtin.wait_for_connection:
+        connect_timeout: 10
+        sleep: 5
+        timeout: 600
+      tags:
+        - always
+
+    - name: Gather worker facts
+      ansible.builtin.setup:
+      tags:
+        - always
+
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command:
+        argv:
+          - cloud-init
+          - status
+          - --wait
+      changed_when: false
+      tags:
+        - always
+
+  tasks:
+    - name: Require a supported Linux guest
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.system == "Linux"
+          - ansible_facts.os_family == "Debian"
+          - ansible_user == "azureuser"
+        fail_msg: >-
+          Worker provisioning currently supports Debian-family Linux guests
+          using the azureuser account required by the imago installer.
+      tags:
+        - always
+
+    - name: Read the administrator account
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ ansible_user }}"
+      tags:
+        - always
+
+    - name: Read the administrator primary group
+      ansible.builtin.command:
+        argv:
+          - id
+          - --group
+          - --name
+          - "{{ ansible_user }}"
+      register: worker_admin_group_result
+      changed_when: false
+      tags:
+        - always
+
+    - name: Record administrator paths
+      ansible.builtin.set_fact:
+        worker_admin_user: "{{ ansible_user }}"
+        worker_admin_group: "{{ worker_admin_group_result.stdout | trim }}"
+        worker_admin_home: >-
+          {{ ansible_facts.getent_passwd[ansible_user][4] }}
+      tags:
+        - always
+
+    - name: Install worker system dependencies
+      ansible.builtin.import_tasks: tasks/system.yml
+      tags:
+        - system
+
+    - name: Install the NVIDIA CUDA driver and toolkit
+      ansible.builtin.import_tasks: tasks/nvidia.yml
+      tags:
+        - nvidia
+
+    - name: Configure the worker data RAID
+      ansible.builtin.import_tasks: tasks/raid.yml
+      tags:
+        - raid
+
+    - name: Install Go, NVM, Node.js, and GitHub Copilot CLI
+      ansible.builtin.import_tasks: tasks/developer-tools.yml
+      tags:
+        - developer-tools
+
+    - name: Configure Zsh and Oh My Zsh for the administrator
+      ansible.builtin.import_tasks: tasks/shell.yml
+      tags:
+        - shell
+
+    - name: Build Caddy and enable its manually configured service
+      ansible.builtin.import_tasks: tasks/caddy.yml
+      tags:
+        - caddy
+
+    - name: Install ComfyUI on the data volume
+      ansible.builtin.import_tasks: tasks/comfyui.yml
+      tags:
+        - comfyui
+
+    - name: Update ComfyUI custom nodes from their default branches
+      ansible.builtin.import_tasks: tasks/custom-nodes.yml
+      tags:
+        - custom-nodes
+
+    - name: Download pinned ComfyUI model assets
+      ansible.builtin.import_tasks: tasks/models.yml
+      when: model_downloads_enabled | default(true) | bool
+      tags:
+        - models
+
+    - name: Install and start the ComfyUI service
+      ansible.builtin.import_tasks: tasks/comfy-service.yml
+      tags:
+        - comfyui
+        - services
+
+    - name: Install imago as the final provisioning step
+      ansible.builtin.import_tasks: tasks/imago.yml
+      tags:
+        - imago
+        - services
+
+  handlers:
+    - name: Restart ComfyUI
+      ansible.builtin.systemd_service:
+        name: comfy.service
+        enabled: true
+        daemon_reload: true
+        state: restarted
+      notify: Clear ComfyUI restart request
+
+    - name: Clear ComfyUI restart request
+      ansible.builtin.file:
+        path: "{{ comfyui_restart_marker_path }}"
+        state: absent
+
+    - name: Refresh initramfs
+      ansible.builtin.command:
+        argv:
+          - update-initramfs
+          - -u
+      changed_when: true
+...

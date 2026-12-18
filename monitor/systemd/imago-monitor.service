@@ -1,0 +1,26 @@
+[Unit]
+Description=imago multi-tenant Azure VM monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Adjust the working directory / user to match your deployment.
+WorkingDirectory=/opt/imago-monitor
+ExecStart=/opt/imago-monitor/venv/bin/python /opt/imago-monitor/monitor.py --config /etc/imago-monitor/config.yaml
+Restart=always
+RestartSec=10
+User=imagomonitor
+Group=imagomonitor
+
+# Secrets for each tenant's service principal — set these via an
+# EnvironmentFile so they never live in the unit file or config.yaml.
+EnvironmentFile=-/etc/imago-monitor/secrets.env
+
+# Hardening (optional, relax if it breaks your run-command / network needs)
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,64 @@
+[project]
+name = "imago"
+version = "0.1.0"
+description = "Imago image-generation, enhancement, and model-independent Studio pipeline"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch==2.11.0",
+    "torchvision==0.26.0",
+    "transformers==5.12.1",
+    "accelerate>=1.10",
+    "safetensors>=0.7.0",
+    "einops>=0.8.1",
+    # numpy 2.4+ regresses color-matcher's `hm-mkl-hm` transfer by ~1.7x
+    # (measured: 5.9 s vs 3.5 s on a 2496x2496 image), so cap it.
+    "numpy>=2.1,<2.4",
+    "pillow>=11.0",
+    "scipy>=1.15",
+    "opencv-python-headless>=4.10",
+    "color-matcher==0.6.0",
+    "spandrel==0.4.1",
+    "piexif>=1.1.3",
+    "tqdm>=4.66",
+    # SeedVR2 upscaler stage (backend/imago/seedvr2)
+    "omegaconf>=2.3.0",
+    "diffusers>=0.38",
+    "rotary-embedding-torch>=0.5.3",
+    "psutil>=5.9",
+    "watchfiles>=1.1",
+    "pathspec>=0.12",
+    "comfy-kitchen==0.2.26",
+    "torchsde==0.2.6",
+    "mcp==2.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "brotli==1.2.0",
+    "pytest>=8.3",
+]
+
+[project.scripts]
+imago = "imago.cli:main"
+imago-analyze = "imago.image_analysis:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["backend/imago"]
+sources = ["backend"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130" }]
+torchvision = [{ index = "pytorch-cu130" }]
