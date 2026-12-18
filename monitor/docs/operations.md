@@ -255,7 +255,7 @@ sudo systemctl show imago.service \
 ```
 
 The repository policy expects `Restart=on-failure`, `RestartUSec=30s`, a
-five-minute start-limit interval, burst 5, and no legacy `OnFailure` helper.
+five-minute start-limit interval, burst 5, and an empty `OnFailure`.
 
 ## Incident response matrix
 
@@ -281,8 +281,6 @@ five-minute start-limit interval, burst 5, and no legacy `OnFailure` helper.
 3. Clear only the service incident with `unlock-recovery VM_NAME`.
 4. Use `enable VM_NAME` when permanent disable must also be cleared.
 5. Run one monitored cycle and verify the result.
-
-`reset-attempts` is only a deprecated alias for `unlock-recovery`.
 
 ### Azure Function Blob backend
 

@@ -108,7 +108,7 @@ Keep layout coordinates consistent with the requested canvas. Both dimensions
 must be divisible by 16. Use the shared finishing pipeline for efficient
 1536-to-4096 output. Negative prompts are plain
 text and use ordinary CFG. The supported model IDs are `moss_image_sft` and
-`moss_image_sft_dmd`; private snapshot layouts and former model IDs are not supported.
+`moss_image_sft_dmd`; private snapshot layouts are not supported.
 
 Standalone MOSS finetunes can also be placed directly in `diffusion_models/`
 as `.safetensors` files. Their tensor layout, not their filename, identifies
@@ -202,9 +202,8 @@ official base transformer plus the managed LoRA at strength 1. FP32 side
 branches preserve small updates without merging them into BF16 weights.
 The adapter is internal to this model choice, not a user-selectable Krea LoRA.
 It shares the official text encoder, tokenizer and VAE, with no duplicate base
-download. The deprecated full FP32 transformer, replacement time embedder and
-data-space sampler are deliberately not used. This is an upstream
-work-in-progress model; image quality can differ from the 50-step SFT.
+download. This is an upstream work-in-progress model; image quality can differ
+from the 50-step SFT.
 
 ### Image analysis
 
@@ -591,11 +590,11 @@ Qwen3-VL-4B encoder. On Ada/Hopper/Blackwell it preserves E4M3 weights and uses
 native scaled FP8 tensor-core GEMMs with dynamically quantized activations.
 Otherwise it uses compute-dtype conversion; the supported A100/H100 deployment
 has enough memory for that fallback. `native` and `convert` force either
-behavior. The legacy `marlin` choice remains available only when a compatible
-`sgl-kernel` is installed separately. Concurrent DiT/Qwen loading reserves projected
+behavior. The `marlin` choice requires a compatible `sgl-kernel` installed
+separately. Concurrent DiT/Qwen loading reserves projected
 conversion storage atomically so both decisions cannot overcommit the same free
 VRAM. Raw unit-scale tensors and scaled FP8 checkpoint conventions are supported:
-legacy scale markers, per-layer `.comfy_quant`, and standalone `weight_scale`
+scale markers, per-layer `.comfy_quant`, and standalone `weight_scale`
 tensors are recognized; every scale is required and applied. Both full
 `model.language_model.*` and compact `model.*` Qwen key layouts are accepted.
 
@@ -638,9 +637,8 @@ Prompt encoding remains negligible after model loading, while a
 64-token theme expansion improves from 3.25 to 2.48 seconds because
 autoregressive decoding is memory-bound. The eight-step decoded images versus
 BF16 conversion measured 2.36/255 mean absolute difference and 0.99860 cosine
-similarity. `auto` selects conversion on A100 and native FP8 on H100. The
-legacy `marlin` option is available only with a separately installed,
-ABI-compatible kernel build.
+similarity. `auto` selects conversion on A100 and native FP8 on H100. The `marlin`
+option requires a separately installed, ABI-compatible kernel build.
 
 ### Krea2 and Qwen INT8 ConvRot
 
@@ -852,18 +850,13 @@ resources fail before generation when the stage is enabled; disabled DLSS
 does not load or require them. For a local converted checkout, copy its
 `models/dlss5nr.safetensors` and `models/config.json` into this directory.
 
-Studio's **Output processing → Model upscale** preset uses the
+Studio's **Processing type → Model upscale** uses the
 selected Spandrel model (Nomos by default), resizes its result with Lanczos
 to a 4096-pixel longest side. It does not enable DLSS. It bypasses tiled diffusion,
 ColorMatch, SeedVR2 and blend. Its model and output longest side can be changed
 in **Image pipeline**; save it as a new named recipe to retain those choices.
 DLSS can be added in **Image enhancements**, just as for any other recipe.
-The old combined preset is hidden from the selector but remains readable:
-revision 2 uses bright-natural and revision 1 keeps its original natural settings.
-Existing recipes and the immutable Original remain unchanged.
-
-The legacy combined service profile `model-upscale-dlss5` remains available for
-existing configurations. To append DLSS to another profile, use explicit overrides:
+To append DLSS to another profile, use explicit overrides:
 
 ```toml
 [pipeline-overrides]
@@ -878,9 +871,8 @@ dlss5-auto-mask = true
 dlss5-seed = 0 # or "generation"
 ```
 
-The public CLI remains TOML-driven; select the packaged recipe with
-`imago --config FILE --apply-profile model-upscale-dlss5`. Custom direct
-upscaling uses `run-model-upscale`, `model-upscale-model`, and
+The public CLI is TOML-driven. Custom direct upscaling uses
+`run-model-upscale`, `model-upscale-model`, and
 `model-upscale-resolution` in `[pipeline-overrides]`, with tiled redraw,
 SeedVR2 and blend disabled. The job API accepts
 `"enhancement": {"preset": "model-upscale"}`, and adds
@@ -1631,9 +1623,7 @@ sequence repeatable within a service run; `"random"` starts a new sequence
 after each restart.
 
 Generation and enhancement settings come from the service's current default
-recipe; unsaved Studio changes do not affect idle generation. The legacy JSONL
-generator remains available through `python -m imago.idle_prompt` but is no
-longer used by the idle scheduler.
+recipe; unsaved Studio changes do not affect idle generation.
 
 Only one idle job is queued at a time. Submitted jobs and source/theme work
 always take priority over a queued idle job. Work that arrives during an active
@@ -1723,12 +1713,8 @@ current render without claiming another item, the `current` symlink changes
 atomically, and the new process must pass its REST readiness check and, when
 enabled, an MCP initialize request before deployment is accepted. A startup
 or health failure atomically restores the previous
-release, service assets, configuration, and queue checkpoints. The one-time
-migration from a legacy in-place installation cannot add drain support to its
-already-running process, so an interrupted active item may be retried once.
-The installer leaves that legacy source and environment untouched rather than
-risk deleting custom state or output paths stored beneath them; the service
-uses only the release selected by `current` after migration.
+release, service assets, configuration, and queue checkpoints. The service
+uses only the release selected by `current`.
 The previous web assets are retained in the staged release long enough for an
 already-open Studio tab to load its hashed bundle; the process instance change
 then makes the tab reload.
@@ -1850,9 +1836,8 @@ Recipe-aware discard actions restore the selected recipe, while temporary
 settings can be discarded back to the active default. The workspace
 organizes its right-side inspector as Base generation, Image pipeline, Image
 enhancements, Style, Image, Character, Human controls, Negative prompt, Generation
-checks, and Saving. Base generation combines the former Render behavior, Model,
-and Sampling panels: Performance, Variation, model selection, and the steps slider
-are shown together. Its Advanced settings disclosure contains sampler, scheduler,
+checks, and Saving. Base generation groups Performance, Variation, model
+selection, and the steps slider. Its Advanced settings disclosure contains sampler, scheduler,
 CFG, and decode VAE. Advanced generation and DLSS settings share one disclosure
 component; invalid advanced fields automatically reveal themselves before focus.
 Mode-controlled sampling is explicitly identified, and switching back to
@@ -1865,10 +1850,10 @@ reuse the shared slider styling; touch inputs retain 44-pixel targets and text
 entry avoids mobile browser auto-zoom. Anatomy screening belongs to Generation
 checks; the file format belongs to Saving. Negative text and its guidance settings
 have their own section. Image pipeline contains the
-framing, output-processing preset, calculated final size, conditional blend
+framing, processing type, calculated final size, conditional blend
 status, and Visual guidance.
 Visual guidance is shown only when the selected output processing does not use
-tiled redraw; choosing a tiled-redraw preset turns active guidance off before
+tiled redraw; choosing a tiled-redraw type turns active guidance off before
 hiding its controls. Stage parameters, precision, memory, and fallback choices
 remain service-managed. Base generation exposes two product-level choices
 instead of another sampler
@@ -1938,7 +1923,7 @@ suites cover the capability families exercised by prior LoRA probes:
   This catches the wardrobe leakage, identity convergence, dropped objects,
   and subject replacement observed in style collections.
 - **People and character consistency** checks a character across headshots,
-  hair, full bodies, historical settings, and multi-person scenes.
+  hair, full bodies, period settings, and multi-person scenes.
 - **Human facial expressions · 32** keeps one adult face, camera, wardrobe,
   background, and lighting fixed while varying only observable brow, eye,
   cheek, mouth, jaw, gaze, and head-position cues. It spans neutral and
@@ -1982,11 +1967,7 @@ Suite callers can send the complete matrix explicitly:
 }
 ```
 
-The existing `base_model`/`base_loras` and
-`target_model`/`target_loras` A/B request remains accepted for compatibility,
-but it cannot be mixed with `configurations`. Responses keep the legacy base
-and target projection and additionally expose the normalized
-`configurations` list. The eight-configuration ceiling is also constrained by
+The eight-configuration ceiling is also constrained by
 the final 64-render and 128 Mi-pixel budgets.
 
 **LoRA strength sweep** fixes one checkpoint, an optional ordered LoRA stack,
@@ -2472,7 +2453,7 @@ publications and deletions before replacing the snapshot. Sorted catalog
 views, revision-keyed metadata, and search documents are reused; a bulk action
 reconciles missing IDs once and removes cached thumbnails in one directory
 pass rather than once per image. Startup backfill also prunes orphaned and
-obsolete-revision thumbnail files, including legacy filename revisions, after
+obsolete-revision thumbnail files after
 a complete catalog scan; it also removes interrupted thumbnail encodes older
 than an hour. In-flight encodes, active revisions, and unrelated files are
 preserved. On the roughly 700-image local catalog,
@@ -2595,22 +2576,17 @@ error and normally leave the worker ready for later work. Because this lane
 always has precedence, a continuous stream of submissions can delay file/theme
 work.
 
-Before the first Imago deployment, run `deploy/migrate-imago.py` to rename
-legacy Krea2Pipe state and metadata. The runtime only opens canonical Imago
-files and does not auto-detect or migrate old names.
+For an existing installation, follow [Installation migration](docs/migration.md)
+before deploying Imago. The runtime only opens canonical Imago files.
 
 The installer enforces `service-mode = true` and `api-host = "127.0.0.1"`.
 It preserves a configured API port and changes an explicit finite
 `reconcile-interval = 0` to 300 seconds so the deployed
 source watcher remains persistent.
 
-Deployment validates an inactive release before stopping the old service.
-`main` supports Krea2 requests and snapshots only. Keep its runtime state
-separate from `arch/multi-backend`; matching SQLite schema versions do not imply
-compatible saved requests. Unknown request or configuration fields are rejected,
-including in completed jobs, rather than converted or displayed as read-only
-cross-backend history. Archive incompatible task data before deploying into a
-state directory previously used by another branch.
+Deployment validates an inactive release before stopping the running service.
+Unknown request or configuration fields are rejected, including in completed
+jobs. Keep runtime state separate between installations.
 Every installer-managed model, state, output, probe, and log path must resolve
 to a strict descendant of `/data`; `/data` itself and paths outside that mount
 are rejected before ownership or sandbox changes. The shared
@@ -2627,7 +2603,7 @@ not dispatch work until readiness succeeds and the deployment transaction clears
 health check selects the previous release and restores both queue checkpoints
 before restarting it. Installation sets ownership only on approved installed
 files and required directories; it does not recursively traverse the output
-library, thumbnail cache, legacy runtime, or release environments.
+library, thumbnail cache, or release environments.
 
 | Endpoint | Behavior |
 | --- | --- |
@@ -2647,7 +2623,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `DELETE /v1/recipes/{id}` | Delete a named recipe that is neither Original nor the active default |
 | `GET /v1/comparisons?limit=20` | Return installed model/LoRA targets with evaluation status, the versioned scenario/profile/protocol catalog, and newest persistent run summaries; `limit` accepts 1–100 |
 | `POST /v1/comparisons/preview` | Resolve coverage, exact prompts, sampling and strength schedules, render/pixel budgets, and a stable plan fingerprint without creating jobs |
-| `POST /v1/comparisons` | Atomically queue a built-in template matrix for one to eight unique model-plus-LoRA configurations, or one matched-seed LoRA strength sweep; legacy A/B suite fields remain accepted, an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive templates, prompts, or LoRAs require explicit opt-in |
+| `POST /v1/comparisons` | Atomically queue a built-in template matrix for one to eight unique model-plus-LoRA configurations, or one matched-seed LoRA strength sweep; an optional preview fingerprint rejects stale plans, output is forced to base-only WebP, and sensitive templates, prompts, or LoRAs require explicit opt-in |
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |

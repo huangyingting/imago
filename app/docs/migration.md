@@ -1,6 +1,6 @@
-# Krea2Pipe to Imago migration
+# Installation migration to Imago
 
-The runtime does not accept legacy package, service, state, browser, or metadata
+The runtime accepts only current package, service, state, browser, and metadata
 names. Run this migration before installing the Imago release. It is safe to
 rerun after a partial migration; it refuses conflicting data rather than merging
 it. The script does not back up data or roll back the product rename.
@@ -36,15 +36,15 @@ history. The ComfyUI model root is unchanged.
 `--dry-run` checks config and state conflicts, reports affected job queue rows,
 source queue identities/paths, image counts, and planned service operations
 without writing anything. It does not scan image metadata in dry-run mode.
-Historical source patterns outside the current configuration and the standard
+Source patterns no longer in the current configuration or the standard
 prompt directory/glob can be supplied with `--source-pattern
 '/data/krea2/prompts/archive/*.txt'`; repeat the flag for entries of a combined
-historical source configuration.
+source configuration no longer in use.
 
 ## Training and browser state
 
 Training data moves separately from `/data/krea2-training` to
-`/data/imago-training` when present. The old `lora-training.service` and
+`/data/imago-training` when present. The `lora-training.service` and
 `krea2-queue-stop.timer` are retired when present. The migration does not
 automatically start training: it can stop Imago to reserve the GPU. To install
 the new unit without starting it, pass `--training-config

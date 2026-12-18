@@ -101,9 +101,9 @@ must first fix the underlying problem and then perform an explicit reset.
 
 For the local state backend, `admin_cli.py` provides `unlock-recovery` and
 `enable`. For Blob-backed Azure Function state, Function-key-protected
-management routes provide equivalent explicit actions. The older
-`recovery_reset_token` generation remains available as a deployment-driven
-reset. The state stores a SHA-256 hash of the applied generation; reusing the
+management routes provide equivalent explicit actions. The
+`recovery_reset_token` generation is available as a deployment-driven reset.
+The state stores a SHA-256 hash of the applied generation; reusing the
 same token cannot unlock a later incident.
 
 ### Separate deployment configuration from runtime control
@@ -226,11 +226,8 @@ The monitor does not:
 
 ## Compatibility and change policy
 
-State fields are additive and old records receive missing defaults at read
-time. The legacy `restart_attempts` field is retained only to conservatively
-migrate pre-incident-policy state. A non-zero value is interpreted as an
-already-used cloud recovery, preventing an upgrade from accidentally granting
-an extra restart.
+State fields are additive and records receive missing defaults at read time.
+Upgrades preserve existing recovery grants and do not grant an extra restart.
 
 Changes to action ordering, state clearing, error classification, hook
 semantics, or retry timing are safety-sensitive. They should include regression

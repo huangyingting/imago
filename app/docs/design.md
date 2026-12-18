@@ -227,11 +227,9 @@ artifacts.
 
 The installer builds the inactive release slot from the locked dependency
 graph and validates it before stopping the running service. On
-release-to-release upgrades, the old worker finishes and commits its active
+release-to-release upgrades, the running worker finishes and commits its active
 item without claiming another; an atomic symlink then selects the staged
-release. The initial migration from an older in-place runtime may retry its
-active item because an already-running process cannot gain the new drain
-handler. Failed startup or health checks select the previous release and
+release. Failed startup or health checks select the previous release and
 restore its configuration, queue checkpoints, service driver, and systemd
 unit. A durable transaction journal makes the next installer invocation
 perform the same restoration after a process interruption or host failure.
@@ -250,7 +248,7 @@ scheduler constant across variants. Model selection or an ordered cumulative
 LoRA prefix is the only changing variable; enhancement is fixed to base-only
 and output to WebP. Curated bilingual prompt suites are category-specific.
 The planner records strict configuration-difference metadata. Suites default to
-legacy-compatible warning behavior when multiple variables change; callers may
+A/B warning behavior when multiple variables change; callers may
 set `strict_attribution: true` to require exactly one pixel-affecting
 configuration difference at preview and submission time. Difference counting
 is causal: every added or removed LoRA and every shared-LoRA strength change is
@@ -324,8 +322,8 @@ relative `output.subdir` below `media-dir/jobs`; traversal and absolute paths
 are rejected before persistence and output resolution rechecks containment
 before every save. Source, submitted-job, and idle roots are distinct managed
 subdirectories. Catalog IDs include the source/job/idle namespace and the path
-within that subdirectory; the installer migrates legacy trees without changing
-these IDs or retaining legacy roots in the runtime catalog.
+within that subdirectory; the installer preserves these IDs when moving output
+trees.
 
 Job generation overrides are an explicit API allowlist rather than arbitrary
 TOML keys. Type/range validation runs before insertion, model values are

@@ -16,7 +16,7 @@ flowchart TD
     Load --> Gate{Operator control mode}
     Gate -->|suspended| Suspend[Clear start intent; optionally deallocate once; acknowledge generation]
     Gate -->|observe| Observe[Suppress starts and all recovery/power mutations]
-    Gate -->|managed/default| Reset[Apply changed recovery reset token\nor migrate legacy state]
+    Gate -->|managed/default| Reset[Apply changed recovery reset token\nand synchronize recovery state]
     Observe --> Power
     Reset --> Power[Read Azure instance-view power state]
     Power --> Decision{Power-state path}
@@ -62,7 +62,7 @@ The HTTP handler writes control but never performs the VM action, so the timer
 remains the single action owner. Returning to `managed` does not clear recovery
 lockout or permanent disable.
 
-## Step 2: synchronize configured operator and legacy state
+## Step 2: synchronize operator and recovery state
 
 Before reading power state, the monitor compares an optional configured
 `recovery_reset_token` with `recovery_reset_token_hash`.
@@ -70,10 +70,6 @@ Before reading power state, the monitor compares an optional configured
 - If the token is new, it atomically clears service recovery and lockout,
   stores the new hash, and continues the same poll.
 - If it matches the stored hash, it does nothing.
-- If legacy `restart_attempts` is non-zero and no token update is being
-  applied, the monitor treats the old counter as an already-consumed cloud
-  recovery. This avoids granting an extra restart after an upgrade.
-
 A reset token does not clear permanent disable; local operators use
 `admin_cli.py enable` for that backend. Blob-backed deployments use the
 management API's explicit `enable` route. API `observe` and `suspended` defer a
@@ -140,8 +136,8 @@ Before Azure receives the start request, `_attempt_vm_start` persists:
 - `start_retry_last_attempt_at`;
 - cleared previous error code and message.
 
-A successful Azure start clears all start-retry fields, records running, clears
-`stopped_by_monitor`, and resets the legacy restart counter.
+A successful Azure start clears all start-retry fields, records running, and clears
+`stopped_by_monitor`.
 
 A failed result keeps the intent only when `StartResult.retryable` is true. The
 latest classified code and a bounded error message are persisted. Permanent or
@@ -212,10 +208,9 @@ lockout, or VM power action occurs.
 When no cloud recovery has been issued:
 
 1. persist `cloud_recovery_issued = true` and `recovery_started_at = now`;
-2. clear the legacy counter;
-3. call RunCommand with `systemctl reset-failed` and a non-blocking restart;
-4. require an acceptance marker in output;
-5. leave later polls to verify recovery.
+2. call RunCommand with `systemctl reset-failed` and a non-blocking restart;
+3. require an acceptance marker in output;
+4. leave later polls to verify recovery.
 
 If persistence fails, no command is sent. If RunCommand fails or cannot confirm
 acceptance, the durable grant remains consumed.

@@ -8,9 +8,8 @@ BF16, `NEG_SQUARE`, Automagic3, constant `3e-4` LR, 1024 buckets, batch 1, and
 31 epochs.
 
 Fizgig remains pinned and installed for image preparation and Qwen3-VL
-captioning. It is also retained as a complete legacy training backend for
-existing configurations. Configurations without `training.backend` continue to
-mean `fizgig`; `pipeline.py init` now defaults to `onetrainer`.
+captioning. It is also available as a training backend. Configurations without
+`training.backend` use `fizgig`; `pipeline.py init` defaults to `onetrainer`.
 
 Pinned revisions:
 
@@ -363,13 +362,13 @@ recipe-critical values. This is a compatibility fork, not OneTrainer's
 official main branch; official OneTrainer does not currently provide this
 fork's `NEG_SQUARE` and Automagic3 combination.
 
-The legacy factor, LR, optimizer, precision, epoch-selection, EMA, and
-compilation knobs in `[training]` configure the Fizgig fallback and are not
-silently substituted into this fixed OneTrainer recipe. Only shared controls
+The factor, LR, optimizer, precision, epoch-selection, EMA, and compilation
+knobs in `[training]` configure Fizgig and are not silently substituted into
+this fixed OneTrainer recipe. Only shared controls
 such as `seed` and `minimum_free_vram_gib` apply to both backends.
 
-Set `training.backend = "fizgig"` to retain the earlier factor-8 full-matrix
-recipe. That backend targets about 1200 image presentations, selects 20-60
+Set `training.backend = "fizgig"` to use the factor-8 full-matrix recipe.
+That backend targets about 1200 image presentations, selects 20-60
 epochs, uses adaptive `5e-5..1e-4` LR, EMA 0.98, per-image loss handling,
 cached latents/text, and matched previews. Factor 8 produces an adapter around
 400 MB in Fizgig measurements.
@@ -420,7 +419,7 @@ and concepts, then explicitly passes the validated backup path. It never uses
 OneTrainer's unsafe name-only `continue_last_backup` selection.
 
 OneTrainer uses `rolling_backup = true` with a configurable
-`rolling_backup_count` (eight by default), so older epoch backups are pruned
+`rolling_backup_count` (eight by default), so excess epoch backups are pruned
 instead of accumulating every optimizer snapshot. Keeping several complete
 generations allows recovery when power loss interrupts the newest write. Every
 validation also enforces

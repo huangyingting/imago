@@ -36,7 +36,7 @@ collection, as before.
 Control items in `.imago-collection.json` use `min_strength` and
 `max_strength` as the validated full range. `recommended_min_strength` and
 `recommended_max_strength` define the safer range shown when Studio first
-opens; both fall back to the full range for older manifests. The default
+opens; missing fields fall back to the full range. The default
 strength must be inside the recommended range. `default_visible` determines
 whether a control is common enough to show initially and defaults to `true`
 when omitted. Human and Image controls use a `0.1` step. Studio offers
@@ -263,9 +263,7 @@ releases by full SHA-256. Height and Age are visible by default under Global;
 Hair length, Skin tone, Breast size, and Natural / augmented breast remain
 visible by default under Women. Each category can reveal its remaining
 controls without a separate sensitive-control disclosure. Every control
-publishes its probe-derived recommended range and validated full range.
-Superseded Breast Size, Ass and Thighs, Penis Size, Skin Tone, and Weight files
-are not retained. See
+publishes its probe-derived recommended range and validated full range. See
 [Loraholic controls](loraholic-controls.md) for the source-backed range and
 context notes represented by `human-controls/.imago-metadata.json`.
 
@@ -276,8 +274,6 @@ composition, Lighting & color, and Detail. Adult detail is global because it
 changes adult-content rendering across the scene and can also affect pose and
 camera angle. Detail and Adult detail are visible by default; category switches
 reveal the other controls. All controls retain zero-neutral slider behavior.
-The former `human-controls/` Adult-detail path remains a runtime alias so
-existing jobs, recipes, and browser drafts continue to load after the move.
 
 ### Styles
 
