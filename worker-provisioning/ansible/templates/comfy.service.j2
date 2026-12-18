@@ -26,7 +26,9 @@ PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
 ReadWritePaths={{ comfyui_path }}
+{% if krea2_model_root != comfyui_path ~ '/models' %}
 ReadWritePaths=-{{ krea2_model_root }}
+{% endif %}
 
 [Install]
 WantedBy=multi-user.target

@@ -34,12 +34,9 @@ from .quantization import CheckpointState
 
 logger = logging.getLogger(__name__)
 
-OWN_MODEL_ROOT = "/data/krea2/models"
-LEGACY_MODEL_ROOT = "/data/ComfyUI/models"
-DEFAULT_MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT") or (
-    LEGACY_MODEL_ROOT if not Path(OWN_MODEL_ROOT).exists() and Path(LEGACY_MODEL_ROOT).exists()
-    else OWN_MODEL_ROOT
-)
+COMFY_MODEL_ROOT = "/data/ComfyUI/models"
+ALTERNATE_MODEL_ROOT = "/data/krea2/models"
+DEFAULT_MODEL_ROOT = os.environ.get("KREA2_MODEL_ROOT", COMFY_MODEL_ROOT)
 # Durable submitted jobs can still contain paths from before this adapter moved.
 _QUEUED_LORA_PATH_ALIASES = {
     "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors":
@@ -118,7 +115,7 @@ def resolve_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT) ->
     name = os.path.expanduser(name)
     root = normalize_model_root(model_root)
     if os.path.isabs(name):
-        for alias in (LEGACY_MODEL_ROOT, OWN_MODEL_ROOT):
+        for alias in (COMFY_MODEL_ROOT, ALTERNATE_MODEL_ROOT):
             if name.startswith(alias + os.sep):
                 relative = os.path.relpath(name, alias)
                 if relative.split(os.sep, 1)[0] == kind:

@@ -2492,8 +2492,8 @@ def test_canonical_config_exposes_every_optional_stage():
     assert cfg.tonal_balance_black_percentile == 0.5
     assert cfg.tonal_balance_white_percentile == 99.5
     assert cfg.tonal_balance_neutral_strength == 1.0
-    assert cfg.model_root == "/data/krea2/models"
-    assert cfg.seedvr2.model_dir == "/data/krea2/models/SEEDVR2"
+    assert cfg.model_root == "/data/ComfyUI/models"
+    assert cfg.seedvr2.model_dir == "/data/ComfyUI/models/SEEDVR2"
     assert cfg.seedvr2.fp8_backend == "auto"
     assert cfg.fp8_backend == "auto"
     assert cfg.color_match_method == "hm-mkl-hm"

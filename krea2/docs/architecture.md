@@ -628,13 +628,14 @@ flowchart TB
 
 ### Model library ownership and extension points
 
-The canonical root is `/data/krea2/models`; `/data/ComfyUI/models` is an
-optional compatibility symlink, not an application dependency. The migration
-script `krea2/deploy/migrate-model-root.py` renames the directory on one
-filesystem, preserves inode identity, links the legacy path and updates TOML;
-`--dry-run` checks safety and `--rollback` reverses the rename. Provisioning and
-systemd use the owned root. `loaders.resolve_model` also retargets legacy
-absolute asset paths when their category matches the requested role.
+The default root is `/data/ComfyUI/models`; it is a configurable filesystem
+location, not a runtime dependency on ComfyUI. Set `model-root` in TOML or
+`KREA2_MODEL_ROOT` to use a separate root such as `/data/krea2/models`.
+Provisioning and systemd use the configured path. The optional migration script
+`krea2/deploy/migrate-model-root.py` renames on one filesystem and can be
+reversed with `--rollback`; it is not required. `loaders.resolve_model` also
+retargets known legacy absolute asset paths when their category matches the
+requested role.
 
 A backend declares `required_roles`, supported tasks and edit modes, mask and
 unedited-region capabilities, and a `ComposerPolicy` (steps, workflow choices,
