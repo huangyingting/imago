@@ -167,6 +167,38 @@ def test_load_restoration_model_rejects_upscalers(tmp_path, monkeypatch):
         )
 
 
+@pytest.mark.parametrize("architecture", ["SPAN", "PLKSR"])
+def test_upscale_model_preserves_span_weight_layout_before_compile(tmp_path, monkeypatch, architecture):
+    directory = tmp_path / "upscale_models"
+    directory.mkdir()
+    torch.save({"weight": 1}, directory / "model.pth")
+    descriptor = _RestorationDescriptor()
+    descriptor.architecture = types.SimpleNamespace(id=architecture)
+    descriptor.model = torch.nn.Conv2d(3, 48, 3)
+    descriptor.model.weight.data = descriptor.model.weight.data.contiguous(memory_format=torch.channels_last)
+    _install_fake_spandrel(monkeypatch, descriptor)
+    monkeypatch.setattr(loaders.accel, "tune_backends", lambda: None)
+    converted = []
+    def channels_last(model):
+        converted.append(model)
+        return model
+    monkeypatch.setattr(loaders.accel, "channels_last", channels_last)
+    compiled = []
+    def compile_module(model):
+        compiled.append(model)
+        return model
+    monkeypatch.setattr(loaders.accel, "compile_module", compile_module)
+    loaded = loaders.load_upscale_model("model.pth", device="cuda", model_root=str(tmp_path))
+    assert loaded is descriptor
+    if architecture == "SPAN":
+        assert not converted
+        assert not compiled
+    else:
+        assert converted == [descriptor.model]
+        assert compiled == [descriptor.model]
+        assert descriptor.model.weight.is_contiguous(memory_format=torch.channels_last)
+
+
 def test_available_models_recursively_returns_relative_posix_ids(tmp_path):
     directory = tmp_path / "loras"
     nested = directory / "girlslike"

@@ -394,9 +394,8 @@ describe("CreateView defaults", () => {
       "16:9",
     );
     expect(harness.container.textContent).not.toContain("2048 × 1152");
-    expect(harness.container.textContent).toContain(
-      "Final image: 4096 × 2304",
-    );
+    expect(harness.container.querySelector("#settings-upscale-heading")?.textContent).toContain("4096 × 2304");
+    expect(harness.container.querySelector(".pipeline-summary")).toBeNull();
     harness.unmount();
   });
 
@@ -505,9 +504,7 @@ describe("CreateView defaults", () => {
       "Custom",
     );
     expect(harness.container.textContent).not.toContain("1344 × 768");
-    expect(harness.container.textContent).toContain(
-      "Final image: 4096 × 2336",
-    );
+    expect(harness.container.querySelector("#settings-upscale-heading")?.textContent).toContain("4096 × 2336");
     // The seed survives for reproducibility even though it has no input.
     expect(harness.container.textContent).toContain(
       "Seed 18446744073709551615 restored",

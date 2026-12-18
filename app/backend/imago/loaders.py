@@ -1210,7 +1210,13 @@ def load_upscale_model(name: str, device="cuda",
         # ``out.model`` is the bare nn.Module; the descriptor wrapper only
         # forwards to it, so NHWC + compilation can be applied underneath it.
         accel.tune_backends()
-        out._model = accel.compile_module(accel.channels_last(out.model))
+        architecture = getattr(getattr(out, "architecture", None), "id", None)
+        if architecture == "SPAN":
+            # SPAN rewrites eval_conv weights during every forward; Inductor
+            # can change their stride and then reject the next call.
+            logger.info("using eager execution for SPAN upscale model %s", name)
+        else:
+            out._model = accel.compile_module(accel.channels_last(out.model))
     return out
 
 
