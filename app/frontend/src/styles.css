@@ -2384,31 +2384,6 @@ textarea:focus-visible {
 .pipeline-controls .studio-disclosure { grid-column: 1 / -1; }
 .pipeline-blend-controls { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
 
-.pipeline-summary {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--step-0);
-  line-height: 1.4;
-}
-
-.pipeline-stage-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-  font-size: var(--step-0);
-}
-
-.pipeline-stage-summary strong {
-  color: var(--ink);
-  font-weight: 550;
-}
-
 .semantic-controls {
   display: grid;
   gap: 14px;
