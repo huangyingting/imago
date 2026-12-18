@@ -20,7 +20,7 @@ spec.loader.exec_module(migration)
 
 
 def args(tmp_path, **overrides):
-    values = dict(source=tmp_path / "old", target=tmp_path / "new", training_source=tmp_path / "old-training", training_target=tmp_path / "new-training", checkout_source=tmp_path / "old-checkout", checkout_target=tmp_path / "new-checkout", queue_state_source=tmp_path / "old-queue", queue_state_target=tmp_path / "new-queue", model_root=tmp_path / "models", skip_service=True, skip_images=False, dry_run=False)
+    values = dict(source=tmp_path / "old", target=tmp_path / "new", training_source=tmp_path / "old-training", training_target=tmp_path / "new-training", checkout_source=tmp_path / "old-checkout", checkout_target=tmp_path / "new-checkout", queue_state_source=tmp_path / "old-queue", queue_state_target=tmp_path / "new-queue", model_root=tmp_path / "models", source_patterns=[], training_config=None, training_python=Path("/usr/bin/python3"), start_training_service=False, skip_service=True, skip_images=False, dry_run=False)
     values.update(overrides)
     return SimpleNamespace(**values)
 
@@ -43,7 +43,8 @@ def fake_systemctl(monkeypatch, *, active=4):
     def run(command, check):
         calls.append(command)
         assert command[0] == "systemctl"
-        return subprocess.CompletedProcess(command, active if command[1] == "is-active" else 0)
+        status = active if command[1] == "is-active" and command[-1] == migration.LEGACY_SERVICE else 4 if command[1] == "is-active" else 0
+        return subprocess.CompletedProcess(command, status)
     monkeypatch.setattr(migration.subprocess, "run", run)
     return calls
 
@@ -87,13 +88,17 @@ def test_migration_retires_legacy_service_and_is_repeatable(tmp_path, monkeypatc
     assert unrelated.read_text() == "other"
     assert calls == [
         ["systemctl", "disable", "--now", "krea2pipe.service"],
-        ["systemctl", "disable", "--now", "lora-training.service"],
-        ["systemctl", "disable", "--now", "krea2-queue-stop.timer"],
+        ["systemctl", "is-active", "--quiet", "lora-training.service"],
+        ["systemctl", "is-active", "--quiet", "krea2-queue-stop.timer"],
         ["systemctl", "daemon-reload"],
     ]
     migration.migrate(options)
-    assert calls[-1] == ["systemctl", "is-active", "--quiet", "krea2pipe.service"]
-    assert len(calls) == 5
+    assert calls[-3:] == [
+        ["systemctl", "is-active", "--quiet", "krea2pipe.service"],
+        ["systemctl", "is-active", "--quiet", "lora-training.service"],
+        ["systemctl", "is-active", "--quiet", "krea2-queue-stop.timer"],
+    ]
+    assert len(calls) == 7
 
 
 def test_migration_retires_service_after_data_was_already_moved(tmp_path, monkeypatch):
@@ -105,6 +110,8 @@ def test_migration_retires_service_after_data_was_already_moved(tmp_path, monkey
     assert not unit.exists() and not driver.exists()
     assert calls == [
         ["systemctl", "disable", "--now", "krea2pipe.service"],
+        ["systemctl", "is-active", "--quiet", "lora-training.service"],
+        ["systemctl", "is-active", "--quiet", "krea2-queue-stop.timer"],
         ["systemctl", "daemon-reload"],
     ]
 
@@ -120,7 +127,10 @@ def test_migration_service_cleanup_obeys_skip_and_dry_run(tmp_path, monkeypatch,
     options.dry_run = True
     options.skip_service = False
     migration.migrate(options)
-    assert not calls
+    assert calls == [
+        ["systemctl", "is-active", "--quiet", "lora-training.service"],
+        ["systemctl", "is-active", "--quiet", "krea2-queue-stop.timer"],
+    ]
     assert unit.exists() and driver.exists()
     assert "stop and disable krea2pipe.service" in capsys.readouterr().out
 
@@ -132,8 +142,12 @@ def test_migration_keeps_unit_if_data_migration_fails(tmp_path, monkeypatch):
     unit, driver = legacy_service(tmp_path, monkeypatch)
     calls = fake_systemctl(monkeypatch)
 
-    def fail(*_):
-        raise RuntimeError("state migration failed")
+    attempts = 0
+    def fail(*_, **__):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 2:
+            raise RuntimeError("state migration failed")
 
     monkeypatch.setattr(migration, "migrate_source_queue", fail)
     with pytest.raises(RuntimeError, match="state migration failed"):
@@ -141,8 +155,8 @@ def test_migration_keeps_unit_if_data_migration_fails(tmp_path, monkeypatch):
     assert unit.exists() and driver.exists()
     assert calls == [
         ["systemctl", "disable", "--now", "krea2pipe.service"],
-        ["systemctl", "disable", "--now", "lora-training.service"],
-        ["systemctl", "disable", "--now", "krea2-queue-stop.timer"],
+        ["systemctl", "is-active", "--quiet", "lora-training.service"],
+        ["systemctl", "is-active", "--quiet", "krea2-queue-stop.timer"],
     ]
 
 
@@ -157,6 +171,8 @@ def test_migration_stops_active_service_without_local_unit(tmp_path, monkeypatch
     assert calls == [
         ["systemctl", "is-active", "--quiet", "krea2pipe.service"],
         ["systemctl", "stop", "krea2pipe.service"],
+        ["systemctl", "is-active", "--quiet", "lora-training.service"],
+        ["systemctl", "is-active", "--quiet", "krea2-queue-stop.timer"],
         ["systemctl", "daemon-reload"],
     ]
 
@@ -214,6 +230,158 @@ def test_source_queue_migration_handles_directory_history_and_retries_idempotent
         assert db.execute("SELECT source_id,path FROM source_files").fetchone() == (new,"/data/imago/prompts/a.txt")
         assert db.execute("SELECT source_id FROM source_prompts").fetchone() == (new,)
         assert db.execute("SELECT source_id,attempts FROM source_prompt_retries").fetchone() == (new,1)
+
+
+def test_existing_config_rewrites_paths_and_preserves_boundaries(tmp_path):
+    options = args(tmp_path)
+    options.target.mkdir()
+    config = options.target / "imago.toml"
+    original = (
+        f'root = "{options.source}"\n'
+        f'sources = ["{options.source}/prompts/**/*.txt"]\n'
+        f'training = "{options.training_source}/data"\n'
+        f'checkout = "{options.checkout_source}/repo"\n'
+        f'queue = "{options.queue_state_source}/state"\n'
+        f'other = "{options.source}-other"\n'
+        'name = "Krea2Pipe"\n'
+    )
+    config.write_text(original)
+    options.dry_run = True
+    migration.migrate(options)
+    assert config.read_text() == original
+    options.dry_run = False
+    migration.migrate(options)
+    assert config.read_text() == (
+        f'root = "{options.target}"\n'
+        f'sources = ["{options.target}/prompts/**/*.txt"]\n'
+        f'training = "{options.training_target}/data"\n'
+        f'checkout = "{options.checkout_target}/repo"\n'
+        f'queue = "{options.queue_state_target}/state"\n'
+        f'other = "{options.source}-other"\n'
+        'name = "Imago"\n'
+    )
+    migration.migrate(options)
+
+
+def test_job_queues_rewrite_paths_without_changing_prompts_and_are_repeatable(tmp_path, capsys):
+    options = args(tmp_path)
+    options.target.mkdir()
+    state = options.target / "state"
+    state.mkdir()
+    old = str(options.source)
+    new = str(options.target)
+    for name in migration.JOB_DATABASES:
+        with sqlite3.connect(state / name) as db:
+            db.executescript("CREATE TABLE submitted_jobs(job_id TEXT PRIMARY KEY,request_json TEXT,result_json TEXT); CREATE TABLE comparison_runs(run_id TEXT PRIMARY KEY,run_json TEXT); CREATE TABLE comparison_reviews(run_id TEXT PRIMARY KEY,review_json TEXT);")
+            db.execute("INSERT INTO submitted_jobs VALUES (?,?,?)", ("a", json.dumps({
+                "prompt": f"{old}/media/jobs/this-is-prompt-text",
+                "config": {"output_dir": f"{old}/media/jobs", "promote_image": f"{old}/media/jobs/a.jpg", "state_dir": f"{old}/state"},
+            }), json.dumps({"paths": [f"{old}/media/jobs/a.jpg", "/unrelated/a.jpg"]})))
+            db.execute("INSERT INTO comparison_runs VALUES (?,?)", ("b", json.dumps({"output_path": f"{old}/media/jobs/a.jpg"})))
+            db.execute("INSERT INTO comparison_reviews VALUES (?,?)", ("b", json.dumps({"comment": f"{old}/media/jobs/a.jpg"})))
+    options.dry_run = True
+    migration.migrate(options)
+    assert "job queue paths:" in capsys.readouterr().out
+    with sqlite3.connect(state / migration.JOB_DATABASES[0]) as db:
+        assert f"{old}/media/jobs" in db.execute("SELECT request_json FROM submitted_jobs").fetchone()[0]
+    options.dry_run = False
+    migration.migrate(options)
+    migration.migrate(options)
+    for name in migration.JOB_DATABASES:
+        with sqlite3.connect(state / name) as db:
+            request, result = db.execute("SELECT request_json,result_json FROM submitted_jobs").fetchone()
+            assert json.loads(request) == {
+                "prompt": f"{old}/media/jobs/this-is-prompt-text",
+                "config": {"output_dir": f"{new}/media/jobs", "promote_image": f"{new}/media/jobs/a.jpg", "state_dir": f"{new}/state"},
+            }
+            assert json.loads(result)["paths"] == [f"{new}/media/jobs/a.jpg", "/unrelated/a.jpg"]
+            assert json.loads(db.execute("SELECT run_json FROM comparison_runs").fetchone()[0])["output_path"] == f"{new}/media/jobs/a.jpg"
+            assert json.loads(db.execute("SELECT review_json FROM comparison_reviews").fetchone()[0])["comment"] == f"{old}/media/jobs/a.jpg"
+
+
+def test_source_queue_refuses_target_identity_collision_even_without_completions(tmp_path):
+    options = args(tmp_path)
+    options.target.mkdir()
+    state = options.target / "state"
+    state.mkdir()
+    old = migration.source_identity([str(options.source / "prompts")])
+    new = migration.source_identity([str(options.target / "prompts")])
+    database = state / ".imago-source-queue.sqlite3"
+    with sqlite3.connect(database) as db:
+        db.executescript("CREATE TABLE source_files(file_id INTEGER PRIMARY KEY,source_id BLOB,path TEXT); CREATE TABLE source_prompts(source_id BLOB,prompt_id BLOB); CREATE TABLE source_prompt_completions(prompt_id BLOB);")
+        db.execute("INSERT INTO source_files VALUES (1,?,?)", (old, str(options.source / "prompts/a.txt")))
+        db.execute("INSERT INTO source_files VALUES (2,?,?)", (new, str(options.target / "prompts/a.txt")))
+    for dry in (True, False):
+        options.dry_run = dry
+        with pytest.raises(ValueError, match="both source queue identities"):
+            migration.migrate(options)
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT COUNT(*) FROM source_files").fetchone()[0] == 2
+
+
+def test_historical_source_patterns_and_legacy_queue_tables(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    patterns = ["/data/krea2/custom/*.txt", "!/data/krea2/custom/archive/**"]
+    old = migration.source_identity(patterns)
+    new = migration.source_identity(["/data/imago/custom/*.txt", "!/data/imago/custom/archive/**"])
+    database = state / ".krea2pipe-source.sqlite3"
+    with sqlite3.connect(database) as db:
+        db.executescript("CREATE TABLE source_files(file_id INTEGER PRIMARY KEY,source_id BLOB,path TEXT); CREATE TABLE queue_prompts(source_id BLOB,prompt_id BLOB); CREATE TABLE completed_prompts(prompt_id BLOB);")
+        db.execute("INSERT INTO source_files VALUES (1,?,?)", (old, "/data/krea2/custom/a.txt"))
+        db.execute("INSERT INTO queue_prompts VALUES (?,?)", (old, b"prompt"))
+        db.execute("INSERT INTO completed_prompts VALUES (?)", (b"prompt",))
+    migration.migrate_source_queue(state, Path("/data/krea2"), Path("/data/imago"), tmp_path / "missing", False, patterns)
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT source_id FROM queue_prompts").fetchone() == (new,)
+        assert db.execute("SELECT prompt_id FROM completed_prompts").fetchone() == (b"prompt",)
+
+
+def test_preflight_rejects_training_conflicts_before_touching_services(tmp_path, monkeypatch):
+    options = args(tmp_path, skip_service=False)
+    options.source.mkdir()
+    options.training_source.mkdir()
+    options.training_target.mkdir()
+    calls = fake_systemctl(monkeypatch)
+    with pytest.raises(ValueError, match="both"):
+        migration.migrate(options)
+    assert not calls
+    assert options.source.exists()
+
+
+def test_preflight_rejects_invalid_job_json_before_touching_services(tmp_path, monkeypatch):
+    options = args(tmp_path, skip_service=False)
+    options.source.mkdir()
+    state = options.source / "state"
+    state.mkdir()
+    with sqlite3.connect(state / ".imago-submitted-job-queue.sqlite3") as db:
+        db.execute("CREATE TABLE submitted_jobs(job_id TEXT PRIMARY KEY,request_json TEXT,result_json TEXT)")
+        db.execute("INSERT INTO submitted_jobs VALUES ('a','not json',NULL)")
+    calls = fake_systemctl(monkeypatch)
+    with pytest.raises(json.JSONDecodeError):
+        migration.migrate(options)
+    assert not calls
+    assert options.source.exists()
+
+
+def test_retires_old_training_unit_and_installs_new_unit_only_when_requested(tmp_path, monkeypatch):
+    options = args(tmp_path, skip_service=False)
+    options.target.mkdir()
+    options.training_target.mkdir()
+    config = options.training_target / "auto-queue.toml"
+    config.write_text("")
+    options.training_config = config
+    options.start_training_service = True
+    unit, driver = legacy_service(tmp_path, monkeypatch)
+    training = unit.parent / migration.TRAINING_SERVICE
+    training.write_text("legacy training")
+    calls = fake_systemctl(monkeypatch)
+    installs = []
+    monkeypatch.setattr(migration, "install_training_service", lambda *args: installs.append(args))
+    migration.migrate(options)
+    assert not training.exists()
+    assert ["systemctl", "disable", "--now", migration.TRAINING_SERVICE] in calls
+    assert installs == [(config, options.training_python, True, False)]
 
 
 def test_jpeg_and_webp_migration_preserves_pixels(tmp_path):

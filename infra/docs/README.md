@@ -57,8 +57,8 @@ recovery belongs to the
 
 | Layer | Owner | Primary source of truth |
 | --- | --- | --- |
-| Azure VM, disks, network, identity | Worker infrastructure | [`infra/main.bicep`](../infra/main.bicep) |
-| Deployment orchestration and ephemeral credentials | PowerShell wrapper | [`infra/deploy.ps1`](../infra/deploy.ps1) |
+| Azure VM, disks, network, identity | Worker infrastructure | [`azure/main.bicep`](../azure/main.bicep) |
+| Deployment orchestration and ephemeral credentials | PowerShell wrapper | [`azure/deploy.ps1`](../azure/deploy.ps1) |
 | Guest operating system and tools | Ansible | [`ansible/worker.yml`](../ansible/worker.yml) and `ansible/tasks/` |
 | Custom-node inventory | Custom-node manifest | [`custom-nodes.yml`](../custom-nodes.yml) |
 | Model and LoRA inventory | Model manifest | [`models.yml`](../models.yml) |
@@ -79,7 +79,7 @@ The code, manifests, and tests remain authoritative. In particular:
   storage safety contract.
 - [`ansible/tasks/download-model.yml`](../ansible/tasks/download-model.yml)
   defines resumable verification and publication.
-- [`infra/deploy.ps1`](../infra/deploy.ps1) defines Windows/WSL credential
+- [`azure/deploy.ps1`](../azure/deploy.ps1) defines Windows/WSL credential
   staging and infrastructure-to-guest orchestration.
 - [`tests/test_raid_contract.py`](../tests/test_raid_contract.py) protects the
   cross-file deployment contract.
