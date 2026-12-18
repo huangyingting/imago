@@ -1,5 +1,5 @@
 import { Info } from "lucide-react";
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect } from "react";
 
 import { Tooltip } from "../../../components/Tooltip";
 import { useI18n } from "../../../i18n";
@@ -8,6 +8,7 @@ import type {
   LoraCollectionItem,
   LoraSelection,
 } from "../../../types/api";
+import { useStudioPreferences } from "../state/useStudioPreferences";
 import { composerText } from "../text";
 import type { LoraItemGroup } from "./catalog";
 
@@ -53,12 +54,8 @@ export function SemanticControlGroupList({
   onStrengthChange,
 }: SemanticControlGroupListProps) {
   const { locale } = useI18n();
-  const [showAllCategories, setShowAllCategories] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [extremeRangeCategories, setExtremeRangeCategories] = useState<
-    Set<string>
-  >(() => new Set());
+  const [showAllCategories, setShowAllCategories] = useStudioPreferences(`semantic:${idPrefix}:show-all`);
+  const [extremeRangeCategories, setExtremeRangeCategories] = useStudioPreferences(`semantic:${idPrefix}:extreme`);
 
   useEffect(() => {
     const activeExtremeCategories = groups
@@ -82,7 +79,7 @@ export function SemanticControlGroupList({
       activeExtremeCategories.forEach((key) => next.add(key));
       return next.size === current.size ? current : next;
     });
-  }, [groups, stack]);
+  }, [groups, stack, setExtremeRangeCategories]);
 
   return groups.map(({ category, order, items }) => {
     const categoryKey = `${order}:${category}`;

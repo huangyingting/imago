@@ -23,6 +23,8 @@ Use `StudioWorkbench` for the shell, `ProgramPanel` for plan state, `PipelineGra
 ## State and data
 
 - `GenerationFormValues` is the legacy form projection. New UI state must not store duplicated model rules or infer capabilities from filenames.
+- Output-processing presets are versioned settings snapshots. Editing a stage switches to Custom when no preset matches; restoring the preset values reselects it. DLSS and stage seeds are independent of preset matching. The current service may provide custom defaults that differ from the packaged presets.
+- The inspector remembers expanded advanced controls and each Human/Image category's Show all and Extreme range switches in this browser. These are display preferences, not generation settings; selected adapters remain visible even when Show all is off.
 - `Program v2` is the immutable backend plan: render and finish nodes share one graph and explicit external ports. The API returns it with `program_graph`; legacy `render_graph` and `finish_graph` remain for older clients. Model selection stays in the inspector; the model catalog API is diagnostic and is not a duplicate selector.
 - `/v1/program/preview` may compile an empty prompt for structural preview without enqueueing. Live Studio previews are automatic, debounced and cancellable; there is no duplicate manual preview button. A failed preview does not submit a job or discard the draft.
 - Recipes and durable jobs remain compatible. New stage controls should map to typed program fields rather than adding ad-hoc flags to the shell.
