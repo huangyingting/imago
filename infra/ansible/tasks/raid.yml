@@ -1,0 +1,308 @@
+---
+- name: Install RAID and filesystem tools
+  ansible.builtin.apt:
+    name:
+      - e2fsprogs
+      - mdadm
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Wait for Azure data-disk LUN paths
+  ansible.builtin.wait_for:
+    path: "/dev/disk/azure/scsi1/lun{{ item }}"
+    state: present
+    timeout: 180
+  loop: "{{ raid_luns }}"
+
+- name: Resolve Azure LUN paths to block devices
+  ansible.builtin.command:
+    argv:
+      - readlink
+      - -f
+      - "/dev/disk/azure/scsi1/lun{{ item }}"
+  loop: "{{ raid_luns }}"
+  register: raid_resolved_luns
+  changed_when: false
+
+- name: Record RAID member devices
+  ansible.builtin.set_fact:
+    raid_member_devices: >-
+      {{ raid_resolved_luns.results | map(attribute='stdout') | list }}
+    raid_created_this_run: false
+
+- name: Require four unique block devices
+  ansible.builtin.assert:
+    that:
+      - raid_member_devices | length == 4
+      - raid_member_devices | unique | length == 4
+    fail_msg: >-
+      Expected four unique Azure data disks at LUNs 0 through 3, got
+      {{ raid_member_devices }}.
+
+- name: Inspect RAID member block devices
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: true
+  loop: "{{ raid_member_devices }}"
+  register: raid_member_stats
+
+- name: Require every RAID member to be a block device
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.isblk
+    fail_msg: "RAID member is not a block device: {{ item.item }}"
+  loop: "{{ raid_member_stats.results }}"
+
+- name: Refuse to hide files under an unmounted data directory
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if mountpoint --quiet {{ raid_mount_point | quote }}; then
+      exit 0
+    fi
+    if [[ -d {{ raid_mount_point | quote }} ]] \
+      && find {{ raid_mount_point | quote }} -mindepth 1 -maxdepth 1 \
+        -print -quit | grep --quiet .; then
+      echo "{{ raid_mount_point }} is not mounted and is not empty" >&2
+      exit 1
+    fi
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Determine whether to create, assemble, or reuse the RAID
+  ansible.builtin.shell: |
+    set -euo pipefail
+    raid_device={{ raid_device | quote }}
+    expected_members={{ raid_member_devices | length }}
+    members=(
+    {% for device in raid_member_devices %}
+      {{ device | quote }}
+    {% endfor %}
+    )
+
+    if mdadm --detail "$raid_device" >/dev/null 2>&1; then
+      echo active
+      exit 0
+    fi
+
+    raid_members=0
+    empty_members=0
+    for device in "${members[@]}"; do
+      if findmnt --source "$device" >/dev/null 2>&1; then
+        echo "Refusing mounted RAID member: $device" >&2
+        exit 1
+      fi
+
+      signature="$(blkid -p -s TYPE -o value "$device" 2>/dev/null || true)"
+      if [[ "$signature" == linux_raid_member ]]; then
+        raid_members=$((raid_members + 1))
+        continue
+      fi
+      if [[ -n "$signature" ]]; then
+        echo "Refusing $device with filesystem signature: $signature" >&2
+        exit 1
+      fi
+
+      if [[ "$(lsblk -nrpo NAME "$device" | wc -l)" -ne 1 ]]; then
+        echo "Refusing $device because it has partitions or child devices" >&2
+        exit 1
+      fi
+      if [[ -n "$(wipefs -n --noheadings "$device" 2>/dev/null || true)" ]]; then
+        echo "Refusing $device because it has an unknown disk signature" >&2
+        exit 1
+      fi
+
+      block_name="$(basename "$(readlink -f "$device")")"
+      if find "/sys/class/block/$block_name/holders" \
+        -mindepth 1 -maxdepth 1 -print -quit | grep --quiet .; then
+        echo "Refusing $device because another device holds it" >&2
+        exit 1
+      fi
+      empty_members=$((empty_members + 1))
+    done
+
+    if [[ "$raid_members" -eq "$expected_members" ]]; then
+      echo assemble
+    elif [[ "$empty_members" -eq "$expected_members" ]]; then
+      echo create
+    else
+      echo "Refusing mixed empty and RAID-member disks" >&2
+      exit 1
+    fi
+  args:
+    executable: /bin/bash
+  register: raid_state
+  changed_when: false
+
+- name: Require permission for first-time RAID creation
+  ansible.builtin.assert:
+    that:
+      - raid_allow_create | default(false) | bool
+    fail_msg: >-
+      The four LUNs are empty. Set raid_allow_create: true to initialize them
+      as RAID 0. This is intentionally an explicit destructive opt-in.
+  when: raid_state.stdout == 'create'
+
+- name: Assemble the existing RAID array
+  ansible.builtin.command:
+    argv: "{{ ['mdadm', '--assemble', raid_device] + raid_member_devices }}"
+  when: raid_state.stdout == 'assemble'
+  changed_when: true
+
+- name: Create RAID 0 across the four empty disks
+  ansible.builtin.command:
+    argv: >-
+      {{
+        [
+          'mdadm', '--create', raid_device, '--metadata=1.2',
+          '--level=' ~ raid_level,
+          '--raid-devices=' ~ (raid_member_devices | length),
+          '--chunk=' ~ raid_chunk_kib,
+          '--run'
+        ] + raid_member_devices
+      }}
+  when: raid_state.stdout == 'create'
+  changed_when: true
+
+- name: Record fresh RAID creation
+  ansible.builtin.set_fact:
+    raid_created_this_run: true
+  when: raid_state.stdout == 'create'
+  changed_when: false
+
+- name: Wait for the RAID device
+  ansible.builtin.wait_for:
+    path: "{{ raid_device }}"
+    state: present
+    timeout: 60
+
+- name: Verify RAID level, member count, and member devices
+  ansible.builtin.shell: |
+    set -euo pipefail
+    detail="$(mdadm --detail {{ raid_device | quote }})"
+    grep --quiet --extended-regexp 'Raid Level[[:space:]]*:[[:space:]]*raid0' \
+      <<<"$detail"
+    grep --quiet --extended-regexp 'Raid Devices[[:space:]]*:[[:space:]]*4' \
+      <<<"$detail"
+    grep --quiet --extended-regexp 'Active Devices[[:space:]]*:[[:space:]]*4' \
+      <<<"$detail"
+    {% for device in raid_member_devices %}
+    grep --fixed-strings --quiet {{ device | quote }} <<<"$detail"
+    {% endfor %}
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Read the RAID filesystem type
+  ansible.builtin.shell: |
+    blkid -p -s TYPE -o value {{ raid_device | quote }} 2>/dev/null || true
+  args:
+    executable: /bin/bash
+  register: raid_filesystem_type
+  changed_when: false
+
+- name: Refuse an unexpected RAID filesystem
+  ansible.builtin.assert:
+    that:
+      - raid_filesystem_type.stdout in ['', raid_filesystem]
+    fail_msg: >-
+      {{ raid_device }} has unexpected filesystem
+      '{{ raid_filesystem_type.stdout }}'; it will not be overwritten.
+
+- name: Require fresh-array proof or explicit existing-array format permission
+  ansible.builtin.assert:
+    that:
+      - >-
+        raid_created_this_run | default(false) | bool
+        or raid_allow_format_existing | default(false) | bool
+    fail_msg: >-
+      {{ raid_device }} has no recognizable filesystem, but this run did not
+      create it from four proven-empty disks. Refusing to format a pre-existing
+      array. Set raid_allow_format_existing: true for this one recovery run
+      only after independently confirming that formatting is intended.
+  when: raid_filesystem_type.stdout == ''
+
+- name: Create the ext4 filesystem
+  ansible.builtin.command:
+    argv:
+      - mkfs.ext4
+      - -m
+      - '0'
+      - -L
+      - imago-data
+      - "{{ raid_device }}"
+  when: raid_filesystem_type.stdout == ''
+  changed_when: true
+
+- name: Read the RAID array UUID
+  ansible.builtin.shell: |
+    set -euo pipefail
+    mdadm --detail --export {{ raid_device | quote }} \
+      | sed -n 's/^MD_UUID=//p'
+  args:
+    executable: /bin/bash
+  register: raid_array_uuid
+  changed_when: false
+  failed_when: raid_array_uuid.stdout | length == 0
+
+- name: Persist the RAID array definition
+  ansible.builtin.lineinfile:
+    path: /etc/mdadm/mdadm.conf
+    regexp: '^ARRAY\s+{{ raid_device | regex_escape }}\s+'
+    line: "ARRAY {{ raid_device }} UUID={{ raid_array_uuid.stdout }}"
+    create: true
+    mode: '0644'
+    backup: true
+  notify: Refresh initramfs
+
+- name: Read the RAID filesystem UUID
+  ansible.builtin.command:
+    argv:
+      - blkid
+      - -s
+      - UUID
+      - -o
+      - value
+      - "{{ raid_device }}"
+  register: raid_filesystem_uuid
+  changed_when: false
+  failed_when: raid_filesystem_uuid.stdout | length == 0
+
+- name: Create the data mount point
+  ansible.builtin.file:
+    path: "{{ raid_mount_point }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Persist the data mount by filesystem UUID
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^[^#]\S+\s+{{ raid_mount_point | regex_escape }}\s+'
+    line: >-
+      UUID={{ raid_filesystem_uuid.stdout }} {{ raid_mount_point }}
+      {{ raid_filesystem }} defaults,nofail 0 2
+    backup: true
+
+- name: Start the generated data.mount unit
+  ansible.builtin.systemd:
+    name: data.mount
+    state: started
+    daemon_reload: true
+
+- name: Verify the mounted filesystem UUID and type
+  ansible.builtin.shell: |
+    set -euo pipefail
+    [[ "$(findmnt --target {{ raid_mount_point | quote }} \
+      --noheadings --output UUID | xargs)" == \
+      {{ raid_filesystem_uuid.stdout | quote }} ]]
+    [[ "$(findmnt --target {{ raid_mount_point | quote }} \
+      --noheadings --output FSTYPE | xargs)" == \
+      {{ raid_filesystem | quote }} ]]
+  args:
+    executable: /bin/bash
+  changed_when: false
+...
