@@ -1653,10 +1653,18 @@ def test_http_api_capabilities_and_preview_do_not_enqueue(tmp_path):
         capabilities = json.loads(body)
         assert "seedvr2" in capabilities["stages"]
         assert capabilities["stages"]["blend"]["inputs"][1]["name"] == "seedvr2"
+        code, _, body = _request(base, "/v1/models")
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["root"] == config.model_root
+        assert json.loads(body)["models"]
         code, _, body = _request(base, "/v1/generation/validate", method="POST",
                                   data=json.dumps({"prompt": "preview"}).encode(), headers={"Content-Type": "application/json"})
         assert code == HTTPStatus.OK
         assert json.loads(body)["plan"]["finish_graph"]["nodes"] == []
+        assert jobs.counts()["queued"] == 0
+        code, _, body = _request(base, "/v1/program/preview", method="POST", data=b"{}", headers={"Content-Type": "application/json"})
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["plan"]["program_graph"]["nodes"]
         assert jobs.counts()["queued"] == 0
         code, _, _ = _request(base, "/v1/generation/validate", method="POST",
                               data=json.dumps({"prompt": ""}).encode(), headers={"Content-Type": "application/json"})
@@ -1711,6 +1719,10 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
             "application/json",
         )
         submitted = json.loads(body)["job"]
+        assert submitted["program"]["fingerprint"]
+        code, _, body = _request(base, f"/v1/jobs/{submitted['id']}/program")
+        assert code == HTTPStatus.OK
+        assert json.loads(body)["program"]["program_graph"]["nodes"]
         assert submitted["state"] == "queued"
         assert submitted["request"]["prompt"] == "portrait prompt"
         assert submitted["request"]["params"]["seed"] == 123

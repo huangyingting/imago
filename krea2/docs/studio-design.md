@@ -1,0 +1,35 @@
+# Studio design system and workbench
+
+Studio is a capability-driven workbench, not a collection of model-specific pages. The application owns the layout, state and validation; model adapters own their capabilities and parameters.
+
+## Layout
+
+- **Input canvas:** prompt, recipe, input assets and submission. It remains the primary action surface.
+- **Program:** the live, read-only backend plan. Show typed inputs, outputs, fan-in and fan-out. Select a node to reveal its inspector.
+- **Inspector:** selected stage controls, grouped in processing order: conditioning, base render, review, upscale/blend, finishing, delivery.
+- At 1200px and above use three columns. At 981–1199px place the program below the canvas and keep the inspector beside both. At 980px and below stack input, program and inspector; the page scrolls rather than trapping the user in nested panels.
+
+Use `StudioWorkbench` for the shell, `ProgramPanel` for plan state, `PipelineGraph` for typed connections, `StudioField` for labels/errors/hints, `StudioDisclosure` for advanced settings, and the shared `Select` for choices. Do not add model-name conditionals to these components. New capabilities are declared by the backend and rendered by the existing controls.
+
+## Tokens and interaction
+
+- Use `styles.css` tokens: `--workbench-input-min`, `--workbench-program-min`, `--workbench-gap`, `--side-panel-width`, `--panel-surface`, `--control-surface`, `--line`, `--accent`, `--hot`, `--muted`, and `--step-0` through `--step-6`.
+- Short controls use inline `StudioField` rows with aligned labels. Guidance belongs in the label tooltip plus an `aria-describedby` target, not permanent prose under every field.
+- Use a single primary action for submission. Preview, describe and secondary actions use secondary buttons. Do not create separate visual button systems per feature.
+- Errors use the shared field error pattern and a concise summary. Unsupported combinations explain why and which dependency is missing; never silently clear an incompatible input.
+- Keep keyboard focus, visible focus rings, `aria-expanded`/`aria-controls`, and screen-reader descriptions. Graph edges are decorative; their source, target and port are also exposed as text.
+
+## State and data
+
+- `GenerationFormValues` is the legacy form projection. New UI state must not store duplicated model rules or infer capabilities from filenames.
+- `Program v2` is the immutable backend plan: render and finish nodes share one graph and explicit external ports. The API returns it with `program_graph`; legacy `render_graph` and `finish_graph` remain for older clients.
+- `/v1/program/preview` may compile an empty prompt for structural preview without enqueueing. Live Studio previews are debounced and cancellable; a failed preview does not submit a job or discard the draft.
+- Recipes and durable jobs remain compatible. New stage controls should map to typed program fields rather than adding ad-hoc flags to the shell.
+
+## Extension checklist
+
+1. Declare capability, input/output ports, defaults and incompatibilities in the adapter.
+2. Add a shared field/control only if the capability cannot use an existing primitive.
+3. Add localized labels and guidance; run the pinned CJK font test when adding Chinese strings.
+4. Test selection, disabled reasons, keyboard navigation, responsive layout, preview and submission parity.
+5. Keep the UI and API on the same plan; do not implement independent model-family branching in the frontend.

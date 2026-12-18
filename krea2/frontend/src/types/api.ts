@@ -319,10 +319,19 @@ export interface Job {
   finished_at: string | null;
   result: {
     paths: string[];
+    timings?: Record<string, number>;
   } | null;
   error: string | null;
   url: string;
   effective?: EffectiveJob;
+  program?: { version: number; fingerprint: string; backend: string; bundle: string; stages: string[] };
+}
+
+export interface ModelCatalogEntry {
+  id: string; name: string; model: string; backend: string; family: string; variant: string;
+  installed: boolean; selectable: boolean; missing: string[]; tasks: string[]; edit_modes: string[]; render_stages: string[];
+  license: { id?: string | null; commercial_use?: boolean | null; url?: string | null };
+  components: Array<{ role: string; asset: string; optional?: boolean }>;
 }
 
 export interface JobCounts {
@@ -374,9 +383,11 @@ export interface StageGraph {
 
 export interface GenerationPlanPreview {
   fingerprint: string;
+  program_version?: number;
   finish: Array<{ id: string }>;
   render_graph?: StageGraph;
   finish_graph?: StageGraph;
+  program_graph?: StageGraph;
 }
 
 export interface ModelBackend {
@@ -416,6 +427,7 @@ export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
   model_backends?: Record<string, ModelBackend>;
+  program_preview?: boolean;
   decode_vaes?: string[];
   lora_collections: LoraCollection[];
   visual_relay_modes: ComposerChoiceOption<VisualRelayMode>[];

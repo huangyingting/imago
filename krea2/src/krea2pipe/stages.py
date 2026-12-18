@@ -140,6 +140,10 @@ RENDER_SPECS = {
     )
 }
 
+PRODUCT_SPECS = {
+    spec.stage_id: spec for spec in (_image("review"), _image("delivery"))
+}
+
 FINISH_SPECS = {
     spec.stage_id: spec for spec in (
         _image("dlss5"),
@@ -174,6 +178,47 @@ def render_graph(stage_ids: tuple[str, ...], roles: tuple[str, ...]) -> StageGra
     if current is None:
         raise ValueError("render stages must not be empty")
     return StageGraph(tuple(nodes), {"text": "text", "references": "reference", "mask": "mask"}, {"image": current})
+
+
+def program_graph(render: StageGraph, finish: StageGraph, reviews: tuple[str, ...] = ()) -> StageGraph:
+    """Join render and finish without hiding their external typed ports."""
+    nodes = []
+    inputs = dict(render.inputs)
+    render_output = render.outputs.get("image")
+    conditioning = next((node for node in render.nodes if node.stage_id == "conditioning"), None)
+    base = StageRef(f"render:{render_output.node}", render_output.port) if render_output is not None else StageRef("input", "base")
+    review_nodes = []
+    for gate in reviews:
+        node_id = f"review:{gate}"
+        review_nodes.append(StageNode(node_id, "review", 1, {"image": base}))
+        base = StageRef(node_id, "image")
+
+    def ref_for(ref: StageRef, prefix: str) -> StageRef:
+        if ref.node != "input":
+            return StageRef(f"{prefix}:{ref.node}", ref.port)
+        if prefix == "finish" and ref.port == "base":
+            return base
+        if prefix == "finish" and ref.port == "conditioning" and conditioning is not None:
+            return StageRef(f"render:{conditioning.node_id}", "conditioning")
+        if prefix == "finish":
+            inputs[ref.port] = finish.inputs[ref.port]
+        return ref
+
+    for graph, prefix in ((render, "render"), (finish, "finish")):
+        if prefix == "finish":
+            nodes.extend(review_nodes)
+        for node in graph.nodes:
+            nodes.append(StageNode(f"{prefix}:{node.node_id}", node.stage_id, node.revision,
+                                   {name: ref_for(ref, prefix) for name, ref in node.inputs.items()}))
+    final = finish.outputs.get("final")
+    if final is None:
+        final = base
+    else:
+        final = ref_for(final, "finish")
+    if final is not None:
+        nodes.append(StageNode("delivery:save", "delivery", 1, {"image": final}))
+        final = StageRef("delivery:save", "image")
+    return StageGraph(tuple(nodes), inputs, {"image": final} if final else {})
 
 
 def finish_graph(stages: tuple) -> StageGraph:
