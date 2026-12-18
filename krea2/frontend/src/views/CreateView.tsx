@@ -31,7 +31,6 @@ import { Select } from "../components/Select";
 import { SettingsSection } from "../components/SettingsSection";
 import { FinishingControls } from "../features/studio/components/FinishingControls";
 import { PipelineControls } from "../features/studio/components/PipelineControls";
-import { PipelineFlow } from "../features/studio/components/PipelineFlow";
 import { ProgramPanel } from "../features/studio/components/ProgramPanel";
 import { StudioWorkbench } from "../features/studio/components/StudioWorkbench";
 import { StudioSettingsOrder } from "../features/studio/components/StudioSettingsOrder";
@@ -2629,6 +2628,7 @@ function CreateViewComponent({
   return (
     <div className="view create-view">
       <h1 className="sr-only">{c("Studio")}</h1>
+      <header className="studio-heading"><div><span>{c("Studio")}</span><h2>{c("Create images")}</h2></div><p>{c("Start with a prompt. Tune only what matters.")}</p></header>
       <StudioWorkbench formRef={formRef} onSubmit={handleSubmit} program={<ProgramPanel plan={previewPlan} busy={previewBusy || autoPreviewBusy} error={previewError} model={values.model} onSelect={selectProgramStage} text={c} />}>
         <section className="composer__canvas">
           <RecipeBar
@@ -3049,19 +3049,6 @@ function CreateViewComponent({
               {c(allVisibleSettingsOpen ? "Collapse all" : "Expand all")}
             </button>
           </div>
-          <PipelineFlow text={c} onSelect={(id) => {
-            const group = id as StudioSettingsGroup;
-            if (!visibleSettingsGroups.includes(group)) return;
-            setOpenSettings((current) => new Set(current).add(group));
-            document.getElementById(`settings-${group}-heading`)?.scrollIntoView?.({ block: "nearest" });
-          }} steps={[
-            { id: "style", label: "Conditioning", active: styleReferenceEnabled || stack.length > 0 || visualGuidanceSource !== "off" },
-            { id: "generation", label: "Base render", active: true },
-            { id: "checks", label: "Review", active: values.anatomyReview },
-            { id: "upscale", label: "Upscale & blend", active: values.modelUpscaleEnabled || values.tiledRedrawEnabled || values.seedvr2Enabled || values.blendEnabled, detail: values.blendEnabled ? c("Base + SeedVR2 to blend") : undefined },
-            { id: "finishing", label: "Finishing", active: values.finalCleanup || values.restorationMode !== "off" || values.tonalBalance || values.dlss5Enabled },
-            { id: "delivery", label: "Save", active: true },
-          ]} />
           {genericEditModes.length > 0 && <section className="advanced-grid" aria-label={c("Image editing")}>
             <Field id="edit-mode" label={c("Image editing")} inline error={displayedError("editMode")}>
               <Select id="edit-mode" compact value={values.editMode ?? ""} onChange={(value) => setField("editMode", value)} options={[{ value: "", label: c("Off") }, ...genericEditModes.map((mode) => ({ value: mode, label: mode }))]} />

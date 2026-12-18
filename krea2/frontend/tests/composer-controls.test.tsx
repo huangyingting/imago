@@ -2470,7 +2470,7 @@ describe("Configuration sections", () => {
   it("exposes blend controls and keeps dependent stages consistent", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount();
-    expect(harness.container.querySelector(".pipeline-flow")?.textContent).toContain("Upscale & blend");
+    expect(harness.container.querySelector(".program-panel")).not.toBeNull();
     const factor = harness.container.querySelector<HTMLInputElement>("#blend-factor");
     expect(factor?.value).toBe("0.4");
     await harness.act(() => { if (factor) setNativeValue(factor, "0.65"); });

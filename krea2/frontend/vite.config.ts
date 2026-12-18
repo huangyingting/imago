@@ -12,7 +12,7 @@ export default defineConfig({
     proxy: {
       "/v1": {
         target: process.env.KREA2_API ?? "http://127.0.0.1:8787",
-        changeOrigin: false,
+        changeOrigin: true,
       },
     },
   },
