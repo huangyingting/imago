@@ -58,7 +58,9 @@ def test_submitted_job_queue_claims_fifo_and_records_results(tmp_path):
         assert claimed_first.job_id == first.job_id
         assert claimed_first.state == "running"
         assert claimed_first.attempts == 1
-        completed = queue.complete(first.job_id, ["output/first.png"])
+        completed = queue.complete(first.job_id, ["output/first.png"], {"sampling": 1.25, "decode": 0.5})
+        assert completed.timings == {"sampling": 1.25, "decode": 0.5}
+        assert queue.get(first.job_id).as_json()["result"]["timings"] == completed.timings
         assert completed.state == "succeeded"
         assert completed.result_paths == ("output/first.png",)
 

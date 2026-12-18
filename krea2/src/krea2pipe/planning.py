@@ -19,10 +19,11 @@ from .backends.render_planning import (
     compile_standard_render,
 )
 from .loaders import LoraCatalogEntry
-from .stages import RENDER_SPECS, StageGraph, finish_graph, render_graph
+from .stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, StageGraph, finish_graph, program_graph, render_graph
 
 
 PLAN_SCHEMA = 2
+PROGRAM_SCHEMA = 2
 DEFAULT_BACKEND_ID = "krea2"
 DEFAULT_BUNDLE_ID = "krea2"
 GUIDANCE_MODES = frozenset({"none", "cfg", "true_cfg", "krea2_negative"})
@@ -612,6 +613,10 @@ class ExecutionPlan:
     fingerprint: str = field(init=False)
 
     @property
+    def program_graph(self) -> StageGraph:
+        return program_graph(self.render_graph, self.finish_graph, tuple(gate.gate_id for gate in self.reviews))
+
+    @property
     def finish_graph(self) -> StageGraph:
         return finish_graph(self.finish)
 
@@ -640,6 +645,7 @@ class ExecutionPlan:
     def as_json(self, *, include_fingerprint: bool = True) -> dict[str, Any]:
         payload = {
             "schema": self.schema,
+            "program_version": PROGRAM_SCHEMA,
             "intent": self.intent.as_json(),
             "policy": {
                 "id": self.policy_id,
@@ -660,6 +666,7 @@ class ExecutionPlan:
             ],
             "render": self.render.as_json(),
             "render_graph": self.render_graph.as_json(),
+            "program_graph": self.program_graph.as_json(),
             "finish": [stage.as_json() for stage in self.finish],
             "finish_graph": self.finish_graph.as_json(),
             "reviews": [gate.as_json() for gate in self.reviews],
@@ -751,6 +758,7 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
         )
     plan.finish_graph.validate()
     plan.render_graph.validate(RENDER_SPECS)
+    plan.program_graph.validate({**RENDER_SPECS, **FINISH_SPECS, **PRODUCT_SPECS})
     if not plan.render.denoise.phases:
         raise ValueError("denoise program must contain at least one phase")
     expected_start = 0

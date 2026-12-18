@@ -1017,7 +1017,14 @@ def _run_nondiffusion_enhancements(
         say("[8/8] neutral tonal balance skipped")
 
     values = {("input", "base"): image}
-    for node in plan.finish_graph.ordered():
+    render_output = plan.render_graph.outputs.get("image")
+    if render_output is not None:
+        values[(f"render:{render_output.node}", render_output.port)] = image
+    for gate in plan.reviews:
+        values[(f"review:{gate.gate_id}", "image")] = image
+    for node in plan.program_graph.ordered():
+        if not node.node_id.startswith("finish:"):
+            continue
         def value(port: str = "image") -> Tensor:
             ref = node.inputs[port]
             return values[(ref.node, ref.port)]
@@ -1073,7 +1080,7 @@ def _run_nondiffusion_enhancements(
                     cfg.tonal_balance_white_percentile, cfg.tonal_balance_neutral_strength,
                 )
             stages["tonal_balance"] = image
-        elif node.stage_id == "dlss5" and node.node_id == "dlss5-final":
+        elif node.stage_id == "dlss5" and node.node_id == "finish:dlss5-final":
             image = _run_dlss5(cfg, value(), stages, timings, say, width, height, position="final")
         values[(node.node_id, "image")] = image
     return image
@@ -1480,12 +1487,15 @@ def _run_workflow(config: WorkflowConfig | None = None,
     rendered_prompt = session.rendered_prompt
     cond = session.conditioning
     negative_cond = session.negative_conditioning
+    render_stages = {node.stage_id for node in plan.program_graph.nodes if node.node_id.startswith("render:")}
     def _sample_base(seed: int) -> Tensor:
-        if isinstance(session, RenderStages) and getattr(session, "split_stages", True):
+        if {"sampling", "decode"} <= render_stages and isinstance(session, RenderStages) and getattr(session, "split_stages", True):
             with _stage(timings, "sampling", cfg, width, height):
                 latent = session.sample_latent(seed)
             with _stage(timings, "decode", cfg, width, height):
                 return session.decode(latent)
+        if {"sampling", "decode"} <= render_stages and getattr(session, "split_stages", True) and not isinstance(session, RenderStages):
+            raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement declared render stages")
         return session.sample(seed)
 
     review = (

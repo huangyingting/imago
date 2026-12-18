@@ -408,6 +408,8 @@ const JobRow = memo(function JobRow({
               <dt>{t("Pipeline")}</dt>
               <dd>{pipeline ?? t("Unavailable")}</dd>
             </div>
+            {job.program && <div><dt>{t("Plan details")}</dt><dd><code>{job.program.fingerprint.slice(0, 12)}</code> · {job.program.backend} · v{job.program.version}</dd></div>}
+            {job.result?.timings && Object.keys(job.result.timings).length > 0 && <div><dt>{t("Stage timings")}</dt><dd>{Object.entries(job.result.timings).map(([stage, seconds]) => `${stage}: ${formatDuration(seconds, locale)}`).join(" · ")}</dd></div>}
             {styleReferenceCount > 0 && (
               <div>
                 <dt>{t("Conditioning")}</dt>

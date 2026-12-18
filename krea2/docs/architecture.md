@@ -629,7 +629,7 @@ flowchart TB
 ### Model library ownership and extension points
 
 The default root is `/data/ComfyUI/models`; it is a configurable filesystem
-location, not a runtime dependency on ComfyUI. Set `model-root` in TOML or
+location, not a runtime dependency on that application. Set `model-root` in TOML or
 `KREA2_MODEL_ROOT` to use a separate root such as `/data/krea2/models`.
 Provisioning and systemd use the configured path. The optional migration script
 `krea2/deploy/migrate-model-root.py` renames on one filesystem and can be

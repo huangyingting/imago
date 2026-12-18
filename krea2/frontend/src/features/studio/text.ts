@@ -8,6 +8,17 @@ export type ComposerTranslate = (
 
 const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Processing flow": "处理流程",
+  "Program": "执行计划",
+  "Model library": "模型库",
+  "Available": "可用",
+  "Installed": "已安装",
+  "Missing assets": "缺少资源",
+  "Live plan": "实时计划",
+  "Not previewed": "尚未预检",
+  "Updating plan…": "正在更新计划…",
+  "Change a setting or select Plan details to preview the program.": "更改设置或选择生成详情，即可预览执行计划。",
+  "Inputs": "输入",
+  "Outputs": "输出",
   "Stage connections": "阶段连接",
   "fan-in: multiple inputs · fan-out: shared output": "fan-in：多个输入合并 · fan-out：一个输出复用",
   "Text": "文本",

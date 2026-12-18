@@ -1516,7 +1516,7 @@ def _render_next_submitted(
             runtime.job_failed(exc)
         logger.exception("%s job %s failed", source, job.job_id)
         return True
-    submitted_jobs.complete(job.job_id, result.paths)
+    submitted_jobs.complete(job.job_id, result.paths, getattr(result, "timings", None))
     if runtime is not None:
         runtime.complete(result.paths)
     logger.info("%s job %s succeeded", source, job.job_id)

@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 
 from krea2pipe.planning import FinishStagePlan, resolve_execution_plan
-from krea2pipe.stages import RENDER_SPECS, StageGraph, StageNode, StageRef
+from krea2pipe.stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, StageGraph, StageNode, StageRef
 from krea2pipe.workflow import WorkflowConfig
 
 
@@ -39,6 +39,21 @@ def test_render_graph_declares_conditioning_sampling_and_decode():
     assert [node.stage_id for node in graph.ordered()] == ["conditioning", "sampling", "decode"]
     assert graph.nodes[1].inputs["conditioning"] == StageRef("conditioning", "conditioning")
     assert graph.nodes[2].inputs["latent"] == StageRef("sampling", "latent")
+
+
+def test_program_graph_joins_render_and_finish_ports():
+    plan = resolve_execution_plan(config(run_seedvr2=True, run_blend=True))
+    graph = plan.program_graph
+    graph.validate({**RENDER_SPECS, **FINISH_SPECS, **PRODUCT_SPECS})
+    nodes = {node.node_id: node for node in graph.nodes}
+    assert nodes["finish:seedvr2"].inputs["image"] == StageRef("render:decode", "image")
+    assert nodes["finish:blend"].inputs == {"base": StageRef("render:decode", "image"), "seedvr2": StageRef("finish:seedvr2", "image")}
+    assert nodes["delivery:save"].inputs["image"] == StageRef("finish:blend", "image")
+    assert graph.outputs["image"] == StageRef("delivery:save", "image")
+    assert plan.as_json()["program_graph"] == graph.as_json()
+    reviewed = resolve_execution_plan(config(run_seedvr2=False, run_blend=False, anatomy_review=True)).program_graph
+    reviewed.validate({**RENDER_SPECS, **FINISH_SPECS, **PRODUCT_SPECS})
+    assert next(node for node in reviewed.nodes if node.stage_id == "review").inputs["image"] == StageRef("render:decode", "image")
 
 
 def test_finish_graph_allows_one_output_to_fan_out_to_multiple_consumers():
