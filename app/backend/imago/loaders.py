@@ -16,9 +16,11 @@ import json
 import logging
 import math
 import os
+import pickle
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -1192,19 +1194,45 @@ def load_text_encoder(
     )
 
 
-def load_upscale_model(name: str, device="cuda",
-                       model_root: str = DEFAULT_MODEL_ROOT):
-    """Load a spandrel-compatible image upscaler."""
+def _upscale_descriptor(path: str):
     import spandrel
 
-    path = require_model("upscale_models", name, model_root, "upscale model")
-    logger.info("loading upscale model %s", path)
     sd = torch.load(path, map_location="cpu", weights_only=True)
     if "module.layers.0.residual_group.blocks.0.norm1.weight" in sd:
         sd = {k.replace("module.", ""): v for k, v in sd.items()}
     out = spandrel.ModelLoader().load_from_state_dict(sd).eval()
     if not isinstance(out, spandrel.ImageModelDescriptor):
         raise RuntimeError("Upscale model must be a single-image model.")
+    return out
+
+
+@lru_cache(maxsize=128)
+def _upscale_scale(path: str, mtime_ns: int, size: int) -> float:
+    return float(_upscale_descriptor(path).scale)
+
+
+def upscale_model_scale(name: str, model_root: str = DEFAULT_MODEL_ROOT) -> float:
+    path = require_model("upscale_models", name, model_root, "upscale model")
+    metadata = Path(path).stat()
+    try:
+        return _upscale_scale(path, metadata.st_mtime_ns, metadata.st_size)
+    except (RuntimeError, ValueError, TypeError, EOFError, pickle.UnpicklingError) as exc:
+        raise ValueError(f"cannot inspect upscale model {name!r}: {exc}") from exc
+
+
+def upscale_model_scale_hint(name: str) -> int | None:
+    match = re.match(r"^(\d+)x", name, re.IGNORECASE)
+    if match is None:
+        match = re.search(r"[_-]x(\d+)(?=[_.-]|$)", name, re.IGNORECASE)
+    return int(match.group(1)) if match is not None else None
+
+
+def load_upscale_model(name: str, device="cuda",
+                       model_root: str = DEFAULT_MODEL_ROOT):
+    """Load a spandrel-compatible image upscaler."""
+    path = require_model("upscale_models", name, model_root, "upscale model")
+    logger.info("loading upscale model %s", path)
+    out = _upscale_descriptor(path)
     out = out.to(device)
     if device != "cpu":
         # ``out.model`` is the bare nn.Module; the descriptor wrapper only

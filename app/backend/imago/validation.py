@@ -1223,6 +1223,12 @@ def validate_enhancement_models(cfg: WorkflowConfig) -> None:
                 cfg.blend_refiner_model_name,
                 "blend refiner model",
             )
+            scale = loaders.upscale_model_scale(cfg.blend_refiner_model_name, cfg.model_root)
+            if scale != 1:
+                raise ValueError(
+                    f"blend refiner model must have a 1x scale; "
+                    f"{cfg.blend_refiner_model_name!r} is {scale:g}x"
+                )
 
 
 def validate_device(device_name: str) -> None:
