@@ -32,7 +32,8 @@ import { SettingsSection } from "../components/SettingsSection";
 import { FinishingControls } from "../features/studio/components/FinishingControls";
 import { PipelineControls } from "../features/studio/components/PipelineControls";
 import { PipelineFlow } from "../features/studio/components/PipelineFlow";
-import { PipelineGraph } from "../features/studio/components/PipelineGraph";
+import { ProgramPanel } from "../features/studio/components/ProgramPanel";
+import { StudioWorkbench } from "../features/studio/components/StudioWorkbench";
 import { StudioSettingsOrder } from "../features/studio/components/StudioSettingsOrder";
 import { GenerationControls } from "../features/studio/components/GenerationControls";
 import { Tooltip } from "../components/Tooltip";
@@ -350,6 +351,8 @@ function CreateViewComponent({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [previewPlan, setPreviewPlan] = useState<GenerationPlanPreview | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [autoPreviewBusy, setAutoPreviewBusy] = useState(false);
   const [configurationError, setConfigurationError] = useState<string | null>(
     null,
   );
@@ -530,6 +533,26 @@ function CreateViewComponent({
       selectedBackend,
     ],
   );
+  useEffect(() => {
+    if (!options?.program_preview || !values.model) return;
+    const candidate = planPromptQueue({ ...values, prompt: values.prompt.trim() || "program preview" }, false, locale, {
+      backend: selectedBackend, identityEnabled: false, structureControlAvailable,
+      structureControlReference: activeStructureReference, styleReferenceAvailable,
+      styleReferenceEnabled, styleReferences, unavailableStyleReferenceIds,
+      characterPaths: styleReferenceCharacterPaths, styleReferenceCompatiblePaths,
+    }).payloads[0];
+    if (!candidate) { setPreviewPlan(null); setPreviewError(null); setAutoPreviewBusy(false); return; }
+    setAutoPreviewBusy(true);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      void api.previewProgram(candidate, controller.signal).then((result) => {
+        setPreviewPlan(result.plan); setPreviewError(null);
+      }).catch((error) => {
+        if (!controller.signal.aborted) setPreviewError(errorMessage(error));
+      }).finally(() => { if (!controller.signal.aborted) setAutoPreviewBusy(false); });
+    }, 350);
+    return () => { window.clearTimeout(timeout); controller.abort(); };
+  }, [options?.program_preview, values.model, values.mossWorkflow, values.workflow, values.tiledRedrawEnabled, values.colorMatchEnabled, values.seedvr2Enabled, values.blendEnabled, values.modelUpscaleEnabled, values.dlss5Enabled, values.dlss5Position, values.restorationMode, values.anatomyReview, values.visualRelayMode, values.editMode, values.editSource, values.editMask, Boolean(values.prompt.trim()), locale, selectedBackend, structureControlAvailable, activeStructureReference, styleReferenceAvailable, styleReferenceEnabled, styleReferences, unavailableStyleReferenceIds, styleReferenceCharacterPaths, styleReferenceCompatiblePaths]);
   const promptQueueOverLimit =
     queueEachLine &&
     promptQueue.totalBytes > MAX_MULTILINE_PROMPT_BYTES;
@@ -2258,9 +2281,20 @@ function CreateViewComponent({
     }
   };
 
+  const selectProgramStage = (stage: string) => {
+    const group: StudioSettingsGroup = ["conditioning", "sampling", "decode", "sample"].includes(stage) ? "generation"
+      : ["tiled-redraw", "color-match", "model-upscale", "seedvr2", "blend"].includes(stage) ? "upscale"
+      : ["cleanup", "restoration", "tonal-balance", "dlss5"].includes(stage) ? "finishing"
+      : stage === "review" ? "checks" : "generation";
+    if (!visibleSettingsGroups.includes(group)) return;
+    setOpenSettings((current) => new Set(current).add(group));
+    document.getElementById(`settings-${group}-heading`)?.scrollIntoView?.({ block: "nearest" });
+  };
+
   const previewGeneration = async () => {
     setAttempted(true);
     if (!promptQueue.payloads[0]) {
+      setPreviewPlan(null);
       revealInvalidSettings(promptQueue.validation.errors);
       return;
     }
@@ -2268,8 +2302,10 @@ function CreateViewComponent({
     try {
       const result = await api.previewGeneration(promptQueue.payloads[0]);
       setPreviewPlan(result.plan);
+      setPreviewError(null);
       setSubmitError(null);
     } catch (error) {
+      setPreviewError(errorMessage(error));
       setSubmitError(errorMessage(error));
     } finally {
       setPreviewBusy(false);
@@ -2593,12 +2629,7 @@ function CreateViewComponent({
   return (
     <div className="view create-view">
       <h1 className="sr-only">{c("Studio")}</h1>
-      <form
-        className="composer"
-        onSubmit={handleSubmit}
-        noValidate
-        ref={formRef}
-      >
+      <StudioWorkbench formRef={formRef} onSubmit={handleSubmit} program={<ProgramPanel plan={previewPlan} busy={previewBusy || autoPreviewBusy} error={previewError} model={values.model} onSelect={selectProgramStage} text={c} />}>
         <section className="composer__canvas">
           <RecipeBar
             state={{
@@ -2925,10 +2956,7 @@ function CreateViewComponent({
             </div>
           ) : null}
 
-          {previewPlan && <div className="composer__plan-preview">
-            <p className="composer__service-note" role="status">{c("Plan details")}: {previewPlan.finish.map((stage) => stage.id).join(" / ") || "base"}</p>
-            <PipelineGraph render={previewPlan.render_graph} finish={previewPlan.finish_graph} stages={previewPlan.finish} text={c} />
-          </div>}
+          {previewPlan && <p className="composer__service-note" role="status">{c("Plan details")}: {previewPlan.finish.map((stage) => stage.id).join(" / ") || "base"}</p>}
           <footer className="composer__footer">
             <div className="composer__submit">
               <div className="composer__primary-actions">
@@ -4419,7 +4447,7 @@ function CreateViewComponent({
             </div>
           </div>
         </aside>
-      </form>
+      </StudioWorkbench>
       <RecipeDialogs
         state={{
           editorOpen: recipeEditorOpen,

@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +25,7 @@ from . import dlss5 as dlss5_runtime, loaders, restoration, visual_relay
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import (
+    PROGRAM_SCHEMA,
     PERFORMANCE_MODES,
     VARIATION_MODES,
     resolve_execution_plan,
@@ -2065,6 +2066,7 @@ class SubmittedJob:
     error: str | None
     request_schema_version: int | None = None
     edit: JobImageEdit | None = None
+    timings: dict[str, float] | None = None
 
     @staticmethod
     def _timestamp(value: int | None) -> str | None:
@@ -2103,7 +2105,7 @@ class SubmittedJob:
             "started_at": self._timestamp(self.started_at),
             "finished_at": self._timestamp(self.finished_at),
             "result": (
-                {"paths": list(self.result_paths)}
+                {"paths": list(self.result_paths), **({"timings": self.timings} if self.timings else {})}
                 if self.state == "succeeded"
                 else None
             ),
@@ -2129,6 +2131,12 @@ class SubmittedJob:
                 model_upscale_enabled=cfg.run_model_upscale,
                 model_upscale_resolution=cfg.model_upscale_resolution,
             )
+            plan = resolve_execution_plan(cfg)
+            response["program"] = {
+                "version": PROGRAM_SCHEMA, "fingerprint": plan.fingerprint,
+                "backend": plan.render.foundation.backend_id, "bundle": plan.render.foundation.bundle_id,
+                "stages": [node.stage_id for node in plan.program_graph.ordered()],
+            }
             response["effective"] = {
                 "params": JobParameters.effective_json(cfg),
                 "enhancement": JobEnhancement.from_config(cfg).as_json(),
@@ -3129,6 +3137,7 @@ class SubmittedJobQueue:
             started_at=started_at,
             finished_at=None,
             result_paths=(),
+            timings=None,
             error=None,
         )
         self._notify_change("running", claimed)
@@ -3138,15 +3147,22 @@ class SubmittedJobQueue:
         self,
         job_id: str,
         result_paths: Sequence[str | os.PathLike],
+        timings: Mapping[str, float] | None = None,
     ) -> SubmittedJob:
         paths = [os.fspath(path) for path in result_paths]
         if not paths:
             raise ValueError("a successful submitted job requires an output path")
+        if timings is not None and (not isinstance(timings, Mapping) or any(
+            not isinstance(name, str) or not name or isinstance(value, bool)
+            or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0
+            for name, value in timings.items()
+        )):
+            raise ValueError("job timings must be finite non-negative stage durations")
         return self._finish(
             job_id,
             state="succeeded",
             result_json=json.dumps(
-                {"paths": paths},
+                {"paths": paths, **({"timings": dict(timings)} if timings else {})},
                 ensure_ascii=False,
                 separators=(",", ":"),
             ),
@@ -3372,6 +3388,7 @@ class SubmittedJobQueue:
             error=row["error"],
             request_schema_version=schema_version,
             edit=JobImageEdit.from_json(request.get("edit")),
+            timings=(dict(result["timings"]) if result is not None and isinstance(result.get("timings"), dict) else None),
         )
 
 

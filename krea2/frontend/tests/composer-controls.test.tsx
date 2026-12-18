@@ -450,6 +450,25 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
+  it("renders a workbench with a live program panel", async () => {
+    const preview = vi.spyOn(api, "previewProgram").mockResolvedValue({ valid: true, plan: { fingerprint: "x", finish: [], program_graph: { inputs: { text: "text" }, nodes: [{ id: "render:conditioning", stage: "conditioning", revision: 1, inputs: { text: { node: "input", port: "text" } } }], outputs: { image: { node: "render:conditioning", port: "conditioning" } } } } });
+    const harness = await mount({ ...DEFAULTS, options: { ...OPTIONS, program_preview: true } });
+    await harness.act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    expect(harness.container.querySelector('[data-workbench="true"] .program-panel')).not.toBeNull();
+    expect(preview).toHaveBeenCalled();
+    expect(harness.container.querySelector(".program-panel [data-stage='conditioning']")).not.toBeNull();
+    harness.unmount();
+  });
+
+  it("opens the model library and shows asset status", async () => {
+    vi.spyOn(api, "models").mockResolvedValue({ root: "/models", models: [{ id: "model", name: "Model", model: "model", backend: "fake", family: "fake", variant: "", installed: false, selectable: false, missing: ["vae"], tasks: [], edit_modes: [], render_stages: [], license: {}, components: [] }] });
+    const harness = await mount();
+    await harness.act(() => { [...harness.container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Model library")?.click(); });
+    expect(harness.container.querySelector("#program-model-catalog")?.textContent).toContain("Missing assets");
+    expect(harness.container.querySelector("#program-model-catalog")?.textContent).toContain("vae");
+    harness.unmount();
+  });
+
   it("shows generic editing only for a backend that declares edit modes", async () => {
     const model = "future-model";
     const harness = await mount({ ...DEFAULTS, options: { ...OPTIONS, models: [...OPTIONS.models, model], model_backends: {
@@ -2835,6 +2854,7 @@ describe("Composer layout", () => {
 
     expect([...(composer?.children ?? [])].map((node) => node.className)).toEqual([
       "composer__canvas",
+      "program-panel",
       "composer__rail",
     ]);
     expect(recipe?.parentElement).toBe(canvas);

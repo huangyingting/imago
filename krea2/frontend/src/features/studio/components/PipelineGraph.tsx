@@ -17,9 +17,25 @@ const HEIGHT = 70;
 const GAP = 42;
 const PAD = 12;
 
-function graphNodes(render?: StageGraph, finish?: StageGraph, stages: Array<{ id: string }> = []) {
+function graphNodes(render?: StageGraph, finish?: StageGraph, stages: Array<{ id: string }> = [], program?: StageGraph) {
   const nodes = new Map<string, GraphNode>();
   const edges: GraphEdge[] = [];
+  if (program) {
+    for (const node of program.nodes) nodes.set(node.id, { id: node.id, stage: node.stage, kind: "stage", inputs: node.inputs });
+    for (const node of program.nodes) for (const [port, ref] of Object.entries(node.inputs)) {
+      const source = ref.node === "input" ? `input:${ref.port}` : ref.node;
+      if (ref.node === "input" && !nodes.has(source)) nodes.set(source, { id: source, stage: ref.port, kind: "input", inputs: {}, output: ref.port });
+      edges.push({ source, target: node.id, port });
+    }
+    if (program.outputs.image) {
+      const ref = program.outputs.image;
+      const source = ref.node === "input" ? `input:${ref.port}` : ref.node;
+      if (ref.node === "input" && !nodes.has(source)) nodes.set(source, { id: source, stage: ref.port, kind: "input", inputs: {}, output: ref.port });
+      nodes.set("output:final", { id: "output:final", stage: "final", kind: "output", inputs: {} });
+      edges.push({ source, target: "output:final", port: ref.port });
+    }
+    return { nodes, edges };
+  }
   const external = (port: string) => {
     const id = `input:${port}`;
     if (!nodes.has(id)) nodes.set(id, { id, stage: port, kind: "input", inputs: {}, output: port });
@@ -71,13 +87,16 @@ function graphNodes(render?: StageGraph, finish?: StageGraph, stages: Array<{ id
   return { nodes, edges };
 }
 
-export function PipelineGraph({ render, finish, stages, text }: {
+export function PipelineGraph({ render, finish, stages, program, selected, onSelect, text }: {
   render?: StageGraph;
   finish?: StageGraph;
   stages?: Array<{ id: string }>;
+  program?: StageGraph;
+  selected?: string;
+  onSelect?: (stage: string) => void;
   text: ComposerTranslate;
 }) {
-  const { nodes, edges } = graphNodes(render, finish, stages);
+  const { nodes, edges } = graphNodes(render, finish, stages, program);
   const levels = new Map<string, number>();
   const visiting = new Set<string>();
   const depth = (id: string): number => {
@@ -100,7 +119,7 @@ export function PipelineGraph({ render, finish, stages, text }: {
   const height = Math.max(1, ...positioned.map((node) => node.y + HEIGHT + PAD)) + 28;
   const incoming = (id: string) => edges.filter((edge) => edge.target === id).length;
   const outgoing = (id: string) => edges.filter((edge) => edge.source === id).length;
-  const labels: Record<string, string> = { text: "Text", references: "References", mask: "Mask", base: "Base image", final: "Final image", conditioning: "Conditioning", sampling: "Sampling", decode: "Decode", sample: "Sample", "tiled-redraw": "Tiled redraw", "color-match": "ColorMatch", "model-upscale": "Model upscale", seedvr2: "SeedVR2", blend: "Final blend", cleanup: "Artifact cleanup", restoration: "Restoration", "tonal-balance": "Tonal correction", dlss5: "DLSS 5" };
+  const labels: Record<string, string> = { text: "Text", references: "References", mask: "Mask", base: "Base image", final: "Final image", conditioning: "Conditioning", sampling: "Sampling", decode: "Decode", sample: "Sample", review: "Review", delivery: "Save", "tiled-redraw": "Tiled redraw", "color-match": "ColorMatch", "model-upscale": "Model upscale", seedvr2: "SeedVR2", blend: "Final blend", cleanup: "Artifact cleanup", restoration: "Restoration", "tonal-balance": "Tonal correction", dlss5: "DLSS 5" };
   const label = (node: GraphNode) => text(labels[node.stage] ?? node.stage);
   return <section className="pipeline-graph" aria-label={text("Stage connections")}>
     <header><strong>{text("Stage connections")}</strong><span>{text("fan-in: multiple inputs · fan-out: shared output")}</span></header>
@@ -117,7 +136,7 @@ export function PipelineGraph({ render, finish, stages, text }: {
           return <path key={`${edge.source}-${edge.target}-${edge.port}`} data-source={edge.source} data-target={edge.target} data-port={edge.port} d={path} markerEnd="url(#pipeline-graph-arrow)" />;
         })}
       </svg>
-      {positioned.map((node) => <article key={node.id} className="pipeline-graph__node" data-stage={node.stage} data-kind={node.kind} style={{ left: node.x, top: node.y, width: WIDTH, height: HEIGHT }} title={Object.keys(node.inputs).join(", ")}>
+      {positioned.map((node) => <article key={node.id} className="pipeline-graph__node" data-stage={node.stage} data-kind={node.kind} data-selected={selected === node.stage} style={{ left: node.x, top: node.y, width: WIDTH, height: HEIGHT }} title={Object.keys(node.inputs).join(", ")} tabIndex={node.kind === "stage" && onSelect ? 0 : undefined} onClick={() => node.kind === "stage" && onSelect?.(node.stage)} onKeyDown={(event) => { if (node.kind === "stage" && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onSelect?.(node.stage); } }}>
         <strong>{label(node)}</strong>
         {node.kind === "stage" && <small>{node.stage}</small>}
         {incoming(node.id) > 1 && <span>fan-in {incoming(node.id)}</span>}

@@ -485,6 +485,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 for preset in visual_relay.TARGET_PRESETS
             ],
         },
+        "program_preview": True,
         "enhancement": {
             "presets": presets,
             "upscale_models": upscale_models,
@@ -3161,19 +3162,40 @@ class HttpApiServer:
                         payload["options"] = api._composer_options_for(snapshot)
                         self._json(HTTPStatus.OK, payload)
                         return
+                    if target.path == "/v1/models":
+                        if target.query or job_config is None:
+                            self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND, "invalid_request" if target.query else "not_found", "model catalog unavailable")
+                            return
+                        from .backends.registry import descriptor_for
+                        from .bundles import declared_bundles, resolve_bundle
+                        from .loaders import available_generation_models
+                        installed = set(available_generation_models(job_config.model_root))
+                        bundles = {bundle.model: bundle for bundle in declared_bundles()}
+                        for model in installed - bundles.keys():
+                            from .bundles import backend_for_model
+                            backend = backend_for_model(job_config.model_root, model)
+                            bundles[model] = resolve_bundle(job_config, model, backend)
+                        models = []
+                        for model, bundle in sorted(bundles.items()):
+                            descriptor = descriptor_for(bundle.backend)
+                            models.append({**bundle.as_json(job_config.model_root), "selectable": model in installed,
+                                           "tasks": sorted(descriptor.tasks), "edit_modes": list(descriptor.edit_modes),
+                                           "render_stages": list(descriptor.render_stages)})
+                        self._json(HTTPStatus.OK, {"root": job_config.model_root, "models": models})
+                        return
                     if target.path == "/v1/capabilities":
                         if target.query or job_config is None:
                             self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND,
                                         "invalid_request" if target.query else "not_found", "capabilities unavailable")
                             return
-                        from .stages import FINISH_SPECS, RENDER_SPECS
+                        from .stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS
                         with api._defaults_lock:
                             options = api._composer_options_for(job_config)
                         self._json(HTTPStatus.OK, {"schema": 1, "models": options["model_backends"],
                             "stages": {key: {"id": spec.stage_id, "revision": spec.revision,
                                 "inputs": [{"name": p.name, "kind": p.kind, "required": p.required} for p in spec.inputs],
                                 "outputs": [{"name": p.name, "kind": p.kind} for p in spec.outputs]}
-                                for key, spec in {**RENDER_SPECS, **FINISH_SPECS}.items()}})
+                                for key, spec in {**RENDER_SPECS, **FINISH_SPECS, **PRODUCT_SPECS}.items()}})
                         return
                     if target.path == "/v1/recipes":
                         if target.query:
@@ -3464,6 +3486,17 @@ class HttpApiServer:
                                 "next_cursor": next_cursor,
                             },
                         )
+                        return
+                    if len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "program":
+                        if target.query or submitted_jobs is None or job_config is None:
+                            self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND, "invalid_request" if target.query else "not_found", "job program unavailable")
+                            return
+                        from .planning import resolve_execution_plan
+                        job = submitted_jobs.get(parts[2])
+                        if job.config_snapshot is None:
+                            self._error(HTTPStatus.NOT_FOUND, "not_found", "job program unavailable")
+                            return
+                        self._json(HTTPStatus.OK, {"program": resolve_execution_plan(job.render_config(job_config)).as_json()})
                         return
                     if len(parts) == 3 and parts[:2] == ["v1", "jobs"]:
                         if target.query:
@@ -4061,7 +4094,8 @@ class HttpApiServer:
                     # skips the upload machinery below entirely.
                     self._describe_catalog_image(parts[2], target.query)
                     return
-                is_generation_preview = target.path in {"/v1/generation/validate", "/v1/plans/preview"} and submitted_jobs is not None and job_config is not None
+                is_program_preview = target.path == "/v1/program/preview"
+                is_generation_preview = target.path in {"/v1/generation/validate", "/v1/plans/preview", "/v1/program/preview"} and submitted_jobs is not None and job_config is not None
                 is_jobs = target.path == "/v1/jobs" and submitted_jobs is not None
                 is_labels = target.path == "/v1/labels" and labels is not None
                 is_bulk_delete = target.path == "/v1/images/delete"
@@ -4262,6 +4296,8 @@ class HttpApiServer:
                             raise InvalidJobRequest("request body must be a JSON object")
                         with api._defaults_lock:
                             output = recipes.default_output()
+                            if is_program_preview and not payload.get("prompt"):
+                                payload = {**payload, "prompt": "program preview"}
                             preview = submitted_jobs.preview(
                                 payload, job_config,
                                 identity_references.resolve if identity_references is not None else None,
