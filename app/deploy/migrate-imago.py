@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
 import os
 import re
 import shutil
@@ -12,6 +13,7 @@ import sqlite3
 import struct
 import subprocess
 import tempfile
+import tomllib
 import zlib
 from pathlib import Path
 
@@ -168,6 +170,54 @@ def exif(path: Path, dry: bool) -> bool:
     return True
 
 
+def source_identity(patterns: list[str]) -> bytes:
+    return hashlib.blake2b(json.dumps({"sources": patterns}, sort_keys=True, ensure_ascii=False).encode(), digest_size=16).digest()
+
+
+def migrate_source_queue(state: Path, source: Path, target: Path, config: Path, dry: bool) -> None:
+    database = state / ".imago-source-queue.sqlite3"
+    if not database.exists():
+        return
+    patterns = []
+    if config.exists():
+        with config.open("rb") as handle:
+            patterns = tomllib.load(handle).get("sources", [])
+    variants = [str(source / "prompts"), str(source / "prompts" / "**" / "*.txt")]
+    new_variants = [str(target / "prompts"), str(target / "prompts" / "**" / "*.txt")]
+    if isinstance(patterns, list) and patterns:
+        variants.append(tuple(str(value).replace(str(target), str(source)) for value in patterns))
+        new_variants.append(tuple(patterns))
+    mappings = {}
+    for old, new in zip(variants, new_variants):
+        old = [old] if isinstance(old, str) else list(old)
+        new = [new] if isinstance(new, str) else list(new)
+        mappings[source_identity(old)] = source_identity(new)
+    if dry:
+        print(f"source queue identities: {len(mappings)}")
+        return
+    db = sqlite3.connect(database, timeout=30)
+    try:
+        with db:
+            existing = {row[0] for row in db.execute("SELECT DISTINCT source_id FROM source_files")}
+            for old, new in mappings.items():
+                if old not in existing or old == new:
+                    continue
+                if new in existing:
+                    if db.execute("SELECT COUNT(*) FROM source_prompts q JOIN source_prompt_completions c USING(prompt_id) WHERE q.source_id=?", (new,)).fetchone()[0]:
+                        raise ValueError("both source queue identities contain completed work")
+                    db.execute("DELETE FROM source_prompts WHERE source_id=?", (new,))
+                    db.execute("DELETE FROM source_files WHERE source_id=?", (new,))
+                db.execute("UPDATE source_files SET source_id=? WHERE source_id=?", (new, old))
+                db.execute("UPDATE source_prompts SET source_id=? WHERE source_id=?", (new, old))
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='source_prompt_retries'").fetchone():
+                    db.execute("UPDATE source_prompt_retries SET source_id=? WHERE source_id=?", (new, old))
+            for old_path, file_id in db.execute("SELECT path,file_id FROM source_files").fetchall():
+                if old_path.startswith(str(source) + "/"):
+                    db.execute("UPDATE source_files SET path=? WHERE file_id=?", (str(target) + old_path[len(str(source)):], file_id))
+    finally:
+        db.close()
+
+
 def migrate(args) -> None:
     source, target = args.source.resolve(), args.target.resolve()
     if source == target:
@@ -227,6 +277,7 @@ def migrate(args) -> None:
             if data.get("queue_database") == ".krea2pipe-idle-job-queue.sqlite3":
                 data["queue_database"] = ".imago-idle-job-queue.sqlite3"
                 replace(idle_state, (json.dumps(data, separators=(",", ":")) + "\n").encode(), args.dry_run)
+        migrate_source_queue(state, source, target, new_config, args.dry_run)
     for old, new in ((args.training_source, args.training_target), (args.checkout_source, args.checkout_target), (args.queue_state_source, args.queue_state_target)):
         if old.exists() and new.exists():
             raise ValueError(f"both {old} and {new} exist")
