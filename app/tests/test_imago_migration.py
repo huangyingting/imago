@@ -68,6 +68,24 @@ def test_png_migration_preserves_pixel_chunks_and_updates_manifest(tmp_path):
     assert b"krea2pipe\0" not in chunks(changed)[b"iTXt"]
 
 
+def test_source_queue_migration_preserves_completion_and_rewrites_identity(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    old = migration.source_identity(["/data/krea2/prompts/**/*.txt"])
+    new = migration.source_identity(["/data/imago/prompts/**/*.txt"])
+    database = state / ".imago-source-queue.sqlite3"
+    with sqlite3.connect(database) as db:
+        db.executescript("CREATE TABLE source_files(file_id INTEGER PRIMARY KEY,source_id BLOB,path TEXT); CREATE TABLE source_prompts(source_id BLOB,prompt_id BLOB); CREATE TABLE source_prompt_completions(prompt_id BLOB);")
+        db.execute("INSERT INTO source_files VALUES (1,?,?)", (old,"/data/krea2/prompts/a.txt"))
+        db.execute("INSERT INTO source_prompts VALUES (?,?)", (old,b"prompt"))
+        db.execute("INSERT INTO source_prompt_completions VALUES (?)", (b"prompt",))
+    migration.migrate_source_queue(state, Path("/data/krea2"), Path("/data/imago"), tmp_path / "missing", False)
+    with sqlite3.connect(database) as db:
+        assert db.execute("SELECT source_id,path FROM source_files").fetchone() == (new,"/data/imago/prompts/a.txt")
+        assert db.execute("SELECT source_id FROM source_prompts").fetchone() == (new,)
+        assert db.execute("SELECT prompt_id FROM source_prompt_completions").fetchone() == (b"prompt",)
+
+
 def test_jpeg_and_webp_migration_preserves_pixels(tmp_path):
     for extension in ("jpg", "webp"):
         path = tmp_path / f"image.{extension}"
