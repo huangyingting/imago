@@ -41,6 +41,15 @@ def test_render_graph_declares_conditioning_sampling_and_decode():
     assert graph.nodes[2].inputs["latent"] == StageRef("sampling", "latent")
 
 
+def test_finish_graph_allows_one_output_to_fan_out_to_multiple_consumers():
+    base = StageRef("input", "base")
+    graph = StageGraph((StageNode("cleanup", "cleanup", inputs={"image": base}),
+                        StageNode("tonal", "tonal-balance", inputs={"image": base})),
+                       {"base": "image"}, {"cleanup": StageRef("cleanup", "image"), "tonal": StageRef("tonal", "image")})
+    graph.validate()
+    assert [node.node_id for node in graph.ordered()] == ["cleanup", "tonal"]
+
+
 def test_finish_graph_rejects_unknown_missing_or_cyclic_dependencies():
     plan = resolve_execution_plan(config(run_seedvr2=False, run_blend=False))
     for stages, message in (
