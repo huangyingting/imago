@@ -297,6 +297,23 @@ MOSS_IMAGE_DMD_CAPABILITIES = {
         allows_creative_adapters=False,
     ),
 }
+Z_IMAGE_CAPABILITIES = {
+    "conditioning.text": CapabilityContract(
+        "conditioning.text", 1, "conditioning",
+        "Qwen3 4B text conditioning",
+    ),
+    "denoise.z-image-turbo": CapabilityContract(
+        "denoise.z-image-turbo", 1, "denoise",
+        "Z-Image Turbo FlowMatch Euler sampling with no CFG",
+        allowed_conditioning=("text",),
+        exact_sampler="euler", exact_scheduler="simple",
+        allows_creative_adapters=False,
+    ),
+    "guidance.none": KREA2_CAPABILITIES["guidance.none"],
+    "finish.tiled-redraw": KREA2_CAPABILITIES["finish.tiled-redraw"],
+    "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
+    **SHARED_FINISH_CAPABILITIES,
+}
 
 
 def _compile_moss_render(cfg: SupportsPlanning) -> CompiledRender:
@@ -311,15 +328,23 @@ def _compile_moss_dmd_render(cfg: SupportsPlanning) -> CompiledRender:
     return compile_dmd_render(cfg)
 
 
+def _compile_z_image_render(cfg: SupportsPlanning) -> CompiledRender:
+    from .backends.z_image import compile_render
+
+    return compile_render(cfg)
+
+
 _CAPABILITY_TABLES: dict[str, dict[str, CapabilityContract]] = {
     "krea2": KREA2_CAPABILITIES,
     "moss_image": MOSS_IMAGE_CAPABILITIES,
     "moss_image_dmd": MOSS_IMAGE_DMD_CAPABILITIES,
+    "z_image": Z_IMAGE_CAPABILITIES,
 }
 _RENDER_PLANNERS: dict[str, Callable[[SupportsPlanning], CompiledRender]] = {
     "krea2": compile_krea2_render,
     "moss_image": _compile_moss_render,
     "moss_image_dmd": _compile_moss_dmd_render,
+    "z_image": _compile_z_image_render,
 }
 
 
@@ -567,9 +592,16 @@ class FinishStagePlan:
     stage_id: str
     revision: int = 1
     position: str | None = None
+    model: str | None = None
+    backend_id: str | None = None
 
     def as_json(self) -> dict[str, Any]:
-        return {"id": self.stage_id, "revision": self.revision}
+        payload: dict[str, Any] = {"id": self.stage_id, "revision": self.revision}
+        if self.model is not None:
+            payload["model"] = self.model
+        if self.backend_id is not None:
+            payload["backend_id"] = self.backend_id
+        return payload
 
 
 @dataclass(frozen=True)
@@ -726,6 +758,14 @@ def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str
 
 
 def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
+    from .bundles import backend_for_model
+
+    redraw_model = getattr(cfg, "tiled_redraw_model_name", None)
+    redraw_backend = (
+        backend_for_model(cfg.model_root, redraw_model)
+        if redraw_model
+        else None
+    )
     enabled = (
         ("dlss5", cfg.run_dlss5 and cfg.dlss5_position == "before-upscale"),
         ("tiled-redraw", cfg.run_tiled_redraw),
@@ -739,7 +779,12 @@ def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
         ("dlss5", cfg.run_dlss5 and cfg.dlss5_position == "final"),
     )
     return tuple(
-        FinishStagePlan(stage_id, position=cfg.dlss5_position if stage_id == "dlss5" else None)
+        FinishStagePlan(
+            stage_id,
+            position=cfg.dlss5_position if stage_id == "dlss5" else None,
+            model=redraw_model if stage_id == "tiled-redraw" and redraw_model else None,
+            backend_id=redraw_backend if stage_id == "tiled-redraw" and redraw_model else None,
+        )
         for stage_id, is_enabled in enabled
         if is_enabled
     )
@@ -788,9 +833,21 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
         )
     backend_id = plan.render.foundation.backend_id
     contracts = capabilities_for(backend_id)
+    redraw_stage = next((s for s in plan.finish if s.stage_id == "tiled-redraw"), None)
+    redraw_contracts = (
+        capabilities_for(redraw_stage.backend_id)
+        if redraw_stage is not None and redraw_stage.backend_id is not None
+        else None
+    )
     slots: dict[str, str] = {}
     for capability_id in plan.capability_ids:
         contract = contracts.get(capability_id)
+        if (
+            contract is None
+            and capability_id in {"finish.tiled-redraw", "finish.color-match"}
+            and redraw_contracts is not None
+        ):
+            contract = redraw_contracts.get(capability_id)
         if contract is None:
             raise ValueError(
                 f"capability {capability_id!r} is not registered for backend {backend_id!r}"

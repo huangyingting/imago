@@ -294,16 +294,24 @@ def test_dlss_retries_after_releasing_completed_enhancement_models(
 
 def test_direct_upscale_preserves_ratio_and_configured_device(monkeypatch):
     devices = []
+    requested_sizes = []
 
-    def run(_model, image, *, device):
+    def run(_model, image, *, device, output_size=None):
         devices.append(device)
-        return image.repeat_interleave(4, 1).repeat_interleave(4, 2)
+        requested_sizes.append(output_size)
+        upscaled = image.repeat_interleave(4, 1).repeat_interleave(4, 2)
+        if output_size is not None:
+            from imago import image_ops
+
+            return image_ops.resize_bhwc(upscaled, "lanczos", *output_size)
+        return upscaled
 
     monkeypatch.setattr(upscale, "upscale_with_model", run)
     source = torch.rand(1, 96, 64, 3)
     output = upscale.upscale_to_resolution(object(), source, 192, device="cpu")
     assert output.shape == (1, 192, 128, 3)
     assert devices == ["cpu"]
+    assert requested_sizes == [(128, 192)]
     assert resolution.expected_output_dimensions(
         64, 96, tiled_redraw_enabled=False, tiled_redraw_upscale_by=2,
         seedvr2_enabled=False, seedvr2_resolution=4096,

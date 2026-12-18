@@ -126,6 +126,7 @@ export interface LoraCollection {
 
 export interface TiledRedrawSettings {
   enabled: boolean;
+  model?: string | null;
   upscale_model: string;
   upscale_by: number;
   steps: number;
@@ -481,6 +482,7 @@ export interface ComposerOptions {
       sizes?: SizePresetOption[];
       settings: EnhancementSettings;
     }>;
+    refinement_models?: string[];
     upscale_models: string[];
     refiner_models?: string[];
     blend_presets?: Array<{

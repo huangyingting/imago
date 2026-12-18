@@ -143,6 +143,10 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Model upscale + DLSS 5": "模型放大 + DLSS 5",
   "Upscale directly to 4K, then enhance with DLSS5NR": "直接使用模型放大至 4K，再以 DLSS5NR 增强",
   "Upscale model": "放大模型",
+  "Refine model": "重绘模型",
+  "Same as base model": "跟随基础模型（默认）",
+  "Use the base model by default, or pick another model such as Z-Image Turbo for second-stage refinement.":
+    "默认沿用底图模型；也可以指定另一个模型（例如 Z-Image Turbo）对底图做二次精修。",
   "SwinIR classical x4 · Fidelity": "SwinIR 经典 x4 · 保真",
   "Highest-fidelity reconstruction for faces, text, diagrams, and source-preserving work.":
     "面向人脸、文字、图表及原图保真工作的高保真重建。",
