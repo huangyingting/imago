@@ -118,6 +118,15 @@ function isDraft(value: unknown): value is GenerationDraft {
     if (field === "mossWorkflow") {
       return entry === "standard" || entry === "two-pass";
     }
+    if (
+      field === "workflow" ||
+      field === "editMode" ||
+      field === "editSource" ||
+      field === "editMask" ||
+      field === "editStrength"
+    ) {
+      return typeof entry === "string";
+    }
     if (field === "structureControlType") {
       return entry === "depth";
     }

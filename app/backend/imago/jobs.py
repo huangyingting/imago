@@ -2629,8 +2629,14 @@ class SubmittedJobQueue:
                 if not path.is_relative_to(Path(base_config.job_output_dir).resolve()) or not path.is_file():
                     raise InvalidJobRequest("draft base image is unavailable")
                 render_config = replace(_restore_config(original.config_snapshot), prompt=normalized,
+                                        subdir=output_subdir,
                                         promote_job_id=promote, promote_image=str(path), draft=False)
-                enhancement = JobEnhancement.from_json(raw_enhancement, base_config)
+                enhancement_base = (
+                    replace(base_config, run_tiled_redraw=False, run_color_match=False)
+                    if raw_enhancement is None
+                    else base_config
+                )
+                enhancement = JobEnhancement.from_json(raw_enhancement, enhancement_base)
                 if enhancement.tiled_redraw.enabled or enhancement.color_match.enabled:
                     raise InvalidJobRequest("promotion cannot rerun tiled redraw or color matching")
             if draft:

@@ -1424,12 +1424,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ):
         return cli_args
     settings_parser = build_config_parser()
-    if cli_args.config and not cli_args.generate_config and not cli_args.restore_backup:
-        configured = load_config(
-            cli_args.config,
-            config_options(settings_parser),
-        )
-        settings_parser.set_defaults(**configured)
+    if cli_args.config and not cli_args.generate_config:
+        if cli_args.restore_backup:
+            if Path(cli_args.config).exists():
+                try:
+                    configured = load_config(
+                        cli_args.config,
+                        config_options(settings_parser),
+                    )
+                    settings_parser.set_defaults(**configured)
+                except (OSError, ValueError, SystemExit):
+                    cli_args._restore_config_unreadable = True
+        else:
+            configured = load_config(
+                cli_args.config,
+                config_options(settings_parser),
+            )
+            settings_parser.set_defaults(**configured)
     args = settings_parser.parse_args([])
     vars(args).update(vars(cli_args))
     _resolve_media_dir(args)
@@ -1446,15 +1457,22 @@ def _render(
             runtime.progress(message)
 
     writer = getattr(runtime, "output_writer", None)
-    current = runtime.snapshot().get("current") if writer is not None else None
+    current = runtime.snapshot().get("current") if runtime is not None else None
     job_id = current.get("job_id") if isinstance(current, dict) else None
-    if writer is not None:
+    cancel_requested = (
+        (lambda: runtime.cancel_requested(job_id))
+        if runtime is not None and job_id
+        else None
+    )
+    if runtime is not None and writer is not None:
         width, height = cfg.resolve_size()
         from .planning import resolve_execution_plan
         model = resolve_execution_plan(cfg).render.foundation.model
         runtime.set_eta(performance.PERFORMANCE.estimate(model, width, height, cfg.batch_size, draft=cfg.draft, finishing_only=bool(cfg.promote_image)))
         result = run_workflow(cfg, progress=report, output_writer=writer,
-                              cancel_requested=(lambda: runtime.cancel_requested(job_id)) if job_id else None)
+                              cancel_requested=cancel_requested)
+    elif cancel_requested is not None:
+        result = run_workflow(cfg, progress=report, cancel_requested=cancel_requested)
     else:
         result = run_workflow(cfg, progress=report)
     for path in result.paths:
@@ -2599,7 +2617,10 @@ def main(argv: list[str] | None = None) -> int:
         from .backup import create_backup, restore_backup
         if not args.config:
             raise SystemExit("backup operations require --config FILE")
-        if args.restore_backup and not Path(args.config).exists():
+        if args.restore_backup and (
+            not Path(args.config).exists()
+            or getattr(args, "_restore_config_unreadable", False)
+        ):
             manifest = json.loads((Path(args.restore_backup) / "manifest.json").read_text(encoding="utf-8"))
             state = manifest["state"]
             roots = manifest.get("roots", {})

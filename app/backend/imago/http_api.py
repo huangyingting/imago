@@ -2054,6 +2054,11 @@ class RuntimeStatus:
         with self._lock:
             return self._cancel_job == job_id
 
+    def clear_cancel(self, job_id: str) -> None:
+        with self._lock:
+            if self._cancel_job == job_id:
+                self._cancel_job = None
+
     def cancelled(self) -> None:
         with self._lock:
             self._cancel_job = None
@@ -2494,12 +2499,16 @@ class HttpApiServer:
         for name in (
             "prompt",
             "seed",
+            "performance_mode",
+            "variation_mode",
             "width",
             "height",
             "steps",
             "moss_workflow",
+            "workflow",
             "dit_model_name",
             "decode_vae_name",
+            "extension",
             "negative_prompt",
             "negative_guidance_strength",
             "negative_guidance_steps",
@@ -3971,7 +3980,11 @@ class HttpApiServer:
                 try:
                     job = submitted_jobs.get(job_id)
                     if job.state == "running":
-                        if not runtime.request_cancel(job_id) or not submitted_jobs.request_cancel(job_id):
+                        if not runtime.request_cancel(job_id):
+                            self._error(HTTPStatus.CONFLICT, "job_not_cancellable", "job is not active in this worker")
+                            return
+                        if not submitted_jobs.request_cancel(job_id):
+                            runtime.clear_cancel(job_id)
                             self._error(HTTPStatus.CONFLICT, "job_not_cancellable", "job is not active in this worker")
                             return
                         self._json(HTTPStatus.ACCEPTED, {"cancelling": True})
@@ -4459,7 +4472,15 @@ class HttpApiServer:
                         if "enhancement" in payload:
                             request["enhancement"] = payload["enhancement"]
                         with api._defaults_lock:
-                            job = submitted_jobs.submit(request, job_config)
+                            output = recipes.default_output()
+                            job = submitted_jobs.submit(
+                                request,
+                                job_config,
+                                default_output=(
+                                    output["subdir"],
+                                    output.get("format"),
+                                ),
+                            )
                     except JobNotFoundError:
                         self._error(HTTPStatus.NOT_FOUND, "job_not_found", "submitted job not found")
                         return
