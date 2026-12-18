@@ -1,0 +1,1815 @@
+"""Standalone Krea 2 generation and modular upscaling workflow."""
+
+from __future__ import annotations
+
+import gc
+import io
+import logging
+import os
+import threading
+import time
+from collections import OrderedDict
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Callable, Literal, Optional
+
+import torch
+from torch import Tensor
+from PIL import Image, ImageOps
+
+from . import (
+    accel,
+    anatomy_review as anatomy,
+    blend,
+    color_match,
+    dlss5,
+    final_cleanup,
+    image_description,
+    image_ops,
+    image_output,
+    loaders,
+    metadata,
+    performance,
+    resolution,
+    restoration,
+    tonal_balance,
+    tiled_redraw,
+    upscale,
+    visual_relay,
+)
+from .anatomy_review import (
+    DEFAULT_INSTRUCTION as ANATOMY_REVIEW_INSTRUCTION,
+    AnatomyReviewRejected,
+    AnatomyReviewSettings,
+    AnatomyVerdict,
+)
+from .image_ops import image_dimensions
+from .backends import RenderRequest, instantiated_backends, resolve_backend
+from .backends.base import ModelBackend, RedrawBackend, RenderInputs, RenderStages, prefetch as _prefetch
+from .backends.configuration import RuntimeEnvironment
+from .memory_admission import admit_render
+from .planning import (
+    ExecutionPlan,
+    resolve_execution_plan,
+)
+from .profiles import (
+    CONFIG_SCHEMA,
+    DEFAULT_ENHANCEMENT_PRESET,
+    DEFAULT_PROFILE,
+    DEFAULT_PROFILE_REVISION,
+    identity_edit_values,
+)
+from .prompting import EXPANSION_SYSTEM_PROMPT
+from .residency import RESIDENCY, MemoryAdmissionError
+from .seedvr2 import SeedVR2Config
+from .validation import preflight
+
+logger = logging.getLogger(__name__)
+
+#: Prompt used when no direct prompt or batch source is given.
+MAX_PROMPT_LENGTH = 32_768
+DEFAULT_PROMPT = (
+    "A moody cinematic portrait of a red fox in a misty pine forest at dawn, "
+    "volumetric god rays, shallow depth of field, 85mm lens, rich film grain"
+)
+DEFAULT_EDIT_PROMPT_PREFIX = (
+    "Use only the reference person's facial identity for the main female character"
+)
+
+
+@dataclass(frozen=True)
+class LoraTriggerBucket:
+    """Ordered automatic prompt triggers owned by one LoRA."""
+
+    name: str
+    triggers: tuple[str, ...] = ()
+
+
+def assemble_effective_prompt(
+    user_prompt: str,
+    buckets: tuple[LoraTriggerBucket, ...],
+) -> str:
+    """Prepend stable-deduplicated automatic triggers to the user prompt."""
+
+    prompt = user_prompt.strip()
+    seen: set[str] = set()
+    triggers: list[str] = []
+    for bucket in buckets:
+        for trigger in bucket.triggers:
+            if trigger not in seen:
+                seen.add(trigger)
+                triggers.append(trigger)
+    parts = [*triggers]
+    if prompt:
+        parts.append(prompt)
+    effective = ", ".join(parts)
+    if len(effective) > MAX_PROMPT_LENGTH:
+        raise ValueError(
+            f"effective prompt must be at most {MAX_PROMPT_LENGTH} characters"
+        )
+    return effective
+
+
+@dataclass
+class WorkflowConfig:
+    """Configuration for every standalone pipeline stage."""
+
+    # --- profile provenance ---
+    config_schema: int = CONFIG_SCHEMA
+    pipeline_profile: str = DEFAULT_PROFILE
+    profile_revision: int = DEFAULT_PROFILE_REVISION
+    enhancement_preset: str = DEFAULT_ENHANCEMENT_PRESET
+    enhancement_revision: int = 1
+    default_recipe_id: str = "default"
+
+    # --- prompt ---
+    prompt: Optional[str] = None
+    draft: bool = False
+    promote_job_id: str | None = None
+    promote_image: str | None = None
+    job_id: str | None = None
+    negative_prompt: str = ""
+    prompt_theme: Optional[str] = None
+    prompt_index: Optional[int] = None
+    prompt_seed: Optional[int] = None
+    theme_system_prompt: str = EXPANSION_SYSTEM_PROMPT
+
+    # --- models ---
+    model_root: str = loaders.DEFAULT_MODEL_ROOT
+    dit_model_name: str = "moodyKrea2Mix_v50BF16.safetensors"
+    text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
+    vae_name: str = "qwen_image_vae.safetensors"
+    decode_vae_name: str | None = None
+    loras: list[tuple[str, float]] = field(
+        default_factory=lambda: [
+            (
+                "styles/krea2-atmospheric-photography__v1.0.0.safetensors",
+                0.5,
+            ),
+        ]
+    )
+    lora_trigger_buckets: tuple[LoraTriggerBucket, ...] = ()
+    upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
+    blend_upscale_model_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
+    blend_refiner_model_name: str | None = (
+        "1xSkinContrast-SuperUltraCompact.pth"
+    )
+    model_upscale_name: str = "4xNomosWebPhoto_RealPLKSR.pth"
+    model_upscale_resolution: int = 4096
+    run_model_upscale: bool = False
+    run_dlss5: bool = False
+    dlss5_position: str = "final"
+    dlss5_intensity: float = 0.5
+    dlss5_style: int = 0
+    dlss5_tone: float = 1.5
+    dlss5_structure: float = 1.0
+    dlss5_skin: float = -1.0
+    dlss5_auto_mask: bool = True
+    dlss5_seed: int | Literal["generation"] = 0
+
+    # --- visual relay ---
+    visual_relay_mode: str = "off"
+    visual_relay_control_name: str = (
+        "krea2-depth-control-lora__21889413.safetensors"
+    )
+    visual_relay_depth_model_name: str = (
+        "Depth-Anything-V2-Large-hf__7581137e"
+    )
+    visual_relay_source_prefix: str = visual_relay.DEFAULT_SOURCE_PREFIX
+    visual_relay_target_prefix: str = visual_relay.DEFAULT_TARGET_PREFIX
+    visual_relay_source_longest_side: int = 1024
+    visual_relay_grounding_px: int = 1024
+    visual_relay_grounding_system_prompt: str = (
+        visual_relay.DEFAULT_GROUNDING_SYSTEM_PROMPT
+    )
+    visual_relay_depth_strength: float = 1.0
+    visual_relay_clean_reference_boost: float = 0.5
+
+    # --- uploaded structure control ---
+    structure_control_image: str | None = None
+    structure_control_type: str = "depth"
+    structure_control_mode: str = "fast"
+    structure_control_strength: float = 1.0
+
+    # --- style reference ---
+    style_reference_images: tuple[str, ...] = ()
+    style_reference_ids: tuple[str, ...] = ()
+
+    # --- resolution ---
+    aspect_ratio: str = "1:1"
+    megapixels: float = 4.0
+    multiple_of: int = 32
+    batch_size: int = 1
+    width: Optional[int] = None
+    height: Optional[int] = None
+
+    # --- base sampling ---
+    seed: int = 1099257494857840
+    performance_mode: str = "standard"
+    variation_mode: str = "stable"
+    moss_workflow: str = "standard"
+    workflow: str = "standard"
+    steps: int = 8
+    cfg: float = 1.0
+    sampler_name: str = "er_sde"
+    scheduler: str = "simple"
+
+    # --- conditioning enhancers ---
+    seed_variance_strength: float = 0.0
+    seed_variance_percent: float = 50.0
+    seed_variance_distribution: str = "uniform"
+    seed_variance_granularity: str = "values"
+    seed_variance_mask_percent: float = 0.0
+    seed_variance_mask_starts_at: str = "beginning"
+    prompt_adherence_strength: float = 0.0
+    prompt_adherence_text_scale: float = 1.0
+    negative_guidance_strength: float = 0.0
+    negative_guidance_steps: int = 5
+
+    # --- identity edit ---
+    edit_subject_image: str | None = None
+    edit_scene_image: str | None = None
+    edit_lora_name: str = (
+        "_internal/conradlocke-identity-edit__v1.2.0.safetensors"
+    )
+    edit_lora_strength: float = 1.0
+    edit_subject_boost: float = 1.0
+    edit_scene_boost: float = 1.0
+    edit_subject_boost_mask: str | None = None
+    edit_grounding_px: int = 768
+    edit_system_prompt: str = ""
+    edit_prompt_prefix: str = DEFAULT_EDIT_PROMPT_PREFIX
+    edit_source_image: str | None = None
+    edit_mask_image: str | None = None
+    edit_mode: str | None = None
+    edit_strength: float = 1.0
+
+    # --- tiled diffusion upscale ---
+    tiled_redraw_seed: int = 82616517812345
+    tiled_redraw_steps: int = 2
+    tiled_redraw_cfg: float = 1.0
+    tiled_redraw_sampler_name: str = "euler"
+    tiled_redraw_scheduler: str = "simple"
+    tiled_redraw_denoise: float = 0.1
+    tiled_redraw_upscale_by: float = 2.0
+    tiled_redraw_traversal: str = "checkerboard"
+    tiled_redraw_mask_blur: int = 64
+    tiled_redraw_tile_padding: int = 96
+    tiled_redraw_force_uniform_tiles: bool = True
+
+    # --- anatomy review ---
+    anatomy_review: bool = False
+    anatomy_review_attempts: int = 3
+    anatomy_review_on_reject: str = "abort"
+    anatomy_review_grounding_px: int = 768
+    anatomy_review_max_new_tokens: int = 128
+    anatomy_review_instruction: str = ANATOMY_REVIEW_INSTRUCTION
+    anatomy_review_head_match: bool = True
+
+    # --- color match ---
+    color_match_method: str = "hm-mkl-hm"
+    color_match_strength: float = 0.22
+    run_color_match: bool = False
+
+    # --- SeedVR2 ---
+    seedvr2: SeedVR2Config = field(default_factory=SeedVR2Config)
+
+    # --- final blend ---
+    blend_factor: float = 0.4
+    blend_mode: str = "normal"
+
+    # --- edge-aware final cleanup ---
+    run_final_cleanup: bool = False
+    final_cleanup_strength: float = final_cleanup.DEFAULT_STRENGTH
+
+    # --- selectable final restoration ---
+    restoration_mode: str = restoration.DEFAULT_MODE
+    restoration_strength: float = restoration.DEFAULT_STRENGTH
+
+    # --- final tonal balance ---
+    run_tonal_balance: bool = False
+    tonal_balance_black_percentile: float = (
+        tonal_balance.DEFAULT_BLACK_PERCENTILE
+    )
+    tonal_balance_white_percentile: float = (
+        tonal_balance.DEFAULT_WHITE_PERCENTILE
+    )
+    tonal_balance_neutral_strength: float = (
+        tonal_balance.DEFAULT_NEUTRAL_STRENGTH
+    )
+
+    # --- image output ---
+    state_dir: str = "state"
+    output_dir: str = "media/source"
+    job_output_dir: str = "media/jobs"
+    filename: str = "%time"
+    subdir: str = "%hostname"
+    extension: str = "jpg"
+    quality: int = 100
+    time_format: str = "%Y-%m-%d-%H%M%S"
+    save_intermediates: bool = False
+
+    # --- local HTTP service ---
+    service_mode: bool = False
+    api_host: str = "127.0.0.1"
+    api_port: int = 8787
+    mcp_enabled: bool = True
+    mcp_host: str = "127.0.0.1"
+    mcp_port: int = 8790
+
+    # --- stage toggles / runtime ---
+    run_tiled_redraw: bool = False
+    run_seedvr2: bool = True
+    run_blend: bool = True
+    save: bool = True
+    device: str = "cuda"
+    dtype: torch.dtype = torch.bfloat16
+    fp8_backend: str = "auto"
+    int8_backend: str = "auto"
+
+    def resolve_user_prompt(self) -> str:
+        return (
+            self.prompt if self.prompt is not None else DEFAULT_PROMPT
+        ).strip()
+
+    def apply_edit_prompt_prefix(self, prompt: str) -> str:
+        prefix = self.edit_prompt_prefix.strip()
+        if (
+            not self.edit_enabled
+            or not prefix
+            or prompt.lstrip().casefold().startswith(prefix.casefold())
+        ):
+            return prompt
+        separator = "" if prefix.endswith((".", "!", "?", ":", ";")) else "."
+        return f"{prefix}{separator} {prompt.lstrip()}".rstrip()
+
+    def resolve_prompt(self) -> str:
+        return self.apply_edit_prompt_prefix(self.resolve_user_prompt())
+
+    def resolve_effective_prompt(self) -> str:
+        effective = assemble_effective_prompt(
+            self.resolve_user_prompt(),
+            self.resolve_lora_trigger_buckets(),
+        )
+        effective = self.apply_edit_prompt_prefix(effective)
+        if len(effective) > MAX_PROMPT_LENGTH:
+            raise ValueError(
+                f"effective prompt must be at most "
+                f"{MAX_PROMPT_LENGTH} characters"
+            )
+        return effective
+
+    def resolve_size(self) -> tuple[int, int]:
+        if self.width and self.height:
+            return self.width, self.height
+        return resolution.resolve_dimensions(
+            self.aspect_ratio,
+            self.megapixels,
+            self.multiple_of,
+        )
+
+    def resolve_loras(self) -> list[tuple[str, float]]:
+        resolved = [
+            (name, strength)
+            for name, strength in self.loras
+            if strength
+        ]
+        if self.edit_enabled and self.edit_lora_strength:
+            resolved = [
+                (name, strength)
+                for name, strength in resolved
+                if name != self.edit_lora_name
+            ]
+            resolved.append(
+                (self.edit_lora_name, self.edit_lora_strength)
+            )
+        return resolved
+
+    def resolve_lora_kinds(self) -> dict[str, str]:
+        """Return manifest-owned semantic kinds for configured LoRAs."""
+
+        return {
+            name: entry.kind
+            for name, entry in self.resolve_lora_catalog().items()
+        }
+
+    def resolve_lora_catalog(self) -> dict[str, loaders.LoraCatalogEntry]:
+        """Return trusted catalog contracts for configured LoRAs."""
+
+        selected = {name for name, _strength in self.resolve_loras()}
+        return loaders.lora_catalog_entries(selected, self.model_root)
+
+    def resolve_lora_trigger_buckets(self) -> tuple[LoraTriggerBucket, ...]:
+        by_name = {
+            bucket.name: bucket
+            for bucket in self.lora_trigger_buckets
+        }
+        return tuple(
+            by_name.get(name, LoraTriggerBucket(name))
+            for name, _strength in self.resolve_loras()
+            if name != self.edit_lora_name
+        )
+
+    def resolve_lora_entries(
+        self,
+    ) -> list[tuple[str, float, tuple[str, ...]]]:
+        buckets = {
+            bucket.name: bucket.triggers
+            for bucket in self.resolve_lora_trigger_buckets()
+        }
+        return [
+            (name, strength, buckets.get(name, ()))
+            for name, strength in self.resolve_loras()
+        ]
+
+    @property
+    def edit_enabled(self) -> bool:
+        return self.edit_subject_image is not None
+
+    @property
+    def structure_control_enabled(self) -> bool:
+        return self.structure_control_image is not None
+
+    @property
+    def style_reference_enabled(self) -> bool:
+        return bool(self.style_reference_images)
+
+    def with_identity_references(
+        self,
+        subject: str | os.PathLike,
+        scene: str | os.PathLike | None = None,
+    ) -> WorkflowConfig:
+        """Apply the supported Identity Edit layer to one render snapshot."""
+
+        edit = identity_edit_values()
+        return replace(
+            self,
+            sampler_name=edit["sampler"],
+            scheduler=edit["scheduler"],
+            loras=[],
+            lora_trigger_buckets=(),
+            edit_subject_image=os.fspath(subject),
+            edit_scene_image=os.fspath(scene) if scene is not None else None,
+        )
+
+    def without_identity_references(self) -> WorkflowConfig:
+        """Return the service configuration without per-job uploaded inputs."""
+        return replace(
+            self,
+            edit_subject_image=None,
+            edit_scene_image=None,
+            edit_subject_boost_mask=None,
+            edit_source_image=None,
+            edit_mask_image=None,
+            edit_mode=None,
+            structure_control_image=None,
+            style_reference_images=(),
+            style_reference_ids=(),
+        )
+
+    def with_style_references(
+        self,
+        images: tuple[str | os.PathLike, ...],
+        reference_ids: tuple[str, ...] = (),
+    ) -> WorkflowConfig:
+        """Apply the validated Ostris Style Reference policy to one render."""
+
+        catalog = self.resolve_lora_catalog()
+        compatible_names = {
+            name
+            for name, entry in catalog.items()
+            if (
+                entry.kind == "character"
+                or entry.style_reference_compatible
+            )
+        }
+        return replace(
+            self,
+            loras=[
+                (name, strength)
+                for name, strength in self.loras
+                if name in compatible_names
+            ],
+            lora_trigger_buckets=tuple(
+                bucket
+                for bucket in self.lora_trigger_buckets
+                if bucket.name in compatible_names
+            ),
+            style_reference_images=tuple(os.fspath(image) for image in images),
+            style_reference_ids=reference_ids,
+            performance_mode="standard",
+            variation_mode="stable",
+            steps=8,
+            cfg=1.0,
+            batch_size=1,
+            visual_relay_mode="off",
+            structure_control_image=None,
+            edit_subject_image=None,
+            edit_scene_image=None,
+            edit_subject_boost_mask=None,
+            seed_variance_strength=0.0,
+            prompt_adherence_strength=0.0,
+            prompt_adherence_text_scale=1.0,
+            negative_guidance_strength=0.0,
+            anatomy_review=False,
+            run_tiled_redraw=False,
+            run_color_match=False,
+        )
+
+    def with_structure_control(
+        self,
+        image: str | os.PathLike,
+        control_type: str,
+        mode: str,
+        strength: float,
+    ) -> WorkflowConfig:
+        """Apply one uploaded structural reference to a render snapshot."""
+
+        return replace(
+            self,
+            structure_control_image=os.fspath(image),
+            structure_control_type=control_type,
+            structure_control_mode=mode,
+            structure_control_strength=float(strength),
+        )
+
+    def resolve_anatomy_review(self) -> AnatomyReviewSettings:
+        """Resolve the review switch into validated settings."""
+        return AnatomyReviewSettings(
+            attempts=self.anatomy_review_attempts,
+            on_reject=self.anatomy_review_on_reject,
+            grounding_px=self.anatomy_review_grounding_px,
+            max_new_tokens=self.anatomy_review_max_new_tokens,
+            instruction=self.anatomy_review_instruction,
+            head_match=self.anatomy_review_head_match,
+        )
+
+    def resolve_seedvr2(self) -> SeedVR2Config:
+        model_dir = self.seedvr2.model_dir or os.path.join(
+            self.model_root, "SEEDVR2"
+        )
+        return replace(
+            self.seedvr2,
+            model_dir=model_dir,
+            device=self.device,
+            dtype=str(self.dtype).removeprefix("torch."),
+        )
+
+    def resolve_dlss5_seed(self) -> int:
+        seed = dlss5.parse_seed(self.dlss5_seed)
+        return self.seed if seed == "generation" else seed
+
+
+@dataclass(frozen=True)
+class LoadedInput:
+    """Decoded input tensor paired with the exact bytes used to identify it."""
+
+    tensor: Tensor
+    identifier: dict[str, str]
+
+
+@dataclass
+class WorkflowResult:
+    image: Tensor
+    base_image: Tensor
+    prompt: str
+    width: int
+    height: int
+    paths: list[str] = field(default_factory=list)
+    stages: dict[str, Tensor] = field(default_factory=dict)
+    timings: dict[str, float] = field(default_factory=dict)
+    seed: int = 0
+    anatomy_verdicts: list[AnatomyVerdict] = field(default_factory=list)
+    output_future: Future[None] | None = field(default=None, repr=False, compare=False)
+
+
+@dataclass(frozen=True)
+class _WorkflowOutput:
+    result: WorkflowResult
+    config: WorkflowConfig
+    plan: ExecutionPlan
+    reference_ids: dict[str, dict[str, str]]
+    edit_mask_id: dict[str, str] | None
+    rendered_prompt: str
+
+
+class PipelineOutOfMemoryError(RuntimeError):
+    """A CUDA allocation failure annotated with the active pipeline stage."""
+
+
+class WorkflowCancelled(RuntimeError):
+    """A foreground job was cancelled at a safe stage boundary."""
+
+
+_CANCEL_REQUESTED: ContextVar[Callable[[], bool] | None] = ContextVar("workflow_cancel_requested", default=None)
+
+
+def _check_cancelled() -> None:
+    callback = _CANCEL_REQUESTED.get()
+    if callback is not None and callback():
+        raise WorkflowCancelled("cancelled by user")
+
+
+class _Timer:
+    def __init__(self, sink: dict[str, float], name: str, device: torch.device | None = None, **tags):
+        self.sink, self.name, self.tags = sink, name, tags
+        self.cuda = performance.CudaSpan(device) if device is not None else None
+        self.scope = sink.stage(name) if isinstance(sink, performance.StageTimings) else None
+
+    def __enter__(self):
+        self.t0 = time.perf_counter()
+        if self.scope is not None:
+            self.scope.__enter__()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        if self.cuda is not None:
+            try:
+                cuda_elapsed = self.cuda.finish()
+            except RuntimeError as exc:
+                if exc_type is None:
+                    raise
+                logger.debug("could not synchronize %s timing: %s", self.name, exc)
+            else:
+                if cuda_elapsed is not None:
+                    performance.add_timing(self.sink, self.name, cuda_elapsed, cuda=True)
+                    performance.PERFORMANCE.record("stage", self.name, cuda_elapsed, clock="cuda", **self.tags)
+        elapsed = time.perf_counter() - self.t0
+        if self.scope is not None:
+            performance.add_timing(self.sink, self.name, elapsed)
+            self.scope.__exit__(exc_type, exc_value, traceback)
+        else:
+            performance.add_timing(self.sink, self.name, elapsed)
+        performance.PERFORMANCE.record("stage", self.name, elapsed, clock="wall", **self.tags)
+        if exc_type is None:
+            logger.info("%s: %.1fs", self.name, elapsed)
+        else:
+            logger.warning("%s failed after %.1fs: %s", self.name, elapsed, str(exc_value))
+        return False
+
+
+def _oom_message(stage: str, cfg: WorkflowConfig, width: int, height: int) -> str:
+    current = f"batch-size={cfg.batch_size}, base-resolution={width}x{height}"
+    if stage == "seedvr2":
+        advice = (
+            "reduce batch-size, seedvr2-resolution, or seedvr2-max-resolution; "
+            "a smaller SeedVR2 VAE tile can also reduce peak memory"
+        )
+    elif stage == "dlss5":
+        advice = (
+            "reduce the DLSS input resolution or disable DLSS 5; "
+            "DLSS5NR processes each image as one full field"
+        )
+    elif stage in {"tiled_redraw", "blend", "model_upscale"}:
+        advice = (
+            "reduce batch-size, the base resolution/megapixels, or the upscale factor; "
+            f"you can also disable the {stage} stage"
+        )
+    else:
+        advice = "reduce batch-size or the base resolution/megapixels"
+    return f"CUDA out of memory during {stage} ({current}); {advice}"
+
+
+@contextmanager
+def _stage(timings: dict[str, float], name: str, cfg: WorkflowConfig,
+           width: int, height: int):
+    _check_cancelled()
+    device = torch.device(cfg.device)
+    track_cuda = device.type == "cuda" and torch.cuda.is_available()
+    nested = isinstance(timings, performance.StageTimings) and bool(timings._stack)
+    if track_cuda and not nested:
+        torch.cuda.reset_peak_memory_stats(device)
+    try:
+        with _Timer(timings, name, device, model=cfg.dit_model_name, width=width, height=height, batch=cfg.batch_size):
+            yield
+        if track_cuda and not nested:
+            peak_gib = torch.cuda.max_memory_allocated(device) / (1024 ** 3)
+            logger.info("%s peak CUDA memory: %.2f GiB", name, peak_gib)
+    except torch.cuda.OutOfMemoryError as exc:
+        memory = ""
+        if track_cuda:
+            allocated = torch.cuda.memory_allocated(device) / (1024 ** 3)
+            reserved = torch.cuda.memory_reserved(device) / (1024 ** 3)
+            memory = f" (allocated={allocated:.2f} GiB, reserved={reserved:.2f} GiB)"
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        raise PipelineOutOfMemoryError(
+            _oom_message(name, cfg, width, height) + memory
+        ) from exc
+
+
+#: Loaded models are kept for the lifetime of the process, so a second
+#: ``run_workflow`` call in the same process skips all checkpoint loading.
+#: Diffusion runtimes are owned by their backend (see ``backends``).
+_UPSCALERS: dict[tuple, object] = {}
+_RESTORERS: dict[tuple, object] = {}
+_INPUT_CACHE: OrderedDict[tuple, tuple[int | None, LoadedInput]] = OrderedDict()
+_INPUT_CACHE_LOCK = threading.Lock()
+_INPUT_CACHE_MAX_BYTES = 512 * 1024**2
+_OUTPUT_LOCK = threading.Lock()
+
+
+class OutputWriter:
+    """One in-flight CPU save; a new inference overlaps the preceding save."""
+
+    def __init__(self):
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="imago-output")
+        self._lock = threading.Lock()
+        self._condition = threading.Condition(self._lock)
+        self._pending: Future[None] | None = None
+        self._source: bytes | None = None
+        self._closed = False
+
+    @property
+    def pending_source(self) -> bytes | None:
+        with self._lock:
+            return self._source
+
+    def reserve_source(self, identifier: bytes) -> None:
+        with self._lock:
+            self._source = identifier
+
+    def release_source(self, identifier: bytes) -> None:
+        with self._condition:
+            if self._source == identifier:
+                self._source = None
+                self._condition.notify_all()
+
+    def submit(self, output: _WorkflowOutput) -> Future[None]:
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("output writer is closed")
+            previous = self._pending
+        if previous is not None:
+            previous.exception()
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("output writer is closed")
+            future = self._pool.submit(_save_workflow, output)
+            self._pending = future
+        return future
+
+    def wait(self) -> None:
+        with self._condition:
+            future, source = self._pending, self._source
+        if future is not None:
+            future.result()
+        if source is not None:
+            with self._condition:
+                self._condition.wait_for(lambda: self._source != source)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        with self._lock:
+            self._closed = True
+        self._pool.shutdown(wait=True)
+
+
+class _InferenceCoordinator:
+    """Serialize GPU work while prioritizing waiting interactive requests."""
+
+    def __init__(self) -> None:
+        self._condition = threading.Condition()
+        self._active = False
+        self._interactive_waiters = 0
+
+    @contextmanager
+    def acquire(self, *, interactive: bool = False):
+        with self._condition:
+            if interactive:
+                self._interactive_waiters += 1
+            try:
+                while self._active or (
+                    not interactive and self._interactive_waiters > 0
+                ):
+                    self._condition.wait()
+                self._active = True
+            finally:
+                if interactive:
+                    self._interactive_waiters -= 1
+        try:
+            yield
+        finally:
+            with self._condition:
+                self._active = False
+                self._condition.notify_all()
+
+
+_INFERENCE_COORDINATOR = _InferenceCoordinator()
+
+
+def _cached_pipeline(
+    cfg: WorkflowConfig,
+    plan: ExecutionPlan | None = None,
+):
+    """Return the resident runtime of the backend that executes ``plan``."""
+    plan = plan or resolve_execution_plan(cfg)
+    backend = resolve_backend(plan)
+    _admit_runtime(backend, cfg, plan)
+    return backend.runtime(cfg, plan)
+
+
+def _isolated_pipeline(cfg: WorkflowConfig, plan: ExecutionPlan):
+    backend = resolve_backend(plan)
+    _admit_runtime(backend, cfg, plan)
+    return backend.isolated_runtime(cfg, plan)
+
+
+def _admit_runtime(
+    backend: ModelBackend, cfg: WorkflowConfig, plan: ExecutionPlan,
+) -> None:
+    environment = RuntimeEnvironment.from_config(cfg)
+    previous = RESIDENCY.status()["active_backend"]
+    started = time.perf_counter()
+    try:
+        admit_render(RESIDENCY, backend, environment, cfg, plan)
+    except MemoryAdmissionError as exc:
+        logger.warning(
+            "GPU admission requires releasing completed enhancement caches: %s", exc,
+        )
+        _release_finished_enhancement_models()
+        dlss5.release_model()
+        admit_render(RESIDENCY, backend, environment, cfg, plan)
+    if previous is not None and previous != backend.descriptor.backend_id:
+        performance.PERFORMANCE.record(
+            "model_switch", "backend", time.perf_counter() - started,
+            previous=previous, model=backend.descriptor.backend_id,
+        )
+
+
+def _conditioning_pipeline(cfg: WorkflowConfig):
+    """Descriptions and expansion must not evict the active diffusion model."""
+    return resolve_backend().conditioning_runtime(cfg)
+
+
+def _cached_upscale_model(model_name: str, device: str, model_root: str):
+    key = (model_root, model_name, device)
+    model = _UPSCALERS.get(key)
+    if model is None:
+        model = _UPSCALERS.setdefault(
+            key, loaders.load_upscale_model(model_name, device, model_root))
+    return model
+
+
+def _cached_restoration_model(model_name: str, device: str, model_root: str):
+    key = (model_root, model_name, device)
+    model = _RESTORERS.get(key)
+    if model is None:
+        model = _RESTORERS.setdefault(
+            key,
+            loaders.load_restoration_model(model_name, device, model_root),
+        )
+    return model
+
+
+def _release_cached_models(*, release_dlss: bool = True) -> None:
+    RESIDENCY.release_all()
+    for backend in instantiated_backends():
+        backend.release()
+    _UPSCALERS.clear()
+    _RESTORERS.clear()
+    with _INPUT_CACHE_LOCK:
+        _INPUT_CACHE.clear()
+    from .seedvr2 import release_upscaler
+
+    release_upscaler()
+    visual_relay.release_depth_model()
+    if release_dlss:
+        dlss5.release_model()
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+def _release_finished_enhancement_models() -> None:
+    """Release completed enhancement stages without evicting the base pipeline."""
+    _UPSCALERS.clear()
+    _RESTORERS.clear()
+    from .seedvr2 import release_upscaler
+
+    release_upscaler()
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+def release_models() -> None:
+    """Drop every cached model and free the VRAM they hold."""
+    with _INFERENCE_COORDINATOR.acquire():
+        _release_cached_models()
+
+
+def expand_theme(config: WorkflowConfig, theme: str, seed: int) -> str:
+    """Expand one theme using the cached Qwen model."""
+    preflight(config)
+    with _INFERENCE_COORDINATOR.acquire():
+        return _conditioning_pipeline(config).expand_theme(
+            theme,
+            seed,
+            config.theme_system_prompt,
+        )
+
+
+def _load_description_image(
+    data: bytes,
+    content_type: str,
+) -> tuple[Tensor, int, int]:
+    if content_type not in image_description.SUPPORTED_CONTENT_TYPES:
+        raise image_description.InvalidImageDescription(
+            "image must be PNG, JPEG, or WebP"
+        )
+    if not data:
+        raise image_description.InvalidImageDescription(
+            "image upload must not be empty"
+        )
+    if len(data) > image_description.MAX_UPLOAD_BYTES:
+        raise image_description.InvalidImageDescription(
+            f"image upload must be at most "
+            f"{image_description.MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
+        )
+    try:
+        with Image.open(io.BytesIO(data)) as opened:
+            expected_format = image_description.SUPPORTED_CONTENT_TYPES[content_type]
+            if opened.format != expected_format:
+                raise image_description.InvalidImageDescription(
+                    f"image bytes do not match {content_type}"
+                )
+            if getattr(opened, "n_frames", 1) != 1:
+                raise image_description.InvalidImageDescription(
+                    "animated images are not supported"
+                )
+            width, height = opened.size
+            if width < 1 or height < 1:
+                raise image_description.InvalidImageDescription(
+                    "image dimensions must be positive"
+                )
+            if width * height > image_description.MAX_IMAGE_PIXELS:
+                raise image_description.InvalidImageDescription(
+                    "image must contain at most "
+                    f"{image_description.MAX_IMAGE_PIXELS:,} pixels"
+                )
+            opened.load()
+            converted = ImageOps.exif_transpose(opened).convert("RGB")
+    except image_description.InvalidImageDescription:
+        raise
+    except (Image.DecompressionBombError, OSError, ValueError) as exc:
+        raise image_description.InvalidImageDescription(
+            "image is corrupt or unsupported"
+        ) from exc
+    width, height = converted.size
+    return image_ops.pil_to_tensor(converted), width, height
+
+
+def describe_image(
+    config: WorkflowConfig,
+    data: bytes,
+    content_type: str,
+) -> image_description.ImageDescription:
+    """Describe an uploaded image as a reusable generation prompt."""
+    image, width, height = _load_description_image(data, content_type)
+    with _INFERENCE_COORDINATOR.acquire(interactive=True):
+        description = _conditioning_pipeline(config).analyze_images(
+            [image],
+            image_description.INSTRUCTION,
+            grounding_px=image_description.GROUNDING_PX,
+            max_new_tokens=image_description.MAX_NEW_TOKENS,
+            temperature=0.0,
+            system_prompt=image_description.SYSTEM_PROMPT,
+        )
+    return image_description.ImageDescription(
+        description=description,
+        width=width,
+        height=height,
+        model=config.text_encoder_model_name,
+    )
+
+
+def _tensor_version(tensor: Tensor) -> int | None:
+    try:
+        return tensor._version
+    except RuntimeError:
+        return None
+
+
+def _input_snapshot(path: Path) -> tuple:
+    stat = path.stat()
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _load_input(path: str, mode: str) -> LoadedInput:
+    source = Path(path).expanduser().absolute()
+    snapshot = _input_snapshot(source)
+    key = (str(source), mode, snapshot)
+    with _INPUT_CACHE_LOCK:
+        entry = _INPUT_CACHE.get(key)
+        if (
+            entry is not None and entry[0] is not None
+            and entry[0] == _tensor_version(entry[1].tensor)
+        ):
+            _INPUT_CACHE.move_to_end(key)
+            return entry[1]
+    data = source.read_bytes()
+    with Image.open(io.BytesIO(data)) as image:
+        tensor = image_ops.pil_to_tensor(
+            ImageOps.exif_transpose(image).convert(mode)
+        )
+    if mode == "L":
+        tensor = tensor[..., 0]
+    loaded = LoadedInput(tensor, metadata.input_id(path, data))
+    try:
+        unchanged = _input_snapshot(source) == snapshot
+    except OSError:
+        unchanged = False
+    if unchanged:
+        with _INPUT_CACHE_LOCK:
+            for old_key in list(_INPUT_CACHE):
+                if old_key[:2] == key[:2]:
+                    del _INPUT_CACHE[old_key]
+            _INPUT_CACHE[key] = (_tensor_version(tensor), loaded)
+            size = sum(item.tensor.nbytes for _, item in _INPUT_CACHE.values())
+            while _INPUT_CACHE and (
+                len(_INPUT_CACHE) > 8 or size > _INPUT_CACHE_MAX_BYTES
+            ):
+                _, (_, removed) = _INPUT_CACHE.popitem(last=False)
+                size -= removed.tensor.nbytes
+    return loaded
+
+
+def _load_input_image(path: str) -> LoadedInput:
+    return _load_input(path, "RGB")
+
+
+def _load_input_mask(path: str) -> LoadedInput:
+    return _load_input(path, "L")
+
+
+def _run_dlss5(
+    cfg: WorkflowConfig,
+    image: Tensor,
+    stages: dict[str, Tensor],
+    timings: dict[str, float],
+    say: Callable[[str], None],
+    width: int,
+    height: int,
+    *,
+    position: str,
+) -> Tensor:
+    if not cfg.run_dlss5 or cfg.dlss5_position != position:
+        return image
+    label = "before upscaling" if position == "before-upscale" else "final enhancement"
+    say(f"DLSS 5 {label} @ {cfg.dlss5_intensity:g}")
+
+    def enhance() -> Tensor:
+        return dlss5.enhance(
+            image,
+            model_root=cfg.model_root,
+            device=cfg.device,
+            intensity=cfg.dlss5_intensity,
+            style=cfg.dlss5_style,
+            tone=cfg.dlss5_tone,
+            structure=cfg.dlss5_structure,
+            skin=cfg.dlss5_skin,
+            auto_mask=cfg.dlss5_auto_mask,
+            seed=cfg.resolve_dlss5_seed(),
+        )
+
+    retry_dlss = False
+    try:
+        with _stage(timings, "dlss5", cfg, width, height):
+            image = enhance()
+    except PipelineOutOfMemoryError:
+        retry_dlss = True
+        logger.warning(
+            "DLSS 5 exhausted CUDA memory with enhancement models "
+            "resident; releasing completed enhancement caches and retrying"
+        )
+    if retry_dlss:
+        # Release the failed traceback before reclaiming memory and retrying.
+        _release_finished_enhancement_models()
+        with _stage(timings, "dlss5", cfg, width, height):
+            image = enhance()
+    stages["dlss5"] = image
+    return image
+
+
+def _run_nondiffusion_enhancements(
+    cfg: WorkflowConfig,
+    plan: ExecutionPlan,
+    image: Tensor,
+    stages: dict[str, Tensor],
+    timings: dict[str, float],
+    say: Callable[[str], None],
+    width: int,
+    height: int,
+) -> Tensor:
+    """Run the shared post-diffusion stages for direct and relay generation."""
+    finish_ids = {stage.stage_id for stage in plan.finish}
+    if "seedvr2" not in finish_ids:
+        say("[5/8] SeedVR2 skipped")
+    if "blend" not in finish_ids or cfg.blend_factor == 0:
+        say("[6/8] blend skipped")
+    if "cleanup" not in finish_ids:
+        say("[7/8] edge-aware final cleanup skipped")
+    if "tonal-balance" not in finish_ids:
+        say("[8/8] neutral tonal balance skipped")
+
+    values = {("input", "base"): image}
+    render_output = plan.render_graph.outputs.get("image")
+    if render_output is not None:
+        values[(f"render:{render_output.node}", render_output.port)] = image
+    for gate in plan.reviews:
+        values[(f"review:{gate.gate_id}", "image")] = image
+    for node in plan.program_graph.ordered():
+        if not node.node_id.startswith("finish:"):
+            continue
+        def value(port: str = "image") -> Tensor:
+            ref = node.inputs[port]
+            return values[(ref.node, ref.port)]
+
+        if node.stage_id == "model-upscale":
+            say(f"Model upscale -> {cfg.model_upscale_resolution}px longest side")
+            with _stage(timings, "model_upscale", cfg, width, height):
+                image = upscale.upscale_to_resolution(
+                    _cached_upscale_model(cfg.model_upscale_name, cfg.device, cfg.model_root),
+                    value(), cfg.model_upscale_resolution, device=cfg.device,
+                )
+            stages["model_upscale"] = image
+        elif node.stage_id == "seedvr2":
+            say(f"[5/8] SeedVR2 -> {cfg.seedvr2.resolution}px")
+            with _stage(timings, "seedvr2", cfg, width, height):
+                from .seedvr2 import seedvr2_upscale
+
+                image = seedvr2_upscale(value(), cfg.resolve_seedvr2())
+            stages["seedvr2"] = image
+        elif node.stage_id == "blend" and cfg.blend_factor != 0:
+            base, seed_out = value("base"), value("seedvr2")
+            target_width, target_height, _ = image_dimensions(seed_out)
+            refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
+            say(f"[6/8] model upscale + lanczos to {target_width}x{target_height}{refinement} + blend {cfg.blend_factor}")
+            with _stage(timings, "blend", cfg, width, height):
+                image = blend.upscale_and_blend(
+                    _cached_upscale_model(cfg.blend_upscale_model_name, cfg.device, cfg.model_root),
+                    base, seed_out, cfg.blend_factor, cfg.blend_mode,
+                    _cached_upscale_model(cfg.blend_refiner_model_name, cfg.device, cfg.model_root)
+                    if cfg.blend_refiner_model_name else None,
+                )
+            stages["blend"] = image
+        elif node.stage_id == "cleanup":
+            say(f"[7/8] edge-aware final cleanup @ {cfg.final_cleanup_strength:g}")
+            with _stage(timings, "final_cleanup", cfg, width, height):
+                image = final_cleanup.finish(value().to(cfg.device), cfg.final_cleanup_strength)
+            stages["final_cleanup"] = image
+        elif node.stage_id == "restoration":
+            say(f"Restoration {cfg.restoration_mode} @ {cfg.restoration_strength:g}")
+            model_name = restoration.required_model_name(cfg.restoration_mode)
+            with _stage(timings, "restoration", cfg, width, height):
+                image = restoration.apply(
+                    value(), cfg.restoration_mode, cfg.restoration_strength,
+                    model=_cached_restoration_model(model_name, cfg.device, cfg.model_root)
+                    if model_name is not None else None, device=cfg.device,
+                )
+            stages["restoration"] = image
+        elif node.stage_id == "tonal-balance":
+            say("[8/8] neutral tonal balance " f"{cfg.tonal_balance_black_percentile:g}–{cfg.tonal_balance_white_percentile:g} percentiles")
+            with _stage(timings, "tonal_balance", cfg, width, height):
+                image = tonal_balance.finish(
+                    value(), cfg.tonal_balance_black_percentile,
+                    cfg.tonal_balance_white_percentile, cfg.tonal_balance_neutral_strength,
+                )
+            stages["tonal_balance"] = image
+        elif node.stage_id == "dlss5" and node.node_id == "finish:dlss5-final":
+            image = _run_dlss5(cfg, value(), stages, timings, say, width, height, position="final")
+        values[(node.node_id, "image")] = image
+    return image
+
+
+def _run_visual_relay_workflow(
+    cfg: WorkflowConfig,
+    plan: ExecutionPlan,
+    say: Callable[[str], None],
+    timings: dict[str, float],
+    width: int,
+    height: int,
+) -> _WorkflowOutput:
+    """Run an isolated relay DiT, then reuse the normal non-diffusion finish."""
+    pipe = _isolated_pipeline(cfg, plan)
+    torch.cuda.empty_cache()
+    prompt = cfg.resolve_effective_prompt()
+    control_path = loaders.require_model(
+        "controlnet",
+        cfg.visual_relay_control_name,
+        cfg.model_root,
+        "visual relay depth ControlNet-LoRA",
+    )
+    depth_path = visual_relay.validate_depth_model(
+        cfg.model_root,
+        cfg.visual_relay_depth_model_name,
+    )
+    identity_path = (
+        loaders.require_model(
+            "loras",
+            cfg.edit_lora_name,
+            cfg.model_root,
+            "visual relay Identity Edit adapter",
+        )
+        if cfg.visual_relay_mode == "fidelity"
+        else None
+    )
+
+    try:
+        with _stage(timings, "visual_relay", cfg, width, height):
+            relay = visual_relay.run(
+                pipe,
+                prompt=prompt,
+                width=width,
+                height=height,
+                seed=cfg.seed,
+                steps=cfg.steps,
+                sampler=cfg.sampler_name,
+                scheduler=cfg.scheduler,
+                mode=cfg.visual_relay_mode,
+                source_prefix=cfg.visual_relay_source_prefix,
+                target_prefix=cfg.visual_relay_target_prefix,
+                source_longest_side=cfg.visual_relay_source_longest_side,
+                grounding_px=cfg.visual_relay_grounding_px,
+                grounding_system_prompt=(
+                    cfg.visual_relay_grounding_system_prompt
+                ),
+                depth_model=depth_path,
+                control_model=control_path,
+                depth_strength=cfg.visual_relay_depth_strength,
+                identity_lora=identity_path,
+                clean_reference_boost=(
+                    cfg.visual_relay_clean_reference_boost
+                ),
+                progress=say,
+            )
+    finally:
+        pipe.release_dit()
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    base = relay.image
+    stages = {
+        "relay_source": relay.source,
+        "relay_depth": relay.depth,
+        "base": base,
+    }
+    image = _run_dlss5(
+        cfg, base, stages, timings, say, width, height, position="before-upscale",
+    )
+    stages["tiled_redraw"] = stages["color_match"] = image
+    say("[3/8] Tiled redraw skipped")
+    say("[4/8] ColorMatch skipped")
+    final = _run_nondiffusion_enhancements(
+        cfg,
+        plan,
+        image,
+        stages,
+        timings,
+        say,
+        width,
+        height,
+    )
+    cpu_images: dict[int, Tensor] = {}
+    for image in (final, base, *stages.values()):
+        if id(image) not in cpu_images:
+            cpu_images[id(image)] = image.cpu()
+    final = cpu_images[id(final)]
+    base = cpu_images[id(base)]
+    stages = {
+        name: cpu_images[id(image)]
+        for name, image in stages.items()
+    }
+    out_width, out_height, _ = image_dimensions(final)
+    return _WorkflowOutput(
+        WorkflowResult(
+            image=final,
+            base_image=base,
+            prompt=prompt,
+            width=out_width,
+            height=out_height,
+            stages=stages,
+            timings=timings,
+            seed=cfg.seed,
+        ),
+        cfg,
+        plan,
+        {},
+        None,
+        relay.target_prompt,
+    )
+
+
+def _run_structure_control_workflow(
+    cfg: WorkflowConfig,
+    plan: ExecutionPlan,
+    say: Callable[[str], None],
+    timings: dict[str, float],
+    width: int,
+    height: int,
+) -> _WorkflowOutput:
+    """Generate from an uploaded image through the pinned depth adapter."""
+    source = _load_input_image(cfg.structure_control_image)
+    pipe = _isolated_pipeline(cfg, plan)
+    torch.cuda.empty_cache()
+    prompt = cfg.resolve_effective_prompt()
+    control_path = loaders.require_model(
+        "controlnet",
+        cfg.visual_relay_control_name,
+        cfg.model_root,
+        "structure depth ControlNet-LoRA",
+    )
+    depth_path = visual_relay.validate_depth_model(
+        cfg.model_root,
+        cfg.visual_relay_depth_model_name,
+    )
+    identity_path = (
+        loaders.require_model(
+            "loras",
+            cfg.edit_lora_name,
+            cfg.model_root,
+            "structure control Identity Edit adapter",
+        )
+        if cfg.structure_control_mode == "fidelity"
+        else None
+    )
+
+    try:
+        with _stage(timings, "structure_control", cfg, width, height):
+            controlled = visual_relay.run_from_image(
+                pipe,
+                source=source.tensor,
+                prompt=prompt,
+                width=width,
+                height=height,
+                seed=cfg.seed,
+                steps=cfg.steps,
+                sampler=cfg.sampler_name,
+                scheduler=cfg.scheduler,
+                grounding_px=cfg.visual_relay_grounding_px,
+                grounding_system_prompt=(
+                    cfg.visual_relay_grounding_system_prompt
+                ),
+                depth_model=depth_path,
+                control_model=control_path,
+                mode=cfg.structure_control_mode,
+                depth_strength=cfg.structure_control_strength,
+                identity_lora=identity_path,
+                clean_reference_boost=(
+                    cfg.visual_relay_clean_reference_boost
+                ),
+                clean_reference_longest_side=(
+                    cfg.visual_relay_source_longest_side
+                ),
+                progress=say,
+            )
+    finally:
+        pipe.release_dit()
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    base = controlled.image
+    stages = {
+        "control_source": controlled.source,
+        "control_depth": controlled.control,
+        "base": base,
+    }
+    image = _run_dlss5(
+        cfg, base, stages, timings, say, width, height, position="before-upscale",
+    )
+    stages["tiled_redraw"] = stages["color_match"] = image
+    say("[3/8] Tiled redraw skipped")
+    say("[4/8] ColorMatch skipped")
+    final = _run_nondiffusion_enhancements(
+        cfg,
+        plan,
+        image,
+        stages,
+        timings,
+        say,
+        width,
+        height,
+    )
+    cpu_images: dict[int, Tensor] = {}
+    for image in (final, base, *stages.values()):
+        if id(image) not in cpu_images:
+            cpu_images[id(image)] = image.cpu()
+    final = cpu_images[id(final)]
+    base = cpu_images[id(base)]
+    stages = {
+        name: cpu_images[id(image)]
+        for name, image in stages.items()
+    }
+    out_width, out_height, _ = image_dimensions(final)
+    return _WorkflowOutput(
+        WorkflowResult(
+            image=final,
+            base_image=base,
+            prompt=prompt,
+            width=out_width,
+            height=out_height,
+            stages=stages,
+            timings=timings,
+            seed=cfg.seed,
+        ),
+        cfg,
+        plan,
+        {},
+        None,
+        prompt,
+    )
+
+
+def run_workflow(config: WorkflowConfig | None = None,
+                 progress: Callable[[str], None] | None = None, *,
+                 output_writer: OutputWriter | None = None,
+                 cancel_requested: Callable[[], bool] | None = None) -> WorkflowResult:
+    """Execute one GPU workflow without racing other resident-model tasks."""
+    cfg = config or WorkflowConfig()
+    if cfg.edit_enabled:
+        cfg = cfg.with_identity_references(
+            cfg.edit_subject_image,
+            cfg.edit_scene_image,
+        )
+    preflight(cfg)
+    inputs = (
+        _load_input_image(cfg.edit_source_image or cfg.edit_subject_image) if cfg.edit_source_image or cfg.edit_subject_image else None,
+        _load_input_image(cfg.edit_scene_image) if cfg.edit_scene_image else None,
+        _load_input_mask(cfg.edit_mask_image or cfg.edit_subject_boost_mask)
+        if cfg.edit_mask_image or (cfg.edit_enabled and cfg.edit_subject_boost_mask) else None,
+        tuple(
+            _load_input_image(image)
+            for image in cfg.style_reference_images
+        ),
+    )
+    token = _CANCEL_REQUESTED.set(cancel_requested)
+    try:
+        with _INFERENCE_COORDINATOR.acquire():
+            try:
+                output = _run_workflow(cfg, progress, inputs=inputs)
+            except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError):
+                _release_cached_models()
+                raise
+        _check_cancelled()
+    finally:
+        _CANCEL_REQUESTED.reset(token)
+    result = output.result
+    if cfg.save and output_writer is not None:
+        result.output_future = output_writer.submit(output)
+    else:
+        _save_workflow(output)
+    say = progress or (lambda msg: logger.info("%s", msg))
+    status = "rendered" if cfg.save and output_writer is not None else "done"
+    suffix = "; saving output" if cfg.save and output_writer is not None else ""
+    say(f"{status}: {result.width}x{result.height} in {performance.elapsed_total(result.timings):.1f}s{suffix}")
+    return result
+
+
+def _run_workflow(config: WorkflowConfig | None = None,
+                  progress: Callable[[str], None] | None = None, *,
+                  inputs: tuple[
+                      LoadedInput | None,
+                      LoadedInput | None,
+                      LoadedInput | None,
+                      tuple[LoadedInput, ...],
+                  ] | tuple[
+                      LoadedInput | None,
+                      LoadedInput | None,
+                      LoadedInput | None,
+                  ],
+                  ) -> _WorkflowOutput:
+    """Execute the pipeline and return the final image plus intermediates."""
+    cfg = config or WorkflowConfig()
+    if cfg.edit_enabled:
+        cfg = cfg.with_identity_references(
+            cfg.edit_subject_image,
+            cfg.edit_scene_image,
+        )
+    plan = resolve_execution_plan(cfg)
+    denoise = plan.render.denoise
+    cfg = replace(
+        cfg,
+        dit_model_name=plan.render.foundation.model,
+        steps=denoise.steps,
+        sampler_name=denoise.sampler,
+        scheduler=denoise.scheduler,
+        cfg=denoise.cfg,
+    )
+    accel.tune_backends()
+    say = progress or (lambda msg: logger.info("%s", msg))
+    timings: dict[str, float] = performance.StageTimings()
+    stages: dict[str, Tensor] = {}
+    finish_ids = {stage.stage_id for stage in plan.finish}
+
+    width, height = cfg.resolve_size()
+    say(f"base resolution: {width}x{height}")
+    if cfg.promote_image:
+        if cfg.run_tiled_redraw or cfg.run_color_match:
+            raise ValueError("promotion cannot rerun tiled redraw or color matching")
+        with _stage(timings, "load_base", cfg, width, height):
+            with Image.open(cfg.promote_image) as source:
+                base = image_ops.pil_to_tensor(source)
+        if image_dimensions(base)[:2] != (width, height):
+            raise ValueError("draft base dimensions do not match the original job")
+        stages = {"base": base}
+        final = _run_dlss5(cfg, base, stages, timings, say, width, height, position="before-upscale")
+        final = _run_nondiffusion_enhancements(cfg, plan, final, stages, timings, say, width, height)
+        out_w, out_h, _ = image_dimensions(final)
+        return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=cfg.resolve_effective_prompt(), width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, {}, None, cfg.resolve_effective_prompt())
+    if plan.render.strategy == "structure-control":
+        return _run_structure_control_workflow(
+            cfg,
+            plan,
+            say,
+            timings,
+            width,
+            height,
+        )
+    if plan.render.strategy == "visual-relay":
+        return _run_visual_relay_workflow(
+            cfg,
+            plan,
+            say,
+            timings,
+            width,
+            height,
+        )
+
+    backend = resolve_backend(plan)
+    pipe = _cached_pipeline(cfg, plan)
+    loaded_subject, loaded_scene, loaded_mask = inputs[:3]
+    loaded_style_references = inputs[3] if len(inputs) == 4 else ()
+    loaded_references = (
+        list(loaded_style_references)
+        if cfg.style_reference_enabled
+        else [
+            reference
+            for reference in (loaded_scene, loaded_subject)
+            if reference is not None
+        ]
+    )
+    references = [reference.tensor for reference in loaded_references]
+    if cfg.edit_source_image:
+        reference_ids = {"source": {**loaded_subject.identifier, "id": Path(cfg.edit_source_image).stem}} if loaded_subject is not None else {}
+        if loaded_mask is not None:
+            reference_ids["mask"] = {**loaded_mask.identifier, "id": Path(cfg.edit_mask_image).stem}
+    elif cfg.style_reference_enabled:
+        reference_ids = {
+            f"style-reference-{index}": {
+                **reference.identifier,
+                **(
+                    {"id": cfg.style_reference_ids[index - 1]}
+                    if cfg.style_reference_ids
+                    else {}
+                ),
+            }
+            for index, reference in enumerate(
+                loaded_style_references,
+                start=1,
+            )
+        }
+    else:
+        reference_ids = {
+            role: reference.identifier
+            for role, reference in (
+                ("scene", loaded_scene),
+                ("subject", loaded_subject),
+            )
+            if reference is not None
+        }
+    reference_cache_keys = tuple(
+        reference.identifier["sha256"] for reference in loaded_references
+    )
+    edit_mask_id: dict[str, str] | None = None
+    subject_mask = None
+    if cfg.edit_enabled and cfg.edit_subject_boost_mask:
+        subject_mask = loaded_mask.tensor
+        edit_mask_id = loaded_mask.identifier
+
+    prompt = cfg.resolve_effective_prompt()
+    say(f"prompt: {prompt[:80]}{'...' if len(prompt) > 80 else ''}")
+    session = backend.prepare_render(
+        pipe,
+        RenderRequest(
+            cfg=cfg,
+            plan=plan,
+            prompt=prompt,
+            width=width,
+            height=height,
+            references=tuple(references),
+            reference_keys=reference_cache_keys,
+            subject_mask=subject_mask,
+            edit_mask=loaded_mask.tensor if cfg.edit_mask_image and loaded_mask is not None else None,
+            inputs=replace(RenderInputs.from_config(cfg), conditioning=plan.render.conditioning.protocol),
+        ),
+        stage=lambda name: _stage(timings, name, cfg, width, height),
+        say=say,
+    )
+    rendered_prompt = session.rendered_prompt
+    cond = session.conditioning
+    negative_cond = session.negative_conditioning
+    render_stages = {node.stage_id for node in plan.program_graph.nodes if node.node_id.startswith("render:")}
+    def _sample_base(seed: int) -> Tensor:
+        if {"sampling", "decode"} <= render_stages and isinstance(session, RenderStages) and getattr(session, "split_stages", True):
+            with _stage(timings, "sampling", cfg, width, height):
+                latent = session.sample_latent(seed)
+            with _stage(timings, "decode", cfg, width, height):
+                return session.decode(latent)
+        if {"sampling", "decode"} <= render_stages and getattr(session, "split_stages", True) and not isinstance(session, RenderStages):
+            raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement declared render stages")
+        return session.sample(seed)
+
+    review = (
+        cfg.resolve_anatomy_review()
+        if any(gate.gate_id == "anatomy" for gate in plan.reviews)
+        else None
+    )
+    attempts = review.attempts if review else 1
+    verdicts: list[AnatomyVerdict] = []
+    seed = cfg.seed
+
+    for attempt in range(1, attempts + 1):
+        # Retries reuse the conditioning computed above: only the noise seed
+        # differs, so a rejected render costs one sampling pass, not a re-encode.
+        seed = anatomy.retry_seed(cfg.seed, attempt - 1)
+        suffix = f" (retry {attempt}/{attempts})" if attempt > 1 else ""
+        say(
+            f"[2/8] sampling {cfg.steps} steps @ {width}x{height} "
+            f"(seed {seed}){suffix}"
+        )
+        with _stage(timings, "base_sample", cfg, width, height):
+            base = _sample_base(seed)
+        if review is None:
+            break
+
+        with _stage(timings, "anatomy_review", cfg, width, height):
+            verdict = anatomy.review_image(
+                pipe, base, review, attempt=attempt, seed=seed
+            )
+        verdicts.append(verdict)
+        if not verdict.flagged:
+            say(f"[2/8] anatomy review passed on attempt {attempt}/{attempts}")
+            break
+        say(
+            f"[2/8] anatomy review flagged attempt {attempt}/{attempts}: "
+            f"{verdict.analysis.splitlines()[-1]}"
+        )
+    else:
+        # Every attempt was flagged. Stopping here is the whole point of the
+        # gate: the stages below cost far more than the base sample they follow.
+        if review.on_reject == "abort":
+            raise AnatomyReviewRejected(verdicts)
+        say(f"[2/8] anatomy review kept the last of {attempts} flagged attempts")
+
+    cfg = replace(cfg, seed=seed)
+    stages["base"] = base
+    finishing_input = _run_dlss5(
+        cfg, base, stages, timings, say, width, height, position="before-upscale",
+    )
+
+    if "tiled-redraw" in finish_ids:
+        bw, bh, _ = image_dimensions(finishing_input)
+        tile_w = tiled_redraw.calculate_tile_dimension(
+            bw,
+            cfg.tiled_redraw_upscale_by,
+            cfg.tiled_redraw_tile_padding,
+        )
+        tile_h = tiled_redraw.calculate_tile_dimension(
+            bh,
+            cfg.tiled_redraw_upscale_by,
+            cfg.tiled_redraw_tile_padding,
+        )
+        say(
+            f"[3/8] Tiled redraw x{cfg.tiled_redraw_upscale_by} "
+            f"(tiles {tile_w}x{tile_h}, {cfg.tiled_redraw_traversal}, "
+            f"seed {cfg.tiled_redraw_seed})"
+        )
+        with _stage(timings, "tiled_redraw", cfg, width, height):
+            upscale_model = _cached_upscale_model(
+                cfg.upscale_model_name, cfg.device, cfg.model_root
+            )
+            params = tiled_redraw.TiledRedrawParams(
+                upscale_by=cfg.tiled_redraw_upscale_by,
+                seed=cfg.tiled_redraw_seed,
+                steps=cfg.tiled_redraw_steps,
+                cfg=cfg.tiled_redraw_cfg,
+                sampler_name=cfg.tiled_redraw_sampler_name,
+                scheduler=cfg.tiled_redraw_scheduler,
+                denoise=cfg.tiled_redraw_denoise,
+                order=cfg.tiled_redraw_traversal,
+                tile_width=tile_w,
+                tile_height=tile_h,
+                mask_blur=cfg.tiled_redraw_mask_blur,
+                tile_padding=cfg.tiled_redraw_tile_padding,
+                force_uniform_tiles=cfg.tiled_redraw_force_uniform_tiles,
+            )
+            if not isinstance(backend, RedrawBackend):
+                raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement tiled redraw")
+            upscaled = backend.redraw(
+                pipe,
+                finishing_input,
+                cond,
+                negative_cond,
+                upscale_model,
+                params,
+                negative_guidance_strength=(
+                    cfg.negative_guidance_strength
+                ),
+                negative_guidance_steps=cfg.negative_guidance_steps,
+            )
+            gc.collect()
+            torch.cuda.empty_cache()
+    else:
+        say("[3/8] Tiled redraw skipped")
+        upscaled = finishing_input
+    stages["tiled_redraw"] = upscaled
+
+    if "color-match" in finish_ids:
+        say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
+        with _stage(timings, "color_match", cfg, width, height):
+            matched = color_match.color_match(
+                finishing_input, upscaled, cfg.color_match_method, cfg.color_match_strength
+            )
+    else:
+        say("[4/8] ColorMatch skipped")
+        matched = upscaled
+    stages["color_match"] = matched
+
+    # Release temporary diffusion allocations; resident weights stay cached.
+    del pipe
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    final = _run_nondiffusion_enhancements(
+        cfg,
+        plan,
+        matched,
+        stages,
+        timings,
+        say,
+        width,
+        height,
+    )
+
+    cpu_images = {}
+    for img in (final, base, *stages.values()):
+        if id(img) not in cpu_images:
+            cpu_images[id(img)] = img.cpu()
+    final, base = cpu_images[id(final)], cpu_images[id(base)]
+    stages = {name: cpu_images[id(img)] for name, img in stages.items()}
+    out_w, out_h, _ = image_dimensions(final)
+    return _WorkflowOutput(
+        WorkflowResult(
+            image=final, base_image=base, prompt=prompt, width=out_w, height=out_h,
+            stages=stages, timings=timings, seed=seed,
+            anatomy_verdicts=verdicts,
+        ),
+        cfg, plan, reference_ids, edit_mask_id, rendered_prompt,
+    )
+
+
+def _image_alias_key(image: Tensor) -> tuple:
+    return (image.device, image.dtype, image.data_ptr(), tuple(image.shape), image.stride())
+
+
+def _save_workflow(output: _WorkflowOutput) -> None:
+    cfg, result = output.config, output.result
+    if not cfg.save:
+        return
+    width, height = cfg.resolve_size()
+    # Serialize filename allocation through publication, outside GPU ownership.
+    with _OUTPUT_LOCK, _Timer(result.timings, "save", model=cfg.dit_model_name, width=width, height=height, batch=cfg.batch_size):
+        meta = image_output.build_a1111_parameters(
+            result.prompt, cfg.negative_prompt, cfg.steps, cfg.sampler_name, cfg.cfg,
+            cfg.seed, width, height, cfg.dit_model_name,
+        )
+        manifest = metadata.build_generation_manifest(
+            cfg, result.prompt, width, height,
+            execution_plan=output.plan,
+            edit_reference_ids=output.reference_ids,
+            edit_mask_id=output.edit_mask_id,
+            rendered_prompt=output.rendered_prompt,
+            anatomy_verdicts=result.anatomy_verdicts,
+        )
+        result.paths = image_output.save_image_batch(
+            result.image, cfg.output_dir, cfg.filename, cfg.subdir, cfg.extension,
+            cfg.quality, cfg.time_format, metadata=meta, generation_manifest=manifest,
+            image_stage="base" if cfg.draft else "final",
+        )
+        if cfg.save_intermediates:
+            saved = {_image_alias_key(result.image)}
+            for name, img in result.stages.items():
+                key = _image_alias_key(img)
+                if key in saved:
+                    continue
+                saved.add(key)
+                image_output.save_image_batch(
+                    img, cfg.output_dir, f"{cfg.filename}_{name}", cfg.subdir,
+                    "png", cfg.quality, cfg.time_format, metadata=meta,
+                    generation_manifest=manifest, image_stage=name,
+                )

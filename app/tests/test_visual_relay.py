@@ -1,0 +1,359 @@
+"""Visual-relay geometry and workflow integration tests."""
+
+from __future__ import annotations
+
+import inspect
+from pathlib import Path
+
+import pytest
+import torch
+
+from imago import metadata, visual_relay, workflow
+from imago.backends import krea2 as krea2_backend
+from imago.workflow import WorkflowConfig
+
+
+@pytest.fixture
+def dlss_upscale_order(monkeypatch):
+    from imago import dlss5, upscale
+
+    calls = []
+
+    def enhance(image, **_kwargs):
+        calls.append(("dlss5", image.shape))
+        return image + 0.1
+
+    def resize(_model, image, *_args, **_kwargs):
+        calls.append(("upscale", image.shape))
+        return image.repeat_interleave(2, 1).repeat_interleave(2, 2) * 0.5
+
+    monkeypatch.setattr(dlss5, "enhance", enhance)
+    monkeypatch.setattr(upscale, "upscale_to_resolution", resize)
+    monkeypatch.setattr(workflow, "_cached_upscale_model", lambda *_args: object())
+    return calls
+
+
+def test_source_dimensions_preserve_aspect_ratio_and_model_alignment():
+    assert visual_relay.source_dimensions(2048, 2048) == (1024, 1024)
+    assert visual_relay.source_dimensions(2048, 1024) == (1024, 512)
+    assert visual_relay.source_dimensions(768, 1024) == (768, 1024)
+
+
+def test_relay_presets_match_exact_prefixes_and_detect_custom_values():
+    assert (
+        visual_relay.matching_preset_id(
+            visual_relay.DEFAULT_SOURCE_PREFIX,
+            visual_relay.SOURCE_PRESETS,
+        )
+        == "editorial-caricature"
+    )
+    assert (
+        visual_relay.matching_preset_id(
+            "A custom intermediate.",
+            visual_relay.SOURCE_PRESETS,
+        )
+        == "custom"
+    )
+
+
+def test_validate_depth_model_requires_the_complete_snapshot(tmp_path):
+    model = tmp_path / "depth_anything" / "depth"
+    model.mkdir(parents=True)
+    for name in visual_relay.DEPTH_MODEL_FILES:
+        (model / name).touch()
+
+    assert visual_relay.validate_depth_model(str(tmp_path), "depth") == model
+
+    (model / "model.safetensors").unlink()
+    try:
+        visual_relay.validate_depth_model(str(tmp_path), "depth")
+    except FileNotFoundError as exc:
+        assert "model.safetensors" in str(exc)
+    else:
+        raise AssertionError("incomplete depth model was accepted")
+
+
+@pytest.mark.parametrize("position", ["before-upscale", "final"])
+def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_upscale_order, position):
+    image = torch.full((1, 64, 64, 3), 0.75)
+    source = torch.full((1, 32, 32, 3), 0.25)
+    depth = torch.full((1, 32, 32, 3), 0.5)
+    observed = {}
+    real_run = visual_relay.run
+
+    def fake_run(_pipe, **kwargs):
+        inspect.signature(real_run).bind(_pipe, **kwargs)
+        observed.update(kwargs)
+        return visual_relay.RelayResult(
+            image=image,
+            source=source,
+            depth=depth,
+            source_prompt="source prefix, one prompt",
+            target_prompt="target prefix, one prompt",
+            source_width=32,
+            source_height=32,
+        )
+
+    monkeypatch.setattr(visual_relay, "run", fake_run)
+    monkeypatch.setattr(
+        visual_relay,
+        "validate_depth_model",
+        lambda *_args: Path("/models/depth"),
+    )
+    monkeypatch.setattr(
+        workflow.loaders,
+        "require_model",
+        lambda category, *_args: f"/models/{category}.safetensors",
+    )
+
+    cfg = WorkflowConfig(
+        prompt="one prompt",
+        width=64,
+        height=64,
+        visual_relay_mode="fast",
+        loras=[],
+        run_seedvr2=False,
+        run_blend=False,
+        run_model_upscale=True,
+        model_upscale_resolution=128,
+        run_dlss5=True,
+        dlss5_position=position,
+        save=False,
+        device="cpu",
+    )
+    output = workflow._run_workflow(
+        cfg,
+        inputs=(None, None, None),
+    )
+
+    assert observed["prompt"] == "one prompt"
+    assert observed["mode"] == "fast"
+    assert observed["identity_lora"] is None
+    assert output.rendered_prompt == "target prefix, one prompt"
+    assert output.result.stages["relay_source"] is source
+    assert output.result.stages["relay_depth"] is depth
+    assert output.result.base_image is image
+    assert output.result.image.shape == (1, 128, 128, 3)
+    if position == "before-upscale":
+        assert dlss_upscale_order == [("dlss5", image.shape), ("upscale", image.shape)]
+        expected = 0.425
+    else:
+        assert dlss_upscale_order == [("upscale", image.shape), ("dlss5", (1, 128, 128, 3))]
+        expected = 0.475
+    assert torch.allclose(output.result.image, torch.full_like(output.result.image, expected))
+
+
+def test_manifest_records_both_relay_prompts_and_atomic_fidelity():
+    cfg = WorkflowConfig(
+        prompt="one unchanged prompt",
+        visual_relay_mode="fidelity",
+        loras=[("character.safetensors", 0.75)],
+    )
+
+    manifest = metadata.build_generation_manifest(
+        cfg,
+        cfg.resolve_effective_prompt(),
+        2048,
+        2048,
+        rendered_prompt=(
+            f"{cfg.visual_relay_target_prefix} {cfg.resolve_effective_prompt()}"
+        ),
+    )
+    relay = manifest["base"]["visual_relay"]
+
+    assert relay["mode"] == "fidelity"
+    assert relay["identity_edit"] is True
+    assert relay["identity_adapter"] == {
+        "name": "_internal/conradlocke-identity-edit__v1.2.0.safetensors",
+        "strength": 1.0,
+    }
+    assert relay["clean_latent"] is True
+    assert relay["source_preset"] == "editorial-caricature"
+    assert relay["source_prefix"] == visual_relay.DEFAULT_SOURCE_PREFIX
+    assert relay["target_preset"] == "cinematic-photo"
+    assert relay["target_prefix"] == visual_relay.DEFAULT_TARGET_PREFIX
+    assert relay["source_prompt"].endswith("one unchanged prompt")
+    assert relay["target_prompt"].endswith("one unchanged prompt")
+    assert manifest["models"]["loras"] == [
+        {
+            "name": "character.safetensors",
+            "strength": 0.75,
+            "triggers": [],
+        }
+    ]
+
+
+@pytest.mark.parametrize("position", ["before-upscale", "final"])
+def test_workflow_uses_uploaded_image_directly_for_structure_control(
+    monkeypatch, dlss_upscale_order, position,
+):
+    source = torch.full((1, 32, 48, 3), 0.25)
+    depth = torch.full((1, 32, 48, 3), 0.5)
+    image = torch.full((1, 64, 64, 3), 0.75)
+    observed = {}
+    real_run_from_image = visual_relay.run_from_image
+
+    class FakePipeline:
+        def __init__(self, config, **_kwargs):
+            self.config = config
+
+        def release_dit(self):
+            pass
+
+    def fake_run_from_image(_pipe, **kwargs):
+        inspect.signature(real_run_from_image).bind(_pipe, **kwargs)
+        observed.update(kwargs)
+        return visual_relay.StructureControlResult(
+            image=image,
+            source=kwargs["source"],
+            control=depth,
+        )
+
+    monkeypatch.setattr(krea2_backend, "Krea2Pipeline", FakePipeline)
+    monkeypatch.setattr(
+        workflow,
+        "_load_input_image",
+        lambda _path: workflow.LoadedInput(
+            source,
+            {"sha256": "source-hash"},
+        ),
+    )
+    monkeypatch.setattr(visual_relay, "run_from_image", fake_run_from_image)
+    monkeypatch.setattr(
+        visual_relay,
+        "validate_depth_model",
+        lambda *_args: Path("/models/depth"),
+    )
+    monkeypatch.setattr(
+        workflow.loaders,
+        "require_model",
+        lambda category, *_args: f"/models/{category}.safetensors",
+    )
+
+    cfg = WorkflowConfig(
+        prompt="turn this pose into a bronze sculpture",
+        width=64,
+        height=64,
+        structure_control_image="/state/reference.png",
+        structure_control_mode="fidelity",
+        structure_control_strength=0.8,
+        loras=[],
+        run_seedvr2=False,
+        run_blend=False,
+        run_model_upscale=True,
+        model_upscale_resolution=128,
+        run_dlss5=True,
+        dlss5_position=position,
+        save=False,
+        device="cpu",
+    )
+    output = workflow._run_workflow(
+        cfg,
+        inputs=(None, None, None),
+    )
+
+    assert observed["source"] is source
+    assert observed["prompt"] == cfg.prompt
+    assert observed["mode"] == "fidelity"
+    assert observed["depth_strength"] == 0.8
+    assert observed["identity_lora"] == "/models/loras.safetensors"
+    assert observed["clean_reference_boost"] == 0.5
+    assert observed["clean_reference_longest_side"] == 1024
+    assert output.rendered_prompt == cfg.prompt
+    assert output.result.stages["control_source"] is source
+    assert output.result.stages["control_depth"] is depth
+    assert output.result.base_image is image
+    assert output.result.image.shape == (1, 128, 128, 3)
+    if position == "before-upscale":
+        assert dlss_upscale_order == [("dlss5", image.shape), ("upscale", image.shape)]
+        expected = 0.425
+    else:
+        assert dlss_upscale_order == [("upscale", image.shape), ("dlss5", (1, 128, 128, 3))]
+        expected = 0.475
+    assert torch.allclose(output.result.image, torch.full_like(output.result.image, expected))
+
+
+def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
+    reference = tmp_path / "reference.png"
+    reference.write_bytes(b"normalized reference pixels")
+    cfg = WorkflowConfig(
+        prompt="a bronze sculpture",
+        structure_control_image=str(reference),
+        structure_control_mode="fidelity",
+        structure_control_strength=0.75,
+    )
+
+    manifest = metadata.build_generation_manifest(
+        cfg,
+        cfg.resolve_effective_prompt(),
+        1024,
+        1024,
+    )
+    control = manifest["base"]["structure_control"]
+
+    assert control["enabled"] is True
+    assert control["type"] == "depth"
+    assert control["mode"] == "fidelity"
+    assert control["strength"] == 0.75
+    assert control["input"]["sha256"]
+    assert control["control_model"] == cfg.visual_relay_control_name
+    assert control["depth_model"] == cfg.visual_relay_depth_model_name
+    assert control["identity_edit"] is True
+    assert control["identity_adapter"] == {
+        "name": "_internal/conradlocke-identity-edit__v1.2.0.safetensors",
+        "strength": 1.0,
+    }
+    assert control["clean_latent"] is True
+    assert control["clean_reference_boost"] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_identity", "expected_boost"),
+    [
+        ("fast", None, 0.0),
+        ("fidelity", "/models/identity.safetensors", 0.5),
+    ],
+)
+def test_uploaded_structure_mode_selects_fidelity_layers(
+    monkeypatch,
+    mode,
+    expected_identity,
+    expected_boost,
+):
+    source = torch.full((1, 32, 48, 3), 0.25)
+    observed = {}
+
+    def fake_controlled_target(_pipe, **kwargs):
+        observed.update(kwargs)
+        return source, source
+
+    monkeypatch.setattr(
+        visual_relay,
+        "_run_controlled_target",
+        fake_controlled_target,
+    )
+
+    visual_relay.run_from_image(
+        object(),
+        source=source,
+        prompt="translate this image",
+        width=64,
+        height=64,
+        seed=1,
+        steps=6,
+        sampler="er_sde",
+        scheduler="simple",
+        grounding_px=1024,
+        grounding_system_prompt="preserve geometry",
+        depth_model=Path("/models/depth"),
+        control_model="/models/control.safetensors",
+        mode=mode,
+        depth_strength=1.0,
+        identity_lora="/models/identity.safetensors",
+        clean_reference_boost=0.5,
+        clean_reference_longest_side=1024,
+        progress=lambda _message: None,
+    )
+
+    assert observed["identity_lora"] == expected_identity
+    assert observed["clean_reference_boost"] == expected_boost

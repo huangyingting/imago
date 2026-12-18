@@ -1,0 +1,223 @@
+---
+- name: "Install model asset | {{ model_asset.name }}"
+  block:
+    - name: "Inspect installed model | {{ model_asset.name }}"
+      ansible.builtin.stat:
+        path: "{{ imago_model_root }}/{{ model_asset.destination }}"
+        checksum_algorithm: sha256
+      register: installed_model_asset
+
+    - name: "Record installed model validity | {{ model_asset.name }}"
+      ansible.builtin.set_fact:
+        installed_model_asset_valid: >-
+          {{
+            installed_model_asset.stat.exists
+            and installed_model_asset.stat.isreg
+            and installed_model_asset.stat.size | int == model_asset.size_bytes | int
+            and installed_model_asset.stat.checksum | default('') == model_asset.sha256
+          }}
+
+    - name: "Create model destination directory | {{ model_asset.name }}"
+      ansible.builtin.file:
+        path: >-
+          {{ imago_model_root }}/{{ model_asset.destination | dirname }}
+        state: directory
+        owner: "{{ worker_admin_user }}"
+        group: "{{ worker_admin_user }}"
+        mode: '0755'
+
+    - name: "Inspect partial model download | {{ model_asset.name }}"
+      ansible.builtin.stat:
+        path: "{{ imago_model_root }}/{{ model_asset.destination }}.part"
+        get_checksum: false
+      register: partial_model_asset
+      when: not installed_model_asset_valid | bool
+
+    - name: "Discard an oversized partial model | {{ model_asset.name }}"
+      ansible.builtin.file:
+        path: "{{ imago_model_root }}/{{ model_asset.destination }}.part"
+        state: absent
+      when:
+        - not installed_model_asset_valid | bool
+        - partial_model_asset.stat.exists
+        - partial_model_asset.stat.size | int > model_asset.size_bytes | int
+
+    - name: "Record remaining model bytes | {{ model_asset.name }}"
+      ansible.builtin.set_fact:
+        model_asset_remaining_bytes: >-
+          {{
+            model_asset.size_bytes | int
+            - (
+              partial_model_asset.stat.size | default(0) | int
+              if partial_model_asset.stat.size | default(0) | int
+                 <= model_asset.size_bytes | int
+              else 0
+            )
+          }}
+      when: not installed_model_asset_valid | bool
+
+    - name: "Read free model storage | {{ model_asset.name }}"
+      ansible.builtin.command:
+        argv:
+          - df
+          - --output=avail
+          - -B1
+          - "{{ imago_model_root }}/{{ model_asset.destination | dirname }}"
+      changed_when: false
+      register: model_storage_free
+      when: not installed_model_asset_valid | bool
+
+    - name: "Require enough free model storage | {{ model_asset.name }}"
+      ansible.builtin.assert:
+        that:
+          - model_storage_free.stdout_lines[-1] | trim | int >= model_asset_remaining_bytes | int
+        fail_msg: >-
+          Insufficient free space for {{ model_asset.name }}. The resumable
+          download still requires {{ model_asset_remaining_bytes }} bytes.
+        quiet: true
+      when: not installed_model_asset_valid | bool
+
+    - name: "Create temporary model authorization header | {{ model_asset.name }}"
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .model-headers
+      register: model_header_file
+      when:
+        - not installed_model_asset_valid | bool
+        - model_asset.authentication | default('') in ['civitai', 'huggingface']
+
+    - name: "Write temporary model authorization header | {{ model_asset.name }}"
+      ansible.builtin.copy:
+        content: >-
+          Authorization: Bearer {{ lookup(
+            'ansible.builtin.file',
+            huggingface_token_file
+            if model_asset.authentication == 'huggingface'
+            else civitai_token_file
+          ) | trim }}
+        dest: "{{ model_header_file.path }}"
+        owner: "{{ worker_admin_user }}"
+        group: "{{ worker_admin_user }}"
+        mode: '0600'
+      no_log: true
+      when:
+        - not installed_model_asset_valid | bool
+        - model_asset.authentication | default('') in ['civitai', 'huggingface']
+
+    - name: "Download model with resume support | {{ model_asset.name }}"
+      become: true
+      become_user: "{{ worker_admin_user }}"
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -o errexit -o nounset -o pipefail
+
+          if [[ -f "$MODEL_PART" ]] \
+             && [[ "$(stat --format=%s -- "$MODEL_PART")" -eq "$MODEL_SIZE" ]]; then
+            if printf '%s  %s\n' "$MODEL_SHA256" "$MODEL_PART" | sha256sum --check --status; then
+              exit 0
+            fi
+            rm -f -- "$MODEL_PART"
+          fi
+
+          curl_args=(
+            --fail
+            --location
+            --show-error
+            --silent
+            --connect-timeout 30
+            --retry 5
+            --retry-all-errors
+            --retry-delay 10
+            --output "$MODEL_PART"
+          )
+          if [[ -n "$MODEL_HEADER_FILE" ]]; then
+            curl_args+=(--header "@$MODEL_HEADER_FILE")
+          fi
+
+          if [[ -s "$MODEL_PART" ]]; then
+            set +o errexit
+            curl "${curl_args[@]}" --continue-at - "$MODEL_URL"
+            curl_status=$?
+            set -o errexit
+            if (( curl_status != 0 )); then
+              if (( curl_status != 33 )); then
+                exit "$curl_status"
+              fi
+              rm -f -- "$MODEL_PART"
+              curl "${curl_args[@]}" "$MODEL_URL"
+            fi
+          else
+            curl "${curl_args[@]}" "$MODEL_URL"
+          fi
+
+          [[ "$(stat --format=%s -- "$MODEL_PART")" -eq "$MODEL_SIZE" ]]
+          printf '%s  %s\n' "$MODEL_SHA256" "$MODEL_PART" \
+            | sha256sum --check --status
+      environment:
+        MODEL_URL: "{{ model_asset.url }}"
+        MODEL_SIZE: "{{ model_asset.size_bytes }}"
+        MODEL_SHA256: "{{ model_asset.sha256 }}"
+        MODEL_PART: >-
+          {{ imago_model_root }}/{{ model_asset.destination }}.part
+        MODEL_HEADER_FILE: "{{ model_header_file.path | default('') }}"
+      register: model_download
+      retries: 4
+      delay: 20
+      until: model_download.rc == 0
+      changed_when: true
+      when: not installed_model_asset_valid | bool
+
+    - name: "Verify downloaded model | {{ model_asset.name }}"
+      ansible.builtin.stat:
+        path: "{{ imago_model_root }}/{{ model_asset.destination }}.part"
+        checksum_algorithm: sha256
+      register: downloaded_model_asset
+      when: not installed_model_asset_valid | bool
+
+    - name: "Require the expected model checksum | {{ model_asset.name }}"
+      ansible.builtin.assert:
+        that:
+          - downloaded_model_asset.stat.exists
+          - downloaded_model_asset.stat.isreg
+          - downloaded_model_asset.stat.size | int == model_asset.size_bytes | int
+          - downloaded_model_asset.stat.checksum == model_asset.sha256
+        fail_msg: >-
+          Downloaded data for {{ model_asset.name }} did not match the pinned
+          size and SHA-256. The partial file remains available for a safe
+          resume; a full-size checksum mismatch is discarded automatically on
+          the next download attempt.
+        quiet: true
+      when: not installed_model_asset_valid | bool
+
+    - name: "Publish verified model atomically | {{ model_asset.name }}"
+      become: true
+      become_user: "{{ worker_admin_user }}"
+      ansible.builtin.command:
+        argv:
+          - mv
+          - --
+          - "{{ imago_model_root }}/{{ model_asset.destination }}.part"
+          - "{{ imago_model_root }}/{{ model_asset.destination }}"
+      changed_when: true
+      when: not installed_model_asset_valid | bool
+
+    - name: "Set installed model ownership | {{ model_asset.name }}"
+      ansible.builtin.file:
+        path: "{{ imago_model_root }}/{{ model_asset.destination }}"
+        state: file
+        owner: "{{ worker_admin_user }}"
+        group: "{{ worker_admin_user }}"
+        mode: '0644'
+
+  always:
+    - name: "Remove temporary model authorization header | {{ model_asset.name }}"
+      ansible.builtin.file:
+        path: "{{ model_header_file.path }}"
+        state: absent
+      no_log: true
+      when:
+        - model_asset.authentication | default('') in ['civitai', 'huggingface']
+        - model_header_file is defined
+        - model_header_file.path is defined
+...
