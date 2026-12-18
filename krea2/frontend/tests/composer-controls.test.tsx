@@ -413,47 +413,13 @@ describe("Composer model selection", () => {
     resolution: { multiple: 16, max_dimension: 4096, max_pixels: 16777216 },
   };
 
-  it("previews automatically without adding a redundant button", async () => {
-    const preview = vi.spyOn(api, "previewProgram").mockResolvedValue({ valid: true, plan: { fingerprint: "x", finish: [{ id: "seedvr2" }] } });
-    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
+  it("keeps the workbench focused without a processing-flow panel or automatic preview", async () => {
+    const preview = vi.spyOn(api, "previewProgram");
     const harness = await mount({ ...DEFAULTS, options: { ...OPTIONS, program_preview: true } });
     await harness.act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
-    expect(preview).toHaveBeenCalled();
-    expect(submit).not.toHaveBeenCalled();
-    expect([...harness.container.querySelectorAll("button")].some((button) => button.textContent === "Plan details")).toBe(false);
-    expect(harness.container.textContent).toContain("seedvr2");
-    harness.unmount();
-  });
-
-  it("draws backend-declared fan-in and fan-out connections", async () => {
-    vi.spyOn(api, "previewProgram").mockResolvedValue({ valid: true, plan: {
-      fingerprint: "graph", finish: [{ id: "seedvr2" }, { id: "blend" }],
-      render_graph: { inputs: { text: "text" }, nodes: [
-        { id: "conditioning", stage: "conditioning", revision: 1, inputs: { text: { node: "input", port: "text" } } },
-        { id: "decode", stage: "decode", revision: 1, inputs: { latent: { node: "conditioning", port: "conditioning" } } },
-      ], outputs: { image: { node: "decode", port: "image" } } },
-      finish_graph: { inputs: { base: "image" }, nodes: [
-        { id: "seedvr2", stage: "seedvr2", revision: 1, inputs: { image: { node: "input", port: "base" } } },
-        { id: "blend", stage: "blend", revision: 1, inputs: { base: { node: "input", port: "base" }, seedvr2: { node: "seedvr2", port: "image" } } },
-      ], outputs: { final: { node: "blend", port: "image" } } },
-    } });
-    const harness = await mount({ ...DEFAULTS, options: { ...OPTIONS, program_preview: true } });
-    await harness.act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
-    const graph = harness.container.querySelector(".pipeline-graph");
-    expect(graph?.querySelector('[data-stage="blend"]')?.textContent).toContain("2 inputs");
-    expect(graph?.querySelector('[data-stage="decode"]')?.textContent).toContain("2 outputs");
-    expect(graph?.querySelector('[data-source="render:decode"][data-target="finish:blend"]')).not.toBeNull();
-    expect(graph?.querySelector('[data-source="finish:seedvr2"][data-target="finish:blend"]')).not.toBeNull();
-    harness.unmount();
-  });
-
-  it("renders a workbench with a live program panel", async () => {
-    const preview = vi.spyOn(api, "previewProgram").mockResolvedValue({ valid: true, plan: { fingerprint: "x", finish: [], program_graph: { inputs: { text: "text" }, nodes: [{ id: "render:conditioning", stage: "conditioning", revision: 1, inputs: { text: { node: "input", port: "text" } } }], outputs: { image: { node: "render:conditioning", port: "conditioning" } } } } });
-    const harness = await mount({ ...DEFAULTS, options: { ...OPTIONS, program_preview: true } });
-    await harness.act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
-    expect(harness.container.querySelector('[data-workbench="true"] .program-panel')).not.toBeNull();
-    expect(preview).toHaveBeenCalled();
-    expect(harness.container.querySelector(".program-panel [data-stage='conditioning']")).not.toBeNull();
+    expect(harness.container.querySelector(".program-panel")).toBeNull();
+    expect(harness.container.querySelector(".pipeline-graph")).toBeNull();
+    expect(preview).not.toHaveBeenCalled();
     harness.unmount();
   });
 
@@ -2468,7 +2434,7 @@ describe("Configuration sections", () => {
   it("exposes blend controls and keeps dependent stages consistent", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount();
-    expect(harness.container.querySelector(".program-panel")).not.toBeNull();
+    expect(harness.container.querySelector(".program-panel")).toBeNull();
     const factor = harness.container.querySelector<HTMLInputElement>("#blend-factor");
     expect(factor?.value).toBe("0.4");
     await harness.act(() => { if (factor) setNativeValue(factor, "0.65"); });
@@ -2852,7 +2818,6 @@ describe("Composer layout", () => {
 
     expect([...(composer?.children ?? [])].map((node) => node.className)).toEqual([
       "composer__canvas",
-      "program-panel",
       "composer__rail",
     ]);
     expect(recipe?.parentElement).toBe(canvas);
