@@ -2692,6 +2692,9 @@ export function validateGenerationSettings(
         performance_mode: values.performanceMode,
         variation_mode: values.variationMode,
         ...(params.moss_workflow ? { moss_workflow: params.moss_workflow } : {}),
+        ...(params.workflow && params.workflow !== "standard"
+          ? { workflow: params.workflow }
+          : {}),
         width: params.width ?? Number(values.width),
         height: params.height ?? Number(values.height),
         steps: params.steps ?? Number(values.steps),

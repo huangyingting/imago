@@ -646,7 +646,7 @@ function CreateViewComponent({
     if (!attempted && !touched.has(field)) {
       return undefined;
     }
-    return validation.errors[field];
+    return validation.errors[field] ?? settingsValidation.errors[field];
   };
 
   const setField = useCallback(
@@ -1651,10 +1651,13 @@ function CreateViewComponent({
     recipes.find((recipe) => recipe.id === selectedRecipeId) ?? null;
   const recipeDisplayName = (recipe: Recipe) =>
     recipe.id === originalRecipeId ? c("Original") : recipe.name;
-  const formForRecipe = (recipe: Recipe) => ({
+  const formForRecipe = (
+    recipe: Recipe,
+    baseDefaults: GenerationDefaults | null = defaults,
+  ) => ({
     ...formFromRecipe(
-      defaults
-        ? formFromDefaults(INITIAL_GENERATION_FORM, defaults)
+      baseDefaults
+        ? formFromDefaults(INITIAL_GENERATION_FORM, baseDefaults)
         : INITIAL_GENERATION_FORM,
       recipe,
       visualRelayPresets,
@@ -1712,12 +1715,20 @@ function CreateViewComponent({
       return next;
     });
     revealInvalidSettings(settingsValidation.errors);
+    const firstError = Object.values(settingsValidation.errors).find(Boolean);
     window.requestAnimationFrame(() => {
-      formRef.current
-        ?.querySelector<HTMLElement>(
-          '.composer__rail [aria-invalid="true"]',
-        )
-        ?.focus();
+      const invalid = formRef.current?.querySelector<HTMLElement>(
+        '.composer__rail [aria-invalid="true"]',
+      );
+      if (invalid) {
+        invalid.focus();
+      } else if (firstError) {
+        onNotify({
+          tone: "error",
+          title: c("Could not update recipe"),
+          description: firstError,
+        });
+      }
     });
   };
 
@@ -1892,7 +1903,24 @@ function CreateViewComponent({
         }
         restoreRecipeFocusRef.current = false;
       } else {
-        dispatchForm({ type: "sync-overrides" });
+        if (
+          canonicalRecipeFingerprint(latestValuesRef.current) ===
+          submittedValues
+        ) {
+          dispatchForm({
+            type: "replace-values",
+            values: {
+              ...formForRecipe(response.recipe),
+              prompt: latestValuesRef.current.prompt,
+              editMode: latestValuesRef.current.editMode,
+              editSource: latestValuesRef.current.editSource,
+              editMask: latestValuesRef.current.editMask,
+              editStrength: latestValuesRef.current.editStrength,
+            },
+          });
+        } else {
+          dispatchForm({ type: "sync-overrides" });
+        }
         recipeSelectionEstablishedRef.current = true;
         setSelectedRecipeId(response.recipe.id);
         recipeEditorReturnTargetRef.current = "more";
@@ -1935,7 +1963,7 @@ function CreateViewComponent({
     }
   };
 
-  const updateRecipe = async (): Promise<boolean> => {
+  const updateRecipe = async (reconcile = true): Promise<boolean> => {
     if (
       !recipeDataReady ||
       !selectedRecipe ||
@@ -1950,9 +1978,24 @@ function CreateViewComponent({
     if (!draft) {
       return false;
     }
+    const submittedValues = canonicalRecipeFingerprint(values);
     setRecipeBusy(true);
     try {
       const response = await api.updateRecipe(selectedRecipe.id, draft);
+      const nextDefaults =
+        response.recipe.id === defaultRecipeId && defaults
+          ? {
+              ...defaults,
+              params: response.recipe.params,
+              enhancement: response.recipe.enhancement,
+              output: {
+                ...defaults.output,
+                subdir: response.recipe.output.subdir,
+                format:
+                  response.recipe.output.format ?? defaults.output.format,
+              },
+            }
+          : defaults;
       setRecipes((current) =>
         current.map((item) =>
           item.id === response.recipe.id ? response.recipe : item,
@@ -1963,7 +2006,7 @@ function CreateViewComponent({
           current
             ? {
                 ...current,
-                  params: response.recipe.params,
+                params: response.recipe.params,
                 enhancement: response.recipe.enhancement,
                 output: {
                   ...current.output,
@@ -1974,6 +2017,22 @@ function CreateViewComponent({
               }
             : current,
         );
+      }
+      if (
+        reconcile &&
+        canonicalRecipeFingerprint(latestValuesRef.current) === submittedValues
+      ) {
+        dispatchForm({
+          type: "replace-values",
+          values: {
+            ...formForRecipe(response.recipe, nextDefaults),
+            prompt: latestValuesRef.current.prompt,
+            editMode: latestValuesRef.current.editMode,
+            editSource: latestValuesRef.current.editSource,
+            editMask: latestValuesRef.current.editMask,
+            editStrength: latestValuesRef.current.editStrength,
+          },
+        });
       }
       onNotify({
         tone: "success",
@@ -1995,7 +2054,7 @@ function CreateViewComponent({
   const saveAndSwitchRecipe = async () => {
     const targetId = pendingRecipeId;
     const submittedValues = canonicalRecipeFingerprint(values);
-    if (!targetId || !(await updateRecipe())) {
+    if (!targetId || !(await updateRecipe(false))) {
       return;
     }
     if (
@@ -2484,7 +2543,7 @@ function CreateViewComponent({
                   applyRecipe(selectedRecipe.id, true);
                 }
               },
-              saveSelectedChanges: updateRecipe,
+              saveSelectedChanges: () => updateRecipe(),
               discardTemporaryChanges: () =>
                 applyRecipe(defaultRecipeId, true),
             }}

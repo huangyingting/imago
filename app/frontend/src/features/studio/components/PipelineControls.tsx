@@ -48,11 +48,16 @@ export function PipelineControls({ values, options, onChange, onStage, onBlur, e
   const toggle = (id: string, key: "modelUpscaleEnabled" | "tiledRedrawEnabled" | "seedvr2Enabled" | "blendEnabled" | "colorMatchEnabled", label: string) => field(id, key, label,
     <label className="field__switch" htmlFor={id}><input id={id} type="checkbox" checked={values[key]} onChange={(event) => onStage(key, event.target.checked)} aria-invalid={Boolean(errorFor(key))} /><span>{c(values[key] ? "On" : "Off")}</span></label>);
 
+  const hasError = (...keys: GenerationField[]) => keys.some((key) => Boolean(errorFor(key)));
+
   return <div className="pipeline-controls field--wide" aria-describedby="pipeline-stage-hint">
     <p className="sr-only" id="pipeline-stage-hint">{c("Stages run in order. Direct upscale cannot be combined with tiled redraw, SeedVR2, or blend.")}</p>
     {available("model-upscale") && toggle("pipeline-model-upscale", "modelUpscaleEnabled", "Direct model upscale")}
     {available("tiled-redraw") && toggle("pipeline-tiled-redraw", "tiledRedrawEnabled", "Tiled redraw")}
-    {values.tiledRedrawEnabled && <StudioDisclosure id="tiled-redraw-settings" title={c("Tiled redraw settings")}>
+    {values.tiledRedrawEnabled && <StudioDisclosure
+      id="tiled-redraw-settings" title={c("Tiled redraw settings")}
+      forceOpen={hasError("tiledRedrawUpscaleModel", "tiledRedrawUpscaleBy", "tiledRedrawSteps", "tiledRedrawSampler", "tiledRedrawScheduler", "tiledRedrawDenoise", "tiledRedrawTraversal", "tiledRedrawSeed")}
+    >
       {select("tiled-redraw-model", "tiledRedrawUpscaleModel", "Upscale model", upscalers(values.tiledRedrawUpscaleModel))}
       {number("tiled-redraw-scale", "tiledRedrawUpscaleBy", "Redraw scale", 1, 4, 0.5)}
       {number("tiled-redraw-steps", "tiledRedrawSteps", "Redraw steps", 1, 100, 1)}
@@ -64,13 +69,19 @@ export function PipelineControls({ values, options, onChange, onStage, onBlur, e
     </StudioDisclosure>}
     {values.tiledRedrawEnabled && <>
       {toggle("color-match-enabled", "colorMatchEnabled", "ColorMatch")}
-      {values.colorMatchEnabled && <StudioDisclosure id="color-match-settings" title={c("ColorMatch settings")}>
+      {values.colorMatchEnabled && <StudioDisclosure
+        id="color-match-settings" title={c("ColorMatch settings")}
+        forceOpen={hasError("colorMatchMethod", "colorMatchStrength")}
+      >
         {select("color-match-method", "colorMatchMethod", "Color matching", choices(enhancement?.color_match_methods, values.colorMatchMethod))}
         {number("color-match-strength", "colorMatchStrength", "Color match strength", 0, 1, 0.05)}
       </StudioDisclosure>}
     </>}
     {available("seedvr2") && toggle("pipeline-seedvr2", "seedvr2Enabled", "SeedVR2")}
-    {values.seedvr2Enabled && <StudioDisclosure id="seedvr2-settings" title={c("SeedVR2 settings")}>
+    {values.seedvr2Enabled && <StudioDisclosure
+      id="seedvr2-settings" title={c("SeedVR2 settings")}
+      forceOpen={hasError("seedvr2Model", "seedvr2Resolution", "seedvr2MaxResolution", "seedvr2ColorCorrection", "seedvr2Seed")}
+    >
       {select("seedvr2-model", "seedvr2Model", "SeedVR2 model", choices(enhancement?.seedvr2_models, values.seedvr2Model))}
       {number("seedvr2-resolution", "seedvr2Resolution", "Output longest side", 64, 4096, 1)}
       {number("seedvr2-max-resolution", "seedvr2MaxResolution", "Maximum resolution", 64, 4096, 1)}
@@ -84,7 +95,10 @@ export function PipelineControls({ values, options, onChange, onStage, onBlur, e
         <output htmlFor="blend-factor">{Math.round(Number(values.blendFactor) * 100)}%</output>
       </div>, "0 keeps SeedVR2; 1 uses all conventional detail. The selected type supplies the initial value.")}
       {select("blend-mode", "blendMode", "Blend mode", choices(enhancement?.blend_modes, values.blendMode))}
-      <StudioDisclosure id="blend-models" title={c("Blend models")}>
+      <StudioDisclosure
+        id="blend-models" title={c("Blend models")}
+        forceOpen={hasError("blendUpscaleModel", "blendRefinerModel")}
+      >
         {select("blend-upscale-model", "blendUpscaleModel", "Blend upscaler", upscalers(values.blendUpscaleModel))}
         {select("blend-refiner-model", "blendRefinerModel", "Optional refiner", refiners(values.blendRefinerModel), "A 1x model can refine conventional detail before blending.")}
       </StudioDisclosure>

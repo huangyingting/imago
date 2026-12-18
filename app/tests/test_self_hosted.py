@@ -285,3 +285,89 @@ def test_enhancement_validation_rejects_non_1x_refiner(tmp_path, monkeypatch):
     monkeypatch.setattr(loaders, "upscale_model_scale", lambda *_: 4)
     with pytest.raises(ValueError, match="1x scale"):
         validation.validate_enhancement_models(cfg)
+
+
+def test_updating_default_recipe_refreshes_live_modes_and_output_format(tmp_path):
+    cfg = config(tmp_path)
+    internal = Path(cfg.model_root) / "loras" / "_internal"
+    internal.mkdir(parents=True, exist_ok=True)
+    for name in (
+        "krea2-turbo-distill-4step__v1.0.0.safetensors",
+        "krea2-turbo-sda__v1.0.0.safetensors",
+    ):
+        (internal / name).write_bytes(b"adapter")
+    state = tmp_path / "state"
+    state.mkdir()
+    catalog = http_api.ImageCatalog(tmp_path / "source", state, job_output_dir=tmp_path / "jobs")
+    runtime = http_api.RuntimeStatus("source")
+    server = http_api.HttpApiServer("127.0.0.1", 0, catalog, runtime, job_config=cfg)
+    original = server.recipes.get_default().as_json()
+    created = server.recipes.create({
+        "name": "Fast WebP",
+        "description": "",
+        "params": {**original["params"], "performance_mode": "fast", "steps": 4},
+        "enhancement": original["enhancement"],
+        "output": {"subdir": "", "format": "webp"},
+    })
+    server._select_default_recipe({"recipe_id": created.recipe_id})
+    assert cfg.performance_mode == "fast"
+    assert cfg.extension == "webp"
+    server._update_generation_recipe(created.recipe_id, {
+        "name": "Fast WebP",
+        "description": "",
+        "params": {**created.settings["params"], "performance_mode": "standard", "variation_mode": "explore", "steps": 8},
+        "enhancement": created.settings["enhancement"],
+        "output": {"subdir": "", "format": "png"},
+    })
+    assert cfg.performance_mode == "standard"
+    assert cfg.variation_mode == "explore"
+    assert cfg.extension == "png"
+
+
+def test_draft_promotion_strips_default_tiled_redraw_and_uses_default_format(tmp_path):
+    cfg = replace(config(tmp_path), run_tiled_redraw=True, run_color_match=True, extension="jpg")
+    with jobs.SubmittedJobQueue(tmp_path / "state") as queue:
+        draft = queue.submit({"prompt": "same", "draft": True, "params": {"seed": 123}}, cfg)
+        path = Path(cfg.job_output_dir) / "base.png"
+        path.parent.mkdir(parents=True)
+        Image.new("RGB", (32, 32)).save(path)
+        queue.claim_next()
+        queue.complete(draft.job_id, [str(path)])
+        promoted = queue.submit(
+            {"prompt": "same", "promote": draft.job_id, "params": {"seed": 123}},
+            cfg,
+            default_output=("", "webp"),
+        )
+        assert promoted.config_snapshot["run_tiled_redraw"] is False
+        assert promoted.config_snapshot["run_color_match"] is False
+        assert promoted.config_snapshot["extension"] == "webp"
+        with pytest.raises(jobs.InvalidJobRequest, match="tiled redraw"):
+            queue.submit(
+                {
+                    "prompt": "same",
+                    "promote": draft.job_id,
+                    "params": {"seed": 123},
+                    "enhancement": {"preset": "tiled-redraw-seedvr2-blend", "revision": 1},
+                },
+                cfg,
+            )
+
+
+def test_restore_backup_cli_uses_paths_from_existing_config(tmp_path):
+    custom_state = tmp_path / "custom-state"
+    custom_media = tmp_path / "custom-media"
+    custom_state.mkdir()
+    config_path = tmp_path / "imago.toml"
+    config_text = f'state-dir = "{custom_state}"\nmedia-dir = "{custom_media}"\n'
+    config_path.write_text(config_text, encoding="utf-8")
+    (custom_state / "recipes.json").write_text('{"recipes":[]}', encoding="utf-8")
+    destination = tmp_path / "backup"
+    backup.create_backup(
+        config_path,
+        custom_state,
+        {"source": custom_media / "source", "job": custom_media / "jobs", "idle": custom_media / "idle"},
+        destination,
+    )
+    (custom_state / "recipes.json").write_text('{"recipes":["modified"]}', encoding="utf-8")
+    assert cli.main(["--config", str(config_path), "--restore-backup", str(destination)]) == 0
+    assert (custom_state / "recipes.json").read_text(encoding="utf-8") == '{"recipes":[]}'
