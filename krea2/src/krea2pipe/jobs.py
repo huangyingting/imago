@@ -1866,6 +1866,9 @@ class JobImageEdit:
                       edit_mode=self.mode, edit_strength=self.strength)
         if descriptor.family == "krea2" and self.mode == "identity":
             cfg = cfg.with_identity_references(source)
+            width, height = cfg.resolve_size()
+            if width * height > MAX_IDENTITY_PIXELS:
+                raise InvalidJobRequest(f"identity edit base image must not exceed {MAX_IDENTITY_PIXELS:,} pixels")
             try:
                 validate_settings(cfg)
                 validate_identity_edit_models(cfg)

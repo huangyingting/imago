@@ -31,6 +31,16 @@ def test_edit_upload_preserves_alpha_and_mask_geometry(tmp_path):
         assert image.getextrema() == (127, 127)
 
 
+def test_krea_generic_identity_keeps_legacy_canvas_limit(tmp_path):
+    store = IdentityReferenceStore(tmp_path)
+    source = store.put_edit(png(), "image/png", "source")
+    queue = SubmittedJobQueue(tmp_path / "jobs.sqlite3")
+    cfg = WorkflowConfig(model_root=str(tmp_path), loras=[], width=2048, height=2048)
+    with pytest.raises(InvalidJobRequest, match="identity edit base image"):
+        queue.preview({"prompt": "edit", "edit": {"source": source.reference_id, "mode": "identity"}}, cfg, store.resolve)
+    queue.close()
+
+
 def test_generic_edit_is_declared_validated_durable_and_protected(tmp_path, monkeypatch):
     descriptor = BackendDescriptor("fake", "fake", "Fake", frozenset({"text_to_image", "edit"}),
                                    ("none",), 4, 8, samplers=("er_sde",), schedulers=("simple",), edit_modes=("instruction", "inpaint"), edit_mask=True,
