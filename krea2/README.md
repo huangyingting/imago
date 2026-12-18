@@ -1499,11 +1499,13 @@ reconciliation runs every five minutes by default to recover from missed events
 or unsupported filesystems. Set `reconcile-interval = 0` for a finite run that
 consumes the current files and exits.
 
-The source index uses schema 6. A transactional migration preserves existing
-completion records and rejected-input state while adding pinned file-level
-profile routing. Source prompts whose effective text exceeds the supported
-length are durably rejected with an explicit error, allowing later valid
-prompts and the loopback service to continue instead of restart-looping.
+The source index uses schema 7. A transactional migration preserves existing
+completion records and rejected-input state. Source prompts whose effective
+text exceeds the supported length are durably rejected with an explicit error.
+CUDA out-of-memory is transient: it retries after 60, 120, and 240 seconds,
+then becomes terminal after the fourth failed attempt. Retries survive restarts,
+allow later source files to run while cooling down, and do not enable idle
+work while source retries are pending. Anatomy rejections remain permanent.
 Dispatch walks files in path order without repeatedly scanning completed
 prompt history; completion and reset transactions maintain the pending index
 across source views.
@@ -2445,7 +2447,9 @@ render's critical path. Scans run outside the record lock and merge concurrent
 publications and deletions before replacing the snapshot. Sorted catalog
 views, revision-keyed metadata, and search documents are reused; a bulk action
 reconciles missing IDs once and removes cached thumbnails in one directory
-pass rather than once per image. On the roughly 700-image local catalog,
+pass rather than once per image. Startup backfill also prunes orphaned and
+obsolete-revision thumbnail files after a complete catalog scan; in-flight
+encodes, active revisions, and unrelated files are preserved. On the roughly 700-image local catalog,
 requests separated by the reconciliation interval fell from 149-173 ms to
 43-71 ms.
 
@@ -2591,8 +2595,10 @@ commit its active render without claiming new source, theme, or submitted
 work. During drain and new-process startup, every mutating API request returns
 HTTP 503 so rollback cannot discard a newly accepted job, recipe update, or
 other state change. Source queue migration and reconciliation finish before
-the new process reports healthy, without dispatching work until the deployment
-transaction clears. The active-release symlink changes atomically; a failed
+the new process reports healthy. The service also validates the configured
+device, model resources, and output writability before reporting ready; missing
+prerequisites are retried while HTTP remains available for diagnostics. It does
+not dispatch work until readiness succeeds and the deployment transaction clears. The active-release symlink changes atomically; a failed
 health check selects the previous release and restores both queue checkpoints
 before restarting it. Installation sets ownership only on approved installed
 files and required directories; it does not recursively traverse the output
@@ -2601,8 +2607,8 @@ library, thumbnail cache, legacy runtime, or release environments.
 | Endpoint | Behavior |
 | --- | --- |
 | `GET /` | Serve the bundled local Krea2 Studio interface |
-| `GET /health` | Returns HTTP 200 when ready and 503 while starting, degraded, or stopping |
-| `GET /v1/status` | Process instance ID, active mode, worker stage, current source/theme item, queue progress, uptime, and last error |
+| `GET /health` | Returns HTTP 200 when rendering prerequisites are ready and 503 while starting, degraded, or stopping; startup prerequisite failures include `readiness_error` |
+| `GET /v1/status` | Process instance ID, active mode, worker stage, current source/theme item, queue progress, uptime, last error, and `readiness_error` |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
 | `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity, Style Reference, and structure-control availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
 | `PUT /v1/defaults` | Select a saved `recipe_id` as the default and apply it to subsequent submitted and source/theme renders without mutating either recipe |

@@ -144,6 +144,10 @@ THUMBNAIL_ENCODE_WORKERS = 4
 # renders dozens of tiles at once.
 THUMBNAIL_WEBP_METHOD = 4
 THUMBNAIL_WEBP_QUALITY = 85
+THUMBNAIL_FILE_PATTERN = re.compile(
+    r"(?P<image_id>[0-9a-f]{32})-(?P<revision>[0-9a-f]{24})-"
+    r"(?P<side>[1-9][0-9]{0,3})\.webp"
+)
 # A full walk stats every file under both roots, so repeat reads inside this
 # window reuse the previous scan. Writes through the API bypass it, and a miss
 # always forces a fresh walk, so a newly rendered image is never hidden.
@@ -196,6 +200,41 @@ def _upscale_model_options(names: list[str]) -> list[dict[str, str]]:
         }
         for name in names
     ]
+
+
+def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple:
+    """Track published model inputs without revalidating every tensor per request."""
+    root = Path(model_root)
+    categories = (
+        "loras", "diffusion_models", "vae", "upscale_models", "text_encoders",
+        "controlnet", "SEEDVR2", "depth", "depth_anything", "restoration_models",
+    )
+    paths = [root / name for name in categories]
+    if seedvr2_dir:
+        paths.append(Path(seedvr2_dir).expanduser())
+    signature = []
+    pending = [(path, 0) for path in paths]
+    while pending:
+        path, depth = pending.pop()
+        try:
+            stat = path.stat()
+        except OSError:
+            signature.append((str(path), None))
+            continue
+        signature.append((str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+        if depth >= 2 or not path.is_dir() or (depth and path.is_symlink()):
+            continue
+        try:
+            with os.scandir(path) as entries:
+                pending.extend(
+                    (Path(entry.path), depth + 1) for entry in entries
+                    if not entry.name.startswith(".") or entry.name in {
+                        ".krea2-collection.json", ".krea2-metadata.json",
+                    }
+                )
+        except OSError:
+            continue
+    return tuple(sorted(signature))
 
 
 def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
@@ -660,6 +699,8 @@ class ImageCatalog:
         self._search_index_lock = threading.Lock()
         self._reconciled_at = 0.0
         self._direct_update_at = 0.0
+        self._scan_incomplete = False
+        self._thumbnail_cleanup_lock = threading.Lock()
         # Tiles are warmed off the request path, so a freshly rendered image is
         # already cached by the time the gallery asks for it. Workers are
         # daemon threads that exit once the queue drains, so no catalog leaves
@@ -748,6 +789,13 @@ class ImageCatalog:
         except OSError:
             logger.debug("thumbnail backfill skipped: catalog walk failed")
             return 0
+        if not self._scan_incomplete:
+            try:
+                removed = self.prune_thumbnails()
+                if removed:
+                    logger.info("removed %d orphaned or obsolete thumbnails", removed)
+            except OSError:
+                logger.exception("thumbnail cache cleanup failed")
         records = self._gallery_snapshot()
         largest = max(WARM_THUMBNAIL_SIDES)
         pending = [
@@ -916,13 +964,17 @@ class ImageCatalog:
                         except (FileNotFoundError, NotADirectoryError):
                             continue
                         except PermissionError as exc:
+                            self._scan_incomplete = True
                             logger.warning(
                                 "catalog skipped inaccessible entry %s: %s",
                                 file, exc,
                             )
             except (FileNotFoundError, NotADirectoryError):
+                if directory in self.output_roots.values():
+                    self._scan_incomplete = True
                 continue
             except PermissionError as exc:
+                self._scan_incomplete = True
                 logger.warning(
                     "catalog skipped inaccessible directory %s: %s",
                     directory, exc,
@@ -1005,6 +1057,7 @@ class ImageCatalog:
                 generation = self._generation
                 invalidations = self._invalidations
             discovered: dict[str, ImageRecord] = {}
+            self._scan_incomplete = False
             for origin, root in self.output_roots.items():
                 for file, stat in self._image_files(root):
                     relative_hint = file.relative_to(root).as_posix()
@@ -1643,6 +1696,45 @@ class ImageCatalog:
         self._remove_thumbnails_many(deleted)
         return deleted, missing, failed
 
+    def prune_thumbnails(self) -> int:
+        """Remove only owned, obsolete tiles after a complete catalog scan."""
+        with self._thumbnail_cleanup_lock:
+            with self._lock:
+                if self._reconciled_at == 0.0 or self._scan_incomplete:
+                    return 0
+                revisions = {
+                    image_id: record.revision
+                    for image_id, record in self._records.items()
+                }
+            try:
+                entries = os.scandir(self.thumbnail_root)
+            except FileNotFoundError:
+                return 0
+            removed = 0
+            with entries:
+                for entry in entries:
+                    match = THUMBNAIL_FILE_PATTERN.fullmatch(entry.name)
+                    if match is None or int(match["side"]) > MAX_THUMBNAIL_SIDE:
+                        continue
+                    image_id = match["image_id"]
+                    revision = match["revision"]
+                    with self._gate_lock:
+                        if entry.name in self._thumbnail_gates:
+                            continue
+                    with self._lock:
+                        current = self._records.get(image_id)
+                        if current is not None and current.revision == revision:
+                            continue
+                        if current is None and image_id in revisions:
+                            continue
+                    try:
+                        if entry.is_file(follow_symlinks=False):
+                            Path(entry.path).unlink()
+                            removed += 1
+                    except FileNotFoundError:
+                        pass
+            return removed
+
     def _remove_thumbnails(self, image_id: str) -> None:
         self._remove_thumbnails_many((image_id,))
 
@@ -1786,6 +1878,7 @@ class RuntimeStatus:
         self._queue: dict[str, Any] | None = None
         self._idle_queue: dict[str, Any] | None = None
         self._last_error: str | None = None
+        self._readiness_error: str | None = None
         self._last_outputs: list[str] = []
         self._observer: Callable[[str, dict[str, Any]], None] | None = None
 
@@ -1816,7 +1909,18 @@ class RuntimeStatus:
         with self._lock:
             self._ready = True
             self._state = "idle"
+            if self._readiness_error is not None:
+                self._last_error = None
+            self._readiness_error = None
         self._notify("ready")
+
+    def readiness_failed(self, error: BaseException) -> None:
+        with self._lock:
+            self._ready = False
+            self._state = "degraded"
+            self._readiness_error = str(error)
+            self._last_error = self._readiness_error
+        self._notify("readiness_failed")
 
     def begin(self, current: dict[str, Any], stage: str = "preparing") -> None:
         with self._lock:
@@ -1907,6 +2011,7 @@ class RuntimeStatus:
                     else None
                 ),
                 "last_error": self._last_error,
+                "readiness_error": self._readiness_error,
                 "last_outputs": list(self._last_outputs),
             }
 
@@ -2028,6 +2133,9 @@ class HttpApiServer:
         )
         self.config_valid = dict(config_valid or {})
         self._defaults_lock = threading.RLock()
+        self._composer_lock = threading.Lock()
+        self._composer_key: tuple | None = None
+        self._composer_cached: dict[str, Any] | None = None
         self._comparison_delete_lock = threading.Lock()
         if self.job_config is not None:
             self.job_config._generation_defaults_lock = self._defaults_lock
@@ -2187,7 +2295,10 @@ class HttpApiServer:
             )
             resolved = self.recipes.resolve_default(self.job_config)
             self._replace_live_generation_config(resolved)
-            return self._generation_defaults_payload()
+            payload = self._generation_defaults_payload(include_options=False)
+            snapshot = replace(self.job_config, loras=list(self.job_config.loras))
+        payload["options"] = self._composer_options_for(snapshot)
+        return payload
 
     def _update_generation_recipe(
         self,
@@ -2289,7 +2400,18 @@ class HttpApiServer:
             False,
         )
 
-    def _generation_defaults_payload(self) -> dict[str, Any]:
+    def _composer_options_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
+        signature = _composer_model_signature(cfg.model_root, cfg.seedvr2.model_dir)
+        key = (repr(cfg), signature)
+        with self._composer_lock:
+            if key == self._composer_key and self._composer_cached is not None:
+                return deepcopy(self._composer_cached)
+            options = _composer_options(cfg)
+            self._composer_key = key
+            self._composer_cached = options
+            return deepcopy(options)
+
+    def _generation_defaults_payload(self, *, include_options: bool = True) -> dict[str, Any]:
         if self.job_config is None:
             raise InvalidRecipeRequest(
                 "generation defaults require a configured service"
@@ -2330,8 +2452,9 @@ class HttpApiServer:
             "prompt": self.job_config.prompt or "",
             "params": params,
             "output": output,
-            "options": _composer_options(self.job_config),
         }
+        if include_options:
+            payload["options"] = self._composer_options_for(self.job_config)
         if "enhancement" in default.settings:
             payload["enhancement"] = deepcopy(default.settings["enhancement"])
         return payload
@@ -2981,6 +3104,8 @@ class HttpApiServer:
                                     else snapshot["state"]
                                 ),
                                 "ready": snapshot["ready"],
+                                **({"readiness_error": snapshot["readiness_error"]}
+                                   if snapshot["readiness_error"] is not None else {}),
                             },
                         )
                         return
@@ -3004,7 +3129,9 @@ class HttpApiServer:
                             )
                             return
                         with api._defaults_lock:
-                            payload = api._generation_defaults_payload()
+                            payload = api._generation_defaults_payload(include_options=False)
+                            snapshot = replace(job_config, loras=list(job_config.loras))
+                        payload["options"] = api._composer_options_for(snapshot)
                         self._json(HTTPStatus.OK, payload)
                         return
                     if target.path == "/v1/recipes":

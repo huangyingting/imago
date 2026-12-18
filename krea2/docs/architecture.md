@@ -162,7 +162,9 @@ threads. Its state machine is:
 ```mermaid
 stateDiagram-v2
     [*] --> starting
-    starting --> idle: ready
+    starting --> idle: rendering prerequisites ready
+    starting --> degraded: rendering prerequisites unavailable
+    degraded --> idle: prerequisites recover
     idle --> running: begin prompt
     running --> idle: output saved
     running --> degraded: generation error

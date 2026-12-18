@@ -1315,26 +1315,32 @@ def test_source_worker_persists_rejection_and_continues(
             cfg, queue, max_prompts=max_prompts, runtime=runtime,
             announce_empty=True,
         ) == (1 if max_prompts else 2)
-        assert queue.failure_count() == 1
-        assert queue.counts() == ((2, 0, 1) if max_prompts else (2, 1, 0))
+        assert queue.failure_count() == (1 if rejection == "anatomy" else 0)
+        assert queue.counts() == (
+            (2, 0, 2) if rejection == "oom" and max_prompts
+            else (2, 1, 1) if rejection == "oom"
+            else (2, 0, 1) if max_prompts else (2, 1, 0)
+        )
 
     with batch.SourceQueue(source, tmp_path / "state") as queue:
         queue.reconcile()
-        assert queue.failure_count() == 1
+        assert queue.failure_count() == (1 if rejection == "anatomy" else 0)
         assert cli._render_pending(
             cfg, queue, max_prompts=max_prompts, runtime=runtime,
             announce_empty=True,
         ) == (1 if max_prompts else 0)
-        assert queue.counts() == (2, 1, 0)
+        assert queue.counts() == ((2, 1, 1) if rejection == "oom" else (2, 1, 0))
 
     assert rendered == ["rejected render", "valid prompt"]
     runtime.job_failed.assert_called_once_with(error)
     runtime.fail.assert_not_called()
     runtime.complete.assert_called_once_with(["image.jpg"])
-    runtime.set_queue.assert_any_call(total=2, completed=0, pending=1, failed=1)
+    if rejection == "anatomy":
+        runtime.set_queue.assert_any_call(total=2, completed=0, pending=1, failed=1)
     output = capsys.readouterr().out
     assert "=== [2 pending]" in output
-    assert "=== [1 pending]" in output
+    if rejection == "anatomy" or not max_prompts:
+        assert "=== [1 pending]" in output
     assert str(error) in caplog.text
     assert all(record.exc_info is None for record in caplog.records)
 
@@ -1556,6 +1562,7 @@ def test_service_reconciles_source_before_reporting_ready(
     monkeypatch.setattr(cli, "LabelStore", lambda *_args: object())
     monkeypatch.setattr(cli.RuntimeStatus, "ready", ready)
     monkeypatch.setattr(cli, "_wait_for_deployment_start", wait)
+    monkeypatch.setattr(cli, "preflight", lambda _cfg: events.append("preflight"))
     monkeypatch.setattr(cli, "_run_source_queue", run_source)
 
     assert main(["--config", str(config)]) == 0
@@ -1563,8 +1570,49 @@ def test_service_reconciles_source_before_reporting_ready(
     assert events.index("api-enter") < events.index("mcp-enter")
     assert events.index("mcp-enter") < events.index("ready")
     assert events.index("source-reconcile") < events.index("ready")
+    assert events.index("api-enter") < events.index("preflight") < events.index("ready")
     assert events.index("ready") < events.index("deployment-wait")
     assert events.index("deployment-wait") < events.index("dispatch")
+
+
+def test_service_waits_for_render_prerequisites_and_recovers(monkeypatch):
+    runtime = cli.RuntimeStatus("source")
+    stop = threading.Event()
+    attempts = []
+
+    def preflight(_cfg):
+        attempts.append(1)
+        assert not runtime.snapshot()["ready"]
+        if len(attempts) == 1:
+            raise FileNotFoundError("missing checkpoint")
+
+    monkeypatch.setattr(cli, "preflight", preflight)
+    monkeypatch.setattr(cli, "SERVICE_READINESS_RETRY_SECONDS", 0.01)
+    assert cli._await_render_readiness(cli.WorkflowConfig(), runtime, stop)
+    assert len(attempts) == 2
+    assert runtime.snapshot()["ready"] is True
+    assert runtime.snapshot()["readiness_error"] is None
+
+
+def test_service_validates_idle_output_as_a_readiness_prerequisite(tmp_path, monkeypatch):
+    runtime = cli.RuntimeStatus("source")
+    stop = threading.Event()
+    idle = tmp_path / "idle"
+    idle.write_text("not a directory")
+    monkeypatch.setattr(cli, "preflight", lambda _cfg: None)
+    monkeypatch.setattr(cli, "SERVICE_READINESS_RETRY_SECONDS", 0.01)
+    attempts = []
+
+    def wait(_seconds):
+        attempts.append(1)
+        assert runtime.snapshot()["ready"] is False
+        assert "idle-output-dir" in runtime.snapshot()["readiness_error"]
+        idle.unlink()
+        return False
+
+    monkeypatch.setattr(stop, "wait", wait)
+    assert cli._await_render_readiness(cli.WorkflowConfig(), runtime, stop, str(idle))
+    assert len(attempts) == 1 and idle.is_dir()
 
 
 def test_worker_drains_only_an_abandoned_deployment_transaction(

@@ -231,7 +231,7 @@ def test_source_queue_rejects_an_older_version(tmp_path):
     with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
         db.execute("PRAGMA user_version=1")
 
-    with pytest.raises(batch.SourceQueueSchemaError, match=r"schema 1.*expected 6"):
+    with pytest.raises(batch.SourceQueueSchemaError, match=r"schema 1.*expected 7"):
         batch.SourceQueue(source, state)
 
 
@@ -251,7 +251,7 @@ def test_source_queue_migrates_legacy_database_and_v2_tables(tmp_path):
         assert queue.path == current
         assert queue.counts() == (2, 1, 1)
         assert queue.next_pending().text == "two"
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
         tables = {
             row["name"]
             for row in queue._db.execute(
@@ -382,7 +382,7 @@ def test_source_queue_v2_migration_is_atomic(tmp_path, monkeypatch):
 
     with batch.SourceQueue(source, state) as queue:
         assert queue.counts() == (1, 0, 1)
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
 
 
 def test_source_queue_rejects_current_and_legacy_database_conflict(tmp_path):
@@ -429,7 +429,7 @@ def test_source_queue_initializes_schema_atomically(tmp_path, monkeypatch):
         }
 
     with batch.SourceQueue(source, state) as queue:
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
 
 
 def test_source_queue_state_survives_deleted_image_output(tmp_path):
@@ -465,7 +465,7 @@ def test_compact_source_queue_does_not_store_large_prompt_text(tmp_path):
         queue._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         queue._db.execute("VACUUM")
         assert queue.counts() == (1000, 1000, 0)
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
         columns = {
             row["name"]
             for row in queue._db.execute("PRAGMA table_info(source_prompts)")
@@ -551,7 +551,7 @@ def test_source_queue_migrates_v4_profile_columns_without_requeueing(tmp_path):
             for row in queue._db.execute("PRAGMA table_info(source_files)")
         }
         assert {"profile_name", "profile_revision"} <= columns
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
 
 
 def test_source_queue_migration_reindexes_existing_profile_directives(tmp_path):
@@ -1007,6 +1007,80 @@ def test_source_queue_persists_and_resets_rejected_prompts(tmp_path):
         assert resumed.failure_count() == 0
         assert resumed.counts() == (2, 0, 2)
         assert resumed.next_pending().text == "invalid"
+
+
+def test_source_oom_retries_are_durable_bounded_and_do_not_block_later_files(tmp_path):
+    source = tmp_path / "prompts"
+    source.mkdir()
+    (source / "a.txt").write_text("first\n")
+    (source / "b.txt").write_text("second\n")
+    state = tmp_path / "state"
+    with batch.SourceQueue(source, state) as queue:
+        queue.reconcile()
+        prompt = queue.next_pending(now=100)
+        assert prompt.text == "first"
+        assert queue.retry_oom(prompt, "OOM 1", now=100)
+        assert queue.next_retry_delay(now=100) == 60
+        assert queue.next_pending(now=100).text == "second"
+        assert queue.next_pending(now=160).text == "first"
+        assert queue.counts() == (2, 0, 2)
+        assert queue.failure_count() == 0
+    with batch.SourceQueue(source, state) as queue:
+        assert queue.next_retry_delay(now=100) == 60
+        assert queue.retry_oom(prompt, "OOM 2", now=160)
+        assert queue.next_retry_delay(now=160) == 120
+        assert queue.retry_oom(prompt, "OOM 3", now=280)
+        assert queue.next_retry_delay(now=280) == 240
+        assert not queue.retry_oom(prompt, "OOM final", now=520)
+        assert queue.next_retry_delay(now=520) is None
+        assert queue.failure_count() == 1
+        assert queue.next_pending(now=520).text == "second"
+        assert queue.next_pending(now=520).text == "second"
+    with batch.SourceQueue(source, state) as queue:
+        assert queue.failure_count() == 1
+        assert queue.reset() == 1
+        assert queue.next_pending(now=520).text == "first"
+
+
+def test_source_schema_six_migrates_before_first_oom(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("one\n")
+    state = tmp_path / "state"
+    with batch.SourceQueue(source, state) as queue:
+        queue.reconcile()
+    with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
+        db.execute("PRAGMA user_version=6")
+    with batch.SourceQueue(source, state) as queue:
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
+        prompt = queue.next_pending(now=0)
+        assert queue.retry_oom(prompt, "OOM", now=0)
+    with batch.SourceQueue(source, state) as queue:
+        assert queue.next_retry_delay(now=0) == 60
+        assert queue.next_pending(now=0) is None
+
+
+def test_source_oom_success_or_anatomy_rejection_clears_retry_state(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("one\ntwo\n")
+    state = tmp_path / "state"
+    with batch.SourceQueue(source, state) as queue:
+        queue.reconcile()
+        first = queue.next_pending(now=0)
+        assert queue.retry_oom(first, "OOM", now=0)
+        second = queue.next_pending(now=0)
+        assert second.text == "two"
+        queue.mark(second)
+        assert queue.next_retry_delay(now=0) == 60
+        queue.mark(first)
+        assert queue.next_retry_delay(now=0) is None
+        assert queue.counts() == (2, 2, 0)
+    with batch.SourceQueue(source, state) as queue:
+        queue.reset()
+        first = queue.next_pending(now=0)
+        assert queue.retry_oom(first, "OOM", now=0)
+        queue.reject(first, "anatomy")
+        assert queue.next_retry_delay(now=0) is None
+        assert queue.failure_count() == 1
 
 
 def test_source_queue_reset_clears_active_completion_state(tmp_path):
