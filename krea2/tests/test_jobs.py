@@ -2262,6 +2262,9 @@ def test_source_fallback_only_schedules_idle_work_after_source_is_empty(
         def reconcile(self, _should_stop=None):
             return 0
 
+        def next_retry_delay(self):
+            return None
+
     class IdleScheduler:
         output_dir = "idle-output"
 
@@ -2317,6 +2320,9 @@ def test_source_watcher_reconciles_before_scheduling_more_idle_work(
 
         def counts(self):
             return 0, 0, 0
+
+        def next_retry_delay(self):
+            return None
 
     class Watcher:
         def __init__(self, _source_spec):

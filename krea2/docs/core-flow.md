@@ -416,7 +416,9 @@ separate `idle-output-dir` root and never enter submitted-job history.
   logged and return code 1.
 - A stage-specific CUDA OOM reports the stage and relevant dimensions.
 - A normal submitted-job failure is stored on the job and the service remains
-  ready; CUDA OOM still degrades and exits for systemd recovery.
+  ready. Source CUDA OOM retries durably after 60, 120, and 240 seconds; only
+  exhaustion rejects the prompt. Other source prompts can run while cooling down,
+  and idle generation does not displace a cooling source prompt.
 - The HTTP status changes to degraded on fatal active prompt failure.
 - Context managers stop the API, watcher, database, and lock.
 - systemd restarts transient service failures according to its bounded policy.

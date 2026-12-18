@@ -75,7 +75,9 @@ from .profiles import (
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
 from .recipes import RecipeStore, InvalidRecipeRequest
 from .state import atomic_write_text
-from .validation import DeviceConfigurationError, validate_settings
+from .validation import (
+    DeviceConfigurationError, preflight, prepare_writable_directory, validate_settings,
+)
 from .workflow import (
     AnatomyReviewRejected,
     LoraTriggerBucket,
@@ -91,6 +93,7 @@ MAX_SEED = (1 << 64) - 1
 MAX_SEEDVR2 = (1 << 32) - 1
 DEFAULT_SOURCE_RECONCILE_INTERVAL = 300.0
 DEFAULT_THEME_PROMPT_COUNT = 0
+SERVICE_READINESS_RETRY_SECONDS = 5.0
 IDLE_FAILURE_RETRY_SECONDS = 60.0
 IDLE_CANCEL_RETRY_SECONDS = 300.0
 IDLE_MAX_RETRY_SECONDS = 3600.0
@@ -112,6 +115,32 @@ def _shutdown_requested(stop_event: threading.Event | None) -> bool:
         journal
         and deployment_transaction_abandoned(Path(journal))
     )
+
+
+def _await_render_readiness(
+    cfg: WorkflowConfig,
+    runtime: RuntimeStatus,
+    stop_event: threading.Event,
+    idle_output_dir: str | None = None,
+) -> bool:
+    last_error = None
+    while not _shutdown_requested(stop_event):
+        try:
+            preflight(_generation_config_snapshot(cfg))
+            if idle_output_dir is not None:
+                prepare_writable_directory(idle_output_dir, "idle-output-dir")
+        except (DeviceConfigurationError, OSError, ValueError) as exc:
+            message = str(exc)
+            runtime.readiness_failed(exc)
+            if message != last_error:
+                logger.error("rendering readiness failed: %s", message)
+                last_error = message
+            if stop_event.wait(SERVICE_READINESS_RETRY_SECONDS):
+                return False
+            continue
+        runtime.ready()
+        return True
+    return False
 
 
 def _wait_for_deployment_start(stop_event: threading.Event) -> None:
@@ -1700,29 +1729,32 @@ def _render_pending(
                     f"no output was saved for {prompt.file}:{prompt.line}"
                 )
             queue.mark(prompt)
-        except (
-            PipelineOutOfMemoryError,
-            torch.cuda.OutOfMemoryError,
-            AnatomyReviewRejected,
-        ) as exc:
+        except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError) as exc:
+            retry = queue.retry_oom(prompt, str(exc))
+            if runtime is not None:
+                runtime.job_failed(exc)
+                _update_source_status(queue, runtime)
+            logger.warning(
+                "source prompt %s:%d ran out of CUDA memory (%s): %s",
+                prompt.file,
+                prompt.line,
+                "retry scheduled" if retry else "retries exhausted",
+                exc,
+            )
+            if max_prompts is not None and rendered >= max_prompts:
+                break
+            continue
+        except AnatomyReviewRejected as exc:
             queue.reject(prompt, str(exc))
             if runtime is not None:
                 runtime.job_failed(exc)
                 _update_source_status(queue, runtime)
-            if isinstance(exc, AnatomyReviewRejected):
-                logger.info(
-                    "source prompt %s:%d rejected: %s",
-                    prompt.file,
-                    prompt.line,
-                    exc,
-                )
-            else:
-                logger.error(
-                    "source prompt %s:%d ran out of CUDA memory: %s",
-                    prompt.file,
-                    prompt.line,
-                    exc,
-                )
+            logger.info(
+                "source prompt %s:%d rejected: %s",
+                prompt.file,
+                prompt.line,
+                exc,
+            )
             if max_prompts is not None and rendered >= max_prompts:
                 break
             continue
@@ -1764,13 +1796,21 @@ def _run_source_queue(
                 runtime,
                 stop_event,
             )
-            _render_pending(
-                cfg,
-                queue,
-                announce_empty=True,
-                runtime=runtime,
-                stop_event=stop_event,
-            )
+            while not _shutdown_requested(stop_event):
+                _render_pending(
+                    cfg,
+                    queue,
+                    announce_empty=True,
+                    runtime=runtime,
+                    stop_event=stop_event,
+                )
+                delay = queue.next_retry_delay()
+                if delay is None:
+                    break
+                if stop_event is None:
+                    time.sleep(delay)
+                elif stop_event.wait(delay):
+                    break
             return 0
 
         try:
@@ -1813,6 +1853,7 @@ def _run_source_queue(
                             and submitted_jobs is not None
                             and idle_scheduler is not None
                             and idle_queue is not None
+                            and queue.next_retry_delay() is None
                         ):
                             changed_paths = watcher.wait(0)
                             if changed_paths:
@@ -1852,7 +1893,8 @@ def _run_source_queue(
                             reconcile_interval
                             - (time.monotonic() - last_reconcile),
                         )
-                        wait_seconds = remaining
+                        retry_delay = queue.next_retry_delay()
+                        wait_seconds = min(remaining, retry_delay) if retry_delay is not None else remaining
                         if stop_event is not None:
                             wait_seconds = min(wait_seconds, 1.0)
                         changed_paths = watcher.wait(
@@ -1999,6 +2041,7 @@ def _run_reconciliation_fallback(
                 and idle_scheduler is not None
                 and idle_queue is not None
                 and not submitted_jobs.has_queued()
+                and queue.next_retry_delay() is None
             ):
                 if _render_next_idle(
                     cfg,
@@ -2013,6 +2056,9 @@ def _run_reconciliation_fallback(
                     _update_idle_status(idle_queue, runtime)
                     continue
             delay = reconcile_interval - (now - last_reconcile)
+            retry_delay = queue.next_retry_delay()
+            if retry_delay is not None:
+                delay = min(delay, retry_delay)
             wait_seconds = min(delay, 1.0) if stop_event is not None else delay
             if submitted_jobs is not None and submitted_jobs.wait(wait_seconds):
                 continue
@@ -2725,7 +2771,9 @@ def main(argv: list[str] | None = None) -> int:
                     raise OSError(
                         f"deployment transaction requires recovery: {journal}"
                     )
-                runtime.ready()
+                if not _await_render_readiness(cfg, runtime, stop_event, idle_output_dir):
+                    runtime.stopping()
+                    return 130
                 _wait_for_deployment_start(stop_event)
                 if submitted_jobs is None or idle_queue is None:
                     raise RuntimeError("service mode requires persistent queues")
