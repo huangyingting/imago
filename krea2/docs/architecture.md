@@ -644,6 +644,13 @@ sampling overrides and translated hint keys). Shared finish specs live in
 conditioning/denoise contracts and reuse shared finish specs. Unknown known
 checkpoint architectures without a registered backend fail explicitly.
 
+Studio previews the backend's `render_graph` and `finish_graph` as a typed
+node/port diagram: external inputs, shared outputs, and explicit fan-in edges
+such as ColorMatch (`source` + `redraw`) and blend (`base` + `seedvr2`). The
+finish graph's external base/conditioning ports connect to the render graph;
+fan-out is represented when multiple consumers reference the same output.
+The diagram is read-only; arbitrary graph editing is not exposed.
+
 `GET /v1/capabilities` returns model policies and typed finish ports.
 `POST /v1/generation/validate` (alias `/v1/plans/preview`) compiles the same job
 request used by submission without persisting a job or loading models. Generic
