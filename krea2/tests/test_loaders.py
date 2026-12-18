@@ -40,6 +40,35 @@ def _install_fake_spandrel(monkeypatch, descriptor):
     monkeypatch.setitem(sys.modules, "spandrel", module)
 
 
+def test_provisioned_girlslike_catalog_matches_all_pinned_weights():
+    import yaml
+
+    root = Path(__file__).resolve().parents[2] / "worker-provisioning"
+    catalog = root / "lora-catalog" / "characters"
+    collection = json.loads((catalog / ".krea2-collection.json").read_text())
+    metadata = json.loads((catalog / ".krea2-metadata.json").read_text())
+    models = yaml.safe_load((root / "models.yml").read_text())["comfyui_lora_assets"]
+    items = {i["id"]: i for i in collection["items"] if i.get("category") == "GirlsLike"}
+    hints = {i["id"]: i for i in metadata["items"]}
+    pinned = {i["destination"]: i for i in models if i.get("destination", "").startswith("loras/characters/girlslike-")}
+    assert len(items) == len(pinned) == 106
+    assert set(items) <= set(hints)
+    assert {"jang-wonyoung", "shin-yu-na", "shuhua", "yu-ji-min", "ayxuan", "zxt"} <= set(items)
+    for identifier, item in items.items():
+        hint = hints[identifier]
+        model = pinned[f"loras/characters/{item['path']}"]
+        assert model["sha256"] == hint["source"]["sha256"]
+        assert 50_000_000 < model["size_bytes"] < 100_000_000
+        assert model["url"].endswith(hint["source"]["original_filename"])
+        assert hint["trigger_policy"] == "required_one"
+        assert len(hint["trigger_words"]) == 1
+    assert hints["jang-wonyoung"]["trigger_words"] == ["JangWonyoung"]
+    assert hints["shin-yu-na"]["trigger_words"] == ["ShinYuNa"]
+    assert hints["shuhua"]["trigger_words"] == ["Shuhua"]
+    assert hints["yu-ji-min"]["trigger_words"] == ["YuJiMin"]
+    assert hints["ayxuan"]["trigger_words"] == ["安以轩"]
+
+
 def test_model_names_resolve_under_configured_root():
     assert loaders.resolve_model("vae", "image.safetensors", "/srv/models") == (
         "/srv/models/vae/image.safetensors"
