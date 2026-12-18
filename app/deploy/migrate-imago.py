@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import struct
 import subprocess
+import sys
 import tempfile
 import tomllib
 import zlib
@@ -31,8 +32,16 @@ STATE_NAMES = {
 }
 
 LEGACY_SERVICE = "krea2pipe.service"
+TRAINING_SERVICE = "lora-training.service"
+QUEUE_TIMER = "krea2-queue-stop.timer"
 SYSTEMD_DIRECTORY = Path("/etc/systemd/system")
 LEGACY_SERVICE_DRIVER = Path("/usr/local/libexec/krea2pipe-service")
+JOB_DATABASES = (".imago-submitted-job-queue.sqlite3", ".imago-idle-job-queue.sqlite3")
+JOB_JSON_COLUMNS = {
+    "submitted_jobs": ("job_id", ("request_json", "result_json")),
+    "comparison_runs": ("run_id", ("run_json",)),
+    "comparison_reviews": ("run_id", ("review_json",)),
+}
 
 
 def move(source: Path, target: Path, dry: bool) -> None:
@@ -178,8 +187,92 @@ def source_identity(patterns: list[str]) -> bytes:
     return hashlib.blake2b(json.dumps({"sources": patterns}, sort_keys=True, ensure_ascii=False).encode(), digest_size=16).digest()
 
 
-def migrate_source_queue(state: Path, source: Path, target: Path, config: Path, dry: bool) -> None:
+def relocate_path(value: str, mappings: list[tuple[Path, Path]]) -> str:
+    for old, new in mappings:
+        if value == str(old) or value.startswith(str(old) + "/"):
+            return str(new) + value[len(str(old)):]
+    return value
+
+
+def relocate_json(value: object, mappings: list[tuple[Path, Path]], key: str = "") -> object:
+    if isinstance(value, str):
+        if key in {"path", "paths", "file", "files", "image", "images", "source", "target", "reference", "references", "output", "outputs"} or key.endswith(("_dir", "_root", "_path", "_file", "_image")):
+            return relocate_path(value, mappings)
+        return value
+    if isinstance(value, list):
+        return [relocate_json(item, mappings, key) for item in value]
+    if isinstance(value, dict):
+        return {name: relocate_json(item, mappings, name) for name, item in value.items()}
+    return value
+
+
+def rewrite_config_text(text: str, mappings: list[tuple[Path, Path]]) -> str:
+    for old, new in mappings:
+        text = re.sub(re.escape(str(old)) + r"(?=$|[^A-Za-z0-9_.-])", lambda _: str(new), text)
+    return text.replace("krea2pipe", "imago").replace("Krea2Pipe", "Imago")
+
+
+def remap_source_pattern(value: str, mappings: list[tuple[Path, Path]]) -> str:
+    excluded = value.startswith("!")
+    path = value[1:] if excluded else value
+    return ("!" if excluded else "") + relocate_path(path, mappings)
+
+
+def source_tables(db: sqlite3.Connection) -> tuple[str, str]:
+    names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "source_files" not in names:
+        raise ValueError("source queue schema is unsupported: source_files is missing")
+    prompts = "source_prompts" if "source_prompts" in names else "queue_prompts" if "queue_prompts" in names else ""
+    completions = "source_prompt_completions" if "source_prompt_completions" in names else "completed_prompts" if "completed_prompts" in names else ""
+    if not prompts or not completions:
+        raise ValueError("source queue schema is unsupported: prompt or completion table is missing")
+    return prompts, completions
+
+
+def migrate_job_queues(state: Path, mappings: list[tuple[Path, Path]], dry: bool) -> dict[str, int]:
+    counts = {}
+    for name in JOB_DATABASES:
+        database = state / name
+        if not database.exists():
+            database = next((state / old for old, new in STATE_NAMES.items() if new == name and (state / old).exists()), database)
+        if not database.exists():
+            continue
+        db = sqlite3.connect(f"file:{database}?mode=ro" if dry else database, uri=dry, timeout=30)
+        try:
+            if not dry:
+                db.execute("BEGIN IMMEDIATE")
+            for table, (identifier, columns) in JOB_JSON_COLUMNS.items():
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                    continue
+                for row in db.execute(f"SELECT {identifier}, {', '.join(columns)} FROM {table}"):
+                    changed = []
+                    for content in row[1:]:
+                        if content is None:
+                            changed.append(None)
+                            continue
+                        parsed = json.loads(content)
+                        relocated = relocate_json(parsed, mappings)
+                        changed.append(json.dumps(relocated, ensure_ascii=False) if relocated != parsed else content)
+                    if tuple(changed) != row[1:]:
+                        counts[f"{name}:{table}"] = counts.get(f"{name}:{table}", 0) + 1
+                        if not dry:
+                            assignment = ", ".join(f"{column}=?" for column in columns)
+                            db.execute(f"UPDATE {table} SET {assignment} WHERE {identifier}=?", (*changed, row[0]))
+            if not dry:
+                db.commit()
+        except BaseException:
+            if not dry:
+                db.rollback()
+            raise
+        finally:
+            db.close()
+    return counts
+
+
+def migrate_source_queue(state: Path, source: Path, target: Path, config: Path, dry: bool, historical: list[str] | None = None, report: bool = True) -> None:
     database = state / ".imago-source-queue.sqlite3"
+    if not database.exists():
+        database = next((state / old for old, new in STATE_NAMES.items() if new == database.name and (state / old).exists()), database)
     if not database.exists():
         return
     patterns = []
@@ -189,69 +282,84 @@ def migrate_source_queue(state: Path, source: Path, target: Path, config: Path, 
     variants = [str(source / "prompts"), str(source / "prompts" / "**" / "*.txt")]
     new_variants = [str(target / "prompts"), str(target / "prompts" / "**" / "*.txt")]
     if isinstance(patterns, list) and patterns:
-        variants.append(tuple(str(value).replace(str(target), str(source)) for value in patterns))
-        new_variants.append(tuple(patterns))
+        variants.append(tuple(remap_source_pattern(str(value), [(target, source)]) for value in patterns))
+        new_variants.append(tuple(remap_source_pattern(str(value), [(source, target)]) for value in patterns))
+    for value in historical or []:
+        variants.append(value)
+        new_variants.append(remap_source_pattern(value, [(source, target)]))
+    if historical and len(historical) > 1:
+        variants.append(tuple(historical))
+        new_variants.append(tuple(remap_source_pattern(value, [(source, target)]) for value in historical))
     mappings = {}
     for old, new in zip(variants, new_variants):
         old = [old] if isinstance(old, str) else list(old)
         new = [new] if isinstance(new, str) else list(new)
         mappings[source_identity(old)] = source_identity(new)
-    if dry:
-        print(f"source queue identities: {len(mappings)}")
-        return
-    db = sqlite3.connect(database, timeout=30)
+    db = sqlite3.connect(f"file:{database}?mode=ro" if dry else database, uri=dry, timeout=30)
     try:
         with db:
+            prompts, _ = source_tables(db)
             existing = {row[0] for row in db.execute("SELECT DISTINCT source_id FROM source_files")}
             for old, new in mappings.items():
                 if old not in existing or old == new:
                     continue
                 if new in existing:
-                    if db.execute("SELECT COUNT(*) FROM source_prompts q JOIN source_prompt_completions c USING(prompt_id) WHERE q.source_id=?", (new,)).fetchone()[0]:
-                        raise ValueError("both source queue identities contain completed work")
-                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='source_prompt_retries'").fetchone():
-                        if db.execute("SELECT 1 FROM source_prompt_retries WHERE source_id=? LIMIT 1", (new,)).fetchone():
-                            raise ValueError("both source queue identities contain retry work")
-                    db.execute("DELETE FROM source_prompts WHERE source_id=?", (new,))
-                    db.execute("DELETE FROM source_files WHERE source_id=?", (new,))
+                    raise ValueError("both source queue identities exist; refusing to overwrite either history")
+                if dry and report:
+                    print(f"source queue identity: {old.hex()} -> {new.hex()}")
+                if dry:
+                    continue
                 db.execute("UPDATE source_files SET source_id=? WHERE source_id=?", (new, old))
-                db.execute("UPDATE source_prompts SET source_id=? WHERE source_id=?", (new, old))
+                db.execute(f"UPDATE {prompts} SET source_id=? WHERE source_id=?", (new, old))
                 if db.execute("SELECT 1 FROM sqlite_master WHERE name='source_prompt_retries'").fetchone():
                     db.execute("UPDATE source_prompt_retries SET source_id=? WHERE source_id=?", (new, old))
             for old_path, file_id in db.execute("SELECT path,file_id FROM source_files").fetchall():
                 if old_path.startswith(str(source) + "/"):
+                    if dry:
+                        continue
                     db.execute("UPDATE source_files SET path=? WHERE file_id=?", (str(target) + old_path[len(str(source)):], file_id))
+            if dry and report:
+                old_paths = db.execute("SELECT COUNT(*) FROM source_files WHERE substr(path,1,?)=?", (len(str(source)) + 1, str(source) + "/")).fetchone()[0]
+                if old_paths:
+                    print(f"source queue paths: {old_paths}")
     finally:
         db.close()
 
 
-def stop_legacy_service(dry: bool) -> bool:
-    unit = SYSTEMD_DIRECTORY / LEGACY_SERVICE
+def service_present(name: str) -> bool:
+    unit = SYSTEMD_DIRECTORY / name
     exists = unit.exists() or unit.is_symlink()
     if exists:
-        if dry:
-            print(f"service: stop and disable {LEGACY_SERVICE}")
-            return True
-        subprocess.run(["systemctl", "disable", "--now", LEGACY_SERVICE], check=True)
         return True
-    status = subprocess.run(
-        ["systemctl", "is-active", "--quiet", LEGACY_SERVICE],
-        check=False,
-    )
+    status = subprocess.run(["systemctl", "is-active", "--quiet", name], check=False)
     if status.returncode == 0:
-        if dry:
-            print(f"service: stop {LEGACY_SERVICE}")
-        else:
-            subprocess.run(["systemctl", "stop", LEGACY_SERVICE], check=True)
         return True
     if status.returncode not in (3, 4):
         status.check_returncode()
     return False
 
 
-def remove_legacy_service(dry: bool, was_present: bool) -> None:
-    unit = SYSTEMD_DIRECTORY / LEGACY_SERVICE
-    paths = (unit, LEGACY_SERVICE_DRIVER)
+def stop_service(name: str, dry: bool) -> bool:
+    unit = SYSTEMD_DIRECTORY / name
+    exists = unit.exists() or unit.is_symlink()
+    if exists:
+        if dry:
+            print(f"service: stop and disable {name}")
+            return True
+        subprocess.run(["systemctl", "disable", "--now", name], check=True)
+        return True
+    if service_present(name):
+        if dry:
+            print(f"service: stop {name}")
+        else:
+            subprocess.run(["systemctl", "stop", name], check=True)
+        return True
+    return False
+
+
+def remove_service(name: str, dry: bool, was_present: bool, driver: Path | None = None) -> None:
+    unit = SYSTEMD_DIRECTORY / name
+    paths = (unit, driver) if driver is not None else (unit,)
     existing = [path for path in paths if path.exists() or path.is_symlink()]
     if not existing and not was_present:
         return
@@ -266,29 +374,123 @@ def remove_legacy_service(dry: bool, was_present: bool) -> None:
     subprocess.run(["systemctl", "daemon-reload"], check=True)
 
 
-def migrate(args) -> None:
-    source, target = args.source.resolve(), args.target.resolve()
+def install_training_service(config: Path, python: Path, start: bool, dry: bool) -> None:
+    script = Path(__file__).resolve().parents[1] / "training" / "queue_service.py"
+    command = [str(python), str(script), "install", "--config", str(config), "--python", str(python)]
+    if start:
+        command.append("--start")
+    if dry:
+        print(f"training service: {' '.join(command)}")
+    else:
+        subprocess.run(command, check=True)
+
+
+def path_mappings(args, source: Path, target: Path) -> list[tuple[Path, Path]]:
+    return sorted([
+        (source, target),
+        (args.training_source.resolve(), args.training_target.resolve()),
+        (args.checkout_source.resolve(), args.checkout_target.resolve()),
+        (args.queue_state_source.resolve(), args.queue_state_target.resolve()),
+    ], key=lambda item: len(str(item[0])), reverse=True)
+
+
+def config_path(root: Path) -> Path | None:
+    for name in ("imago.toml", "krea2pipe.toml"):
+        path = root / name
+        if path.exists():
+            if path.is_symlink():
+                raise ValueError(f"configuration must be a regular file: {path}")
+            return path
+    return None
+
+
+def preflight(args, source: Path, target: Path, mappings: list[tuple[Path, Path]]) -> None:
     if source == target:
         raise ValueError("source and target must differ")
     if source.exists() and target.exists():
         raise ValueError(f"both {source} and {target} exist; refusing to merge")
     if not source.exists() and not target.exists():
         raise ValueError(f"neither {source} nor {target} exists")
-    legacy_service_present = False
+    for old, new in mappings:
+        if old == source:
+            continue
+        if old.exists() and new.exists():
+            raise ValueError(f"both {old} and {new} exist")
+    root = source if source.exists() else target
+    state = root / "state"
+    for old, new in STATE_NAMES.items():
+        old_path, new_path = state / old, state / new
+        if old_path.exists() and new_path.exists() and old_path != new_path:
+            if old_path.is_file() and new_path.is_file() and old_path.read_bytes() == new_path.read_bytes():
+                continue
+            raise ValueError(f"migration conflict: both {old_path} and {new_path} exist")
+    old_config, new_config = root / "krea2pipe.toml", root / "imago.toml"
+    if old_config.is_symlink() or new_config.is_symlink():
+        raise ValueError("configuration must be a regular file")
+    if old_config.exists() and new_config.exists():
+        old_text = rewrite_config_text(old_config.read_text(encoding="utf-8"), mappings)
+        new_text = rewrite_config_text(new_config.read_text(encoding="utf-8"), mappings)
+        if old_text != new_text:
+            raise ValueError(f"migration conflict: both {old_config} and {new_config} contain different configuration")
+    if args.start_training_service and args.training_config is None:
+        raise ValueError("--start-training-service requires --training-config")
+    if args.skip_service and args.training_config is not None:
+        raise ValueError("--training-config cannot be combined with --skip-service")
+    if args.training_config is not None:
+        path = args.training_config.resolve()
+        old_path = Path(relocate_path(str(path), [(args.training_target.resolve(), args.training_source.resolve())]))
+        if not path.is_file() and not old_path.is_file():
+            raise ValueError(f"training configuration does not exist: {path}")
+    if not args.dry_run and state.exists():
+        config = config_path(root)
+        migrate_job_queues(state, mappings, True)
+        migrate_source_queue(state, source, target, config or target / "imago.toml", True, args.source_patterns, report=False)
+
+
+def preview(args, source: Path, target: Path, mappings: list[tuple[Path, Path]]) -> None:
+    root = source if source.exists() else target
+    print(f"data: {source} -> {target}")
+    for old, new in mappings:
+        if old == source:
+            continue
+        print(f"path: {old} -> {new}{' (present)' if old.exists() or new.exists() else ''}")
+    config = config_path(root)
+    if config is not None:
+        original = config.read_text(encoding="utf-8")
+        changed = rewrite_config_text(original, mappings)
+        if changed != original or config.name == "krea2pipe.toml":
+            print(f"configuration: {config} -> {target / 'imago.toml'}")
+    state = root / "state"
+    if state.exists():
+        for old, new in STATE_NAMES.items():
+            if (state / old).exists():
+                print(f"state: {old} -> {new}")
+        for name, count in migrate_job_queues(state, mappings, True).items():
+            print(f"job queue paths: {name}: {count}")
+        migrate_source_queue(state, source, target, config or target / "imago.toml", True, args.source_patterns)
+    if not args.skip_images:
+        for directory in (root / "media" / "source", root / "media" / "jobs", root / "media" / "idle"):
+            if directory.exists():
+                count = sum(1 for path in directory.rglob("*") if path.is_file() and not path.is_symlink() and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"})
+                print(f"images: {directory}: {count}")
+    if args.training_config is not None:
+        install_training_service(args.training_config, args.training_python, args.start_training_service, True)
+
+
+def migrate(args) -> None:
+    source, target = args.source.resolve(), args.target.resolve()
+    mappings = path_mappings(args, source, target)
+    preflight(args, source, target, mappings)
+    services = {}
     if not args.skip_service:
-        legacy_service_present = stop_legacy_service(args.dry_run)
+        for name in (LEGACY_SERVICE, TRAINING_SERVICE, QUEUE_TIMER):
+            services[name] = stop_service(name, args.dry_run)
     if args.dry_run:
-        print(f"data: {source} -> {target}")
-        print(f"training: {args.training_source} -> {args.training_target}")
-        if source.exists():
-            for old, new in STATE_NAMES.items():
-                if (source / "state" / old).exists(): print(f"state: {old} -> {new}")
+        preview(args, source, target, mappings)
         if not args.skip_service:
-            remove_legacy_service(args.dry_run, legacy_service_present)
+            for name, present in services.items():
+                remove_service(name, True, present, LEGACY_SERVICE_DRIVER if name == LEGACY_SERVICE else None)
         return
-    if not args.skip_service and source.exists():
-        subprocess.run(["systemctl", "disable", "--now", "lora-training.service"], check=False)
-        subprocess.run(["systemctl", "disable", "--now", "krea2-queue-stop.timer"], check=False)
     raid_old, raid_new = Path("/dev/md/krea2-data"), Path("/dev/md/imago-data")
     if source == Path("/data/krea2") and raid_old.exists() and not raid_new.exists() and not args.dry_run:
         raid_new.symlink_to(raid_old)
@@ -306,9 +508,14 @@ def migrate(args) -> None:
     new_config = target / "imago.toml"
     if old_config.exists():
         text = old_config.read_text(encoding="utf-8")
-        text = text.replace(str(args.training_source), str(args.training_target)).replace(str(source), str(target)).replace("krea2pipe", "imago").replace("Krea2Pipe", "Imago")
+        text = rewrite_config_text(text, mappings)
         replace(old_config, text.encode(), args.dry_run)
         move(old_config, new_config, args.dry_run)
+    if new_config.exists():
+        text = new_config.read_text(encoding="utf-8")
+        changed = rewrite_config_text(text, mappings)
+        if changed != text:
+            replace(new_config, changed.encode(), args.dry_run)
     state = target / "state"
     if state.exists():
         for old, new in STATE_NAMES.items():
@@ -329,7 +536,8 @@ def migrate(args) -> None:
             if data.get("queue_database") == ".krea2pipe-idle-job-queue.sqlite3":
                 data["queue_database"] = ".imago-idle-job-queue.sqlite3"
                 replace(idle_state, (json.dumps(data, separators=(",", ":")) + "\n").encode(), args.dry_run)
-        migrate_source_queue(state, source, target, new_config, args.dry_run)
+        migrate_source_queue(state, source, target, new_config, args.dry_run, args.source_patterns)
+        migrate_job_queues(state, mappings, args.dry_run)
     for old, new in ((args.training_source, args.training_target), (args.checkout_source, args.checkout_target), (args.queue_state_source, args.queue_state_target)):
         if old.exists() and new.exists():
             raise ValueError(f"both {old} and {new} exist")
@@ -372,7 +580,10 @@ def migrate(args) -> None:
                     except (ValueError, KeyError):
                         continue
     if not args.skip_service:
-        remove_legacy_service(args.dry_run, legacy_service_present)
+        for name, present in services.items():
+            remove_service(name, False, present, LEGACY_SERVICE_DRIVER if name == LEGACY_SERVICE else None)
+    if args.training_config is not None:
+        install_training_service(args.training_config.resolve(), args.training_python, args.start_training_service, False)
 
 
 def main() -> int:
@@ -386,6 +597,10 @@ def main() -> int:
     parser.add_argument("--checkout-target", type=Path, default=Path("/data/imago-source"))
     parser.add_argument("--queue-state-source", type=Path, default=Path("/var/lib/krea2-queue-stop"))
     parser.add_argument("--queue-state-target", type=Path, default=Path("/var/lib/imago-queue-stop"))
+    parser.add_argument("--source-pattern", dest="source_patterns", action="append", default=[], help="historical source pattern; repeat for a combined configuration")
+    parser.add_argument("--training-config", type=Path, help="install imago-training.service using this migrated queue configuration")
+    parser.add_argument("--training-python", type=Path, default=Path("/usr/bin/python3.12") if Path("/usr/bin/python3.12").exists() else Path(sys.executable))
+    parser.add_argument("--start-training-service", action="store_true", help="start the training queue after installing it")
     parser.add_argument("--skip-service", action="store_true")
     parser.add_argument("--skip-images", action="store_true")
     parser.add_argument("--dry-run", action="store_true")

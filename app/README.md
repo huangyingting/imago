@@ -24,9 +24,10 @@ also accepted, and no conversion or external workflow runtime is required.
 ## Quick start
 
 From the monorepo root, run `setup-dev.ps1` once and activate the root `.venv`.
-Then:
+Then run the application from `app/`:
 
 ```bash
+cd app
 imago --help
 
 # generate, edit, and use a complete TOML configuration
@@ -41,8 +42,8 @@ imago --config imago.toml --prompt \
   "a red fox in a misty pine forest at dawn"
 ```
 
-For a standalone checkout of `krea2`, `uv sync` and `uv run` continue to work
-normally with a project-local environment.
+For a standalone checkout of `app/`, `uv sync` and `uv run` work with a
+project-local environment.
 
 ### MOSS-Image-SFT
 
@@ -54,7 +55,7 @@ Krea-compatible weights or an external workflow wrapper. Existing Krea defaults 
 Install the pinned official bundle (about 26 GiB) with:
 
 ```bash
-cd krea2
+cd app
 uv sync
 uv run python tools/download_moss_image.py --model-root /data/ComfyUI/models
 ```
@@ -2915,11 +2916,11 @@ The tool surface is intentionally limited to generation and retrieval:
 
 | Purpose | MCP tool |
 | --- | --- |
-| Submit one constrained Base-only generation | `krea2_generate` |
-| Poll compact generation state | `krea2_get_generation` |
-| Retrieve that job's preview or full image | `krea2_get_generation_image` |
+| Submit one constrained Base-only generation | `imago_generate` |
+| Poll compact generation state | `imago_get_generation` |
+| Retrieve that job's preview or full image | `imago_get_generation_image` |
 
-`krea2_generate` requires only `prompt`. `aspect_ratio` defaults to `1:1` and
+`imago_generate` requires only `prompt`. `aspect_ratio` defaults to `1:1` and
 accepts integer ratios from `1:4` through `4:1`, such as `3:2`, `4:3`, or
 `16:9`. `scale_factor` is simple base-resolution math: `1` (the default) fixes
 the long edge at 1024, while `2` fixes it at 2048; the short edge follows the
@@ -2933,8 +2934,8 @@ model, LoRA, reference, or enhancement profile. An MCP-enabled service requires
 `batch-size = 1`; disable MCP before configuring larger native batches.
 
 Generation creation returns a compact durable job ID rather than waiting for
-GPU work. Poll `krea2_get_generation` until `image_ready` is true, then pass
-the same job ID to `krea2_get_generation_image`; callers never need an image
+GPU work. Poll `imago_get_generation` until `image_ready` is true, then pass
+the same job ID to `imago_get_generation_image`; callers never need an image
 catalog ID. `preview` defaults to a 1024 px WebP thumbnail and accepts
 `max_side` from 128 to 2048; `full` returns the original PNG, JPEG, or WebP.
 Raw preview and full-image responses are capped at 8 MiB and 32 MiB
@@ -2972,17 +2973,17 @@ VS Code with GitHub Copilot can keep the API key in a password input:
   "inputs": [
     {
       "type": "promptString",
-      "id": "krea2-api-key",
-      "description": "Krea2 MCP API key",
+      "id": "imago-api-key",
+      "description": "Imago MCP API key",
       "password": true
     }
   ],
   "servers": {
-    "krea2": {
+    "imago": {
       "type": "http",
-      "url": "https://krea2.example.com/mcp",
+      "url": "https://imago.example.com/mcp",
       "headers": {
-        "X-Api-Key": "${input:krea2-api-key}"
+        "X-Api-Key": "${input:imago-api-key}"
       }
     }
   }
@@ -2992,9 +2993,9 @@ VS Code with GitHub Copilot can keep the API key in a password input:
 Claude Code accepts the same remote endpoint:
 
 ```bash
-claude mcp add --transport http krea2 https://krea2.example.com/mcp \
+claude mcp add --transport http imago https://imago.example.com/mcp \
   --header "X-Api-Key: $IMAGO_MCP_API_KEY"
-claude mcp get krea2
+claude mcp get imago
 ```
 
 Cursor uses the equivalent user-global `~/.cursor/mcp.json`; keep the file out
@@ -3003,8 +3004,8 @@ of repositories when it contains a literal API key:
 ```json
 {
   "mcpServers": {
-    "krea2": {
-      "url": "https://krea2.example.com/mcp",
+    "imago": {
+      "url": "https://imago.example.com/mcp",
       "headers": {
         "X-Api-Key": "REPLACE_WITH_API_KEY"
       }
@@ -3023,7 +3024,7 @@ curl --fail-with-body http://127.0.0.1:8790/mcp \
 ```
 
 A successful JSON-RPC result proves the transport process is live;
-`krea2_get_generation` additionally proves MCP can reach the worker API when
+`imago_get_generation` additionally proves MCP can reach the worker API when
 called with a returned job ID.
 
 ### Image formats and reproducibility metadata

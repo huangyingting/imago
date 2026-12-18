@@ -3,7 +3,7 @@
 This component will automate creation and configuration of Krea 2 worker VMs.
 It stays separate from the application and monitor so each has one owner:
 
-- `infra/` creates Azure worker resources such as the VM, data disks, network,
+- `azure/` creates Azure worker resources such as the VM, data disks, network,
   and managed identity.
 - `ansible/` configures the Linux guest over SSH: build dependencies, CUDA,
   RAID and `/data`, developer tools, Zsh, Caddy, ComfyUI,
@@ -52,7 +52,7 @@ installer, and Caddy DNS/TLS/authentication policy by the operator.
 
 ## Current scaffold
 
-`infra/main.bicep` creates a regional, non-zonal worker with:
+`azure/main.bicep` creates a regional, non-zonal worker with:
 
 - Spot priority, `Deallocate` eviction policy, and no maximum-price cap beyond
   the pay-as-you-go price.
@@ -80,7 +80,7 @@ Deploy from PowerShell, choosing the region and VM size:
 $civitaiToken = Read-Host 'Civitai API token' -AsSecureString
 $huggingFaceToken = Read-Host 'Hugging Face read token' -AsSecureString
 
-.\infra\infra\deploy.ps1 `
+.\infra\azure\deploy.ps1 `
   -SubscriptionId '<subscription-id>' `
   -ResourceGroup 'rg-imago-worker' `
   -Location 'southeastasia' `
@@ -142,7 +142,7 @@ The profile requires a trusted public CIDR and securely prompts for the Civitai
 token unless `-SkipModelDownloads` or `-SkipGuestConfiguration` is selected:
 
 ```powershell
-.\infra\infra\deploy-aiid.ps1 `
+.\infra\azure\deploy-aiid.ps1 `
   -SshSourceAddressPrefix '203.0.113.10/32'
 ```
 
@@ -164,7 +164,7 @@ if necessary:
 ```powershell
 az login --tenant 421196fc-d252-4284-a460-122585d24c36 --use-device-code
 az account list --query "[].{name:name,id:id,tenant:tenantId}" -o table
-.\infra\infra\deploy-mlid.ps1 `
+.\infra\azure\deploy-mlid.ps1 `
   -SshSourceAddressPrefix '203.0.113.10/32' `
   -SkipModelDownloads
 ```
@@ -197,7 +197,7 @@ Run the profile after authenticating to tenant
 `952b8271-3fdc-4bb4-8ee9-37ffdd25d73e`:
 
 ```powershell
-.\infra\infra\deploy-aisea2.ps1 `
+.\infra\azure\deploy-aisea2.ps1 `
   -SshSourceAddressPrefix '203.0.113.10/32'
 ```
 
@@ -225,7 +225,7 @@ authentication. It securely prompts for the Civitai token unless
 Run the profile after confirming current H100 Spot quota and capacity:
 
 ```powershell
-.\infra\infra\deploy-aimy.ps1
+.\infra\azure\deploy-aimy.ps1
 ```
 
 The all-address SSH rule is an intentional operational exception and relies on
@@ -246,7 +246,7 @@ Run the profile after confirming the active Azure identity, current H100 Spot
 quota and capacity, and ownership of the configured key files:
 
 ```powershell
-.\infra\infra\deploy-mlmy.ps1
+.\infra\azure\deploy-mlmy.ps1
 ```
 
 As with AIMY, narrow the SSH source CIDR when practical. The profile prompts

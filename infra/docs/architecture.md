@@ -27,7 +27,7 @@ flowchart LR
 
 ### Azure infrastructure
 
-`infra/main.bicep` creates regional, non-zonal resources:
+`infra/azure/main.bicep` creates regional, non-zonal resources:
 
 - a Standard static public IP;
 - a `10.44.0.0/16` VNet and `10.44.0.0/24` worker subnet;

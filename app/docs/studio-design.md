@@ -5,12 +5,11 @@ Studio is a capability-driven workbench, not a collection of model-specific page
 ## Layout
 
 - **Input canvas:** prompt, recipe, input assets and submission. It remains the primary action surface.
-- **Program:** the live, read-only backend plan. Show typed inputs, outputs, fan-in and fan-out. Select a node to reveal its inspector.
-- **Inspector:** selected stage controls, grouped in processing order: conditioning, base render, review, upscale/blend, finishing, delivery.
-- Desktop uses two columns: a wide input/program workspace and a consistent inspector. Place the compact program above the prompt so the flow is visible without competing with the editor. At 981–1199px retain that order with a narrower workspace; at 980px and below stack input, program and inspector, with page scrolling rather than nested panels.
-- Keep the original paper, graphite and deep-green palette and shared typography tokens. Do not introduce separate Studio font sizes or color overrides. The process navigator lives in the graph; do not duplicate it in the inspector.
+- **Inspector:** grouped generation controls, followed by guidance, styles and adapters, negative prompt, checks, image processing, enhancements and saving.
+- Desktop uses two columns: a wide input workspace and a consistent inspector. At 981–1199px retain that order with a narrower workspace; at 980px and below stack input and inspector, with page scrolling rather than nested panels.
+- Keep the original paper, graphite and deep-green palette and shared typography tokens. Do not introduce separate Studio font sizes or color overrides. The UI does not display a processing-flow panel or graph.
 
-Use `StudioWorkbench` for the shell, `ProgramPanel` for plan state, `PipelineGraph` for typed connections, `StudioField` for labels/errors/hints, `StudioDisclosure` for advanced settings, and the shared `Select` for choices. Do not add model-name conditionals to these components. New capabilities are declared by the backend and rendered by the existing controls.
+Use `StudioWorkbench` for the shell, `StudioField` for labels/errors/hints, `StudioDisclosure` for advanced settings, and the shared `Select` for choices. Do not add model-name conditionals to these components. New capabilities are declared by the backend and rendered by the existing controls.
 
 ## Tokens and interaction
 
@@ -18,7 +17,7 @@ Use `StudioWorkbench` for the shell, `ProgramPanel` for plan state, `PipelineGra
 - Short controls use inline `StudioField` rows with aligned labels. Guidance belongs in the label tooltip plus an `aria-describedby` target, not permanent prose under every field.
 - Use a single primary action for submission. Preview, describe and secondary actions use secondary buttons. Do not create separate visual button systems per feature.
 - Errors use the shared field error pattern and a concise summary. Unsupported combinations explain why and which dependency is missing; never silently clear an incompatible input.
-- Keep keyboard focus, visible focus rings, `aria-expanded`/`aria-controls`, and screen-reader descriptions. Graph edges are decorative; their source, target and port are also exposed as text.
+- Keep keyboard focus, visible focus rings, `aria-expanded`/`aria-controls`, and screen-reader descriptions.
 
 ## State and data
 
@@ -26,7 +25,7 @@ Use `StudioWorkbench` for the shell, `ProgramPanel` for plan state, `PipelineGra
 - Output processing has a type and independently editable parameters. The type is determined by the enabled model-upscale, tiled-redraw, SeedVR2 and blend stages; ColorMatch is optional within tiled redraw, and DLSS and stage seeds are independent. The wire field `enhancement.preset` identifies the type, and `revision` selects its initial parameter defaults. A configured or edited value (for example 25% conventional detail instead of 40%) does not change the type. Custom only means that the enabled primary stages have no named type. Selecting a type loads its parameter defaults.
 - The inspector remembers expanded advanced controls and each Human/Image category's Show all and Extreme range switches in this browser. These are display preferences, not generation settings; selected adapters remain visible even when Show all is off.
 - `Program v2` is the immutable backend plan: render and finish nodes share one graph and explicit external ports. The API returns it with `program_graph`; legacy `render_graph` and `finish_graph` remain for older clients. Model selection stays in the inspector; the model catalog API is diagnostic and is not a duplicate selector.
-- `/v1/program/preview` may compile an empty prompt for structural preview without enqueueing. Live Studio previews are automatic, debounced and cancellable; there is no duplicate manual preview button. A failed preview does not submit a job or discard the draft.
+- `/v1/program/preview` is an explicit API for structural preview without enqueueing. Studio does not automatically preview or render a processing-flow panel; generation remains the only primary action.
 - Recipes and durable jobs remain compatible. New stage controls should map to typed program fields rather than adding ad-hoc flags to the shell.
 
 ## Extension checklist
