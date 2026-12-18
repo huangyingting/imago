@@ -1275,6 +1275,286 @@ comfyui_lora_assets:
     size_bytes: 58769864
     sha256: 213dcea9411f9b4947f46ed409baedc3002272df1cb8a17ac2d49216281f5044
 
+  - name: "GirlsLike An Yixuan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_ayxuan.safetensors
+    destination: loras/characters/girlslike-ayxuan__v1.0.0.safetensors
+    size_bytes: 58769872
+    sha256: c422408fb3c47b382f6d9120b8f7673c22e0d21236b77604d03c713844c233ac
+
+  - name: "GirlsLike Chen Hong character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_ch.safetensors
+    destination: loras/characters/girlslike-ch__v1.0.0.safetensors
+    size_bytes: 58769848
+    sha256: 56ffe03507512388e69c88cb5d0f621aac4974d6805bcc289d1c3a0cb14c12ba
+
+  - name: "GirlsLike Chen Shu character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_chshu.safetensors
+    destination: loras/characters/girlslike-chshu__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: eaced9336e47a77f7a0ca06d356d11bed149eff722f585312f2e3641fb39f007
+
+  - name: "GirlsLike Chen Haoyu character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_chy.safetensors
+    destination: loras/characters/girlslike-chy__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: d52cdc5b36f452cbcab7f0cdd0cda47f6989dd6e5f1ada01db5c0e4ae7e2bfb3
+
+  - name: "GirlsLike Chen Yanxi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_cyx.safetensors
+    destination: loras/characters/girlslike-cyx__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: e63a94025f0d432137e20dcd0617a89b039a8ea09f67fb269cfbe8dcf385697a
+
+  - name: "GirlsLike Guo Biting character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_gbt.safetensors
+    destination: loras/characters/girlslike-gbt__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: cd195cdba618ebe30da0a94088bf680fb144164002d7171433e6c32aac3a7b65
+
+  - name: "GirlsLike Guo Xiaoting character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_guoxt.safetensors
+    destination: loras/characters/girlslike-guoxt__v1.0.0.safetensors
+    size_bytes: 58769872
+    sha256: 1e86fc4ad296b47d07d43247cf03168ad13e3a33e40e9f18a2f3e18600cdf8b5
+
+  - name: "GirlsLike Rosamund Kwan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_gzl.safetensors
+    destination: loras/characters/girlslike-gzl__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 0223a291256ef9945bb5abc4b71490495504b009a1b93b61af9424f2817786be
+
+  - name: "GirlsLike Huang Mengying character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_hmy.safetensors
+    destination: loras/characters/girlslike-hmy__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 52bec2f16111df84ec1374e299951b7e28641c37113e3a0ca05ccde90b490eba
+
+  - name: "GirlsLike Han Xue character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_hx.safetensors
+    destination: loras/characters/girlslike-hx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 97d3e1879ed810ef5c7f25c8d165a716774c0ae0beb2f171c73d94ecc3bf9ae7
+
+  - name: "GirlsLike Jang Won-young character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_JangWonyoung.safetensors
+    destination: loras/characters/girlslike-jang-wonyoung__v1.0.0.safetensors
+    size_bytes: 58769880
+    sha256: 74a1115bf1a5bf497b77aaeb8d6b52e550b099bddce73cebd0e5e58ccf9ebd7c
+
+  - name: "GirlsLike Jin Chen character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_jc.safetensors
+    destination: loras/characters/girlslike-jc__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: f8059cd03bb21777bc1274af18e99ffa25d95af7c485b89b0c9d3aee86c791fb
+
+  - name: "GirlsLike Jiang Xin character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_jx.safetensors
+    destination: loras/characters/girlslike-jx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 7e79178eabb69a941975c5eef7224c7820b789dccb9a59c48562e33f21d21a24
+
+  - name: "GirlsLike Li Chun character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_lc.safetensors
+    destination: loras/characters/girlslike-lc__v1.0.0.safetensors
+    size_bytes: 58769848
+    sha256: 4579639d80ce0f164c7f0bce1a50f281c1496f89be91a396de6e2c1d1f872464
+
+  - name: "GirlsLike Michele Reis character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_ljx.safetensors
+    destination: loras/characters/girlslike-ljx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 0c8c056415535c3328d97032043d8d4b992aa2065b997dc18b99bf55353294a4
+
+  - name: "GirlsLike Brigitte Lin character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_lqx.safetensors
+    destination: loras/characters/girlslike-lqx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: bb80f1559ede3b0b773b98d893e9c359e7e0b40ec4f80f3c5b64db1399e054ba
+
+  - name: "GirlsLike Carman Lee character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_lrt.safetensors
+    destination: loras/characters/girlslike-lrt__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: ddaafe2da83d5877ff9666dcb642852129a4857542053ef6d873237a13c37727
+
+  - name: "GirlsLike Li Wanda character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_lwd.safetensors
+    destination: loras/characters/girlslike-lwd__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: d5cd7a19280c4dcdaba055a156316714420ebec75910f204511a241fc0211ea1
+
+  - name: "GirlsLike Li Xiaoran character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_lxran.safetensors
+    destination: loras/characters/girlslike-lxran__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 0c82d5c31bfb316677ebf62fbe2cb3b0a4179a0882e0996be36d09f14dbd0246
+
+  - name: "GirlsLike Ma Sichun character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_msc.safetensors
+    destination: loras/characters/girlslike-msc__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 69cf781332a46b315c8b2263a69ffff2b1977449b4176e541dfddc37c4738a8a
+
+  - name: "GirlsLike Ni Ni character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_nn.safetensors
+    destination: loras/characters/girlslike-nn__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 147072b2fc47801023d290159dca7327e0a305d3048fa3b48b606387f2d2f12a
+
+  - name: "GirlsLike Qin Lan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_ql.safetensors
+    destination: loras/characters/girlslike-ql__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: f31feea7f98a1b195684e49ba7dad691b6acd271e59e57caccd4a4f7940cc59b
+
+  - name: "GirlsLike Chingmy Yau character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_qsz.safetensors
+    destination: loras/characters/girlslike-qsz__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 24d4ddc34f2b5c866d1da9cd83cee36c127b17665fa203094368231b770595b2
+
+  - name: "GirlsLike Shin Yu-na character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_ShinYuNa.safetensors
+    destination: loras/characters/girlslike-shin-yu-na__v1.0.0.safetensors
+    size_bytes: 58769880
+    sha256: 95c470f9b86208f26596a5f7f9c9f250598a2f3584bfcaaf106d3541a8342720
+
+  - name: "GirlsLike Shuhua character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_Shuhua.safetensors
+    destination: loras/characters/girlslike-shuhua__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 9214a304cad3c7a45f685c54411da12c0551c16a50f98f371351d18670c35d09
+
+  - name: "GirlsLike Sun Yi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_sy.safetensors
+    destination: loras/characters/girlslike-sy__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 90cdcb33daf9f73aa50e78c1f5bbbc429220e85460adf330809519e6a8f02503
+
+  - name: "GirlsLike Joey Wong character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_wzx.safetensors
+    destination: loras/characters/girlslike-wzx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 5f89fc4a43f00b21d532d4f623dbeea7af8205c5df6abe6a2073719adea7067b
+
+  - name: "GirlsLike Xu Lingyue character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_xly.safetensors
+    destination: loras/characters/girlslike-xly__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 5b4b40a4465cbcdbce37a41491227362b063fe456f69db2d3409331685d1faea
+
+  - name: "GirlsLike Xu Ruohan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_xrh.safetensors
+    destination: loras/characters/girlslike-xrh__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 6473803d82618975611788adf739c3ec7de6af52fcfaf696ce3f21e27bab3d38
+
+  - name: "GirlsLike Vivian Hsu character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_xrx.safetensors
+    destination: loras/characters/girlslike-xrx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 54911105913b6c870d0b1d82ef8ac8738f2a7eabf832add8d31652c0652b534a
+
+  - name: "GirlsLike Yang Rong character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_yrong.safetensors
+    destination: loras/characters/girlslike-yrong__v1.0.0.safetensors
+    size_bytes: 58769872
+    sha256: 4fddd8078b7d2e2748c4350a4e8920188b123baba102b07e26fc75619e364e9b
+
+  - name: "GirlsLike Yu Ji-min character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_YuJiMin.safetensors
+    destination: loras/characters/girlslike-yu-ji-min__v1.0.0.safetensors
+    size_bytes: 58769872
+    sha256: f5d0fa7f51cc013eb1fd63563473a54cb1863fb9f884ed1babe16acc3580f2cb
+
+  - name: "GirlsLike Cecilia Cheung character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zbz.safetensors
+    destination: loras/characters/girlslike-zbz__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: ba71fbe9d6dd628fca409af2ee365f90f5573f00c24d2d0874be1ff13eef2ff4
+
+  - name: "GirlsLike Cherie Chung character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zch.safetensors
+    destination: loras/characters/girlslike-zch__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 53cbb8b6aac07750ed06eb78dcbd72f9f6475e965a88c0e4d08ac276e79658cf
+
+  - name: "GirlsLike Zhao Jinmai character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zjm.safetensors
+    destination: loras/characters/girlslike-zjm__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 4ab320845a7defc6c0eb9893b9d397fd578bf91be99cce24cba30b4b9e50ac90
+
+  - name: "GirlsLike Ning Chang character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zjning.safetensors
+    destination: loras/characters/girlslike-zjning__v1.0.0.safetensors
+    size_bytes: 58769872
+    sha256: b294d91d84385e497e8e31a284e50fb8b5769985c93970f466acfd2132b30ca0
+
+  - name: "GirlsLike Sharla Cheung character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zm.safetensors
+    destination: loras/characters/girlslike-zm__v1.0.0.safetensors
+    size_bytes: 58769848
+    sha256: d8f2db7e16c104732c583508a0b31646e39ca953f84c9f2a94d9632f9fd7436c
+
+  - name: "GirlsLike Maggie Cheung character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zmy.safetensors
+    destination: loras/characters/girlslike-zmy__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 3b0d97416876261e2cf33a501395e7f5413668922ed7cc111374cab791f76610
+
+  - name: "GirlsLike Zhang Ruonan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zrn.safetensors
+    destination: loras/characters/girlslike-zrn__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: c9bd3817b75387e4c38e64fd4ebe2c0ca882912a3f441e8bf6e79c465f0f990b
+
+  - name: "GirlsLike Gillian Chung character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zxt.safetensors
+    destination: loras/characters/girlslike-zxt__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 83bc427a315558a1ecc98b00483510acd35b80b9d7da2fe79135ac9b05b4e413
+
   - name: "Azhua WAXA V1 Krea 2 character LoRA"
     source: huggingface
     url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/19dcafc066d961c61e86a6ff630a75d38209ecf8/azhua-waxa-v1/azhua-waxa-v1-lora.safetensors
