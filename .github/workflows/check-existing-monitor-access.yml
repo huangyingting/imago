@@ -25,3 +25,5 @@ jobs:
           sites="$(az resource list --name krea2-monitor --resource-type Microsoft.Web/sites --query '[].{id:id,name:name,resourceGroup:resourceGroup}' -o json)"
           printf '%s\n' "$sites"
           python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d)==1, "Expected exactly one existing Function App"' <<< "$sites"
+          group="$(python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["resourceGroup"])' <<< "$sites")"
+          az functionapp config appsettings list --resource-group "$group" --name krea2-monitor -o json | python3 -c 'import json,sys; d=json.load(sys.stdin); names={x["name"] for x in d}; required={"KREA2_MONITOR_CONFIG_JSON", "KREA2_MONITOR_SCHEDULE", "KREA2_STATE_ACCOUNT_URL"}; assert required <= names, "Required monitor settings are missing"; print("Existing monitor settings are readable")'
