@@ -45,7 +45,7 @@ _PROFILE_DIRECTIVE_PREFIX = re.compile(
 )
 
 LOCK_NAME = ".krea2pipe.lock"
-PromptRow = tuple[bytes, bytes, int, int, int, int, bytes, int]
+PromptRow = tuple[bytes, bytes, int, int, int, int, bytes, int, int]
 EMPTY_CONTENT_HASH = blake2b(b"", digest_size=16).digest()
 
 __all__ = [
@@ -127,6 +127,7 @@ class Prompt:
     durable_id: bytes | None = None
     profile_name: str | None = None
     profile_revision: int | None = None
+    queued_at: int | None = None
 
     @property
     def key(self) -> str:
@@ -428,15 +429,15 @@ class SourceQueue:
     """Compact incremental SQLite index backed by immutable source-file ranges."""
 
     # Bump this for every table or index change so incompatible state is rejected.
-    _SCHEMA_VERSION = 7
+    _SCHEMA_VERSION = 8
     _TAIL_BYTES = 4096
     _OOM_RETRY_DELAYS = (60, 120, 240)
     _INSERT_BATCH = 1000
     _PROMPT_UPSERT = """
         INSERT INTO source_prompts(
             source_id, prompt_id, file_id, line_number,
-            byte_offset, byte_length, text_hash, occurrence, active
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+            byte_offset, byte_length, text_hash, occurrence, active, queued_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
         ON CONFLICT(source_id, prompt_id) DO UPDATE SET
             file_id = excluded.file_id,
             line_number = excluded.line_number,
@@ -467,6 +468,7 @@ class SourceQueue:
             _LEGACY_SOURCE_QUEUE_DATABASE_NAMES,
         )
         self._db = sqlite3.connect(self.path, timeout=30)
+        self._owner = threading.get_ident()
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
@@ -511,7 +513,7 @@ class SourceQueue:
                 f"unversioned source queue schema in {self.path}; "
                 "remove the development state database and restart"
             )
-        if version not in {0, 2, 3, 4, 5, 6, self._SCHEMA_VERSION}:
+        if version not in {0, 2, 3, 4, 5, 6, 7, self._SCHEMA_VERSION}:
             raise SourceQueueSchemaError(
                 f"unsupported source queue schema {version} in {self.path}; "
                 f"expected {self._SCHEMA_VERSION}"
@@ -560,6 +562,9 @@ class SourceQueue:
                         "ADD COLUMN rejected_error TEXT"
                     )
             self._create_schema()
+            columns = {row["name"] for row in self._db.execute("PRAGMA table_info(source_prompts)")}
+            if "queued_at" not in columns:
+                self._db.execute("ALTER TABLE source_prompts ADD COLUMN queued_at INTEGER")
             self._retry_table_ready = self._db.execute(
                 "SELECT 1 FROM sqlite_master WHERE name = 'source_prompt_retries'"
             ).fetchone() is not None
@@ -620,6 +625,7 @@ class SourceQueue:
                 active INTEGER NOT NULL DEFAULT 1,
                 pending INTEGER NOT NULL DEFAULT 1,
                 rejected_error TEXT,
+                queued_at INTEGER,
                 PRIMARY KEY (source_id, prompt_id)
             ) WITHOUT ROWID
             """
@@ -892,6 +898,7 @@ class SourceQueue:
             byte_length,
             text_hash,
             occurrence,
+            int(time.time()),
         )
 
     def _record_prompt_rows(self, rows: list[PromptRow]) -> None:
@@ -1291,7 +1298,7 @@ class SourceQueue:
             changed += self._remove_path(path)
         return changed
 
-    def next_pending(self, *, now: float | None = None) -> Prompt | None:
+    def next_pending(self, *, now: float | None = None, exclude: bytes | None = None) -> Prompt | None:
         now = time.time() if now is None else now
         unstable_file: Path | None = None
         unstable_attempts = 0
@@ -1310,18 +1317,30 @@ class SourceQueue:
                       AND retry.prompt_id = ready.prompt_id AND retry.retry_at > ?
                 )
             """ if self._retry_table_ready else ""
+            exclude_filter = "AND q.prompt_id != ?" if exclude is not None else ""
+            ready_exclude_filter = "AND ready.prompt_id != ?" if exclude is not None else ""
+            parameters = [self.source_id]
+            if exclude is not None:
+                parameters.append(exclude)
+            if self._retry_table_ready:
+                parameters.append(now)
+            parameters.append(self.source_id)
+            if exclude is not None:
+                parameters.append(exclude)
+            if self._retry_table_ready:
+                parameters.append(now)
             row = self._db.execute(
                 f"""
                 SELECT f.path, f.file_id, f.file_key, q.line_number,
                        q.byte_offset, q.byte_length, q.text_hash,
-                       q.occurrence, q.prompt_id,
+                       q.occurrence, q.prompt_id, q.queued_at,
                        f.profile_name, f.profile_revision,
                        f.device, f.inode, f.size, f.mtime_ns,
                        f.content_hash
                 FROM source_prompts AS q INDEXED BY source_prompts_ready
                 JOIN source_files AS f ON f.file_id = q.file_id
                 WHERE q.source_id = ? AND q.active = 1
-                  AND q.pending = 1 {retry_filter} AND q.file_id = (
+                  AND q.pending = 1 {exclude_filter} {retry_filter} AND q.file_id = (
                       SELECT first.file_id FROM source_files AS first
                       WHERE first.source_id = ? AND first.active = 1
                         AND EXISTS (
@@ -1330,7 +1349,7 @@ class SourceQueue:
                             WHERE ready.source_id = first.source_id
                               AND ready.file_id = first.file_id
                               AND ready.active = 1 AND ready.pending = 1
-                              {ready_retry_filter}
+                              {ready_exclude_filter} {ready_retry_filter}
                         )
                       ORDER BY first.path
                       LIMIT 1
@@ -1338,8 +1357,7 @@ class SourceQueue:
                 ORDER BY q.line_number, q.prompt_id
                 LIMIT 1
                 """,
-                ((self.source_id, now, self.source_id, now) if self._retry_table_ready
-                 else (self.source_id, self.source_id)),
+                parameters,
             ).fetchone()
             if row is None:
                 return None
@@ -1414,6 +1432,7 @@ class SourceQueue:
                     identifier,
                     row["profile_name"],
                     row["profile_revision"],
+                    row["queued_at"],
                 )
             if file == unstable_file:
                 unstable_attempts += 1
@@ -1534,17 +1553,24 @@ class SourceQueue:
         )
 
     def mark(self, prompt: Prompt) -> None:
-        with self._db:
-            self._clear_retry_locked(prompt)
-            self._db.execute(
-                """
-                INSERT OR IGNORE INTO source_prompt_completions(
-                    prompt_id, completed_at
+        def commit(db):
+            with db:
+                if self._retry_table_ready:
+                    db.execute("DELETE FROM source_prompt_retries WHERE source_id = ? AND prompt_id = ?", (self.source_id, prompt.identifier))
+                db.execute(
+                    "INSERT OR IGNORE INTO source_prompt_completions(prompt_id, completed_at) VALUES (?, ?)",
+                    (prompt.identifier, int(time.time())),
                 )
-                VALUES (?, ?)
-                """,
-                (prompt.identifier, int(time.time())),
-            )
+        if threading.get_ident() == self._owner:
+            commit(self._db)
+        else:
+            # The save worker may complete while the main thread is indexing.
+            # Separate connections keep transactions owned by their thread.
+            db = sqlite3.connect(self.path, timeout=30)
+            try:
+                commit(db)
+            finally:
+                db.close()
 
     def reject(self, prompt: Prompt, error: str) -> None:
         with self._db:

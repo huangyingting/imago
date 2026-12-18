@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import gc
 import threading
+import time
 import weakref
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Callable
 
 from torch import Tensor
 
-from .. import enhancers
+from .. import enhancers, performance
 from ..pipeline import (
     Krea2Models,
     Krea2Pipeline,
@@ -195,6 +196,7 @@ class Krea2Backend:
                     previous is not None
                     and previous.config.dit_key == models.dit_key
                 )
+                started = time.perf_counter()
                 if previous is not None and not reuse_dit:
                     previous.release_dit()
                 self.pipelines.clear()
@@ -206,6 +208,15 @@ class Krea2Backend:
                     if reuse_dit:
                         pipe.inherit_dit(previous)
                 self.pipelines[models] = pipe
+                if previous is not None:
+                    performance.PERFORMANCE.record(
+                        "model_switch", BACKEND_ID, time.perf_counter() - started,
+                        previous=previous.config.dit_model_name, model=models.dit_model_name,
+                        reused_dit=reuse_dit, adapters_changed=(
+                            previous.config.loras != models.loras
+                            or previous.config.runtime_loras != models.runtime_loras
+                        ),
+                    )
             return self._register_runtime(pipe)
 
     def conditioning_runtime(self, cfg: Any) -> Krea2Pipeline:

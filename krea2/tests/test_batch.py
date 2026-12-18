@@ -231,7 +231,7 @@ def test_source_queue_rejects_an_older_version(tmp_path):
     with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
         db.execute("PRAGMA user_version=1")
 
-    with pytest.raises(batch.SourceQueueSchemaError, match=r"schema 1.*expected 7"):
+    with pytest.raises(batch.SourceQueueSchemaError, match=rf"schema 1.*expected {batch.SourceQueue._SCHEMA_VERSION}"):
         batch.SourceQueue(source, state)
 
 
@@ -251,7 +251,7 @@ def test_source_queue_migrates_legacy_database_and_v2_tables(tmp_path):
         assert queue.path == current
         assert queue.counts() == (2, 1, 1)
         assert queue.next_pending().text == "two"
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == batch.SourceQueue._SCHEMA_VERSION
         tables = {
             row["name"]
             for row in queue._db.execute(
@@ -382,7 +382,7 @@ def test_source_queue_v2_migration_is_atomic(tmp_path, monkeypatch):
 
     with batch.SourceQueue(source, state) as queue:
         assert queue.counts() == (1, 0, 1)
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == batch.SourceQueue._SCHEMA_VERSION
 
 
 def test_source_queue_rejects_current_and_legacy_database_conflict(tmp_path):
@@ -429,7 +429,7 @@ def test_source_queue_initializes_schema_atomically(tmp_path, monkeypatch):
         }
 
     with batch.SourceQueue(source, state) as queue:
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == batch.SourceQueue._SCHEMA_VERSION
 
 
 def test_source_queue_state_survives_deleted_image_output(tmp_path):
@@ -465,7 +465,7 @@ def test_compact_source_queue_does_not_store_large_prompt_text(tmp_path):
         queue._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         queue._db.execute("VACUUM")
         assert queue.counts() == (1000, 1000, 0)
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == batch.SourceQueue._SCHEMA_VERSION
         columns = {
             row["name"]
             for row in queue._db.execute("PRAGMA table_info(source_prompts)")
@@ -551,7 +551,7 @@ def test_source_queue_migrates_v4_profile_columns_without_requeueing(tmp_path):
             for row in queue._db.execute("PRAGMA table_info(source_files)")
         }
         assert {"profile_name", "profile_revision"} <= columns
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == batch.SourceQueue._SCHEMA_VERSION
 
 
 def test_source_queue_migration_reindexes_existing_profile_directives(tmp_path):
@@ -1051,7 +1051,7 @@ def test_source_schema_six_migrates_before_first_oom(tmp_path):
     with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
         db.execute("PRAGMA user_version=6")
     with batch.SourceQueue(source, state) as queue:
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == batch.SourceQueue._SCHEMA_VERSION
         prompt = queue.next_pending(now=0)
         assert queue.retry_oom(prompt, "OOM", now=0)
     with batch.SourceQueue(source, state) as queue:
