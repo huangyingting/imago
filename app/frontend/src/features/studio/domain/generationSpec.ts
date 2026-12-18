@@ -86,6 +86,7 @@ export interface StudioGenerationSpec {
     };
     tiledRedraw: {
       enabled: boolean;
+      model?: string;
       upscaleModel: string;
       upscaleBy: string;
       steps: string;
@@ -206,6 +207,7 @@ export function generationSpecFromForm(
       },
       tiledRedraw: {
         enabled: values.tiledRedrawEnabled,
+        model: values.tiledRedrawModel,
         upscaleModel: values.tiledRedrawUpscaleModel,
         upscaleBy: values.tiledRedrawUpscaleBy,
         steps: values.tiledRedrawSteps,
@@ -299,6 +301,7 @@ export function generationFormFromSpec(
     enhancementPreset: spec.postprocess.preset.id,
     enhancementRevision: spec.postprocess.preset.revision,
     tiledRedrawEnabled: spec.postprocess.tiledRedraw.enabled,
+    tiledRedrawModel: spec.postprocess.tiledRedraw.model ?? "",
     tiledRedrawUpscaleModel: spec.postprocess.tiledRedraw.upscaleModel,
     tiledRedrawUpscaleBy: spec.postprocess.tiledRedraw.upscaleBy,
     tiledRedrawSteps: spec.postprocess.tiledRedraw.steps,

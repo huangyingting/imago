@@ -47,6 +47,7 @@ REQUIRED_ROLES = {
     "krea2": ("dit", "text_encoder", "vae"),
     "moss_image": ("dit", "text_encoder", "tokenizer", "vae"),
     "moss_image_dmd": ("dit", "text_encoder", "tokenizer", "vae", "adapter"),
+    "z_image": ("dit", "text_encoder", "tokenizer", "vae"),
 }
 
 _HEADER_LIMIT = 64 * 1024 * 1024

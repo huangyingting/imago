@@ -107,6 +107,40 @@ MOSS_IMAGE_DMD_DESCRIPTOR = replace(
     lora_formats=(),
 )
 
+Z_IMAGE_DESCRIPTOR = BackendDescriptor(
+    backend_id="z_image",
+    family="z_image",
+    display_name="Z-Image Turbo",
+    variant="turbo",
+    tasks=frozenset({"text_to_image", "refine"}),
+    guidance_modes=("none",),
+    latent_channels=16,
+    latent_downsample=8,
+    resolution=ResolutionPolicy(multiple=16),
+    backend_params=("model", "steps", "seed", "cfg"),
+    samplers=("euler",),
+    schedulers=("simple",),
+    default_sampler="euler",
+    default_scheduler="simple",
+    default_steps=9,
+    default_cfg=1,
+    minimum_cfg=1,
+    composer=ComposerPolicy(
+        steps_min=4,
+        steps_max=16,
+        steps_hint="Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
+    ),
+    required_roles=("dit", "text_encoder", "tokenizer", "vae"),
+    render_stages=("conditioning", "sample"),
+    lora_families=(),
+    lora_formats=(),
+    license=LicensePolicy(
+        license_id="apache-2.0",
+        commercial_use=True,
+        url="https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
+    ),
+)
+
 def composer_for_model(descriptor: BackendDescriptor, model: str) -> dict:
     policy = descriptor.composer
     if descriptor.family != "moss_image" or descriptor.variant == "dmd":
@@ -127,5 +161,6 @@ BUILTIN_DESCRIPTORS = {
     descriptor.backend_id: descriptor
     for descriptor in (
         KREA2_DESCRIPTOR, MOSS_IMAGE_DESCRIPTOR, MOSS_IMAGE_DMD_DESCRIPTOR,
+        Z_IMAGE_DESCRIPTOR,
     )
 }

@@ -1195,6 +1195,21 @@ def validate_enhancement_models(cfg: WorkflowConfig) -> None:
             cfg.upscale_model_name,
             "tiled redraw upscale model",
         )
+        if cfg.tiled_redraw_model_name:
+            from .backends.registry import descriptor_for
+            from .bundles import backend_for_model
+
+            refine_backend_id = backend_for_model(
+                cfg.model_root, cfg.tiled_redraw_model_name
+            )
+            if not descriptor_for(refine_backend_id).supports("refine"):
+                raise ValueError(
+                    f"tiled redraw model {cfg.tiled_redraw_model_name!r} "
+                    f"({refine_backend_id}) does not support refinement"
+                )
+            loaders.require_generation_model(
+                cfg.tiled_redraw_model_name, cfg.model_root
+            )
     if cfg.run_seedvr2:
         _required_seedvr2_model(
             cfg,
