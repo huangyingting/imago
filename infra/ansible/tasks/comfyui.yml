@@ -15,6 +15,20 @@
       comfyui_revision must be a reviewed full lowercase Git commit.
     quiet: true
 
+- name: Inspect an installed ComfyUI service
+  ansible.builtin.stat:
+    path: /etc/systemd/system/comfy.service
+  register: comfy_existing_unit
+
+- name: Disable an existing ComfyUI service before runtime updates
+  ansible.builtin.systemd_service:
+    name: comfy.service
+    enabled: false
+    state: stopped
+  when:
+    - not (comfyui_service_enabled | default(false) | bool)
+    - comfy_existing_unit.stat.exists
+
 - name: Inspect a pending ComfyUI restart request
   ansible.builtin.stat:
     path: "{{ comfyui_restart_marker_path }}"

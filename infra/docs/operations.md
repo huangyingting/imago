@@ -190,8 +190,10 @@ systemctl is-active imago.service
 ss -H -ltn 'sport = :8080'
 ```
 
-The 8080 listener must be loopback-only. Caddy should be enabled but may be
-inactive until configured.
+ComfyUI should report `disabled` and `inactive` by default, with no 8080
+listener. To opt in for a provisioning run, pass
+`-e comfyui_service_enabled=true`; when enabled, the 8080 listener must be
+loopback-only. Caddy should be enabled but may be inactive until configured.
 
 ## Caddy activation
 
@@ -242,7 +244,8 @@ Common examples:
 - `--tags models` to revalidate/download model assets;
 - `--tags custom-nodes` to update nodes and run `pip check`;
 - `--tags caddy` to rebuild/verify the binary and unit;
-- `--tags comfyui,services` to update ComfyUI and restart its service; and
+- `--tags comfyui,services` to update ComfyUI and enforce its disabled state
+  (add `-e comfyui_service_enabled=true` to start it); and
 - `--tags imago` to update application source and invoke its installer.
 
 Do not use application tags on a worker whose `/data` or CUDA state is unknown.

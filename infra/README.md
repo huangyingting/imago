@@ -308,8 +308,10 @@ The playbook also installs:
   `/data/ComfyUI/.venv` and current official NVIDIA PyTorch wheels from the
   CUDA 13.0 (`cu130`) index. `/data/ComfyUI/run.sh` activates that environment
   and starts ComfyUI only on `127.0.0.1:8080`. Direct public access is not
-  supported. The hardened, enabled `comfy.service` starts only after all custom
-  nodes and model downloads have completed.
+  supported. The hardened `comfy.service` is installed but disabled and stopped
+  by default. Set `comfyui_service_enabled=true` as an Ansible extra variable
+  to enable it; it starts only after all custom nodes and model downloads have
+  completed.
 - Twenty-one custom-node repositories under `/data/ComfyUI/custom_nodes`, each
   pinned to the reviewed blueprint-worker commit. Recursive Git submodules are
   initialized at the revisions recorded by the pinned superproject, and every
@@ -440,7 +442,8 @@ Guest automation runs in this order:
 8. Check out the reviewed ComfyUI commit and verify PyTorch can access CUDA.
 9. Check out and verify the reviewed commits for all 21 ComfyUI custom nodes.
 10. Download and verify the pinned ComfyUI model and LoRA assets.
-11. Install, enable, and start `comfy.service` on loopback TCP 8080.
+11. Install `comfy.service` and leave it disabled/stopped unless explicitly
+  enabled; when enabled, it listens on loopback TCP 8080.
 12. Update the persistent `/data/imago-source` monorepo checkout to its remote
   default branch and invoke its application-owned installer as the final step,
   enabling and starting `imago.service`.
@@ -448,8 +451,9 @@ Guest automation runs in this order:
 The Ansible implementation stays flat: `worker.yml` imports `tasks/system.yml`,
 `tasks/nvidia.yml`, `tasks/raid.yml`, `tasks/developer-tools.yml`, and
 `tasks/shell.yml`, followed by `tasks/caddy.yml`, `tasks/comfyui.yml`,
-`tasks/custom-nodes.yml`, and `tasks/models.yml`. It starts `comfy.service` only
-after those assets, then imports `tasks/imago.yml` last. Add roles only when
+`tasks/custom-nodes.yml`, and `tasks/models.yml`. It enforces the configured
+ComfyUI service state only after those assets, then imports `tasks/imago.yml`
+last. Add roles only when
 tasks are genuinely reused. RAID must remain before ComfyUI, custom nodes,
 models, and application installation so data cannot accidentally land on the
 OS disk.

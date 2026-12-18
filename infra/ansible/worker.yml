@@ -54,6 +54,7 @@
     comfyui_repository: https://github.com/Comfy-Org/ComfyUI.git
     comfyui_revision: 1f641fd9337f0ec4d635a28415a8d25a8d15f753
     comfyui_path: /data/ComfyUI
+    comfyui_service_enabled: false
     imago_model_root: /data/ComfyUI/models
     comfyui_restart_marker_path: >-
       {{ raid_mount_point }}/.comfyui-provisioning-restart-required
@@ -169,7 +170,7 @@
       tags:
         - models
 
-    - name: Install and start the ComfyUI service
+    - name: Install the ComfyUI service and enforce its configured state
       ansible.builtin.import_tasks: tasks/comfy-service.yml
       tags:
         - comfyui
@@ -185,9 +186,9 @@
     - name: Restart ComfyUI
       ansible.builtin.systemd_service:
         name: comfy.service
-        enabled: true
+        enabled: "{{ comfyui_service_enabled | default(false) | bool }}"
         daemon_reload: true
-        state: restarted
+        state: "{{ 'restarted' if (comfyui_service_enabled | default(false) | bool) else 'stopped' }}"
       notify: Clear ComfyUI restart request
 
     - name: Clear ComfyUI restart request

@@ -101,7 +101,7 @@ flowchart TD
     Caddy --> Comfy[7. ComfyUI and CUDA Python environment]
     Comfy --> Nodes[8. Custom nodes]
     Nodes --> Models[9. Verified model assets]
-    Models --> ComfySvc[10. Start comfy.service]
+    Models --> ComfySvc[10. Enforce ComfyUI service state]
     ComfySvc --> Krea[11. Install imago last]
 ```
 
@@ -174,8 +174,9 @@ unit, and enables it. It does not create a Caddyfile or start/restart the unit.
 
 ### 7. ComfyUI
 
-Stops an existing `comfy.service`, requires `/data`, checks out the reviewed
-ComfyUI commit without force reset, and requires local `HEAD` to match.
+Disables and stops an existing `comfy.service` when the default is in effect,
+requires `/data`, checks out the reviewed ComfyUI commit without force reset,
+and requires local `HEAD` to match.
 
 It creates `.venv`, installs current CUDA 13.0 PyTorch wheels plus ComfyUI
 requirements, writes a loopback-only `run.sh`, and executes a PyTorch CUDA
@@ -202,11 +203,13 @@ repair runs use the same catalog. See [Manifests](manifests.md).
 
 ### 10. ComfyUI service
 
-Installs the hardened unit, enables it, and restarts it only when ComfyUI,
+Installs the hardened unit and leaves it disabled and stopped by default.
+Set `comfyui_service_enabled=true` to enable it and restart it when ComfyUI,
 custom-node, dependency, launcher, or unit content changed. Restart intent is
 persisted on the data volume before later validation, retained across failed
-provisioning runs, and cleared only after a successful restart. The play then
-waits up to ten minutes for `127.0.0.1:8080` and verifies active state.
+provisioning runs, and cleared after the service state is enforced. When
+enabled, the play waits up to ten minutes for `127.0.0.1:8080` and verifies
+active state.
 
 ### 11. Imago handoff
 
