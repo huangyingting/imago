@@ -970,14 +970,15 @@ is absent from the committed subset.
 ## Self-hosted backup and drafts
 
 Run `imago --config FILE --backup DIR` to snapshot configuration, recipes,
-favorites, queue databases and favorited originals. SQLite uses its backup API,
-so the service can stay running. The destination must be empty and separate
-from state/configuration. Copy it to independent storage; deployment rollback
+favorites, queue databases, managed reference images and favorited originals.
+SQLite uses its backup API, so the service can stay running. The destination
+must be empty and separate from state/configuration; it and its contents are
+private to the backup owner. Copy it to independent storage; deployment rollback
 is not a backup. To restore, stop the service and run
 `imago --config FILE --restore-backup DIR`; the command takes the state lock
-and refuses to replace differing existing image files. If the configuration is
-missing, restore uses the original state and output roots recorded in the backup.
-Backups report missing
+and validates all conflicts before changing live state. A failed restore rolls
+back files already replaced. If the configuration is missing, restore uses the
+original state and output roots recorded in the backup. Backups report missing
 favorites rather than silently omitting them.
 
 Studio's **Draft only** checkbox writes a lossless base PNG and skips finishing.

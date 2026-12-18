@@ -3,17 +3,156 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import os
 import shutil
 import sqlite3
+import stat
+import tempfile
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+from .identity_references import REFERENCE_DIRECTORY, REFERENCE_ID_PATTERN
 from .state import atomic_write_text
 
 GIB = 1024 ** 3
 STATE_FILES = {"recipes.json", "favorites.json", "labels.json", ".imago-idle-generation.json", ".imago-theme-progress.json"}
 DATABASES = {".imago-source-queue.sqlite3", ".imago-submitted-job-queue.sqlite3", ".imago-idle-job-queue.sqlite3"}
+
+
+def _private_directory(path: Path, root: Path) -> None:
+    relative = path.relative_to(root)
+    current = root
+    current.mkdir(mode=0o700, parents=True, exist_ok=True)
+    current.chmod(0o700)
+    for part in relative.parts:
+        current /= part
+        current.mkdir(mode=0o700, exist_ok=True)
+        current.chmod(0o700)
+
+
+def _copy_private(source: Path, target: Path, root: Path) -> None:
+    _private_directory(target.parent, root)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as output, source.open("rb") as original:
+        shutil.copyfileobj(original, output)
+        output.flush()
+        os.fsync(output.fileno())
+    target.chmod(0o600)
+
+
+def _reference_files(state: Path) -> list[Path]:
+    directory = state / REFERENCE_DIRECTORY
+    if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        raise ValueError(f"reference directory must be a real directory: {directory}")
+    if not directory.exists():
+        return []
+    result = []
+    for path in sorted(directory.iterdir()):
+        if path.suffix.lower() != ".png" or not REFERENCE_ID_PATTERN.fullmatch(path.stem):
+            continue
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"reference must be a regular file: {path}")
+        result.append(path)
+    return result
+
+
+def _regular_file(path: Path) -> None:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"backup path must be a regular file: {path}")
+
+
+@dataclass
+class _RestoreOperation:
+    target: Path
+    staged: Path | None
+    original: Path | None
+
+
+def _temporary(target: Path) -> Path:
+    fd, name = tempfile.mkstemp(prefix=f".{target.name}.restore-", dir=target.parent)
+    os.close(fd)
+    return Path(name)
+
+
+def _restore_parent(path: Path) -> None:
+    missing = []
+    current = path
+    while not current.exists():
+        missing.append(current)
+        current = current.parent
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o750)
+        if os.geteuid() == 0:
+            metadata = current.stat()
+            os.chown(directory, metadata.st_uid, metadata.st_gid)
+        current = directory
+
+
+def _stage_restore(source: Path | None, target: Path) -> _RestoreOperation:
+    if target.is_symlink():
+        raise ValueError(f"restore target must not be a symlink: {target}")
+    if target.exists() and not target.is_file():
+        raise ValueError(f"restore target must be a regular file: {target}")
+    _restore_parent(target.parent)
+    staged = _temporary(target) if source is not None else None
+    original = _temporary(target) if target.exists() else None
+    try:
+        if original is not None:
+            shutil.copy2(target, original)
+        if staged is not None:
+            assert source is not None
+            with source.open("rb") as incoming, staged.open("wb") as outgoing:
+                shutil.copyfileobj(incoming, outgoing)
+                outgoing.flush()
+                os.fsync(outgoing.fileno())
+            metadata = target.stat() if target.exists() else target.parent.stat()
+            os.chmod(staged, stat.S_IMODE(metadata.st_mode) if target.exists() else 0o640)
+            if os.geteuid() == 0:
+                os.chown(staged, metadata.st_uid, metadata.st_gid)
+    except BaseException:
+        for path in (staged, original):
+            if path is not None:
+                path.unlink(missing_ok=True)
+        raise
+    return _RestoreOperation(target, staged, original)
+
+
+def _restore_operations(operations: list[_RestoreOperation]) -> None:
+    applied = []
+    try:
+        for operation in operations:
+            if operation.staged is None:
+                operation.target.unlink(missing_ok=True)
+            else:
+                os.replace(operation.staged, operation.target)
+            applied.append(operation)
+        for parent in {operation.target.parent for operation in operations}:
+            fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    except BaseException as exc:
+        failures = []
+        for operation in reversed(applied):
+            try:
+                if operation.original is not None:
+                    os.replace(operation.original, operation.target)
+                else:
+                    operation.target.unlink(missing_ok=True)
+            except OSError as rollback_error:
+                failures.append(str(rollback_error))
+        if failures:
+            raise RuntimeError(f"restore failed ({exc}); rollback failed: {'; '.join(failures)}") from exc
+        raise
+    finally:
+        for operation in operations:
+            for path in (operation.staged, operation.original):
+                if path is not None:
+                    path.unlink(missing_ok=True)
 
 
 def storage_status(paths: Iterable[str | Path], warning_bytes: int = 20 * GIB, critical_bytes: int = 5 * GIB) -> list[dict]:
@@ -34,6 +173,7 @@ def storage_status(paths: Iterable[str | Path], warning_bytes: int = 20 * GIB, c
 
 
 def _copy_database(source: Path, target: Path) -> None:
+    target.touch(mode=0o600, exist_ok=False)
     source_db = sqlite3.connect(f"file:{source}?mode=ro", uri=True, timeout=30)
     target_db = sqlite3.connect(target, timeout=30)
     try:
@@ -47,26 +187,36 @@ def create_backup(config: str | Path, state: str | Path, roots: dict[str, str | 
     from .http_api import ImageCatalog
     from .favorites import FavoriteStore
 
-    config, state, destination = Path(config).expanduser().resolve(), Path(state).expanduser().resolve(), Path(destination).expanduser().resolve()
+    raw_destination = Path(destination).expanduser()
+    if raw_destination.is_symlink():
+        raise ValueError(f"backup destination must not be a symlink: {raw_destination}")
+    config, state, destination = Path(config).expanduser().resolve(), Path(state).expanduser().resolve(), raw_destination.resolve()
     if not config.is_file():
         raise ValueError("configuration does not exist")
     if destination.exists() and any(destination.iterdir()):
         raise ValueError("backup destination must be empty")
     if destination == state or destination.is_relative_to(state) or destination == config.parent or any(destination.is_relative_to(Path(root).expanduser().resolve()) for root in roots.values()):
         raise ValueError("backup destination must be separate from configuration, state and output roots")
-    destination.mkdir(parents=True, exist_ok=True)
+    _private_directory(destination, destination)
     state_backup = destination / "state"
-    state_backup.mkdir()
-    shutil.copy2(config, destination / "config.toml")
+    _private_directory(state_backup, destination)
+    _copy_private(config, destination / "config.toml", destination)
     copied = []
     if state.exists():
         for entry in sorted(state.iterdir()):
             if entry.name in STATE_FILES and entry.is_file():
-                shutil.copy2(entry, state_backup / entry.name)
+                if entry.is_symlink():
+                    raise ValueError(f"backup state must not be a symlink: {entry}")
+                _copy_private(entry, state_backup / entry.name, destination)
                 copied.append(entry.name)
             elif entry.name in DATABASES and entry.is_file():
+                if entry.is_symlink():
+                    raise ValueError(f"backup database must not be a symlink: {entry}")
                 _copy_database(entry, state_backup / entry.name)
                 copied.append(entry.name)
+    references = _reference_files(state)
+    for reference in references:
+        _copy_private(reference, state_backup / REFERENCE_DIRECTORY / reference.name, destination)
     favorites = FavoriteStore(state).ids()
     selected = set(favorites)
     images = []
@@ -84,48 +234,97 @@ def create_backup(config: str | Path, state: str | Path, roots: dict[str, str | 
             if image_id not in selected:
                 continue
             target = destination / "images" / origin / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(file, target)
+            _copy_private(file, target, destination)
             images.append({"id": image_id, "origin": origin, "path": relative.as_posix()})
             selected.remove(image_id)
-    manifest = {"schema": 1, "created_at": datetime.now(timezone.utc).isoformat(), "config": str(config), "state": str(state), "roots": {key:str(Path(value).expanduser().resolve()) for key,value in roots.items()}, "files": copied, "images": images, "missing_favorites": sorted(selected)}
+    manifest = {"schema": 1, "created_at": datetime.now(timezone.utc).isoformat(), "config": str(config), "state": str(state), "roots": {key:str(Path(value).expanduser().resolve()) for key,value in roots.items()}, "files": copied, "references": [path.stem for path in references], "images": images, "missing_favorites": sorted(selected)}
     atomic_write_text(destination / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
     return manifest
 
 
 def restore_backup(source: str | Path, config: str | Path, state: str | Path, roots: dict[str, str | Path]) -> dict:
-    source, config, state = Path(source).expanduser().resolve(), Path(config).expanduser().resolve(), Path(state).expanduser().resolve()
+    raw_config, raw_state = Path(config).expanduser(), Path(state).expanduser()
+    if raw_config.is_symlink() or raw_state.is_symlink():
+        raise ValueError("restore configuration and state must not be symlinks")
+    source, config, state = Path(source).expanduser().resolve(), raw_config.resolve(), raw_state.resolve()
     manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
     if manifest.get("schema") != 1 or not isinstance(manifest.get("files"), list):
         raise ValueError("unsupported backup manifest")
+    if any(not isinstance(name, str) for name in manifest["files"]) or len(set(manifest["files"])) != len(manifest["files"]):
+        raise ValueError("backup contains duplicate state files")
     for name in manifest["files"]:
-        if name not in STATE_FILES | DATABASES or not (source / "state" / name).is_file():
+        if not isinstance(name, str) or name not in STATE_FILES | DATABASES:
             raise ValueError("backup state is missing or unsupported")
-    if not (source / "config.toml").is_file():
-        raise ValueError("backup configuration is missing")
-    state.mkdir(parents=True, exist_ok=True)
+        _regular_file(source / "state" / name)
+    _regular_file(source / "config.toml")
+    if config.is_symlink():
+        raise ValueError(f"restore target must not be a symlink: {config}")
+    if state.is_symlink() or (state.exists() and not state.is_dir()):
+        raise ValueError(f"restore state must be a real directory: {state}")
+    references = manifest.get("references", [])
+    if not isinstance(references, list) or any(not isinstance(value, str) or not REFERENCE_ID_PATTERN.fullmatch(value) for value in references):
+        raise ValueError("backup contains invalid reference IDs")
+    if len(set(references)) != len(references):
+        raise ValueError("backup contains duplicate reference IDs")
+    images = manifest.get("images", [])
+    if not isinstance(images, list):
+        raise ValueError("backup contains invalid images")
+    operations = []
     for name in manifest["files"]:
-        if name not in STATE_FILES | DATABASES:
-            raise ValueError("backup contains an unsupported state file")
         target = state / name
-        temporary = target.with_name(target.name + ".restore")
-        shutil.copy2(source / "state" / name, temporary)
         if name in DATABASES:
             for suffix in ("-wal", "-shm", "-journal"):
-                Path(f"{target}{suffix}").unlink(missing_ok=True)
-        temporary.replace(target)
-    config.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source / "config.toml", config)
-    for image in manifest.get("images", []):
+                sidecar = Path(f"{target}{suffix}")
+                if sidecar.exists() or sidecar.is_symlink():
+                    if sidecar.is_symlink() or not sidecar.is_file():
+                        raise ValueError(f"restore sidecar must be a regular file: {sidecar}")
+                    operations.append((None, sidecar))
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise ValueError(f"restore target must be a regular file: {target}")
+        operations.append((source / "state" / name, target))
+    operations.append((source / "config.toml", config))
+    for reference in references:
+        original = source / "state" / REFERENCE_DIRECTORY / f"{reference}.png"
+        _regular_file(original)
+        if hashlib.blake2b(original.read_bytes(), digest_size=16).hexdigest() != reference:
+            raise ValueError(f"backup reference hash does not match: {reference}")
+        target = state / REFERENCE_DIRECTORY / f"{reference}.png"
+        if (state / REFERENCE_DIRECTORY).is_symlink():
+            raise ValueError(f"restore reference directory must not be a symlink: {state / REFERENCE_DIRECTORY}")
+        if target.is_symlink():
+            raise ValueError(f"restore target must not be a symlink: {target}")
+        if target.exists():
+            _regular_file(target)
+            if target.read_bytes() != original.read_bytes():
+                raise ValueError(f"refusing to replace different existing reference: {target}")
+            continue
+        operations.append((original, target))
+    for image in images:
+        if not isinstance(image, dict) or not isinstance(image.get("origin"), str) or not isinstance(image.get("path"), str):
+            raise ValueError("backup contains an invalid image entry")
         origin, relative = image["origin"], Path(image["path"])
-        if origin not in roots or relative.is_absolute() or ".." in relative.parts:
+        if origin not in roots or not origin or origin.startswith(".") or Path(origin).parts != (origin,) or relative.is_absolute() or any(part == ".." or part.startswith(".") for part in relative.parts):
             raise ValueError("backup contains an invalid image path")
         root = Path(roots[origin]).expanduser().resolve()
         target = root / relative
         if target.is_symlink() or not target.resolve().is_relative_to(root):
             raise ValueError("backup image escapes its configured root")
-        if target.exists() and target.read_bytes() != (source / "images" / origin / relative).read_bytes():
-            raise ValueError(f"refusing to replace different existing output: {target}")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source / "images" / origin / relative, target)
+        original = source / "images" / origin / relative
+        _regular_file(original)
+        if target.exists():
+            _regular_file(target)
+            if target.read_bytes() != original.read_bytes():
+                raise ValueError(f"refusing to replace different existing output: {target}")
+            continue
+        operations.append((original, target))
+    staged = []
+    try:
+        for original, target in operations:
+            staged.append(_stage_restore(original, target))
+        _restore_operations(staged)
+    finally:
+        for operation in staged:
+            for path in (operation.staged, operation.original):
+                if path is not None:
+                    path.unlink(missing_ok=True)
     return manifest
