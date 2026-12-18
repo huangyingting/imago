@@ -1,5 +1,8 @@
 import json
+import io
+import os
 import sqlite3
+import stat
 from dataclasses import replace
 from http.client import HTTPConnection
 from pathlib import Path
@@ -10,6 +13,7 @@ from PIL import Image
 from model_fixtures import write_model_root
 
 from imago import backup, cli, http_api, jobs, workflow
+from imago.identity_references import IdentityReferenceStore
 
 
 def config(tmp_path):
@@ -108,6 +112,145 @@ def test_backup_restores_consistent_state_and_selected_images(tmp_path):
     config_path.unlink()
     assert cli.main(["--config", str(config_path), "--restore-backup", str(destination)]) == 0
     assert config_path.read_text() == "test config"
+
+
+def test_backup_is_private_and_includes_managed_references(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    config = tmp_path / "config.toml"
+    config.write_text("test")
+    image = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(image, format="PNG")
+    reference = IdentityReferenceStore(state).put(image.getvalue(), "image/png")
+    with sqlite3.connect(state / ".imago-submitted-job-queue.sqlite3") as db:
+        db.execute("CREATE TABLE example (id INTEGER)")
+    (state / ".imago-submitted-job-queue.sqlite3").chmod(0o640)
+    destination = tmp_path / "backup"
+    destination.mkdir(mode=0o755)
+    previous = os.umask(0o022)
+    try:
+        manifest = backup.create_backup(config, state, {}, destination)
+    finally:
+        os.umask(previous)
+    assert manifest["references"] == [reference.reference_id]
+    assert stat.S_IMODE(destination.stat().st_mode) == 0o700
+    assert stat.S_IMODE((destination / "state").stat().st_mode) == 0o700
+    assert stat.S_IMODE((destination / "state" / "identity-references").stat().st_mode) == 0o700
+    assert stat.S_IMODE((destination / "state" / ".imago-submitted-job-queue.sqlite3").stat().st_mode) == 0o600
+    assert stat.S_IMODE((destination / "config.toml").stat().st_mode) == 0o600
+    assert stat.S_IMODE((destination / "manifest.json").stat().st_mode) == 0o600
+    assert stat.S_IMODE((destination / "state" / "identity-references" / reference.path.name).stat().st_mode) == 0o600
+    restored = tmp_path / "restored-state"
+    backup.restore_backup(destination, tmp_path / "restored.toml", restored, {})
+    assert (restored / "identity-references" / reference.path.name).read_bytes() == reference.path.read_bytes()
+
+
+def test_restore_preflights_all_conflicts_before_replacing_state(tmp_path):
+    backup_root = tmp_path / "backup"
+    (backup_root / "state").mkdir(parents=True)
+    (backup_root / "images" / "source").mkdir(parents=True)
+    (backup_root / "config.toml").write_text("backup config")
+    (backup_root / "state" / "recipes.json").write_text("backup state")
+    (backup_root / "images" / "source" / "a.png").write_bytes(b"backup image")
+    (backup_root / "manifest.json").write_text(json.dumps({
+        "schema": 1, "files": ["recipes.json"],
+        "images": [{"origin": "source", "path": "a.png"}],
+    }))
+    state = tmp_path / "live-state"
+    state.mkdir()
+    (state / "recipes.json").write_text("live state")
+    config = tmp_path / "live.toml"
+    config.write_text("live config")
+    output = tmp_path / "live-output"
+    output.mkdir()
+    (output / "a.png").write_bytes(b"live image")
+    with pytest.raises(ValueError, match="different existing output"):
+        backup.restore_backup(backup_root, config, state, {"source": output})
+    assert (state / "recipes.json").read_text() == "live state"
+    assert config.read_text() == "live config"
+    assert (output / "a.png").read_bytes() == b"live image"
+
+
+def test_restore_rejects_corrupt_references_before_replacing_state(tmp_path):
+    backup_root = tmp_path / "backup"
+    (backup_root / "state" / "identity-references").mkdir(parents=True)
+    (backup_root / "config.toml").write_text("backup config")
+    (backup_root / "state" / "recipes.json").write_text("backup state")
+    reference = "0" * 32
+    (backup_root / "state" / "identity-references" / f"{reference}.png").write_bytes(b"invalid")
+    (backup_root / "manifest.json").write_text(json.dumps({
+        "schema": 1, "files": ["recipes.json"], "references": [reference],
+    }))
+    state = tmp_path / "live-state"
+    state.mkdir()
+    (state / "recipes.json").write_text("live state")
+    config = tmp_path / "live.toml"
+    config.write_text("live config")
+    with pytest.raises(ValueError, match="reference hash"):
+        backup.restore_backup(backup_root, config, state, {})
+    assert (state / "recipes.json").read_text() == "live state"
+    assert config.read_text() == "live config"
+
+
+def test_restore_rolls_back_state_and_config_if_commit_fails(tmp_path, monkeypatch):
+    backup_root = tmp_path / "backup"
+    (backup_root / "state").mkdir(parents=True)
+    (backup_root / "config.toml").write_text("backup config")
+    (backup_root / "state" / "recipes.json").write_text("backup state")
+    (backup_root / "manifest.json").write_text(json.dumps({"schema": 1, "files": ["recipes.json"]}))
+    state = tmp_path / "live-state"
+    state.mkdir()
+    (state / "recipes.json").write_text("live state")
+    config = tmp_path / "live.toml"
+    config.write_text("live config")
+    original = backup.os.replace
+    failed = False
+
+    def replace(source, target):
+        nonlocal failed
+        if target == config and not failed:
+            failed = True
+            raise OSError("simulated replacement failure")
+        return original(source, target)
+
+    monkeypatch.setattr(backup.os, "replace", replace)
+    with pytest.raises(OSError, match="simulated replacement failure"):
+        backup.restore_backup(backup_root, config, state, {})
+    assert (state / "recipes.json").read_text() == "live state"
+    assert config.read_text() == "live config"
+    assert not list(state.glob("*.restore-*"))
+
+
+def test_restore_rolls_back_database_sidecars_on_failure(tmp_path, monkeypatch):
+    backup_root = tmp_path / "backup"
+    (backup_root / "state").mkdir(parents=True)
+    (backup_root / "config.toml").write_text("backup config")
+    (backup_root / "state" / ".imago-submitted-job-queue.sqlite3").write_bytes(b"backup database")
+    (backup_root / "manifest.json").write_text(json.dumps({"schema": 1, "files": [".imago-submitted-job-queue.sqlite3"]}))
+    state = tmp_path / "live-state"
+    state.mkdir()
+    database = state / ".imago-submitted-job-queue.sqlite3"
+    database.write_bytes(b"live database")
+    wal = state / ".imago-submitted-job-queue.sqlite3-wal"
+    wal.write_bytes(b"live wal")
+    config = tmp_path / "live.toml"
+    config.write_text("live config")
+    original = backup.os.replace
+    failed = False
+
+    def replace(source, target):
+        nonlocal failed
+        if target == config and not failed:
+            failed = True
+            raise OSError("simulated replacement failure")
+        return original(source, target)
+
+    monkeypatch.setattr(backup.os, "replace", replace)
+    with pytest.raises(OSError, match="simulated replacement failure"):
+        backup.restore_backup(backup_root, config, state, {})
+    assert database.read_bytes() == b"live database"
+    assert wal.read_bytes() == b"live wal"
+    assert config.read_text() == "live config"
 
 
 def test_storage_warning_thresholds(tmp_path):

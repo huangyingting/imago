@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - dev
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.12.3'
+      - name: Install locked application dependencies
+        working-directory: app
+        run: uv sync --frozen
+      - name: Test application CPU paths
+        working-directory: app
+        run: uv run pytest -q --ignore=tests/test_gpu.py
+      - name: Test training automation
+        working-directory: app/training
+        run: ../.venv/bin/python -m unittest discover -s tests -q
+
+  studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install locked frontend dependencies
+        working-directory: app
+        run: npm ci
+      - name: Test Studio
+        working-directory: app
+        run: npm test
+      - name: Typecheck and build Studio
+        working-directory: app
+        run: npm run build
+
+  infrastructure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.12.3'
+      - name: Test infrastructure contracts
+        run: python -m unittest discover -s infra/tests -q
+      - name: Validate Ansible syntax
+        run: uvx --from ansible-core==2.21.7 ansible-playbook --syntax-check infra/ansible/worker.yml
+
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: monitor/requirements.txt
+      - name: Install monitor dependencies
+        working-directory: monitor
+        run: python -m pip install -r requirements.txt
+      - name: Test monitor and queue coordination
+        working-directory: monitor
+        run: python -m unittest discover -s tests -q
+      - name: Check monitor Python and deployment shell
+        working-directory: monitor
+        run: |
+          python -m compileall -q .
+          bash -n infra/deploy.sh
