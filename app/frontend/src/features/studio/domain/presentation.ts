@@ -1,5 +1,5 @@
 import type { Locale, Translate } from "../../../i18n";
-import { generationFormFromEnhancement, VISUAL_RELAY_MODES, type GenerationFormValues } from "../../../lib/generation";
+import { VISUAL_RELAY_MODES, type GenerationFormValues } from "../../../lib/generation";
 import type { ComposerChoiceOption, ComposerOptions, SizePresetOption, VisualRelayMode } from "../../../types/api";
 import { composerText } from "../text";
 
@@ -65,37 +65,31 @@ export function matchingSize(sizes: SizePresetOption[], width: string, height: s
   return sizes.find((preset) => String(preset.width) === width && String(preset.height) === height) ?? null;
 }
 
-const ENHANCEMENT_PRESET_FIELDS = [
-  "modelUpscaleEnabled", "modelUpscaleModel", "modelUpscaleResolution",
-  "tiledRedrawEnabled", "tiledRedrawUpscaleModel", "tiledRedrawUpscaleBy",
-  "tiledRedrawSteps", "tiledRedrawSampler", "tiledRedrawScheduler",
-  "tiledRedrawDenoise", "tiledRedrawTraversal", "colorMatchEnabled",
-  "colorMatchMethod", "colorMatchStrength", "seedvr2Enabled", "seedvr2Model",
-  "seedvr2Resolution", "seedvr2MaxResolution", "seedvr2ColorCorrection",
-  "blendEnabled", "blendUpscaleModel", "blendRefinerModel", "blendFactor", "blendMode",
-] as const satisfies readonly (keyof GenerationFormValues)[];
-
-const ENHANCEMENT_NUMBER_FIELDS = new Set<keyof GenerationFormValues>([
-  "modelUpscaleResolution", "tiledRedrawUpscaleBy", "tiledRedrawSteps",
-  "tiledRedrawDenoise", "colorMatchStrength", "seedvr2Resolution",
-  "seedvr2MaxResolution", "blendFactor",
-]);
-
-export function matchingEnhancementPreset(
+export function matchingEnhancementType(
   presets: NonNullable<ComposerOptions["enhancement"]>["presets"],
   values: GenerationFormValues,
 ) {
-  const matches = (preset: (typeof presets)[number]) => {
-    const settings = generationFormFromEnhancement(preset.settings);
-    return ENHANCEMENT_PRESET_FIELDS.every((field) => {
-      const current = values[field];
-      const expected = settings[field];
-      if (!ENHANCEMENT_NUMBER_FIELDS.has(field)) return current === expected;
-      return String(current).trim() !== "" && Number(current) === Number(expected);
-    });
-  };
+  const matches = (preset: (typeof presets)[number]) =>
+    (preset.settings.model_upscale?.enabled ?? false) === values.modelUpscaleEnabled
+    && preset.settings.tiled_redraw.enabled === values.tiledRedrawEnabled
+    && preset.settings.seedvr2.enabled === values.seedvr2Enabled
+    && preset.settings.blend.enabled === values.blendEnabled;
   return presets.find((preset) => preset.id === values.enhancementPreset && matches(preset))
     ?? presets.find(matches);
+}
+
+export function enhancementTypeFields(
+  presets: NonNullable<ComposerOptions["enhancement"]>["presets"],
+  values: GenerationFormValues,
+): Pick<GenerationFormValues, "enhancementPreset" | "enhancementRevision"> {
+  const type = matchingEnhancementType(presets, values);
+  return {
+    enhancementPreset: type?.id ?? "custom",
+    enhancementRevision: type
+      ? type.id === values.enhancementPreset && values.enhancementRevision
+        ? values.enhancementRevision : String(type.revision)
+      : "",
+  };
 }
 
 export function remapFraming(values: GenerationFormValues, fromSizes: SizePresetOption[], toSizes: SizePresetOption[]): GenerationFormValues {

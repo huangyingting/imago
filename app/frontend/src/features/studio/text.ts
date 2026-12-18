@@ -48,7 +48,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "SeedVR2 model": "SeedVR2 模型",
   "Maximum resolution": "最大分辨率",
   "Conventional detail": "常规细节",
-  "0 keeps SeedVR2; 1 uses all conventional detail. 0.4 is the default.": "0 保留 SeedVR2；1 完全使用常规细节。默认 0.4。",
+  "0 keeps SeedVR2; 1 uses all conventional detail. The selected type supplies the initial value.": "0 保留 SeedVR2；1 完全使用常规细节。初始值由所选类型提供。",
   "Blend mode": "混合模式",
   "Blend models": "混合模型",
   "Blend upscaler": "混合放大模型",
@@ -419,9 +419,9 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Switch to Standard and Stable to edit these advanced controls.":
     "切换到标准与稳定模式后可编辑这些高级控制。",
   "Image pipeline": "图像流程",
-  "Output processing": "输出处理",
-  "Choose how the generated image is processed before delivery.":
-    "选择生成图像在交付前的处理方式。",
+  "Processing type": "处理类型",
+  "Choose a processing type, then adjust its parameters.":
+    "选择处理类型，再调整对应参数。",
   "Two-stage style transfer": "两阶段风格转换",
   "Base render steps": "基础图生成步数",
   "MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.":
@@ -550,9 +550,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "将分块重绘后的色彩匹配回基础图；未启用分块重绘时此选项不可用。",
   "Final image: {width} × {height}": "最终图像：{width} × {height}",
   "{percent}% conventional detail": "{percent}% 常规细节",
-  "Copies a versioned fixed-order enhancement configuration. Editing any stage changes the selection to Custom.":
-    "复制带版本、顺序固定的增强配置；编辑任一阶段后将切换为自定义。",
-  "Stage settings differ from every preset": "阶段设置与所有预设均不同",
+  "This combination of stages has no named processing type.": "这组处理阶段没有对应的命名类型。",
   "Tiled redraw": "分块重绘",
   "Native tiled redraw. It runs before SeedVR2.":
     "原生分块重绘，在 SeedVR2 之前运行。",
