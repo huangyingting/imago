@@ -10,6 +10,9 @@ authentication may occasionally need to be repeated.
 
 ## 1. Install the monitor
 
+Run from the `monitor/` directory so the copied checkout contains the service
+files and configuration example.
+
 ```bash
 sudo mkdir -p /opt/imago-monitor /etc/imago-monitor \
   /var/lib/imago-monitor /var/log/imago-monitor
@@ -23,9 +26,9 @@ sudo useradd --system \
 sudo chown -R imagomonitor:imagomonitor \
   /opt/imago-monitor /var/lib/imago-monitor /var/log/imago-monitor
 
-sudo -u imagomonitor -H python3 -m venv /opt/monitor/venv
-sudo -u imagomonitor -H /opt/monitor/venv/bin/pip install \
-  -r /opt/monitor/requirements.txt
+sudo -u imagomonitor -H python3 -m venv /opt/imago-monitor/venv
+sudo -u imagomonitor -H /opt/imago-monitor/venv/bin/pip install \
+  -r /opt/imago-monitor/requirements.txt
 ```
 
 The service account must have a persistent home directory because the
@@ -47,10 +50,10 @@ sudo usermod --home /var/lib/imago-monitor imagomonitor
 Copy the example configuration:
 
 ```bash
-sudo cp /opt/monitor/config.example.yaml \
-  /etc/monitor/config.yaml
-sudo chown root:imagomonitor /etc/monitor/config.yaml
-sudo chmod 640 /etc/monitor/config.yaml
+sudo cp /opt/imago-monitor/config.example.yaml \
+  /etc/imago-monitor/config.yaml
+sudo chown root:imagomonitor /etc/imago-monitor/config.yaml
+sudo chmod 640 /etc/imago-monitor/config.yaml
 ```
 
 Add one uniquely named credential for each account. Use the tenant in which
@@ -129,9 +132,9 @@ commands on a VM:
 ```bash
 cd /opt/imago-monitor
 sudo -u imagomonitor -H \
-  /opt/monitor/venv/bin/python \
-  /opt/monitor/monitor.py \
-  --config /etc/monitor/config.yaml \
+  /opt/imago-monitor/venv/bin/python \
+  /opt/imago-monitor/monitor.py \
+  --config /etc/imago-monitor/config.yaml \
   --authenticate vm01-account
 ```
 
@@ -154,9 +157,9 @@ restart the configured service.
 
 ```bash
 sudo -u imagomonitor -H \
-  /opt/monitor/venv/bin/python \
-  /opt/monitor/monitor.py \
-  --config /etc/monitor/config.yaml \
+  /opt/imago-monitor/venv/bin/python \
+  /opt/imago-monitor/monitor.py \
+  --config /etc/imago-monitor/config.yaml \
   --once
 ```
 
@@ -171,13 +174,13 @@ Ensure the unit uses the same service account and configuration path:
 User=imagomonitor
 Group=imagomonitor
 WorkingDirectory=/opt/imago-monitor
-ExecStart=/opt/monitor/venv/bin/python /opt/monitor/monitor.py --config /etc/monitor/config.yaml
+ExecStart=/opt/imago-monitor/venv/bin/python /opt/imago-monitor/monitor.py --config /etc/imago-monitor/config.yaml
 ```
 
 Install and start it:
 
 ```bash
-sudo cp /opt/monitor/systemd/imago-monitor.service \
+sudo cp /opt/imago-monitor/systemd/imago-monitor.service \
   /etc/systemd/system/imago-monitor.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now imago-monitor

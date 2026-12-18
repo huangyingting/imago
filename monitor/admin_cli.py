@@ -24,11 +24,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="imago-monitor state admin CLI")
     parser.add_argument(
         "--state-file",
-        default=os.environ.get("IMAGO_MONITOR_STATE_FILE", "/var/lib/monitor/state.json"),
+        default=os.environ.get("IMAGO_MONITOR_STATE_FILE", "/var/lib/imago-monitor/state.json"),
     )
     parser.add_argument(
         "--config",
-        default=os.environ.get("IMAGO_MONITOR_CONFIG", "/etc/monitor/config.yaml"),
+        default=os.environ.get("IMAGO_MONITOR_CONFIG", "/etc/imago-monitor/config.yaml"),
     )
     parser.add_argument(
         "--command-dir",
@@ -87,7 +87,7 @@ def main() -> int:
                 args.command_dir
                 or config.get("global", {}).get(
                     "command_store_dir",
-                    "/var/lib/monitor/commands",
+                    "/var/lib/imago-monitor/commands",
                 )
             )
             if args.command_cmd == "status":

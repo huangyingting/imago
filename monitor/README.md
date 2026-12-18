@@ -187,7 +187,7 @@ From the monorepo root, create and activate the shared development environment:
 ```powershell
 .\setup-dev.ps1
 .\.venv\Scripts\Activate.ps1
-Set-Location imago-monitor
+Set-Location monitor
 Copy-Item config.example.yaml config.yaml
 ```
 
@@ -327,24 +327,29 @@ python monitor.py --config config.yaml
 
 ```bash
 sudo mkdir -p /opt/imago-monitor /etc/imago-monitor \
-  /var/lib/monitor/commands /var/log/imago-monitor
+  /var/lib/imago-monitor/commands /var/log/imago-monitor
 sudo cp -r . /opt/imago-monitor
 sudo useradd --system --home-dir /var/lib/imago-monitor --shell /usr/sbin/nologin imagomonitor || true
 sudo chown -R imagomonitor:imagomonitor /opt/imago-monitor /var/lib/imago-monitor /var/log/imago-monitor
-sudo install -m 640 -o root -g imagomonitor config.yaml /etc/monitor/config.yaml
+sudo install -m 640 -o root -g imagomonitor config.yaml /etc/imago-monitor/config.yaml
 
-# put secrets in /etc/monitor/secrets.env, e.g.:
+# put secrets in /etc/imago-monitor/secrets.env, e.g.:
 #   IMAGO_TENANT_A_SECRET=xxxx
 #   IMAGO_TENANT_B_SECRET=yyyy
 # This file is optional for device-code-only configurations.
-sudo touch /etc/monitor/secrets.env
-sudo chmod 600 /etc/monitor/secrets.env
+sudo touch /etc/imago-monitor/secrets.env
+sudo chmod 600 /etc/imago-monitor/secrets.env
 
 sudo cp systemd/imago-monitor.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now imago-monitor
 sudo journalctl -u imago-monitor -f
 ```
+
+If an existing installation stored state under `/var/lib/monitor`, stop the
+service and move that state and command directory to `/var/lib/imago-monitor`,
+or explicitly retain the existing paths in `config.yaml`, before restarting.
+The operator CLI must point at the same state and command directories.
 
 ## Operator CLI
 
@@ -354,34 +359,34 @@ above instead.
 
 ```bash
 # Show current per-VM recovery, lockout, and disable state
-sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
-  /opt/monitor/admin_cli.py list
+sudo -u imagomonitor -H /opt/imago-monitor/venv/bin/python \
+  /opt/imago-monitor/admin_cli.py list
 
 # Clear only the service-recovery incident and lockout
-sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
-  /opt/monitor/admin_cli.py unlock-recovery vm1
+sudo -u imagomonitor -H /opt/imago-monitor/venv/bin/python \
+  /opt/imago-monitor/admin_cli.py unlock-recovery vm1
 
 # Clear permanently_disabled and the service-recovery lockout
-sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
-  /opt/monitor/admin_cli.py enable vm1
+sudo -u imagomonitor -H /opt/imago-monitor/venv/bin/python \
+  /opt/imago-monitor/admin_cli.py enable vm1
 
 # Queue a reviewed guest action; it runs instead of the VM's next service probe
-sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
-  /opt/monitor/admin_cli.py command submit vm1 inspect-imago \
+sudo -u imagomonitor -H /opt/imago-monitor/venv/bin/python \
+  /opt/imago-monitor/admin_cli.py command submit vm1 inspect-imago \
   --reason "diagnose unhealthy service"
 
 # Service actions on a multi-service VM require an explicit target
-sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
-  /opt/monitor/admin_cli.py command submit vm1 service-status \
+sudo -u imagomonitor -H /opt/imago-monitor/venv/bin/python \
+  /opt/imago-monitor/admin_cli.py command submit vm1 service-status \
   --service renderer-api --reason "inspect API state"
 
 # Inspect, list, or cancel a still-pending command
-sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
-  /opt/monitor/admin_cli.py command status COMMAND_ID
-sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
-  /opt/monitor/admin_cli.py command list --vm vm1
-sudo -u imagomonitor -H /opt/monitor/venv/bin/python \
-  /opt/monitor/admin_cli.py command cancel COMMAND_ID
+sudo -u imagomonitor -H /opt/imago-monitor/venv/bin/python \
+  /opt/imago-monitor/admin_cli.py command status COMMAND_ID
+sudo -u imagomonitor -H /opt/imago-monitor/venv/bin/python \
+  /opt/imago-monitor/admin_cli.py command list --vm vm1
+sudo -u imagomonitor -H /opt/imago-monitor/venv/bin/python \
+  /opt/imago-monitor/admin_cli.py command cancel COMMAND_ID
 ```
 
 The CLI generates an idempotency key when none is supplied. For submissions
