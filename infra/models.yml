@@ -1,0 +1,2053 @@
+---
+model_manifest_version: 1
+
+# Shared bundle catalog consumed by the runtime and model installer.
+# Regenerate with `cd app && uv run python -m imago.bundles --write`.
+model_bundles:
+  - id: krea2-moody-v50
+    name: Moody Krea 2 Mix V5.0
+    model: moodyKrea2Mix_v50BF16.safetensors
+    backend: krea2
+    family: krea2
+    variant: finetune
+    license: &krea2_community_license
+      id: krea-2-community-license
+      commercial_use: true
+      terms: >-
+        Commercial use is permitted while trailing annual revenue is below
+        USD 1M; above that an Enterprise License from Krea is required.
+      url: https://huggingface.co/krea/Krea-2-Raw
+    requirements: &krea2_requirements
+      dtypes: [bfloat16]
+    components:
+      - {role: dit, asset: diffusion_models/moodyKrea2Mix_v50BF16.safetensors}
+      - {role: text_encoder, asset: text_encoders/qwen3vl_4b_bf16.safetensors}
+      - {role: vae, asset: vae/qwen_image_vae.safetensors}
+      - {role: decode_vae, asset: vae/Wan2.1_VAE.pth, optional: true}
+
+  - id: krea2-moody-v70
+    name: Moody Krea 2 Mix V7
+    model: moodyKrea2Mix_v70BF16.safetensors
+    backend: krea2
+    family: krea2
+    variant: finetune
+    license: *krea2_community_license
+    requirements: *krea2_requirements
+    components:
+      - {role: dit, asset: diffusion_models/moodyKrea2Mix_v70BF16.safetensors}
+      - {role: text_encoder, asset: text_encoders/qwen3vl_4b_bf16.safetensors}
+      - {role: vae, asset: vae/qwen_image_vae.safetensors}
+      - {role: decode_vae, asset: vae/Wan2.1_VAE.pth, optional: true}
+
+  - id: krea2-turbo
+    name: Krea 2 Turbo
+    model: krea2_turbo_bf16.safetensors
+    backend: krea2
+    family: krea2
+    variant: turbo
+    license: *krea2_community_license
+    requirements: *krea2_requirements
+    components:
+      - {role: dit, asset: diffusion_models/krea2_turbo_bf16.safetensors}
+      - {role: text_encoder, asset: text_encoders/qwen3vl_4b_bf16.safetensors}
+      - {role: vae, asset: vae/qwen_image_vae.safetensors}
+      - {role: decode_vae, asset: vae/Wan2.1_VAE.pth, optional: true}
+
+  - id: moss-image-sft
+    name: MOSS-Image SFT
+    model: moss_image_sft
+    backend: moss_image
+    family: moss_image
+    variant: sft
+    license: &moss_license
+      id: apache-2.0
+      commercial_use: true
+      url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT
+    requirements:
+      dtypes: [bfloat16, float16, float32]
+      revision: fc5de0d56fc910cbca6f6625a70f5f582b26deb1
+    components:
+      - {role: dit, asset: diffusion_models/moss_image_sft}
+      - {role: text_encoder, asset: text_encoders/moss_image_qwen35_9b}
+      - {role: tokenizer, asset: text_encoders/moss_image_tokenizer}
+      - {role: vae, asset: vae/moss_image_flux2}
+
+  - id: moss-image-sft-dmd
+    name: MOSS-Image SFT 8-step DMD
+    model: moss_image_sft_dmd
+    backend: moss_image_dmd
+    family: moss_image
+    variant: dmd
+    license: *moss_license
+    requirements:
+      dtypes: [bfloat16, float16, float32]
+      revision: fc5de0d56fc910cbca6f6625a70f5f582b26deb1
+      adapter_revision: f95df83b5e90ae91ea412434b3f9b7f1c8c6314f
+    components:
+      - {role: dit, asset: diffusion_models/moss_image_sft}
+      - {role: text_encoder, asset: text_encoders/moss_image_qwen35_9b}
+      - {role: tokenizer, asset: text_encoders/moss_image_tokenizer}
+      - {role: vae, asset: vae/moss_image_flux2}
+      - {role: adapter, asset: loras/_internal/lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors}
+
+# Destinations are relative to /data/ComfyUI/models. URLs are pinned to an
+# immutable revision where the source supports one, and every download is
+# accepted only after its exact byte size and SHA-256 have been verified.
+comfyui_obsolete_lora_directories:
+  - loras/authorized-styles
+
+comfyui_model_assets:
+  - name: MOSS SFT transformer config
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/transformer/config.json
+    destination: diffusion_models/moss_image_sft/config.json
+    size_bytes: 240
+    sha256: 3291c3a1c7adc22b8182a0de25ca8ec97474d72715ce84adbab09cc0be24f666
+  - name: MOSS SFT transformer index
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/transformer/diffusion_pytorch_model.safetensors.index.json
+    destination: diffusion_models/moss_image_sft/diffusion_pytorch_model.safetensors.index.json
+    size_bytes: 40298
+    sha256: b609327fc75dbe5080e7e095d8b727d74d728b4f98e8b047133b0082cfa2fb03
+  - name: MOSS SFT transformer shard 1
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/transformer/diffusion_pytorch_model-00001-of-00003.safetensors
+    destination: diffusion_models/moss_image_sft/diffusion_pytorch_model-00001-of-00003.safetensors
+    size_bytes: 4991978016
+    sha256: e40d3444940a0b0fd7cd45ba7959a5bd3d5efd7ddf87aae5ce4d87ce8aa03d01
+  - name: MOSS SFT transformer shard 2
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/transformer/diffusion_pytorch_model-00002-of-00003.safetensors
+    destination: diffusion_models/moss_image_sft/diffusion_pytorch_model-00002-of-00003.safetensors
+    size_bytes: 4983137016
+    sha256: d106da790ec2924ffd8af04b4ffa8f8de281a974b58e55649c3ec596dc8ef033
+  - name: MOSS SFT transformer shard 3
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/transformer/diffusion_pytorch_model-00003-of-00003.safetensors
+    destination: diffusion_models/moss_image_sft/diffusion_pytorch_model-00003-of-00003.safetensors
+    size_bytes: 189549184
+    sha256: 11f637ab17c7093344a6110a1e87ffda8e56558dc55183d8e790222cfcdcf52d
+  - name: MOSS Qwen3.5 text encoder config
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/config.json
+    destination: text_encoders/moss_image_qwen35_9b/config.json
+    size_bytes: 2813
+    sha256: b31ee18a242bcfcccbe740f825f6b1d3ae231b0655eeecb5de3e98d504b7d68c
+  - name: MOSS Qwen3.5 text encoder index
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/model.safetensors.index.json
+    destination: text_encoders/moss_image_qwen35_9b/model.safetensors.index.json
+    size_bytes: 64641
+    sha256: 0af6fa3fa36ba8dcbb6b7ad0325a36c5b1b69862a9a1f1486b1b80385bd8f5ee
+  - name: MOSS Qwen3.5 text encoder shard 1
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/model-00001-of-00004.safetensors
+    destination: text_encoders/moss_image_qwen35_9b/model-00001-of-00004.safetensors
+    size_bytes: 4973910744
+    sha256: abfaa3d3a8612508c85ee8f6da9c734b862f10298b903765c4ad384177c32b0b
+  - name: MOSS Qwen3.5 text encoder shard 2
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/model-00002-of-00004.safetensors
+    destination: text_encoders/moss_image_qwen35_9b/model-00002-of-00004.safetensors
+    size_bytes: 4988364288
+    sha256: 9112637fa6bf4d07bafd6ae268852b18d3d0c1242f4ee901c5579006e5bd4894
+  - name: MOSS Qwen3.5 text encoder shard 3
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/model-00003-of-00004.safetensors
+    destination: text_encoders/moss_image_qwen35_9b/model-00003-of-00004.safetensors
+    size_bytes: 4954202112
+    sha256: 956f1ef51d0cfe610b0d22987c0b7821c36e3ce228abceccef523518bcf079dc
+  - name: MOSS Qwen3.5 text encoder shard 4
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/text_encoder/model-00004-of-00004.safetensors
+    destination: text_encoders/moss_image_qwen35_9b/model-00004-of-00004.safetensors
+    size_bytes: 1869001848
+    sha256: 9e21d20e8adde88c3e0b65d4a0d251f143d98ee9d52db36b4348361091e4e208
+  - name: MOSS tokenizer
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/tokenizer/tokenizer.json
+    destination: text_encoders/moss_image_tokenizer/tokenizer.json
+    size_bytes: 19989325
+    sha256: 06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523
+  - name: MOSS tokenizer config
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/tokenizer/tokenizer_config.json
+    destination: text_encoders/moss_image_tokenizer/tokenizer_config.json
+    size_bytes: 1123
+    sha256: bee8eba30f0eb4af73c0fe2cd06d0f89b657d7819941c438157ec42f7c80ea87
+  - name: MOSS tokenizer chat template
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/tokenizer/chat_template.jinja
+    destination: text_encoders/moss_image_tokenizer/chat_template.jinja
+    size_bytes: 7756
+    sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715
+  - name: MOSS FLUX.2 VAE config
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/vae/config.json
+    destination: vae/moss_image_flux2/config.json
+    size_bytes: 838
+    sha256: cc77f3f0ce0357039c71018dc19edaa4fcceb0c2f7488fdc2b9c0580d6baafa1
+  - name: MOSS FLUX.2 VAE weights
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/vae/diffusion_pytorch_model.safetensors
+    destination: vae/moss_image_flux2/diffusion_pytorch_model.safetensors
+    size_bytes: 249521372
+    sha256: c3bdf94dc67ec69b30ea9fe1fa8340085679cae64d019f7c7e4a9921f1a7f17a
+  - name: MOSS eight-step DMD adapter
+    source: huggingface
+    url: https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd/resolve/f95df83b5e90ae91ea412434b3f9b7f1c8c6314f/lora.safetensors
+    destination: loras/_internal/lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors
+    size_bytes: 1189176800
+    sha256: 4abb14e39c1a59018907581e609f43616ec6810126144ec2b1d2e6f8969628fe
+
+  - name: Moody Krea 2 Mix V5.0 BF16
+    source: civitai
+    model_version_id: 3152227
+    file_id: 3032933
+    url: https://civitai.com/api/download/models/3152227?fileId=3032933
+    destination: diffusion_models/moodyKrea2Mix_v50BF16.safetensors
+    size_bytes: 26280491456
+    sha256: 640335b14f693dc35f383d00def60aa9b347539af89a9b87720eb5184ca36dd3
+    authentication: civitai
+
+  - name: Krea 2 Turbo BF16
+    source: huggingface
+    url: >-
+      https://huggingface.co/Comfy-Org/Krea-2/resolve/952f49d49653cb42e7d6cf7cbfad74738073ec7d/diffusion_models/krea2_turbo_bf16.safetensors
+    destination: diffusion_models/krea2_turbo_bf16.safetensors
+    size_bytes: 26283332608
+    sha256: 78bbf8f4165eda19cea3cb06c78089221932a39e2eed8af9da741f942c47ffb3
+
+  - name: Qwen Image VAE
+    source: huggingface
+    url: >-
+      https://huggingface.co/Comfy-Org/Krea-2/resolve/a0a28f7e5b645c950ad56fc2e45bfd3e0044c06e/vae/qwen_image_vae.safetensors
+    destination: vae/qwen_image_vae.safetensors
+    size_bytes: 253806246
+    sha256: a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f
+
+  - name: Wan2.1 VAE
+    source: huggingface
+    url: >-
+      https://huggingface.co/Wan-AI/Wan2.1-T2V-14B/resolve/a064a6c71f5be440641209c07bf2a5ce7a2ff5e4/Wan2.1_VAE.pth
+    destination: vae/Wan2.1_VAE.pth
+    size_bytes: 507609880
+    sha256: 38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981
+
+  - name: Qwen3-VL 4B BF16 text encoder
+    source: huggingface
+    url: >-
+      https://huggingface.co/Comfy-Org/Krea-2/resolve/9fd758040bd4fb18d161936169e95d0849553a89/text_encoders/qwen3vl_4b_bf16.safetensors
+    destination: text_encoders/qwen3vl_4b_bf16.safetensors
+    size_bytes: 8875719384
+    sha256: 36f3ff447ef59201722e8f9ce6020c9819fdcfba6aa2608c4e09b1c0ce114e34
+
+  - name: SeedVR2 7B FP16
+    source: huggingface
+    url: >-
+      https://huggingface.co/numz/SeedVR2_comfyUI/resolve/09ced71023636e9bc8cdf9cdecfb2625d1e691e8/seedvr2_ema_7b_fp16.safetensors
+    destination: SEEDVR2/seedvr2_ema_7b_fp16.safetensors
+    size_bytes: 16479334424
+    sha256: 7b8241aa957606ab6cfb66edabc96d43234f9819c5392b44d2492d9f0b0bbe4a
+
+  - name: SeedVR2 7B mixed FP8 block 35 FP16
+    source: huggingface
+    url: >-
+      https://huggingface.co/AInVFX/SeedVR2_comfyUI/resolve/ac66d6d98fa49975d893b58c55bff7677191c862/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors
+    destination: SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors
+    size_bytes: 8466296338
+    sha256: 3d68b5ec0b295ae28092e355c8cad870edd00b817b26587d0cb8f9dd2df19bb2
+
+  - name: SeedVR2 FP16 VAE
+    source: huggingface
+    url: >-
+      https://huggingface.co/numz/SeedVR2_comfyUI/resolve/09ced71023636e9bc8cdf9cdecfb2625d1e691e8/ema_vae_fp16.safetensors
+    destination: SEEDVR2/ema_vae_fp16.safetensors
+    size_bytes: 501324814
+    sha256: 20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1
+
+  - name: 4x Nomos WebPhoto RealPLKSR
+    source: github
+    url: >-
+      https://github.com/Phhofm/models/releases/download/4xNomosWebPhoto_RealPLKSR/4xNomosWebPhoto_RealPLKSR.pth
+    destination: upscale_models/4xNomosWebPhoto_RealPLKSR.pth
+    size_bytes: 29683482
+    sha256: a9db66c9b674c6a5025b6ef3bee71a57c33b8605d8a2de0980470f89002efbbe
+
+  - name: 1x Skin Contrast High SuperUltraCompact
+    source: huggingface
+    url: >-
+      https://huggingface.co/notkenski/upscalers/resolve/023068d0474db52e3315ec2fa3cad93435a08c4b/1xSkinContrast-High-SuperUltraCompact.pth
+    destination: upscale_models/1xSkinContrast-High-SuperUltraCompact.pth
+    size_bytes: 181474
+    sha256: 7bbea62563203f099ea1cf60ce483ac60d22eb93d30f11be4cb1a229e3585e9e
+
+  - name: 4x ClearReality V1
+    source: huggingface
+    url: >-
+      https://huggingface.co/LS110824/upscale/resolve/cf4f0464b6ef9443e6cc671e9aba5c4c5a284964/4x-ClearRealityV1.pth
+    destination: upscale_models/4x-ClearRealityV1.pth
+    size_bytes: 9016074
+    sha256: a4cd3a25b00e0be949d4302fc774eb4d7f2ed5f47cdb51551e2d75fa6562e51e
+
+  - name: "Moody Krea 2 Mix V7 BF16"
+    source: huggingface
+    url: https://huggingface.co/catlover1937/moody-krea-mix/resolve/e50cbbf63ea3f3bb2c2c25843375868207fd6f48/Moody-Krea-Mix-v7_00002__clean.safetensors
+    destination: diffusion_models/moodyKrea2Mix_v70BF16.safetensors
+    size_bytes: 26280491456
+    sha256: 6ed09955ed3fb988dc46f22c7227292196cd4612b802809765a88cbf1486b1b7
+
+  - name: "Krea 2 Depth ControlNet LoRA"
+    source: huggingface
+    url: https://huggingface.co/Patil/Krea-2-depth-controlnet/resolve/21889413aa7282a6e78bd510247cceccad034b24/depth-control-lora.safetensors
+    destination: controlnet/krea2-depth-control-lora__21889413.safetensors
+    size_bytes: 861995928
+    sha256: fb80547ed79b47c1e3fea7bb9d36297e3917b2115fab6700ca1501350f9f483c
+
+  - name: "Depth Anything V2 Large config"
+    source: huggingface
+    url: https://huggingface.co/depth-anything/Depth-Anything-V2-Large-hf/resolve/7581137eff8d4e94f6e796d3baea0e9fa79b22d2/config.json
+    destination: depth_anything/Depth-Anything-V2-Large-hf__7581137e/config.json
+    size_bytes: 1431
+    sha256: 0ceca59ffa2350fb7c19e4565e2e5d28e2d491ec296ba91ab8c779474f9a7458
+
+  - name: "Depth Anything V2 Large weights"
+    source: huggingface
+    url: https://huggingface.co/depth-anything/Depth-Anything-V2-Large-hf/resolve/7581137eff8d4e94f6e796d3baea0e9fa79b22d2/model.safetensors
+    destination: depth_anything/Depth-Anything-V2-Large-hf__7581137e/model.safetensors
+    size_bytes: 1341322868
+    sha256: 4e01e34ed5549b529b70b92d53226bc370f03041977b390d3dde45d47f516cf9
+
+  - name: "Depth Anything V2 Large preprocessor config"
+    source: huggingface
+    url: https://huggingface.co/depth-anything/Depth-Anything-V2-Large-hf/resolve/7581137eff8d4e94f6e796d3baea0e9fa79b22d2/preprocessor_config.json
+    destination: depth_anything/Depth-Anything-V2-Large-hf__7581137e/preprocessor_config.json
+    size_bytes: 775
+    sha256: d41175c0d889477ca8fc67191e540faef14baf6275157b3fdecf78469e6bbf84
+
+  - name: "1x Skin Contrast SuperUltraCompact"
+    source: huggingface
+    url: https://huggingface.co/risunobushi/1xSkinContrast/resolve/ff8d2620154c11eedd4e03c1c15b38bf330aaa71/1xSkinContrast-SuperUltraCompact.pth
+    destination: upscale_models/1xSkinContrast-SuperUltraCompact.pth
+    size_bytes: 181474
+    sha256: 2713e618f12995f243aafd1963e1fcc23d49b5ae6f151c14e12b6ce65e711663
+
+comfyui_lora_assets:
+  - name: Atmospheric Photography Krea 2 LoRA
+    source: civitai
+    model_version_id: 3125499
+    file_id: 3005951
+    url: https://civitai.com/api/download/models/3125499?fileId=3005951
+    destination: loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors
+    size_bytes: 161062624
+    sha256: d06102f91747a0f9dd3bdbb05fcb2d40339ae3558806b38a11b4a8e242c26591
+    authentication: civitai
+
+  - name: V0id cinematic mood Krea 2 LoRA
+    source: civitai
+    model_version_id: 3069190
+    file_id: 2947960
+    url: https://civitai.com/api/download/models/3069190?fileId=2947960
+    destination: loras/styles/v0id-krea2__v1.0.0.safetensors
+    size_bytes: 457112216
+    sha256: d2b95713c94abc438a41720533db3682b7270c89ff07964c5827ba118da80de0
+    authentication: civitai
+
+  - name: Midjourney Chinese Aesthetics Krea 2 LoRA
+    source: civitai
+    model_version_id: 3339723
+    file_id: 3226331
+    url: https://civitai.com/api/download/models/3339723?fileId=3226331
+    destination: loras/styles/mjcn-style__v1.0.0.safetensors
+    size_bytes: 228587720
+    sha256: 40edae3e5d23bd5a7cca38bfcf6780105b768580dbe3fde8babad9831e032f0e
+    authentication: civitai
+
+  - name: Frosted Gothic V1 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3323050
+    file_id: 3228062
+    url: https://civitai.com/api/download/models/3323050?fileId=3228062
+    destination: loras/styles/frosted-gothic__v1.0.0.safetensors
+    size_bytes: 228588976
+    sha256: e68e00032c0ef9ca888416616e1d6eae15f6ebcbbd51cb6b394d4ed4a0f8714f
+    authentication: civitai
+
+  - name: Dunhuang Murals V1 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3325741
+    file_id: 3211497
+    url: https://civitai.com/api/download/models/3325741?fileId=3211497
+    destination: loras/styles/dunhuang-murals__v1.0.0.safetensors
+    size_bytes: 228588968
+    sha256: 4c36afa1f03ada0052ca4c6920242c83e36f3b965b86116a941677aca547e3a3
+    authentication: civitai
+
+  - name: Ray Surreal Style Krea 2 LoRA
+    source: civitai
+    model_version_id: 3275031
+    file_id: 3159041
+    url: https://civitai.com/api/download/models/3275031?fileId=3159041
+    destination: loras/styles/ray-surreal__v1.2.0.safetensors
+    size_bytes: 234702984
+    sha256: 6e5e74983f68c1548c0f9ecffb88ccde552f8073b0a487098e5363cefb6c82bd
+    authentication: civitai
+
+  - name: Ray Niji Style Krea 2 LoRA
+    source: civitai
+    model_version_id: 3262829
+    file_id: 3146277
+    url: https://civitai.com/api/download/models/3262829?fileId=3146277
+    destination: loras/styles/ray-niji__v1.1.0.safetensors
+    size_bytes: 234702984
+    sha256: df471c8445024269fb4d832228de1e4e0c13cb5d81d599bd0d4ab1a726dd6818
+    authentication: civitai
+
+  - name: Ray Lotus Blossoms Krea 2 LoRA
+    source: civitai
+    model_version_id: 3218117
+    file_id: 3099944
+    url: https://civitai.com/api/download/models/3218117?fileId=3099944
+    destination: loras/styles/ray-lotus-blossoms__v1.0.0.safetensors
+    size_bytes: 234702984
+    sha256: 4f6073b1fa4a9e714a18367b9729c438754e9ffafec0c637638e38b64b839edb
+    authentication: civitai
+
+  - name: Ray Cinematic Film Krea 2 LoRA
+    source: civitai
+    model_version_id: 3166887
+    file_id: 3047319
+    url: https://civitai.com/api/download/models/3166887?fileId=3047319
+    destination: loras/styles/ray-cinematic-film__v1.0.0.safetensors
+    size_bytes: 234703776
+    sha256: b6b46c41c0d6ecdc0fe0c6de8238149ad1cec0b30308eb4d4c4a2b9be656153e
+    authentication: civitai
+
+  - name: Ray Fujifilm Style Krea 2 LoRA
+    source: civitai
+    model_version_id: 3159194
+    file_id: 3039784
+    url: https://civitai.com/api/download/models/3159194?fileId=3039784
+    destination: loras/styles/ray-fujifilm__v1.0.0.safetensors
+    size_bytes: 234702984
+    sha256: 6d33becc7887cf2ca73a2a009c18e8a30934000236157147a9fe9c29811a3aed
+    authentication: civitai
+
+  - name: KREA 2 Midjourney Style LoRA
+    source: civitai
+    model_version_id: 3095398
+    file_id: 2974963
+    url: https://civitai.com/api/download/models/3095398?fileId=2974963
+    destination: loras/styles/krea2-midjourney__v1.0.0.safetensors
+    size_bytes: 228587776
+    sha256: ad4a9f0b4d61ba77c5783b51fe3a2b637f8245144c1ce5e6a3fcd8225fd7df8a
+    authentication: civitai
+
+  - name: YFG Fwshn Krea 2 LoRA
+    source: civitai
+    model_version_id: 3102659
+    file_id: 2982477
+    url: https://civitai.com/api/download/models/3102659?fileId=2982477
+    destination: loras/styles/yfg-fwshn__v1.0.0.safetensors
+    size_bytes: 228587792
+    sha256: a334140de12169adf0101bda3d084c0cf56cabd1e92389f0f746b5c7b984264c
+    authentication: civitai
+
+  - name: Cyberpunk Realism Krea 2 LoRA
+    source: civitai
+    model_version_id: 3082737
+    file_id: 2962113
+    url: https://civitai.com/api/download/models/3082737?fileId=2962113
+    destination: loras/styles/cyberpunk-krea2__v1.0.0.safetensors
+    size_bytes: 228587728
+    sha256: 140f7d4f37c1f1dde2801fd6e8a483affdfbab5f5f1424b308340f48f96ac03b
+    authentication: civitai
+
+  - name: Gemlight Beyond the Veil Krea 2 LoRA
+    source: civitai
+    model_version_id: 3148897
+    file_id: 3029472
+    url: https://civitai.com/api/download/models/3148897?fileId=3029472
+    destination: loras/styles/gemlight-beyond-the-veil__v2.0.0.safetensors
+    size_bytes: 703132234
+    sha256: 73a14f6305b3135aee5046dcce6bb7b390ed623de9c3e7d31b1a63c1b0edd1cd
+    authentication: civitai
+
+  - name: Gemlight Aurelia Mirage Krea 2 LoRA
+    source: civitai
+    model_version_id: 3117746
+    file_id: 2998001
+    url: https://civitai.com/api/download/models/3117746?fileId=2998001
+    destination: loras/styles/gemlight-aurelia-mirage__v1.0.0.safetensors
+    size_bytes: 469313138
+    sha256: a8649c9a42c04765d12440d8df64d5541a81dd781fb25bfdac37ee8ac1ef70fb
+    authentication: civitai
+
+  - name: Gemlight Emerald Reverie Krea 2 LoRA
+    source: civitai
+    model_version_id: 3089657
+    file_id: 2969284
+    url: https://civitai.com/api/download/models/3089657?fileId=2969284
+    destination: loras/styles/gemlight-emerald-reverie__v1.0.0.safetensors
+    size_bytes: 352007618
+    sha256: 9a13209804bbc4f2eab0047aa32d45f00c72cdd2dd4ad42eca2941f006fe0d86
+    authentication: civitai
+
+  - name: Gemlight Opaldream Krea 2 LoRA
+    source: civitai
+    model_version_id: 3086671
+    file_id: 2966133
+    url: https://civitai.com/api/download/models/3086671?fileId=2966133
+    destination: loras/styles/gemlight-opaldream__v1.0.0.safetensors
+    size_bytes: 469315776
+    sha256: 903a1eea9181bc765149ecda51f95aba72bf530fd4754ed1ee5ba00e46d6d940
+    authentication: civitai
+
+  - name: KreaFactory V1 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3112670
+    file_id: 2992773
+    url: https://civitai.com/api/download/models/3112670?fileId=2992773
+    destination: loras/styles/kreafactory__v1.0.0.safetensors
+    size_bytes: 228588904
+    sha256: 1bdd05ebd6d566d3cb138f7383daed445731af7b834116faa044f8d53189270b
+    authentication: civitai
+
+  - name: Cinematic Photography V3 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3226673
+    file_id: 3108840
+    url: https://civitai.com/api/download/models/3226673?fileId=3108840
+    destination: loras/styles/cinematic-photography__v3.0.0.safetensors
+    size_bytes: 469292920
+    sha256: 690e5c961f30924cb3ef2224259caa9ee7aa6c0b57185141bb7085e53f979158
+    authentication: civitai
+
+  - name: RedBook Portrait V2 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3327891
+    file_id: 3213802
+    url: https://civitai.com/api/download/models/3327891?fileId=3213802
+    destination: loras/styles/redbook-portrait__v2.0.0.safetensors
+    size_bytes: 228616016
+    sha256: cccfba787875ba22abaf9e5bb21d1fcfd2c4fa9b494a120251eb9913a2ac3003
+    authentication: civitai
+
+  - name: KreaKult V2 Krea 2 style LoRA
+    source: civitai
+    model_version_id: 3298760
+    file_id: 3183633
+    url: https://civitai.com/api/download/models/3298760?fileId=3183633
+    destination: loras/styles/kreakult__v2.0.0.safetensors
+    size_bytes: 228588960
+    sha256: f70af86243ea89911ce3687d5a2ce072f3dab376efcf5d1b52b35b83e0800884
+    authentication: civitai
+
+  - name: KreaPinup V1 Krea 2 style LoRA
+    source: civitai
+    model_version_id: 3274012
+    file_id: 3157953
+    url: https://civitai.com/api/download/models/3274012?fileId=3157953
+    destination: loras/styles/kreapinup__v1.0.0.safetensors
+    size_bytes: 228588904
+    sha256: c2501e1dfae292d6ffc22520520e9038c5282283f8716648194ac5632ba992ff
+    authentication: civitai
+
+  - name: D2R Cinematic CGI Krea 2 LoRA
+    source: civitai
+    model_version_id: 3346125
+    file_id: 3233056
+    url: https://civitai.com/api/download/models/3346125?fileId=3233056
+    destination: loras/styles/d2r-cinematic__v1.0.0.safetensors
+    size_bytes: 228653588
+    sha256: c0f3cf914b1c056a9e45179723abf556588e18a4ab4476aac7d6684e8647076d
+    authentication: civitai
+
+  - name: Poppet stylized 3D Krea 2 LoRA
+    source: civitai
+    model_version_id: 3358527
+    file_id: 3246158
+    url: https://civitai.com/api/download/models/3358527?fileId=3246158
+    destination: loras/styles/poppet__v1.0.0.safetensors
+    size_bytes: 400758416
+    sha256: 5a47f1e5b411eccdbd69dced0cc2e4b2c1fe0ca413484b2a359f9b0275094497
+    authentication: civitai
+
+  - name: Filament Art Krea 2 LoRA
+    source: civitai
+    model_version_id: 3341719
+    file_id: 3230253
+    url: https://civitai.com/api/download/models/3341719?fileId=3230253
+    destination: loras/styles/filament-art__v1.0.0.safetensors
+    size_bytes: 228588976
+    sha256: 57d47d3424ebe78776139ec8ef1ad392e5521bd85f6e7674959851caf3b88533
+    authentication: civitai
+
+  - name: Timboris Hand-Finished Matte Krea 2 LoRA
+    source: civitai
+    model_version_id: 3359643
+    file_id: 3247304
+    url: https://civitai.com/api/download/models/3359643?fileId=3247304
+    destination: loras/styles/timboris__v1.0.0.safetensors
+    size_bytes: 114324792
+    sha256: cddfcc1cd062200d51fd0ab44a09a942309e0bdb57cde866de94fdf6827e952b
+    authentication: civitai
+
+  - name: Wanimal Style V1 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3363697
+    file_id: 3251520
+    url: https://civitai.red/api/download/models/3363697?fileId=3251520
+    destination: loras/styles/wanimal-style__v1.0.0.safetensors
+    size_bytes: 234732040
+    sha256: e40c39a41a0ad023d30247a8dbd4a9608f2d29ccf7a95154ce72def258a11a55
+    authentication: civitai
+
+  - name: Luna Atlantis Photography V1 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3344795
+    file_id: 3231676
+    url: https://civitai.red/api/download/models/3344795?fileId=3231676
+    destination: loras/styles/luna-atlantis__v1.0.0.safetensors
+    size_bytes: 234680648
+    sha256: 8e6f94f1092d46becdb5a7d7e3da7335a1d5d49323d265b3379a65b416e947b1
+    authentication: civitai
+
+  - name: Nana Ming Zhu Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3207721
+    file_id: 3089269
+    url: https://civitai.com/api/download/models/3207721?fileId=3089269
+    destination: loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors
+    size_bytes: 228588904
+    sha256: cb7bc7b41a7cd2037f9e9cacf561f9082e8a9cd891342b962ece58378ded7dd3
+    authentication: civitai
+
+  - name: Zixuan Golden Magnolia Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3204122
+    file_id: 3085557
+    url: https://civitai.com/api/download/models/3204122?fileId=3085557
+    destination: loras/independent-characters/zixuan-golden-magnolia__v1.0.0.safetensors
+    size_bytes: 228588912
+    sha256: 93d18e47605c699baaa3a3d48512e7c22a0739bc31561344cc7b76cbad60c6ea
+    authentication: civitai
+
+  - name: BSS Mila Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3087625
+    file_id: 2967472
+    url: https://civitai.com/api/download/models/3087625?fileId=2967472
+    destination: loras/independent-characters/bss-mila__v1.0.0.safetensors
+    size_bytes: 228588904
+    sha256: b9045836e216930d5a9192b0f4464c09852c8a239db929d5a0250f420b8c8e7e
+    authentication: civitai
+
+  - name: Vivian Shanghai Noir Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3197938
+    file_id: 3079007
+    url: https://civitai.com/api/download/models/3197938?fileId=3079007
+    destination: loras/independent-characters/vivian-shanghai-noir__v1.0.0.safetensors
+    size_bytes: 228588912
+    sha256: ee4c94eec58273c08cf34993c75b6f2b2b4efefe5836b7548793bbbf0436b8e6
+    authentication: civitai
+
+  - name: Xiao Xi Hangzhou Morning Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3277742
+    file_id: 3161824
+    url: https://civitai.com/api/download/models/3277742?fileId=3161824
+    destination: loras/independent-characters/xiao-xi-hangzhou-morning__v1.0.0.safetensors
+    size_bytes: 228588912
+    sha256: 8c9bb5b1891c8b8730d800051992fb3b01a76525f7d291e5d3592478dff4d642
+    authentication: civitai
+
+  - name: Yanxi Chinese Glamour Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3249019
+    file_id: 3131921
+    url: https://civitai.com/api/download/models/3249019?fileId=3131921
+    destination: loras/independent-characters/yanxi-chinese-glamour__v1.0.0.safetensors
+    size_bytes: 228588912
+    sha256: b319574f6d4660bcebb1692587afe7c0d9ce179c8b08d37a4905ee20532e6bea
+    authentication: civitai
+
+  - name: LingLan Dragon Grace Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3269507
+    file_id: 3153289
+    url: https://civitai.com/api/download/models/3269507?fileId=3153289
+    destination: loras/independent-characters/linglan-dragon-grace__v1.0.0.safetensors
+    size_bytes: 228588912
+    sha256: 361caecc50bed1aafe28fda60459b90be35f8cd23dfbf581aee4a527552b5f15
+    authentication: civitai
+
+  - name: Ricks Versatile Beauty V2 Krea 2 LoRA
+    source: civitai
+    model_version_id: 3287460
+    file_id: 3171840
+    url: https://civitai.com/api/download/models/3287460?fileId=3171840
+    destination: loras/independent-characters/ricks-versatile-beauty__v2.0.0.safetensors
+    size_bytes: 234680560
+    sha256: 8675b20719364fc96180dcfe1ed9cda624b4f4058d6179fbac6365206ac3dd8a
+    authentication: civitai
+
+  - name: Nari Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3205596
+    file_id: 3087089
+    url: https://civitai.com/api/download/models/3205596?fileId=3087089
+    destination: loras/independent-characters/nari__v1.0.0.safetensors
+    size_bytes: 342849928
+    sha256: 3589bd4d8f41c0247693a542eacf773aa741c66e8939755fb95c938aba3dd5a1
+    authentication: civitai
+
+  - name: Jungnago V1 Krea 2 character LoRA
+    source: civitai
+    model_version_id: 3099949
+    file_id: 2979656
+    url: https://civitai.com/api/download/models/3099949?fileId=2979656
+    destination: loras/independent-characters/jungnago__v1.0.0.safetensors
+    size_bytes: 228587728
+    sha256: 045caf0936b9cb66f30e46f0cba685d4ae7862914aec5e88984971cd6188f4d6
+    authentication: civitai
+
+  - name: Elaine Zhong Chuxi Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/elaine-zhongchuxi/elaine-zhongchuxi-lokr.safetensors
+    destination: loras/independent-characters/elaine-zhongchuxi__v1.0.0.safetensors
+    size_bytes: 58776024
+    sha256: 114f33c93afe5f295a0cabb3c7d8a171b56d8244d9d44fe62ec647f39321756b
+    authentication: huggingface
+
+  - name: Irene Yun0608 Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/irene-yun0608/irene-yun0608-lokr.safetensors
+    destination: loras/independent-characters/irene-yun0608__v1.0.0.safetensors
+    size_bytes: 58776000
+    sha256: 06f9e0c597041cb72e1b111c29dba2acb8ec49599b65a4f156246e29fcad6cfd
+    authentication: huggingface
+
+  - name: Seo Jayeong Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/seo-jayeong/seo-jayeong-lokr.safetensors
+    destination: loras/independent-characters/seo-jayeong__v1.0.0.safetensors
+    size_bytes: 58775992
+    sha256: 5277dc1662a28f67c0e50fc85b6c323cceaa388d81872f3d99bb96fbb0608ebc
+    authentication: huggingface
+
+  - name: Wen Shinn Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/wen-shinn/wen-shinn-lokr.safetensors
+    destination: loras/independent-characters/wen-shinn__v1.0.0.safetensors
+    size_bytes: 58775984
+    sha256: 648cd503a79b4b2d7c518cab516fd7b13d6ec7e1f0cf17f0b330cecca84ab247
+    authentication: huggingface
+
+  - name: Haein Lin06 Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/haein-lin06/haein-lin06-lokr.safetensors
+    destination: loras/independent-characters/haein-lin06__v1.0.0.safetensors
+    size_bytes: 58775992
+    sha256: 6a287230bc4170849ddf0b859dfdb03c226050a635d3f9933c36a1e22ab57dd6
+    authentication: huggingface
+
+  - name: Itsjust Stila Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/itsjust-stila/itsjust-stila-lokr.safetensors
+    destination: loras/independent-characters/itsjust-stila__v1.0.0.safetensors
+    size_bytes: 58776000
+    sha256: 96e5da88339de32ff3462d7a85bbfc0addb2816ab419c8a8d012c46c50c5562e
+    authentication: huggingface
+
+  - name: Ivy Lee 1912 Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/ivylee1912/ivylee1912-lokr.safetensors
+    destination: loras/independent-characters/ivylee1912__v1.0.0.safetensors
+    size_bytes: 58775992
+    sha256: 2f0fa1a66b432ccf659f89570a8d8f4afa7764b09a181859777055e393ad597a
+    authentication: huggingface
+
+  - name: Jun Ji-hyun Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/junjihyun85/junjihyun85-lokr.safetensors
+    destination: loras/independent-characters/junjihyun85__v1.0.0.safetensors
+    size_bytes: 58775992
+    sha256: 80fd8827e911778434299c3c94827f9b0a385715abaf9fd949147e705def8ef0
+    authentication: huggingface
+
+  - name: Ms Kuan Krea 2 character LoKR
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/4c4363efcae431c7c5f372f32a07c5f36603ca55/ms-kuan/ms-kuan-lokr.safetensors
+    destination: loras/independent-characters/ms-kuan__v1.0.0.safetensors
+    size_bytes: 58775976
+    sha256: b13956cea46bb1756336b9c188b5dc72d683a12ef48ed4db0189a895a1715d08
+    authentication: huggingface
+
+  - name: "Conrad Locke Krea 2 Identity Edit v1.2"
+    source: huggingface
+    url: https://huggingface.co/conradlocke/krea2-identity-edit/resolve/89e9e7a09ee2e5c9331e952063d79b1b8a703280/krea2_identity_edit_v1_2.safetensors
+    destination: loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors
+    size_bytes: 1828256432
+    sha256: 6adf9a69cc9502d286db7b69964d37da7e9cfe4b05b4d004bc275f087d3fd3cf
+
+  - name: "Ostris Krea 2 Turbo Style Reference v1.0"
+    source: huggingface
+    url: https://huggingface.co/ostris/krea2_turbo_style_reference/resolve/269e1e4266b89bbabdc64a4f8cebfa0b7254078a/krea2_style_reference.safetensors
+    destination: loras/_internal/ostris-krea2-style-reference__v1.0.0.safetensors
+    size_bytes: 457111760
+    sha256: f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8
+
+  - name: "Krea 2 Turbo four-step distillation adapter v1.0"
+    source: huggingface
+    url: https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA/resolve/597eb1382f58a1fa38b5694ee19a364ee2690103/krea2_turbo_4step_rank_64_lora_comfyui.safetensors
+    destination: loras/_internal/krea2-turbo-distill-4step__v1.0.0.safetensors
+    size_bytes: 438140968
+    sha256: 7590b2d2772f45d7b1252124c63918b1b807e93fbf9eab20546fa7233b4dc482
+
+  - name: "Krea 2 Turbo SDA diversity adapter v1.0"
+    source: huggingface
+    url: https://huggingface.co/F16/krea2-turbo-sda/resolve/cb18dce26a4db307b7e4cf1cce3192e4de0d6160/krea2_turbo_sda_v1.0_diffusers.safetensors
+    destination: loras/_internal/krea2-turbo-sda__v1.0.0.safetensors
+    size_bytes: 469289928
+    sha256: 50002747327d3e315f34233df9b5a779bdee487bc06c4a3cdb7129d291046053
+
+  - name: "GirlsLike Ai Mi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_aimi.safetensors
+    destination: loras/characters/girlslike-aimi__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: c1c77d89872a8baa99f6312f8567d19e8c1c3b53c323c35200fa15f41923523f
+
+  - name: "GirlsLike An Yuexi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_ayx.safetensors
+    destination: loras/characters/girlslike-ayx__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 2ae1e62dd6bcfa652ef61d6f703a355c1e5abaef8fbbaea9943bd873455fd1ef
+
+  - name: "GirlsLike Angelababy character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_yy.safetensors
+    destination: loras/characters/girlslike-yy__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: a09e01e8d96ce4f1682763d116e4f6ecee8db730cbf8efcff57a11476498f811
+
+  - name: "GirlsLike Bai Lu character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_bl.safetensors
+    destination: loras/characters/girlslike-bl__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 6efcef87420e41e8fb9f74787d35213828d1846a6949fec45c3a6fe5b131dea7
+
+  - name: "GirlsLike Bao Shangen character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_bsn.safetensors
+    destination: loras/characters/girlslike-bsn__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 68c130d5c57aa95c4736a74ec7b6ae5feab660bad70a0efac0b518c9af26a5b1
+
+  - name: "GirlsLike Chen Duling character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_cdl.safetensors
+    destination: loras/characters/girlslike-cdl__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 07180c16fc691b11f6286de661e0742ea5a60f5f50e7858fa10d0a06e761d4f7
+
+  - name: "GirlsLike Chen Yao character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_chyao.safetensors
+    destination: loras/characters/girlslike-chyao__v1.0.0.safetensors
+    size_bytes: 58769872
+    sha256: 166290fbc98e7119099bfe962522bbb3d816bcc70857f11b9090ce79f08f317d
+
+  - name: "GirlsLike Cheng Guo character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_chg.safetensors
+    destination: loras/characters/girlslike-chg__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 17f4e8cb936f12c6a324b32d13eb12ed9b7fa8c5148e987e8cdad61c6d1d9911
+
+  - name: "GirlsLike Dilraba Dilmurat character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_dlrb.safetensors
+    destination: loras/characters/girlslike-dlrb__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: d7c14d439e82fc420ebb860d85064919090cedf1940c047490b82739af323dd0
+
+  - name: "GirlsLike Esther Yu character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_ysx.safetensors
+    destination: loras/characters/girlslike-ysx__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: b2344e42fe9f56a683303b2382599bda1942d213fd4cddb7ec4a9fa9a2e9870c
+
+  - name: "GirlsLike Fan Bingbing character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_fbb.safetensors
+    destination: loras/characters/girlslike-fbb__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: d69ca90943f3aeeae4c84848b6a22f90e589a722f84adccad24e7568f9e86227
+
+  - name: "GirlsLike Gao Ye character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_gy.safetensors
+    destination: loras/characters/girlslike-gy__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 0652c58ab59da31746d358a304ce867bf2064224540b1411cbec33aaa2f07334
+
+  - name: "GirlsLike Gao Yuanyuan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_gyy.safetensors
+    destination: loras/characters/girlslike-gyy__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 41b277a7b24c602b954cbce54ec9b07217a0462d3ad8c317d658e633b898293f
+
+  - name: "GirlsLike Go Youn-jung character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_gyj.safetensors
+    destination: loras/characters/girlslike-gyj__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 4c66f9b9148b5400ad3919d7d2d2f2e9a91258f73da5b267a1a04e9ba4120e26
+
+  - name: "GirlsLike Guan Xiaotong character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_gxt.safetensors
+    destination: loras/characters/girlslike-gxt__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: c151fd488dce0558fcd58c7a8561c56d1cba4ee5785b2be3e9db12f0f504e14f
+
+  - name: "GirlsLike Gulnazar character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_glnz.safetensors
+    destination: loras/characters/girlslike-glnz__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: c0125e27cddeb29c3021ecba6a8a78e4194b37a2ea7c80754b87027c706d6ff4
+
+  - name: "GirlsLike Han Ga-in character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_HanGaIn.safetensors
+    destination: loras/characters/girlslike-han-ga-in__v1.0.0.safetensors
+    size_bytes: 58801920
+    sha256: 4271fb6e02e8948d609a2b339752384c8a54d32a8bf5a28d1ae81176e6098c68
+
+  - name: "GirlsLike Hankiz Omar character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_hnkz.safetensors
+    destination: loras/characters/girlslike-hnkz__v1.0.0.safetensors
+    size_bytes: 58801912
+    sha256: 71e14dd30cf5d4b8f67312d41539a8f5e73c6bf2f68db60d2228de60ca7f443e
+
+  - name: "GirlsLike Huang Riying character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_hry.safetensors
+    destination: loras/characters/girlslike-hry__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 2e9bc9e4bc41e6546c1b285da47d7505f12963f421ee121242510db031e4b3f3
+
+  - name: "GirlsLike Im Yoon-ah character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_lyer.safetensors
+    destination: loras/characters/girlslike-lyer__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 40e8d129c413bc6a7ea5edaa3affefa0703476ef36a79c91f29776d54171b7f6
+
+  - name: "GirlsLike IU character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_iu.safetensors
+    destination: loras/characters/girlslike-iu__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 305acd54ed65bee1d135c9b3f8ab01502d656f79261a943821a8438831c68123
+
+  - name: "GirlsLike Janice Man character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_wys.safetensors
+    destination: loras/characters/girlslike-wys__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: d073a9b06dabb7103ce28cedeab5f9b4b73a0b0ad113bfa03d376c045a6133cf
+
+  - name: "GirlsLike Jiang Peiyao character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_jpy.safetensors
+    destination: loras/characters/girlslike-jpy__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 9bd6a7145879cb5a212bebd78af323933ce8af7db81899553d7d106b8326871c
+
+  - name: "GirlsLike Jiang Shan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_js.safetensors
+    destination: loras/characters/girlslike-js__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 0cda2708ae5576773662a8a072267a7c0fc5d02c802199ada8b9bcaeb2c02e9c
+
+  - name: "GirlsLike Jin Zihan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_jzh.safetensors
+    destination: loras/characters/girlslike-jzh__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: db41c7b5c3647b6aa23c6683ddbec392e6ca0ac89fb204995f27ce139220b96b
+
+  - name: "GirlsLike Jing Tian character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_jt.safetensors
+    destination: loras/characters/girlslike-jt__v1.0.0.safetensors
+    size_bytes: 58801904
+    sha256: ba80a1f90827da2c6b2e2b9bacdd449397311062e812777748e77f5ef0cddff6
+
+  - name: "GirlsLike Ju Jingyi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_jjy.safetensors
+    destination: loras/characters/girlslike-jjy__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: e8ba1959ac486cd747edc817661e7c6cdcc996ee049f87f3d0d446beddfb55ae
+
+  - name: "GirlsLike Kang Hye-won character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_khw.safetensors
+    destination: loras/characters/girlslike-khw__v1.0.0.safetensors
+    size_bytes: 58801904
+    sha256: 5e58ee6a78e5632766917e956876ffec1e1886b203190ef3a2b1933bba74e02b
+
+  - name: "GirlsLike Kwon Eun-bi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_keb.safetensors
+    destination: loras/characters/girlslike-keb__v1.0.0.safetensors
+    size_bytes: 58801904
+    sha256: 3d9cd31c7f96201b40d2ef2e4626c267718d1738a459465edb90891986f20ed6
+
+  - name: "GirlsLike Li Landi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_lld.safetensors
+    destination: loras/characters/girlslike-lld__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 605c23d2de16371102ddf50d8fdb04f766cc00a0b81c5709cf183e595743f83c
+
+  - name: "GirlsLike Li Qin character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_lq.safetensors
+    destination: loras/characters/girlslike-lq__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 65fecb8e15f422d322841622f7988c4784987d7cbb55ff9f56b63299caed87b3
+
+  - name: "GirlsLike Li Yitong character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_lyt.safetensors
+    destination: loras/characters/girlslike-lyt__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: b28de9cc5e671f494228f38833ac5e3245f0567f87622fc8b18a3809506bbc6c
+
+  - name: "GirlsLike Lin Chi-ling character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_lzl.safetensors
+    destination: loras/characters/girlslike-lzl__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 9385e9522c4f490db71c2a99a20585e5ac30a65b6f9972e4c103818c82335071
+
+  - name: "GirlsLike Lin Yun character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_ly.safetensors
+    destination: loras/characters/girlslike-ly__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: b60e878f29338d1688c0210a573805953c8bce1b97ef5c8f1d3f54c930976c02
+
+  - name: "GirlsLike Liu Haocun character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_lhc.safetensors
+    destination: loras/characters/girlslike-lhc__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 5a9bbf7f676b5fd6be46e5e7fad9748467b4fdebcef41a519f13106d5f853a6e
+
+  - name: "GirlsLike Liu Shishi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_lss.safetensors
+    destination: loras/characters/girlslike-lss__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 6afdc080cf82cda0407c21edf0da4d31d979eea9a484f5ab5410cfdf9aa48e23
+
+  - name: "GirlsLike Liu Tao character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_lt.safetensors
+    destination: loras/characters/girlslike-lt__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: c3954adf345a958d7fc28544064cdad119380539b96f4fe161f8e14520bfdf28
+
+  - name: "GirlsLike Liu Yifei character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_lyf.safetensors
+    destination: loras/characters/girlslike-lyf__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 3eb0d10865ba45dc090bfc209ad190972081f6b659827cf108908fe6fbf68229
+
+  - name: "GirlsLike Mao Xiaotong character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_mxt.safetensors
+    destination: loras/characters/girlslike-mxt__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 15d74e7e3636cd6c0f40e1369e3234698ab7b7130534fe6e90fa23b2bb123d85
+
+  - name: "GirlsLike Meng Ziyi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_mzy.safetensors
+    destination: loras/characters/girlslike-mzy__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 84ee3519149a62e08a20378183342b8b6c2d88ca90badb47bb227e220a5e0947
+
+  - name: "GirlsLike Shi Menglu character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_sml.safetensors
+    destination: loras/characters/girlslike-sml__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 99e797a83275ade07389854905d6ef8f7082c6bef740474c49ff23c9384d13e4
+
+  - name: "GirlsLike Song Yi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_syi.safetensors
+    destination: loras/characters/girlslike-syi__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: ab89823a64c5d4c1fccb6530da967d84ad6468d4ca9d16757b44c45438e2e0d0
+
+  - name: "GirlsLike Song Zu'er character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_szer.safetensors
+    destination: loras/characters/girlslike-szer__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 6e9259e8f6d305822146f4f8e270cdbdaa2026d1a5c00755ed1467807a0178d5
+
+  - name: "GirlsLike Su Shanshan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_suss.safetensors
+    destination: loras/characters/girlslike-suss__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 9e5059b4a52f0ca0a5b9f4e1f28c03f18dfcf20a56035564680db45fb92da0f5
+
+  - name: "GirlsLike Sun Yining character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_syn.safetensors
+    destination: loras/characters/girlslike-syn__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 0d3ee2c59afcecac60e988cc5510a324ab47a8e5b015f04d0982ec235f04daed
+
+  - name: "GirlsLike Sun Zhenni character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_szn.safetensors
+    destination: loras/characters/girlslike-szn__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: ee9dced314783dfc0f53fd29bf96d8d9158e49622cbb51e178c3271330e24d03
+
+  - name: "GirlsLike Tian Xiwei character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_txw.safetensors
+    destination: loras/characters/girlslike-txw__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 7221a79b46794be179399bc4e6c19be3a123bdac1ccc0c1a02751cb6ce46e6f6
+
+  - name: "GirlsLike Tiffany Tang character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_ty.safetensors
+    destination: loras/characters/girlslike-ty__v1.0.0.safetensors
+    size_bytes: 58801904
+    sha256: 8996c82d29f66569254ed54fa3207bae885c102e0ca606846e94d9fb5d598389
+
+  - name: "GirlsLike Tong Liya character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_tly.safetensors
+    destination: loras/characters/girlslike-tly__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 87871f355f61fccf252efe682aec9b7b792a7f7cff29bb72fa1906ead0d83b1b
+
+  - name: "GirlsLike Wan Qian character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_wq.safetensors
+    destination: loras/characters/girlslike-wq__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 2d8571dc26b37e7e23317d8c6576c2239b1c11b049733d8252b1f4820e798f24
+
+  - name: "GirlsLike Wang Churan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_wcr.safetensors
+    destination: loras/characters/girlslike-wcr__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: c952ffc7b7ef877f648981b89b88ef80170e865f8d6a29d7204944d6dc4e3843
+
+  - name: "GirlsLike Wang Xingchen character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_wxc.safetensors
+    destination: loras/characters/girlslike-wxc__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 98e4ef0b7fefe6f48be6eb13f628fe733e5344898af89a483657d4afcf9e57e3
+
+  - name: "GirlsLike Xu Jiaqi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_xjq.safetensors
+    destination: loras/characters/girlslike-xjq__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 394bcb2d5526b6a1ad881f13bb14f8eaac741f84f660fd7e1d60a38c5262f696
+
+  - name: "GirlsLike Yang Chaoyue character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_ycy.safetensors
+    destination: loras/characters/girlslike-ycy__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: e6da72238b342385930550b86b412140287b59f1df0f9659d70519036243d80b
+
+  - name: "GirlsLike Yang Mi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_ym.safetensors
+    destination: loras/characters/girlslike-ym__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: ff8d159c763791d6515fb3444a311ae5ba799876dd7eb3d8b44315a20f70931d
+
+  - name: "GirlsLike Yuqi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_syq.safetensors
+    destination: loras/characters/girlslike-syq__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 6f2fa120e94234249141eccc0f57c9717cb572a25b9b7e2414c7e724b9d74743
+
+  - name: "GirlsLike Zhang Jiani character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_zjn.safetensors
+    destination: loras/characters/girlslike-zjn__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 2880665472d933f508d0179b754c8a3a551710508cee9b2f695ee8b0e3755673
+
+  - name: "GirlsLike Zhang Jingyi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_zjy.safetensors
+    destination: loras/characters/girlslike-zjy__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: dd8187f587a853b8f4714165c0990f0b2bc67857a6ab8dca819bdb867b59b691
+
+  - name: "GirlsLike Zhang Tian'ai character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_zti.safetensors
+    destination: loras/characters/girlslike-zti__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 4c298abd23aeb336e66a9ff6f28e695830d29eac6b8578771182507ffcef8f24
+
+  - name: "GirlsLike Zhang Xinyu character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_zxy.safetensors
+    destination: loras/characters/girlslike-zxy__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 75afab8d694221d21c9e134b106db0f19a9061beec25ae9b5a138eddd44b596d
+
+  - name: "GirlsLike Zhang Yuxi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_zyx.safetensors
+    destination: loras/characters/girlslike-zyx__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: edc2c88166ae314c10e04ac8b10d08921d5cfdd8735600612b81616875f015f7
+
+  - name: "GirlsLike Zhang Zhixi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_zzx.safetensors
+    destination: loras/characters/girlslike-zzx__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: dd3b3fb9d947c2999d6fda2a37bc505e851fe38644e831f6b07be187fe4638c1
+
+  - name: "GirlsLike Zhao Lusi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_zls.safetensors
+    destination: loras/characters/girlslike-zls__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 68b674ad8ce2ee162f67c8f5fd308e14498faf21c7cace71669e5ca3bde0f659
+
+  - name: "GirlsLike Zheng Shuang character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_zs.safetensors
+    destination: loras/characters/girlslike-zs__v1.0.0.safetensors
+    size_bytes: 58769848
+    sha256: 758cfe24d40535d6458ddfaa2b4909a4da6325195120f14c7db3f8b14959f83f
+
+  - name: "GirlsLike Zhou Ye character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_zye.safetensors
+    destination: loras/characters/girlslike-zye__v1.0.0.safetensors
+    size_bytes: 58765816
+    sha256: 0aab8e8144e96932c679dd497de9d025ad203dea533fd3a6c3c06087cc918330
+
+  - name: "GirlsLike Zhu Xudan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/f53ae20d661d6898261bced1d85111cc8d3796c8/girlslike_krea2_zxd.safetensors
+    destination: loras/characters/girlslike-zxd__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 213dcea9411f9b4947f46ed409baedc3002272df1cb8a17ac2d49216281f5044
+
+  - name: "GirlsLike An Yixuan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_ayxuan.safetensors
+    destination: loras/characters/girlslike-ayxuan__v1.0.0.safetensors
+    size_bytes: 58769872
+    sha256: c422408fb3c47b382f6d9120b8f7673c22e0d21236b77604d03c713844c233ac
+
+  - name: "GirlsLike Chen Hong character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_ch.safetensors
+    destination: loras/characters/girlslike-ch__v1.0.0.safetensors
+    size_bytes: 58769848
+    sha256: 56ffe03507512388e69c88cb5d0f621aac4974d6805bcc289d1c3a0cb14c12ba
+
+  - name: "GirlsLike Chen Shu character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_chshu.safetensors
+    destination: loras/characters/girlslike-chshu__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: eaced9336e47a77f7a0ca06d356d11bed149eff722f585312f2e3641fb39f007
+
+  - name: "GirlsLike Chen Haoyu character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_chy.safetensors
+    destination: loras/characters/girlslike-chy__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: d52cdc5b36f452cbcab7f0cdd0cda47f6989dd6e5f1ada01db5c0e4ae7e2bfb3
+
+  - name: "GirlsLike Chen Yanxi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_cyx.safetensors
+    destination: loras/characters/girlslike-cyx__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: e63a94025f0d432137e20dcd0617a89b039a8ea09f67fb269cfbe8dcf385697a
+
+  - name: "GirlsLike Guo Biting character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_gbt.safetensors
+    destination: loras/characters/girlslike-gbt__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: cd195cdba618ebe30da0a94088bf680fb144164002d7171433e6c32aac3a7b65
+
+  - name: "GirlsLike Guo Xiaoting character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_guoxt.safetensors
+    destination: loras/characters/girlslike-guoxt__v1.0.0.safetensors
+    size_bytes: 58769872
+    sha256: 1e86fc4ad296b47d07d43247cf03168ad13e3a33e40e9f18a2f3e18600cdf8b5
+
+  - name: "GirlsLike Rosamund Kwan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_gzl.safetensors
+    destination: loras/characters/girlslike-gzl__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 0223a291256ef9945bb5abc4b71490495504b009a1b93b61af9424f2817786be
+
+  - name: "GirlsLike Huang Mengying character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_hmy.safetensors
+    destination: loras/characters/girlslike-hmy__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 52bec2f16111df84ec1374e299951b7e28641c37113e3a0ca05ccde90b490eba
+
+  - name: "GirlsLike Han Xue character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_hx.safetensors
+    destination: loras/characters/girlslike-hx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 97d3e1879ed810ef5c7f25c8d165a716774c0ae0beb2f171c73d94ecc3bf9ae7
+
+  - name: "GirlsLike Jang Won-young character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_JangWonyoung.safetensors
+    destination: loras/characters/girlslike-jang-wonyoung__v1.0.0.safetensors
+    size_bytes: 58769880
+    sha256: 74a1115bf1a5bf497b77aaeb8d6b52e550b099bddce73cebd0e5e58ccf9ebd7c
+
+  - name: "GirlsLike Jin Chen character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_jc.safetensors
+    destination: loras/characters/girlslike-jc__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: f8059cd03bb21777bc1274af18e99ffa25d95af7c485b89b0c9d3aee86c791fb
+
+  - name: "GirlsLike Jiang Xin character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_jx.safetensors
+    destination: loras/characters/girlslike-jx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 7e79178eabb69a941975c5eef7224c7820b789dccb9a59c48562e33f21d21a24
+
+  - name: "GirlsLike Li Chun character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_lc.safetensors
+    destination: loras/characters/girlslike-lc__v1.0.0.safetensors
+    size_bytes: 58769848
+    sha256: 4579639d80ce0f164c7f0bce1a50f281c1496f89be91a396de6e2c1d1f872464
+
+  - name: "GirlsLike Michele Reis character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_ljx.safetensors
+    destination: loras/characters/girlslike-ljx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 0c8c056415535c3328d97032043d8d4b992aa2065b997dc18b99bf55353294a4
+
+  - name: "GirlsLike Brigitte Lin character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_lqx.safetensors
+    destination: loras/characters/girlslike-lqx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: bb80f1559ede3b0b773b98d893e9c359e7e0b40ec4f80f3c5b64db1399e054ba
+
+  - name: "GirlsLike Carman Lee character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_lrt.safetensors
+    destination: loras/characters/girlslike-lrt__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: ddaafe2da83d5877ff9666dcb642852129a4857542053ef6d873237a13c37727
+
+  - name: "GirlsLike Li Wanda character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_lwd.safetensors
+    destination: loras/characters/girlslike-lwd__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: d5cd7a19280c4dcdaba055a156316714420ebec75910f204511a241fc0211ea1
+
+  - name: "GirlsLike Li Xiaoran character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_lxran.safetensors
+    destination: loras/characters/girlslike-lxran__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 0c82d5c31bfb316677ebf62fbe2cb3b0a4179a0882e0996be36d09f14dbd0246
+
+  - name: "GirlsLike Ma Sichun character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_msc.safetensors
+    destination: loras/characters/girlslike-msc__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 69cf781332a46b315c8b2263a69ffff2b1977449b4176e541dfddc37c4738a8a
+
+  - name: "GirlsLike Ni Ni character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_nn.safetensors
+    destination: loras/characters/girlslike-nn__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 147072b2fc47801023d290159dca7327e0a305d3048fa3b48b606387f2d2f12a
+
+  - name: "GirlsLike Qin Lan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_ql.safetensors
+    destination: loras/characters/girlslike-ql__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: f31feea7f98a1b195684e49ba7dad691b6acd271e59e57caccd4a4f7940cc59b
+
+  - name: "GirlsLike Chingmy Yau character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_qsz.safetensors
+    destination: loras/characters/girlslike-qsz__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 24d4ddc34f2b5c866d1da9cd83cee36c127b17665fa203094368231b770595b2
+
+  - name: "GirlsLike Shin Yu-na character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_ShinYuNa.safetensors
+    destination: loras/characters/girlslike-shin-yu-na__v1.0.0.safetensors
+    size_bytes: 58769880
+    sha256: 95c470f9b86208f26596a5f7f9c9f250598a2f3584bfcaaf106d3541a8342720
+
+  - name: "GirlsLike Shuhua character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_Shuhua.safetensors
+    destination: loras/characters/girlslike-shuhua__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 9214a304cad3c7a45f685c54411da12c0551c16a50f98f371351d18670c35d09
+
+  - name: "GirlsLike Sun Yi character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_sy.safetensors
+    destination: loras/characters/girlslike-sy__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 90cdcb33daf9f73aa50e78c1f5bbbc429220e85460adf330809519e6a8f02503
+
+  - name: "GirlsLike Joey Wong character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_wzx.safetensors
+    destination: loras/characters/girlslike-wzx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 5f89fc4a43f00b21d532d4f623dbeea7af8205c5df6abe6a2073719adea7067b
+
+  - name: "GirlsLike Xu Lingyue character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_xly.safetensors
+    destination: loras/characters/girlslike-xly__v1.0.0.safetensors
+    size_bytes: 58769864
+    sha256: 5b4b40a4465cbcdbce37a41491227362b063fe456f69db2d3409331685d1faea
+
+  - name: "GirlsLike Xu Ruohan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_xrh.safetensors
+    destination: loras/characters/girlslike-xrh__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 6473803d82618975611788adf739c3ec7de6af52fcfaf696ce3f21e27bab3d38
+
+  - name: "GirlsLike Vivian Hsu character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_xrx.safetensors
+    destination: loras/characters/girlslike-xrx__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 54911105913b6c870d0b1d82ef8ac8738f2a7eabf832add8d31652c0652b534a
+
+  - name: "GirlsLike Yang Rong character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_yrong.safetensors
+    destination: loras/characters/girlslike-yrong__v1.0.0.safetensors
+    size_bytes: 58769872
+    sha256: 4fddd8078b7d2e2748c4350a4e8920188b123baba102b07e26fc75619e364e9b
+
+  - name: "GirlsLike Yu Ji-min character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_YuJiMin.safetensors
+    destination: loras/characters/girlslike-yu-ji-min__v1.0.0.safetensors
+    size_bytes: 58769872
+    sha256: f5d0fa7f51cc013eb1fd63563473a54cb1863fb9f884ed1babe16acc3580f2cb
+
+  - name: "GirlsLike Cecilia Cheung character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zbz.safetensors
+    destination: loras/characters/girlslike-zbz__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: ba71fbe9d6dd628fca409af2ee365f90f5573f00c24d2d0874be1ff13eef2ff4
+
+  - name: "GirlsLike Cherie Chung character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zch.safetensors
+    destination: loras/characters/girlslike-zch__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 53cbb8b6aac07750ed06eb78dcbd72f9f6475e965a88c0e4d08ac276e79658cf
+
+  - name: "GirlsLike Zhao Jinmai character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zjm.safetensors
+    destination: loras/characters/girlslike-zjm__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 4ab320845a7defc6c0eb9893b9d397fd578bf91be99cce24cba30b4b9e50ac90
+
+  - name: "GirlsLike Ning Chang character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zjning.safetensors
+    destination: loras/characters/girlslike-zjning__v1.0.0.safetensors
+    size_bytes: 58769872
+    sha256: b294d91d84385e497e8e31a284e50fb8b5769985c93970f466acfd2132b30ca0
+
+  - name: "GirlsLike Sharla Cheung character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zm.safetensors
+    destination: loras/characters/girlslike-zm__v1.0.0.safetensors
+    size_bytes: 58769848
+    sha256: d8f2db7e16c104732c583508a0b31646e39ca953f84c9f2a94d9632f9fd7436c
+
+  - name: "GirlsLike Maggie Cheung character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zmy.safetensors
+    destination: loras/characters/girlslike-zmy__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 3b0d97416876261e2cf33a501395e7f5413668922ed7cc111374cab791f76610
+
+  - name: "GirlsLike Zhang Ruonan character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zrn.safetensors
+    destination: loras/characters/girlslike-zrn__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: c9bd3817b75387e4c38e64fd4ebe2c0ca882912a3f441e8bf6e79c465f0f990b
+
+  - name: "GirlsLike Gillian Chung character LoRA"
+    source: huggingface
+    url: https://huggingface.co/ifmylove2011/girlslike-krea2/resolve/33178de7c63da71954dfa27a1679f707a9a09cee/girlslike_krea2_zxt.safetensors
+    destination: loras/characters/girlslike-zxt__v1.0.0.safetensors
+    size_bytes: 58769856
+    sha256: 83bc427a315558a1ecc98b00483510acd35b80b9d7da2fe79135ac9b05b4e413
+
+  - name: "Azhua WAXA V1 Krea 2 character LoRA"
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/19dcafc066d961c61e86a6ff630a75d38209ecf8/azhua-waxa-v1/azhua-waxa-v1-lora.safetensors
+    destination: loras/characters/character-azhua-waxa-v1__v1.0.0.safetensors
+    size_bytes: 234759720
+    sha256: fe6ab15363cfe02bbf40d8aac309e8ece9791b8e0c2682c436b4077bb9b0820c
+    authentication: huggingface
+
+  - name: "Huangyangtiantian WAXA C1 Krea 2 character LoRA"
+    source: huggingface
+    url: https://huggingface.co/huangyingting/krea2-character-lokrs/resolve/19dcafc066d961c61e86a6ff630a75d38209ecf8/huangyangtiantian-waxa-c1/huangyangtiantian-waxa-c1-lora.safetensors
+    destination: loras/characters/character-huangyangtiantian-waxa-c1__v1.0.0.safetensors
+    size_bytes: 234680560
+    sha256: b3ea7ba94d0a20cdf67cf5dd10c4fa72bbbadbf91cd8e2d19636e9b59cda2837
+    authentication: huggingface
+
+  - name: "Age Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3067659
+    file_id: 2946378
+    url: https://civitai.com/api/download/models/3067659?fileId=2946378
+    destination: loras/human-controls/loraholic-age__v1.0.0.safetensors
+    size_bytes: 7202976
+    sha256: 43fb1a7dc734f99df01add68c15a1bddb9bfdbca0a8773afa9b4968c03f60a9c
+    authentication: civitai
+
+  - name: "Anal helper Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3105253
+    file_id: 2985077
+    url: https://civitai.com/api/download/models/3105253?fileId=2985077
+    destination: loras/human-controls/loraholic-anal-helper__v1.0.0.safetensors
+    size_bytes: 28627928
+    sha256: d311f0c556617d45ff29e604794ebe235d5adec7c2a9e2d8fec0119434b13d85
+    authentication: civitai
+
+  - name: "Areola size Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3120387
+    file_id: 3000690
+    url: https://civitai.com/api/download/models/3120387?fileId=3000690
+    destination: loras/human-controls/loraholic-areola-size__v1.0.0.safetensors
+    size_bytes: 14344808
+    sha256: 894ddeb7e2eb2ed13beb848dade508b4dca53854f9e90c59173a9d6a275f4547
+    authentication: civitai
+
+  - name: "Asian / Caucasian Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3068969
+    file_id: 2947681
+    url: https://civitai.com/api/download/models/3068969?fileId=2947681
+    destination: loras/human-controls/loraholic-ethnicity__v1.0.0.safetensors
+    size_bytes: 7202992
+    sha256: ee25813b85fa62c670f61a0cea3b5661c4f921f56708fa39136931a162e7aabd
+    authentication: civitai
+
+  - name: "Body weight Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3073386
+    file_id: 2991273
+    url: https://civitai.com/api/download/models/3073386?fileId=2991273
+    destination: loras/human-controls/loraholic-weight__v2.0.0.safetensors
+    size_bytes: 7203088
+    sha256: 1c46848e5320cd8d3158512e6b4ab3c8ab66cee67f3279013aec4a382041d90a
+    authentication: civitai
+
+  - name: "Breast size Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3131773
+    file_id: 3012392
+    url: https://civitai.com/api/download/models/3131773?fileId=3012392
+    destination: loras/human-controls/loraholic-breast-size__v2.0.0.safetensors
+    size_bytes: 35769968
+    sha256: 24c2acd5d3bf88920a084984099928c85ed17c985d914b8ceb19a1731aafd07f
+    authentication: civitai
+
+  - name: "Eyebrow Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3137806
+    file_id: 3017854
+    url: https://civitai.com/api/download/models/3137806?fileId=3017854
+    destination: loras/human-controls/loraholic-eyebrow__v1.0.0.safetensors
+    size_bytes: 14344752
+    sha256: 891aa525e5e97bcde6a14b121eb26e21ba970cd3e3faa5774267f0aae8471ff4
+    authentication: civitai
+
+  - name: "Gaping anus Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3079720
+    file_id: 2959203
+    url: https://civitai.com/api/download/models/3079720?fileId=2959203
+    destination: loras/human-controls/loraholic-gaping-anus__v1.0.0.safetensors
+    size_bytes: 7203024
+    sha256: ddc29e8ba0e7c9b51ce7fcfd23da35b56e53689bd1b3c8e141cc00dd616b3a89
+    authentication: civitai
+
+  - name: "Genital color Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3188207
+    file_id: 3068840
+    url: https://civitai.com/api/download/models/3188207?fileId=3068840
+    destination: loras/human-controls/loraholic-genital-color__v1.0.0.safetensors
+    size_bytes: 28627464
+    sha256: 4c857a0de0a692e42947c742722537e4baca31a102093d6d7336463b39beb9b5
+    authentication: civitai
+
+  - name: "Hair length Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3104273
+    file_id: 2984041
+    url: https://civitai.com/api/download/models/3104273?fileId=2984041
+    destination: loras/human-controls/loraholic-hair-length__v1.0.0.safetensors
+    size_bytes: 7203000
+    sha256: da9b8202fbb09bfe1a4adbb31e505abfa45aafb1410e9d3caf0491f41f296870
+    authentication: civitai
+
+  - name: "Hair volume Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3152350
+    file_id: 3033034
+    url: https://civitai.com/api/download/models/3152350?fileId=3033034
+    destination: loras/human-controls/loraholic-hair-volume__v1.0.0.safetensors
+    size_bytes: 14344776
+    sha256: 2ebabb692ad072353f71cabf4b1385efa5fd2a60daecfcd41cb60c87cc6306cb
+    authentication: civitai
+
+  - name: "Head size Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3138325
+    file_id: 3018388
+    url: https://civitai.com/api/download/models/3138325?fileId=3018388
+    destination: loras/human-controls/loraholic-head-size__v1.0.0.safetensors
+    size_bytes: 14344736
+    sha256: 177e12275c881fec9a4aa3bf6b8592ef0e6e7f201d942db0537a3f176744ffd1
+    authentication: civitai
+
+  - name: "Height Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3111503
+    file_id: 2991546
+    url: https://civitai.com/api/download/models/3111503?fileId=2991546
+    destination: loras/human-controls/loraholic-height__v1.0.0.safetensors
+    size_bytes: 7202984
+    sha256: 44e7763466e3fa69ed104deb127d421183a00b1ac89ba8821beade6a9992ea4a
+    authentication: civitai
+
+  - name: "Hip / ass volume Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3207249
+    file_id: 3089257
+    url: https://civitai.com/api/download/models/3207249?fileId=3089257
+    destination: loras/human-controls/loraholic-ass__v2.0.0.safetensors
+    size_bytes: 50051752
+    sha256: 06be93ed343ba85622819f931015c9c6910034cef81208c308fba03590e7ae42
+    authentication: civitai
+
+  - name: "Labia minora Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3170393
+    file_id: 3050815
+    url: https://civitai.com/api/download/models/3170393?fileId=3050815
+    destination: loras/human-controls/loraholic-labia-minora__v1.0.0.safetensors
+    size_bytes: 7203152
+    sha256: 99f04c0c10c4127048206b98e085e47b93de4f62767af164542f650e03fe6733
+    authentication: civitai
+
+  - name: "Monolid Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3068870
+    file_id: 2947592
+    url: https://civitai.com/api/download/models/3068870?fileId=2947592
+    destination: loras/human-controls/loraholic-monolid__v1.0.0.safetensors
+    size_bytes: 7202984
+    sha256: 07c510f78317291cc08cfa4dff0321edf8e29388ec7ed457bcd51d32655e3d32
+    authentication: civitai
+
+  - name: "Mons pubis Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3168548
+    file_id: 3048973
+    url: https://civitai.com/api/download/models/3168548?fileId=3048973
+    destination: loras/human-controls/loraholic-mons-pubis__v1.0.0.safetensors
+    size_bytes: 7203272
+    sha256: e9f36e046f8eb44cdff693716a97e098d8814caf5e6330792cbb1613608160a0
+    authentication: civitai
+
+  - name: "Natural / augmented breast Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3192618
+    file_id: 3073398
+    url: https://civitai.com/api/download/models/3192618?fileId=3073398
+    destination: loras/human-controls/loraholic-real-fake-breast__v1.0.0.safetensors
+    size_bytes: 28627832
+    sha256: 348108a717193a6846d053cbd26368b5b0d37be6aa72af57ff62a428f37d25fc
+    authentication: civitai
+
+  - name: "Nipple protrusion Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3191856
+    file_id: 3072600
+    url: https://civitai.com/api/download/models/3191856?fileId=3072600
+    destination: loras/human-controls/loraholic-protruding-nipples__v1.0.0.safetensors
+    size_bytes: 35769184
+    sha256: 395312cd80224462b051df9be2d2c9ba95e9d388d60f6ef7dcd073db9418b10b
+    authentication: civitai
+
+  - name: "Pubic hair Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3136749
+    file_id: 3016918
+    url: https://civitai.com/api/download/models/3136749?fileId=3016918
+    destination: loras/human-controls/loraholic-pubes__v1.0.0.safetensors
+    size_bytes: 14344736
+    sha256: 9b3ae35dbe27b5fb2b241fa525594d79c399d078094afd8041e818ef932c3c26
+    authentication: civitai
+
+  - name: "Skin detail Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3097834
+    file_id: 2977474
+    url: https://civitai.com/api/download/models/3097834?fileId=2977474
+    destination: loras/human-controls/loraholic-skin-detail__v1.0.0.safetensors
+    size_bytes: 7203000
+    sha256: 9c8537c435fade7e2251c817d5d66512af0203a1496161a4d9e65af05874148b
+    authentication: civitai
+
+  - name: "Skin tone Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3187970
+    file_id: 3068609
+    url: https://civitai.com/api/download/models/3187970?fileId=3068609
+    destination: loras/human-controls/loraholic-skin-tone__v2.0.0.safetensors
+    size_bytes: 14345096
+    sha256: 2b7c6f43bcaeb3ec1c58b72a69d4fa756149cb27469c81f55d0dbfb46342931b
+    authentication: civitai
+
+  - name: "Thigh gap Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3147851
+    file_id: 3028397
+    url: https://civitai.com/api/download/models/3147851?fileId=3028397
+    destination: loras/human-controls/loraholic-thigh-gap__v1.0.0.safetensors
+    size_bytes: 7202968
+    sha256: f2b67aff7583375cacd4f45d23edf9b485d485981241d33bc3287d09925f0b83
+    authentication: civitai
+
+  - name: "Flaccid / erection Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3196123
+    file_id: 3077086
+    url: https://civitai.com/api/download/models/3196123?fileId=3077086
+    destination: loras/human-controls/loraholic-flaccid-erection__v1.0.0.safetensors
+    size_bytes: 7202536
+    sha256: a571425892382b32879326f121aa2ee7a0b52116275a17341062f53f3b82a33c
+    authentication: civitai
+
+  - name: "Penis girth Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3142123
+    file_id: 3022358
+    url: https://civitai.com/api/download/models/3142123?fileId=3022358
+    destination: loras/human-controls/loraholic-penis-girth__v1.0.0.safetensors
+    size_bytes: 14345000
+    sha256: ef5139b749e1a30e2d6869dd26d8287a8f3d7e615c750ad34154c24c8edd6f34
+    authentication: civitai
+
+  - name: "Penis length Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3158148
+    file_id: 3038921
+    url: https://civitai.com/api/download/models/3158148?fileId=3038921
+    destination: loras/human-controls/loraholic-penis-length__v1.0.0.safetensors
+    size_bytes: 7203000
+    sha256: 9cd30faa5205db5bcde02d81788cc4e08decc0959f5b59d41e242026eb90f9fb
+    authentication: civitai
+
+  - name: "Penis size Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3154138
+    file_id: 3034914
+    url: https://civitai.com/api/download/models/3154138?fileId=3034914
+    destination: loras/human-controls/loraholic-penis-size__v2.0.0.safetensors
+    size_bytes: 21486616
+    sha256: 6157e05063b89e091b1d2e6bff3ade235658bb8231eb5b80047b79e5b05ce949
+    authentication: civitai
+
+  - name: "Adult detail Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3130045
+    file_id: 3010584
+    url: https://civitai.com/api/download/models/3130045?fileId=3010584
+    destination: loras/image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors
+    size_bytes: 14345576
+    sha256: 0278852130a587a6001a904a890474e3b5c04fcd715c0be62870d2eb2b2279c9
+    authentication: civitai
+
+  - name: "Subject size difference Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3111923
+    file_id: 2992012
+    url: https://civitai.com/api/download/models/3111923?fileId=2992012
+    destination: loras/image-controls/loraholic-size-difference__v1.0.0.safetensors
+    size_bytes: 14345464
+    sha256: 9b238c96da977b6f9c44e164d2a57c108858ef3a6e21003742ff59a68e6a11cc
+    authentication: civitai
+
+  - name: "Zoom Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3153611
+    file_id: 3034387
+    url: https://civitai.com/api/download/models/3153611?fileId=3034387
+    destination: loras/image-controls/loraholic-zoom__v1.0.0.safetensors
+    size_bytes: 57193888
+    sha256: 65404882e6c41d23219bac2894a0916d4b02fd61d6a16ff25174258ca1f6f1dc
+    authentication: civitai
+
+  - name: "Brightness Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3111088
+    file_id: 2991127
+    url: https://civitai.com/api/download/models/3111088?fileId=2991127
+    destination: loras/image-controls/loraholic-brightness__v1.0.0.safetensors
+    size_bytes: 7203656
+    sha256: 87d7bfd546db8b040f39d50fbcc13c1cd6e2431a0ef2312c00673404a7bfab17
+    authentication: civitai
+
+  - name: "Color temperature Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3107144
+    file_id: 2987086
+    url: https://civitai.com/api/download/models/3107144?fileId=2987086
+    destination: loras/image-controls/loraholic-color-temperature__v1.0.0.safetensors
+    size_bytes: 7203000
+    sha256: f3e652386c4bd22ba4f91012854a110c204e8729f34ec0f1dab409a4a78eaf34
+    authentication: civitai
+
+  - name: "Light Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3110877
+    file_id: 2990910
+    url: https://civitai.com/api/download/models/3110877?fileId=2990910
+    destination: loras/image-controls/loraholic-light__v1.0.0.safetensors
+    size_bytes: 14344792
+    sha256: 06b87c2c7d5a42edf76af64e646145a88efd611c262f41220fbbed9a96dc5e97
+    authentication: civitai
+
+  - name: "Detail Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3121642
+    file_id: 3001951
+    url: https://civitai.com/api/download/models/3121642?fileId=3001951
+    destination: loras/image-controls/loraholic-detail-slider__v1.0.0.safetensors
+    size_bytes: 21486992
+    sha256: 0a2f68b45d4eba11b47e6381bf44446d561e70510cbdd6454365304c0881aa3b
+    authentication: civitai
+
+  - name: "Commercial Photography Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3092999
+    file_id: 2972502
+    url: https://civitai.com/api/download/models/3092999?fileId=2972502
+    destination: loras/styles/krea2-commercial-photography__v1.0.0.safetensors
+    size_bytes: 114325376
+    sha256: 6d7cd1f7effa6372cf623a21ad5b1bb229e18ce0ae448135c707a2d21b395dbd
+    authentication: civitai
+
+  - name: "Illustrator Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3283617
+    file_id: 3167864
+    url: https://civitai.com/api/download/models/3283617?fileId=3167864
+    destination: loras/styles/krea2-illustrator__v2.0.0.safetensors
+    size_bytes: 228588904
+    sha256: 3d614a7032c3f904e3182a793a97e656825a387487c565e90d4f66e2f9c4c0a9
+    authentication: civitai
+
+  - name: "Mystic XXX Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3116175
+    file_id: 2996388
+    url: https://civitai.com/api/download/models/3116175?fileId=2996388
+    destination: loras/styles/krea2-mysticxxx__v3.0.0.safetensors
+    size_bytes: 228587304
+    sha256: 3437fb03a86c0a3be180b3da67f6a042a13d928d79d46b8835c3d04be6ec4382
+    authentication: civitai
+
+  - name: "Voyespy Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3183316
+    file_id: 3066694
+    url: https://civitai.com/api/download/models/3183316?fileId=3066694
+    destination: loras/styles/krea2-voyespy-epoch-16__v1.0.0.safetensors
+    size_bytes: 114326424
+    sha256: e91061cda3143391c246bb9c67dd5fe79ce52ed0bf76da4b9ada15603800cf7a
+    authentication: civitai
+
+  - name: "SNOFS Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3290120
+    file_id: 3174557
+    url: https://civitai.com/api/download/models/3290120?fileId=3174557
+    destination: loras/styles/snofs-krea__v1.4.0.safetensors
+    size_bytes: 1562410296
+    sha256: 767888edde83003f14cf930f13f174fe2a7431e252a515ddf04bd93d382a8932
+    authentication: civitai
+
+  - name: "Bondage & gags megapack Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3115420
+    file_id: 2995651
+    url: https://civitai.com/api/download/models/3115420?fileId=2995651
+    destination: loras/styles/bondage-gags-megapack-krea__v1.0.0.safetensors
+    size_bytes: 457113160
+    sha256: 695b0b690437153dc5b17671da017d939d3493aa75d9bbd0cc2cd9fb6e479c3c
+    authentication: civitai
+
+  - name: "Wetness Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3079282
+    file_id: 2960993
+    url: https://civitai.com/api/download/models/3079282?fileId=2960993
+    destination: loras/styles/loraholic-wetness__v1.0.0.safetensors
+    size_bytes: 7202984
+    sha256: 6cde29e21668aa10a60bcc1ed44b3f92ca2c07026b3fa6715200a670bee11880
+    authentication: civitai
+
+  - name: "Candid Krea 2 LoRA"
+    source: civitai
+    model_version_id: 3123867
+    file_id: 3004303
+    url: https://civitai.com/api/download/models/3123867?fileId=3004303
+    destination: loras/styles/loraholic-candid__v0.1.0.safetensors
+    size_bytes: 14344792
+    sha256: 4537a669dea7d6cb316e453684f1e84e9b5c6e5f19b14f588e8b73086d7c848b
+    authentication: civitai
+
+comfyui_lora_catalog_files:
+  - name: Style collection manifest
+    source: lora-catalog/styles/.imago-collection.json
+    destination: loras/styles/.imago-collection.json
+
+  - name: Style metadata
+    source: lora-catalog/styles/.imago-metadata.json
+    destination: loras/styles/.imago-metadata.json
+
+  - name: Independent character collection manifest
+    source: lora-catalog/independent-characters/.imago-collection.json
+    destination: loras/independent-characters/.imago-collection.json
+
+  - name: Independent character metadata
+    source: lora-catalog/independent-characters/.imago-metadata.json
+    destination: loras/independent-characters/.imago-metadata.json
+
+  - name: GirlsLike character evaluation contracts
+    source: lora-catalog/characters/.imago-evaluation.json
+    destination: loras/characters/.imago-evaluation.json
+
+  - name: Independent character evaluation contracts
+    source: lora-catalog/independent-characters/.imago-evaluation.json
+    destination: loras/independent-characters/.imago-evaluation.json
+
+  - name: Human control evaluation contracts
+    source: lora-catalog/human-controls/.imago-evaluation.json
+    destination: loras/human-controls/.imago-evaluation.json
+
+  - name: Image control evaluation contracts
+    source: lora-catalog/image-controls/.imago-evaluation.json
+    destination: loras/image-controls/.imago-evaluation.json
+
+  - name: Style evaluation contracts
+    source: lora-catalog/styles/.imago-evaluation.json
+    destination: loras/styles/.imago-evaluation.json
+  - name: GirlsLike character collection manifest
+    source: lora-catalog/characters/.imago-collection.json
+    destination: loras/characters/.imago-collection.json
+
+  - name: GirlsLike character metadata
+    source: lora-catalog/characters/.imago-metadata.json
+    destination: loras/characters/.imago-metadata.json
+
+  - name: Human control collection manifest
+    source: lora-catalog/human-controls/.imago-collection.json
+    destination: loras/human-controls/.imago-collection.json
+
+  - name: Human control metadata
+    source: lora-catalog/human-controls/.imago-metadata.json
+    destination: loras/human-controls/.imago-metadata.json
+
+  - name: Image control collection manifest
+    source: lora-catalog/image-controls/.imago-collection.json
+    destination: loras/image-controls/.imago-collection.json
+
+  - name: Image control metadata
+    source: lora-catalog/image-controls/.imago-metadata.json
+    destination: loras/image-controls/.imago-metadata.json
+...

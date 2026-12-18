@@ -1,0 +1,162 @@
+# imago-monitor configuration
+# ---------------------------------------------------------------------------
+# Global settings for the monitor daemon itself.
+# ---------------------------------------------------------------------------
+global:
+  poll_interval_seconds: 600       # how often to check every VM
+  start_retry_interval_seconds: 900 # first retry after 15 minutes
+  start_retry_max_interval_seconds: 1800 # later retries capped at 30 minutes
+  state_file: /var/lib/monitor/state.json
+  log_file: /var/log/monitor/monitor.log
+  log_level: INFO
+  command_store_dir: /var/lib/monitor/commands
+  command_ttl_seconds: 3600       # pending commands expire after one hour
+  command_retention_seconds: 604800 # retain terminal results for seven days
+  recovery_timeout_seconds: 900    # max time to remain non-active after the one cloud recovery
+  max_concurrent_vms: 4            # monitor independent VMs in parallel
+  service_name: imago              # systemd unit name to watch on each VM
+  # Command used to talk to a VM without SSH / opening network ports.
+  # "run-command" uses Azure VM RunCommand (via the VM agent) which works
+  # across tenants/subscriptions as long as the credential below has the
+  # "Virtual Machine Contributor" (or equivalent) role.
+  remote_exec_method: run-command
+
+# Built-in actions are service-status, service-restart,
+# system-summary, gpu-summary, and process-summary. They are implemented by
+# the monitor and safely derive the VM's validated service_name.
+#
+# Optional custom actions remain reviewed, deployment-controlled scripts.
+# API/CLI requests name an action; they never provide arbitrary shell text.
+guest_actions:
+  application-health:
+    timeout_seconds: 60
+    script:
+      - /opt/app/bin/health-check
+
+# ---------------------------------------------------------------------------
+# Credentials — one entry per Azure AD tenant. Each VM below references one
+# of these by name. Different tenants are often managed by different user
+# accounts / access levels, so each credential picks its own `auth_type`:
+#
+#   client_secret  - App Registration + secret (recommended, unattended).
+#                     Requires being able to create an app registration in
+#                     that tenant and grant it "Virtual Machine Contributor".
+#   certificate    - Like client_secret but using a cert instead of a
+#                     shared secret.
+#   device_code    - No app registration needed. You (or whichever user
+#                     account manages that tenant) sign in once
+#                     interactively via a device-code URL; the token is
+#                     cached locally (~/.azure/msal_token_cache or wherever
+#                     TokenCachePersistenceOptions points) and silently
+#                     refreshed afterwards, so the unattended daemon doesn't
+#                     need to re-prompt on every restart. Use this for
+#                     tenants where you only have a personal/work user
+#                     login (e.g. a B2B guest account) and can't create
+#                     app registrations.
+#   azure_cli      - Reuses an existing `az login` session on this host
+#                     (optionally scoped to a specific tenant_id). Handy if
+#                     you already manage several tenants via `az login
+#                     --tenant <id>` / `az account set` on the same box.
+#
+# For device_code / azure_cli you must run the monitor manually once (or
+# use `az login --tenant <id>` beforehand) to complete interactive sign-in
+# before starting it as an unattended systemd service.
+# ---------------------------------------------------------------------------
+credentials:
+  tenant-a:
+    auth_type: client_secret
+    tenant_id: "00000000-0000-0000-0000-000000000001"
+    client_id: "00000000-0000-0000-0000-0000000000AA"
+    client_secret: "${IMAGO_TENANT_A_SECRET}"
+  tenant-b:
+    # Example: this tenant is managed by a different user account that has
+    # no app-registration rights, only guest sign-in.
+    auth_type: device_code
+    tenant_id: "00000000-0000-0000-0000-000000000002"
+    # client_id omitted -> defaults to Azure CLI's public client ID
+  tenant-c:
+    # Example: relies on an `az login --tenant <id>` session already done
+    # on this host for the account that manages tenant-c.
+    auth_type: azure_cli
+    tenant_id: "00000000-0000-0000-0000-000000000003"
+  tenant-managed:
+    # Use the system-assigned managed identity of an Azure VM, Container App,
+    # Automation worker, or other supported Azure host. For a user-assigned
+    # managed identity, set client_id to that identity's client ID.
+    auth_type: managed_identity
+    # client_id: "00000000-0000-0000-0000-000000000004"
+
+# ---------------------------------------------------------------------------
+# VM inventory. Add one block per VM you want monitored, each can live in a
+# different tenant/subscription/resource group.
+#
+# job_check / work_check are PLUGGABLE HOOKS (see hooks/README.md). They let
+# you plug in the *real* business logic for:
+#   - job_check: "does this VM still have pending work, i.e. should it ever
+#                 be auto-started again?"
+#   - work_check: "is imago actually doing useful work right now, or just
+#                 sitting `active` without making progress?"
+# Both default to permissive/systemd-only behavior until you customize them.
+# Azure Function runtime suspension/observation is not stored here. Use the
+# Function-key-protected management API, which writes a separate control Blob.
+# ---------------------------------------------------------------------------
+vms:
+  - name: vm1
+    credential: tenant-a
+    subscription_id: "11111111-1111-1111-1111-111111111111"
+    resource_group: "rg-imago"
+    # Set false for power-only monitoring: start the VM when job_check is true,
+    # but do not inspect, restart, or stop its guest service.
+    monitor_service: true
+    allowed_guest_actions:
+      - service-status
+      - service-restart
+      - system-summary
+      - gpu-summary
+      - process-summary
+      - application-health
+    vm_name: "vm1"
+    # Set true while commissioning: status checks and job-gated VM starts are
+    # allowed, but service restart and VM stop/deallocate actions are suppressed.
+    observe_only: false
+    # Optional operator-controlled generation. Change this value and redeploy
+    # to clear this VM's service-recovery lockout in Blob-backed deployments.
+    # Reusing the same value does not clear a later incident again.
+    # recovery_reset_token: "generation-1"
+
+    # How to decide whether it's OK to start this VM (from a stopped state).
+    # type: always | http | file
+    job_check:
+      type: always
+      # http: "http://internal-queue/api/vm1/has-job"        # 200 = has job
+      # file: "/var/lib/app/vm1.pending"                   # file exists = has job
+
+    # How to decide whether imago is *really* working (beyond systemd "active").
+    # type: systemd_only | command | log_activity
+    work_check:
+      type: systemd_only
+      # command: "imago-healthcheck --quiet"     # run on the VM via run-command; exit 0 = healthy/working
+      # log_activity:
+      #   path: /var/log/app/worker.log
+      #   max_idle_seconds: 900                  # no new lines within this window => not working
+
+  - name: vm2
+    credential: tenant-b
+    subscription_id: "22222222-2222-2222-2222-222222222222"
+    resource_group: "rg-imago"
+    vm_name: "vm2"
+    job_check:
+      type: file
+      file: /var/lib/app/vm2.pending
+    # Use services instead of service_name/work_check when one VM hosts
+    # multiple critical systemd units.
+    services:
+      - name: imago
+        work_check:
+          type: log_activity
+          log_activity:
+            path: /var/log/app/worker.log
+            max_idle_seconds: 900
+      - name: imago-api
+        work_check:
+          type: systemd_only

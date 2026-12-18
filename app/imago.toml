@@ -1,0 +1,300 @@
+# Imago configuration
+#
+# Quick start:
+#   1. Select `prompt-mode = "source"` or `prompt-mode = "theme"`.
+#   2. Configure the matching source or theme block below.
+#   3. Keep `state-dir` persistent and set `media-dir` for images.
+#   4. Run: imago --config imago.toml
+#
+# Only settings for the selected mode are used; the other mode is ignored.
+# For a one-time prompt, pass `--prompt` on the CLI to ignore both modes.
+# Source mode uses filesystem events; theme mode is continuous by default.
+# A full source reconciliation runs every 300 seconds as a safety net.
+#
+# Path resolution:
+#   - Relative source, state, and output paths use the process working directory.
+#   - The TOML file's directory does not affect relative paths.
+#   - Model-root must be absolute; checkpoint names may be relative to it.
+#   - The supplied systemd unit uses WorkingDirectory=/data/imago.
+#
+# Operational state:
+#   - Source queue: STATE_DIR/.imago-source-queue.sqlite3.
+#   - Submitted-job queue: STATE_DIR/.imago-submitted-job-queue.sqlite3.
+#   - Idle-job queue: STATE_DIR/.imago-idle-job-queue.sqlite3.
+#   - Theme progress: STATE_DIR/.imago-theme-progress.json.
+#   - Idle retry state: STATE_DIR/.imago-idle-generation.json.
+#   - Recipes: STATE_DIR/recipes.json.
+#   - Process lock: STATE_DIR/.imago.lock.
+#   - Thumbnail cache: STATE_DIR/thumbnails/.
+#   - WAL NORMAL avoids per-image fsync; abrupt power loss may replay work.
+#
+# Keep operational settings at the top level. The only supported table is
+# [pipeline-overrides], which must appear at the end of this file.
+
+# --- Pipeline profile ---
+# Profiles own pixel-affecting generation and enhancement settings.
+# Identity Edit is an independent layer and requires edit-subject-image when enabled.
+# Use [pipeline-overrides] at the end of this file for intentional deviations.
+#
+# Configuration schema version; must be 3
+config-schema = 3
+# Versioned packaged profile controlling pixel-affecting settings
+pipeline-profile = "balanced"
+# Pinned packaged profile revision
+profile-revision = 1
+# Enable the Identity Edit layer; requires edit-subject-image
+identity-edit = false
+
+# --- Input mode ---
+# Only the block selected by prompt-mode is validated and used.
+# Source entries include paths; entries beginning with ! exclude paths and never re-
+# include them.
+# Source mode stores its queue in state-dir/.imago-source-queue.sqlite3 using WAL
+# synchronous=NORMAL.
+# Use `imago --config FILE --reset-status` to clear completion state without
+# deleting images.
+#
+# Select the active source or theme block; CLI --prompt ignores both
+prompt-mode = "source"
+
+# SOURCE MODE: Git-style glob list where normal entries include and leading ! entries
+# exclude; supports *, **, ?, and character classes; regex is not supported; concrete
+# folders recursively include .txt, .text, .prompt, and .prompts files; concrete files
+# are included regardless of extension; relative entries resolve from the process
+# working directory
+# sources = [
+#   "/data/imago/prompts/**/*.txt",
+#   "/data/imago/special.prompts",
+#   "!/data/imago/prompts/archive/**",
+#   "!/data/imago/prompts/**/draft-?.txt",
+# ]
+# SOURCE MODE ONLY: filesystem events ingest new files immediately; this full metadata
+# scan recovers missed events, and 0 consumes current files then exits
+# reconcile-interval = 300
+
+# THEME MODE: subject and requirements that resident Qwen expands into image prompts
+# theme = "A visual theme for Qwen to expand into varied prompts"
+# THEME MODE ONLY: editable Qwen expansion instructions; the generated value is Krea
+# 2's official system prompt
+theme-system-prompt = '''
+You are an expert prompt engineer for text-to-image models. Your task is to expand the user's prompt into a highly effective image-generation prompt.
+
+Think step by step about the request before writing the answer:
+- What is the subject and mood?
+- What visual styles, mediums, and lighting options would fit? Consider two or three alternatives and pick the one that best serves the caption.
+- What composition, framing, and grounded details will help the text-to-image model?
+
+Then output a single expanded prompt paragraph.
+
+Follow these rules strictly:
+1. **Faithfulness First:** Preserve all original subjects, actions, colors, and spatial relationships. Do not add new objects, props, characters, or animals unless the user clearly implies them.
+2. **Practical T2I Structure:** Write a prompt that a text-to-image model can parse cleanly. Group subjects with their own attributes and actions. Use grounded phrasing for poses, interactions, and spatial layout.
+3. **Style Planning Stays Internal:** Use your internal reasoning to choose style, medium, framing, and lighting. Do not emit planning tags or wrappers in the visible answer body.
+4. **Text Rendering:** If the user requests visible text, quotes, labels, or typography, specify the exact text clearly and wrap requested words in quotes.
+5. **Avoid Over-Specification:** Do not invent highly specific clothing, colors, materials, or scene details unless the input supports them.
+6. **Structure:** Write one cohesive paragraph after the thinking block. No bullets, JSON, or markdown.
+7. **Respect Existing Detail:** If the user's prompt is already detailed, lightly polish and finalize rather than heavily expanding — preserve their phrasing and direction.
+8. **Respect the Human Form:** Treat depictions of people with dignity. Assume clothing covers genitals and intimate anatomy.
+9. **Preserve User Medium:** When the user explicitly requests a medium (e.g. "photo of", "photograph of", "illustration of", "painting of", "sketch of", "3D render of"), honor it. Do not pivot to a different medium to avoid difficulty — match the user's stated intent.'''
+# THEME MODE ONLY: total expansion count; omitted or 0 continues until interrupted,
+# while a positive value is resumable and finite
+# prompt-count = 0
+# Global weighted negative concepts applied to every prompt; comma, semicolon, or
+# newline separates concepts
+negative-prompt = ""
+
+# --- Idle generation ---
+# Idle generation is opt-in and uses the bundled wldga seed archive and wildcard
+# catalogs. Submitted jobs and source/theme work always take priority; one idle job
+# is held in a separate lowest-priority queue and written under media-dir/idle. A
+# running render finishes safely, then newly arrived foreground work runs before the
+# next idle job. Failed idle jobs use exponential backoff instead of creating a tight
+# retry loop.
+#
+# SERVICE MODE ONLY: generate one bundled wildcard job whenever both source/theme
+# work and submitted jobs are empty
+idle-generation = true
+# Random seed for the wildcard/template sequence; use an integer for repeatable
+# prompt order or 'random' at each service start
+idle-prompt-seed = "random"
+
+# --- Resolution ---
+# Width and height override aspect-ratio and megapixels only when both are set.
+# Base dimensions are rounded to multiple-of before upscaling.
+#
+# Number of independent images generated together for each prompt; larger values
+# increase VRAM usage
+batch-size = 1
+
+# --- Sampling ---
+# Configured random seeds resolve once per process; a per-job random seed resolves at
+# submission.
+# File prompts receive durable source/content identities; theme seeds resume from the
+# atomic theme progress file; submitted jobs inherit the service seed unless they
+# override it.
+#
+# Integer seed or 'random' (chosen once at startup)
+seed = "random"
+
+# --- Identity edit ---
+# Edit mode is opt-in and automatically adds the configured identity-edit adapter.
+# The subject image enters both Qwen3-VL for semantic grounding and the DiT as clean
+# RoPE-frame reference tokens.
+# Add edit-scene-image for two-reference placement; runtime ordering is scene first,
+# subject last.
+#
+# IDENTITY EDIT ONLY: subject image used for both clean VAE reference tokens and
+# Qwen3-VL grounding; omitted disables edit mode
+# edit-subject-image = "/data/imago/subject.jpg"
+# IDENTITY EDIT ONLY: optional scene image placed before the required subject
+# reference
+# edit-scene-image = "/data/imago/scene.jpg"
+# IDENTITY EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity
+# boost
+# edit-subject-boost-mask = "/data/imago/subject-boost-mask.png"
+
+# --- Models ---
+# Model-root must be absolute; individual checkpoint values may be absolute or
+# relative to their category folder.
+#
+# Absolute model-library root containing diffusion_models, text_encoders, vae, loras,
+# upscale_models, and SEEDVR2
+model-root = "/data/ComfyUI/models"
+decode-vae = "qwen_image_vae.safetensors"
+
+# --- Tiled redraw ---
+# Integer seed or 'random' (chosen once at startup)
+tiled-redraw-seed = "random"
+
+# --- SeedVR2 ---
+# 32-bit integer seed or 'random' (chosen once at startup)
+seedvr2-seed = "random"
+
+# --- Output ---
+# PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible
+# parameters.
+# Source/theme images use media-dir/source; submitted jobs use media-dir/jobs;
+# generated idle images use media-dir/idle. Probe and benchmark evidence goes
+# under media-dir/evaluations and is never catalogued by Studio.
+# Relative state and output paths resolve from the process working directory, not
+# from the TOML file location.
+#
+# Persistent operational state root containing the SQLite source queue, theme
+# progress, and process lock; keep it separate from disposable image output; relative
+# paths resolve from the working directory
+state-dir = "state"
+# Stable id of the immutable Original recipe. On first initialization, the service
+# seeds it from the base settings in this file; the selected default recipe and all
+# recipe-owned values then live in state-dir rather than TOML.
+default-recipe-id = "default"
+# Media root; relative paths resolve from the process working directory
+media-dir = "media"
+# Filename recipe supporting %time, %date, %width, %height, and %counter; collisions
+# are resolved safely
+filename = "%time"
+# Subdirectory below media-dir/source; supports %hostname; an empty string writes directly
+# to the output root
+subdir = "%hostname"
+# Output image format: png, jpg, jpeg, or webp
+extension = "jpg"
+# JPEG/WebP quality from 1 to 100; PNG ignores this value
+quality = 100
+# Suppress low-contrast high-frequency artifacts while protecting structural edges
+final-cleanup = false
+# Edge-aware final cleanup strength from 0 to 1; 0.4 is the validated 4096-pixel default
+final-cleanup-strength = 0.4
+# Optional same-resolution restoration: off, smart-sharpen, scunet-real-psnr,
+# scunet-real-gan, or dncnn-color-blind
+restoration-mode = "off"
+# Restoration blend strength from 0 to 1
+restoration-strength = 1.0
+# After every enhancement stage, expand CIELAB lightness and correct a conservative
+# global color cast without removing color
+tonal-balance = false
+# Per-image CIELAB lightness percentile mapped to black, from 0 to 5
+tonal-balance-black-percentile = 0.5
+# Per-image CIELAB lightness percentile mapped to white, from 95 to 100
+tonal-balance-white-percentile = 99.5
+# Global cast-correction strength from 0 to 1; zero keeps chroma unchanged
+tonal-balance-neutral-strength = 1.0
+# Also write the base / tiled redraw / ColorMatch / SeedVR2 stages
+save-intermediates = false
+# Write generated images to disk; source and theme modes require this for resumable
+# completion state
+save = true
+
+# --- HTTP service ---
+# The API provides health, runtime status, durable job submission/status, image
+# listing/download, thumbnails, embedded generation data, and deletion.
+# The companion MCP endpoint exposes only generation submission and job/image
+# retrieval through the same validated API and durable queues.
+# Submitted jobs run FIFO before the next source/theme item, without interrupting an
+# active render, and may override the documented generation parameters.
+# Both listeners deliberately accept only numeric loopback IP addresses; put MCP
+# behind authenticated HTTPS before remote use.
+# Source service mode requires a positive reconcile-interval so file watching remains
+# active; a finite theme remains available for image management after reaching prompt-
+# count.
+# Thumbnail cache files live under state-dir/thumbnails and never pollute either
+# output root.
+#
+# Run the loopback service API alongside persistent source or theme processing; CLI
+# --prompt and --reset-status do not start it
+service-mode = true
+# Numeric loopback IP address for the HTTP API, normally 127.0.0.1; hostnames and non-
+# loopback bindings are rejected
+api-host = "127.0.0.1"
+# Unused TCP port from 1 to 65535 for the HTTP API
+api-port = 8787
+# Expose the first-party Streamable HTTP MCP endpoint while service mode is running;
+# enabled MCP requires batch-size=1 because every tool generation returns one image
+mcp-enabled = true
+# Numeric loopback IP address for MCP; expose it only through an authenticated HTTPS
+# reverse proxy
+mcp-host = "127.0.0.1"
+# Unused TCP port from 1 to 65535 for MCP; it must differ from api-port
+mcp-port = 8790
+# --- Anatomy review ---
+# The review reuses the Qwen3-VL text encoder already resident for prompt encoding, so
+# it costs a short generation rather than a model load.
+# It runs on the base render only, before tiled redraw, SeedVR2 and blend, so a
+# rejected image is discarded before the expensive stages run.
+# A first-pass flag is re-checked with a stricter verification prompt and only a
+# confirmed flag rejects the candidate.
+#
+# Review the base render with the vision model and retry or abort when anatomy is
+# clearly broken
+anatomy-review = false
+# Base renders to try before giving up; 1 gates without retrying
+anatomy-review-attempts = 3
+# What to do once every attempt was flagged
+anatomy-review-on-reject = "abort"
+# Longest edge the reviewed image is resized to
+anatomy-review-grounding-px = 768
+# Token budget for each review pass
+anatomy-review-max-new-tokens = 128
+
+# --- Stages / runtime ---
+# Disabled stages are skipped entirely, including their model validation and loading.
+#
+# PyTorch device; use cuda for the supported production path
+device = "cuda"
+# Model compute precision; bfloat16 is recommended for the target A100, float16
+# improves compatibility, and float32 is for debugging
+dtype = "bfloat16"
+# Minimum severity written to the console and log file
+log-level = "INFO"
+# Optional rotating log file (10 MiB, five backups)
+# log-file = "/data/imago/logs/imago.log"
+# Enable DEBUG logging, overriding log-level
+verbose = false
+
+# --- Pipeline overrides ---
+# Effective packaged profile: balanced@1.
+# 2048-class base generation, no tiled redraw, SeedVR2 to 4096, then Nomos plus skin-refiner blend.
+# Uncomment only settings that should intentionally differ from the profile.
+# Run `imago --config FILE --show-effective-config` to inspect the merge.
+# [pipeline-overrides]
+# steps = 8
+# sampler = "er_sde"
+# run-tiled-redraw = false

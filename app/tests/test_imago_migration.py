@@ -1,0 +1,80 @@
+import importlib.util
+import json
+import sqlite3
+import struct
+import zlib
+import piexif
+from pathlib import Path
+from types import SimpleNamespace
+
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
+
+
+MODULE = Path(__file__).parents[1] / "deploy" / "migrate-imago.py"
+spec = importlib.util.spec_from_file_location("migrate_imago", MODULE)
+migration = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(migration)
+
+
+def args(tmp_path, **overrides):
+    values = dict(source=tmp_path / "old", target=tmp_path / "new", training_source=tmp_path / "old-training", training_target=tmp_path / "new-training", checkout_source=tmp_path / "old-checkout", checkout_target=tmp_path / "new-checkout", queue_state_source=tmp_path / "old-queue", queue_state_target=tmp_path / "new-queue", model_root=tmp_path / "models", skip_service=True, skip_images=False, dry_run=False)
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def test_migration_moves_state_config_prompts_and_sidecars(tmp_path):
+    options = args(tmp_path)
+    options.source.mkdir()
+    (options.source / "krea2pipe.toml").write_text(f'root = "{options.source}"\n')
+    state = options.source / "state"
+    state.mkdir()
+    database = state / ".krea2pipe-submitted-job-queue.sqlite3"
+    with sqlite3.connect(database) as db:
+        db.execute("CREATE TABLE example (id INTEGER)")
+        db.execute("INSERT INTO example VALUES (1)")
+    prompts = options.source / "prompts"
+    prompts.mkdir()
+    (prompts / "a.txt").write_text("# krea2-profile: fast@1\nhello\n")
+    loras = options.model_root / "loras" / "styles"
+    loras.mkdir(parents=True)
+    (loras / ".krea2-collection.json").write_text("{}")
+    migration.migrate(options)
+    assert not options.source.exists()
+    assert (options.target / "imago.toml").read_text() == f'root = "{options.target}"\n'
+    assert (options.target / "state" / ".imago-submitted-job-queue.sqlite3").exists()
+    assert (options.target / "prompts" / "a.txt").read_text().startswith("# imago-profile")
+    assert (loras / ".imago-collection.json").exists()
+    migration.migrate(options)
+
+
+def test_png_migration_preserves_pixel_chunks_and_updates_manifest(tmp_path):
+    path = tmp_path / "image.png"
+    info = PngInfo()
+    info.add_itxt("krea2pipe", json.dumps({"schema":"krea2pipe.generation","software":{"krea2pipe":"0.1.0"}}), zip=True)
+    Image.new("RGB", (3, 2), (7, 8, 9)).save(path, pnginfo=info)
+    original = path.read_bytes()
+    changed = migration.png(original)
+    assert changed is not None
+    def chunks(data):
+        offset=8; result={}
+        while offset+12 <= len(data):
+            length=struct.unpack_from(">I",data,offset)[0]; kind=data[offset+4:offset+8]; result[kind]=data[offset+8:offset+8+length]; offset+=length+12
+        return result
+    assert chunks(original)[b"IDAT"] == chunks(changed)[b"IDAT"]
+    assert b"imago\0" in chunks(changed)[b"iTXt"]
+    assert b"krea2pipe\0" not in chunks(changed)[b"iTXt"]
+
+
+def test_jpeg_and_webp_migration_preserves_pixels(tmp_path):
+    for extension in ("jpg", "webp"):
+        path = tmp_path / f"image.{extension}"
+        exif = piexif.dump({"0th": {piexif.ImageIFD.ImageDescription: json.dumps({"schema":"krea2pipe.generation"}).encode()}})
+        Image.new("RGB", (8, 8), (1, 2, 3)).save(path, exif=exif)
+        with Image.open(path) as before:
+            pixels = before.tobytes()
+        assert migration.exif(path, False)
+        with Image.open(path) as after:
+            assert after.tobytes() == pixels
+        data = piexif.load(str(path))["0th"][piexif.ImageIFD.ImageDescription]
+        assert json.loads(data)["schema"] == "imago.generation"

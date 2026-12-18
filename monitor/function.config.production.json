@@ -1,0 +1,198 @@
+{
+  "global": {
+    "poll_interval_seconds": 600,
+    "recovery_timeout_seconds": 900,
+    "max_concurrent_vms": 1,
+    "service_name": "imago",
+    "log_level": "INFO"
+  },
+  "credentials": {
+    "local-tenant": {
+      "auth_type": "managed_identity"
+    }
+  },
+  "vms": [
+    {
+      "name": "AIJE",
+      "credential": "local-tenant",
+      "subscription_id": "611f3010-1b15-4826-b93d-8de76fcd6484",
+      "resource_group": "AIJE",
+      "vm_name": "AIJE",
+      "observe_only": false,
+      "job_check": {
+        "type": "always"
+      },
+      "services": [
+        {
+          "name": "imago",
+          "work_check": {
+            "type": "systemd_only"
+          }
+        }
+      ],
+      "allowed_guest_actions": [
+        "inspect-imago",
+        "restart-imago",
+        "service-status",
+        "service-restart",
+        "system-summary",
+        "gpu-summary",
+        "process-summary"
+      ]
+    },
+    {
+      "name": "MLJE",
+      "credential": "local-tenant",
+      "subscription_id": "611f3010-1b15-4826-b93d-8de76fcd6484",
+      "resource_group": "MLJE",
+      "vm_name": "MLJE",
+      "observe_only": false,
+      "job_check": {
+        "type": "always"
+      },
+      "services": [
+        {
+          "name": "imago",
+          "work_check": {
+            "type": "systemd_only"
+          }
+        }
+      ],
+      "allowed_guest_actions": [
+        "inspect-imago",
+        "restart-imago",
+        "service-status",
+        "service-restart",
+        "system-summary",
+        "gpu-summary",
+        "process-summary"
+      ]
+    },
+    {
+      "name": "MLSEA",
+      "credential": "local-tenant",
+      "subscription_id": "611f3010-1b15-4826-b93d-8de76fcd6484",
+      "resource_group": "MLSEA",
+      "vm_name": "MLSEA",
+      "observe_only": false,
+      "job_check": {
+        "type": "always"
+      },
+      "services": [
+        {
+          "name": "imago",
+          "work_check": {
+            "type": "systemd_only"
+          }
+        }
+      ],
+      "allowed_guest_actions": [
+        "inspect-imago",
+        "restart-imago",
+        "service-status",
+        "service-restart",
+        "system-summary",
+        "gpu-summary",
+        "process-summary"
+      ]
+    },
+    {
+      "name": "AISEA",
+      "credential": "local-tenant",
+      "subscription_id": "611f3010-1b15-4826-b93d-8de76fcd6484",
+      "resource_group": "AISEA",
+      "vm_name": "AISEA",
+      "observe_only": false,
+      "job_check": {
+        "type": "always"
+      },
+      "services": [
+        {
+          "name": "imago",
+          "work_check": {
+            "type": "systemd_only"
+          }
+        }
+      ],
+      "allowed_guest_actions": [
+        "inspect-imago",
+        "restart-imago",
+        "service-status",
+        "service-restart",
+        "system-summary",
+        "gpu-summary",
+        "process-summary"
+      ]
+    },
+    {
+      "name": "AGJE",
+      "credential": "local-tenant",
+      "subscription_id": "513df66c-64b0-4c0b-a13a-7f37bb384aff",
+      "resource_group": "AGJE",
+      "vm_name": "AGJE",
+      "observe_only": false,
+      "job_check": {
+        "type": "always"
+      },
+      "services": [
+        {
+          "name": "imago",
+          "work_check": {
+            "type": "systemd_only"
+          }
+        }
+      ],
+      "allowed_guest_actions": [
+        "inspect-imago",
+        "restart-imago",
+        "service-status",
+        "service-restart",
+        "system-summary",
+        "gpu-summary",
+        "process-summary"
+      ]
+    },
+    {
+      "name": "DLJE",
+      "credential": "local-tenant",
+      "subscription_id": "513df66c-64b0-4c0b-a13a-7f37bb384aff",
+      "resource_group": "DLJE",
+      "vm_name": "DLJE",
+      "observe_only": false,
+      "job_check": {
+        "type": "always"
+      },
+      "services": [
+        {
+          "name": "imago",
+          "work_check": {
+            "type": "systemd_only"
+          }
+        }
+      ],
+      "allowed_guest_actions": [
+        "inspect-imago",
+        "restart-imago",
+        "service-status",
+        "service-restart",
+        "system-summary",
+        "gpu-summary",
+        "process-summary"
+      ]
+    }
+  ],
+  "guest_actions": {
+    "inspect-imago": {
+      "timeout_seconds": 60,
+      "script": [
+        "systemctl status imago --no-pager --full"
+      ]
+    },
+    "restart-imago": {
+      "timeout_seconds": 120,
+      "script": [
+        "systemctl restart imago"
+      ]
+    }
+  }
+}

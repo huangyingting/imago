@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""One-time migration from Krea2Pipe to Imago; not imported by the runtime."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sqlite3
+import struct
+import subprocess
+import tempfile
+import zlib
+from pathlib import Path
+
+
+STATE_NAMES = {
+    ".krea2pipe-source-queue.sqlite3": ".imago-source-queue.sqlite3",
+    ".krea2pipe-source.sqlite3": ".imago-source-queue.sqlite3",
+    ".krea2pipe-submitted-job-queue.sqlite3": ".imago-submitted-job-queue.sqlite3",
+    "submitted-jobs.sqlite3": ".imago-submitted-job-queue.sqlite3",
+    ".krea2pipe-idle-job-queue.sqlite3": ".imago-idle-job-queue.sqlite3",
+    ".krea2pipe-idle-generation.json": ".imago-idle-generation.json",
+    ".krea2pipe-theme-progress.json": ".imago-theme-progress.json",
+    ".krea2pipe-gallery-index.sqlite3": ".imago-gallery-index.sqlite3",
+    ".krea2pipe.lock": ".imago.lock",
+}
+
+
+def move(source: Path, target: Path, dry: bool) -> None:
+    if source == target or not source.exists():
+        return
+    if target.exists():
+        if source.is_file() and target.is_file() and source.read_bytes() == target.read_bytes():
+            if not dry:
+                source.unlink()
+            return
+        raise ValueError(f"migration conflict: both {source} and {target} exist")
+    if not dry:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        source.rename(target)
+
+
+def replace(path: Path, content: bytes, dry: bool) -> None:
+    if dry:
+        return
+    stat = path.stat()
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, stat.st_mode & 0o777)
+        os.chown(temporary, stat.st_uid, stat.st_gid)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def manifest(raw: str) -> str | None:
+    data = json.loads(raw)
+    if not isinstance(data, dict) or data.get("schema") != "krea2pipe.generation":
+        return None
+    data["schema"] = "imago.generation"
+    software = data.get("software")
+    if isinstance(software, dict) and "krea2pipe" in software:
+        software["imago"] = software.pop("krea2pipe")
+    base = data.get("base")
+    identity = base.get("identity") if isinstance(base, dict) else None
+    if isinstance(identity, dict) and identity.get("system_prompt_source") == "krea2pipe":
+        identity["system_prompt_source"] = "imago"
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def png(data: bytes) -> bytes | None:
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return None
+    result = bytearray(data[:8])
+    offset, changed = 8, False
+    while offset + 12 <= len(data):
+        length = struct.unpack_from(">I", data, offset)[0]
+        kind = data[offset + 4:offset + 8]
+        body = data[offset + 8:offset + 8 + length]
+        if kind in {b"iTXt", b"tEXt", b"zTXt"} and body.startswith(b"krea2pipe\0"):
+            prefix, rest = body.split(b"\0", 1)
+            if kind == b"iTXt":
+                flag, method = rest[:2]
+                language, translated, value = rest[2:].split(b"\0", 2)
+                text = zlib.decompress(value).decode() if flag else value.decode()
+                converted = manifest(text)
+                if converted is not None:
+                    encoded = zlib.compress(converted.encode()) if flag else converted.encode()
+                    body = b"imago\0" + bytes((flag, method)) + language + b"\0" + translated + b"\0" + encoded
+                    changed = True
+            elif kind == b"tEXt":
+                converted = manifest(rest.decode())
+                if converted is not None:
+                    body = b"imago\0" + converted.encode()
+                    changed = True
+            else:
+                converted = manifest(zlib.decompress(rest[1:]).decode())
+                if converted is not None:
+                    body = b"imago\0" + rest[:1] + zlib.compress(converted.encode())
+                    changed = True
+        result.extend(struct.pack(">I", len(body)))
+        result.extend(kind)
+        result.extend(body)
+        result.extend(struct.pack(">I", zlib.crc32(kind + body) & 0xffffffff))
+        offset += length + 12
+        if kind == b"IEND":
+            break
+    return bytes(result) if changed else None
+
+
+def exif(path: Path, dry: bool) -> bool:
+    import piexif
+    data = path.read_bytes()
+    if data.startswith(b"RIFF"):
+        if data[8:12] != b"WEBP":
+            return False
+        offset = 12
+        while offset + 8 <= len(data):
+            kind = data[offset:offset + 4]
+            length = struct.unpack_from("<I", data, offset + 4)[0]
+            body = data[offset + 8:offset + 8 + length]
+            if kind == b"EXIF":
+                parsed = piexif.load(body if body.startswith(b"Exif\0\0") else b"Exif\0\0" + body)
+                raw = parsed.get("0th", {}).get(piexif.ImageIFD.ImageDescription)
+                if not isinstance(raw, bytes):
+                    return False
+                converted = manifest(raw.rstrip(b"\0").decode())
+                if converted is None:
+                    return False
+                parsed["0th"][piexif.ImageIFD.ImageDescription] = converted.encode()
+                encoded = piexif.dump(parsed)
+                if not body.startswith(b"Exif\0\0"):
+                    encoded = encoded[6:]
+                padded = encoded + (b"\0" if len(encoded) % 2 else b"")
+                result = data[:offset + 4] + struct.pack("<I", len(encoded)) + padded + data[offset + 8 + length + (length % 2):]
+                result = result[:4] + struct.pack("<I", len(result) - 8) + result[8:]
+                replace(path, result, dry)
+                return True
+            offset += 8 + length + (length % 2)
+        return False
+    parsed = piexif.load(str(path))
+    raw = parsed.get("0th", {}).get(piexif.ImageIFD.ImageDescription)
+    if not isinstance(raw, bytes):
+        return False
+    converted = manifest(raw.rstrip(b"\0").decode())
+    if converted is None:
+        return False
+    parsed["0th"][piexif.ImageIFD.ImageDescription] = converted.encode()
+    if not dry:
+        fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+        os.close(fd)
+        try:
+            shutil.copy2(path, temporary)
+            piexif.insert(piexif.dump(parsed), temporary)
+            stat = path.stat()
+            os.chmod(temporary, stat.st_mode & 0o777)
+            os.chown(temporary, stat.st_uid, stat.st_gid)
+            os.replace(temporary, path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+    return True
+
+
+def migrate(args) -> None:
+    source, target = args.source.resolve(), args.target.resolve()
+    if source == target:
+        raise ValueError("source and target must differ")
+    if source.exists() and target.exists():
+        raise ValueError(f"both {source} and {target} exist; refusing to merge")
+    if not source.exists() and not target.exists():
+        raise ValueError(f"neither {source} nor {target} exists")
+    if args.dry_run:
+        print(f"data: {source} -> {target}")
+        print(f"training: {args.training_source} -> {args.training_target}")
+        if source.exists():
+            for old, new in STATE_NAMES.items():
+                if (source / "state" / old).exists(): print(f"state: {old} -> {new}")
+        return
+    if not args.skip_service and source.exists() and not args.dry_run:
+        subprocess.run(["systemctl", "disable", "--now", "krea2pipe.service"], check=False)
+        subprocess.run(["systemctl", "disable", "--now", "lora-training.service"], check=False)
+        subprocess.run(["systemctl", "disable", "--now", "krea2-queue-stop.timer"], check=False)
+    raid_old, raid_new = Path("/dev/md/krea2-data"), Path("/dev/md/imago-data")
+    if source == Path("/data/krea2") and raid_old.exists() and not raid_new.exists() and not args.dry_run:
+        raid_new.symlink_to(raid_old)
+    if source.exists():
+        if not args.dry_run:
+            source.rename(target)
+    current = target / "current"
+    if current.is_symlink():
+        old = os.readlink(current)
+        new = old.replace(str(source), str(target))
+        if old != new and not args.dry_run:
+            current.unlink()
+            current.symlink_to(new)
+    old_config = target / "krea2pipe.toml"
+    new_config = target / "imago.toml"
+    if old_config.exists():
+        text = old_config.read_text(encoding="utf-8")
+        text = text.replace(str(args.training_source), str(args.training_target)).replace(str(source), str(target)).replace("krea2pipe", "imago")
+        replace(old_config, text.encode(), args.dry_run)
+        move(old_config, new_config, args.dry_run)
+    state = target / "state"
+    if state.exists():
+        for old, new in STATE_NAMES.items():
+            old_path, new_path = state / old, state / new
+            if not old_path.exists() or old_path == new_path:
+                continue
+            if old.endswith(".sqlite3") and not args.dry_run:
+                db = sqlite3.connect(old_path, timeout=30)
+                try:
+                    if db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                        raise RuntimeError(f"SQLite is active: {old_path}")
+                finally:
+                    db.close()
+            move(old_path, new_path, args.dry_run)
+    for old, new in ((args.training_source, args.training_target), (args.checkout_source, args.checkout_target), (args.queue_state_source, args.queue_state_target)):
+        if old.exists() and new.exists():
+            raise ValueError(f"both {old} and {new} exist")
+        if old.exists() and not args.dry_run:
+            old.rename(new)
+    if args.training_target.exists():
+        for path in args.training_target.rglob(".krea2pipe-source.json"):
+            move(path, path.with_name(".imago-source.json"), args.dry_run)
+        for path in args.training_target.rglob("*.toml"):
+            data = path.read_bytes()
+            changed = data.replace(b"krea_executable", b"imago_executable").replace(str(args.training_source).encode(), str(args.training_target).encode()).replace(b"krea2pipe", b"imago")
+            if changed != data:
+                replace(path, changed, args.dry_run)
+    prompts = target / "prompts"
+    if prompts.exists():
+        for path in prompts.rglob("*.txt"):
+            data = path.read_bytes()
+            changed = re.sub(rb"(?m)^(#\s*)krea2-profile\b", rb"\1imago-profile", data)
+            if changed != data:
+                replace(path, changed, args.dry_run)
+    loras = args.model_root / "loras"
+    if loras.exists():
+        for path in loras.rglob(".krea2-*.json"):
+            move(path, path.with_name(path.name.replace(".krea2-", ".imago-")), args.dry_run)
+    if not args.skip_images:
+        for root in (target / "media" / "source", target / "media" / "jobs", target / "media" / "idle"):
+            if not root.exists():
+                continue
+            for path in root.rglob("*"):
+                if path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"} or path.is_symlink():
+                    continue
+                if path.suffix.lower() == ".png":
+                    data = path.read_bytes()
+                    converted = png(data)
+                    if converted is not None:
+                        replace(path, converted, args.dry_run)
+                else:
+                    try:
+                        exif(path, args.dry_run)
+                    except (ValueError, KeyError):
+                        continue
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=Path("/data/krea2"))
+    parser.add_argument("--target", type=Path, default=Path("/data/imago"))
+    parser.add_argument("--training-source", type=Path, default=Path("/data/krea2-training"))
+    parser.add_argument("--training-target", type=Path, default=Path("/data/imago-training"))
+    parser.add_argument("--model-root", type=Path, default=Path("/data/ComfyUI/models"))
+    parser.add_argument("--checkout-source", type=Path, default=Path("/data/krea2-source"))
+    parser.add_argument("--checkout-target", type=Path, default=Path("/data/imago-source"))
+    parser.add_argument("--queue-state-source", type=Path, default=Path("/var/lib/krea2-queue-stop"))
+    parser.add_argument("--queue-state-target", type=Path, default=Path("/var/lib/imago-queue-stop"))
+    parser.add_argument("--skip-service", action="store_true")
+    parser.add_argument("--skip-images", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    migrate(args)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

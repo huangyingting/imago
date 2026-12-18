@@ -1,0 +1,31 @@
+---
+all:
+  children:
+    workers:
+      hosts:
+        example-worker:
+          ansible_host: 203.0.113.10
+          ansible_port: 22222
+          ansible_user: azadmin
+          ansible_ssh_private_key_file: ~/.ssh/imago-provisioner
+          # Creation is allowed only when all four LUNs are provably empty.
+          # Existing arrays are assembled without this flag being destructive.
+          raid_allow_create: true
+          # Recovery-only opt-in. Leave false unless intentionally formatting
+          # an existing array whose filesystem signature is absent.
+          raid_allow_format_existing: false
+          # Production SSH runs can reboot automatically after the first CUDA
+          # install. Set false only for a controlled external reboot workflow.
+          nvidia_manage_reboot: true
+          # Store the Civitai API token outside Git with chmod 0600. This path
+          # is on the Ansible controller, not the worker VM.
+          civitai_token_file: ~/.config/app/civitai-token
+          # Private Hugging Face model repositories use a read token stored
+          # only on the Ansible controller.
+          huggingface_token_file: ~/.config/app/huggingface-token
+          # Set false only when intentionally provisioning without model assets.
+          model_downloads_enabled: true
+          # Remove this setting when using a regular SSH key without a
+          # certificate. Keep certificates short-lived and outside Git.
+          ansible_ssh_common_args: >-
+            -o CertificateFile=~/.ssh/imago-provisioner-cert.pub
