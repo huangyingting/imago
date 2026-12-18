@@ -1008,8 +1008,10 @@ measurements.
 
 Model-upscale stitching uses GPU accumulation when memory headroom permits,
 with CPU accumulation tried before reducing tile size after a stitching OOM.
-CPU image decoding and saving do not hold the inference coordinator; a
-separate save lock preserves unique filenames while the next inference runs.
+Gallery cold scans can be compared with `uv run python tools/benchmark_gallery_index.py --count 1000`; the disposable SQLite index avoids reopening unchanged images, while reconciliation still verifies the filesystem. CPU image decoding and saving do not hold the inference coordinator; a
+separate save lock preserves unique filenames. Service mode uses one bounded
+CPU output writer so a previous save can overlap the next inference; durable
+queue completion still waits for every output to be saved.
 JPEG/WebP metadata is included in the initial encode rather than inserted by
 rereading and rewriting the completed image.
 
@@ -2613,6 +2615,7 @@ library, thumbnail cache, legacy runtime, or release environments.
 | `GET /` | Serve the bundled local Krea2 Studio interface |
 | `GET /health` | Returns HTTP 200 when rendering prerequisites are ready and 503 while starting, degraded, or stopping; startup prerequisite failures include `readiness_error` |
 | `GET /v1/status` | Process instance ID, active mode, worker stage, current source/theme item, queue progress, uptime, last error, and `readiness_error` |
+| `GET /v1/performance` | Bounded process-local stage wall/CUDA timings, queue wait, and model load/switch samples with P50/P95/max; no prompt text or paths |
 | `GET /v1/events` | Server-sent event stream of `hello`, `status`, `jobs`, and `images` frames; resume with `Last-Event-ID` and inspect `hello.replay_complete` |
 | `GET /v1/defaults` | Return the active default recipe plus the active `default_recipe_id`, immutable `original_recipe_id`, deployment-specific framings, Identity, Style Reference, and structure-control availability, versioned enhancement presets, diffusion checkpoints, LoRAs, conventional upscalers, and SeedVR2 checkpoints |
 | `PUT /v1/defaults` | Select a saved `recipe_id` as the default and apply it to subsequent submitted and source/theme renders without mutating either recipe |

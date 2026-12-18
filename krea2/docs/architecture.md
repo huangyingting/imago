@@ -487,7 +487,11 @@ The saver resolves collisions safely and writes atomically so catalog scans do
 not expose a partially encoded image.
 
 `ImageCatalog` derives opaque IDs from relative output paths and caches file
-metadata. Before returning an existing record, it verifies device, inode, size,
+metadata. A disposable SQLite gallery index persists revision-keyed records and
+search documents, so a cold restart can validate by stat without reopening
+unchanged images. The filesystem remains authoritative: reconciliation still
+walks configured roots, removes deleted records, and detects replacements.
+Before returning an existing record, it verifies device, inode, size,
 mtime, ctime, root containment, and non-symlink status. Thumbnails include
 source metadata in their cache key, so replacing an image invalidates prior
 derivatives.
@@ -503,6 +507,24 @@ demand: 256/512 px WebP thumbnails for gallery tiles, a 1024 px WebP preview
 when an image is opened, and the original file only for full-resolution viewing
 or download.
 
+## Performance telemetry
+
+`GET /v1/performance` returns bounded, process-local wall and synchronized CUDA
+stage samples, queue waits, and cold model-load/switch samples. Each group reports
+sample count, P50, P95, and maximum; recent samples are capped and contain no
+prompt text or paths. Queue wait is the time between durable job creation and
+claim, or source prompt indexing and dispatch for rows indexed after schema 8;
+older source rows have no timestamp and are not assigned a fabricated wait.
+Model loads report actual cold loads, not cache hits; Krea switches also
+identify whether the DiT or adapter configuration changed.
+
+Job `result.timings` retains inclusive wall timings for compatibility. For
+nested stages, `base_sample_exclusive` is the parent time not already covered by
+`sampling` and `decode`. When CUDA is available, `*_cuda` is the synchronized
+GPU span; `base_sample_cuda_exclusive` is its exclusive parent span. Do not sum
+inclusive and exclusive timings together. The service reports the exclusive sum
+for progress. CPU encoding, saving, and CUDA/host transfers are not GPU spans.
+
 ## Concurrency model
 
 | Activity | Thread/process |
@@ -516,6 +538,13 @@ or download.
 Locks protect runtime status, image catalog records, and watcher buffers.
 The submitted-job SQLite connection is shared under its own reentrant lock.
 Generation itself is intentionally single-threaded at the workflow level.
+Service-mode image saving uses one bounded CPU writer: a previous image can
+encode and fsync while the next inference runs. A source prompt remains pending
+until every output is saved; its in-flight ID is excluded from dispatch, and a
+separate SQLite connection commits completion from the save worker. Submitted
+and idle jobs are completed only after saving. Late outputs publish to the
+gallery without clearing a newer active render. Shutdown drains the writer
+before closing queues. Direct Python/CLI rendering remains synchronous.
 
 ## Deployment topology
 

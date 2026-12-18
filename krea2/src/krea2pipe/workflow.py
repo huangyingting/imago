@@ -9,6 +9,7 @@ import os
 import threading
 import time
 from collections import OrderedDict
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -30,6 +31,7 @@ from . import (
     image_output,
     loaders,
     metadata,
+    performance,
     resolution,
     restoration,
     tonal_balance,
@@ -576,6 +578,7 @@ class WorkflowResult:
     timings: dict[str, float] = field(default_factory=dict)
     seed: int = 0
     anatomy_verdicts: list[AnatomyVerdict] = field(default_factory=list)
+    output_future: Future[None] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -593,27 +596,40 @@ class PipelineOutOfMemoryError(RuntimeError):
 
 
 class _Timer:
-    def __init__(self, sink: dict[str, float], name: str):
-        self.sink, self.name = sink, name
+    def __init__(self, sink: dict[str, float], name: str, device: torch.device | None = None, **tags):
+        self.sink, self.name, self.tags = sink, name, tags
+        self.cuda = performance.CudaSpan(device) if device is not None else None
+        self.scope = sink.stage(name) if isinstance(sink, performance.StageTimings) else None
 
     def __enter__(self):
         self.t0 = time.perf_counter()
+        if self.scope is not None:
+            self.scope.__enter__()
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
+        if self.cuda is not None:
+            try:
+                cuda_elapsed = self.cuda.finish()
+            except RuntimeError as exc:
+                if exc_type is None:
+                    raise
+                logger.debug("could not synchronize %s timing: %s", self.name, exc)
+            else:
+                if cuda_elapsed is not None:
+                    performance.add_timing(self.sink, self.name, cuda_elapsed, cuda=True)
+                    performance.PERFORMANCE.record("stage", self.name, cuda_elapsed, clock="cuda", **self.tags)
         elapsed = time.perf_counter() - self.t0
-        # Accumulated, not assigned: a stage that repeats (a review retry
-        # re-samples the base) must still report the time it really spent.
-        self.sink[self.name] = self.sink.get(self.name, 0.0) + elapsed
+        if self.scope is not None:
+            performance.add_timing(self.sink, self.name, elapsed)
+            self.scope.__exit__(exc_type, exc_value, traceback)
+        else:
+            performance.add_timing(self.sink, self.name, elapsed)
+        performance.PERFORMANCE.record("stage", self.name, elapsed, clock="wall", **self.tags)
         if exc_type is None:
             logger.info("%s: %.1fs", self.name, elapsed)
         else:
-            logger.warning(
-                "%s failed after %.1fs: %s",
-                self.name,
-                elapsed,
-                str(exc_value),
-            )
+            logger.warning("%s failed after %.1fs: %s", self.name, elapsed, str(exc_value))
         return False
 
 
@@ -644,12 +660,13 @@ def _stage(timings: dict[str, float], name: str, cfg: WorkflowConfig,
            width: int, height: int):
     device = torch.device(cfg.device)
     track_cuda = device.type == "cuda" and torch.cuda.is_available()
-    if track_cuda:
+    nested = isinstance(timings, performance.StageTimings) and bool(timings._stack)
+    if track_cuda and not nested:
         torch.cuda.reset_peak_memory_stats(device)
     try:
-        with _Timer(timings, name):
+        with _Timer(timings, name, device, model=cfg.dit_model_name, width=width, height=height, batch=cfg.batch_size):
             yield
-        if track_cuda:
+        if track_cuda and not nested:
             peak_gib = torch.cuda.max_memory_allocated(device) / (1024 ** 3)
             logger.info("%s peak CUDA memory: %.2f GiB", name, peak_gib)
     except torch.cuda.OutOfMemoryError as exc:
@@ -675,6 +692,64 @@ _INPUT_CACHE: OrderedDict[tuple, tuple[int | None, LoadedInput]] = OrderedDict()
 _INPUT_CACHE_LOCK = threading.Lock()
 _INPUT_CACHE_MAX_BYTES = 512 * 1024**2
 _OUTPUT_LOCK = threading.Lock()
+
+
+class OutputWriter:
+    """One in-flight CPU save; a new inference overlaps the preceding save."""
+
+    def __init__(self):
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="krea2-output")
+        self._lock = threading.Lock()
+        self._condition = threading.Condition(self._lock)
+        self._pending: Future[None] | None = None
+        self._source: bytes | None = None
+        self._closed = False
+
+    @property
+    def pending_source(self) -> bytes | None:
+        with self._lock:
+            return self._source
+
+    def reserve_source(self, identifier: bytes) -> None:
+        with self._lock:
+            self._source = identifier
+
+    def release_source(self, identifier: bytes) -> None:
+        with self._condition:
+            if self._source == identifier:
+                self._source = None
+                self._condition.notify_all()
+
+    def submit(self, output: _WorkflowOutput) -> Future[None]:
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("output writer is closed")
+            previous = self._pending
+        if previous is not None:
+            previous.exception()
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("output writer is closed")
+            future = self._pool.submit(_save_workflow, output)
+            self._pending = future
+        return future
+
+    def wait(self) -> None:
+        with self._condition:
+            future, source = self._pending, self._source
+        if future is not None:
+            future.result()
+        if source is not None:
+            with self._condition:
+                self._condition.wait_for(lambda: self._source != source)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        with self._lock:
+            self._closed = True
+        self._pool.shutdown(wait=True)
 
 
 class _InferenceCoordinator:
@@ -731,6 +806,8 @@ def _admit_runtime(
     backend: ModelBackend, cfg: WorkflowConfig, plan: ExecutionPlan,
 ) -> None:
     environment = RuntimeEnvironment.from_config(cfg)
+    previous = RESIDENCY.status()["active_backend"]
+    started = time.perf_counter()
     try:
         admit_render(RESIDENCY, backend, environment, cfg, plan)
     except MemoryAdmissionError as exc:
@@ -740,6 +817,11 @@ def _admit_runtime(
         _release_finished_enhancement_models()
         dlss5.release_model()
         admit_render(RESIDENCY, backend, environment, cfg, plan)
+    if previous is not None and previous != backend.descriptor.backend_id:
+        performance.PERFORMANCE.record(
+            "model_switch", "backend", time.perf_counter() - started,
+            previous=previous, model=backend.descriptor.backend_id,
+        )
 
 
 def _conditioning_pipeline(cfg: WorkflowConfig):
@@ -1325,7 +1407,8 @@ def _run_structure_control_workflow(
 
 
 def run_workflow(config: WorkflowConfig | None = None,
-                 progress: Callable[[str], None] | None = None) -> WorkflowResult:
+                 progress: Callable[[str], None] | None = None, *,
+                 output_writer: OutputWriter | None = None) -> WorkflowResult:
     """Execute one GPU workflow without racing other resident-model tasks."""
     cfg = config or WorkflowConfig()
     if cfg.edit_enabled:
@@ -1350,10 +1433,15 @@ def run_workflow(config: WorkflowConfig | None = None,
         except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError):
             _release_cached_models()
             raise
-    _save_workflow(output)
     result = output.result
+    if cfg.save and output_writer is not None:
+        result.output_future = output_writer.submit(output)
+    else:
+        _save_workflow(output)
     say = progress or (lambda msg: logger.info("%s", msg))
-    say(f"done: {result.width}x{result.height} in {sum(result.timings.values()):.1f}s")
+    status = "rendered" if cfg.save and output_writer is not None else "done"
+    suffix = "; saving output" if cfg.save and output_writer is not None else ""
+    say(f"{status}: {result.width}x{result.height} in {performance.elapsed_total(result.timings):.1f}s{suffix}")
     return result
 
 
@@ -1389,7 +1477,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     )
     accel.tune_backends()
     say = progress or (lambda msg: logger.info("%s", msg))
-    timings: dict[str, float] = {}
+    timings: dict[str, float] = performance.StageTimings()
     stages: dict[str, Tensor] = {}
     finish_ids = {stage.stage_id for stage in plan.finish}
 
@@ -1657,7 +1745,7 @@ def _save_workflow(output: _WorkflowOutput) -> None:
         return
     width, height = cfg.resolve_size()
     # Serialize filename allocation through publication, outside GPU ownership.
-    with _OUTPUT_LOCK, _Timer(result.timings, "save"):
+    with _OUTPUT_LOCK, _Timer(result.timings, "save", model=cfg.dit_model_name, width=width, height=height, batch=cfg.batch_size):
         meta = image_output.build_a1111_parameters(
             result.prompt, cfg.negative_prompt, cfg.steps, cfg.sampler_name, cfg.cfg,
             cfg.seed, width, height, cfg.dit_model_name,

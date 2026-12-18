@@ -31,6 +31,7 @@ from . import (
     enhancers,
     jobs,
     loaders,
+    performance,
     restoration,
     sampling,
 )
@@ -81,6 +82,7 @@ from .validation import (
 from .workflow import (
     AnatomyReviewRejected,
     LoraTriggerBucket,
+    OutputWriter,
     PipelineOutOfMemoryError,
     WorkflowConfig,
     describe_image,
@@ -1440,12 +1442,74 @@ def _render(
         if runtime is not None:
             runtime.progress(message)
 
-    result = run_workflow(cfg, progress=report)
+    writer = getattr(runtime, "output_writer", None)
+    result = (
+        run_workflow(cfg, progress=report, output_writer=writer)
+        if writer is not None else run_workflow(cfg, progress=report)
+    )
     for path in result.paths:
         print(path)
-    if not result.paths:
+    if not result.paths and getattr(result, "output_future", None) is None:
         print(f"{result.width}x{result.height} image produced (saving disabled)")
     return result
+
+
+def _after_render(result, on_saved, on_error) -> None:
+    future = getattr(result, "output_future", None)
+    if future is None:
+        on_saved()
+        return
+
+    def finished(completed):
+        try:
+            completed.result()
+            for path in getattr(result, "paths", []):
+                print(path, flush=True)
+            on_saved()
+        except BaseException as exc:
+            try:
+                on_error(exc)
+            except BaseException:
+                logger.exception("could not report output failure")
+
+    future.add_done_callback(finished)
+
+
+def _render_token(runtime) -> int | None:
+    if runtime is not None and getattr(runtime, "output_writer", None) is not None:
+        return runtime.current_token()
+    return None
+
+
+def _finish_runtime(runtime, paths, token) -> None:
+    if runtime is not None:
+        if token is None:
+            runtime.complete(paths)
+        else:
+            runtime.finish_output(paths, token)
+
+
+def _fail_runtime(runtime, error, token) -> None:
+    if runtime is not None:
+        if token is None:
+            runtime.job_failed(error)
+        else:
+            runtime.fail_output(error, token)
+
+
+def _next_source_prompt(queue, runtime):
+    writer = getattr(runtime, "output_writer", None)
+    pending = writer.pending_source if writer is not None else None
+    if pending is None:
+        return queue.next_pending()
+    prompt = queue.next_pending(exclude=pending)
+    if prompt is None:
+        try:
+            writer.wait()
+        except BaseException:
+            logger.exception("previous source output could not be saved")
+        return queue.next_pending(exclude=writer.pending_source) if writer.pending_source is not None else queue.next_pending()
+    return prompt
 
 
 def _render_next_submitted(
@@ -1467,6 +1531,10 @@ def _render_next_submitted(
         job = submitted_jobs.claim_next()
     if job is None:
         return False
+    if job.started_at is not None:
+        performance.PERFORMANCE.record(
+            "queue_wait", source, max(0, job.started_at - job.created_at) / 1000,
+        )
     if claimed_callback is not None:
         claimed_callback()
     print(
@@ -1481,6 +1549,18 @@ def _render_next_submitted(
                 "prompt": job.prompt[:500],
             }
         )
+    token = _render_token(runtime)
+
+    def failed(exc):
+        submitted_jobs.fail(job.job_id, exc)
+        _fail_runtime(runtime, exc, token)
+        if isinstance(exc, (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError)):
+            logger.error("%s job %s ran out of CUDA memory: %s", source, job.job_id, exc)
+        elif isinstance(exc, AnatomyReviewRejected):
+            logger.info("%s job %s rejected: %s", source, job.job_id, exc)
+        else:
+            logger.exception("%s job %s failed", source, job.job_id)
+
     try:
         render_base = (
             replace(cfg, job_output_dir=os.fspath(job_output_dir))
@@ -1493,33 +1573,17 @@ def _render_next_submitted(
             if runtime is not None
             else _render(render_cfg)
         )
-        if not result.paths:
-            raise RuntimeError(
-                f"no output was saved for {source} job {job.job_id}"
-            )
-    except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError) as exc:
-        submitted_jobs.fail(job.job_id, exc)
-        if runtime is not None:
-            runtime.job_failed(exc)
-        logger.error("%s job %s ran out of CUDA memory: %s", source, job.job_id, exc)
-        return True
-    except AnatomyReviewRejected as exc:
-        # An expected outcome of the gate, not a fault: report it without a traceback.
-        submitted_jobs.fail(job.job_id, exc)
-        if runtime is not None:
-            runtime.job_failed(exc)
-        logger.info("%s job %s rejected: %s", source, job.job_id, exc)
-        return True
+
+        def saved():
+            if not result.paths:
+                raise RuntimeError(f"no output was saved for {source} job {job.job_id}")
+            submitted_jobs.complete(job.job_id, result.paths, getattr(result, "timings", None))
+            _finish_runtime(runtime, result.paths, token)
+            logger.info("%s job %s succeeded", source, job.job_id)
+
+        _after_render(result, saved, failed)
     except Exception as exc:
-        submitted_jobs.fail(job.job_id, exc)
-        if runtime is not None:
-            runtime.job_failed(exc)
-        logger.exception("%s job %s failed", source, job.job_id)
-        return True
-    submitted_jobs.complete(job.job_id, result.paths, getattr(result, "timings", None))
-    if runtime is not None:
-        runtime.complete(result.paths)
-    logger.info("%s job %s succeeded", source, job.job_id)
+        failed(exc)
     return True
 
 
@@ -1653,8 +1717,13 @@ def _render_pending(
     rendered = 0
     while (
         not _shutdown_requested(stop_event)
-        and (prompt := queue.next_pending()) is not None
+        and (prompt := _next_source_prompt(queue, runtime)) is not None
     ):
+        if _shutdown_requested(stop_event):
+            break
+        queued_at = getattr(prompt, "queued_at", None)
+        if queued_at is not None:
+            performance.PERFORMANCE.record("queue_wait", "source", max(0, time.time() - queued_at))
         queue_status = (
             f"{pending - rendered} pending"
             if pending is not None
@@ -1718,17 +1787,52 @@ def _render_pending(
             if prompt.profile_reference is not None:
                 current["profile"] = prompt.profile_reference
             runtime.begin(current)
+        token = _render_token(runtime)
+        writer = getattr(runtime, "output_writer", None)
         try:
             result = (
                 _render(render_cfg, runtime)
                 if runtime is not None
                 else _render(render_cfg)
             )
-            if not result.paths:
-                raise RuntimeError(
-                    f"no output was saved for {prompt.file}:{prompt.line}"
-                )
-            queue.mark(prompt)
+            if writer is not None and getattr(result, "output_future", None) is not None:
+                writer.reserve_source(prompt.identifier)
+
+            def saved(prompt=prompt, result=result, token=token, writer=writer):
+                try:
+                    if not result.paths:
+                        raise RuntimeError(f"no output was saved for {prompt.file}:{prompt.line}")
+                    queue.mark(prompt)
+                    _finish_runtime(runtime, result.paths, token)
+                    if runtime is not None:
+                        runtime.decrement_pending()
+                finally:
+                    if writer is not None:
+                        writer.release_source(prompt.identifier)
+
+            def failed(exc, prompt=prompt, writer=writer, token=token):
+                if writer is not None:
+                    writer.release_source(prompt.identifier)
+                if isinstance(exc, (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError)):
+                    retry = queue.retry_oom(prompt, str(exc))
+                    _fail_runtime(runtime, exc, token)
+                    if runtime is not None:
+                        _update_source_status(queue, runtime)
+                    logger.warning("source prompt %s:%d ran out of CUDA memory (%s): %s", prompt.file, prompt.line, "retry scheduled" if retry else "retries exhausted", exc)
+                elif isinstance(exc, AnatomyReviewRejected):
+                    queue.reject(prompt, str(exc))
+                    _fail_runtime(runtime, exc, token)
+                    if runtime is not None:
+                        _update_source_status(queue, runtime)
+                    logger.info("source prompt %s:%d rejected: %s", prompt.file, prompt.line, exc)
+                else:
+                    if runtime is not None:
+                        runtime.fail(exc)
+                    if stop_event is not None:
+                        stop_event.set()
+                    logger.exception("source prompt %s:%d could not be saved", prompt.file, prompt.line)
+
+            _after_render(result, saved, failed)
         except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError) as exc:
             retry = queue.retry_oom(prompt, str(exc))
             if runtime is not None:
@@ -1762,9 +1866,6 @@ def _render_pending(
             if runtime is not None:
                 runtime.fail(exc)
             raise
-        if runtime is not None:
-            runtime.complete(result.paths)
-            runtime.decrement_pending()
         if max_prompts is not None and rendered >= max_prompts:
             break
     return rendered
@@ -2208,6 +2309,8 @@ def _render_theme(
                 if runtime is not None
                 else _render(render_cfg)
             )
+            if getattr(result, "output_future", None) is not None:
+                result.output_future.result()
             if not result.paths:
                 raise RuntimeError(f"no output was saved for theme prompt {index}")
             progress.mark_completed(index)
@@ -2763,6 +2866,7 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     )
             if runtime is not None:
+                runtime.output_writer = stack.enter_context(OutputWriter())
                 journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
                 if (
                     journal

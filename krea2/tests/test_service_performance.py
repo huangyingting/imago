@@ -41,6 +41,34 @@ def catalog(tmp_path, monkeypatch):
     return result
 
 
+def test_gallery_index_rehydrates_records_and_search_without_opening_images(tmp_path, monkeypatch):
+    cat = catalog(tmp_path, monkeypatch)
+    path = cat.output_root / "first.png"
+    image(path, "amber observatory")
+    assert cat.search(query="observatory")[2] == 1
+    cold = catalog(tmp_path, monkeypatch)
+    assert len(cold._records) == 1
+    monkeypatch.setattr(Image, "open", lambda *_args, **_kwargs: pytest.fail("unchanged image reopened"))
+    assert cold.search(query="observatory")[2] == 1
+    assert cold.list()[0][0].relative_path == "first.png"
+
+
+def test_gallery_index_prunes_deleted_and_replaced_records(tmp_path, monkeypatch):
+    cat = catalog(tmp_path, monkeypatch)
+    path = cat.output_root / "first.png"
+    image(path, "old")
+    record = cat.list()[0][0]
+    replacement = path.with_name("replacement.png")
+    image(replacement, "new observatory")
+    replacement.replace(path)
+    cat.register_output_paths([str(path)])
+    cold = catalog(tmp_path, monkeypatch)
+    assert cold.search(query="old")[2] == 0
+    assert cold.search(query="observatory")[2] == 1
+    cold.delete(record.image_id)
+    assert not catalog(tmp_path, monkeypatch).search(query="observatory")[0]
+
+
 def test_scan_does_not_block_hot_reads_and_merges_api_writes(tmp_path, monkeypatch):
     cat = catalog(tmp_path, monkeypatch)
     old = cat.output_root / "old.png"

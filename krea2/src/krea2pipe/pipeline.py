@@ -13,7 +13,7 @@ from numbers import Real
 import torch
 from torch import Tensor
 
-from . import accel, edit, loaders, sampling, style_reference
+from . import accel, edit, loaders, performance, sampling, style_reference
 from .models import vae as vae_module
 from .models.dit import SingleStreamDiT
 from .models.vae import WanVAE
@@ -40,8 +40,14 @@ class Krea2Models:
     compile_blocks: bool = True
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "loras", tuple(self.loras))
-        object.__setattr__(self, "runtime_loras", tuple(self.runtime_loras))
+        object.__setattr__(self, "model_root", loaders.normalize_model_root(self.model_root))
+        object.__setattr__(self, "loras", tuple(
+            (loaders.canonical_lora_name(name), strength) for name, strength in self.loras
+        ))
+        object.__setattr__(self, "runtime_loras", tuple(
+            (adapter, loaders.canonical_lora_name(name), strength)
+            for adapter, name, strength in self.runtime_loras
+        ))
 
     @property
     def text_encoder_key(self) -> tuple:
@@ -166,26 +172,28 @@ class Krea2Pipeline:
             if self._dit is not None:
                 return self._dit
             self._runtime_adapter_gates.clear()
-            dit = loaders.load_dit(
-                self.config.dit_model_name,
-                self.device,
-                self.dtype,
-                self.config.model_root,
-                self.config.fp8_backend,
-                self.config.int8_backend,
-            )
+            with performance.PERFORMANCE.measure("model_load", "krea2:dit", model=self.config.dit_model_name):
+                dit = loaders.load_dit(
+                    self.config.dit_model_name,
+                    self.device,
+                    self.dtype,
+                    self.config.model_root,
+                    self.config.fp8_backend,
+                    self.config.int8_backend,
+                )
             for lora_name, strength in self.config.loras:
                 from .lora import apply_lora, load_lora_file
 
                 path = loaders.require_model(
                     "loras", lora_name, self.config.model_root, f"LoRA {lora_name!r}"
                 )
-                apply_lora(
-                    dit,
-                    load_lora_file(path),
-                    strength,
-                    lora_name=lora_name,
-                )
+                with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
+                    apply_lora(
+                        dit,
+                        load_lora_file(path),
+                        strength,
+                        lora_name=lora_name,
+                    )
             runtime_adapter_gates: dict[str, Tensor] = {}
             for adapter_id, lora_name, strength in self.config.runtime_loras:
                 from .lora import apply_lora, load_lora_file
@@ -205,14 +213,15 @@ class Krea2Pipeline:
                     self.config.model_root,
                     f"runtime LoRA {lora_name!r}",
                 )
-                apply_lora(
-                    dit,
-                    load_lora_file(path),
-                    strength,
-                    lora_name=lora_name,
-                    runtime_gate=gate,
-                    adapter_id=adapter_id,
-                )
+                with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
+                    apply_lora(
+                        dit,
+                        load_lora_file(path),
+                        strength,
+                        lora_name=lora_name,
+                        runtime_gate=gate,
+                        adapter_id=adapter_id,
+                    )
                 runtime_adapter_gates[adapter_id] = gate
             loaders.finalize_dit_quantization(dit)
             # Compute-dtype weights benefit from one reusable compiled graph.
@@ -222,7 +231,8 @@ class Krea2Pipeline:
                 or getattr(dit, "_uses_native_fp8", False)
                 or getattr(dit, "_uses_int8", False)
             ):
-                accel.compile_repeated_blocks(dit.blocks)
+                with performance.PERFORMANCE.measure("model_load", "krea2:compile", model=self.config.dit_model_name):
+                    accel.compile_repeated_blocks(dit.blocks)
             self._runtime_adapter_gates = runtime_adapter_gates
             self._dit = dit
             return dit
@@ -232,9 +242,10 @@ class Krea2Pipeline:
         if self._vae is not None:
             return self._vae
         def load():
-            return loaders.load_vae(
-                self.config.vae_name, self.device, self.dtype, self.config.model_root
-            )
+            with performance.PERFORMANCE.measure("model_load", "krea2:vae", model=self.config.vae_name):
+                return loaders.load_vae(
+                    self.config.vae_name, self.device, self.dtype, self.config.model_root
+                )
         if self._shared_models is not None:
             return self._shared_models.get("vae", self.config.vae_key, load)
         self._vae = load()
@@ -250,12 +261,13 @@ class Krea2Pipeline:
             return self._decode_vae
 
         def load():
-            return loaders.load_vae(
-                self.config.decode_vae_name,
-                self.device,
-                self.dtype,
-                self.config.model_root,
-            )
+            with performance.PERFORMANCE.measure("model_load", "krea2:decode_vae", model=self.config.decode_vae_name):
+                return loaders.load_vae(
+                    self.config.decode_vae_name,
+                    self.device,
+                    self.dtype,
+                    self.config.model_root,
+                )
 
         if self._shared_models is not None:
             return self._shared_models.get(
@@ -271,14 +283,15 @@ class Krea2Pipeline:
         if self._text_encoder is not None:
             return self._text_encoder
         def load():
-            return loaders.load_text_encoder(
-                self.config.text_encoder_model_name,
-                self.device,
-                self.dtype,
-                self.config.model_root,
-                self.config.fp8_backend,
-                self.config.int8_backend,
-            )
+            with performance.PERFORMANCE.measure("model_load", "krea2:text_encoder", model=self.config.text_encoder_model_name):
+                return loaders.load_text_encoder(
+                    self.config.text_encoder_model_name,
+                    self.device,
+                    self.dtype,
+                    self.config.model_root,
+                    self.config.fp8_backend,
+                    self.config.int8_backend,
+                )
         if self._shared_models is not None:
             return self._shared_models.get(
                 "text_encoder", self.config.text_encoder_key, load
