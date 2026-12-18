@@ -51,7 +51,7 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'RELEASE_A="${RELEASES_DIR}/release-a"' in script
     assert 'RELEASE_B="${RELEASES_DIR}/release-b"' in script
     assert 'CURRENT_LINK="${APP_HOME}/current"' in script
-    assert 'MODEL_ROOT="/data/krea2/models"' in script
+    assert 'MODEL_ROOT="/data/ComfyUI/models"' in script
     assert 'SERVICE_USER="azadmin"' in script
     assert "dpkg-query -W -f='${Status}' python3-dev" in script
     assert "apt-get update" in script
@@ -839,7 +839,7 @@ def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
     assert "Wants=data.mount nvidia-persistenced.service" in unit
     assert "ExecStartPre=+/usr/local/libexec/krea2pipe-service --service-preflight" in unit
     assert "ExecStart=/usr/local/libexec/krea2pipe-service --service-run" in unit
-    assert 'ReadOnlyPaths=-"/data/krea2/models"' in unit
+    assert 'ReadOnlyPaths=-"/data/ComfyUI/models"' in unit
     assert 'ReadOnlyPaths=-"/data/krea2"' not in unit
     assert 'ReadWritePaths=-"/data/krea2"' in unit
     assert 'ReadWritePaths=-"/data/krea2/state"' in unit

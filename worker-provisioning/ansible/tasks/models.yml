@@ -235,6 +235,7 @@
     path: "{{ comfyui_path }}/models"
     follow: false
   register: legacy_comfy_models
+  when: krea2_model_root != (comfyui_path ~ '/models')
 
 - name: Inspect contents of an unmigrated legacy model directory
   ansible.builtin.find:
@@ -242,7 +243,7 @@
     file_type: any
     hidden: true
   register: legacy_comfy_contents
-  when: legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
+  when: krea2_model_root != (comfyui_path ~ '/models') and legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
 
 - name: Require legacy migration before provisioning a separate model root
   ansible.builtin.assert:
@@ -251,12 +252,12 @@
     fail_msg: >-
       Run krea2/deploy/migrate-model-root.py before provisioning: a real legacy
       model directory contains weights and must not be duplicated or replaced.
-  when: legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
+  when: krea2_model_root != (comfyui_path ~ '/models') and legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
 
 - name: Remove an empty legacy model directory before linking
   ansible.builtin.command:
     argv: [rmdir, "{{ comfyui_path }}/models"]
-  when: legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
+  when: krea2_model_root != (comfyui_path ~ '/models') and legacy_comfy_models.stat.isdir | default(false) and not legacy_comfy_models.stat.islnk | default(false)
   changed_when: true
 
 - name: Keep a ComfyUI compatibility link to the owned library
@@ -264,7 +265,7 @@
     src: "{{ krea2_model_root }}"
     path: "{{ comfyui_path }}/models"
     state: link
-  when: not legacy_comfy_models.stat.exists or legacy_comfy_models.stat.islnk | default(false) or legacy_comfy_models.stat.isdir | default(false)
+  when: krea2_model_root != (comfyui_path ~ '/models') and (not legacy_comfy_models.stat.exists or legacy_comfy_models.stat.islnk | default(false) or legacy_comfy_models.stat.isdir | default(false))
 
 - name: Install pinned ComfyUI model assets
   ansible.builtin.include_tasks: download-model.yml

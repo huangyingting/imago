@@ -54,7 +54,7 @@
     comfyui_repository: https://github.com/Comfy-Org/ComfyUI.git
     comfyui_revision: 1f641fd9337f0ec4d635a28415a8d25a8d15f753
     comfyui_path: /data/ComfyUI
-    krea2_model_root: /data/krea2/models
+    krea2_model_root: /data/ComfyUI/models
     comfyui_restart_marker_path: >-
       {{ raid_mount_point }}/.comfyui-provisioning-restart-required
 
