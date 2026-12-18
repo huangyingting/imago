@@ -23,6 +23,14 @@ describe("shared theme styles", () => {
     expect(styles).not.toContain('.finishing-strength input[type="range"]');
   });
 
+  it("uses a unified Studio workbench hierarchy and scoped visual tokens", () => {
+    expect(styles).toMatch(/\.composer\[data-workbench="true"\]\s*\{[^}]*grid-template-areas:\s*"program inspector"\s*"canvas inspector"/s);
+    expect(styles).toMatch(/\.program-panel\s*\{[^}]*border-radius:\s*var\(--radius-lg\)/s);
+    expect(styles).toMatch(/\.composer__canvas\s*\{[^}]*background:\s*var\(--surface\)/s);
+    expect(styles).toContain("--studio-light-paper:");
+    expect(styles).toContain("--studio-dark-paper:");
+  });
+
   it("keeps literal colors in the shared token palette", () => {
     const foundationIndex = styles.indexOf(foundationMarker);
     expect(foundationIndex).toBeGreaterThan(0);

@@ -7,7 +7,8 @@ Studio is a capability-driven workbench, not a collection of model-specific page
 - **Input canvas:** prompt, recipe, input assets and submission. It remains the primary action surface.
 - **Program:** the live, read-only backend plan. Show typed inputs, outputs, fan-in and fan-out. Select a node to reveal its inspector.
 - **Inspector:** selected stage controls, grouped in processing order: conditioning, base render, review, upscale/blend, finishing, delivery.
-- At 1200px and above use three columns. At 981–1199px place the program below the canvas and keep the inspector beside both. At 980px and below stack input, program and inspector; the page scrolls rather than trapping the user in nested panels.
+- Desktop uses two columns: a wide input/program workspace and a consistent inspector. Place the compact program above the prompt so the flow is visible without competing with the editor. At 981–1199px retain that order with a narrower workspace; at 980px and below stack input, program and inspector, with page scrolling rather than nested panels.
+- The Studio palette is neutral paper/slate with emerald accents; light and dark share the same semantic tokens. Use larger headings, readable 13–16px controls, generous spacing and restrained borders. Do not duplicate the process navigator in both the graph and inspector.
 
 Use `StudioWorkbench` for the shell, `ProgramPanel` for plan state, `PipelineGraph` for typed connections, `StudioField` for labels/errors/hints, `StudioDisclosure` for advanced settings, and the shared `Select` for choices. Do not add model-name conditionals to these components. New capabilities are declared by the backend and rendered by the existing controls.
 

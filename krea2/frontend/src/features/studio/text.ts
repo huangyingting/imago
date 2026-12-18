@@ -8,6 +8,8 @@ export type ComposerTranslate = (
 
 const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Processing flow": "处理流程",
+  "Create images": "生成图像",
+  "Start with a prompt. Tune only what matters.": "从提示词开始，只调整重要参数。",
   "Program": "执行计划",
   "Model library": "模型库",
   "Available": "可用",
