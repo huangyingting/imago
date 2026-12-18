@@ -145,9 +145,14 @@ THUMBNAIL_ENCODE_WORKERS = 4
 THUMBNAIL_WEBP_METHOD = 4
 THUMBNAIL_WEBP_QUALITY = 85
 THUMBNAIL_FILE_PATTERN = re.compile(
-    r"(?P<image_id>[0-9a-f]{32})-(?P<revision>[0-9a-f]{24})-"
+    r"(?P<image_id>[0-9a-f]{32})-(?P<revision>[0-9a-f]{24}|[0-9]+-[0-9]+-[0-9]+)-"
     r"(?P<side>[1-9][0-9]{0,3})\.webp"
 )
+THUMBNAIL_TEMP_PATTERN = re.compile(
+    r"\.[0-9a-f]{32}-(?:[0-9a-f]{24}|[0-9]+-[0-9]+-[0-9]+)-"
+    r"(?P<side>[1-9][0-9]{0,3})-[a-z0-9_]{8}\.webp"
+)
+THUMBNAIL_TEMP_MAX_AGE = 3600
 # A full walk stats every file under both roots, so repeat reads inside this
 # window reuse the previous scan. Writes through the API bypass it, and a miss
 # always forces a fresh walk, so a newly rendered image is never hidden.
@@ -1714,7 +1719,26 @@ class ImageCatalog:
             with entries:
                 for entry in entries:
                     match = THUMBNAIL_FILE_PATTERN.fullmatch(entry.name)
-                    if match is None or int(match["side"]) > MAX_THUMBNAIL_SIDE:
+                    if match is None:
+                        temp_match = THUMBNAIL_TEMP_PATTERN.fullmatch(entry.name)
+                        if temp_match is None or int(temp_match["side"]) > MAX_THUMBNAIL_SIDE:
+                            continue
+                        target_name = entry.name[1:].rsplit("-", 1)[0] + ".webp"
+                        with self._gate_lock:
+                            if target_name in self._thumbnail_gates:
+                                continue
+                        try:
+                            if (
+                                entry.is_file(follow_symlinks=False)
+                                and time.time() - entry.stat(follow_symlinks=False).st_mtime
+                                > THUMBNAIL_TEMP_MAX_AGE
+                            ):
+                                Path(entry.path).unlink()
+                                removed += 1
+                        except FileNotFoundError:
+                            pass
+                        continue
+                    if int(match["side"]) > MAX_THUMBNAIL_SIDE:
                         continue
                     image_id = match["image_id"]
                     revision = match["revision"]
