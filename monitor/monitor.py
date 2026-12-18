@@ -224,9 +224,9 @@ def validate_config(config: Any) -> Dict[str, Any]:
         "global.max_concurrent_vms",
     )
     for key, default in (
-        ("state_file", "/var/lib/monitor/state.json"),
-        ("log_file", "/var/log/monitor/monitor.log"),
-        ("command_store_dir", "/var/lib/monitor/commands"),
+        ("state_file", "/var/lib/imago-monitor/state.json"),
+        ("log_file", "/var/log/imago-monitor/monitor.log"),
+        ("command_store_dir", "/var/lib/imago-monitor/commands"),
     ):
         value = global_cfg.get(key, default)
         if not isinstance(value, str) or not value.strip():
@@ -2101,7 +2101,7 @@ def main() -> int:
 
     global_cfg = config.get("global", {})
     setup_logging(
-        global_cfg.get("log_file", "/var/log/monitor/monitor.log"),
+        global_cfg.get("log_file", "/var/log/imago-monitor/monitor.log"),
         global_cfg.get("log_level", "INFO"),
     )
 
@@ -2117,7 +2117,7 @@ def main() -> int:
 
     try:
         state = StateStore(
-            global_cfg.get("state_file", "/var/lib/monitor/state.json")
+            global_cfg.get("state_file", "/var/lib/imago-monitor/state.json")
         )
     except StateStoreError as exc:
         log.critical("%s", exc)
@@ -2128,7 +2128,7 @@ def main() -> int:
         command_store = FileCommandStore(
             global_cfg.get(
                 "command_store_dir",
-                "/var/lib/monitor/commands",
+                "/var/lib/imago-monitor/commands",
             )
         )
 

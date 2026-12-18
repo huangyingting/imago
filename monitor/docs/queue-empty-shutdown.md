@@ -46,8 +46,14 @@ arrive before the VM powers off.
 
 The coordination state is `/var/lib/imago-queue-stop/state.json`; scheduled
 assignment times are in its `assignments/last.json` sibling. The Function key
-is stored as a host-encrypted systemd credential. The watcher fails closed if
-its state or Function inventory cannot be read. Inspect status and logs with:
+is stored as a host-encrypted systemd credential. The watcher reads the local
+monitor inventory from `/etc/imago-monitor/config.yaml` and uses
+`/home/azadmin/.ssh/imago-queue-stop` for SSH. Override either path in
+`/etc/imago-monitor/queue-stop.env` with `IMAGO_MONITOR_CONFIG` or
+`IMAGO_QUEUE_STOP_SSH_KEY`; the key must be readable by `azadmin`. The source
+index identity is derived from the configured prompt pattern, not from a fixed
+database ID. The watcher fails closed if its state or Function inventory cannot
+be read. Inspect status and logs with:
 
 ```bash
 systemctl status imago-queue-stop.timer imago-queue-stop.service

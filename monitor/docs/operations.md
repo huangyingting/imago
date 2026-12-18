@@ -56,7 +56,7 @@ From the monorepo root, use the shared Python 3.12 environment and run:
 ```powershell
 .\setup-dev.ps1
 .\.venv\Scripts\Activate.ps1
-Set-Location imago-monitor
+Set-Location monitor
 python -m unittest discover -s tests -v
 ```
 
@@ -359,9 +359,9 @@ Reauthenticate one account without loading monitor state or processing any VM:
 
 ```bash
 sudo -u imagomonitor -H \
-  /opt/monitor/venv/bin/python \
-  /opt/monitor/monitor.py \
-  --config /etc/monitor/config.yaml \
+  /opt/imago-monitor/venv/bin/python \
+  /opt/imago-monitor/monitor.py \
+  --config /etc/imago-monitor/config.yaml \
   --authenticate aiid-account
 ```
 

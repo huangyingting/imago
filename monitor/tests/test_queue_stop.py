@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import sqlite3
@@ -19,12 +20,14 @@ import watch
 
 
 class ProbeTests(unittest.TestCase):
-    def run_probe(self, status, jobs, *, indexed=(), files=(), second=None, pending=0):
+    def run_probe(self, status, jobs, *, indexed=(), files=(), second=None, pending=0, database=None):
         responses = [status, jobs, second or status, jobs]
         streams = [io.StringIO(json.dumps(value)) for value in responses]
-        database = mock.MagicMock()
-        database.execute.return_value.fetchall.return_value = list(indexed)
-        database.execute.return_value.fetchone.return_value = (pending,)
+        if database is None:
+            database = mock.MagicMock()
+            database.execute.return_value.fetchall.return_value = list(indexed)
+            database.execute.return_value.fetchone.return_value = (pending,)
+        self.database = database
         output = io.StringIO()
         with (
             mock.patch("urllib.request.urlopen", side_effect=streams),
@@ -57,6 +60,46 @@ class ProbeTests(unittest.TestCase):
             self.run_probe(self.status, self.jobs),
             {"empty": True, "instance_id": "instance"},
         )
+
+    def test_probe_derives_the_current_source_identity_from_config(self):
+        self.run_probe(self.status, self.jobs)
+        expected = hashlib.blake2b(
+            json.dumps({"sources": ["/data/imago/prompts/**/*.txt"]}, sort_keys=True, ensure_ascii=False).encode(),
+            digest_size=16,
+        ).hexdigest().upper()
+        self.assertEqual(expected, "FAEE3CCC98EA886C6EF9C364941CA679")
+        for call in self.database.execute.call_args_list:
+            self.assertEqual(call.args[1], (expected,))
+        self.assertNotIn("A4E66635563E657486AC76F7FD71CD27", watch.REMOTE_PROBE)
+
+    def test_real_index_rejects_an_old_identity_and_accepts_the_current_one(self):
+        path = "/data/imago/prompts/a.txt"
+        file = mock.Mock()
+        file.is_file.return_value = True
+        file.resolve.return_value = path
+        file.stat.return_value = mock.Mock(st_dev=1, st_ino=2, st_size=3, st_mtime_ns=4)
+        with sqlite3.connect(":memory:") as database:
+            database.executescript("""
+                CREATE TABLE source_files(file_id INTEGER, source_id BLOB, path TEXT, device INTEGER, inode INTEGER, size INTEGER, mtime_ns INTEGER, active INTEGER);
+                CREATE TABLE source_prompts(source_id BLOB, file_id INTEGER, pending INTEGER, active INTEGER);
+            """)
+            old = bytes.fromhex("A4E66635563E657486AC76F7FD71CD27")
+            current = bytes.fromhex("FAEE3CCC98EA886C6EF9C364941CA679")
+            database.execute("INSERT INTO source_files VALUES (1,?,?,?,?,?,?,1)", (old, path, 1, 2, 3, 4))
+            database.execute("INSERT INTO source_prompts VALUES (?,1,0,1)", (old,))
+            with self.assertRaisesRegex(ValueError, "not fully indexed"):
+                self.run_probe(self.status, self.jobs, files=[file], database=database)
+            database.execute("UPDATE source_files SET source_id=?", (current,))
+            database.execute("UPDATE source_prompts SET source_id=?", (current,))
+            self.assertTrue(self.run_probe(self.status, self.jobs, files=[file], database=database)["empty"])
+
+    def test_probe_uses_configured_ssh_key(self):
+        with (
+            mock.patch.object(watch, "SSH_KEY", Path("/tmp/queue-stop-key")),
+            mock.patch.object(watch, "run", return_value='{"empty":true,"instance_id":"i"}') as run,
+        ):
+            self.assertTrue(watch.probe("AGSEA")["empty"])
+        self.assertIn("/tmp/queue-stop-key", run.call_args.args[0])
 
     def test_busy_or_in_flight_work_is_not_empty(self):
         for status, jobs in [

@@ -9,6 +9,7 @@ User=root
 Group=root
 WorkingDirectory=/opt/imago-monitor
 LoadCredentialEncrypted=monitor-api-key:/etc/imago-monitor/queue-stop-function-key.cred
+EnvironmentFile=-/etc/imago-monitor/queue-stop.env
 ExecStart=/opt/imago-monitor/venv/bin/python /opt/imago-monitor/queue_stop/watch.py --credential ${CREDENTIALS_DIRECTORY}/monitor-api-key
 TimeoutStartSec=20min
 

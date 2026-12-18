@@ -33,16 +33,16 @@ from coordination import (
 )
 
 LOG = logging.getLogger("imago-queue-stop")
-CONFIG = Path("/etc/monitor/config.yaml")
+CONFIG = Path(os.environ.get("IMAGO_MONITOR_CONFIG", "/etc/imago-monitor/config.yaml"))
 FUNCTION_URL = "https://imago-monitor.azurewebsites.net/api/v1/vms"
 REASON = "Automatic shutdown after confirmed empty imago queue"
 MIN_EMPTY_SECONDS = 300
-SOURCE_ID = "A4E66635563E657486AC76F7FD71CD27"
+SSH_KEY = Path(os.environ.get("IMAGO_QUEUE_STOP_SSH_KEY", "/home/azadmin/.ssh/imago-queue-stop"))
 
 # A status response can lag behind files just copied to the source directory.
 # For a prospective shutdown, require the live source index and all current
 # prompt files to agree, then re-read both APIs after the filesystem scan.
-REMOTE_PROBE = r"""import json,os,sqlite3,sys,tomllib,urllib.request
+REMOTE_PROBE = r"""import hashlib,json,os,sqlite3,sys,tomllib,urllib.request
 from pathlib import Path
 BASE='http://127.0.0.1:8787'
 def get(path):
@@ -60,7 +60,7 @@ if not valid(s,j):
 with open('/data/imago/imago.toml','rb') as f:cfg=tomllib.load(f)
 if cfg.get('sources')!=['/data/imago/prompts/**/*.txt']:raise ValueError('unsupported source configuration')
 c=sqlite3.connect('file:/data/imago/state/.imago-source-queue.sqlite3?mode=ro',uri=True,timeout=10)
-sid='A4E66635563E657486AC76F7FD71CD27'
+sid=hashlib.blake2b(json.dumps({'sources':cfg['sources']},sort_keys=True,ensure_ascii=False).encode(),digest_size=16).hexdigest().upper()
 rows=c.execute('SELECT path,device,inode,size,mtime_ns FROM source_files WHERE active=1 AND hex(source_id)=?',(sid,)).fetchall()
 indexed={p:(dev,ino,size,mtime) for p,dev,ino,size,mtime in rows}
 if len(indexed)!=len(rows):raise ValueError('duplicate indexed paths')
@@ -104,7 +104,7 @@ def probe(name: str) -> dict[str, Any] | None:
     command = [
         "ssh",
         "-i",
-        "/home/azadmin/fixit/aiml.pem",
+        str(SSH_KEY),
         "-p",
         "22222",
         "-o",

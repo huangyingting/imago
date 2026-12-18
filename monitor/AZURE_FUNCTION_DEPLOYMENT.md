@@ -113,7 +113,7 @@ The deploying identity needs:
 
 ### GitHub Actions workload identity
 
-The repository includes `.github/workflows/deploy-imago-monitor.yml` for
+The repository includes `.github/workflows/deploy-monitor.yml` for
 secretless deployment from GitHub Actions. It uses Azure workload identity
 federation rather than a client secret or Function publishing key. The Azure
 user-assigned managed identity is `id-github-fixit-imago-monitor`, and its
@@ -164,10 +164,11 @@ From the monorepo root on PowerShell, use the shared development environment:
 .\.venv\Scripts\Activate.ps1
 ```
 
-For a standalone monitor checkout or Bash deployment host:
+From the monorepo root on a Bash deployment host (skip `cd monitor` if already
+in the monitor directory):
 
 ```bash
-cd imago-monitor
+cd monitor
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
