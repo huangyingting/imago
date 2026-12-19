@@ -1374,7 +1374,10 @@ function CreateViewComponent({
       (entry) => entry.id === presetId,
     );
     if (!preset) return;
-    const targetSizes = preset.sizes ?? standardSizes;
+    const isNativeKrea = !selectedBackend || selectedBackend.family === "krea2";
+    const targetSizes = isNativeKrea
+      ? (preset.sizes ?? standardSizes)
+      : (selectedBackend?.sizes ?? standardSizes);
     let next = remapFraming(
       {
         ...values,
@@ -2990,7 +2993,7 @@ function CreateViewComponent({
           </section>}
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
-              <StudioSettingsOrder>
+              <StudioSettingsOrder text={c}>
               <SettingsSection
                 id="settings-generation"
                 title={c("Base generation")}
@@ -3553,7 +3556,7 @@ function CreateViewComponent({
                             ]
                           : []),
                         ...(options?.enhancement?.presets ?? [])
-                          .filter((preset) => latentControlsAvailable || !preset.settings.tiled_redraw.enabled).map(
+                          .filter((preset) => latentControlsAvailable || (options?.enhancement?.refinement_models?.length ?? 0) > 0 || !preset.settings.tiled_redraw.enabled).map(
                           (preset) => ({
                             value: preset.id,
                             label: c(preset.label),
