@@ -294,7 +294,10 @@ export function refreshHead(
   const currentById = new Map(current.map((image) => [image.id, image]));
   const stableHead = head.map((image) => {
     const existing = currentById.get(image.id);
-    return existing?.revision === image.revision ? existing : image;
+    return existing?.revision === image.revision &&
+      existing.favorite === image.favorite
+      ? existing
+      : image;
   });
   if (!hasMore) {
     return { images: stableHead, preserveCursor: false };

@@ -464,3 +464,48 @@ def test_restore_backup_cli_uses_paths_from_existing_config(tmp_path):
     (custom_state / "recipes.json").write_text('{"recipes":["modified"]}', encoding="utf-8")
     assert cli.main(["--config", str(config_path), "--restore-backup", str(destination)]) == 0
     assert (custom_state / "recipes.json").read_text(encoding="utf-8") == '{"recipes":[]}'
+
+
+def test_fp8_quantize_tiny_fp16_does_not_underflow_to_nan():
+    import torch
+    from imago.native_fp8 import _dynamic_per_row_quantize
+
+    tiny = torch.tensor([[1e-4, -2e-4], [0.0, 0.0]], dtype=torch.float16)
+    quantized, scale = _dynamic_per_row_quantize(tiny, torch.float8_e4m3fn)
+    assert torch.isfinite(quantized.float()).all()
+    assert torch.isfinite(scale).all()
+    assert (scale > 0).all()
+
+
+def test_difference_blend_returns_absolute_difference():
+    import torch
+    from imago.blend import image_blend
+
+    a = torch.full((1, 2, 2, 3), 0.2)
+    b = torch.full((1, 2, 2, 3), 0.7)
+    out = image_blend(a, b, blend_factor=1.0, blend_mode="difference")
+    assert torch.allclose(out, torch.full_like(a, 0.5), atol=1e-5)
+
+
+def test_catalog_reconcile_keeps_replaced_image_in_sqlite_index(tmp_path):
+    from PIL import Image
+    from imago import http_api
+
+    output = tmp_path / "media" / "source"
+    state = tmp_path / "state"
+    output.mkdir(parents=True)
+    state.mkdir(parents=True)
+    img_path = output / "sample.png"
+    Image.new("RGB", (16, 16), (10, 20, 30)).save(img_path)
+
+    catalog = http_api.ImageCatalog(output, state)
+    catalog.reconcile(max_age=0.0)
+    first_page, _ = catalog.list(limit=10)
+    assert len(first_page) == 1
+    image_id = first_page[0].image_id
+
+    Image.new("RGB", (32, 32), (200, 100, 50)).save(img_path)
+    catalog.reconcile(max_age=0.0)
+    rows = {row["id"]: row for row in catalog._index.load()}
+    assert image_id in rows
+    assert rows[image_id]["width"] == 32

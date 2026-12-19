@@ -1330,6 +1330,7 @@ class ImageCatalog:
                 )
                 self._mutations.clear()
                 changed = [record for key, record in discovered.items() if before.get(key) is not record]
+                removed_ids = obsolete - set(discovered)
                 for image_id in obsolete:
                     current = discovered.get(image_id)
                     for cache in (self._search_documents, self._manifest_cache):
@@ -1338,7 +1339,7 @@ class ImageCatalog:
                             current is None or cached[0] != current.revision
                         ):
                             cache.pop(image_id, None)
-            self._sync_index(changed, obsolete)
+            self._sync_index(changed, removed_ids)
             self._remove_thumbnails_many(obsolete)
 
     def invalidate(self) -> None:
@@ -2815,6 +2816,7 @@ class HttpApiServer:
                     variant["job"] = None
                     variant["image"] = None
                     states.append("missing")
+                    completed += 1
                     continue
                 resolved_state = job.state
                 job_payload = job.as_json()

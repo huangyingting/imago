@@ -146,7 +146,12 @@ export function useNotifications() {
         closing: false,
       };
       if (key) {
+        keyedPhases.current.delete(key);
         keyedPhases.current.set(key, { id, priority });
+        if (keyedPhases.current.size > 500) {
+          const oldest = keyedPhases.current.keys().next().value;
+          if (oldest !== undefined) keyedPhases.current.delete(oldest);
+        }
       }
       current.forEach((replaced) => forget(replaced.id));
       commit([record]);

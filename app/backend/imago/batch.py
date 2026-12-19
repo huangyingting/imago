@@ -1115,71 +1115,79 @@ class SourceQueue:
         byte_offset = stored["size"]
         content_hash = bytes(stored["content_hash"])
         last_line = b""
+        # Parse appended bytes outside the SQLite write transaction so concurrent
+        # save/completion callbacks never block on file I/O.
+        parsed_entries: list[tuple[int, str, bytes, int, int]] = []
+        with file.open("rb") as fh:
+            fh.seek(stored["size"])
+            for line_count, raw in enumerate(
+                fh, start=stored["line_count"] + 1
+            ):
+                byte_length = len(raw)
+                last_line = raw
+                content_hash = self._extend_content_hash(content_hash, raw)
+                text = _normalize_prompt_text(raw)
+                if (
+                    _parse_profile_directive(file, line_count, text)
+                    is not None
+                ):
+                    raise _ProfileDirectiveRequiresFullIndex
+                if text and not text.startswith("#"):
+                    parsed_entries.append(
+                        (line_count, text, self._text_hash(text), byte_offset, byte_length)
+                    )
+                byte_offset += byte_length
+        after = file.stat()
+        if self._snapshot(before) != self._snapshot(after):
+            raise _FileChangedDuringIndex(file_string)
+        with file.open("rb") as fh:
+            start = max(0, after.st_size - self._TAIL_BYTES)
+            fh.seek(start)
+            tail = fh.read()
+        tail_hash = self._tail_hash(tail)
+
         occurrences: dict[bytes, int] = {}
         rows: list[PromptRow] = []
         with self._db:
-            with file.open("rb") as fh:
-                fh.seek(stored["size"])
-                for line_count, raw in enumerate(
-                    fh, start=stored["line_count"] + 1
-                ):
-                    byte_length = len(raw)
-                    last_line = raw
-                    content_hash = self._extend_content_hash(content_hash, raw)
-                    text = _normalize_prompt_text(raw)
-                    if (
-                        _parse_profile_directive(file, line_count, text)
-                        is not None
-                    ):
-                        raise _ProfileDirectiveRequiresFullIndex
-                    if text and not text.startswith("#"):
-                        text_hash = self._text_hash(text)
-                        if text_hash not in occurrences:
-                            row = self._db.execute(
-                                """
-                                SELECT COALESCE(MAX(occurrence), 0) AS occurrence
-                                FROM source_prompts
-                                WHERE source_id = ? AND file_id = ?
-                                  AND text_hash = ?
-                                """,
-                                (self.source_id, file_id, text_hash),
-                            ).fetchone()
-                            occurrences[text_hash] = int(row["occurrence"])
-                        occurrences[text_hash] += 1
-                        rows.append(
-                            self._prompt_row(
-                                Prompt(
-                                    file,
-                                    line_count,
-                                    text,
-                                    profile_name=stored["profile_name"],
-                                    profile_revision=stored["profile_revision"],
-                                ),
-                                file_id,
-                                file_key,
-                                text_hash,
-                                occurrences[text_hash],
-                                byte_offset,
-                                byte_length,
-                            )
-                        )
-                        if len(rows) >= self._INSERT_BATCH:
-                            self._record_prompt_rows(rows)
-                    byte_offset += byte_length
+            for entry_line, text, text_hash, entry_offset, entry_length in parsed_entries:
+                if text_hash not in occurrences:
+                    row = self._db.execute(
+                        """
+                        SELECT COALESCE(MAX(occurrence), 0) AS occurrence
+                        FROM source_prompts
+                        WHERE source_id = ? AND file_id = ?
+                          AND text_hash = ?
+                        """,
+                        (self.source_id, file_id, text_hash),
+                    ).fetchone()
+                    occurrences[text_hash] = int(row["occurrence"])
+                occurrences[text_hash] += 1
+                rows.append(
+                    self._prompt_row(
+                        Prompt(
+                            file,
+                            entry_line,
+                            text,
+                            profile_name=stored["profile_name"],
+                            profile_revision=stored["profile_revision"],
+                        ),
+                        file_id,
+                        file_key,
+                        text_hash,
+                        occurrences[text_hash],
+                        entry_offset,
+                        entry_length,
+                    )
+                )
+                if len(rows) >= self._INSERT_BATCH:
+                    self._record_prompt_rows(rows)
             self._record_prompt_rows(rows)
-            after = file.stat()
-            if self._snapshot(before) != self._snapshot(after):
-                raise _FileChangedDuringIndex(file_string)
-            with file.open("rb") as fh:
-                start = max(0, after.st_size - self._TAIL_BYTES)
-                fh.seek(start)
-                tail = fh.read()
             self._record_file(
                 file_id,
                 after,
                 line_count,
                 not last_line or last_line.endswith(b"\n"),
-                self._tail_hash(tail),
+                tail_hash,
                 content_hash,
                 seen_scan,
                 stored["profile_name"],
@@ -1309,7 +1317,12 @@ class SourceQueue:
             changed += self._remove_path(path)
         return changed
 
-    def next_pending(self, *, now: float | None = None, exclude: bytes | None = None) -> Prompt | None:
+    def next_pending(
+        self,
+        *,
+        now: float | None = None,
+        exclude: bytes | Iterable[bytes] | None = None,
+    ) -> Prompt | None:
         now = time.time() if now is None else now
         unstable_file: Path | None = None
         unstable_attempts = 0
@@ -1328,16 +1341,25 @@ class SourceQueue:
                       AND retry.prompt_id = ready.prompt_id AND retry.retry_at > ?
                 )
             """ if self._retry_table_ready else ""
-            exclude_filter = "AND q.prompt_id != ?" if exclude is not None else ""
-            ready_exclude_filter = "AND ready.prompt_id != ?" if exclude is not None else ""
-            parameters = [self.source_id]
-            if exclude is not None:
-                parameters.append(exclude)
+            if exclude is None:
+                excluded: tuple[bytes, ...] = ()
+            elif isinstance(exclude, (bytes, bytearray, memoryview)):
+                excluded = (bytes(exclude),)
+            else:
+                excluded = tuple(bytes(item) for item in exclude)
+            if excluded:
+                placeholders = ", ".join("?" for _ in excluded)
+                exclude_filter = f"AND q.prompt_id NOT IN ({placeholders})"
+                ready_exclude_filter = f"AND ready.prompt_id NOT IN ({placeholders})"
+            else:
+                exclude_filter = ""
+                ready_exclude_filter = ""
+            parameters: list[object] = [self.source_id]
+            parameters.extend(excluded)
             if self._retry_table_ready:
                 parameters.append(now)
             parameters.append(self.source_id)
-            if exclude is not None:
-                parameters.append(exclude)
+            parameters.extend(excluded)
             if self._retry_table_ready:
                 parameters.append(now)
             row = self._db.execute(

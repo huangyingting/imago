@@ -275,6 +275,12 @@ function CreateViewComponent({
     useState(false);
   const [styleReferenceUploadError, setStyleReferenceUploadError] =
     useState<string | null>(null);
+  const [editUploadBusy, setEditUploadBusy] = useState({
+    source: false,
+    mask: false,
+  });
+  const editUploadSeqRef = useRef({ source: 0, mask: 0 });
+  const anyEditUploadBusy = editUploadBusy.source || editUploadBusy.mask;
   const [
     unavailableStyleReferenceIds,
     setUnavailableStyleReferenceIds,
@@ -294,6 +300,13 @@ function CreateViewComponent({
     error: null,
   });
   const descriptionRequestRef = useRef(0);
+  const descriptionAbortRef = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      descriptionAbortRef.current?.abort();
+    },
+    [],
+  );
   const latestValuesRef = useRef(values);
   const selectedBackend = options?.model_backends?.[values.model];
   const mossTwoPass = values.mossWorkflow === "two-pass" && (selectedBackend
@@ -1494,6 +1507,7 @@ function CreateViewComponent({
     const validationError = localizedImageError(descriptionImageError(file), t);
     if (validationError) {
       descriptionRequestRef.current += 1;
+      descriptionAbortRef.current?.abort();
       setDescriptionDialog({
         open: true,
         file: null,
@@ -1506,6 +1520,9 @@ function CreateViewComponent({
 
     const request = descriptionRequestRef.current + 1;
     descriptionRequestRef.current = request;
+    descriptionAbortRef.current?.abort();
+    const controller = new AbortController();
+    descriptionAbortRef.current = controller;
     setDescriptionDialog({
       open: true,
       file,
@@ -1514,8 +1531,8 @@ function CreateViewComponent({
       error: null,
     });
     try {
-      const response = await api.describeImage(file);
-      if (descriptionRequestRef.current !== request) {
+      const response = await api.describeImage(file, controller.signal);
+      if (descriptionRequestRef.current !== request || controller.signal.aborted) {
         return;
       }
       setDescriptionDialog((current) => ({
@@ -1524,7 +1541,7 @@ function CreateViewComponent({
         loading: false,
       }));
     } catch (error) {
-      if (descriptionRequestRef.current !== request) {
+      if (descriptionRequestRef.current !== request || controller.signal.aborted) {
         return;
       }
       setDescriptionDialog((current) => ({
@@ -1571,6 +1588,7 @@ function CreateViewComponent({
     }
     setField("prompt", description);
     descriptionRequestRef.current += 1;
+    descriptionAbortRef.current?.abort();
     setDescriptionDialog({
       open: false,
       file: null,
@@ -2241,17 +2259,26 @@ function CreateViewComponent({
 
   const uploadEdit = async (file: File | undefined, kind: "source" | "mask") => {
     if (!file) return;
+    const seq = editUploadSeqRef.current[kind] + 1;
+    editUploadSeqRef.current[kind] = seq;
+    setEditUploadBusy((current) => ({ ...current, [kind]: true }));
     try {
       const response = await api.uploadEditReference(file, kind);
+      if (editUploadSeqRef.current[kind] !== seq) return;
       setField(kind === "source" ? "editSource" : "editMask", response.reference.id);
     } catch (error) {
+      if (editUploadSeqRef.current[kind] !== seq) return;
       setSubmitError(errorMessage(error));
+    } finally {
+      if (editUploadSeqRef.current[kind] === seq) {
+        setEditUploadBusy((current) => ({ ...current, [kind]: false }));
+      }
     }
   };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (structureUploadBusy || styleReferenceUploadBusy) {
+    if (structureUploadBusy || styleReferenceUploadBusy || anyEditUploadBusy) {
       return;
     }
     if (styleReferenceEnabled && styleReferences.length === 0) {
@@ -2307,10 +2334,10 @@ function CreateViewComponent({
     }
     setSubmitting(true);
     if (!queueEachLine) {
+      let queuedCount = 0;
       try {
         const basePayload = nextPlan.payloads[0];
         const count = repeatCount;
-        let queuedCount = 0;
         let lastJob: Job | null = null;
         for (let index = 0; index < count; index += 1) {
           const itemPayload = count > 1 && basePayload.params
@@ -2333,11 +2360,15 @@ function CreateViewComponent({
         });
       } catch (error) {
         const message = errorMessage(error);
-        setSubmitError(message);
+        const detail =
+          queuedCount > 0
+            ? `${c("Queued {count} renders", { count: queuedCount.toLocaleString(locale) })} · ${message}`
+            : message;
+        setSubmitError(detail);
         onNotify({
           tone: "error",
           title: c("Could not queue that prompt"),
-          description: message,
+          description: detail,
         });
       } finally {
         setSubmitting(false);
@@ -2961,6 +2992,7 @@ function CreateViewComponent({
                     submitting ||
                     structureUploadBusy ||
                     styleReferenceUploadBusy ||
+                    anyEditUploadBusy ||
                     defaults === null
                   }
                   aria-busy={
