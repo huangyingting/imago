@@ -36,10 +36,10 @@ jobs:
       TARGET_VM: ${{ matrix.vm }}
       TARGET_SUBSCRIPTION: ${{ matrix.subscription }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           python monitor/infra/build_queue_probe_install.py --public-key "$PROBE_PUBLIC_KEY" --vm "$TARGET_VM" --output "$RUNNER_TEMP/imago-probe-install.sh"
       - name: Sign in with workload identity
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ***REMOVED-CLIENT-ID***
           tenant-id: ***REMOVED-TENANT***
