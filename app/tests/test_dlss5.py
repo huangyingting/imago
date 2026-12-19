@@ -400,8 +400,9 @@ def test_dlss_placement_runs_once_at_actual_resolution(
         calls.append("upscale")
         return image.repeat_interleave(2, 1).repeat_interleave(2, 2) * 0.5
 
-    def blend(_model, image, seed_out, *_args):
+    def blend(_model, image, seed_out, *_args, device="cuda"):
         calls.append("blend")
+        assert device == "cpu"
         assert torch.allclose(
             seed_out, image.repeat_interleave(2, 1).repeat_interleave(2, 2) * 0.5,
         )
