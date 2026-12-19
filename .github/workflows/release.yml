@@ -43,7 +43,7 @@ jobs:
           fi
 
       - name: Checkout main at target commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.target.outputs.sha }}
           fetch-depth: 0
