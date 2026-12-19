@@ -164,6 +164,7 @@ export interface GenerationFormValues {
   enhancementRevision: string;
   tiledRedrawEnabled: boolean;
   tiledRedrawModel: string;
+  tiledRedrawLoras: LoraSelection[];
   tiledRedrawUpscaleModel: string;
   tiledRedrawUpscaleBy: string;
   tiledRedrawSteps: string;
@@ -449,6 +450,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   enhancementRevision: "1",
   tiledRedrawEnabled: false,
   tiledRedrawModel: "",
+  tiledRedrawLoras: [],
   tiledRedrawUpscaleModel: "4x-UltraSharpV2_Lite.pth",
   tiledRedrawUpscaleBy: "2",
   tiledRedrawSteps: "2",
@@ -487,6 +489,7 @@ export function generationFormFromEnhancement(
   | "enhancementRevision"
   | "tiledRedrawEnabled"
   | "tiledRedrawModel"
+  | "tiledRedrawLoras"
   | "tiledRedrawUpscaleModel"
   | "tiledRedrawUpscaleBy"
   | "tiledRedrawSteps"
@@ -531,6 +534,12 @@ export function generationFormFromEnhancement(
       : String(enhancement.revision),
     tiledRedrawEnabled: enhancement.tiled_redraw.enabled,
     tiledRedrawModel: enhancement.tiled_redraw.model ?? "",
+    tiledRedrawLoras: (enhancement.tiled_redraw.loras ?? []).map((entry) => ({
+      name: entry.name,
+      strength: entry.strength,
+      triggers: [...(entry.triggers ?? [])],
+      ...(entry.trigger_disabled ? { trigger_disabled: true } : {}),
+    })),
     tiledRedrawUpscaleModel: enhancement.tiled_redraw.upscale_model,
     tiledRedrawUpscaleBy: String(enhancement.tiled_redraw.upscale_by),
     tiledRedrawSteps: String(enhancement.tiled_redraw.steps),
@@ -1816,6 +1825,16 @@ function validateEnhancement(
     tiled_redraw: {
       enabled: values.tiledRedrawEnabled,
       model: values.tiledRedrawModel.trim() || null,
+      ...(values.tiledRedrawLoras.length > 0
+        ? {
+            loras: values.tiledRedrawLoras.map((entry) => ({
+              name: entry.name,
+              strength: entry.strength,
+              triggers: [...(entry.triggers ?? [])],
+              ...(entry.trigger_disabled ? { trigger_disabled: true } : {}),
+            })),
+          }
+        : {}),
       upscale_model: tiledModel,
       upscale_by: tiledUpscale,
       steps: tiledSteps,

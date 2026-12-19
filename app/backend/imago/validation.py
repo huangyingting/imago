@@ -1221,6 +1221,27 @@ def validate_enhancement_models(cfg: WorkflowConfig) -> None:
             loaders.require_generation_model(
                 cfg.tiled_redraw_model_name, cfg.model_root
             )
+        active_refine_loras = [
+            (name, strength) for name, strength in cfg.tiled_redraw_loras if strength
+        ]
+        if active_refine_loras:
+            from .backends.registry import descriptor_for
+            from .bundles import backend_for_model
+
+            refine_model = cfg.tiled_redraw_model_name or cfg.dit_model_name
+            refine_backend_id = backend_for_model(cfg.model_root, refine_model)
+            refine_desc = descriptor_for(refine_backend_id)
+            if not refine_desc.lora_formats:
+                raise ValueError(
+                    f"tiled redraw model {refine_model!r} ({refine_backend_id}) does not support LoRAs"
+                )
+            if refine_backend_id == "moss_image":
+                for name, _strength in active_refine_loras:
+                    loaders.require_moss_lora(name, cfg.model_root)
+            else:
+                model_path = loaders.require_krea2_model(refine_model, cfg.model_root)
+                for name, _strength in active_refine_loras:
+                    loaders.require_krea2_lora(name, cfg.model_root, model_path=model_path)
     if cfg.run_seedvr2:
         _required_seedvr2_model(
             cfg,

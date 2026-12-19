@@ -2,6 +2,7 @@ import {
   BookmarkPlus,
   Check,
   Ellipsis,
+  Layers,
   RotateCcw,
   Save,
   Trash2,
@@ -13,10 +14,12 @@ import type {
 } from "react";
 
 import { Select } from "../../../components/Select";
-import type { Recipe } from "../../../types/api";
+import type { Recipe, StudioWorkflowDefinition } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 
 export interface RecipeBarState {
+  workflows?: StudioWorkflowDefinition[];
+  activeWorkflowId?: string;
   recipes: Recipe[];
   selectedRecipe: Recipe | null;
   selectedRecipeId: string;
@@ -30,6 +33,7 @@ export interface RecipeBarState {
 }
 
 export interface RecipeBarActions {
+  selectWorkflow?: (workflowId: string) => void;
   selectRecipe: (recipeId: string) => void;
   toggleMenu: () => void;
   openCopyEditor: (returnTarget?: "save" | "more") => void;
@@ -64,6 +68,8 @@ export function RecipeBar({
   text,
 }: RecipeBarProps) {
   const {
+    workflows = [],
+    activeWorkflowId = "text-to-image",
     recipes,
     selectedRecipe,
     selectedRecipeId,
@@ -76,8 +82,49 @@ export function RecipeBar({
     menuOpen,
   } = state;
 
+  const workflowLabels = new Map(workflows.map((wf) => [wf.id, text(wf.label)]));
+  const distinctRecipeWorkflows = new Set(
+    recipes.map((recipe) => recipe.workflow ?? "text-to-image"),
+  );
+  const groupRecipes = distinctRecipeWorkflows.size > 1;
+  const orderedRecipes = groupRecipes
+    ? [...recipes].sort((a, b) => {
+        const wa = a.workflow ?? "text-to-image";
+        const wb = b.workflow ?? "text-to-image";
+        if (wa !== wb) {
+          if (wa === activeWorkflowId) return -1;
+          if (wb === activeWorkflowId) return 1;
+          return wa.localeCompare(wb);
+        }
+        return a.name.localeCompare(b.name);
+      })
+    : recipes;
+
   return (
     <section className="recipe-bar" aria-label={text("Generation recipes")}>
+      {workflows.length > 1 && actions.selectWorkflow && (
+        <div className="recipe-bar__workflow">
+          <div className="recipe-bar__identity">
+            <span className="recipe-bar__mark">
+              <Layers size={16} aria-hidden="true" />
+            </span>
+            <div>
+              <label htmlFor="studio-workflow">{text("Workflow")}</label>
+            </div>
+          </div>
+          <Select
+            id="studio-workflow"
+            compact
+            disabled={busy}
+            value={activeWorkflowId}
+            onChange={actions.selectWorkflow}
+            options={workflows.map((wf) => ({
+              value: wf.id,
+              label: text(wf.label),
+            }))}
+          />
+        </div>
+      )}
       <div className="recipe-bar__identity">
         <span className="recipe-bar__mark">
           <BookmarkPlus size={17} aria-hidden="true" />
@@ -94,9 +141,13 @@ export function RecipeBar({
           value={selectedRecipeId}
           onChange={actions.selectRecipe}
           placeholder={text("Choose recipe")}
-          options={recipes.map((recipe) => ({
+          options={orderedRecipes.map((recipe) => ({
             value: recipe.id,
             label: displayName(recipe),
+            group: groupRecipes
+              ? (workflowLabels.get(recipe.workflow ?? "text-to-image") ??
+                  text("Text to image"))
+              : undefined,
             hint:
               recipe.id === originalRecipeId
                 ? text("Built-in recovery point")

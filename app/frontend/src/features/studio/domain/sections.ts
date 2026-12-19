@@ -32,6 +32,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "modelUpscaleResolution",
       "tiledRedrawEnabled",
       "tiledRedrawModel",
+      "tiledRedrawLoras",
       "tiledRedrawUpscaleModel",
       "tiledRedrawUpscaleBy",
       "tiledRedrawSteps",

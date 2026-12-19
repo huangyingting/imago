@@ -43,6 +43,7 @@ def test_recipe_store_envelope_remains_version_one(monkeypatch):
         "id",
         "name",
         "description",
+        "workflow",
         "params",
         "enhancement",
         "output",
