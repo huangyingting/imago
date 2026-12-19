@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 from pathlib import Path
 
@@ -31,13 +32,13 @@ FILES = (
 def adapted_watcher(source: str) -> str:
     source = source.replace("https://krea2-monitor.azurewebsites.net/api/v1/vms",
                             "https://imago-monitor.azurewebsites.net/api/v1/vms")
-    marker = '        if "krea2pipe" in (vm.get("services") or []):'
-    adapted_marker = '        if vm.get("monitor_service", True) and "krea2pipe" in (vm.get("services") or []):'
-    automatic_marker = '        if automatic or vm.get("monitor_service", True) and "krea2pipe" in (vm.get("services") or []):'
-    if source.count(marker) != 1 and source.count(adapted_marker) != 1 and source.count(automatic_marker) != 1:
+    marker = re.compile(r'(?m)^\s*if (?P<condition>(?:automatic or )?(?:vm\.get\("monitor_service", True\) and )?)"krea2pipe" in \(')
+    matches = list(marker.finditer(source))
+    if len(matches) != 1:
         raise ValueError("Legacy Function inventory filter has changed")
-    if source.count(marker) == 1:
-        source = source.replace(marker, adapted_marker, 1)
+    match = matches[0]
+    if "monitor_service" not in match["condition"]:
+        source = source[:match.start("condition")] + 'vm.get("monitor_service", True) and ' + source[match.end("condition"):]
     start = source.index("def local_inventory(")
     end = source.index("\ndef vm_block(", start)
     replacement = """def local_inventory(path: Path = CONFIG) -> dict[str, dict[str, Any]]:

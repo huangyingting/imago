@@ -117,6 +117,9 @@ class LegacyLocalPackageTests(unittest.TestCase):
         updated = adapted_watcher(source)
         self.assertIn("https://imago-monitor.azurewebsites.net/api/v1/vms", updated)
         self.assertNotIn("https://krea2-monitor.azurewebsites.net/api/v1/vms", updated)
+        multiline = source.replace('if "krea2pipe" in (vm.get("services") or []):',
+                                   'if automatic or vm.get("monitor_service", True) and "krea2pipe" in (\n            vm.get("services") or []\n        ):')
+        self.assertIn("https://imago-monitor.azurewebsites.net/api/v1/vms", adapted_watcher(multiline))
 
 
 if __name__ == "__main__":
