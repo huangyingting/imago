@@ -14,7 +14,7 @@ dependencies = [
     # numpy 2.4+ regresses color-matcher's `hm-mkl-hm` transfer by ~1.7x
     # (measured: 5.9 s vs 3.5 s on a 2496x2496 image), so cap it.
     "numpy>=2.5.5,<2.6",
-    "pillow>=11.0",
+    "pillow>=13.0.0",
     "scipy>=1.18.1",
     "opencv-python-headless>=5.1.0.95",
     "color-matcher==0.6.0",
