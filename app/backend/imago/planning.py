@@ -28,6 +28,7 @@ DEFAULT_BACKEND_ID = "krea2"
 DEFAULT_BUNDLE_ID = "krea2"
 GUIDANCE_MODES = frozenset({"none", "cfg", "true_cfg", "krea2_negative"})
 PERFORMANCE_MODES = frozenset({"standard", "fast"})
+ACCELERATION_MODES = frozenset({"standard", "turbo"})
 VARIATION_MODES = frozenset({"stable", "explore"})
 DISTILL_ADAPTER = (
     "_internal/krea2-turbo-distill-4step__v1.0.0.safetensors"
@@ -53,6 +54,7 @@ class SupportsPlanning(Protocol):
     dtype: Any
     fp8_backend: str
     int8_backend: str
+    acceleration_mode: str
     performance_mode: str
     variation_mode: str
     sampler_name: str
@@ -550,9 +552,10 @@ class FoundationPlan:
     runtime_adapters: tuple[AdapterPlan, ...] = ()
     backend_id: str = DEFAULT_BACKEND_ID
     bundle_id: str = DEFAULT_BUNDLE_ID
+    acceleration_mode: str = "standard"
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        payload = {
             "backend": self.backend_id,
             "bundle": self.bundle_id,
             "model": self.model,
@@ -569,6 +572,9 @@ class FoundationPlan:
                 adapter.as_json() for adapter in self.runtime_adapters
             ],
         }
+        if self.acceleration_mode != "standard":
+            payload["acceleration_mode"] = self.acceleration_mode
+        return payload
 
 
 @dataclass(frozen=True)
@@ -754,6 +760,7 @@ def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str
         runtime_adapters=compiled.runtime_adapters,
         backend_id=backend_id,
         bundle_id=bundle_id,
+        acceleration_mode=getattr(cfg, "acceleration_mode", "standard"),
     )
 
 
@@ -796,6 +803,10 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
     if plan.intent.performance not in PERFORMANCE_MODES:
         raise ValueError(
             f"unsupported performance mode {plan.intent.performance!r}"
+        )
+    if plan.render.foundation.acceleration_mode not in ACCELERATION_MODES:
+        raise ValueError(
+            f"unsupported acceleration mode {plan.render.foundation.acceleration_mode!r}"
         )
     if plan.intent.variation not in VARIATION_MODES:
         raise ValueError(

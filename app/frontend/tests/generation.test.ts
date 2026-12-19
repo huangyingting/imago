@@ -800,6 +800,7 @@ describe("validateGenerationForm", () => {
       prompt: "A quiet mountain observatory at dusk",
       params: {
         performance_mode: "standard",
+        acceleration_mode: "standard",
         variation_mode: "stable",
         width: 1344,
         height: 768,
@@ -1831,6 +1832,7 @@ describe("validateGenerationSettings", () => {
       params: {
         seed: "random",
         performance_mode: "standard",
+        acceleration_mode: "standard",
         variation_mode: "stable",
         width: 2048,
         height: 2048,
@@ -1904,5 +1906,32 @@ describe("validateGenerationSettings", () => {
     expect(result.payload?.enhancement?.tiled_redraw.model).toBe(
       "z_image_turbo_bf16.safetensors",
     );
+  });
+
+  it("submits acceleration_mode turbo across both Krea 2 and MOSS models", () => {
+    const krea = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "Sunlit botanical greenhouse",
+      accelerationMode: "turbo",
+    });
+    expect(krea.errors).toEqual({});
+    expect(krea.payload?.params?.acceleration_mode).toBe("turbo");
+
+    const moss = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "Sunlit botanical greenhouse",
+      model: "moss_image_sft",
+      decodeVae: "",
+      steps: "50",
+      cfg: "3",
+      sampler: "euler",
+      scheduler: "moss",
+      width: "1024",
+      height: "1024",
+      loras: [],
+      accelerationMode: "turbo",
+    });
+    expect(moss.errors).toEqual({});
+    expect(moss.payload?.params?.acceleration_mode).toBe("turbo");
   });
 });

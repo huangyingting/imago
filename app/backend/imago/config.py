@@ -188,6 +188,7 @@ _HELP_OVERRIDES = {
     "prompt_count": "THEME MODE ONLY: total expansion count; omitted or 0 continues until interrupted, while a positive value is resumable and finite",
     "batch_size": "Number of independent images generated together for each prompt; larger values increase VRAM usage",
     "performance_mode": "Semantic render performance intent; standard uses the configured schedule and fast uses the validated four-step distilled kernel",
+    "acceleration_mode": "Compute acceleration mode; standard uses lossless compute precision and turbo enables dynamic ConvRot INT8 and INT8 attention on supported GPUs",
     "variation_mode": "Semantic composition intent; stable preserves the configured model behavior and explore uses the validated early-step SDA program",
     "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, controlnet, depth_anything, upscale_models, restoration_models, SEEDVR2, and optional DLSS5NR",
     "decode_vae_name": "VAE used only for final image decoding; encoding continues to use vae",

@@ -158,6 +158,10 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Sampling mode": "采样模式",
   "Standard preserves recipe sampling; Fast uses a fixed 4-step acceleration; Explore uses 8 steps without LoRAs for wider variation.":
     "标准保留配方参数；快速使用固定 4 步加速；探索使用 8 步且不加载 LoRA 以获得更大画面多样性。",
+  "Compute acceleration": "计算加速",
+  "INT8 Turbo": "INT8 加速",
+  "Standard uses lossless compute precision. INT8 Turbo enables dynamic ConvRot INT8 and INT8 attention across DiT and SeedVR2 for ~2x faster inference on A100/Ampere+ GPUs.":
+    "标准模式保持无损计算精度；INT8 加速（方案B）对 DiT 与 SeedVR2 启用动态 ConvRot INT8 与 INT8 注意力，在 A100 等 GPU 上推理提速约 2×，跨模型通用。",
   Base: "底图",
   Refine: "精修",
   "Refine model": "精修模型",
