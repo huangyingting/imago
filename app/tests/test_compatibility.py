@@ -115,7 +115,7 @@ def test_rejects_empty_partial_foreign_and_mixed_adapters(tmp_path, shapes):
 
 
 def _mixed_collection(root):
-    directory = root / "loras/mixed"
+    directory = root / "loras/krea2/mixed"
     items = []
     for name, metadata in (
         ("compatible", {}),
@@ -141,16 +141,34 @@ def _mixed_collection(root):
 
 def test_catalog_filters_models_and_loras_and_compare_uses_the_same_rules(tmp_path):
     root = tmp_path / "models"
-    write_krea2_checkpoint(root / "diffusion_models/valid.safetensors")
-    write_weight_shapes(root / "diffusion_models/foreign.safetensors", {"foreign": (1,)})
+    write_krea2_checkpoint(root / "diffusion_models/krea2/valid.safetensors")
+    write_weight_shapes(root / "diffusion_models/krea2/foreign.safetensors", {"foreign": (1,)})
     _mixed_collection(root)
-    assert loaders.available_krea2_models(str(root)) == ["valid.safetensors"]
+    assert loaders.available_krea2_models(str(root)) == ["krea2/valid.safetensors"]
     collections = loaders.available_krea2_lora_collections(str(root))
-    assert [item["id"] for item in collections[0]["items"]] == ["compatible"]
+    assert collections == []
+
+    # Now build a clean krea2 collection with valid + invalid tensor file (valid metadata)
+    clean_dir = root / "loras/krea2/clean"
+    write_krea2_lora(clean_dir / "good__v1.0.0.safetensors")
+    write_weight_shapes(clean_dir / "bad__v1.0.0.safetensors", {"not_a_lora": (1,)})
+    (clean_dir / loaders.LORA_COLLECTION_MANIFEST).write_text(json.dumps({
+        "schema": 1, "id": "clean", "label": "Clean", "kind": "style",
+        "selection": "multiple", "description": "Clean", "items": [
+            {"id": "good", "label": "good", "path": "good__v1.0.0.safetensors", "version": "1.0.0",
+             "description": "good", "default_strength": 1, "min_strength": 0, "max_strength": 2, "step": 0.05,
+             "compatibility": {"families": ["krea2"]}},
+            {"id": "bad", "label": "bad", "path": "bad__v1.0.0.safetensors", "version": "1.0.0",
+             "description": "bad", "default_strength": 1, "min_strength": 0, "max_strength": 2, "step": 0.05,
+             "compatibility": {"families": ["krea2"]}},
+        ],
+    }))
+    collections = loaders.available_krea2_lora_collections(str(root))
+    assert [item["id"] for item in collections[0]["items"]] == ["good"]
     options = comparison_options(WorkflowConfig(model_root=str(root)))
-    assert options["models"] == ["valid.safetensors"]
+    assert options["models"] == ["krea2/valid.safetensors"]
     assert [item["id"] for item in options["loras"]] == [
-        "mixed/compatible__v1.0.0.safetensors",
+        "krea2/clean/good__v1.0.0.safetensors",
     ]
 
 
@@ -165,7 +183,7 @@ def test_manual_api_lora_selection_cannot_bypass_the_catalog(tmp_path, name):
             queue.submit({
                 "prompt": "landscape",
                 "params": {"loras": [{
-                    "name": f"mixed/{name}__v1.0.0.safetensors",
+                    "name": f"krea2/mixed/{name}__v1.0.0.safetensors",
                     "strength": 0.7, "triggers": [],
                 }]},
             }, base)

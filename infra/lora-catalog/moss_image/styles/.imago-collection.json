@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "moss-styles",
+  "label": "MOSS Styles",
+  "kind": "style",
+  "selection": "multiple",
+  "description": "Visual style adapters for MOSS-Image-SFT models.",
+  "items": [
+    {
+      "id": "moss-cinematic-photography",
+      "label": "Cinematic photography",
+      "path": "moss-cinematic-photography__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Cinematic photography lighting, framing, and filmic color grading for MOSS-Image-SFT.",
+      "category": "Photography",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    }
+  ]
+}

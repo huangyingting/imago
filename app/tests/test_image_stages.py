@@ -523,7 +523,7 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
     assert manifest["models"]["loras"] == [
         {
             "name": (
-                "_internal/"
+                "_internal/krea2/"
                 "conradlocke-identity-edit__v1.2.0.safetensors"
             ),
             "strength": 1.0,
@@ -572,7 +572,7 @@ def test_generation_manifest_records_style_reference_provenance(tmp_path):
         "protocol": "ostris-krea2-style-reference",
         "adapter": {
             "name": (
-                "_internal/"
+                "_internal/krea2/"
                 "ostris-krea2-style-reference__v1.0.0.safetensors"
             ),
             "strength": 1.0,
@@ -723,7 +723,7 @@ def test_workflow_defaults_match_the_json():
     assert cfg.sampler_name == "er_sde" and cfg.scheduler == "simple"
     assert cfg.resolve_loras() == [
         (
-            "styles/"
+            "krea2/styles/"
             "krea2-atmospheric-photography__v1.0.0.safetensors",
             0.5,
         )

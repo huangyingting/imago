@@ -164,7 +164,7 @@ def test_manifest_records_both_relay_prompts_and_atomic_fidelity():
     assert relay["mode"] == "fidelity"
     assert relay["identity_edit"] is True
     assert relay["identity_adapter"] == {
-        "name": "_internal/conradlocke-identity-edit__v1.2.0.safetensors",
+        "name": "_internal/krea2/conradlocke-identity-edit__v1.2.0.safetensors",
         "strength": 1.0,
     }
     assert relay["clean_latent"] is True
@@ -300,7 +300,7 @@ def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
     assert control["depth_model"] == cfg.visual_relay_depth_model_name
     assert control["identity_edit"] is True
     assert control["identity_adapter"] == {
-        "name": "_internal/conradlocke-identity-edit__v1.2.0.safetensors",
+        "name": "_internal/krea2/conradlocke-identity-edit__v1.2.0.safetensors",
         "strength": 1.0,
     }
     assert control["clean_latent"] is True

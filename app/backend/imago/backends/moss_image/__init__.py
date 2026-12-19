@@ -52,7 +52,8 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
     root = Path(normalize_model_root(environment.model_root))
     vae_name = foundation.decode_vae or foundation.vae
     vae_path = root / "vae" / vae_name
-    int8_te = root / "text_encoders" / "qwen35_9b_int8_convrot.safetensors"
+    from ...model_layout import DEFAULT_MOSS_INT8_TEXT_ENCODER
+    int8_te = root / "text_encoders" / DEFAULT_MOSS_INT8_TEXT_ENCODER
     use_int8_te = (
         int8_te.is_file()
         and torch.device(environment.device).type == "cuda"
@@ -452,7 +453,8 @@ class MossRuntime:
                     self.models.tokenizer, local_files_only=True, trust_remote_code=False,
                 )
                 if self.models.text_encoder.is_file():
-                    config_dir = self.models.text_encoder.parent / "moss_image_qwen35_9b"
+                    from ...model_layout import DEFAULT_MOSS_BF16_TEXT_ENCODER
+                    config_dir = self.models.text_encoder.parent / DEFAULT_MOSS_BF16_TEXT_ENCODER
                     self._text_encoder = _load_int8_qwen35_text_encoder(
                         self.models.text_encoder,
                         config_dir,

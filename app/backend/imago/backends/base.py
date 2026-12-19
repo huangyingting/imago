@@ -143,6 +143,7 @@ class BackendDescriptor:
     guidance_modes: tuple[str, ...]
     latent_channels: int
     latent_downsample: int
+    latent_arch: str = ""
     max_references: Mapping[str, int] = field(default_factory=dict)
     lora_formats: tuple[str, ...] = ()
     output_alpha: bool = False
@@ -196,7 +197,9 @@ class BackendDescriptor:
             "latent": {
                 "channels": self.latent_channels,
                 "downsample": self.latent_downsample,
+                "arch": self.latent_arch,
             },
+            "latent_arch": self.latent_arch,
             "max_references": dict(self.max_references),
             "resolution": self.resolution.as_json(),
             "lora_formats": list(self.lora_formats),

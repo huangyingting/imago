@@ -375,11 +375,11 @@ def test_z_image_bundle_and_plan_resolution():
     bundle = bundles.declared_bundle("z-image-turbo")
     assert bundle is not None
     assert bundle.backend == "z_image"
-    assert bundle.model == "z_image_turbo_bf16.safetensors"
+    assert bundle.model == "z_image/z-image-turbo__bf16.safetensors"
     assert {c.role for c in bundle.components} == {"dit", "text_encoder", "tokenizer", "vae"}
 
     cfg = workflow.WorkflowConfig(
-        dit_model_name="z_image_turbo_bf16.safetensors",
+        dit_model_name="z_image/z-image-turbo__bf16.safetensors",
         loras=(),
         width=1024,
         height=1024,
@@ -397,7 +397,7 @@ def test_z_image_bundle_and_plan_resolution():
     with pytest.raises(ValueError, match="CFG 1"):
         planning.resolve_execution_plan(
             workflow.WorkflowConfig(
-                dit_model_name="z_image_turbo_bf16.safetensors",
+                dit_model_name="z_image/z-image-turbo__bf16.safetensors",
                 loras=(),
                 width=1024,
                 height=1024,
@@ -414,15 +414,15 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
 
     # Krea2 base -> Z-Image Turbo 2nd-stage refine
     cfg = workflow.WorkflowConfig(
-        dit_model_name="moodyKrea2Mix_v70BF16.safetensors",
+        dit_model_name="krea2/krea2-moody-mix__v7.0-bf16.safetensors",
         run_tiled_redraw=True,
-        tiled_redraw_model_name="z_image_turbo_bf16.safetensors",
+        tiled_redraw_model_name="z_image/z-image-turbo__bf16.safetensors",
         tiled_redraw_steps=9,
         tiled_redraw_denoise=0.35,
     )
     plan = planning.resolve_execution_plan(cfg)
     redraw = next(s for s in plan.finish if s.stage_id == "tiled-redraw")
-    assert redraw.model == "z_image_turbo_bf16.safetensors"
+    assert redraw.model == "z_image/z-image-turbo__bf16.safetensors"
     assert redraw.backend_id == "z_image"
 
     # MOSS base -> Z-Image Turbo 2nd-stage refine is allowed when explicit refiner is set
@@ -436,7 +436,7 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         sampler_name="euler",
         scheduler="moss",
         run_tiled_redraw=True,
-        tiled_redraw_model_name="z_image_turbo_bf16.safetensors",
+        tiled_redraw_model_name="z_image/z-image-turbo__bf16.safetensors",
         tiled_redraw_steps=9,
         tiled_redraw_denoise=0.35,
     )
@@ -467,17 +467,17 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
             "preset": "custom",
             "tiled_redraw": {
                 "enabled": True,
-                "model": "z_image_turbo_bf16.safetensors",
+                "model": "z_image/z-image-turbo__bf16.safetensors",
                 "steps": 9,
                 "denoise": 0.35,
             },
         },
         workflow.WorkflowConfig(),
     )
-    assert enh.tiled_redraw.model == "z_image_turbo_bf16.safetensors"
-    assert enh.as_json()["tiled_redraw"]["model"] == "z_image_turbo_bf16.safetensors"
+    assert enh.tiled_redraw.model == "z_image/z-image-turbo__bf16.safetensors"
+    assert enh.as_json()["tiled_redraw"]["model"] == "z_image/z-image-turbo__bf16.safetensors"
     applied = enh.apply(workflow.WorkflowConfig(), validate_resources=False)
-    assert applied.tiled_redraw_model_name == "z_image_turbo_bf16.safetensors"
+    assert applied.tiled_redraw_model_name == "z_image/z-image-turbo__bf16.safetensors"
 
     # Model-agnostic refine_defaults are declared per backend descriptor
     krea_rd = registry.descriptor_for("krea2").as_json()["refine_defaults"]
@@ -510,10 +510,10 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
     from imago import recipes
 
     for rel in (
-        "diffusion_models/z_image_turbo_bf16.safetensors",
-        "text_encoders/qwen_3_4b.safetensors",
-        "text_encoders/qwen_3_4b_tokenizer.json",
-        "vae/ae.safetensors",
+        "diffusion_models/z_image/z-image-turbo__bf16.safetensors",
+        "text_encoders/qwen3-4b__bf16.safetensors",
+        "text_encoders/qwen3-4b.tokenizer.json",
+        "vae/flux1-ae__f32.safetensors",
         "upscale_models/4x-UltraSharpV2_Lite.pth",
     ):
         asset = tmp_path / "models" / rel
@@ -522,7 +522,7 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
 
     base = workflow.WorkflowConfig(
         model_root=str(tmp_path / "models"),
-        decode_vae_name="Wan2.1_VAE.pth",
+        decode_vae_name="wan2.1-vae__f16.pth",
         run_seedvr2=False,
         run_blend=False,
         run_tiled_redraw=False,
@@ -536,7 +536,7 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
             "width": 1024,
             "height": 1024,
             "steps": 9,
-            "model": "z_image_turbo_bf16.safetensors",
+            "model": "z_image/z-image-turbo__bf16.safetensors",
             "negative_prompt": "",
             "negative_guidance_strength": 0.0,
             "negative_guidance_steps": 5,
@@ -593,7 +593,7 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
         run_blend=False,
     )
     switched = jobs.JobParameters.from_json({
-        "model": "z_image_turbo_bf16.safetensors",
+        "model": "z_image/z-image-turbo__bf16.safetensors",
         "width": 1024,
         "height": 1024,
     }).apply_recipe(tiled_base, "portrait")
@@ -622,7 +622,7 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
                 "width": 1024,
                 "height": 1024,
                 "steps": 8,
-                "model": "moodyKrea2Mix_v70BF16.safetensors",
+                "model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
                 "negative_prompt": "",
                 "negative_guidance_strength": 0.0,
                 "negative_guidance_steps": 5,
@@ -637,7 +637,7 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
                 "preset": "custom",
                 "tiled_redraw": {
                     "enabled": True,
-                    "model": "z_image_turbo_bf16.safetensors",
+                    "model": "z_image/z-image-turbo__bf16.safetensors",
                     "upscale_by": 1.0,
                     "steps": 9,
                     "denoise": 0.35,
@@ -651,5 +651,5 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
         moss_base,
     )
     assert saved_settings["enhancement"]["tiled_redraw"]["seed"] == "random"
-    assert saved_settings["enhancement"]["tiled_redraw"]["model"] == "z_image_turbo_bf16.safetensors"
+    assert saved_settings["enhancement"]["tiled_redraw"]["model"] == "z_image/z-image-turbo__bf16.safetensors"
 

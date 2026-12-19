@@ -12,11 +12,11 @@ if TYPE_CHECKING:
     from ...workflow import WorkflowConfig
 
 
+from ...model_layout import vae_latent_arch
+
+
 def _is_supported_flux2_vae(name: str | None) -> bool:
-    if name is None:
-        return True
-    leaf = name.replace("\\", "/").rsplit("/", 1)[-1].casefold()
-    return "flux2" in leaf or leaf == "moss_image_flux2"
+    return name is None or vae_latent_arch(name) == "flux2_32ch"
 
 
 def _two_pass_coarse_size(width: int, height: int) -> tuple[int, int]:

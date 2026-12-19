@@ -250,25 +250,23 @@ def _sniff_family(path: str, size: int, mtime_ns: int) -> str | None:
 
 
 def checkpoint_family(model_root: str, name: str) -> str | None:
-    """Return the family a diffusion checkpoint's key layout identifies.
+    """Return the family a diffusion checkpoint's directory + key layout identifies."""
+    from .model_layout import family_from_model_path
 
-    ``None`` means the layout is not recognized (or the file is not
-    safetensors); callers then treat the file as the requested family.
-    """
     path = Path(normalize_model_root(model_root)) / "diffusion_models" / name
     if path.is_dir():
         try:
             config = json.loads((path / "config.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return None
-        return "moss_image" if isinstance(config, dict) and config.get("_class_name") == "MOSSImageTransformer" else None
+            return family_from_model_path(name)
+        return "moss_image" if isinstance(config, dict) and config.get("_class_name") == "MOSSImageTransformer" else family_from_model_path(name)
     if path.suffix.lower() not in {".safetensors", ".sft"}:
-        return None
+        return family_from_model_path(name)
     try:
         stat = path.stat()
     except OSError:
-        return None
-    return _sniff_family(str(path), stat.st_size, stat.st_mtime_ns)
+        return family_from_model_path(name)
+    return _sniff_family(str(path), stat.st_size, stat.st_mtime_ns) or family_from_model_path(name)
 
 
 def _family_backends(family: str) -> tuple[str, ...]:
@@ -337,7 +335,11 @@ def installed_bundles(
         bundle for bundle in declared
         if (model_root / bundle.component("dit").asset).exists()
     ]
-    names = set(available_models("diffusion_models", cfg.model_root))
+    names = {
+        name
+        for name in available_models("diffusion_models", cfg.model_root, recursive=True)
+        if len(name.split("/")) == 2 and not name.split("/")[0].startswith((".", "_"))
+    }
     for name in sorted(names, key=str.casefold):
         if name in declared_assets:
             continue
