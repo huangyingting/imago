@@ -144,16 +144,16 @@ class ServiceControlRuntimeTests(unittest.TestCase):
         service_check.assert_not_called()
 
     def test_disabling_one_service_preserves_other_service_monitoring(self):
-        self.vm["services"] = [{"name": "imago"}, {"name": "krea2pipe"}]
+        self.vm["services"] = [{"name": "imago"}, {"name": "vllm"}]
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
-        reason = "krea2pipe returned to inactive after its one cloud recovery"
+        reason = "vllm returned to inactive after its one cloud recovery"
         state = FakeState(
             {
                 "recovery_lockout": True,
                 "recovery_lockout_reason": reason,
                 "service_states": {
-                    "krea2pipe": {
+                    "vllm": {
                         "recovery_lockout": True,
                         "recovery_lockout_reason": reason,
                     }
@@ -164,9 +164,9 @@ class ServiceControlRuntimeTests(unittest.TestCase):
             patch("monitor.check_service_state", return_value="active") as check,
             patch("monitor.is_imago_working", return_value=True),
         ):
-            self.process(state, controller, {"krea2pipe": False})
+            self.process(state, controller, {"vllm": False})
         self.assertFalse(state.data["recovery_lockout"])
-        self.assertNotIn("krea2pipe", state.data["service_states"])
+        self.assertNotIn("vllm", state.data["service_states"])
         self.assertEqual(check.call_args.args[1], "imago")
         controller.stop.assert_not_called()
 

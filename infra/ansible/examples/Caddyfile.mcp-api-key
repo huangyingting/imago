@@ -5,7 +5,7 @@
 			path /var/lib/caddy/mcp-users.json
 
 			user mcp-client {
-				name "Krea2 MCP Client"
+				name "Imago MCP Client"
 				email mcp-client@example.com
 				password "{$MCP_CLIENT_PASSWORD}" overwrite
 				roles mcp/client
@@ -33,13 +33,13 @@
 	}
 }
 
-{$MCP_HOST:krea2.example.com} {
+{$MCP_HOST:imago.example.com} {
 	route /mcp* {
 		# Never let the caller select a different configured identity realm.
 		request_header X-Auth-Realm "mcp.local"
 		authorize with mcp_policy
 
-		# Credentials terminate at Caddy and never reach krea2pipe.
+		# Credentials terminate at Caddy and never reach imago.
 		request_header -X-Api-Key
 		request_header -X-Auth-Realm
 		request_header -Authorization
