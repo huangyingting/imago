@@ -612,12 +612,13 @@ def test_workflow_decodes_references_before_acquiring_inference(monkeypatch):
 
     def infer(config, progress, *, inputs):
         assert coordinator._active
-        assert len(inputs) == 4
+        assert len(inputs) == 5
         assert all(
             isinstance(item, workflow.LoadedInput)
             for item in inputs[:3]
         )
         assert inputs[3] == ()
+        assert inputs[4] == ()
         return workflow._WorkflowOutput(
             result,
             cfg,

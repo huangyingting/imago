@@ -17,8 +17,10 @@ import {
 } from "../src/features/studio/domain/promptQueue";
 import {
   INITIAL_GENERATION_FORM,
+  validateGenerationForm,
   type GenerationFormValues,
 } from "../src/lib/generation";
+import type { ModelBackend } from "../src/types/api";
 import type { Recipe } from "../src/types/api";
 
 const FORM: GenerationFormValues = {
@@ -433,5 +435,110 @@ describe("planPromptQueue", () => {
       { image: reference.id, type: "depth", mode: "fast", strength: 1 },
       { image: reference.id, type: "depth", mode: "fast", strength: 1 },
     ]);
+  });
+});
+
+describe("Qwen Image 2.1 multi-image edit and remove background", () => {
+  const qwenBackend: ModelBackend = {
+    id: "qwen_image",
+    family: "qwen_image",
+    variant: "2.1",
+    display_name: "Qwen Image 2.1",
+    tasks: ["text_to_image", "edit", "refine"],
+    capabilities: ["denoise.qwen-image"],
+    guidance_modes: ["none", "cfg"],
+    backend_params: ["model", "steps", "seed", "cfg", "sampler", "scheduler"],
+    samplers: ["euler"],
+    schedulers: ["simple"],
+    default_steps: 25,
+    default_cfg: 1,
+    default_sampler: "euler",
+    default_scheduler: "simple",
+    composer: {
+      steps_min: 4,
+      steps_max: 50,
+      workflow_label: "",
+      workflow_hint: "",
+      steps_hint: "",
+      steps_hints: {},
+      workflows: [],
+    },
+    max_references: { edit: 10 },
+    output_alpha: true,
+    edit_modes: ["instruction", "remove_background"],
+    edit_mask: false,
+    lora_formats: [],
+    resolution: { multiple: 32, max_dimension: 4096, max_pixels: 16_777_216 },
+  };
+
+  it("submits multi-image edit references and sizing metadata", () => {
+    const result = validateGenerationForm(
+      {
+        ...FORM,
+        model: "qwen_image_2.1_bf16.safetensors",
+        decodeVae: "",
+        prompt: "Place <image2> on the table in <image1>",
+        width: "1024",
+        height: "1024",
+        steps: "25",
+        cfg: "1",
+        sampler: "euler",
+        scheduler: "simple",
+        loras: [],
+        anatomyReview: false,
+        visualRelayMode: "off",
+        tiledRedrawEnabled: false,
+        negativeGuidanceStrength: "0",
+        negativeGuidanceSteps: "2",
+        editMode: "instruction",
+        editSource: "ref1",
+        editReferences: ["ref2", "ref3"],
+        editResolution: "1024",
+        editUseSourceSize: true,
+      },
+      "en-US",
+      { backend: qwenBackend },
+    );
+    expect(result.errors).toEqual({});
+    expect(result.payload?.edit).toEqual({
+      source: "ref1",
+      mode: "instruction",
+      references: ["ref2", "ref3"],
+      resolution: 1024,
+      use_source_size: true,
+    });
+  });
+
+  it("allows blank prompt and promotes PNG format for remove_background", () => {
+    const result = validateGenerationForm(
+      {
+        ...FORM,
+        model: "qwen_image_2.1_bf16.safetensors",
+        decodeVae: "",
+        prompt: "",
+        width: "1024",
+        height: "1024",
+        steps: "25",
+        cfg: "1",
+        sampler: "euler",
+        scheduler: "simple",
+        loras: [],
+        anatomyReview: false,
+        visualRelayMode: "off",
+        tiledRedrawEnabled: false,
+        negativeGuidanceStrength: "0",
+        negativeGuidanceSteps: "2",
+        outputFormat: "jpg",
+        editMode: "remove_background",
+        editSource: "ref1",
+        editResolution: "1024",
+        editUseSourceSize: true,
+      },
+      "en-US",
+      { backend: qwenBackend },
+    );
+    expect(result.errors).toEqual({});
+    expect(result.payload?.output?.format).toBe("png");
+    expect(result.payload?.edit?.mode).toBe("remove_background");
   });
 });

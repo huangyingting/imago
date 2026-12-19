@@ -161,6 +161,57 @@ Z_IMAGE_DESCRIPTOR = BackendDescriptor(
     ),
 )
 
+QWEN_IMAGE_DESCRIPTOR = BackendDescriptor(
+    backend_id="qwen_image",
+    family="qwen_image",
+    display_name="Qwen Image 2.1",
+    variant="base",
+    tasks=frozenset({"text_to_image", "edit", "refine"}),
+    guidance_modes=("none", "cfg"),
+    latent_channels=64,
+    latent_downsample=16,
+    max_references={"edit": 10},
+    edit_modes=("instruction", "remove_background"),
+    output_alpha=True,
+    resolution=ResolutionPolicy(
+        multiple=32,
+        max_dimension=4_096,
+        max_pixels=16_777_216,
+    ),
+    backend_params=("model", "steps", "seed", "cfg", "sampler", "scheduler"),
+    samplers=("euler", "er_sde", "res_multistep"),
+    schedulers=("simple", "beta", "normal"),
+    default_sampler="euler",
+    default_scheduler="simple",
+    default_steps=25,
+    default_cfg=1,
+    minimum_cfg=1,
+    composer=ComposerPolicy(
+        steps_min=4,
+        steps_max=50,
+        steps_hint="Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).",
+    ),
+    refine_defaults=RefineDefaults(
+        steps=12,
+        denoise=0.35,
+        sampler="euler",
+        scheduler="simple",
+        upscale_by=1.5,
+        large_canvas_upscale_by=1.0,
+        large_canvas_threshold=1536,
+        color_match=True,
+    ),
+    required_roles=("dit", "text_encoder", "vae"),
+    render_stages=("conditioning", "sampling", "decode"),
+    lora_families=(),
+    lora_formats=(),
+    license=LicensePolicy(
+        license_id="apache-2.0",
+        commercial_use=True,
+        url="https://huggingface.co/Comfy-Org/Qwen-Image-2.1",
+    ),
+)
+
 def composer_for_model(descriptor: BackendDescriptor, model: str) -> dict:
     policy = descriptor.composer
     if descriptor.family != "moss_image" or descriptor.variant == "dmd":
@@ -181,6 +232,6 @@ BUILTIN_DESCRIPTORS = {
     descriptor.backend_id: descriptor
     for descriptor in (
         KREA2_DESCRIPTOR, MOSS_IMAGE_DESCRIPTOR, MOSS_IMAGE_DMD_DESCRIPTOR,
-        Z_IMAGE_DESCRIPTOR,
+        Z_IMAGE_DESCRIPTOR, QWEN_IMAGE_DESCRIPTOR,
     )
 }

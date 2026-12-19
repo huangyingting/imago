@@ -44,7 +44,15 @@ export interface StudioGenerationSpec {
       scheduler: GenerationFormValues["scheduler"];
     };
   };
-  edit?: { mode?: string; source?: string; mask?: string; strength?: string };
+  edit?: {
+    mode?: string;
+    source?: string;
+    references?: string[];
+    mask?: string;
+    strength?: string;
+    resolution?: string;
+    useSourceSize?: boolean;
+  };
   conditioning: {
     negativeGuidance: {
       strength: string;
@@ -166,7 +174,17 @@ export function generationSpecFromForm(
         scheduler: values.scheduler,
       },
     },
-    ...(values.editMode ? { edit: { mode: values.editMode, source: values.editSource, mask: values.editMask, strength: values.editStrength } } : {}),
+    ...(values.editMode ? {
+      edit: {
+        mode: values.editMode,
+        source: values.editSource,
+        references: values.editReferences ? [...values.editReferences] : undefined,
+        mask: values.editMask,
+        strength: values.editStrength,
+        resolution: values.editResolution,
+        useSourceSize: values.editUseSourceSize,
+      },
+    } : {}),
     conditioning: {
       negativeGuidance: {
         strength: values.negativeGuidanceStrength,
@@ -260,8 +278,11 @@ export function generationFormFromSpec(
     workflow: spec.render.workflow,
     editMode: spec.edit?.mode,
     editSource: spec.edit?.source,
+    editReferences: spec.edit?.references ? [...spec.edit.references] : undefined,
     editMask: spec.edit?.mask,
     editStrength: spec.edit?.strength,
+    editResolution: spec.edit?.resolution,
+    editUseSourceSize: spec.edit?.useSourceSize,
     decodeVae: spec.render.decodeVae ?? "",
     seed: spec.render.seed,
     performanceMode: spec.mode.performance,
@@ -504,8 +525,11 @@ export function generationSpecFromJobSubmission(
   if (submission.edit) {
     values.editMode = submission.edit.mode;
     values.editSource = submission.edit.source;
+    values.editReferences = submission.edit.references ? [...submission.edit.references] : undefined;
     values.editMask = submission.edit.mask;
     values.editStrength = submission.edit.strength === undefined ? undefined : String(submission.edit.strength);
+    values.editResolution = submission.edit.resolution === undefined ? undefined : String(submission.edit.resolution);
+    values.editUseSourceSize = submission.edit.use_source_size;
   }
   if (params) {
     if (params.seed !== undefined) values.seed = String(params.seed);
