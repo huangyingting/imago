@@ -139,14 +139,14 @@ class WorkflowConfig:
 
     # --- models ---
     model_root: str = loaders.DEFAULT_MODEL_ROOT
-    dit_model_name: str = "moodyKrea2Mix_v50BF16.safetensors"
-    text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
-    vae_name: str = "qwen_image_vae.safetensors"
+    dit_model_name: str = "krea2/krea2-moody-mix__v5.0-bf16.safetensors"
+    text_encoder_model_name: str = "qwen3-vl-4b__bf16.safetensors"
+    vae_name: str = "qwen-image-16ch__bf16.safetensors"
     decode_vae_name: str | None = None
     loras: list[tuple[str, float]] = field(
         default_factory=lambda: [
             (
-                "styles/krea2-atmospheric-photography__v1.0.0.safetensors",
+                "krea2/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
                 0.5,
             ),
         ]
@@ -171,7 +171,7 @@ class WorkflowConfig:
     # --- visual relay ---
     visual_relay_mode: str = "off"
     visual_relay_control_name: str = (
-        "krea2-depth-control-lora__21889413.safetensors"
+        "krea2/krea2-depth-control-lora__21889413.safetensors"
     )
     visual_relay_depth_model_name: str = (
         "Depth-Anything-V2-Large-hf__7581137e"
@@ -232,7 +232,7 @@ class WorkflowConfig:
     edit_subject_image: str | None = None
     edit_scene_image: str | None = None
     edit_lora_name: str = (
-        "_internal/conradlocke-identity-edit__v1.2.0.safetensors"
+        "_internal/krea2/conradlocke-identity-edit__v1.2.0.safetensors"
     )
     edit_lora_strength: float = 1.0
     edit_subject_boost: float = 1.0

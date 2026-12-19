@@ -95,7 +95,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--text-encoder-model",
-        default="qwen3vl_4b_bf16.safetensors",
+        default="qwen3-vl-4b__bf16.safetensors",
         help="Qwen3-VL-4B checkpoint under text_encoders",
     )
     parser.add_argument(

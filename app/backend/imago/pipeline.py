@@ -25,10 +25,10 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Krea2Models:
     model_root: str = loaders.DEFAULT_MODEL_ROOT
-    dit_model_name: str = "moodyKrea2Mix_v50BF16.safetensors"
-    text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
-    vae_name: str = "qwen_image_vae.safetensors"
-    decode_vae_name: str = "qwen_image_vae.safetensors"
+    dit_model_name: str = "krea2/krea2-moody-mix__v5.0-bf16.safetensors"
+    text_encoder_model_name: str = "qwen3-vl-4b__bf16.safetensors"
+    vae_name: str = "qwen-image-16ch__bf16.safetensors"
+    decode_vae_name: str = "qwen-image-16ch__bf16.safetensors"
     loras: tuple[tuple[str, float], ...] = field(default_factory=tuple)
     runtime_loras: tuple[tuple[str, str, float], ...] = field(
         default_factory=tuple

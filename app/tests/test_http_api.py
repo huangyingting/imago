@@ -1820,7 +1820,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
     output = tmp_path / "output"
     job_output = tmp_path / "job-output"
     model_root = tmp_path / "models"
-    models = model_root / "diffusion_models"
+    models = model_root / "diffusion_models" / "krea2"
     models.mkdir(parents=True)
     for name in ("base.safetensors", "target.safetensors"):
         write_krea2_checkpoint(models / name)
@@ -1829,7 +1829,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         output_dir=str(output),
         job_output_dir=str(job_output),
         model_root=str(model_root),
-        dit_model_name="base.safetensors",
+        dit_model_name="krea2/base.safetensors",
         seed=100,
         width=1024,
         height=1024,
@@ -1850,7 +1850,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         base = f"http://{host}:{port}"
         request = {
             "kind": "suite",
-            "target_model": "target.safetensors",
+            "target_model": "krea2/target.safetensors",
             "template_id": "template.visual-content@1",
             "protocol": "quick",
             "sampling_profile": "robustness",
@@ -1998,8 +1998,8 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         listing = json.loads(body)
         assert code == HTTPStatus.OK
         assert listing["options"]["models"] == [
-            "base.safetensors",
-            "target.safetensors",
+            "krea2/base.safetensors",
+            "krea2/target.safetensors",
         ]
         assert {
             template["id"]
@@ -2165,7 +2165,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
 
         large_request = {
             "kind": "suite",
-            "target_model": "target.safetensors",
+            "target_model": "krea2/target.safetensors",
             "template_id": "template.chinese-woman-poses@1",
             "protocol": "deep",
             "include_sensitive": True,
@@ -2860,7 +2860,7 @@ def _recipe_payload(name: str = "Portrait") -> dict:
             "width": 1376,
             "height": 2048,
             "steps": 10,
-            "model": "moodyKrea2Mix_v50BF16.safetensors",
+            "model": "krea2/krea2-moody-mix__v5.0-bf16.safetensors",
             "negative_prompt": "",
             "negative_guidance_strength": 0,
             "negative_guidance_steps": 5,
@@ -3241,7 +3241,7 @@ def test_recipe_store_bootstraps_one_stable_original(tmp_path):
 
 def test_recipe_store_migrates_decode_vae_from_existing_config(tmp_path):
     state = tmp_path / "state"
-    config = WorkflowConfig(decode_vae_name="Wan2.1_VAE.pth")
+    config = WorkflowConfig(decode_vae_name="wan2.1-vae__f16.pth")
     store = RecipeStore(state, initial_config=config)
     store.initialize(config)
     path = state / "recipes.json"
@@ -3254,12 +3254,12 @@ def test_recipe_store_migrates_decode_vae_from_existing_config(tmp_path):
     reopened.initialize(config)
 
     assert reopened.get_default().settings["params"]["decode_vae"] == (
-        "Wan2.1_VAE.pth"
+        "wan2.1-vae__f16.pth"
     )
     persisted = json.loads(path.read_text())
     assert {
         recipe["params"]["decode_vae"] for recipe in persisted["recipes"]
-    } == {"Wan2.1_VAE.pth"}
+    } == {"wan2.1-vae__f16.pth"}
 
 
 def test_recipe_store_rejects_missing_configured_original(tmp_path):
@@ -3638,12 +3638,12 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     model_root = tmp_path / "models"
-    (model_root / "diffusion_models").mkdir(parents=True)
+    (model_root / "diffusion_models" / "krea2").mkdir(parents=True)
     (model_root / "loras").mkdir(parents=True)
     for name in ("beta.safetensors", "alpha.safetensors", "notes.txt"):
-        write_krea2_checkpoint(model_root / "diffusion_models" / name)
+        write_krea2_checkpoint(model_root / "diffusion_models" / "krea2" / name)
     (model_root / "vae").mkdir()
-    for name in ("qwen.safetensors", "Wan2.1_VAE.pth", "notes.txt"):
+    for name in ("qwen.safetensors", "wan2.1-vae__f16.pth", "notes.txt"):
         (model_root / "vae" / name).write_bytes(b"")
     (model_root / "upscale_models").mkdir()
     for name in (
@@ -3654,7 +3654,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         (model_root / "upscale_models" / name).write_bytes(b"")
     for name in ("grain.safetensors", "put_loras_here"):
         (model_root / "loras" / name).write_bytes(b"")
-    girlslike = model_root / "loras" / "characters"
+    girlslike = model_root / "loras" / "krea2" / "characters"
     girlslike.mkdir(parents=True)
     write_krea2_lora(girlslike / "girlslike-character__v1.0.0.safetensors")
     (girlslike / ".imago-collection.json").write_text(
@@ -3728,20 +3728,21 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     assert code == HTTPStatus.OK
     options = json.loads(body)["options"]
     # Only real weight files are offered, in a stable order.
-    assert options["models"] == ["alpha.safetensors", "beta.safetensors"]
+    assert options["models"] == ["krea2/alpha.safetensors", "krea2/beta.safetensors"]
     assert options["decode_vaes"] == [
         "qwen.safetensors",
-        "Wan2.1_VAE.pth",
+        "wan2.1-vae__f16.pth",
     ]
     defaults = json.loads(body)
     assert defaults["params"]["decode_vae"] == (
-        "qwen_image_vae.safetensors"
+        "qwen-image-16ch__bf16.safetensors"
     )
     assert "loras" not in options
     assert options["lora_collections"] == [
         {
             "schema": 1,
             "id": "girlslike",
+            "family": "krea2",
             "label": "Characters",
             "category": "Characters",
             "kind": "character",
@@ -3752,7 +3753,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
                     "id": "character",
                     "label": "Character",
                     "path": (
-                        "characters/girlslike-character__v1.0.0.safetensors"
+                        "krea2/characters/girlslike-character__v1.0.0.safetensors"
                     ),
                     "version": "1.0.0",
                     "description": "Named character adapter.",
@@ -4301,7 +4302,7 @@ def test_http_api_describes_raw_image_uploads(tmp_path):
             description="A quiet blue room in soft morning light.",
             width=32,
             height=24,
-            model="qwen3vl_4b_bf16.safetensors",
+            model="qwen3-vl-4b__bf16.safetensors",
         )
 
     image = BytesIO()
@@ -4329,7 +4330,7 @@ def test_http_api_describes_raw_image_uploads(tmp_path):
     assert json.loads(body) == {
         "description": "A quiet blue room in soft morning light.",
         "image": {"width": 32, "height": 24},
-        "model": "qwen3vl_4b_bf16.safetensors",
+        "model": "qwen3-vl-4b__bf16.safetensors",
     }
 
 

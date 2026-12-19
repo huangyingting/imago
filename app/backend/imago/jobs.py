@@ -198,17 +198,18 @@ def _model_id(
     name: str = "params.model",
     *,
     allow_subdirectories: bool = False,
+    max_parts: int | None = None,
 ) -> str:
     model = _text(value, name)
     parts = model.split("/")
+    limit = max_parts if max_parts is not None else (3 if allow_subdirectories else 2)
     if (
         len(model) > 255
         or model in {".", ".."}
         or "\\" in model
         or Path(model).is_absolute()
         or any(part in {"", ".", ".."} for part in parts)
-        or (not allow_subdirectories and len(parts) != 1)
-        or (allow_subdirectories and len(parts) > 2)
+        or len(parts) > limit
     ):
         raise InvalidJobRequest(f"{name} must be a model ID, not a path")
     return model
@@ -1299,11 +1300,12 @@ class JobParameters:
                 )
             normalized["steps"] = steps
         if "model" in value:
-            normalized["model"] = _model_id(value["model"])
+            normalized["model"] = _model_id(value["model"], "params.model", max_parts=2)
         if "decode_vae" in value:
             normalized["decode_vae"] = _model_id(
                 value["decode_vae"],
                 "params.decode_vae",
+                max_parts=1,
             )
         if "negative_prompt" in value:
             negative = _text(
@@ -1519,12 +1521,13 @@ class JobParameters:
                 updates["width"] = max(multiple, round(base.width / multiple) * multiple)
                 updates["height"] = max(multiple, round(base.height / multiple) * multiple)
         selected_descriptor = descriptor_for(selected_backend)
+        from .model_layout import vae_latent_arch
         if self.decode_vae is None and (
             "decode_vae" not in selected_descriptor.backend_params
             or (
-                selected_backend in {"moss_image", "moss_image_dmd"}
-                and base.decode_vae_name is not None
-                and "flux2" not in base.decode_vae_name.casefold()
+                base.decode_vae_name is not None
+                and selected_descriptor.latent_arch
+                and vae_latent_arch(base.decode_vae_name) != selected_descriptor.latent_arch
             )
         ):
             updates["decode_vae_name"] = None

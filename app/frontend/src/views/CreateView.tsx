@@ -2289,6 +2289,48 @@ function CreateViewComponent({
     }
   };
 
+  const editCapableModels = useMemo(
+    () =>
+      (options?.models ?? []).filter((model) =>
+        options?.model_backends?.[model]?.edit_modes?.includes("instruction"),
+      ),
+    [options?.models, options?.model_backends],
+  );
+  const cutoutCapableModels = useMemo(
+    () =>
+      (options?.models ?? []).filter((model) =>
+        options?.model_backends?.[model]?.edit_modes?.includes("remove_background"),
+      ),
+    [options?.models, options?.model_backends],
+  );
+  const currentTaskMode: "create" | "edit" | "cutout" =
+    values.editMode === "remove_background"
+      ? "cutout"
+      : values.editMode
+        ? "edit"
+        : "create";
+
+  const selectTaskMode = (nextMode: "create" | "edit" | "cutout") => {
+    if (nextMode === "create") {
+      handleEditModeChange("");
+      return;
+    }
+    const targetEditMode = nextMode === "cutout" ? "remove_background" : "instruction";
+    const candidates = nextMode === "cutout" ? cutoutCapableModels : editCapableModels;
+    const currentSupports = Boolean(selectedBackend?.edit_modes?.includes(targetEditMode));
+    if (!currentSupports && candidates.length > 0) {
+      setField("model", candidates[0]);
+    }
+    const nextPatch: Partial<GenerationFormValues> = {
+      editMode: targetEditMode,
+      editUseSourceSize: values.editUseSourceSize ?? true,
+      editResolution: values.editResolution || "1024",
+      ...(nextMode === "cutout" ? { outputFormat: "png" } : {}),
+    };
+    dispatchForm({ type: "patch-fields", values: nextPatch });
+    setSubmitError(null);
+  };
+
   const maxEditRefs = selectedBackend?.max_references?.edit ?? 1;
   const multiEditRefsEnabled = maxEditRefs > 1 && values.editMode !== "remove_background";
   const allEditRefs = [
@@ -3164,6 +3206,45 @@ function CreateViewComponent({
               {c(allVisibleSettingsOpen ? "Collapse all" : "Expand all")}
             </button>
           </div>
+          {(editCapableModels.length > 0 || cutoutCapableModels.length > 0) && (
+            <div className="composer__task-bar">
+              <div
+                id="task-mode"
+                className="segmented segmented--tight"
+                role="group"
+                aria-label={c("Task mode")}
+              >
+                <button
+                  type="button"
+                  className={`segmented__option ${currentTaskMode === "create" ? "is-active" : ""}`}
+                  aria-pressed={currentTaskMode === "create"}
+                  onClick={() => selectTaskMode("create")}
+                >
+                  {c("Text to image")}
+                </button>
+                {editCapableModels.length > 0 && (
+                  <button
+                    type="button"
+                    className={`segmented__option ${currentTaskMode === "edit" ? "is-active" : ""}`}
+                    aria-pressed={currentTaskMode === "edit"}
+                    onClick={() => selectTaskMode("edit")}
+                  >
+                    {c("Image edit")}
+                  </button>
+                )}
+                {cutoutCapableModels.length > 0 && (
+                  <button
+                    type="button"
+                    className={`segmented__option ${currentTaskMode === "cutout" ? "is-active" : ""}`}
+                    aria-pressed={currentTaskMode === "cutout"}
+                    onClick={() => selectTaskMode("cutout")}
+                  >
+                    {c("Remove background")}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {genericEditModes.length > 0 && <section className="advanced-grid" aria-label={c("Image editing")}>
             <Field id="edit-mode" label={c("Image editing")} inline error={displayedError("editMode")}>
               <Select

@@ -49,49 +49,53 @@ MODEL_MANIFEST = (ROOT / "models.yml").read_text()
 INDEPENDENT_CHARACTER_COLLECTION_PATH = (
     ROOT
     / "lora-catalog"
+    / "krea2"
     / "independent-characters"
     / ".imago-collection.json"
 )
 INDEPENDENT_CHARACTER_METADATA_PATH = (
     ROOT
     / "lora-catalog"
+    / "krea2"
     / "independent-characters"
     / ".imago-metadata.json"
 )
 STYLE_COLLECTION_PATH = (
-    ROOT / "lora-catalog" / "styles" / ".imago-collection.json"
+    ROOT / "lora-catalog" / "krea2" / "styles" / ".imago-collection.json"
 )
 STYLE_METADATA_PATH = (
-    ROOT / "lora-catalog" / "styles" / ".imago-metadata.json"
+    ROOT / "lora-catalog" / "krea2" / "styles" / ".imago-metadata.json"
 )
 LORA_COLLECTION_PATHS = tuple(
     ROOT / "lora-catalog" / directory / ".imago-collection.json"
     for directory in (
-        "characters",
-        "human-controls",
-        "image-controls",
-        "independent-characters",
-        "styles",
+        "krea2/characters",
+        "krea2/human-controls",
+        "krea2/image-controls",
+        "krea2/independent-characters",
+        "krea2/styles",
+        "moss_image/styles",
     )
 )
 LORA_METADATA_PATHS = tuple(
     ROOT / "lora-catalog" / directory / ".imago-metadata.json"
     for directory in (
-        "characters",
-        "human-controls",
-        "image-controls",
-        "independent-characters",
-        "styles",
+        "krea2/characters",
+        "krea2/human-controls",
+        "krea2/image-controls",
+        "krea2/independent-characters",
+        "krea2/styles",
+        "moss_image/styles",
     )
 )
 LORA_EVALUATION_PATHS = tuple(
     ROOT / "lora-catalog" / directory / ".imago-evaluation.json"
     for directory in (
-        "characters",
-        "human-controls",
-        "image-controls",
-        "independent-characters",
-        "styles",
+        "krea2/characters",
+        "krea2/human-controls",
+        "krea2/image-controls",
+        "krea2/independent-characters",
+        "krea2/styles",
     )
 )
 BICEP = (ROOT / "azure" / "main.bicep").read_text()
@@ -793,9 +797,9 @@ class RaidContractTests(unittest.TestCase):
 
     def test_model_manifest_pins_requested_assets_and_integrity(self):
         requested_destinations = (
-            "diffusion_models/moodyKrea2Mix_v50BF16.safetensors",
-            "diffusion_models/moodyKrea2Mix_v70BF16.safetensors",
-            "controlnet/krea2-depth-control-lora__21889413.safetensors",
+            "diffusion_models/krea2/krea2-moody-mix__v5.0-bf16.safetensors",
+            "diffusion_models/krea2/krea2-moody-mix__v7.0-bf16.safetensors",
+            "controlnet/krea2/krea2-depth-control-lora__21889413.safetensors",
             "depth_anything/Depth-Anything-V2-Large-hf__7581137e/config.json",
             (
                 "depth_anything/Depth-Anything-V2-Large-hf__7581137e/"
@@ -805,9 +809,9 @@ class RaidContractTests(unittest.TestCase):
                 "depth_anything/Depth-Anything-V2-Large-hf__7581137e/"
                 "preprocessor_config.json"
             ),
-            "diffusion_models/krea2_turbo_bf16.safetensors",
-            "vae/qwen_image_vae.safetensors",
-            "text_encoders/qwen3vl_4b_bf16.safetensors",
+            "diffusion_models/krea2/krea2-turbo__bf16.safetensors",
+            "vae/qwen-image-16ch__bf16.safetensors",
+            "text_encoders/qwen3-vl-4b__bf16.safetensors",
             "SEEDVR2/seedvr2_ema_7b_fp16.safetensors",
             "SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors",
             "SEEDVR2/ema_vae_fp16.safetensors",
@@ -818,40 +822,40 @@ class RaidContractTests(unittest.TestCase):
             "upscale_models/4xNomos2_hq_atd.safetensors",
             "upscale_models/001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
             "upscale_models/1x-SuperScale_RPLKSR_S.safetensors",
-            "loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors",
-            "loras/_internal/krea2-turbo-distill-4step__v1.0.0.safetensors",
-            "loras/_internal/krea2-turbo-sda__v1.0.0.safetensors",
-            "loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
-            "loras/styles/v0id-krea2__v1.0.0.safetensors",
-            "loras/styles/mjcn-style__v1.0.0.safetensors",
-            "loras/styles/ray-surreal__v1.2.0.safetensors",
-            "loras/styles/ray-niji__v1.1.0.safetensors",
-            "loras/styles/ray-lotus-blossoms__v1.0.0.safetensors",
-            "loras/styles/ray-cinematic-film__v1.0.0.safetensors",
-            "loras/styles/ray-fujifilm__v1.0.0.safetensors",
-            "loras/styles/cinematic-photography__v3.0.0.safetensors",
-            "loras/styles/redbook-portrait__v2.0.0.safetensors",
-            "loras/styles/kreakult__v2.0.0.safetensors",
-            "loras/styles/kreapinup__v1.0.0.safetensors",
-            "loras/independent-characters/nana-ming-zhu__v1.0.0.safetensors",
+            "loras/_internal/krea2/conradlocke-identity-edit__v1.2.0.safetensors",
+            "loras/_internal/krea2/krea2-turbo-distill-4step__v1.0.0.safetensors",
+            "loras/_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors",
+            "loras/krea2/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
+            "loras/krea2/styles/v0id-krea2__v1.0.0.safetensors",
+            "loras/krea2/styles/mjcn-style__v1.0.0.safetensors",
+            "loras/krea2/styles/ray-surreal__v1.2.0.safetensors",
+            "loras/krea2/styles/ray-niji__v1.1.0.safetensors",
+            "loras/krea2/styles/ray-lotus-blossoms__v1.0.0.safetensors",
+            "loras/krea2/styles/ray-cinematic-film__v1.0.0.safetensors",
+            "loras/krea2/styles/ray-fujifilm__v1.0.0.safetensors",
+            "loras/krea2/styles/cinematic-photography__v3.0.0.safetensors",
+            "loras/krea2/styles/redbook-portrait__v2.0.0.safetensors",
+            "loras/krea2/styles/kreakult__v2.0.0.safetensors",
+            "loras/krea2/styles/kreapinup__v1.0.0.safetensors",
+            "loras/krea2/independent-characters/nana-ming-zhu__v1.0.0.safetensors",
             (
-                "loras/independent-characters/"
+                "loras/krea2/independent-characters/"
                 "zixuan-golden-magnolia__v1.0.0.safetensors"
             ),
-            "loras/independent-characters/bss-mila__v1.0.0.safetensors",
-            "loras/independent-characters/vivian-shanghai-noir__v1.0.0.safetensors",
+            "loras/krea2/independent-characters/bss-mila__v1.0.0.safetensors",
+            "loras/krea2/independent-characters/vivian-shanghai-noir__v1.0.0.safetensors",
             (
-                "loras/independent-characters/"
+                "loras/krea2/independent-characters/"
                 "xiao-xi-hangzhou-morning__v1.0.0.safetensors"
             ),
-            "loras/independent-characters/yanxi-chinese-glamour__v1.0.0.safetensors",
-            "loras/independent-characters/linglan-dragon-grace__v1.0.0.safetensors",
+            "loras/krea2/independent-characters/yanxi-chinese-glamour__v1.0.0.safetensors",
+            "loras/krea2/independent-characters/linglan-dragon-grace__v1.0.0.safetensors",
             (
-                "loras/independent-characters/"
+                "loras/krea2/independent-characters/"
                 "ricks-versatile-beauty__v2.0.0.safetensors"
             ),
-            "loras/independent-characters/nari__v1.0.0.safetensors",
-            "loras/independent-characters/jungnago__v1.0.0.safetensors",
+            "loras/krea2/independent-characters/nari__v1.0.0.safetensors",
+            "loras/krea2/independent-characters/jungnago__v1.0.0.safetensors",
         )
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
@@ -1002,7 +1006,7 @@ class RaidContractTests(unittest.TestCase):
             expected_ids,
         )
         for item in collection["items"]:
-            destination = f"loras/independent-characters/{item['path']}"
+            destination = f"loras/krea2/independent-characters/{item['path']}"
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
             source = next(
                 source
@@ -1046,28 +1050,34 @@ class RaidContractTests(unittest.TestCase):
             MODEL_TASKS.index("Install verified LoRA catalog files"),
         )
         self.assertIn(
-            "lora-catalog/independent-characters/.imago-collection.json",
+            "lora-catalog/krea2/independent-characters/.imago-collection.json",
             MODEL_MANIFEST,
         )
         self.assertIn(
-            "lora-catalog/independent-characters/.imago-metadata.json",
+            "lora-catalog/krea2/independent-characters/.imago-metadata.json",
             MODEL_MANIFEST,
         )
 
     def test_all_published_lora_catalogs_have_pinned_weights(self):
         collections = {
-            path.parent.name: json.loads(path.read_text(encoding="utf-8"))
+            path.parent.relative_to(ROOT / "lora-catalog").as_posix(): json.loads(path.read_text(encoding="utf-8"))
             for path in LORA_COLLECTION_PATHS
         }
         metadata = {
-            path.parent.name: json.loads(path.read_text(encoding="utf-8"))
+            path.parent.relative_to(ROOT / "lora-catalog").as_posix(): json.loads(path.read_text(encoding="utf-8"))
             for path in LORA_METADATA_PATHS
         }
 
         self.assertEqual(
             set(collections),
-            {"characters", "human-controls", "image-controls",
-             "independent-characters", "styles"},
+            {
+                "krea2/characters",
+                "krea2/human-controls",
+                "krea2/image-controls",
+                "krea2/independent-characters",
+                "krea2/styles",
+                "moss_image/styles",
+            },
         )
         for directory, collection in collections.items():
             self.assertTrue(collection["items"], directory)
@@ -1227,11 +1237,11 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertIn(pinup_source["source"]["sha256"], MODEL_MANIFEST)
         self.assertIn(
-            "lora-catalog/styles/.imago-collection.json",
+            "lora-catalog/krea2/styles/.imago-collection.json",
             MODEL_MANIFEST,
         )
         self.assertIn(
-            "lora-catalog/styles/.imago-metadata.json",
+            "lora-catalog/krea2/styles/.imago-metadata.json",
             MODEL_MANIFEST,
         )
         self.assertNotIn(
@@ -1259,6 +1269,7 @@ class RaidContractTests(unittest.TestCase):
             (
                 ROOT
                 / "lora-catalog"
+                / "krea2"
                 / "styles"
                 / ".imago-evaluation.json"
             ).read_text(encoding="utf-8")
@@ -1302,6 +1313,7 @@ class RaidContractTests(unittest.TestCase):
             (
                 ROOT
                 / "lora-catalog"
+                / "krea2"
                 / "styles"
                 / ".imago-evaluation.json"
             ).read_text(encoding="utf-8")
@@ -1418,7 +1430,7 @@ class RaidContractTests(unittest.TestCase):
                 self.assertEqual(source["trigger_words"], triggers)
                 self.assertEqual(source.get("trigger_policy"), "required_one" if triggers else None)
                 self.assertEqual(source["source"]["sha256"], digest)
-                self.assertIn(f"destination: loras/styles/{filename}", MODEL_MANIFEST)
+                self.assertIn(f"destination: loras/krea2/styles/{filename}", MODEL_MANIFEST)
                 self.assertIn(f"sha256: {digest}", MODEL_MANIFEST)
         for rejected in ("leena", "nikki", "zjourney"):
             self.assertNotIn(rejected, items)
@@ -1446,16 +1458,16 @@ class RaidContractTests(unittest.TestCase):
 
     def test_lora_evaluation_contracts_are_complete_and_installed(self):
         expected = {
-            "characters": ("girlslike", 0),
-            "human-controls": ("human-controls", 27),
-            "image-controls": ("image-controls", 7),
-            "independent-characters": ("independent-characters", 0),
-            "styles": ("styles", 27),
+            "krea2/characters": ("girlslike", 0),
+            "krea2/human-controls": ("human-controls", 27),
+            "krea2/image-controls": ("image-controls", 7),
+            "krea2/independent-characters": ("independent-characters", 0),
+            "krea2/styles": ("styles", 27),
         }
 
         for path in LORA_EVALUATION_PATHS:
             payload = json.loads(path.read_text(encoding="utf-8"))
-            directory = path.parent.name
+            directory = path.parent.relative_to(ROOT / "lora-catalog").as_posix()
             collection, count = expected[directory]
             self.assertEqual(payload["schema"], 1)
             self.assertEqual(payload["collection"], collection)
