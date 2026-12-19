@@ -71,7 +71,10 @@ def device_supports_int8_attention(
         return False
     try:
         capability = torch.cuda.get_device_capability(device)
-        if capability < (8, 0):
+        # comfy_kitchen.int8_attention is tuned for Ampere/Ada (SM80-SM89).
+        # On Hopper+ (SM90+, e.g. H100), native cuDNN WGMMA BF16 SDPA is
+        # significantly faster and lossless, so skip INT8 attention there.
+        if capability < (8, 0) or capability >= (9, 0):
             return False
         import comfy_kitchen as kernel_library
 
@@ -92,6 +95,8 @@ def int8_attention(
     scale: float | None = None,
 ) -> Tensor:
     """INT8-quantized flash attention (native GQA, torch.compile fullgraph-safe)."""
+    import comfy_kitchen as _kernel_library  # noqa: F401
+
     return torch.ops.comfy_kitchen.int8_attention(q, k, v, scale)
 
 
