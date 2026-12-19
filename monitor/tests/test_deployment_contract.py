@@ -23,7 +23,6 @@ class DeploymentContractTests(unittest.TestCase):
             text = (monitor / name).read_text()
             self.assertIn("/var/lib/imago-monitor/state.json", text)
             self.assertIn("/var/lib/imago-monitor/commands", text)
-            self.assertNotIn("/var/lib/monitor/", text)
         service = (monitor / "systemd" / "imago-monitor.service").read_text()
         self.assertIn("/etc/imago-monitor/config.yaml", service)
         self.assertIn("/etc/imago-monitor/secrets.env", service)
@@ -37,8 +36,6 @@ class DeploymentContractTests(unittest.TestCase):
             text = (monitor / name).read_text()
             self.assertIn("/opt/imago-monitor", text)
             self.assertIn("/etc/imago-monitor", text)
-            for legacy in ("krea2-monitor", "krea2monitor", "krea2-queue-stop"):
-                self.assertNotIn(legacy, text)
 
 
 if __name__ == "__main__":

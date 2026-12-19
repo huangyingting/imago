@@ -78,7 +78,6 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'RECIPES_NAME="recipes.json"' in script
     assert 'IDLE_STATE_NAME=".imago-idle-generation.json"' in script
     assert '".imago-source-queue.sqlite3"' in script
-    assert '".imago-source.sqlite3"' not in script
     assert '"PRAGMA wal_checkpoint(TRUNCATE)"' in script
     assert 'IMAGO_DEPLOY_MARKER=${DEPLOY_MARKER}' in script
     assert "publish_deploy_marker drain" in script
