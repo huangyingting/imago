@@ -52,9 +52,9 @@ def test_qwen_image_descriptor_and_bundle_metadata():
     assert bundle is not None
     assert bundle.backend == "qwen_image"
     roles = {c.role: c.asset for c in bundle.components}
-    assert roles["dit"] == "diffusion_models/qwen_image_2.1_bf16.safetensors"
-    assert roles["text_encoder"] == "text_encoders/qwen3vl_8b_bf16.safetensors"
-    assert roles["vae"] == "vae/qwen_image_2.1_vae.safetensors"
+    assert roles["dit"] == "diffusion_models/qwen_image/qwen-image-2.1__bf16.safetensors"
+    assert roles["text_encoder"] == "text_encoders/qwen3-vl-8b__bf16.safetensors"
+    assert roles["vae"] == "vae/qwen-image-64ch-rgba__f32.safetensors"
 
 
 def test_qwen_image_canvas_and_reference_sizing():
@@ -155,7 +155,7 @@ def test_qwen_image_transformer_t2i_and_prefix_kv_cache_parity():
 def test_qwen_image_planning_and_validation(tmp_path: Path):
     src = _write_png(tmp_path / "src.png", (640, 480))
     cfg = WorkflowConfig(
-        dit_model_name="qwen_image_2.1_bf16.safetensors",
+        dit_model_name="qwen_image/qwen-image-2.1__bf16.safetensors",
         prompt="Edit <image1>",
         width=1024,
         height=1024,
@@ -174,7 +174,7 @@ def test_qwen_image_planning_and_validation(tmp_path: Path):
     assert plan.render.denoise.program_id == "qwen-image-2.1"
 
     bad_size = WorkflowConfig(
-        dit_model_name="qwen_image_2.1_bf16.safetensors",
+        dit_model_name="qwen_image/qwen-image-2.1__bf16.safetensors",
         prompt="hi",
         width=1000,
         height=1024,
@@ -197,9 +197,20 @@ def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
         for i in range(1, 12)
     }
 
+    models_root = tmp_path / "models"
+    for rel in (
+        "diffusion_models/qwen_image/qwen-image-2.1__bf16.safetensors",
+        "text_encoders/qwen3-vl-8b__bf16.safetensors",
+        "vae/qwen-image-64ch-rgba__f32.safetensors",
+    ):
+        p = models_root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"stub")
+
     queue = SubmittedJobQueue(tmp_path / "jobs.sqlite3")
     base = WorkflowConfig(
-        dit_model_name="qwen_image_2.1_bf16.safetensors",
+        model_root=str(models_root),
+        dit_model_name="qwen_image/qwen-image-2.1__bf16.safetensors",
         width=1024,
         height=1024,
         steps=25,
@@ -214,7 +225,7 @@ def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
     job = queue.submit(
         {
             "prompt": "Combine <image1>, <image2>, and <image3>",
-            "params": {"model": "qwen_image_2.1_bf16.safetensors"},
+            "params": {"model": "qwen_image/qwen-image-2.1__bf16.safetensors"},
             "edit": {
                 "source": "ref1",
                 "mode": "instruction",
@@ -237,7 +248,7 @@ def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
         queue.submit(
             {
                 "prompt": "Too many images",
-                "params": {"model": "qwen_image_2.1_bf16.safetensors"},
+                "params": {"model": "qwen_image/qwen-image-2.1__bf16.safetensors"},
                 "edit": {
                     "source": "ref1",
                     "mode": "instruction",
@@ -252,7 +263,7 @@ def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
     rb_job = queue.submit(
         {
             "prompt": "",
-            "params": {"model": "qwen_image_2.1_bf16.safetensors"},
+            "params": {"model": "qwen_image/qwen-image-2.1__bf16.safetensors"},
             "edit": {
                 "source": "ref1",
                 "mode": "remove_background",

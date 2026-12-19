@@ -83,8 +83,8 @@ TWO_PASS_MOSS_PROFILE = MossSamplingProfile(
     uncond_skip_end_percent=0.0,
 )
 
-_MOODY_V2_PREFIX = "moody-moss-mix-v"
-_PORNMASTER_V2_PREFIX = "pornmaster_moss_mix_v2_"
+_MOODY_V2_PREFIXES = ("moss-moody-mix__", "moss-moody-")
+_PORNMASTER_V2_PREFIXES = ("moss-pornmaster__", "moss-pornmaster-")
 
 
 def _filename(model: str | None) -> str:
@@ -93,14 +93,14 @@ def _filename(model: str | None) -> str:
 
 def is_moody_v2_model(model: str | None) -> bool:
     filename = _filename(model)
-    return filename.startswith(_MOODY_V2_PREFIX) and filename.endswith(
+    return filename.startswith(_MOODY_V2_PREFIXES) and filename.endswith(
         (".safetensors", ".sft")
     )
 
 
 def is_pornmaster_v2_model(model: str | None) -> bool:
     filename = _filename(model)
-    return filename.startswith(_PORNMASTER_V2_PREFIX) and filename.endswith(
+    return filename.startswith(_PORNMASTER_V2_PREFIXES) and filename.endswith(
         (".safetensors", ".sft")
     )
 

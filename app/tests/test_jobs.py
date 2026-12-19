@@ -647,7 +647,7 @@ def test_submitted_job_snapshots_style_references(
         reference.reference_id for reference in references
     )
     assert render.style_reference_enabled is True
-    assert render.dit_model_name == "moodyKrea2Mix_v50BF16.safetensors"
+    assert render.dit_model_name == "krea2/krea2-moody-mix__v5.0-bf16.safetensors"
     assert render.loras == []
     assert render.sampler_name == "er_sde"
     assert render.scheduler == "beta"
@@ -899,11 +899,11 @@ def test_job_can_enable_neutral_tonal_balancing():
 
 def test_job_can_select_a_decode_only_vae(tmp_path):
     model_root = tmp_path / "models"
-    decoder = model_root / "vae" / "Wan2.1_VAE.pth"
+    decoder = model_root / "vae" / "wan2.1-vae__f16.pth"
     decoder.parent.mkdir(parents=True)
     decoder.touch()
     parameters = JobParameters.from_json(
-        {"decode_vae": "Wan2.1_VAE.pth"}
+        {"decode_vae": "wan2.1-vae__f16.pth"}
     )
 
     rendered = parameters.apply_recipe(
@@ -912,12 +912,12 @@ def test_job_can_select_a_decode_only_vae(tmp_path):
         validate_model=True,
     )
 
-    assert rendered.vae_name == "qwen_image_vae.safetensors"
-    assert rendered.decode_vae_name == "Wan2.1_VAE.pth"
-    assert parameters.as_json() == {"decode_vae": "Wan2.1_VAE.pth"}
+    assert rendered.vae_name == "qwen-image-16ch__bf16.safetensors"
+    assert rendered.decode_vae_name == "wan2.1-vae__f16.pth"
+    assert parameters.as_json() == {"decode_vae": "wan2.1-vae__f16.pth"}
     assert (
         JobParameters.effective_json(rendered)["decode_vae"]
-        == "Wan2.1_VAE.pth"
+        == "wan2.1-vae__f16.pth"
     )
 
 
@@ -2860,7 +2860,7 @@ def test_job_parameters_carry_a_lora_stack():
 
 def _write_trigger_collection(model_root, policy="required_one"):
     write_model_root(model_root)
-    collection = model_root / "loras" / "characters"
+    collection = model_root / "loras" / "krea2" / "characters"
     collection.mkdir(parents=True)
     filename = "portrait-character__v1.0.0.safetensors"
     write_krea2_lora(collection / filename)
@@ -2904,11 +2904,11 @@ def _write_trigger_collection(model_root, policy="required_one"):
             }
         )
     )
-    return "characters/portrait-character__v1.0.0.safetensors"
+    return "krea2/characters/portrait-character__v1.0.0.safetensors"
 
 
 def _write_style_reference_compatible_control(model_root):
-    collection = model_root / "loras" / "human-controls"
+    collection = model_root / "loras" / "krea2" / "human-controls"
     collection.mkdir(parents=True)
     filename = "loraholic-hair-length__v1.0.0.safetensors"
     write_krea2_lora(collection / filename)
@@ -2939,7 +2939,7 @@ def _write_style_reference_compatible_control(model_root):
             }
         )
     )
-    return f"human-controls/{filename}"
+    return f"krea2/human-controls/{filename}"
 
 
 def test_style_reference_snapshots_catalogued_character_and_control(
@@ -3353,7 +3353,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
         first_config = first.render_config(base)
         assert queue.recover_running() == 1
 
-    (model_root / "loras" / "characters" / ".imago-metadata.json").unlink()
+    (model_root / "loras" / "krea2" / "characters" / ".imago-metadata.json").unlink()
     with SubmittedJobQueue(state) as queue:
         reopened = queue.get(submitted.job_id)
         retried = queue.claim_next()
@@ -3405,7 +3405,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
         (
             [
                 {
-                    "name": "characters/girlslike/person.safetensors",
+                    "name": "krea2/characters/girlslike/person.safetensors",
                     "strength": 1,
                     "triggers": [],
                 }

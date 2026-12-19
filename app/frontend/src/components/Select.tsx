@@ -22,6 +22,8 @@ export interface SelectOption {
   value: string;
   label: string;
   hint?: string;
+  /** Optional section header rendered when the group changes between adjacent options. */
+  group?: string;
   /** Shown before the label in both the trigger and the menu. */
   icon?: ReactNode;
 }
@@ -180,7 +182,7 @@ export function Select({
 
   useLayoutEffect(() => {
     const menu = listRef.current;
-    const option = menu?.children.item(active);
+    const option = menu?.querySelector(`[id="${CSS.escape(`${listId}-${active}`)}"]`);
     if (!open || !menu || !(option instanceof HTMLElement)) return;
     // Scroll only the list, never the page or the inspector behind it.
     const top = option.offsetTop;
@@ -189,7 +191,7 @@ export function Select({
     else if (bottom > menu.scrollTop + menu.clientHeight) {
       menu.scrollTop = bottom - menu.clientHeight;
     }
-  }, [active, open]);
+  }, [active, listId, open]);
 
   const openAt = (index: number) => {
     setActive(Math.max(0, Math.min(options.length - 1, index)));
@@ -326,28 +328,38 @@ export function Select({
             ref={listRef}
             onKeyDown={handleKeyDown}
           >
-            {options.map((option, index) => (
-              <li
-                key={option.value}
-                id={`${listId}-${index}`}
-                role="option"
-                aria-selected={option.value === value}
-                className={`select__option ${
-                  index === active ? "is-active" : ""
-                }`}
-                onMouseEnter={() => setActive(index)}
-                onClick={() => commit(index)}
-              >
-                {option.icon}
-                <span>
-                  <span className="select__label">{option.label}</span>
-                  {option.hint && <small>{option.hint}</small>}
-                </span>
-                {option.value === value && (
-                  <Check size={14} aria-hidden="true" />
-                )}
-              </li>
-            ))}
+            {options.map((option, index) => {
+              const prevGroup = index > 0 ? options[index - 1]?.group : undefined;
+              const showGroup = Boolean(option.group && option.group !== prevGroup);
+              return (
+                <li key={option.value} className="select__entry" role="presentation">
+                  {showGroup && (
+                    <div className="select__group" aria-hidden="true">
+                      {option.group}
+                    </div>
+                  )}
+                  <div
+                    id={`${listId}-${index}`}
+                    role="option"
+                    aria-selected={option.value === value}
+                    className={`select__option ${
+                      index === active ? "is-active" : ""
+                    }`}
+                    onMouseEnter={() => setActive(index)}
+                    onClick={() => commit(index)}
+                  >
+                    {option.icon}
+                    <span>
+                      <span className="select__label">{option.label}</span>
+                      {option.hint && <small>{option.hint}</small>}
+                    </span>
+                    {option.value === value && (
+                      <Check size={14} aria-hidden="true" />
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>,
           document.body,
         )}

@@ -399,9 +399,9 @@ def test_moody_profile_matches_v4_v6_and_v7_checkpoints():
     from imago.moss_profiles import is_moody_v2_model, standard_moss_profile
 
     for name in (
-        "Moody-Moss-Mix-V4.1_00001__clean-fp8.safetensors",
-        "Moody-Moss-Mix-V6_00001__clean-int8_convrot.safetensors",
-        "Moody-Moss-Mix-V7.2_00001__clean-fp8.safetensors",
+        "moss_image/moss-moody-mix__v4.1-fp8.safetensors",
+        "moss_image/moss-moody-mix__v6-int8_convrot.safetensors",
+        "moss_image/moss-moody-mix__v7.2-fp8.safetensors",
     ):
         assert is_moody_v2_model(name)
         assert standard_moss_profile(name).profile_id == "moody-v2"

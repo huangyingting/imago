@@ -95,14 +95,13 @@ def test_performance_recorder_bounds_history_and_reports_quantiles():
         recorder.record("stage", "sampling", float("nan"))
 
 
-def test_equivalent_model_paths_and_legacy_lora_aliases_reuse_the_runtime():
-    old = "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors"
-    new = "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors"
-    first = Krea2Models(model_root="/data/ComfyUI/models/../models", loras=[(old, .5)])
-    second = Krea2Models(model_root="/data/ComfyUI/models", loras=[(new, .5)])
+def test_equivalent_model_paths_reuse_the_runtime():
+    lora = "krea2/image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors"
+    first = Krea2Models(model_root="/data/ComfyUI/models/../models", loras=[(lora, .5)])
+    second = Krea2Models(model_root="/data/ComfyUI/models", loras=[(lora, .5)])
     assert first == second
     assert first.dit_key == second.dit_key
-    assert first.loras == ((new, .5),)
+    assert first.loras == ((lora, .5),)
 
 
 def test_krea_model_switch_records_reuse_and_lora_changes(monkeypatch):

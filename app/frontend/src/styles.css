@@ -1424,6 +1424,25 @@ textarea:focus-visible {
   }
 }
 
+.select__entry {
+  list-style: none;
+}
+
+.select__group {
+  padding: 6px 10px 3px;
+  color: var(--muted);
+  font-size: var(--step-0);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.select__entry:not(:first-child) .select__group {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
 .select__option {
   display: flex;
   align-items: center;
@@ -2203,6 +2222,19 @@ textarea:focus-visible {
   font-size: var(--step-2);
   font-weight: var(--weight-semibold);
   letter-spacing: 0;
+}
+
+.composer__task-bar {
+  padding: 0 12px 10px;
+  flex: none;
+}
+
+.composer__task-bar .segmented {
+  width: 100%;
+}
+
+.composer__task-bar .segmented__option {
+  flex: 1;
 }
 
 .settings-phase-card {

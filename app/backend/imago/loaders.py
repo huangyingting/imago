@@ -2,10 +2,11 @@
 
 Loads supported checkpoints directly from a configurable model directory:
 
-* ``diffusion_models/*.safetensors`` -> :class:`SingleStreamDiT`
-  (keys are prefixed with ``model.diffusion_model.``)
-* ``vae/qwen_image_vae.safetensors`` -> :class:`WanVAE`
-* ``text_encoders/qwen3vl_4b_bf16.safetensors`` -> :class:`Krea2TextEncoder`
+* ``diffusion_models/<family>/*.safetensors`` -> family-scoped DiT checkpoints
+* ``loras/<family>/<collection>/*.safetensors`` -> family-scoped LoRA collections
+* ``controlnet/<family>/*.safetensors`` -> family-scoped ControlNet adapters
+* ``vae/qwen-image-16ch__bf16.safetensors`` -> :class:`WanVAE`
+* ``text_encoders/qwen3-vl-4b__bf16.safetensors`` -> :class:`Krea2TextEncoder`
 * ``upscale_models/*.pth`` -> a Spandrel image upscaler
 * ``restoration_models/*.pth`` -> a Spandrel same-resolution RGB model
 """
@@ -39,13 +40,6 @@ logger = logging.getLogger(__name__)
 COMFY_MODEL_ROOT = "/data/ComfyUI/models"
 ALTERNATE_MODEL_ROOT = "/data/imago/models"
 DEFAULT_MODEL_ROOT = os.environ.get("IMAGO_MODEL_ROOT", COMFY_MODEL_ROOT)
-# Durable submitted jobs can still contain paths from before this adapter moved.
-_QUEUED_LORA_PATH_ALIASES = {
-    "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors":
-        "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
-    "authorized-styles/kreakult__v2.0.0.safetensors":
-        "styles/kreakult__v2.0.0.safetensors",
-}
 
 
 @dataclass(frozen=True)
@@ -111,7 +105,7 @@ def normalize_model_root(model_root: str) -> str:
 
 
 def canonical_lora_name(name: str) -> str:
-    return _QUEUED_LORA_PATH_ALIASES.get(name, name)
+    return name
 
 
 def resolve_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT) -> str:
@@ -127,8 +121,6 @@ def resolve_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT) ->
                 if relative.split(os.sep, 1)[0] == kind:
                     return os.path.join(root, relative)
         return name
-    if kind == "loras":
-        name = canonical_lora_name(name)
     return os.path.join(root, kind, name)
 
 
@@ -227,11 +219,16 @@ def available_models(
 
 
 def available_krea2_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
-    """List only positively recognized Krea2 diffusion checkpoints."""
+    """List only positively recognized Krea2 diffusion checkpoints under ``diffusion_models/krea2/``."""
     from .bundles import checkpoint_family
 
     models = []
-    for name in available_models("diffusion_models", model_root):
+    for name in available_models("diffusion_models", model_root, recursive=True):
+        parts = name.split("/")
+        if len(parts) != 2 or parts[0].startswith((".", "_")):
+            continue
+        if parts[0] != "krea2":
+            continue
         if checkpoint_family(model_root, name) not in {None, "krea2"}:
             continue
         try:
@@ -686,31 +683,46 @@ def _apply_lora_collection_metadata(
 def available_lora_collections(
     model_root: str = DEFAULT_MODEL_ROOT,
 ) -> list[dict[str, Any]]:
-    """Load manifests from direct, non-reserved LoRA collection folders."""
+    """Load manifests from family-scoped ``loras/<family>/<collection>/`` folders."""
     lora_root = Path(normalize_model_root(model_root)) / "loras"
     collections: list[dict[str, Any]] = []
     try:
-        manifests = sorted(
-            (
-                directory / LORA_COLLECTION_MANIFEST
-                for directory in lora_root.iterdir()
-                if directory.is_dir()
-                and not directory.is_symlink()
-                and not directory.name.startswith((".", "_"))
-                and (directory / LORA_COLLECTION_MANIFEST).is_file()
-            ),
-            key=lambda path: path.as_posix().casefold(),
-        )
+        manifests: list[Path] = []
+        for family_dir in sorted(lora_root.iterdir(), key=lambda p: p.name.casefold()):
+            if (
+                not family_dir.is_dir()
+                or family_dir.is_symlink()
+                or family_dir.name.startswith((".", "_"))
+            ):
+                continue
+            for collection_dir in sorted(family_dir.iterdir(), key=lambda p: p.name.casefold()):
+                if (
+                    not collection_dir.is_dir()
+                    or collection_dir.is_symlink()
+                    or collection_dir.name.startswith((".", "_"))
+                ):
+                    continue
+                manifest = collection_dir / LORA_COLLECTION_MANIFEST
+                if manifest.is_file():
+                    manifests.append(manifest)
     except OSError:
         return []
     ids: set[str] = set()
     item_paths: set[str] = set()
     for manifest in manifests:
         try:
+            family_name = manifest.parent.parent.name
             collection = _parse_lora_collection(manifest, lora_root)
             metadata = manifest.with_name(LORA_COLLECTION_METADATA)
             if metadata.is_file():
                 _apply_lora_collection_metadata(metadata, collection)
+            collection["family"] = family_name
+            for item in collection["items"]:
+                declared = compatibility.lora_declared_families(item)
+                if family_name not in declared:
+                    raise ValueError(
+                        f"item {item['id']!r} in loras/{family_name}/ must declare family {family_name!r}"
+                    )
             if collection["id"] in ids:
                 raise ValueError(
                     f"collection id {collection['id']!r} is duplicated"
@@ -734,7 +746,7 @@ def lora_catalog_entries(
     names: Iterable[str],
     model_root: str = DEFAULT_MODEL_ROOT,
 ) -> dict[str, LoraCatalogEntry]:
-    """Return validated catalog entries without scanning unrelated folders."""
+    """Return validated catalog entries from ``loras/<family>/<collection>/<file>``."""
 
     lora_root = Path(normalize_model_root(model_root)) / "loras"
     requested_by_manifest: dict[Path, set[str]] = {}
@@ -742,12 +754,13 @@ def lora_catalog_entries(
         relative = Path(raw_name)
         if (
             relative.is_absolute()
-            or len(relative.parts) != 2
+            or len(relative.parts) != 3
             or relative.as_posix() != raw_name
             or relative.parts[0].startswith((".", "_"))
+            or relative.parts[1].startswith((".", "_"))
         ):
             continue
-        directory = lora_root / relative.parts[0]
+        directory = lora_root / relative.parts[0] / relative.parts[1]
         manifest = directory / LORA_COLLECTION_MANIFEST
         if directory.is_symlink() or not manifest.is_file():
             continue
@@ -836,7 +849,8 @@ def require_moss_lora(
     model_path_in_catalog = Path(path)
     manifest = model_path_in_catalog.parent / LORA_COLLECTION_MANIFEST
     if (
-        model_path_in_catalog.parent.parent == lora_root
+        model_path_in_catalog.parent.parent.parent == lora_root
+        and model_path_in_catalog.parent.parent.name == "moss_image"
         and manifest.is_file()
     ):
         collection = _parse_lora_collection(manifest, lora_root)
@@ -907,7 +921,8 @@ def require_krea2_lora(
     model_path_in_catalog = Path(path)
     manifest = model_path_in_catalog.parent / LORA_COLLECTION_MANIFEST
     if (
-        model_path_in_catalog.parent.parent == lora_root
+        model_path_in_catalog.parent.parent.parent == lora_root
+        and model_path_in_catalog.parent.parent.name == "krea2"
         and manifest.is_file()
     ):
         collection = _parse_lora_collection(manifest, lora_root)
@@ -1213,7 +1228,7 @@ def finalize_dit_quantization(model: torch.nn.Module, *, label: str = "Krea2") -
     )
 
 
-def load_vae(name: str = "qwen_image_vae.safetensors", device="cuda",
+def load_vae(name: str = "qwen-image-16ch__bf16.safetensors", device="cuda",
              dtype=torch.bfloat16, model_root: str = DEFAULT_MODEL_ROOT) -> WanVAE:
     path = require_model("vae", name, model_root, "image VAE")
     logger.info("loading vae %s", path)
@@ -1231,7 +1246,7 @@ def load_vae(name: str = "qwen_image_vae.safetensors", device="cuda",
 
 
 def load_text_encoder(
-    name: str = "qwen3vl_4b_bf16.safetensors",
+    name: str = "qwen3-vl-4b__bf16.safetensors",
     device="cuda",
     dtype=torch.bfloat16,
     model_root: str = DEFAULT_MODEL_ROOT,

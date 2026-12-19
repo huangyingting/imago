@@ -620,17 +620,19 @@ function compatibleSeed(value: unknown): string | null {
   }
 }
 
-function compatibleModel(value: unknown): string | null {
+function compatibleModel(value: unknown, maxParts = 2): string | null {
   if (typeof value !== "string") {
     return null;
   }
   const model = value.trim();
+  const parts = model.split("/");
   return model &&
     model.length <= 255 &&
     model !== "." &&
     model !== ".." &&
-    !model.includes("/") &&
-    !model.includes("\\")
+    !model.includes("\\") &&
+    parts.length <= maxParts &&
+    parts.every((part) => Boolean(part) && part !== "." && part !== "..")
     ? model
     : null;
 }
@@ -1515,7 +1517,7 @@ function validateLoras(
       name.length > 255 ||
       name.includes("\\") ||
       name.startsWith("/") ||
-      name.split("/").length > 2 ||
+      name.split("/").length > 3 ||
       name.split("/").some((part) => !part || part === "." || part === "..")
     ) {
       errors.loras = "Use a safe LoRA library identifier.";
@@ -2210,12 +2212,14 @@ export function validateGenerationForm(
   if (!model) {
     errors.model = "Select a model.";
   } else {
+    const modelParts = model.split("/");
     if (
       model.length > 255 ||
       model === "." ||
       model === ".." ||
-      model.includes("/") ||
-      model.includes("\\")
+      model.includes("\\") ||
+      modelParts.length > 2 ||
+      modelParts.some((part) => !part || part === "." || part === "..")
     ) {
       errors.model = "Use a checkpoint ID or filename, not a path.";
     } else {
@@ -2224,10 +2228,10 @@ export function validateGenerationForm(
   }
   const decodeVae = values.decodeVae?.trim() ?? "";
   if (decodeVae) {
-    if (moss) {
-      errors.decodeVae = "MOSS-Image-SFT uses its bundled FLUX.2 VAE.";
-    } else if (context.backend && !context.backend.backend_params.includes("decode_vae")) {
+    if (context.backend && !context.backend.backend_params.includes("decode_vae")) {
       errors.decodeVae = `${context.backend.display_name} does not support a separate decode VAE.`;
+    } else if (moss && !decodeVae.toLowerCase().includes("flux2")) {
+      errors.decodeVae = "MOSS-Image-SFT uses a FLUX.2 VAE.";
     } else if (
       decodeVae.length > 255 ||
       decodeVae === "." ||
@@ -2236,6 +2240,12 @@ export function validateGenerationForm(
       decodeVae.includes("\\")
     ) {
       errors.decodeVae = "Use a checkpoint ID or filename, not a path.";
+    } else if (
+      context.backend?.decode_vaes &&
+      context.backend.decode_vaes.length > 0 &&
+      !context.backend.decode_vaes.includes(decodeVae)
+    ) {
+      errors.decodeVae = `${context.backend.display_name} does not support this decode VAE.`;
     } else {
       params.decode_vae = decodeVae;
     }

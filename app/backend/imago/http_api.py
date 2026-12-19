@@ -457,10 +457,18 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     diffusion_models = available_generation_models(cfg.model_root)
     from .backends.descriptors import composer_for_model
     from .backends.registry import descriptor_for
-    from .bundles import backend_for_model
+    from .bundles import backend_for_model, declared_bundles
+    from .model_layout import (
+        FAMILY_LABELS,
+        FAMILY_ORDER,
+        filter_decode_vaes,
+        parse_checkpoint_display,
+    )
     from .moss_profiles import standard_moss_profile
     from .planning import capabilities_for
 
+    declared_names = {bundle.model: bundle.name for bundle in declared_bundles()}
+    decode_vaes = available_models("vae", cfg.model_root)
     model_backends = {}
     for model in diffusion_models:
         backend_id = backend_for_model(cfg.model_root, model)
@@ -481,8 +489,22 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             if contract.slot == "denoise"
         }
         descriptor = descriptor_for(backend_id)
+        model_label, model_badge = parse_checkpoint_display(
+            model,
+            family=descriptor.family,
+            declared_name=declared_names.get(model),
+        )
+        model_decode_vaes = (
+            filter_decode_vaes(decode_vaes, descriptor.latent_arch)
+            if "decode_vae" in descriptor.backend_params and descriptor.latent_arch
+            else []
+        )
         model_backend = {
             **descriptor.as_json(),
+            "model_label": model_label,
+            "model_badge": model_badge,
+            "family_label": FAMILY_LABELS.get(descriptor.family, descriptor.display_name),
+            "decode_vaes": model_decode_vaes,
             "composer": composer_for_model(descriptor, model),
             "capabilities": list(contracts),
             "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
@@ -505,7 +527,14 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                     profile.megapixels, profile.multiple,
                 )
         model_backends[model] = model_backend
-    decode_vaes = available_models("vae", cfg.model_root)
+    diffusion_models = sorted(
+        diffusion_models,
+        key=lambda m: (
+            FAMILY_ORDER.get(model_backends[m]["family"], 99),
+            model_backends[m]["model_label"].casefold(),
+            m.casefold(),
+        ),
+    )
     structure_control_models_by_mode = {
         mode: [
             model

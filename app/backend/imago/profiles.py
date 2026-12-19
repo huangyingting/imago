@@ -92,22 +92,22 @@ _BASE_VALUES = {
     "prompt-adherence-text-scale": 1.0,
     "negative-guidance-strength": 0.0,
     "negative-guidance-steps": 5,
-    "dit-model": "moodyKrea2Mix_v50BF16.safetensors",
-    "text-encoder-model": "qwen3vl_4b_bf16.safetensors",
-    "vae": "qwen_image_vae.safetensors",
+    "dit-model": "krea2/krea2-moody-mix__v5.0-bf16.safetensors",
+    "text-encoder-model": "qwen3-vl-4b__bf16.safetensors",
+    "vae": "qwen-image-16ch__bf16.safetensors",
     "fp8-backend": "auto",
     "int8-backend": "auto",
     "loras": [
         {
             "name": (
-                "styles/"
+                "krea2/styles/"
                 "krea2-atmospheric-photography__v1.0.0.safetensors"
             ),
             "strength": 0.5,
         },
     ],
     "visual-relay-mode": "off",
-    "visual-relay-control": "krea2-depth-control-lora__21889413.safetensors",
+    "visual-relay-control": "krea2/krea2-depth-control-lora__21889413.safetensors",
     "visual-relay-depth-model": "Depth-Anything-V2-Large-hf__7581137e",
     "visual-relay-source-prefix": DEFAULT_SOURCE_PREFIX,
     "visual-relay-target-prefix": DEFAULT_TARGET_PREFIX,
@@ -160,7 +160,7 @@ _IDENTITY_EDIT = {
     "scheduler": "simple",
     "loras": [],
     "edit-lora": (
-        "_internal/conradlocke-identity-edit__v1.2.0.safetensors"
+        "_internal/krea2/conradlocke-identity-edit__v1.2.0.safetensors"
     ),
     "edit-lora-strength": 1.0,
     "edit-subject-boost": 1.0,
@@ -181,7 +181,7 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
             description="PornMaster MOSS V2 easy T2I 25-step compatibility recipe",
             values={
                 **_BASE_VALUES,
-                "dit-model": "PornMaster_Moss_MIX_V2_int8_convrot.safetensors",
+                "dit-model": "moss_image/moss-pornmaster__v2-int8_convrot.safetensors",
                 "megapixels": 1.0,
                 "multiple-of": 16,
                 "steps": 25,
@@ -199,7 +199,7 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
             description="Moody MOSS V4.1 single-pass V2 compatibility recipe",
             values={
                 **_BASE_VALUES,
-                "dit-model": "Moody-Moss-Mix-V4.1_00001__clean-fp8.safetensors",
+                "dit-model": "moss_image/moss-moody-mix__v4.1-fp8.safetensors",
                 "megapixels": 3.0,
                 "multiple-of": 32,
                 "steps": 25,
@@ -290,7 +290,7 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
             values={
                 **_BASE_VALUES,
                 "visual-relay-mode": "fast",
-                "dit-model": "moodyKrea2Mix_v70BF16.safetensors",
+                "dit-model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
                 "loras": [],
             },
         ),

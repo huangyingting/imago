@@ -75,9 +75,11 @@ export function GenerationControls({
   const modelChoices = options?.models ?? [];
   const rawDecodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
   const decodeVaeChoices =
-    backend?.family === "moss_image"
-      ? rawDecodeVaeChoices.filter((name) => name.toLowerCase().includes("flux2"))
-      : rawDecodeVaeChoices;
+    backend?.decode_vaes && backend.decode_vaes.length > 0
+      ? backend.decode_vaes
+      : backend?.family === "moss_image"
+        ? rawDecodeVaeChoices.filter((name) => name.toLowerCase().includes("flux2"))
+        : rawDecodeVaeChoices;
   const modelHint = options
     ? c(modelChoices.length === 1
       ? "{count} base model is available on this machine."
@@ -141,10 +143,17 @@ export function GenerationControls({
             describedBy={description("model", errorFor("model"), modelHint)}
             value={values.model}
             onChange={(value) => onFieldChange("model", value)}
-            options={modelChoices.map((name) => ({
-              value: name, label: name.replace(/\.[^.]+$/, ""),
-              hint: /\.[^.]+$/.exec(name)?.[0],
-            }))}
+            options={modelChoices.map((name) => {
+              const meta = options.model_backends?.[name];
+              const fallbackStem = name.split("/").pop()?.replace(/\.[^.]+$/, "") ?? name;
+              const fallbackExt = /\.[^.]+$/.exec(name)?.[0];
+              return {
+                value: name,
+                label: meta?.model_label || fallbackStem,
+                hint: meta?.model_badge || fallbackExt,
+                group: meta?.family_label,
+              };
+            })}
           />
         ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
       </Field>
@@ -304,8 +313,11 @@ export function GenerationControls({
               onChange={(value) => onFieldChange("decodeVae", value)}
               options={decodeVaeChoices.map((name) => ({
                 value: name,
-                label: name === "qwen_image_vae.safetensors"
-                  ? c("Qwen Image VAE (recommended)") : name.replace(/\.[^.]+$/, ""),
+                label: name === "qwen-image-16ch__bf16.safetensors"
+                  ? c("Qwen Image VAE (recommended)")
+                  : name === "flux2-vae__f32.safetensors"
+                    ? "FLUX.2 VAE (full)"
+                    : name.replace(/\.[^.]+$/, ""),
                 hint: /\.[^.]+$/.exec(name)?.[0],
               }))}
             />

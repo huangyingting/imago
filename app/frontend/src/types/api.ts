@@ -428,6 +428,11 @@ export interface RefineDefaults {
 export interface ModelBackend {
   id: string;
   family: string;
+  family_label?: string;
+  model_label?: string;
+  model_badge?: string;
+  latent_arch?: string;
+  decode_vaes?: string[];
   variant: string;
   display_name: string;
   tasks: string[];

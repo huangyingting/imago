@@ -549,14 +549,14 @@ def test_service_profiles_are_canonical_and_composed(capsys):
     assert shown["settings"]["loras"] == [
         {
             "name": (
-                "styles/"
+                "krea2/styles/"
                 "krea2-atmospheric-photography__v1.0.0.safetensors"
             ),
             "strength": 0.5,
         }
     ]
     assert shown["identity_edit_layer"]["edit-lora"] == (
-        "_internal/conradlocke-identity-edit__v1.2.0.safetensors"
+        "_internal/krea2/conradlocke-identity-edit__v1.2.0.safetensors"
     )
     assert shown["identity_edit_layer"]["edit-subject-boost"] == 1.0
     assert shown["identity_edit_layer"]["edit-scene-boost"] == 1.0
@@ -565,7 +565,7 @@ def test_service_profiles_are_canonical_and_composed(capsys):
     relay = json.loads(capsys.readouterr().out)
     assert relay["settings"]["visual-relay-mode"] == "fast"
     assert relay["settings"]["dit-model"] == (
-        "moodyKrea2Mix_v70BF16.safetensors"
+        "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
     )
     assert relay["settings"]["sampler"] == "er_sde"
     assert relay["settings"]["scheduler"] == "simple"
@@ -1735,7 +1735,7 @@ def test_source_file_profile_replaces_recipe_pipeline_and_keeps_operations(
     assert result.pipeline_profile == "visual-relay-4k"
     assert result.profile_revision == 1
     assert result.visual_relay_mode == "fast"
-    assert result.dit_model_name == "moodyKrea2Mix_v70BF16.safetensors"
+    assert result.dit_model_name == "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
     assert result.steps == 8
     assert result.sampler_name == "er_sde"
     assert result.resolve_lora_entries() == []

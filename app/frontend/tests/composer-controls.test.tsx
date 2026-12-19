@@ -514,6 +514,18 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector("#edit-resolution")).not.toBeNull();
     expect(harness.container.querySelector("#edit-canvas-size")).not.toBeNull();
     expect(harness.container.querySelector("#edit-transparent-png")).not.toBeNull();
+
+    // Task mode switcher switches directly to Cutout (remove_background) and back to Text to image.
+    const taskButtons = [...harness.container.querySelectorAll<HTMLButtonElement>("#task-mode button")];
+    expect(taskButtons.length).toBe(3);
+    await harness.act(async () => {
+      taskButtons[2].click();
+    });
+    expect(harness.container.querySelector("#edit-mode")?.textContent).toContain("Remove background");
+    await harness.act(async () => {
+      taskButtons[0].click();
+    });
+    expect(harness.container.querySelector("#edit-source")).toBeNull();
     harness.unmount();
   });
 

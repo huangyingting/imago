@@ -20,8 +20,8 @@ from imago.validation import validate_models, validate_settings
 
 MODEL_NAME = "moss_image_sft"
 DMD_NAME = "moss_image_sft_dmd"
-MOODY_V2_NAME = "Moody-Moss-Mix-V4.1_00001__clean-fp8.safetensors"
-PORNMASTER_V2_NAME = "PornMaster_Moss_MIX_V2_int8_convrot.safetensors"
+MOODY_V2_NAME = "moss_image/moss-moody-mix__v4.1-fp8.safetensors"
+PORNMASTER_V2_NAME = "moss_image/moss-pornmaster__v2-int8_convrot.safetensors"
 
 
 def install_shared_bundle(root, bundle_id):
@@ -56,7 +56,7 @@ def shared_bundle(tmp_path):
 
 @pytest.fixture
 def shared_dmd_bundle(shared_bundle):
-    return install_shared_bundle(shared_bundle.parents[1], "moss-image-sft-dmd")
+    return install_shared_bundle(shared_bundle.parents[2], "moss-image-sft-dmd")
 
 
 def moss_config(**updates):
@@ -71,13 +71,13 @@ def moss_config(**updates):
 
 
 def test_moss_bundle_catalog_and_preflight_do_not_require_krea_weights(shared_bundle):
-    root = str(shared_bundle.parents[1])
+    root = str(shared_bundle.parents[2])
     cfg = moss_config(model_root=root)
     assert loaders.available_generation_models(root) == [MODEL_NAME]
     assert loaders.require_generation_model(MODEL_NAME, root) == str(shared_bundle)
     validate_settings(cfg)
     validate_models(cfg)
-    (shared_bundle.parents[1] / "vae/moss_image_flux2/diffusion_pytorch_model.safetensors").unlink()
+    (shared_bundle.parents[2] / "vae/flux2-vae__moss-slim/diffusion_pytorch_model.safetensors").unlink()
     assert loaders.available_generation_models(root) == []
     with pytest.raises(FileNotFoundError, match="MOSS model bundle is incomplete"):
         validate_models(cfg)
@@ -86,7 +86,7 @@ def test_moss_bundle_catalog_and_preflight_do_not_require_krea_weights(shared_bu
 @pytest.mark.parametrize("name", ["MOSS-Image-SFT", "MOSS-Image-SFT-8-steps-dmd"])
 def test_old_model_names_are_not_supported_aliases(shared_dmd_bundle, name):
     with pytest.raises(FileNotFoundError):
-        loaders.require_generation_model(name, str(shared_dmd_bundle.parents[1]))
+        loaders.require_generation_model(name, str(shared_dmd_bundle.parents[2]))
 
 
 @pytest.mark.parametrize("shard", ["../outside.safetensors", "missing.safetensors"])
@@ -94,7 +94,7 @@ def test_moss_rejects_undeclared_shards(shared_bundle, shard):
     index = shared_bundle / "diffusion_pytorch_model.safetensors.index.json"
     index.write_text(json.dumps({"weight_map": {"x": shard}}))
     with pytest.raises(ValueError, match="shard path"):
-        loaders.require_generation_model(MODEL_NAME, str(shared_bundle.parents[1]))
+        loaders.require_generation_model(MODEL_NAME, str(shared_bundle.parents[2]))
 
 
 @pytest.mark.parametrize(
@@ -130,8 +130,8 @@ def test_moss_plan_and_job_defaults_are_model_specific():
     assert (plan.render.denoise.steps, plan.render.denoise.cfg) == (50, 3)
     assert plan.render.denoise.program_id == "moss-image"
     assert plan.render.foundation.model == MODEL_NAME
-    assert plan.render.foundation.text_encoder == "moss_image_qwen35_9b"
-    assert plan.render.foundation.vae == plan.render.foundation.decode_vae == "moss_image_flux2"
+    assert plan.render.foundation.text_encoder == "qwen3.5-9b__bf16"
+    assert plan.render.foundation.vae == plan.render.foundation.decode_vae == "flux2-vae__moss-slim"
     assert not plan.render.foundation.static_adapters
     assert "decode_vae" not in JobParameters.effective_json(cfg)
     with pytest.raises(InvalidJobRequest, match="sampler=euler"):
@@ -143,7 +143,7 @@ def test_moss_plan_and_job_defaults_are_model_specific():
 
 
 def test_dmd_catalog_requires_adapter_and_complete_official_base(shared_dmd_bundle, shared_bundle):
-    root = str(shared_bundle.parents[1])
+    root = str(shared_bundle.parents[2])
     assert set(loaders.available_generation_models(root)) == {
         MODEL_NAME, DMD_NAME,
     }
@@ -154,11 +154,12 @@ def test_dmd_catalog_requires_adapter_and_complete_official_base(shared_dmd_bund
     assert not (shared_bundle.parent / DMD_NAME).exists()
     assert loaders.require_generation_model(DMD_NAME, root) == str(shared_bundle)
     adapter = models.adapters[0][0]
-    assert adapter.parent.name == "_internal"
+    assert adapter.parent.parent.name == "_internal"
+    assert adapter.parent.name == "moss_image"
     adapter.unlink()
     assert loaders.available_generation_models(root) == [MODEL_NAME]
     adapter.write_bytes(b"test adapter")
-    (shared_bundle.parents[1] / "vae/moss_image_flux2/diffusion_pytorch_model.safetensors").unlink()
+    (shared_bundle.parents[2] / "vae/flux2-vae__moss-slim/diffusion_pytorch_model.safetensors").unlink()
     assert loaders.available_generation_models(root) == []
 
 
@@ -168,10 +169,10 @@ def test_dmd_family_switch_defaults_and_metadata():
     assert (dmd.steps, dmd.cfg, dmd.negative_prompt) == (8, 1, "")
     plan = resolve_execution_plan(dmd)
     assert plan.render.denoise.program_id == "moss-image-dmd-8"
-    assert plan.render.foundation.text_encoder == "moss_image_qwen35_9b"
+    assert plan.render.foundation.text_encoder == "qwen3.5-9b__bf16"
     assert "decode_vae" not in JobParameters.effective_json(dmd)
     manifest = build_generation_manifest(dmd, "a poster", 1024, 1024, execution_plan=plan)
-    assert manifest["models"]["decode_vae"] == "moss_image_flux2"
+    assert manifest["models"]["decode_vae"] == "flux2-vae__moss-slim"
     protocol = manifest["base"]["moss_image"]
     assert protocol["uncond_skip_layers"] == []
     assert protocol["distillation"]["revision"] == "f95df83b5e90ae91ea412434b3f9b7f1c8c6314f"
@@ -237,8 +238,8 @@ def test_dmd_rejects_incomplete_or_mismatched_adapters_before_mutation():
 def test_moss_metadata_records_actual_components_and_sampling_protocol():
     cfg = moss_config()
     manifest = build_generation_manifest(cfg, "a poster", 1024, 1024)
-    assert manifest["models"]["text_encoder"] == "moss_image_qwen35_9b"
-    assert manifest["models"]["decode_vae"] == "moss_image_flux2"
+    assert manifest["models"]["text_encoder"] == "qwen3.5-9b__bf16"
+    assert manifest["models"]["decode_vae"] == "flux2-vae__moss-slim"
     assert manifest["base"]["moss_image"]["uncond_skip_layers"] == [22]
     assert manifest["base"]["moss_image"]["shift"] == 5
 
@@ -292,8 +293,8 @@ def test_recipes_report_ambiguous_moss_variants_as_invalid_settings(shared_bundl
     directory = shared_bundle.parent / "undeclared_variant"
     directory.mkdir()
     (directory / "config.json").write_text(json.dumps({"_class_name": "MOSSImageTransformer"}))
-    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
-    params = {**JobParameters.effective_json(cfg), "model": directory.name}
+    cfg = moss_config(model_root=str(shared_bundle.parents[2]))
+    params = {**JobParameters.effective_json(cfg), "model": f"moss_image/{directory.name}"}
     with pytest.raises(InvalidRecipeRequest, match="variant is unknown"):
         normalize_settings({"params": params}, cfg)
 
@@ -301,7 +302,7 @@ def test_recipes_report_ambiguous_moss_variants_as_invalid_settings(shared_bundl
 def test_moss_cache_preserves_models_until_memory_pressure(shared_bundle):
     from imago.residency import MemoryReservation, ResidencyManager
 
-    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
+    cfg = moss_config(model_root=str(shared_bundle.parents[2]))
     manager = ResidencyManager(budget_bytes=32)
     backend = MossBackend(residency=manager)
     plan = resolve_execution_plan(cfg)
@@ -322,7 +323,7 @@ def test_moss_cache_preserves_models_until_memory_pressure(shared_bundle):
 def test_native_cache_identity_covers_every_shard_config_and_managed_adapter(shared_dmd_bundle):
     cfg = moss_config(
         dit_model_name=DMD_NAME, steps=8, cfg=1,
-        model_root=str(shared_dmd_bundle.parents[1]),
+        model_root=str(shared_dmd_bundle.parents[2]),
     )
     plan = resolve_execution_plan(cfg)
     environment = RuntimeEnvironment.from_config(cfg)
@@ -385,7 +386,7 @@ def test_moss_token_limit_rejects_instead_of_truncating_layout(shared_bundle):
             assert "truncation" not in kwargs
             return Tokens(input_ids=torch.ones(1, 4097))
 
-    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
+    cfg = moss_config(model_root=str(shared_bundle.parents[2]))
     pipe = MossRuntime(model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg)))
     pipe._tokenizer = Tokenizer()
     pipe._text_encoder = object()
@@ -510,15 +511,15 @@ def single_file_checkpoint(path, *, fused=True, quantized=False, fp8=None, prefi
 def test_moody_v2_profile_is_filename_specific_and_keeps_other_finetunes_official(shared_bundle):
     assert is_moody_v2_model(MOODY_V2_NAME)
     assert is_moody_v2_model(
-        r"converted\Moody-Moss-Mix-V4.1_00001__clean-int8_convrot.safetensors"
+        r"converted\moss_image/moss-moody-mix__v4.1-int8_convrot.safetensors"
     )
     assert not is_moody_v2_model("custom_checkpoint.safetensors")
 
-    path = shared_bundle.parent / MOODY_V2_NAME
+    path = shared_bundle.parents[1] / MOODY_V2_NAME
     single_file_checkpoint(path, shared=True)
     cfg = moss_config(
-        model_root=str(shared_bundle.parents[1]),
-        dit_model_name=path.name,
+        model_root=str(shared_bundle.parents[2]),
+        dit_model_name=MOODY_V2_NAME,
         steps=25,
         sampler_name="euler",
         scheduler="beta",
@@ -539,7 +540,7 @@ def test_moody_v2_profile_is_filename_specific_and_keeps_other_finetunes_officia
     assert manifest["base"]["moss_image"]["uncond_skip_layers"] == []
 
     options = http_api._composer_options(cfg)
-    backend = options["model_backends"][path.name]
+    backend = options["model_backends"][MOODY_V2_NAME]
     assert (
         backend["sampling_profile"],
         backend["default_steps"],
@@ -563,11 +564,11 @@ def test_moody_v2_profile_is_filename_specific_and_keeps_other_finetunes_officia
 def test_moody_v2_rejects_settings_from_the_official_moss_profile(
     shared_bundle, updates, message,
 ):
-    path = shared_bundle.parent / MOODY_V2_NAME
+    path = shared_bundle.parents[1] / MOODY_V2_NAME
     single_file_checkpoint(path, shared=True)
     cfg = moss_config(
-        model_root=str(shared_bundle.parents[1]),
-        dit_model_name=path.name,
+        model_root=str(shared_bundle.parents[2]),
+        dit_model_name=MOODY_V2_NAME,
         steps=25,
         scheduler="beta",
         width=1_344,
@@ -578,10 +579,10 @@ def test_moody_v2_rejects_settings_from_the_official_moss_profile(
 
 
 def test_selecting_moody_v2_applies_its_defaults_and_restores_them_after_two_pass(shared_bundle):
-    path = shared_bundle.parent / MOODY_V2_NAME
+    path = shared_bundle.parents[1] / MOODY_V2_NAME
     single_file_checkpoint(path, shared=True)
-    base = moss_config(model_root=str(shared_bundle.parents[1]))
-    selected = JobParameters(model=path.name).apply_recipe(base, "portrait")
+    base = moss_config(model_root=str(shared_bundle.parents[2]))
+    selected = JobParameters(model=MOODY_V2_NAME).apply_recipe(base, "portrait")
     assert (
         selected.steps,
         selected.cfg,
@@ -607,7 +608,7 @@ def test_selecting_moody_v2_applies_its_defaults_and_restores_them_after_two_pas
 
 
 def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle):
-    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
+    cfg = moss_config(model_root=str(shared_bundle.parents[2]))
     pipe = MossRuntime(model_config(
         RuntimeEnvironment.from_config(cfg),
         resolve_execution_plan(cfg),
@@ -650,15 +651,15 @@ def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle)
 def test_pornmaster_v2_profile_matches_easy_t2i_workflow(shared_bundle):
     assert is_pornmaster_v2_model(PORNMASTER_V2_NAME)
     assert is_pornmaster_v2_model(
-        r"moss\PornMaster_Moss_MIX_V2_int8_convrot.safetensors"
+        r"moss\moss_image/moss-pornmaster__v2-int8_convrot.safetensors"
     )
     assert not is_pornmaster_v2_model("pornmasterKrea2_v25Turbo_bf16.safetensors")
 
-    path = shared_bundle.parent / PORNMASTER_V2_NAME
+    path = shared_bundle.parents[1] / PORNMASTER_V2_NAME
     single_file_checkpoint(path, quantized=True, shared=True)
     cfg = moss_config(
-        model_root=str(shared_bundle.parents[1]),
-        dit_model_name=path.name,
+        model_root=str(shared_bundle.parents[2]),
+        dit_model_name=PORNMASTER_V2_NAME,
         steps=25,
         cfg=2.5,
         sampler_name="er_sde",
@@ -682,7 +683,7 @@ def test_pornmaster_v2_profile_matches_easy_t2i_workflow(shared_bundle):
     assert protocol["uncond_skip_layers"] == [22]
     assert protocol["uncond_skip_percent_range"] == [0.0, 0.5]
 
-    backend = http_api._composer_options(cfg)["model_backends"][path.name]
+    backend = http_api._composer_options(cfg)["model_backends"][PORNMASTER_V2_NAME]
     assert (
         backend["sampling_profile"],
         backend["default_steps"],
@@ -708,10 +709,10 @@ def test_pornmaster_v2_profile_matches_easy_t2i_workflow(shared_bundle):
 def test_pornmaster_v2_rejects_incompatible_sampling(
     shared_bundle, updates, message,
 ):
-    path = shared_bundle.parent / PORNMASTER_V2_NAME
+    path = shared_bundle.parents[1] / PORNMASTER_V2_NAME
     single_file_checkpoint(path, quantized=True, shared=True)
     cfg = moss_config(
-        model_root=str(shared_bundle.parents[1]),
+        model_root=str(shared_bundle.parents[2]),
         dit_model_name=PORNMASTER_V2_NAME,
         steps=25,
         cfg=2.5,
@@ -727,7 +728,7 @@ def test_pornmaster_v2_rejects_incompatible_sampling(
 def test_pornmaster_v2_uses_simple_sigmas_er_sde_and_early_negative_skip(shared_bundle, monkeypatch):
     from imago import sampling
 
-    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
+    cfg = moss_config(model_root=str(shared_bundle.parents[2]))
     pipe = MossRuntime(model_config(
         RuntimeEnvironment.from_config(cfg),
         resolve_execution_plan(cfg),
@@ -943,31 +944,32 @@ def test_fp8_explicit_unsupported_backend_does_not_silently_convert(tmp_path, ba
 def test_single_file_finetune_uses_shared_assets_in_catalog_preflight_and_metadata(shared_bundle, quantization):
     from imago.bundles import backend_for_model
 
-    path = shared_bundle.parent / "custom_checkpoint.safetensors"
+    model_id = "moss_image/custom_checkpoint.safetensors"
+    path = shared_bundle.parents[1] / model_id
     single_file_checkpoint(
         path, quantized=quantization == "int8",
         fp8="scalar" if quantization == "fp8" else None, shared=True,
     )
-    root = str(shared_bundle.parents[1])
-    assert backend_for_model(root, path.name) == "moss_image"
-    assert path.name in loaders.available_generation_models(root)
-    assert loaders.require_generation_model(path.name, root) == str(path)
-    cfg = JobParameters(model=path.name).apply_recipe(moss_config(model_root=root), "A geometric poster")
+    root = str(shared_bundle.parents[2])
+    assert backend_for_model(root, model_id) == "moss_image"
+    assert model_id in loaders.available_generation_models(root)
+    assert loaders.require_generation_model(model_id, root) == str(path)
+    cfg = JobParameters(model=model_id).apply_recipe(moss_config(model_root=root), "A geometric poster")
     validate_models(cfg)
     plan = resolve_execution_plan(cfg)
     models = model_config(RuntimeEnvironment.from_config(cfg), plan)
-    assert plan.render.foundation.model == path.name
+    assert plan.render.foundation.model == model_id
     assert models.dit == path
     assert models.int8_backend == "auto"
     assert models.fp8_backend == "auto"
     converted_cfg = replace(cfg, fp8_backend="convert")
     converted = model_config(RuntimeEnvironment.from_config(converted_cfg), resolve_execution_plan(converted_cfg))
     assert converted.fp8_backend == "convert" and converted != models
-    assert models.text_encoder == shared_bundle.parents[1] / "text_encoders/moss_image_qwen35_9b"
+    assert models.text_encoder == shared_bundle.parents[2] / "text_encoders/qwen3.5-9b__bf16"
     assert models.adapters == ()
     manifest = build_generation_manifest(cfg, cfg.prompt, 32, 32, execution_plan=plan)
-    assert manifest["models"]["diffusion"] == path.name
-    assert manifest["model_bundle"]["id"] == f"local:{path.name}"
+    assert manifest["models"]["diffusion"] == model_id
+    assert manifest["model_bundle"]["id"] == f"local:{model_id}"
     assert manifest["model_bundle"]["declared"] is False
     assert manifest["backend"]["family"] == "moss_image"
     assert "distillation" not in manifest["base"]["moss_image"]
@@ -976,19 +978,20 @@ def test_single_file_finetune_uses_shared_assets_in_catalog_preflight_and_metada
     assert "decode_vae" not in normalized["params"]
     for shard in shared_bundle.glob("*.safetensors"):
         shard.unlink()
-    assert loaders.available_generation_models(root) == [path.name]
+    assert loaders.available_generation_models(root) == [model_id]
     validate_models(cfg)
     path.unlink()
-    assert path.name not in loaders.available_generation_models(root)
+    assert model_id not in loaders.available_generation_models(root)
 
 
 def test_single_file_catalog_rejects_architectures_incompatible_with_shared_components(shared_bundle):
-    path = shared_bundle.parent / "incompatible_checkpoint.safetensors"
+    model_id = "moss_image/incompatible_checkpoint.safetensors"
+    path = shared_bundle.parents[1] / model_id
     single_file_checkpoint(path)
-    root = str(shared_bundle.parents[1])
-    assert path.name not in loaders.available_generation_models(root)
+    root = str(shared_bundle.parents[2])
+    assert model_id not in loaders.available_generation_models(root)
     with pytest.raises(ValueError, match="incompatible with the shared"):
-        loaders.require_generation_model(path.name, root)
+        loaders.require_generation_model(model_id, root)
 
 
 @pytest.mark.parametrize("corruption", ["missing", "shape", "unmarked", "duplicate"])
@@ -1083,7 +1086,7 @@ def test_moss_schedule_matches_official_v2_grid():
 
 
 def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(shared_bundle):
-    cfg = moss_config(model_root=str(shared_bundle.parents[1]), dtype=torch.bfloat16)
+    cfg = moss_config(model_root=str(shared_bundle.parents[2]), dtype=torch.bfloat16)
     pipe = MossRuntime(model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg)))
     calls = []
 
@@ -1109,7 +1112,7 @@ def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(shared_bundle):
 
 
 def test_moss_decode_undoes_flux2_normalization_and_patch_packing(shared_bundle, monkeypatch):
-    cfg = moss_config(model_root=str(shared_bundle.parents[1]))
+    cfg = moss_config(model_root=str(shared_bundle.parents[2]))
     pipe = MossRuntime(model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg)))
     packed = torch.arange(128 * 2 * 3, dtype=torch.float32).reshape(1, 128, 2, 3)
     monkeypatch.setattr(torch, "randn", lambda *args, **kwargs: packed.clone())
