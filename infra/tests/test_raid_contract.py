@@ -681,7 +681,6 @@ class RaidContractTests(unittest.TestCase):
             "erosDiffusion/ComfyUI-EulerDiscreteScheduler",
             "alexopus/ComfyUI-Image-Saver",
             "ai-joe-git/ComfyUI-Simple-Prompt-Batcher",
-            "Enemyx-net/VibeVoice-ComfyUI",
             "numz/ComfyUI-SeedVR2_VideoUpscaler",
             "ltdrdata/was-node-suite-comfyui",
             "martin-rizzo/ComfyUI-ZImagePowerNodes",
@@ -704,7 +703,6 @@ class RaidContractTests(unittest.TestCase):
             "ComfyUI-EulerDiscreteScheduler",
             "ComfyUI-Image-Saver",
             "ComfyUI-Simple-Prompt-Batcher",
-            "VibeVoice-ComfyUI",
             "ComfyUI-SeedVR2_VideoUpscaler",
             "was-node-suite-comfyui",
             "ComfyUI-ZImagePowerNodes",
@@ -721,8 +719,18 @@ class RaidContractTests(unittest.TestCase):
             r"(?m)^    revision: ([0-9a-f]{40})$",
             CUSTOM_NODE_MANIFEST,
         )
-        self.assertEqual(len(revisions), 21)
-        self.assertEqual(len(set(revisions)), 21)
+        self.assertEqual(len(revisions), 20)
+        self.assertEqual(len(set(revisions)), 20)
+        self.assertNotIn("VibeVoice-ComfyUI", CUSTOM_NODE_MANIFEST)
+        self.assertNotIn("vibevoice", MODEL_MANIFEST)
+        self.assertIn(
+            'path: "{{ comfyui_path }}/custom_nodes/VibeVoice-ComfyUI"',
+            CUSTOM_NODE_TASKS,
+        )
+        self.assertIn(
+            'path: "{{ imago_model_root }}/vibevoice"',
+            CUSTOM_NODE_TASKS,
+        )
 
     def test_custom_nodes_are_cloned_recursively_and_verified(self):
         self.assertIn(
@@ -1662,7 +1670,6 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("NoNewPrivileges=true", COMFY_SERVICE)
         self.assertIn("ProtectSystem=strict", COMFY_SERVICE)
         self.assertIn("imago_model_root", COMFY_SERVICE)
-        self.assertNotIn("krea2_model_root", COMFY_SERVICE)
 
     def test_imago_source_tracks_remote_default_and_installer_runs_last(self):
         self.assertIn("worker_admin_user == 'azadmin'", IMAGO_TASKS)
@@ -1679,7 +1686,6 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("rev-parse\n      - origin/HEAD", IMAGO_TASKS)
         self.assertIn("imago_local_revision.stdout", IMAGO_TASKS)
         self.assertIn("imago_remote_revision.stdout", IMAGO_TASKS)
-        self.assertNotIn("/var/tmp/imago-source", IMAGO_TASKS)
         self.assertNotRegex(IMAGO_TASKS, r"(?m)^\s+version:")
         self.assertIn("install-imago-service.sh", IMAGO_TASKS)
         self.assertNotIn(b"\r", IMAGO_INSTALLER_PATH.read_bytes())

@@ -74,9 +74,8 @@ def _dynamic_per_row_quantize(inputs: Tensor, dtype: torch.dtype) -> tuple[Tenso
     maximum = torch.finfo(dtype).max
     row_max = inputs.float().abs().amax(dim=1, keepdim=True)
     scale = torch.where(row_max > 0, row_max / maximum, torch.ones_like(row_max))
-    compute_scale = scale.to(inputs.dtype)
-    quantized = (inputs / compute_scale).clamp(-maximum, maximum).to(dtype)
-    return quantized, compute_scale.float()
+    quantized = (inputs.float() / scale).clamp(-maximum, maximum).to(dtype)
+    return quantized, scale
 
 
 class NativeFP8Linear(nn.Module):

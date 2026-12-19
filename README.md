@@ -40,7 +40,6 @@ Azure Function package. Sharing a local environment does not combine those
 production artifacts.
 
 - Application setup and tests: see `app/README.md`.
-- Installation migration: see `app/docs/migration.md`.
 - LoKR training automation: see `app/training/README.md`.
 - Monitor setup, tests, and Azure deployment: see `monitor/README.md` and
   `monitor/AZURE_FUNCTION_DEPLOYMENT.md`.

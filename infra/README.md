@@ -340,12 +340,13 @@ The playbook also installs:
 The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
 Everywhere, ComfyUI Essentials, LongCat Image, Ultimate SD Upscale, Latent
 Utils, two metadata/image savers, Euler Discrete Scheduler, Simple Prompt
-Batcher, VibeVoice, SeedVR2 Video Upscaler, WAS Node Suite, Z-Image Power Nodes,
+Batcher, SeedVR2 Video Upscaler, WAS Node Suite, Z-Image Power Nodes,
 Conditioning Noise Injection, Impact Pack, Krea Seed Variance Enhancer, and
-RES4LYF. Some repositories require additional Python packages or models before
-their nodes can load. Root-level Python requirements are installed
-automatically, while extra models and repository-specific setup outside
-`requirements.txt` still require separate provisioning.
+RES4LYF. Provisioning also removes the retired VibeVoice node and its
+`models/vibevoice` directory. Some repositories require additional Python
+packages or models before their nodes can load. Root-level Python requirements
+are installed automatically, while extra models and repository-specific setup
+outside `requirements.txt` still require separate provisioning.
 
 Model downloads run directly on the worker with redirect handling, retries,
 and `.part` resume support. A file is atomically published to its final name

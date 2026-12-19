@@ -1,18 +1,18 @@
 [Unit]
 Description=Stop monitoring and deallocate VMs with confirmed empty Imago queues
-After=network-online.target krea2-monitor.service
+After=network-online.target imago-monitor.service
 Wants=network-online.target
 
 [Service]
 Type=oneshot
 User=root
 Group=root
-WorkingDirectory=/opt/krea2-monitor
-Environment=IMAGO_MONITOR_CONFIG=/etc/krea2-monitor/config.yaml
-Environment=PYTHONPATH=/opt/krea2-monitor
-LoadCredentialEncrypted=monitor-api-key:/etc/krea2-monitor/queue-stop-function-key.cred
-EnvironmentFile=-/etc/krea2-monitor/queue-stop.env
-ExecStart=/opt/krea2-monitor/venv/bin/python /opt/imago-monitor/queue_stop/watch.py --credential ${CREDENTIALS_DIRECTORY}/monitor-api-key
+WorkingDirectory=/opt/imago-monitor
+Environment=IMAGO_MONITOR_CONFIG=/etc/imago-monitor/config.yaml
+Environment=PYTHONPATH=/opt/imago-monitor
+LoadCredentialEncrypted=monitor-api-key:/etc/imago-monitor/queue-stop-function-key.cred
+EnvironmentFile=-/etc/imago-monitor/queue-stop.env
+ExecStart=/opt/imago-monitor/venv/bin/python /opt/imago-monitor/queue_stop/watch.py --credential ${CREDENTIALS_DIRECTORY}/monitor-api-key
 TimeoutStartSec=20min
 
 [Install]

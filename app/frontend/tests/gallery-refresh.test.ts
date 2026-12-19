@@ -175,4 +175,14 @@ describe("refreshHead", () => {
     expect(refreshed.images).toEqual([replacement]);
     expect(refreshed.preserveCursor).toBe(false);
   });
+
+  it("updates favorite state even when the image revision is unchanged", () => {
+    const existing = { ...makeImage("h", "2026-01-01T00:00:00Z"), favorite: false };
+    const updated = { ...existing, favorite: true };
+
+    const refreshed = refreshHead([existing], [updated], false);
+
+    expect(refreshed.images).toEqual([updated]);
+    expect(refreshed.images[0].favorite).toBe(true);
+  });
 });

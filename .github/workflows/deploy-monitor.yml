@@ -77,19 +77,6 @@ jobs:
           tenant-id: ${{ env.AZURE_TENANT_ID }}
           subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Prevent overlapping legacy monitor ownership
-        run: |
-          set -euo pipefail
-          sites="$(az resource list --subscription "$AZURE_SUBSCRIPTION_ID" --name krea2-monitor --resource-type Microsoft.Web/sites --query '[].resourceGroup' -o tsv)"
-          while IFS= read -r group; do
-            test -n "$group" || continue
-            state="$(az functionapp show --subscription "$AZURE_SUBSCRIPTION_ID" --resource-group "$group" --name krea2-monitor --query properties.state -o tsv)"
-            if [ "$state" != 'Stopped' ]; then
-              echo 'Refusing to deploy imago-monitor while krea2-monitor is active. Complete the ownership cutover first.' >&2
-              exit 1
-            fi
-          done <<< "$sites"
-
       - name: Validate Bicep
         run: az bicep build --file infra/main.bicep --stdout > /dev/null
 

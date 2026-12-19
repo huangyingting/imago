@@ -1492,6 +1492,8 @@ class JobParameters:
                 structure_control_image=None,
                 style_reference_images=(),
                 run_tiled_redraw=False,
+                run_color_match=False,
+                tiled_redraw_model_name=None,
                 negative_guidance_strength=0.0,
                 seed_variance_strength=0.0,
                 prompt_adherence_strength=0.0,
@@ -1500,6 +1502,8 @@ class JobParameters:
             if "cfg" not in descriptor.guidance_modes:
                 updates["negative_prompt"] = ""
         selected_descriptor = descriptor_for(selected_backend)
+        if "decode_vae" not in selected_descriptor.backend_params and self.decode_vae is None:
+            updates["decode_vae_name"] = None
         if self.workflow is not None:
             options = selected_descriptor.composer.workflows
             if not options or self.workflow not in {option.id for option in options}:
@@ -2914,9 +2918,9 @@ class SubmittedJobQueue:
             self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             self._available.set()
         self._counts_changed(len(jobs), queued=len(jobs))
-        self._notify_worker()
         for job in jobs:
             self._notify_change("queued", job)
+        self._notify_worker()
         return jobs
 
     def get(self, job_id: str) -> SubmittedJob:

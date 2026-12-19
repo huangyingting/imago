@@ -139,12 +139,20 @@ def normalize_settings(
     except (InvalidJobRequest, BundleError) as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
     moss = backend.family == "moss_image"
+    supports_decode_vae = "decode_vae" in backend.backend_params
     if backend.backend_id == "moss_image" and parsed.moss_workflow is None:
         parsed = replace(parsed, moss_workflow="standard")
     if not allow_runtime_steps:
         if moss:
             if not 1 <= parsed.steps <= 100:
                 raise InvalidRecipeRequest("params.steps must be between 1 and 100")
+        elif backend.family != "krea2":
+            min_steps = backend.composer.steps_min
+            max_steps = backend.composer.steps_max
+            if not min_steps <= parsed.steps <= max_steps:
+                raise InvalidRecipeRequest(
+                    f"params.steps must be between {min_steps} and {max_steps}"
+                )
         elif (
             parsed.performance_mode == "fast"
             and parsed.steps != FAST_RECIPE_STEPS
@@ -152,9 +160,8 @@ def normalize_settings(
             raise InvalidRecipeRequest(
                 "params.steps must be 4 when performance_mode is fast"
             )
-        if (
-            not moss
-            and parsed.performance_mode != "fast"
+        elif (
+            parsed.performance_mode != "fast"
             and not MIN_RECIPE_STEPS <= parsed.steps <= MAX_RECIPE_STEPS
         ):
             raise InvalidRecipeRequest(
@@ -190,13 +197,15 @@ def normalize_settings(
                 "params.negative_guidance_strength requires a negative prompt"
             )
     normalized = parsed.as_json()
-    if parsed.decode_vae is None and not moss:
+    if parsed.decode_vae is None and supports_decode_vae:
         decode_vae = inherited.decode_vae_name or inherited.vae_name
         parsed = replace(parsed, decode_vae=decode_vae)
         normalized["decode_vae"] = decode_vae
     inherited_values = {
         name: (
-            "off" if moss and name == "visual_relay_mode" else getattr(inherited, name)
+            "off"
+            if not backend.supports("visual_relay") and name == "visual_relay_mode"
+            else getattr(inherited, name)
         )
         for name in (
             "visual_relay_mode",
@@ -231,6 +240,13 @@ def normalize_settings(
     else:
         runtime = parsed
     enhancement = None
+    preserved_redraw_random_seed = False
+    try:
+        resolved_recipe_cfg = runtime.apply_recipe(
+            inherited.without_identity_references(), ""
+        )
+    except InvalidJobRequest as exc:
+        raise InvalidRecipeRequest(str(exc)) from exc
     if value.get("enhancement") is not None:
         try:
             # Recipes saved before these opt-in stages existed must not inherit
@@ -246,6 +262,13 @@ def normalize_settings(
                     **raw_enhancement,
                 }
             if isinstance(raw_enhancement, dict):
+                raw_tiled = raw_enhancement.get("tiled_redraw")
+                if (
+                    isinstance(raw_tiled, dict)
+                    and isinstance(raw_tiled.get("seed"), str)
+                    and raw_tiled["seed"].strip().casefold() == "random"
+                ):
+                    preserved_redraw_random_seed = True
                 raw_dlss5 = raw_enhancement.get("dlss5")
                 if isinstance(raw_dlss5, dict):
                     if not (set(raw_dlss5) - {"enabled", "intensity"}):
@@ -256,10 +279,10 @@ def normalize_settings(
                     }
             enhancement = JobEnhancement.from_json(
                 raw_enhancement,
-                inherited,
+                resolved_recipe_cfg,
             )
             enhancement.apply(
-                inherited,
+                resolved_recipe_cfg,
                 validate_resources=False,
             )
             if validate_refiner and enhancement.blend.enabled and enhancement.blend.refiner_model:
@@ -278,14 +301,10 @@ def normalize_settings(
         "output": _output(value.get("output")),
     }
     if enhancement is not None:
-        settings["enhancement"] = enhancement.as_json()
-    if moss:
-        try:
-            resolved = runtime.apply_recipe(inherited.without_identity_references(), "")
-            if enhancement is not None:
-                enhancement.apply(resolved, validate_resources=False)
-        except InvalidJobRequest as exc:
-            raise InvalidRecipeRequest(str(exc)) from exc
+        enhancement_json = enhancement.as_json()
+        if preserved_redraw_random_seed and isinstance(enhancement_json.get("tiled_redraw"), dict):
+            enhancement_json["tiled_redraw"]["seed"] = "random"
+        settings["enhancement"] = enhancement_json
     return settings, runtime, enhancement
 
 

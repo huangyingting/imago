@@ -294,7 +294,10 @@ export function refreshHead(
   const currentById = new Map(current.map((image) => [image.id, image]));
   const stableHead = head.map((image) => {
     const existing = currentById.get(image.id);
-    return existing?.revision === image.revision ? existing : image;
+    return existing?.revision === image.revision &&
+      existing.favorite === image.favorite
+      ? existing
+      : image;
   });
   if (!hasMore) {
     return { images: stableHead, preserveCursor: false };
@@ -401,6 +404,7 @@ function GalleryViewComponent({
   nextCursorRef.current = nextCursor;
   const headRef = useRef<ReadonlyMap<string, string>>(new Map());
   const inFlightRef = useRef(false);
+  const pendingHeadRefreshRef = useRef<{ token: number; preserveTail: boolean } | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
   const activeOrigin = origin === "all" ? undefined : origin;
@@ -907,13 +911,24 @@ function GalleryViewComponent({
         );
       }
     }
-    void fetchPage(null, true, update.preserveTail).then((completed) => {
-      if (!completed) {
+    const runUpdateFetch = (token: number, preserveTail: boolean) => {
+      if (inFlightRef.current) {
+        pendingHeadRefreshRef.current = { token, preserveTail };
         return;
       }
-      handledUpdateRef.current = update.token;
-      onUpdateHandled?.(update.token);
-    });
+      void fetchPage(null, true, preserveTail).then((completed) => {
+        if (completed) {
+          handledUpdateRef.current = Math.max(handledUpdateRef.current, token);
+          onUpdateHandled?.(token);
+        }
+        const pending = pendingHeadRefreshRef.current;
+        if (pending && pending.token > handledUpdateRef.current) {
+          pendingHeadRefreshRef.current = null;
+          runUpdateFetch(pending.token, pending.preserveTail);
+        }
+      });
+    };
+    runUpdateFetch(update.token, update.preserveTail);
   }, [
     fetchPage,
     onUpdateHandled,

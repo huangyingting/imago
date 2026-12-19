@@ -37,7 +37,7 @@ def _blend_mode(img1: Tensor, img2: Tensor, mode: str) -> Tensor:
             img1 + (2 * img2 - 1) * (_g(img1) - img1),
         )
     if mode == "difference":
-        return img1 - img2
+        return (img1 - img2).abs()
     choices = ", ".join(MODES)
     raise ValueError(f"unsupported blend mode {mode!r}; choose one of: {choices}")
 
@@ -60,7 +60,9 @@ def image_blend(image1: Tensor, image2: Tensor, blend_factor: float,
 def upscale_and_blend(upscale_model, source: Tensor, primary: Tensor,
                       blend_factor: float = 0.4,
                       blend_mode: str = "normal",
-                      refiner_model=None) -> Tensor:
+                      refiner_model=None,
+                      *,
+                      device: str = "cuda") -> Tensor:
     """Upscale and resize ``source``, optionally refine it, then blend it."""
     if refiner_model is not None and float(refiner_model.scale) != 1.0:
         raise ValueError("blend refiner model must have a 1x scale")
@@ -69,6 +71,7 @@ def upscale_and_blend(upscale_model, source: Tensor, primary: Tensor,
         scaled = upscale_with_model(
             upscale_model,
             source,
+            device=device,
             output_size=(target_w, target_h),
         )
     else:
@@ -82,7 +85,10 @@ def upscale_and_blend(upscale_model, source: Tensor, primary: Tensor,
         )
         del hires
     if refiner_model is not None:
-        refined = upscale_with_model(refiner_model, scaled)
+        if upscale_with_model is _DEFAULT_UPSCALE_WITH_MODEL:
+            refined = upscale_with_model(refiner_model, scaled, device=device)
+        else:
+            refined = upscale_with_model(refiner_model, scaled)
         del scaled
         scaled = refined
     result = image_blend(primary, scaled, blend_factor, blend_mode)

@@ -69,7 +69,8 @@ export function GenerationControls({
     : values.variationMode === "explore" ? "Explore" : null;
   const steps = fixedMode === "Fast" ? 4 : fixedMode === "Explore" ? 8
     : clampSteps(Number(values.steps) || (backend?.default_steps ?? (moss ? 50 : DEFAULT_COMPOSER_STEPS)), values.model, backend, undefined, values.mossWorkflow);
-  const minimumSteps = fixedSteps ?? (fullStepRange ? 1 : fixedMode === "Fast" ? 4 : MIN_COMPOSER_STEPS);
+  const minimumSteps = fixedSteps ?? (fixedMode === "Fast" ? 4 : policy?.steps_min ?? (fullStepRange ? 1 : MIN_COMPOSER_STEPS));
+  const maximumSteps = fixedSteps ?? (policy?.steps_max ?? (fullStepRange ? MAX_STEPS : MAX_COMPOSER_STEPS));
   const samplingLocked = fixedMode !== null || fixedSteps != null;
   const modelChoices = options?.models ?? [];
   const decodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
@@ -182,7 +183,7 @@ export function GenerationControls({
         <div className="generation-settings__steps">
           <input
             id="steps" className="slider" type="range"
-            min={minimumSteps} max={fixedSteps ?? (fullStepRange ? MAX_STEPS : MAX_COMPOSER_STEPS)} step={1}
+            min={minimumSteps} max={maximumSteps} step={1}
             disabled={samplingLocked || styleReferenceEnabled}
             value={steps}
             onChange={(event) => onFieldChange("steps", event.target.value)}

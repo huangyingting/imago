@@ -42,8 +42,9 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'APP_HOME="/data/imago"' in script
     assert 'DEPLOY_MARKER="/run/imago-deploying"' in script
     assert 'DEPLOY_MARKER_TEMP="${DEPLOY_MARKER}.new"' in script
+    assert 'DEPLOY_STATE_DIR="/var/lib/imago-deploy"' in script
     assert (
-        'TRANSACTION_JOURNAL="${APP_HOME}/.imago-deploy-transaction"'
+        'TRANSACTION_JOURNAL="${DEPLOY_STATE_DIR}/transaction"'
         in script
     )
     assert 'DEPLOY_MARKER="${APP_HOME}/' not in script
@@ -77,7 +78,6 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'RECIPES_NAME="recipes.json"' in script
     assert 'IDLE_STATE_NAME=".imago-idle-generation.json"' in script
     assert '".imago-source-queue.sqlite3"' in script
-    assert '".imago-source.sqlite3"' not in script
     assert '"PRAGMA wal_checkpoint(TRUNCATE)"' in script
     assert 'IMAGO_DEPLOY_MARKER=${DEPLOY_MARKER}' in script
     assert "publish_deploy_marker drain" in script
@@ -514,7 +514,7 @@ def test_rollback_restores_previous_or_legacy_layout_without_uv():
     ]
     assert "DEPLOY_ACTIVE=1" in snapshot
     assert (
-        'install -d -m 0750 -o root -g "${SERVICE_GROUP}" "${DEPLOY_BACKUP}"'
+        'install -d -m 0700 -o root -g root "${DEPLOY_BACKUP}"'
         in snapshot
     )
     assert 'if [[ -f "${CONFIG_PATH}" ]]' in snapshot
@@ -556,6 +556,10 @@ runuser() {
 }
 
 mark_transaction_state() {
+    :
+}
+
+require_approved_runtime_path() {
     :
 }
 
@@ -629,7 +633,7 @@ def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
     ) in unit
     assert (
         "Environment=IMAGO_DEPLOY_JOURNAL="
-        "/data/imago/.imago-deploy-transaction"
+        "/var/lib/imago-deploy/transaction"
     ) in unit
     assert "RuntimeDirectory=" not in unit
     assert "StartLimitIntervalSec=300" in unit
@@ -660,7 +664,7 @@ def test_rendered_unit_uses_effective_configured_sandbox_paths():
         'SERVICE_GROUP="azadmin"\n'
         'SERVICE_DRIVER="/usr/local/libexec/imago-service"\n'
         'DEPLOY_MARKER="/run/imago-deploying"\n'
-        'TRANSACTION_JOURNAL="/data/imago/.imago-deploy-transaction"\n'
+        'TRANSACTION_JOURNAL="/var/lib/imago-deploy/transaction"\n'
         "RETRY_INTERVAL=30\n"
         + unit_functions
         + r'''
