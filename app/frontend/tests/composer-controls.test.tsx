@@ -830,32 +830,24 @@ describe("Composer model selection", () => {
 describe("Composer feature exposure", () => {
   it("resolves Fast and Explore into compatible generation programs", async () => {
     const harness = await mount();
-    const performanceButtons = [
+    const modeButtons = [
       ...harness.container.querySelectorAll<HTMLButtonElement>(
-        '[aria-labelledby="performance-mode-label"] button',
+        '[aria-labelledby="sampling-mode-label"] button',
       ),
     ];
-    const variationButtons = [
-      ...harness.container.querySelectorAll<HTMLButtonElement>(
-        '[aria-labelledby="variation-mode-label"] button',
-      ),
-    ];
-    const fast = performanceButtons.find((button) =>
+    const fast = modeButtons.find((button) =>
       button.textContent?.startsWith("Fast")
     );
-    const standard = performanceButtons.find((button) =>
+    const standard = modeButtons.find((button) =>
       button.textContent?.startsWith("Standard")
     );
-    const explore = variationButtons.find((button) =>
+    const explore = modeButtons.find((button) =>
       button.textContent?.startsWith("Explore")
-    );
-    const stable = variationButtons.find((button) =>
-      button.textContent?.startsWith("Stable")
     );
 
     await harness.act(() => fast?.click());
     expect(fast?.getAttribute("aria-pressed")).toBe("true");
-    expect(stable?.getAttribute("aria-pressed")).toBe("true");
+    expect(standard?.getAttribute("aria-pressed")).toBe("false");
     expect(
       harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled,
     ).toBe(true);
@@ -866,8 +858,8 @@ describe("Composer feature exposure", () => {
     expect(harness.container.querySelector<HTMLButtonElement>("#decode-vae")?.disabled).toBe(false);
 
     await harness.act(() => explore?.click());
-    expect(standard?.getAttribute("aria-pressed")).toBe("true");
     expect(explore?.getAttribute("aria-pressed")).toBe("true");
+    expect(fast?.getAttribute("aria-pressed")).toBe("false");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("8");
     expect(harness.container.querySelector(".generation-settings__mode-note")?.textContent)
       .toContain("Explore: 8 steps");
@@ -875,7 +867,8 @@ describe("Composer feature exposure", () => {
       harness.container.querySelector("#settings-style-heading")?.textContent,
     ).toContain("Base model");
 
-    await harness.act(() => stable?.click());
+    await harness.act(() => standard?.click());
+    expect(standard?.getAttribute("aria-pressed")).toBe("true");
     expect(
       harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled,
     ).toBe(false);
@@ -897,7 +890,7 @@ describe("Composer feature exposure", () => {
     });
     const standard = [
       ...harness.container.querySelectorAll<HTMLButtonElement>(
-        '[aria-labelledby="performance-mode-label"] button',
+        '[aria-labelledby="sampling-mode-label"] button',
       ),
     ].find((button) => button.textContent?.startsWith("Standard"));
     expect(
@@ -2680,7 +2673,7 @@ describe("Configuration sections", () => {
     expect(harness.container.querySelector("#settings-model")).toBeNull();
     expect(harness.container.querySelector("#settings-sampling")).toBeNull();
     expect(harness.container.querySelector("#settings-intent")).toBeNull();
-    for (const id of ["performance-mode", "variation-mode", "model", "steps"]) {
+    for (const id of ["model", "sampling-mode", "steps"]) {
       expect(harness.container.querySelector(`#settings-generation #${id}`)).not.toBeNull();
     }
     for (const id of ["sampler", "scheduler", "cfg", "decode-vae"]) {
@@ -2722,12 +2715,12 @@ describe("Configuration sections", () => {
     await chooseOption(harness, "Wan2.1_VAE");
     await harness.act(() => advanced.click());
     expect(harness.container.querySelector<HTMLElement>("#generation-advanced")?.hidden).toBe(true);
-    const performance = [...harness.container.querySelectorAll<HTMLButtonElement>("#performance-mode button")];
-    await harness.act(() => performance.find((button) => button.textContent === "Fast")!.click());
+    const modeButtons = [...harness.container.querySelectorAll<HTMLButtonElement>("#sampling-mode button")];
+    await harness.act(() => modeButtons.find((button) => button.textContent === "Fast")!.click());
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(true);
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("1");
     expect(harness.container.querySelector("#decode-vae")?.textContent).toContain("Wan2.1_VAE");
-    await harness.act(() => performance.find((button) => button.textContent === "Standard")!.click());
+    await harness.act(() => modeButtons.find((button) => button.textContent === "Standard")!.click());
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("10");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(false);
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("2");

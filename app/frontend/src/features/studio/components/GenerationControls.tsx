@@ -93,56 +93,34 @@ export function GenerationControls({
           ? "Fewer steps render sooner with looser detail."
           : "More steps sharpen detail and take longer.");
 
+  const samplingMode: "standard" | "fast" | "explore" =
+    values.performanceMode === "fast"
+      ? "fast"
+      : values.variationMode === "explore"
+        ? "explore"
+        : "standard";
+  const samplingModeOptions: Array<{ id: "standard" | "fast" | "explore"; label: string }> = [
+    { id: "standard", label: "Standard" },
+    ...(fastAvailable ? [{ id: "fast" as const, label: "Fast" }] : []),
+    ...(exploreAvailable ? [{ id: "explore" as const, label: "Explore" }] : []),
+  ];
+  const selectSamplingMode = (mode: "standard" | "fast" | "explore") => {
+    if (mode === "fast") {
+      onPerformanceChange("fast");
+    } else if (mode === "explore") {
+      onVariationChange("explore");
+    } else {
+      if (values.performanceMode === "fast") onPerformanceChange("standard");
+      if (values.variationMode === "explore") onVariationChange("stable");
+    }
+  };
+  const samplingModeError = errorFor("performanceMode") ?? errorFor("variationMode");
+  const samplingModeHint = c(
+    "Standard preserves recipe sampling; Fast uses a fixed 4-step acceleration; Explore uses 8 steps without LoRAs for wider variation.",
+  );
+
   return (
     <div className="generation-settings">
-      <Field
-        id="performance-mode" label={c("Performance")} groupLabel inline
-        error={errorFor("performanceMode")}
-        hint={c("Standard preserves recipe sampling; Fast uses a fixed four-step distilled program.")}
-      >
-        <div
-          id="performance-mode" className="segmented segmented--tight"
-          role="group" aria-labelledby="performance-mode-label"
-          aria-describedby={description("performance-mode", errorFor("performanceMode"),
-            c("Standard preserves recipe sampling; Fast uses a fixed four-step distilled program."))}
-        >
-          {(["standard", "fast"] as const).map((mode) => (
-            <button
-              key={mode} type="button"
-              className={`segmented__option ${values.performanceMode === mode ? "is-active" : ""}`}
-              aria-pressed={values.performanceMode === mode}
-              disabled={styleReferenceEnabled || !fastAvailable}
-              onClick={() => onPerformanceChange(mode)}
-            >
-              {c(mode === "fast" ? "Fast" : "Standard")}
-            </button>
-          ))}
-        </div>
-      </Field>
-      <Field
-        id="variation-mode" label={c("Variation")} groupLabel inline
-        error={errorFor("variationMode")}
-        hint={c("Stable preserves the selected style; Explore uses the base model and increases variation across seeds.")}
-      >
-        <div
-          id="variation-mode" className="segmented segmented--tight"
-          role="group" aria-labelledby="variation-mode-label"
-          aria-describedby={description("variation-mode", errorFor("variationMode"),
-            c("Stable preserves the selected style; Explore uses the base model and increases variation across seeds."))}
-        >
-          {(["stable", "explore"] as const).map((mode) => (
-            <button
-              key={mode} type="button"
-              className={`segmented__option ${values.variationMode === mode ? "is-active" : ""}`}
-              aria-pressed={values.variationMode === mode}
-              disabled={styleReferenceEnabled || !exploreAvailable}
-              onClick={() => onVariationChange(mode)}
-            >
-              {c(mode === "explore" ? "Explore" : "Stable")}
-            </button>
-          ))}
-        </div>
-      </Field>
       <Field id="model" label={c("Model")} inline error={errorFor("model")} hint={modelHint}>
         {options ? (
           <Select
@@ -158,6 +136,31 @@ export function GenerationControls({
           />
         ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
       </Field>
+      {samplingModeOptions.length > 1 && (
+        <Field
+          id="sampling-mode" label={c("Sampling mode")} groupLabel inline
+          error={samplingModeError}
+          hint={samplingModeHint}
+        >
+          <div
+            id="sampling-mode" className="segmented segmented--tight"
+            role="group" aria-labelledby="sampling-mode-label"
+            aria-describedby={description("sampling-mode", samplingModeError, samplingModeHint)}
+          >
+            {samplingModeOptions.map((option) => (
+              <button
+                key={option.id} type="button"
+                className={`segmented__option ${samplingMode === option.id ? "is-active" : ""}`}
+                aria-pressed={samplingMode === option.id}
+                disabled={styleReferenceEnabled}
+                onClick={() => selectSamplingMode(option.id)}
+              >
+                {c(option.label)}
+              </button>
+            ))}
+          </div>
+        </Field>
+      )}
       {workflowOptions.length > 0 && <Field
         id="moss-workflow" label={c(policy?.workflow_label ?? "MOSS workflow")} inline
         error={errorFor("mossWorkflow")}
