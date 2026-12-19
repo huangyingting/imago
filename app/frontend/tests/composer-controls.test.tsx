@@ -3008,6 +3008,17 @@ describe("Configuration sections", () => {
       upscale_by: 1,
     });
     expect(submit.mock.calls[0]?.[0]?.enhancement?.color_match.enabled).toBe(true);
+    const phases = [...harness.container.querySelectorAll<HTMLElement>(".settings-phase-label")]
+      .map((node) => node.dataset.phase);
+    expect(phases).toEqual(["phase-base", "phase-style", "phase-pipeline", "phase-finishing"]);
+    const flowText = harness.container.querySelector("#pipeline-flow-summary")?.textContent ?? "";
+    expect(flowText).toContain("Base");
+    expect(flowText).toContain("Refine");
+    expect(flowText).toContain("Alt Refiner");
+    expect(flowText).toContain("35%");
+    expect(flowText).toContain("ColorMatch");
+    expect(flowText).toContain("SeedVR2");
+    expect(flowText).toContain("Blend");
     harness.unmount();
   });
 });
