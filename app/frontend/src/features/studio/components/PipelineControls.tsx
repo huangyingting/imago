@@ -1,5 +1,7 @@
+import { Fragment } from "react";
+
 import { Select } from "../../../components/Select";
-import type { GenerationField, GenerationFormValues } from "../../../lib/generation";
+import { expectedOutputSize, type GenerationField, type GenerationFormValues } from "../../../lib/generation";
 import type { ComposerOptions } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { StudioDisclosure } from "./StudioDisclosure";
@@ -137,8 +139,86 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
 
   const hasError = (...keys: GenerationField[]) => keys.some((key) => Boolean(errorFor(key)));
 
+  const baseW = Number(values.width);
+  const baseH = Number(values.height);
+  const baseDim = Number.isFinite(baseW) && Number.isFinite(baseH) && baseW > 0 && baseH > 0
+    ? `${baseW}×${baseH}` : "";
+  const redrawSize = values.tiledRedrawEnabled
+    ? expectedOutputSize({ ...values, seedvr2Enabled: false, modelUpscaleEnabled: false })
+    : null;
+  const finalSize = expectedOutputSize(values);
+  const refineTargetModel = values.tiledRedrawModel || values.model;
+  const refineBackendLabel = options?.model_backends?.[refineTargetModel]?.display_name ?? refineTargetModel;
+  const flowSteps: Array<{ key: string; label: string; detail?: string }> = [
+    {
+      key: "base",
+      label: c("Base"),
+      detail: [backend?.display_name, baseDim].filter(Boolean).join(" · ") || undefined,
+    },
+  ];
+  if (values.dlss5Enabled && values.dlss5Position === "before-upscale") {
+    flowSteps.push({ key: "dlss5-before", label: "DLSS 5" });
+  }
+  if (values.modelUpscaleEnabled) {
+    flowSteps.push({
+      key: "direct",
+      label: c("Direct model upscale"),
+      detail: finalSize ? `${finalSize.width}×${finalSize.height}` : undefined,
+    });
+  }
+  if (values.tiledRedrawEnabled) {
+    const strengthPct = `${Math.round((Number(values.tiledRedrawDenoise) || 0) * 100)}%`;
+    flowSteps.push({
+      key: "refine",
+      label: c("Refine"),
+      detail: [
+        refineBackendLabel,
+        redrawSize ? `${redrawSize.width}×${redrawSize.height}` : "",
+        strengthPct,
+      ].filter(Boolean).join(" · "),
+    });
+    if (values.colorMatchEnabled) {
+      flowSteps.push({ key: "color-match", label: c("ColorMatch") });
+    }
+  }
+  if (values.seedvr2Enabled) {
+    flowSteps.push({
+      key: "seedvr2",
+      label: "SeedVR2",
+      detail: finalSize ? `${finalSize.width}×${finalSize.height}` : undefined,
+    });
+    if (values.blendEnabled) {
+      flowSteps.push({
+        key: "blend",
+        label: c("Blend"),
+        detail: `${Math.round((Number(values.blendFactor) || 0) * 100)}%`,
+      });
+    }
+  }
+  if (values.finalCleanup) flowSteps.push({ key: "cleanup", label: c("Artifact cleanup") });
+  if (values.restorationMode !== "off") flowSteps.push({ key: "restoration", label: c("Restoration") });
+  if (values.tonalBalance) flowSteps.push({ key: "tonal", label: c("Tonal correction") });
+  if (values.dlss5Enabled && values.dlss5Position !== "before-upscale") {
+    flowSteps.push({ key: "dlss5-final", label: "DLSS 5" });
+  }
+  flowSteps.push({
+    key: "format",
+    label: values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase(),
+  });
+
   return <div className="pipeline-controls field--wide" aria-describedby="pipeline-stage-hint">
     <p className="sr-only" id="pipeline-stage-hint">{c("Stages run in order. Direct upscale cannot be combined with tiled redraw, SeedVR2, or blend.")}</p>
+    <div id="pipeline-flow-summary" className="pipeline-flow" aria-label={c("Execution flow")}>
+      {flowSteps.map((step, index) => (
+        <Fragment key={step.key}>
+          {index > 0 && <span className="pipeline-flow__arrow" aria-hidden="true">→</span>}
+          <span className="pipeline-flow__step">
+            <strong>{step.label}</strong>
+            {step.detail ? <em>{step.detail}</em> : null}
+          </span>
+        </Fragment>
+      ))}
+    </div>
     {available("model-upscale") && toggle("pipeline-model-upscale", "modelUpscaleEnabled", "Direct model upscale", "Enlarge directly with an upscale model only. Fastest, without AI redraw.")}
     {tiledRedrawAvailable && toggle("pipeline-tiled-redraw", "tiledRedrawEnabled", "Tiled redraw", "Run a second-stage diffusion pass (same or different model) to refine skin and texture before final upscaling.")}
     {values.tiledRedrawEnabled && <div id="pipeline-redraw-controls" className="pipeline-blend-controls">
