@@ -59,7 +59,7 @@ jobs:
           set -euo pipefail
           sites="$(az resource list --name "$FUNCTION_APP_NAME" --resource-type Microsoft.Web/sites --subscription "$AZURE_SUBSCRIPTION_ID" --query '[].{id:id,name:name,resourceGroup:resourceGroup}' -o json)"
           group="$(python -c 'import json,sys; v=json.load(sys.stdin); assert len(v)==1, "Expected one existing Function App"; print(v[0]["resourceGroup"])' <<< "$sites")"
-          host="$(az functionapp show --subscription "$AZURE_SUBSCRIPTION_ID" --resource-group "$group" --name "$FUNCTION_APP_NAME" --query defaultHostName -o tsv)"
+          host="$(az functionapp show --subscription "$AZURE_SUBSCRIPTION_ID" --resource-group "$group" --name "$FUNCTION_APP_NAME" --query properties.defaultHostName -o tsv)"
           test "$host" = 'krea2-monitor.azurewebsites.net'
           az functionapp config appsettings list --subscription "$AZURE_SUBSCRIPTION_ID" --resource-group "$group" --name "$FUNCTION_APP_NAME" -o json | python infra/verify_legacy_function_settings.py
           printf 'resource_group=%s\n' "$group" >> "$GITHUB_OUTPUT"
