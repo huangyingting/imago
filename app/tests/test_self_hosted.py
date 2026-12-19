@@ -352,6 +352,44 @@ def test_draft_promotion_strips_default_tiled_redraw_and_uses_default_format(tmp
                 cfg,
             )
 
+        # Cross-model refine (explicit independent refiner) + random redraw seed is allowed on promotion
+        for rel in (
+            "upscale_models/4x-UltraSharpV2_Lite.pth",
+            "diffusion_models/z_image_turbo_bf16.safetensors",
+            "text_encoders/qwen_3_4b.safetensors",
+            "text_encoders/qwen_3_4b_tokenizer.json",
+            "vae/ae.safetensors",
+        ):
+            asset = Path(cfg.model_root) / rel
+            asset.parent.mkdir(parents=True, exist_ok=True)
+            asset.write_bytes(b"stub")
+        cross_promoted = queue.submit(
+            {
+                "prompt": "same",
+                "promote": draft.job_id,
+                "params": {"seed": 123},
+                "enhancement": {
+                    "preset": "custom",
+                    "tiled_redraw": {
+                        "enabled": True,
+                        "model": "z_image_turbo_bf16.safetensors",
+                        "upscale_by": 1.0,
+                        "steps": 9,
+                        "denoise": 0.35,
+                        "seed": "random",
+                    },
+                    "color_match": {"enabled": True},
+                    "seedvr2": {"enabled": False},
+                    "blend": {"enabled": False},
+                },
+            },
+            cfg,
+        )
+        assert cross_promoted.config_snapshot["run_tiled_redraw"] is True
+        assert cross_promoted.config_snapshot["tiled_redraw_model_name"] == "z_image_turbo_bf16.safetensors"
+        assert cross_promoted.config_snapshot["run_color_match"] is True
+        assert isinstance(cross_promoted.config_snapshot["tiled_redraw_seed"], int)
+
 
 def test_restore_backup_cli_uses_paths_from_existing_config(tmp_path):
     custom_state = tmp_path / "custom-state"

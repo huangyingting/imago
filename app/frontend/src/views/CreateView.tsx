@@ -222,6 +222,7 @@ function CreateViewComponent({
   const queueEachLine = controlledQueueEachLine ?? localQueueEachLine;
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [draftOnly, setDraftOnly] = useState(initialDraft?.draftOnly ?? false);
+  const [repeatCount, setRepeatCount] = useState<1 | 2 | 4 | 8>(1);
   const [configurationError, setConfigurationError] = useState<string | null>(
     null,
   );
@@ -2300,14 +2301,29 @@ function CreateViewComponent({
     setSubmitting(true);
     if (!queueEachLine) {
       try {
-        const payload = nextPlan.payloads[0];
-        const response = await api.submitJob(draftOnly ? {...payload, draft:true, enhancement:undefined} : payload);
+        const basePayload = nextPlan.payloads[0];
+        const count = repeatCount;
+        let queuedCount = 0;
+        let lastJob: Job | null = null;
+        for (let index = 0; index < count; index += 1) {
+          const itemPayload = count > 1 && basePayload.params
+            ? { ...basePayload, params: { ...basePayload.params, seed: undefined } }
+            : basePayload;
+          const response = await api.submitJob(
+            draftOnly ? { ...itemPayload, draft: true, enhancement: undefined } : itemPayload,
+          );
+          queuedCount += 1;
+          lastJob = response.job;
+          onAccepted(response.job);
+        }
         onNotify({
-          key: `job:${response.job.id}`,
+          key: count === 1 && lastJob ? `job:${lastJob.id}` : undefined,
           tone: "success",
-          title: c("Queued for generation"),
+          title:
+            queuedCount === 1
+              ? c("Queued for generation")
+              : c("Queued {count} renders", { count: queuedCount.toLocaleString(locale) }),
         });
-        onAccepted(response.job);
       } catch (error) {
         const message = errorMessage(error);
         setSubmitError(message);
@@ -2910,6 +2926,27 @@ function CreateViewComponent({
                   )}
                   {c("Describe image")}
                 </button>
+                {!queueEachLine && (
+                  <div
+                    id="generation-repeat"
+                    className="segmented segmented--tight generation-repeat"
+                    role="group"
+                    aria-label={c("Repeat count")}
+                  >
+                    {([1, 2, 4, 8] as const).map((count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        className={`segmented__option ${repeatCount === count ? "is-active" : ""}`}
+                        aria-pressed={repeatCount === count}
+                        disabled={submitting}
+                        onClick={() => setRepeatCount(count)}
+                      >
+                        ×{count}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <button
                   type="submit"
                   className="button button--primary button--generate"
@@ -2946,7 +2983,11 @@ function CreateViewComponent({
                               promptQueue.prompts.length.toLocaleString(locale),
                           },
                         )
-                    : c("Generate")}
+                    : repeatCount > 1
+                      ? c("Generate ×{count}", { count: repeatCount })
+                      : draftOnly
+                        ? c("Generate draft")
+                        : c("Generate")}
                 </button>
               </div>
             </div>
@@ -3019,6 +3060,36 @@ function CreateViewComponent({
                   }}
                   onBlur={touch}
                   errorFor={displayedError}
+                  framing={
+                    <Field
+                      id="size-preset"
+                      label={c("Framing")}
+                      inline
+                      error={dimensionsError}
+                    >
+                      {sizeChoices.length > 0 ? (
+                        <Select
+                          id="size-preset"
+                          compact
+                          describedBy={controlDescription(
+                            "size-preset",
+                            dimensionsError,
+                          )}
+                          value={sizeKey(values.width, values.height)}
+                          onChange={selectSize}
+                          options={sizeChoices}
+                          placeholder={c("Choose framing")}
+                          invalid={Boolean(dimensionsError)}
+                        />
+                      ) : (
+                        <p className="field__hint">
+                          {c(
+                            "No framing choices are available. The configured output size will be used.",
+                          )}
+                        </p>
+                      )}
+                    </Field>
+                  }
                   text={c}
                 />
               </SettingsSection>
@@ -3491,35 +3562,6 @@ function CreateViewComponent({
                 onToggle={() => toggleSettings("upscale")}
               >
                 <div className="advanced-grid">
-                  <Field
-                    id="size-preset"
-                    label={c("Framing")}
-                    inline
-                    error={dimensionsError}
-                    className="field--wide"
-                  >
-                    {sizeChoices.length > 0 ? (
-                      <Select
-                        id="size-preset"
-                        compact
-                        describedBy={controlDescription(
-                          "size-preset",
-                          dimensionsError,
-                        )}
-                        value={sizeKey(values.width, values.height)}
-                        onChange={selectSize}
-                        options={sizeChoices}
-                        placeholder={c("Choose framing")}
-                        invalid={Boolean(dimensionsError)}
-                      />
-                    ) : (
-                      <p className="field__hint">
-                        {c(
-                          "No framing choices are available. The configured output size will be used.",
-                        )}
-                      </p>
-                    )}
-                  </Field>
                   <Field
                     id="pipeline-preset"
                     label={c("Processing type")}

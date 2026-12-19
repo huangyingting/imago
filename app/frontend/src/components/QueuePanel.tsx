@@ -412,7 +412,31 @@ const JobRow = memo(function JobRow({
               <dd>{pipeline ?? t("Unavailable")}</dd>
             </div>
             {job.program && <div><dt>{t("Plan details")}</dt><dd><code>{job.program.fingerprint.slice(0, 12)}</code> · {job.program.backend} · v{job.program.version}</dd></div>}
-            {job.result?.timings && Object.keys(job.result.timings).length > 0 && <div><dt>{t("Stage timings")}</dt><dd>{Object.entries(job.result.timings).map(([stage, seconds]) => `${stage}: ${formatDuration(seconds, locale)}`).join(" · ")}</dd></div>}
+            {job.result?.timings && Object.keys(job.result.timings).length > 0 && (() => {
+              const stageLabels: Record<string, string> = {
+                text_encode: t("Prompt"),
+                base_sample: t("Base"),
+                tiled_redraw: t("Refine"),
+                color_match: t("ColorMatch"),
+                seedvr2: "SeedVR2",
+                blend: t("Blend"),
+                dlss5: "DLSS 5",
+                save: t("Save"),
+              };
+              const raw = job.result.timings;
+              const filtered = Object.entries(raw).filter(
+                ([stage]) => !stage.endsWith("_cuda") && !stage.endsWith("_exclusive") && stage !== "sampling" && stage !== "decode",
+              );
+              const entries = filtered.length > 0 ? filtered : Object.entries(raw);
+              return (
+                <div>
+                  <dt>{t("Stage timings")}</dt>
+                  <dd className="job-row__timings">
+                    {entries.map(([stage, seconds]) => `${stageLabels[stage] ?? stage} ${formatDuration(seconds, locale)}`).join(" · ")}
+                  </dd>
+                </div>
+              );
+            })()}
             {styleReferenceCount > 0 && (
               <div>
                 <dt>{t("Conditioning")}</dt>

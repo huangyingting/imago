@@ -1622,11 +1622,10 @@ function validateEnhancement(
     "tiledRedrawTraversal",
     "Tiled redraw traversal",
   );
-  const tiledSeed = seed(
-    "tiledRedrawSeed",
-    "Tiled redraw seed",
-    MAX_UINT64,
-  );
+  const tiledSeedRaw = values.tiledRedrawSeed.trim();
+  const tiledSeed = tiledSeedRaw.toLowerCase() === "random"
+    ? "random"
+    : seed("tiledRedrawSeed", "Tiled redraw seed", MAX_UINT64);
   const colorMethod = requiredText(
     "colorMatchMethod",
     "ColorMatch method",

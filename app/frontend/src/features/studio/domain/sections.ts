@@ -6,6 +6,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
     id: "settings-generation",
     fields: [
       "performanceMode", "variationMode", "mossWorkflow", "model", "decodeVae",
+      "dimensions", "width", "height",
       "steps", "seed", "sampler", "scheduler", "cfg", "editMode", "editSource", "editMask", "editStrength",
     ],
   },
@@ -24,9 +25,6 @@ export const STUDIO_SETTINGS_SECTIONS = [
     group: "upscale",
     id: "settings-upscale",
     fields: [
-      "dimensions",
-      "width",
-      "height",
       "enhancementPreset",
       "enhancementRevision",
       "modelUpscaleEnabled",
