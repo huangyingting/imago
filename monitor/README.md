@@ -152,8 +152,18 @@ The API routes are:
 
 - `GET /api/v1/vms` — configured VM identities, controls, and cached state;
 - `PUT /api/v1/vms/{name}/control` — set `managed`, `observe`, or `suspended`;
+- `PUT /api/v1/vms/{name}/services` — atomically replace the monitored service set;
+- `PUT /api/v1/vms/{name}/services/{service}` — add or enable a monitored service;
+- `DELETE /api/v1/vms/{name}/services/{service}` — disable that service check;
 - `POST /api/v1/vms/{name}/unlock-recovery` — clear service-recovery lockout;
 - `POST /api/v1/vms/{name}/enable` — also clear permanent disable.
+
+Service controls are durable and do not change the VM's power policy. New
+services use a `systemd_only` work check; configured services retain their
+original checks. `GET /vms` reports effective services and the separate
+deployment-configured services. Updates apply on the next timer cycle. The
+[unified management gateway](docs/unified-management.md) exposes the same
+controls for local and Function-owned VMs without moving their credentials.
 
 Use the host or function key in the `x-functions-key` header; do not put it in
 URLs or logs. A reason is required for `suspended` and optional for `observe`

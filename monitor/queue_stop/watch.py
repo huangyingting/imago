@@ -23,6 +23,10 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from file_control_store import FileControlStore
+from service_config import canonical_service_name, monitored_services, vm_state_key
 from coordination import (
     STATE_PATH,
     atomic_json,
@@ -152,11 +156,15 @@ def function_inventory(key: str) -> dict[str, dict[str, Any]]:
     if not isinstance(data, dict) or not isinstance(data.get("vms"), list):
         raise TypeError("invalid Function inventory")
     inventory = {}
+    seen = set()
     for vm in data["vms"]:
         name = validate_name(vm.get("name"))
-        if name in inventory:
+        if name in seen:
             raise ValueError(f"duplicate Function VM {name}")
-        if "imago" in (vm.get("services") or []):
+        seen.add(name)
+        if vm.get("monitor_service", True) and "imago" in (
+            vm.get("services") or []
+        ):
             inventory[name] = vm
     return inventory
 
@@ -166,13 +174,25 @@ def local_inventory(path: Path = CONFIG) -> dict[str, dict[str, Any]]:
         config = yaml.safe_load(fh)
     if not isinstance(config, dict) or not isinstance(config.get("vms"), list):
         raise TypeError("invalid local monitor configuration")
+    global_cfg = config.get("global", {})
+    control_file = global_cfg.get("control_file")
+    controls = FileControlStore(control_file).all() if control_file else {}
     inventory = {}
+    seen = set()
     for vm in config["vms"]:
         name = validate_name(vm.get("name"))
-        if name in inventory:
+        if name in seen:
             raise ValueError(f"duplicate local VM {name}")
-        names = [s.get("name") for s in vm.get("services", [])] or [
-            vm.get("service_name") or config.get("global", {}).get("service_name")
+        seen.add(name)
+        control = controls.get(vm_state_key(vm), {}) if control_file else {}
+        if control.get("mode", "managed") != "managed":
+            continue
+        names = [
+            canonical_service_name(service["name"])
+            for service in monitored_services(
+                vm, global_cfg, control.get("service_overrides"),
+                control.get("service_set_managed", False),
+            )
         ]
         if "imago" in names:
             inventory[name] = vm

@@ -872,6 +872,8 @@ class ManagementDeploymentContractTests(unittest.TestCase):
             "v1/notifications/test",
             "v1/vms",
             "v1/vms/{name}/control",
+            "v1/vms/{name}/services",
+            "v1/vms/{name}/services/{service}",
             "v1/vms/{name}/unlock-recovery",
             "v1/vms/{name}/enable",
             "v1/vms/{name}/commands",

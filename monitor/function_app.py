@@ -25,11 +25,15 @@ from control_store import (
     ControlStoreConflictError,
     ControlStoreError,
     ControlValidationError,
-    default_vm_control,
 )
 from monitor import ConfigError, configured_services, run_once, validate_config
 from notifications import ContainmentNotifier, NotificationError
-from service_config import azure_vm_resource_id, vm_state_key
+from service_config import (
+    azure_vm_resource_id,
+    canonical_service_name,
+    monitored_services,
+    vm_state_key,
+)
 from state_store import (
     StateStoreError,
     cleared_all_recovery_state,
@@ -274,21 +278,25 @@ def management_list_vms(req: func.HttpRequest) -> func.HttpResponse:
             stable_key = vm_state_key(vm)
             controls.bind_vm_key(name, stable_key)
             state.bind_vm_key(name, stable_key)
+            control = controls.get_vm_control(stable_key)
+            services = monitored_services(
+                vm, config.get("global", {}), control.get("service_overrides"),
+                control.get("service_set_managed", False),
+            )
             result.append(
                 {
                     "name": name,
                     "subscription_id": vm["subscription_id"],
                     "resource_group": vm["resource_group"],
                     "vm_name": vm["vm_name"],
-                    "monitor_service": vm.get("monitor_service", True),
-                    "services": [
+                    "monitor_service": bool(services),
+                    "services": [service["name"] for service in services],
+                    "configured_services": [
                         service["name"]
-                        for service in configured_services(
-                            vm, config.get("global", {})
-                        )
+                        for service in configured_services(vm, config.get("global", {}))
                     ],
                     "config_observe_only": vm.get("observe_only", False),
-                    "control": controls.get_vm_control(stable_key),
+                    "control": control,
                     "state": _public_vm_state(state.get_vm_state(name)),
                 }
             )
@@ -359,6 +367,113 @@ def management_set_control(req: func.HttpRequest) -> func.HttpResponse:
     except ConfigError as exc:
         log.error("Management API configuration error: %s", exc)
         return _json_response({"error": str(exc)}, 503)
+    except ControlValidationError as exc:
+        return _json_response({"error": str(exc)}, 400)
+    except ControlStoreError as exc:
+        return _control_store_error_response(exc)
+
+
+@app.route(
+    route="v1/vms/{name}/services",
+    methods=["PUT"],
+    auth_level=func.AuthLevel.FUNCTION,
+)
+def management_replace_services(req: func.HttpRequest) -> func.HttpResponse:
+    """Atomically replace a VM's service set without changing its power policy."""
+    name = req.route_params.get("name", "")
+    try:
+        config = load_function_config()
+        vm_cfg = _configured_vm(config, name)
+        if vm_cfg is None:
+            return _json_response({"error": f"Unknown VM {name!r}"}, 404)
+        try:
+            body = req.get_json()
+        except ValueError:
+            return _json_response({"error": "Request body must be JSON"}, 400)
+        if not isinstance(body, dict) or set(body) != {"services"}:
+            return _json_response({"error": "Body must contain only services"}, 400)
+        controls = build_blob_control_store()
+        stable_key = vm_state_key(vm_cfg)
+        controls.bind_vm_key(name, stable_key)
+        baseline = [
+            service["name"]
+            for service in configured_services(vm_cfg, config.get("global", {}))
+        ]
+        record = controls.set_monitored_services(
+            stable_key,
+            configured_services=baseline,
+            services=body["services"],
+            requested_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            requested_by=_request_actor(req),
+        )
+        effective = monitored_services(
+            vm_cfg, config.get("global", {}), record["service_overrides"],
+            record["service_set_managed"],
+        )
+        headers = {"ETag": controls.etag} if controls.etag else None
+        return _json_response(
+            {"name": name, "services": [item["name"] for item in effective],
+             "control": record, "takes_effect": "no later than the next timer invocation"},
+            headers=headers,
+        )
+    except ConfigError as exc:
+        log.error("Management API configuration error: %s", exc)
+        return _json_response({"error": str(exc)}, 503)
+    except ControlValidationError as exc:
+        return _json_response({"error": str(exc)}, 400)
+    except ControlStoreError as exc:
+        return _control_store_error_response(exc)
+
+
+@app.route(
+    route="v1/vms/{name}/services/{service}",
+    methods=["PUT", "DELETE"],
+    auth_level=func.AuthLevel.FUNCTION,
+)
+def management_service_monitoring(req: func.HttpRequest) -> func.HttpResponse:
+    """Enable or disable one monitored service without changing VM policy."""
+    name = req.route_params.get("name", "")
+    try:
+        service = canonical_service_name(req.route_params.get("service", ""))
+        config = load_function_config()
+        vm_cfg = _configured_vm(config, name)
+        if vm_cfg is None:
+            return _json_response({"error": f"Unknown VM {name!r}"}, 404)
+        controls = build_blob_control_store()
+        stable_key = vm_state_key(vm_cfg)
+        controls.bind_vm_key(name, stable_key)
+        current = controls.get_vm_control(stable_key)
+        configured = {
+            canonical_service_name(item["name"])
+            for item in configured_services(vm_cfg, config.get("global", {}))
+        }
+        overrides = current.get("service_overrides", {})
+        enabled = req.method.upper() == "PUT"
+        if not enabled and service not in configured and service not in overrides:
+            return _json_response({"error": f"Unknown service {service!r}"}, 404)
+        record = controls.set_service_monitoring(
+            stable_key,
+            service_name=service,
+            enabled=enabled,
+            requested_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            requested_by=_request_actor(req),
+        )
+        headers = {"ETag": controls.etag} if controls.etag else None
+        return _json_response(
+            {
+                "name": name,
+                "service": service,
+                "enabled": enabled,
+                "control": record,
+                "takes_effect": "no later than the next timer invocation",
+            },
+            headers=headers,
+        )
+    except ConfigError as exc:
+        log.error("Management API configuration error: %s", exc)
+        return _json_response({"error": str(exc)}, 503)
+    except ValueError as exc:
+        return _json_response({"error": str(exc)}, 400)
     except ControlValidationError as exc:
         return _json_response({"error": str(exc)}, 400)
     except ControlStoreError as exc:
