@@ -4,6 +4,8 @@ The gateway gives operators one local interface for VMs owned by the local
 monitor daemon and VMs owned by an Azure Function. It does not execute Azure
 VM actions. Each existing worker retains its own credentials, state and
 recovery responsibility; the gateway routes controls to that worker.
+The current Function endpoint is `https://<function-app>.azurewebsites.net/api`;
+`krea2-monitor` is a legacy name, not the default target.
 
 The gateway's Unix socket has no Internet listener. By default, access to it
 grants all management operations for compatibility; configure a permission

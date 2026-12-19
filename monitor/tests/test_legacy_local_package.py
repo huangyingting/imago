@@ -109,6 +109,15 @@ class LegacyLocalPackageTests(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
 
+    def test_packaged_watcher_switches_the_legacy_function_url(self):
+        from infra.package_legacy_local import adapted_watcher
+
+        source = WATCHER.replace("CONFIG = Path('/unused')",
+                                 "CONFIG = Path('/unused')\nFUNCTION_URL = 'https://krea2-monitor.azurewebsites.net/api/v1/vms'")
+        updated = adapted_watcher(source)
+        self.assertIn("https://<function-app>.azurewebsites.net/api/v1/vms", updated)
+        self.assertNotIn("https://krea2-monitor.azurewebsites.net/api/v1/vms", updated)
+
 
 if __name__ == "__main__":
     unittest.main()
