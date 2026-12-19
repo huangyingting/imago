@@ -153,12 +153,18 @@ class VideoDiffusionInfer():
         #: ``((tile_h, tile_w), (overlap_h, overlap_w))`` for spatial VAE tiling
         #: ``None`` keeps whole-frame behaviour.
         self.vae_tiling: Optional[Tuple[Tuple[int, int], Tuple[int, int]]] = None
+        self.vae_tile_batch_size: int = 1
 
     def _tiling_kwargs(self) -> dict:
         if self.vae_tiling is None:
             return {}
         size, overlap = self.vae_tiling
-        return {"tiled": True, "tile_size": size, "tile_overlap": overlap}
+        return {
+            "tiled": True,
+            "tile_size": size,
+            "tile_overlap": overlap,
+            "tile_batch_size": self.vae_tile_batch_size,
+        }
 
     def get_condition(self, latent: Tensor, latent_blur: Tensor, task: str) -> Tensor:
         t, h, w, c = latent.shape
@@ -193,6 +199,7 @@ class VideoDiffusionInfer():
         device=None,
         checkpoint=None,
         fp8_backend="auto",
+        acceleration_mode="standard",
     ):
         if device is not None:
             self.device = get_device(device)
@@ -345,6 +352,38 @@ class VideoDiffusionInfer():
         else:
             self.dit.to(device=self.device, dtype=dtype)
         self.dit.eval().requires_grad_(False)
+
+        if acceleration_mode == "turbo" and self.device.type == "cuda":
+            from imago.int8 import (
+                device_supports_int8,
+                device_supports_int8_attention,
+                quantize_blocks_to_int8_convrot,
+            )
+            from imago.seedvr2.dit.attention import FlashAttentionVarlen
+
+            if (
+                selected_backend not in ("native", "marlin")
+                and hasattr(self.dit, "blocks")
+                and device_supports_int8(self.device, dtype)
+            ):
+                converted = quantize_blocks_to_int8_convrot(self.dit.blocks)
+                if converted > 0:
+                    torch.cuda.empty_cache()
+                    get_logger(__name__).info(
+                        "quantized %d SeedVR2 DiT linears to ConvRot INT8 (turbo)",
+                        converted,
+                    )
+            if device_supports_int8_attention(self.device, dtype):
+                attn_count = 0
+                for module in self.dit.modules():
+                    if isinstance(module, FlashAttentionVarlen):
+                        module.use_int8_attention = True
+                        attn_count += 1
+                if attn_count > 0:
+                    get_logger(__name__).info(
+                        "enabled INT8 attention on %d SeedVR2 layers (turbo)",
+                        attn_count,
+                    )
 
         # Print model size.
         get_logger(__name__).info("SeedVR2 DiT parameters: %s", f"{num_params:,}")

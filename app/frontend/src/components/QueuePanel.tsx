@@ -193,9 +193,13 @@ const JobRow = memo(function JobRow({
     effective?.variation_mode ??
     job.request.params?.variation_mode ??
     "stable";
+  const acceleration =
+    effective?.acceleration_mode ??
+    job.request.params?.acceleration_mode ??
+    "standard";
   const behavior = `${t(performance === "fast" ? "Fast" : "Standard")} · ${t(
     variation === "explore" ? "Explore" : "Stable",
-  )}`;
+  )}${acceleration === "turbo" ? ` · ${t("INT8 Turbo")}` : ""}`;
   const styleReferenceCount =
     job.request.style_reference?.images.length ?? 0;
   const styleReferenceLabel = styleReferenceCount

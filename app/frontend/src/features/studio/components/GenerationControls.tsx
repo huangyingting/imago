@@ -121,6 +121,11 @@ export function GenerationControls({
   const samplingModeHint = c(
     "Standard preserves recipe sampling; Fast uses a fixed 4-step acceleration; Explore uses 8 steps without LoRAs for wider variation.",
   );
+  const accelerationMode = values.accelerationMode ?? "standard";
+  const accelerationModeError = errorFor("accelerationMode");
+  const accelerationModeHint = c(
+    "Standard uses lossless compute precision. INT8 Turbo enables dynamic ConvRot INT8 and INT8 attention across DiT and SeedVR2 for ~2x faster inference on A100/Ampere+ GPUs.",
+  );
 
   return (
     <div className="generation-settings">
@@ -179,6 +184,33 @@ export function GenerationControls({
           options={workflowOptions.map((option) => ({ value: option.id, label: c(option.label) }))}
         />
       </Field>}
+      <Field
+        id="acceleration-mode" label={c("Compute acceleration")} groupLabel inline
+        error={accelerationModeError}
+        hint={accelerationModeHint}
+      >
+        <div
+          id="acceleration-mode" className="segmented segmented--tight"
+          role="group" aria-labelledby="acceleration-mode-label"
+          aria-describedby={description("acceleration-mode", accelerationModeError, accelerationModeHint)}
+        >
+          {(
+            [
+              { id: "standard", label: "Standard" },
+              { id: "turbo", label: "INT8 Turbo" },
+            ] as const
+          ).map((option) => (
+            <button
+              key={option.id} type="button"
+              className={`segmented__option ${accelerationMode === option.id ? "is-active" : ""}`}
+              aria-pressed={accelerationMode === option.id}
+              onClick={() => onFieldChange("accelerationMode", option.id)}
+            >
+              {c(option.label)}
+            </button>
+          ))}
+        </div>
+      </Field>
       <Field id="steps" label={c("Base render steps")} inline error={errorFor("steps")} hint={stepsHint}>
         <div className="generation-settings__steps">
           <input

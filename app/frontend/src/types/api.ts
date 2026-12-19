@@ -186,6 +186,7 @@ export interface EnhancementSettings {
 }
 
 export type PerformanceMode = "standard" | "fast";
+export type AccelerationMode = "standard" | "turbo";
 export type VariationMode = "stable" | "explore";
 export type MossWorkflow = string;
 export type RestorationMode =
@@ -198,6 +199,7 @@ export type RestorationMode =
 export interface JobSubmitParams {
   seed?: number | bigint | "random";
   performance_mode?: PerformanceMode;
+  acceleration_mode?: AccelerationMode;
   variation_mode?: VariationMode;
   moss_workflow?: MossWorkflow;
   workflow?: string;
@@ -285,6 +287,7 @@ export interface EffectiveJob {
   params: {
     seed: number | string;
     performance_mode?: PerformanceMode;
+    acceleration_mode?: AccelerationMode;
     variation_mode?: VariationMode;
     moss_workflow?: MossWorkflow;
     width: number;
@@ -544,6 +547,7 @@ export interface GenerationDefaults {
   params: {
     seed: number | string;
     performance_mode?: PerformanceMode;
+    acceleration_mode?: AccelerationMode;
     variation_mode?: VariationMode;
     moss_workflow?: MossWorkflow;
     workflow?: string;
@@ -582,6 +586,7 @@ export interface RecipeSettings {
   params: {
     seed: number | bigint | "random";
     performance_mode?: PerformanceMode;
+    acceleration_mode?: AccelerationMode;
     variation_mode?: VariationMode;
     moss_workflow?: MossWorkflow;
     workflow?: string;

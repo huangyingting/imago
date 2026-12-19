@@ -43,6 +43,7 @@ class MossModels:
     asset_identity: tuple[tuple[str, int, int, int, int], ...] = ()
     int8_backend: str = "auto"
     fp8_backend: str = "auto"
+    acceleration_mode: str = "standard"
 
 
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossModels:
@@ -69,6 +70,7 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
         dmd=foundation.backend_id == "moss_image_dmd",
         int8_backend=foundation.int8_backend,
         fp8_backend=foundation.fp8_backend,
+        acceleration_mode=foundation.acceleration_mode,
         asset_identity=tuple(
             (str(path), stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino)
             for path in files if path.is_file()
@@ -156,6 +158,26 @@ class MossRuntime:
                 with performance.PERFORMANCE.measure("model_load", "moss_image:adapter", model=path.name):
                     count = apply_adapter(model, load_lora_file(str(path)), strength, complete=managed)
                 logger.info("MOSS: attached %d unmerged FP32 projections from %s", count, path)
+            if (
+                self.models.acceleration_mode == "turbo"
+                and not (
+                    getattr(model, "_uses_int8", False)
+                    or getattr(model, "_uses_native_fp8", False)
+                    or getattr(model, "_uses_marlin", False)
+                )
+                and hasattr(model, "layers")
+            ):
+                from ...int8 import device_supports_int8, quantize_blocks_to_int8_convrot
+
+                if device_supports_int8(self.models.device, self.models.dtype):
+                    converted = quantize_blocks_to_int8_convrot(model.layers)
+                    if converted > 0:
+                        model._uses_int8 = True
+                        torch.cuda.empty_cache()
+                        logger.info(
+                            "MOSS: quantized %d transformer linears to ConvRot INT8 (turbo)",
+                            converted,
+                        )
             self._dit = model
         return self._dit
 

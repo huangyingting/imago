@@ -21,13 +21,16 @@ def _load_subset_tool():
 
 def test_studio_cjk_subset_covers_all_runtime_strings():
     tool = _load_subset_tool()
-    font = TTFont(tool.OUTPUT)
-    covered = set().union(
-        *(table.cmap.keys() for table in font["cmap"].tables)
-    )
-    missing = tool.required_codepoints() - covered
+    required = tool.required_codepoints()
+    for weight, output in sorted(tool.OUTPUT_BY_WEIGHT.items()):
+        font = TTFont(output)
+        covered = set().union(
+            *(table.cmap.keys() for table in font["cmap"].tables)
+        )
+        missing = required - covered
 
-    assert not missing, (
-        "regenerate frontend/src/fonts/noto-sans-sc-ui-400.woff2 with "
-        f"tools/build_cjk_subset.py; missing: {''.join(map(chr, sorted(missing)))}"
-    )
+        assert not missing, (
+            f"regenerate {output.relative_to(PROJECT_ROOT)} with "
+            f"tools/build_cjk_subset.py --weight {weight}; "
+            f"missing: {''.join(map(chr, sorted(missing)))}"
+        )

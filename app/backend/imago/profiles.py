@@ -75,6 +75,7 @@ _BASE_VALUES = {
     "megapixels": 4.0,
     "multiple-of": 32,
     "performance-mode": "standard",
+    "acceleration-mode": "standard",
     "variation-mode": "stable",
     "moss-workflow": "standard",
     "steps": 8,

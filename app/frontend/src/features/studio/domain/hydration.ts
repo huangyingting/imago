@@ -59,6 +59,7 @@ export function formFromDefaults(
     ...current,
     prompt: defaults.prompt,
     performanceMode: params.performance_mode ?? "standard",
+    accelerationMode: params.acceleration_mode ?? "standard",
     variationMode: params.variation_mode ?? "stable",
     mossWorkflow: params.moss_workflow ?? "standard",
     workflow: params.workflow && params.workflow !== "standard" ? params.workflow : undefined,
@@ -132,6 +133,7 @@ export function formFromRecipe(
   return {
     ...current,
     performanceMode: params.performance_mode ?? "standard",
+    accelerationMode: params.acceleration_mode ?? "standard",
     variationMode: params.variation_mode ?? "stable",
     mossWorkflow: params.moss_workflow ?? "standard",
     workflow: params.workflow && params.workflow !== "standard" ? params.workflow : undefined,

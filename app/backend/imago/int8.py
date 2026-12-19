@@ -3,17 +3,28 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Mapping
 
 import torch
+import torch.nn.functional as F
 from torch import Tensor, nn
 
-from .quantization import COMPUTE_DTYPES, CheckpointState, get_low_rank_adapters
+from .quantization import (
+    COMPUTE_DTYPES,
+    CheckpointState,
+    LowRankAdapter,
+    get_low_rank_adapters,
+)
 
 
 INT8_BACKENDS = ("auto", "kernel", "convert")
 _MISSING = object()
+_OUTPUT_DTYPE_CODE = {
+    torch.float32: 0,
+    torch.float16: 1,
+    torch.bfloat16: 2,
+}
 
 
 @dataclass(frozen=True)
@@ -47,6 +58,46 @@ def device_supports_int8(
         and "int8_linear" in backends[name].get("capabilities", ())
         for name in ("cuda", "triton")
     )
+
+
+def device_supports_int8_attention(
+    device: str | torch.device,
+    input_dtype: torch.dtype | None = None,
+) -> bool:
+    device = torch.device(device)
+    if device.type != "cuda" or not torch.cuda.is_available():
+        return False
+    if input_dtype is not None and input_dtype not in COMPUTE_DTYPES:
+        return False
+    try:
+        capability = torch.cuda.get_device_capability(device)
+        # comfy_kitchen.int8_attention is tuned for Ampere/Ada (SM80-SM89).
+        # On Hopper+ (SM90+, e.g. H100), native cuDNN WGMMA BF16 SDPA is
+        # significantly faster and lossless, so skip INT8 attention there.
+        if capability < (8, 0) or capability >= (9, 0):
+            return False
+        import comfy_kitchen as kernel_library
+
+        backends = kernel_library.list_backends()
+    except (ImportError, AssertionError, RuntimeError):
+        return False
+    return bool(
+        backends.get("cuda", {}).get("available")
+        and hasattr(torch.ops.comfy_kitchen, "int8_attention")
+    )
+
+
+def int8_attention(
+    q: Tensor,
+    k: Tensor,
+    v: Tensor,
+    *,
+    scale: float | None = None,
+) -> Tensor:
+    """INT8-quantized flash attention (native GQA, torch.compile fullgraph-safe)."""
+    import comfy_kitchen as _kernel_library  # noqa: F401
+
+    return torch.ops.comfy_kitchen.int8_attention(q, k, v, scale)
 
 
 def resolve_int8_backend(
@@ -323,10 +374,13 @@ class ConvRotInt8Linear(nn.Module):
             raise TypeError(
                 "INT8 ConvRot requires float16 or bfloat16 activations"
             )
+        import comfy_kitchen as _kernel_library  # noqa: F401
+
         self.in_features = weight.shape[1]
         self.out_features = weight.shape[0]
         self.group_size = spec.group_size
         self.input_dtype = input_dtype
+        self._dtype_code = _OUTPUT_DTYPE_CODE[input_dtype]
         self.register_buffer("qweight", weight.detach().contiguous())
         self.register_buffer(
             "weight_scale",
@@ -344,6 +398,35 @@ class ConvRotInt8Linear(nn.Module):
             else None
         )
         self.adapters = adapters or nn.ModuleList()
+        static_low_rank = [
+            adapter
+            for adapter in self.adapters
+            if isinstance(adapter, LowRankAdapter) and adapter.gate is None
+        ]
+        if len(static_low_rank) >= 2:
+            merged_down = torch.cat(
+                [adapter.down for adapter in static_low_rank], dim=0
+            ).contiguous()
+            merged_up = torch.cat(
+                [adapter.up * adapter.scale for adapter in static_low_rank],
+                dim=1,
+            ).contiguous()
+            self.register_buffer("_merged_down", merged_down, persistent=False)
+            self.register_buffer("_merged_up", merged_up, persistent=False)
+            self._extra_adapters = nn.ModuleList(
+                [
+                    adapter
+                    for adapter in self.adapters
+                    if not (
+                        isinstance(adapter, LowRankAdapter)
+                        and adapter.gate is None
+                    )
+                ]
+            )
+        else:
+            self._merged_down = None
+            self._merged_up = None
+            self._extra_adapters = self.adapters
 
     @classmethod
     def from_linear(
@@ -360,26 +443,204 @@ class ConvRotInt8Linear(nn.Module):
             get_low_rank_adapters(linear),
         )
 
-    def forward(self, inputs: Tensor) -> Tensor:
+    def forward(
+        self,
+        inputs: Tensor,
+        *,
+        input_act: str | None = None,
+    ) -> Tensor:
         if inputs.dtype != self.input_dtype:
             raise TypeError(
                 f"INT8 ConvRot expected {self.input_dtype} activations, "
                 f"got {inputs.dtype}"
             )
-        import comfy_kitchen as kernel_library
-
-        output = kernel_library.int8_linear(
+        output = torch.ops.comfy_kitchen.int8_linear(
             inputs,
             self.qweight,
             self.weight_scale,
             self.bias,
-            inputs.dtype,
+            self._dtype_code,
             True,
             self.group_size,
+            input_act,
+            None,
+            0.0,
+            None,
+            None,
+            False,
         )
-        for adapter in self.adapters:
+        if input_act is not None:
+            return output
+        if self._merged_down is not None:
+            output.add_(
+                F.linear(F.linear(inputs, self._merged_down), self._merged_up)
+            )
+        for adapter in self._extra_adapters:
             output.add_(adapter(inputs))
         return output
+
+
+def quantize_linear_to_int8_convrot(
+    linear: nn.Linear,
+    *,
+    group_size: int | None = None,
+) -> ConvRotInt8Linear | None:
+    """Dynamically quantize a CUDA compute-dtype nn.Linear to ConvRot INT8."""
+    if type(linear) is not nn.Linear:
+        return None
+    weight = linear.weight
+    if (
+        not weight.is_cuda
+        or weight.dtype not in COMPUTE_DTYPES
+        or weight.ndim != 2
+        or weight.shape[0] % 16 != 0
+        or get_low_rank_adapters(linear) is not None
+        or hasattr(linear, "_moss_adapters")
+    ):
+        return None
+    if group_size is None:
+        if weight.shape[1] % 256 == 0:
+            resolved_group_size = 256
+        elif weight.shape[1] % 64 == 0:
+            resolved_group_size = 64
+        else:
+            return None
+    else:
+        if weight.shape[1] % group_size != 0:
+            return None
+        resolved_group_size = group_size
+    import comfy_kitchen as _kernel_library  # noqa: F401
+
+    if not hasattr(torch.ops.comfy_kitchen, "quantize_int8_convrot_weight"):
+        return None
+    with torch.no_grad():
+        qweight, weight_scale = (
+            torch.ops.comfy_kitchen.quantize_int8_convrot_weight(
+                weight.detach().contiguous(),
+                resolved_group_size,
+            )
+        )
+    return ConvRotInt8Linear(
+        qweight,
+        ConvRotSpec(weight_scale.reshape(-1), resolved_group_size),
+        weight.dtype,
+        linear.bias,
+    )
+
+
+def quantize_blocks_to_int8_convrot(
+    blocks: nn.ModuleList | Sequence[nn.Module],
+    *,
+    group_size: int | None = None,
+    skip_names: frozenset[str] = frozenset(),
+) -> int:
+    """Replace eligible CUDA nn.Linear layers inside transformer blocks with INT8."""
+    converted = 0
+
+    def recurse(parent: nn.Module) -> None:
+        nonlocal converted
+        for child_name, child in list(parent.named_children()):
+            if child_name in skip_names:
+                continue
+            if type(child) is nn.Linear:
+                quantized = quantize_linear_to_int8_convrot(
+                    child, group_size=group_size
+                )
+                if quantized is not None:
+                    setattr(parent, child_name, quantized)
+                    converted += 1
+            else:
+                recurse(child)
+
+    for block in blocks:
+        recurse(block)
+    return converted
+
+
+def fuse_convrot_int8_linears(
+    linears: Sequence[ConvRotInt8Linear],
+) -> ConvRotInt8Linear | None:
+    """Concatenate parallel ConvRotInt8Linear layers that share the same input."""
+    if len(linears) < 2 or not all(
+        isinstance(layer, ConvRotInt8Linear) for layer in linears
+    ):
+        return None
+    first = linears[0]
+    if any(
+        layer.in_features != first.in_features
+        or layer.group_size != first.group_size
+        or layer.input_dtype != first.input_dtype
+        or layer.qweight.device != first.qweight.device
+        for layer in linears[1:]
+    ):
+        return None
+    for layer in linears:
+        for adapter in layer.adapters:
+            if not (
+                isinstance(adapter, LowRankAdapter) and adapter.gate is None
+            ):
+                return None
+
+    qweight = torch.cat([layer.qweight for layer in linears], dim=0).contiguous()
+    weight_scale = torch.cat(
+        [layer.weight_scale for layer in linears], dim=0
+    ).reshape(-1)
+    if any(layer.bias is not None for layer in linears):
+        bias = torch.cat(
+            [
+                layer.bias.detach()
+                if layer.bias is not None
+                else torch.zeros(
+                    layer.out_features,
+                    device=first.qweight.device,
+                    dtype=first.input_dtype,
+                )
+                for layer in linears
+            ],
+            dim=0,
+        )
+    else:
+        bias = None
+
+    total_out = sum(layer.out_features for layer in linears)
+    downs: list[Tensor] = []
+    ups: list[Tensor] = []
+    row_offset = 0
+    for layer in linears:
+        for adapter in layer.adapters:
+            assert isinstance(adapter, LowRankAdapter)
+            rank = adapter.down.shape[0]
+            downs.append(adapter.down)
+            padded_up = torch.zeros(
+                total_out,
+                rank,
+                device=first.qweight.device,
+                dtype=first.input_dtype,
+            )
+            padded_up[row_offset : row_offset + layer.out_features].copy_(
+                adapter.up * adapter.scale
+            )
+            ups.append(padded_up)
+        row_offset += layer.out_features
+
+    adapters = nn.ModuleList()
+    if downs:
+        adapters.append(
+            LowRankAdapter(
+                torch.cat(downs, dim=0).contiguous(),
+                torch.cat(ups, dim=1).contiguous(),
+                1.0,
+                first.input_dtype,
+                first.qweight.device,
+            )
+        )
+    return ConvRotInt8Linear(
+        qweight,
+        ConvRotSpec(weight_scale, first.group_size),
+        first.input_dtype,
+        bias,
+        adapters=adapters,
+    )
 
 
 def convert_int8_linears(

@@ -31,10 +31,49 @@ from imago.seedvr2.cache import Cache
 
 SDPA_VARLEN_MAX_GROUP_BYTES = 256 * 1024**2
 SDPA_VARLEN_MAX_GROUP_SEQUENCES = 64
+_FLASH_ATTN_VARLEN_CHECKED = False
+_FLASH_ATTN_VARLEN_FUNC = None
 
 
-def _sdpa(q: Tensor, k: Tensor, v: Tensor, softmax_scale=None, causal=False) -> Tensor:
+def _get_flash_attn_varlen():
+    global _FLASH_ATTN_VARLEN_CHECKED, _FLASH_ATTN_VARLEN_FUNC
+    if not _FLASH_ATTN_VARLEN_CHECKED:
+        _FLASH_ATTN_VARLEN_CHECKED = True
+        try:
+            from flash_attn import flash_attn_varlen_func
+
+            _FLASH_ATTN_VARLEN_FUNC = flash_attn_varlen_func
+        except ImportError:
+            _FLASH_ATTN_VARLEN_FUNC = None
+    return _FLASH_ATTN_VARLEN_FUNC
+
+
+def _sdpa(
+    q: Tensor,
+    k: Tensor,
+    v: Tensor,
+    softmax_scale=None,
+    causal=False,
+    *,
+    use_int8_attention: bool = False,
+) -> Tensor:
     """(b, s, h, d) -> (b, s, h, d)."""
+    if (
+        use_int8_attention
+        and not causal
+        and q.is_cuda
+        and q.dtype in (torch.bfloat16, torch.float16)
+        and q.shape[-1] in (64, 128)
+    ):
+        from imago.int8 import int8_attention
+
+        out = int8_attention(
+            q.transpose(1, 2).contiguous(),
+            k.transpose(1, 2).contiguous(),
+            v.transpose(1, 2).contiguous(),
+            scale=softmax_scale,
+        )
+        return out.transpose(1, 2)
     out = F.scaled_dot_product_attention(
         q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
         is_causal=causal, scale=softmax_scale,
@@ -132,22 +171,50 @@ def _attention_plan(q, k, v, cu_seqlens_q, cu_seqlens_k, cache) -> _AttentionPla
 
 def sdpa_varlen_func(q, k, v, cu_seqlens_q, cu_seqlens_k, max_seqlen_q=None,
                      max_seqlen_k=None, dropout_p=0.0, softmax_scale=None,
-                     causal=False, cache: Cache | None = None, **kwargs) -> Tensor:
+                     causal=False, cache: Cache | None = None,
+                     use_int8_attention: bool = False, **kwargs) -> Tensor:
     """Drop-in replacement for ``flash_attn_varlen_func``.
 
     ``q``/``k``/``v`` are ``(total_tokens, heads, head_dim)`` and ``cu_seqlens_*``
     are the exclusive prefix sums of the per-sequence lengths.
     """
+    if (
+        not use_int8_attention
+        and q.is_cuda
+        and q.dtype in (torch.bfloat16, torch.float16)
+        and max_seqlen_q is not None
+        and max_seqlen_k is not None
+        and dropout_p == 0.0
+    ):
+        flash_varlen = _get_flash_attn_varlen()
+        if flash_varlen is not None:
+            return flash_varlen(
+                q, k, v,
+                cu_seqlens_q=cu_seqlens_q,
+                cu_seqlens_k=cu_seqlens_k,
+                max_seqlen_q=max_seqlen_q,
+                max_seqlen_k=max_seqlen_k,
+                dropout_p=0.0,
+                softmax_scale=softmax_scale,
+                causal=causal,
+            )
+
     if cu_seqlens_q.numel() == cu_seqlens_k.numel() == 2:
-        return _sdpa(q[None], k[None], v[None], softmax_scale, causal)[0]
+        return _sdpa(
+            q[None], k[None], v[None], softmax_scale, causal,
+            use_int8_attention=use_int8_attention,
+        )[0]
 
     plan = _attention_plan(q, k, v, cu_seqlens_q, cu_seqlens_k, cache)
     # Fast path: every sequence has the same length -> a plain reshape (no copy).
     if plan.equal_length is not None:
         n, length = plan.sequences, plan.equal_length
         h, d = q.shape[1], q.shape[2]
-        out = _sdpa(q.view(n, length, h, d), k.view(n, length, h, d),
-                    v.view(n, length, h, d), softmax_scale, causal)
+        out = _sdpa(
+            q.view(n, length, h, d), k.view(n, length, h, d),
+            v.view(n, length, h, d), softmax_scale, causal,
+            use_int8_attention=use_int8_attention,
+        )
         return out.reshape(-1, h, d)
 
     output = torch.empty_like(q)
@@ -161,7 +228,10 @@ def sdpa_varlen_func(q, k, v, cu_seqlens_q, cu_seqlens_k, max_seqlen_q=None,
         vb = v.index_select(0, chunk.indices_k).view(
             chunk.sequences, chunk.length_k, *v.shape[1:]
         )
-        ob = _sdpa(qb, kb, vb, softmax_scale, causal)
+        ob = _sdpa(
+            qb, kb, vb, softmax_scale, causal,
+            use_int8_attention=use_int8_attention,
+        )
         output.index_copy_(0, chunk.indices_q, ob.reshape(-1, *q.shape[1:]))
     return output
 
@@ -182,6 +252,10 @@ class TorchAttention(nn.Module):
 class FlashAttentionVarlen(nn.Module):
     """Variable-length attention (SDPA backed, flash-attn compatible signature)."""
 
+    def __init__(self) -> None:
+        super().__init__()
+        self.use_int8_attention: bool = False
+
     def tflops(self, args, kwargs, output) -> float:
         cu_seqlens_q = kwargs["cu_seqlens_q"]
         cu_seqlens_k = kwargs["cu_seqlens_k"]
@@ -192,4 +266,6 @@ class FlashAttentionVarlen(nn.Module):
 
     def forward(self, *args, **kwargs):
         kwargs.pop("deterministic", None)
+        if self.use_int8_attention:
+            kwargs.setdefault("use_int8_attention", True)
         return sdpa_varlen_func(*args, **kwargs)
