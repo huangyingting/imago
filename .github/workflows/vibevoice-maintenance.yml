@@ -6,7 +6,7 @@ on:
         description: Inspect or remove the VibeVoice plugin and model directory
         required: true
         type: choice
-        options: [inspect, remove]
+        options: [inspect, remove, inventory]
 permissions:
   contents: read
   id-token: write
@@ -38,7 +38,15 @@ jobs:
           client-id: 943d850d-6776-4b94-ad67-462d440bdb94
           tenant-id: 16b3c013-d300-468d-ac64-7eda0820b6d3
           subscription-id: ${{ env.TARGET_SUBSCRIPTION }}
+      - name: List VMs in the monitored subscriptions
+        if: inputs.mode == 'inventory' && (matrix.vm == 'AIJE' || matrix.vm == 'AGJE')
+        shell: bash
+        run: |
+          set -euo pipefail
+          az vm list -d --subscription "$TARGET_SUBSCRIPTION" --query '[].{name:name,resource_group:resourceGroup,power:powerState}' -o json > "$RUNNER_TEMP/vms.json"
+          python3 -c 'import json,sys; print("VIBEVOICE_AZURE_INVENTORY "+json.dumps(json.load(open(sys.argv[1])),separators=(",",":")))' "$RUNNER_TEMP/vms.json"
       - name: Run fixed VibeVoice maintenance
+        if: inputs.mode != 'inventory'
         shell: bash
         run: |
           set -euo pipefail
