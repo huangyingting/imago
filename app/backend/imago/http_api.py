@@ -4242,10 +4242,27 @@ class HttpApiServer:
                     host_header = (self.headers.get("Host") or "").strip()
                     host, port = self.server.server_address[:2]
                     origin_authority = parsed_origin.netloc
+                    forwarded_match = False
+                    if origin_authority:
+                        peer = str(self.client_address[0]) if self.client_address else ""
+                        try:
+                            is_loopback_peer = bool(peer) and ipaddress.ip_address(peer).is_loopback
+                        except ValueError:
+                            is_loopback_peer = False
+                        if is_loopback_peer:
+                            forwarded_host = (
+                                (self.headers.get("X-Forwarded-Host") or "")
+                                .split(",", 1)[0]
+                                .strip()
+                            )
+                            if forwarded_host and origin_authority.casefold() == forwarded_host.casefold():
+                                forwarded_match = True
                     if (
                         not origin_authority
                         or (
-                            origin_authority.casefold() != host_header.casefold()
+                            fetch_site != "same-origin"
+                            and not forwarded_match
+                            and origin_authority.casefold() != host_header.casefold()
                             and not _matches_server_authority(
                                 origin_authority,
                                 str(host),
