@@ -160,7 +160,7 @@ _IDENTITY_EDIT = {
     "scheduler": "simple",
     "loras": [],
     "edit-lora": (
-        "_internal/krea2/conradlocke-identity-edit__v1.2.0.safetensors"
+        "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors"
     ),
     "edit-lora-strength": 1.0,
     "edit-subject-boost": 1.0,
