@@ -56,6 +56,7 @@ class SeedVR2Config:
     device: str = "cuda"
     dtype: str = "bfloat16"
     fp8_backend: str = "auto"
+    acceleration_mode: str = "standard"
     #: keep the DiT on the GPU between the encode / decode phases (needs ~17 GB
     #: extra VRAM but avoids two model transfers)
     keep_dit_resident: bool = True
@@ -65,6 +66,7 @@ class SeedVR2Config:
     #: 4:3 uses 12 tiles instead of 20 while keeping raised-cosine blending.
     vae_tile: int = 1088
     vae_tile_overlap: int = 64
+    vae_tile_batch_size: Optional[int] = None
 
     def config_path(self) -> Path:
         return CONFIG_DIR / f"main_{self.variant}.yaml"
@@ -128,6 +130,18 @@ def _vae_memory_limit(
     return limit
 
 
+def _default_tile_batch_size(device: torch.device) -> int:
+    """Batch same-shape VAE tiles on 40+ GiB GPUs (A100/H100)."""
+    if device.type == "cuda" and torch.cuda.is_available():
+        try:
+            total_bytes = torch.cuda.get_device_properties(device).total_memory
+        except (AssertionError, RuntimeError):
+            total_bytes = 0
+        if total_bytes >= 40 * (1024 ** 3):
+            return 2
+    return 1
+
+
 class SeedVR2Upscaler:
     """Loads the SeedVR2 DiT + VAE once and upscales images with it."""
 
@@ -143,9 +157,14 @@ class SeedVR2Upscaler:
 
     def _configure_runtime(self, runner: VideoDiffusionInfer) -> None:
         cfg = self.cfg
+        tile_batch_size = (
+            max(1, int(cfg.vae_tile_batch_size))
+            if cfg.vae_tile_batch_size is not None
+            else _default_tile_batch_size(self.device)
+        )
         settings = (
             cfg.cfg_scale, cfg.cfg_rescale, cfg.sample_steps,
-            cfg.vae_tile, cfg.vae_tile_overlap,
+            cfg.vae_tile, cfg.vae_tile_overlap, tile_batch_size,
         )
         if settings == self._runtime_settings:
             return
@@ -160,6 +179,7 @@ class SeedVR2Upscaler:
             ((cfg.vae_tile, cfg.vae_tile), (cfg.vae_tile_overlap, cfg.vae_tile_overlap))
             if cfg.vae_tile else None
         )
+        runner.vae_tile_batch_size = tile_batch_size
         self._runtime_settings = settings
 
     # --- setup -------------------------------------------------------------
@@ -182,6 +202,7 @@ class SeedVR2Upscaler:
         runner.configure_dit_model(
             checkpoint=_resolve(cfg.dit_model, self.model_dir),
             fp8_backend=cfg.fp8_backend,
+            acceleration_mode=cfg.acceleration_mode,
         )
         runner.configure_vae_model()
         if hasattr(runner.vae, "set_memory_limit"):
@@ -373,6 +394,7 @@ class SeedVR2Upscaler:
             sample = apply_color_correction(
                 cfg.color_correction, sample.float(),
                 reference.float().to(sample.device),
+                fast=cfg.acceleration_mode == "turbo",
             )
             sample = sample.clamp(-1, 1).mul_(0.5).add_(0.5)
             outputs.append(
@@ -418,7 +440,7 @@ def seedvr2_upscale(image: Tensor, cfg: SeedVR2Config | None = None, **overrides
     if overrides:
         cfg = SeedVR2Config(**{**cfg.__dict__, **overrides})
     key = (cfg.dit_model, cfg.vae_model, cfg.variant, cfg.model_dir, cfg.device,
-           cfg.dtype, cfg.fp8_backend)
+           cfg.dtype, cfg.fp8_backend, cfg.acceleration_mode)
     with _CACHE_LOCK:
         upscaler = _CACHED.get(key)
         if upscaler is None:

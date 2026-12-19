@@ -1154,9 +1154,13 @@ class VideoAutoencoderKL(diffusers.AutoencoderKL):
     @apply_forward_hook
     def encode(self, x: torch.FloatTensor, return_dict: bool = True, tiled: bool = False,
                tile_size: Tuple[int, int] = (512, 512),
-               tile_overlap: Tuple[int, int] = (64, 64)) -> AutoencoderKLOutput:
+               tile_overlap: Tuple[int, int] = (64, 64),
+               tile_batch_size: int = 1) -> AutoencoderKLOutput:
         if tiled:
-            h = tiled_encode(self, x, tile_size=tile_size, tile_overlap=tile_overlap)
+            h = tiled_encode(
+                self, x, tile_size=tile_size, tile_overlap=tile_overlap,
+                tile_batch_size=tile_batch_size,
+            )
         else:
             h = self.slicing_encode(x)
         posterior = DiagonalGaussianDistribution(h)
@@ -1171,9 +1175,13 @@ class VideoAutoencoderKL(diffusers.AutoencoderKL):
         self, z: torch.Tensor, return_dict: bool = True, tiled: bool = False,
         tile_size: Tuple[int, int] = (512, 512),
         tile_overlap: Tuple[int, int] = (64, 64),
+        tile_batch_size: int = 1,
     ) -> Union[DecoderOutput, torch.Tensor]:
         if tiled:
-            decoded = tiled_decode(self, z, tile_size=tile_size, tile_overlap=tile_overlap)
+            decoded = tiled_decode(
+                self, z, tile_size=tile_size, tile_overlap=tile_overlap,
+                tile_batch_size=tile_batch_size,
+            )
         else:
             decoded = self.slicing_decode(z)
 
@@ -1298,11 +1306,13 @@ class VideoAutoencoderKLWrapper(VideoAutoencoderKL):
 
     def encode(self, x: torch.FloatTensor, tiled: bool = False,
                tile_size: Tuple[int, int] = (512, 512),
-               tile_overlap: Tuple[int, int] = (64, 64)) -> CausalEncoderOutput:
+               tile_overlap: Tuple[int, int] = (64, 64),
+               tile_batch_size: int = 1) -> CausalEncoderOutput:
         if x.ndim == 4:
             x = x.unsqueeze(2)
         p = super().encode(x, tiled=tiled, tile_size=tile_size,
-                           tile_overlap=tile_overlap).latent_dist
+                           tile_overlap=tile_overlap,
+                           tile_batch_size=tile_batch_size).latent_dist
         # Sampling independently per tile would inject uncorrelated noise into the
         # blended overlaps, so tiled encoding always uses the distribution mode.
         z = (p.mode() if tiled else p.sample()).squeeze(2)
@@ -1310,11 +1320,13 @@ class VideoAutoencoderKLWrapper(VideoAutoencoderKL):
 
     def decode(self, z: torch.FloatTensor, tiled: bool = False,
                tile_size: Tuple[int, int] = (512, 512),
-               tile_overlap: Tuple[int, int] = (64, 64)) -> CausalDecoderOutput:
+               tile_overlap: Tuple[int, int] = (64, 64),
+               tile_batch_size: int = 1) -> CausalDecoderOutput:
         if z.ndim == 4:
             z = z.unsqueeze(2)
         x = super().decode(z, tiled=tiled, tile_size=tile_size,
-                           tile_overlap=tile_overlap).sample.squeeze(2)
+                           tile_overlap=tile_overlap,
+                           tile_batch_size=tile_batch_size).sample.squeeze(2)
         return CausalDecoderOutput(x)
 
     def preprocess(self, x: torch.Tensor):

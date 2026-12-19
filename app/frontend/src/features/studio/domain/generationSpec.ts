@@ -23,6 +23,7 @@ export interface StudioGenerationSpec {
   };
   mode: {
     performance: GenerationFormValues["performanceMode"];
+    acceleration?: GenerationFormValues["accelerationMode"];
     variation: GenerationFormValues["variationMode"];
     kind: GenerationFormValues["visualRelayMode"];
     visualRelay: {
@@ -138,6 +139,7 @@ export function generationSpecFromForm(
     },
     mode: {
       performance: values.performanceMode,
+      acceleration: values.accelerationMode,
       variation: values.variationMode,
       kind: values.visualRelayMode,
       visualRelay: {
@@ -263,6 +265,7 @@ export function generationFormFromSpec(
     decodeVae: spec.render.decodeVae ?? "",
     seed: spec.render.seed,
     performanceMode: spec.mode.performance,
+    accelerationMode: spec.mode.acceleration ?? "standard",
     variationMode: spec.mode.variation,
     visualRelayMode: spec.mode.kind,
     visualRelaySourcePreset: spec.mode.visualRelay.source.selectorId,
@@ -402,6 +405,7 @@ export function jobSubmissionFromGenerationSpec(
         ? "random"
         : BigInt(seed),
       performance_mode: spec.mode.performance,
+      acceleration_mode: spec.mode.acceleration ?? "standard",
       variation_mode: spec.mode.variation,
       ...(spec.render.mossWorkflow === "two-pass" || spec.render.sampling.scheduler === "moss" || isMossModel(spec.render.model)
         ? { moss_workflow: spec.render.mossWorkflow ?? "standard" } : {}),
@@ -507,6 +511,9 @@ export function generationSpecFromJobSubmission(
     if (params.seed !== undefined) values.seed = String(params.seed);
     if (params.performance_mode !== undefined) {
       values.performanceMode = params.performance_mode;
+    }
+    if (params.acceleration_mode !== undefined) {
+      values.accelerationMode = params.acceleration_mode;
     }
     if (params.variation_mode !== undefined) {
       values.variationMode = params.variation_mode;

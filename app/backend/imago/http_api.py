@@ -2654,6 +2654,7 @@ class HttpApiServer:
             "prompt",
             "seed",
             "performance_mode",
+            "acceleration_mode",
             "variation_mode",
             "width",
             "height",
@@ -2750,6 +2751,10 @@ class HttpApiServer:
         params.setdefault(
             "performance_mode",
             self.job_config.performance_mode,
+        )
+        params.setdefault(
+            "acceleration_mode",
+            self.job_config.acceleration_mode,
         )
         params.setdefault(
             "variation_mode",

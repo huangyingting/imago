@@ -3082,7 +3082,7 @@ function CreateViewComponent({
                     : values.performanceMode === "fast" ? "Fast" : "Standard",
                 )} · ${c(
                   values.variationMode === "explore" ? "Explore" : "Stable",
-                )} · ${c("{count} steps", { count: stepsValue })} · ${values.sampler || c("loading")} / ${values.scheduler || c("loading")} · CFG ${values.cfg || c("loading")}`}
+                )}${values.accelerationMode === "turbo" ? ` · ${c("INT8 Turbo")}` : ""} · ${c("{count} steps", { count: stepsValue })} · ${values.sampler || c("loading")} / ${values.scheduler || c("loading")} · CFG ${values.cfg || c("loading")}`}
                 open={openSettings.has("generation")}
                 onToggle={() => toggleSettings("generation")}
               >

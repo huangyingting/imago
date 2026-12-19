@@ -35,6 +35,7 @@ from .negative_prompt import validate_negative_prompt
 from .backends.registry import descriptor_for
 from .bundles import backend_for_model
 from .planning import (
+    ACCELERATION_MODES,
     STYLE_REFERENCE_ADAPTER,
     resolve_execution_plan,
 )
@@ -368,6 +369,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(f"unsupported weight-only FP8 backend {cfg.fp8_backend!r}")
     if cfg.int8_backend not in INT8_BACKENDS:
         raise ValueError(f"unsupported INT8 ConvRot backend {cfg.int8_backend!r}")
+    if cfg.acceleration_mode not in ACCELERATION_MODES:
+        raise ValueError(
+            f"unsupported acceleration mode {cfg.acceleration_mode!r}"
+        )
     if cfg.extension not in {"png", "jpg", "jpeg", "webp"}:
         raise ValueError("extension must be png, jpg, jpeg, or webp")
     try:
