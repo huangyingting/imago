@@ -1135,3 +1135,46 @@ def test_moss_decode_undoes_flux2_normalization_and_patch_packing(shared_bundle,
     torch.testing.assert_close(decoded[0], expected)
     assert output.shape == (1, 32, 48, 3)
     assert torch.all(output == 0.5)
+
+
+def test_moss_apply_adapter_supports_int8_qweight_modules_and_add_adapter():
+    from torch import nn
+    from imago.backends.moss_image import apply_adapter
+
+    class FakeInt8Linear(nn.Module):
+        def __init__(self, in_f: int, out_f: int):
+            super().__init__()
+            self.in_features = in_f
+            self.out_features = out_f
+            self.input_dtype = torch.bfloat16
+            self.register_buffer("qweight", torch.zeros(out_f, in_f, dtype=torch.int8))
+            self.adapters = nn.ModuleList()
+            self.refreshed = 0
+
+        def add_adapter(self, adapter: nn.Module) -> None:
+            self.adapters.append(adapter)
+            self.refreshed += 1
+
+    class FakeMossBlock(nn.Module):
+        def __init__(self, dim: int):
+            super().__init__()
+            for name in ("q", "k", "v", "o", "ffn_up_gate", "ffn_down"):
+                setattr(self, name, FakeInt8Linear(dim, dim))
+
+    class FakeMoss(nn.Module):
+        def __init__(self, dim: int = 8):
+            super().__init__()
+            self.layers = nn.ModuleList([FakeMossBlock(dim)])
+
+    model = FakeMoss(dim=8)
+    weights = {
+        "layers.0.q.lora_A.weight": torch.ones(2, 8),
+        "layers.0.q.lora_B.weight": torch.ones(8, 2),
+        "layers.0.o.lora_A.weight": torch.ones(2, 8),
+        "layers.0.o.lora_B.weight": torch.ones(8, 2),
+    }
+    assert apply_adapter(model, weights, strength=0.75) == 2
+    assert len(model.layers[0].q.adapters) == 1
+    assert model.layers[0].q.refreshed == 1
+    assert len(model.layers[0].o.adapters) == 1
+    assert model.layers[0].o.refreshed == 1

@@ -425,9 +425,15 @@ function CreateViewComponent({
     queueEachLine &&
     promptQueue.totalBytes > MAX_MULTILINE_PROMPT_BYTES;
   const validation = promptQueue.validation;
+  const settingsValidationValuesRef = useRef<GenerationFormValues>(values);
+  const settingsOnlyKey = useMemo(() => {
+    const { prompt: _prompt, ...rest } = values;
+    return JSON.stringify(rest);
+  }, [values]);
+  settingsValidationValuesRef.current = values;
   const settingsValidation = useMemo(
-    () => validateGenerationSettings(values, locale, selectedBackend),
-    [values, locale, selectedBackend],
+    () => validateGenerationSettings(settingsValidationValuesRef.current, locale, selectedBackend),
+    [settingsOnlyKey, locale, selectedBackend],
   );
   const formRef = useRef<HTMLFormElement>(null);
   const recipeNameRef = useRef<HTMLInputElement>(null);
@@ -1930,9 +1936,23 @@ function CreateViewComponent({
         },
       });
     } else if (workflowId === "visual-guidance") {
+      const clearConflictingRedraw = latestValuesRef.current.tiledRedrawEnabled;
       dispatchForm({
         type: "patch-fields",
-        values: { editMode: "" },
+        values: {
+          editMode: "",
+          ...(clearConflictingRedraw
+            ? {
+                tiledRedrawEnabled: false,
+                colorMatchEnabled: false,
+                ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
+                  ...latestValuesRef.current,
+                  tiledRedrawEnabled: false,
+                  colorMatchEnabled: false,
+                }),
+              }
+            : {}),
+        },
       });
       if (styleReferenceAvailable) {
         setStyleReferenceEnabled(true);
@@ -2838,8 +2858,10 @@ function CreateViewComponent({
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
+    if (activeWorkflowId === "remove-background" && ["guidance", "style", "character", "human", "image", "negative", "checks"].includes(group)) return false;
     if (group === "guidance" && (values.tiledRedrawEnabled || styleReferenceEnabled || (!structureControlSourceAvailable && generatedVisualRelayModes.length === 0))) return false;
     if (!cfgAvailable && group === "negative") return false;
+    if (group === "negative" && activeWorkflowId === "image-edit" && (Number(values.cfg) || 1) <= 1 && !values.negativePrompt.trim()) return false;
     if (!loraControlsAvailable && ["style", "character", "human", "image"].includes(group)) return false;
     if (!anatomyReviewAvailable && group === "checks") return false;
     if (group === "character") return characterItems.length > 0;
@@ -2878,13 +2900,12 @@ function CreateViewComponent({
     visualGuidanceSupported &&
     !values.tiledRedrawEnabled &&
     !styleReferenceEnabled;
-  const imagePipelineSummary = `${
-    selectedSize?.ratio ?? c("Custom")
-  } · ${c(selectedEnhancementPreset?.label ?? "Custom")}${
-    visualGuidanceEligible && visualGuidanceSource !== "off"
-      ? ` · ${visualGuidanceSummary}`
-      : ""
-  }${finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""}`;
+  const imagePipelineSummary =
+    values.editMode && values.editUseSourceSize
+      ? `${c("Match source")} · ${c(selectedEnhancementPreset?.label ?? "Custom")}`
+      : `${selectedSize?.ratio ?? c("Custom")} · ${c(
+          selectedEnhancementPreset?.label ?? "Custom",
+        )}${finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""}`;
   const structureStrength = Number(values.structureControlStrength);
   const structureStrengthLabel = Number.isFinite(structureStrength)
     ? structureStrength.toFixed(2)
@@ -3467,12 +3488,25 @@ function CreateViewComponent({
               <SettingsSection
                 id="settings-generation"
                 title={c("Base generation")}
-                summary={`${c(
-                  mossTwoPass ? "Two-pass (experimental)"
-                    : values.performanceMode === "fast" ? "Fast" : "Standard",
-                )} · ${c(
-                  values.variationMode === "explore" ? "Explore" : "Stable",
-                )}${values.accelerationMode === "turbo" ? ` · ${c("INT8 Turbo")}` : ""} · ${c("{count} steps", { count: stepsValue })} · ${values.sampler || c("loading")} / ${values.scheduler || c("loading")} · CFG ${values.cfg || c("loading")}`}
+                summary={[
+                  mossTwoPass
+                    ? c("Two-pass (experimental)")
+                    : selectedBackend?.capabilities.includes("denoise.fast-4")
+                      ? c(values.performanceMode === "fast" ? "Fast" : "Standard")
+                      : null,
+                  selectedBackend?.capabilities.includes("denoise.explore-8")
+                    ? c(values.variationMode === "explore" ? "Explore" : "Stable")
+                    : null,
+                  values.accelerationMode === "turbo" &&
+                  !/int8/i.test(selectedBackend?.model_badge ?? values.model)
+                    ? c("INT8 Turbo")
+                    : null,
+                  c("{count} steps", { count: stepsValue }),
+                  `${values.sampler || c("loading")} / ${values.scheduler || c("loading")}`,
+                  `CFG ${values.cfg || c("loading")}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
                 open={openSettings.has("generation")}
                 onToggle={() => toggleSettings("generation")}
               >

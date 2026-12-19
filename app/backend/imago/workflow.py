@@ -1524,6 +1524,25 @@ def _run_cross_model_redraw(
     refine_loras = [
         (name, strength) for name, strength in cfg.tiled_redraw_loras if strength
     ]
+    refine_sampler = (
+        params.sampler_name
+        if params.sampler_name in refine_desc.samplers
+        else (refine_desc.default_sampler or refine_desc.samplers[0])
+    )
+    refine_scheduler = (
+        params.scheduler
+        if params.scheduler in refine_desc.schedulers
+        else (refine_desc.default_scheduler or refine_desc.schedulers[0])
+    )
+    refine_cfg_scale = (
+        1.0 if refine_desc.guidance_modes == ("none",) else float(params.cfg)
+    )
+    refine_params = replace(
+        params,
+        cfg=refine_cfg_scale,
+        sampler_name=refine_sampler,
+        scheduler=refine_scheduler,
+    )
     refine_cfg = replace(
         cfg,
         dit_model_name=redraw_model,
@@ -1559,9 +1578,9 @@ def _run_cross_model_redraw(
         width=max(refine_desc.resolution.multiple, (width // refine_desc.resolution.multiple) * refine_desc.resolution.multiple),
         height=max(refine_desc.resolution.multiple, (height // refine_desc.resolution.multiple) * refine_desc.resolution.multiple),
         steps=cfg.tiled_redraw_steps,
-        cfg=1.0 if refine_desc.guidance_modes == ("none",) else cfg.tiled_redraw_cfg,
-        sampler_name=refine_desc.default_sampler or cfg.tiled_redraw_sampler_name,
-        scheduler=refine_desc.default_scheduler or cfg.tiled_redraw_scheduler,
+        cfg=refine_cfg_scale,
+        sampler_name=refine_sampler,
+        scheduler=refine_scheduler,
     )
     refine_plan = resolve_execution_plan(refine_cfg)
     refine_backend = resolve_backend(refine_plan)
@@ -1574,7 +1593,7 @@ def _run_cross_model_redraw(
         refine_cond = refine_pipe.encode_prompt(rendered_prompt)
         refine_neg = (
             refine_pipe.encode_prompt(cfg.negative_prompt)
-            if refine_desc.guidance_modes != ("none",) and cfg.tiled_redraw_cfg != 1.0
+            if refine_desc.guidance_modes != ("none",) and refine_cfg_scale != 1.0
             else None
         )
     else:
@@ -1587,7 +1606,7 @@ def _run_cross_model_redraw(
             refine_cond,
             refine_neg,
             upscale_model,
-            params,
+            refine_params,
             negative_guidance_strength=0.0,
             negative_guidance_steps=max(1, cfg.negative_guidance_steps),
         )
@@ -1857,8 +1876,17 @@ def _run_workflow(config: WorkflowConfig | None = None,
         cfg, base, stages, timings, say, width, height, position="before-upscale",
     )
 
+    # Split off alpha channel before RGB-only finishing stages (tiled redraw,
+    # ColorMatch, upscalers, SeedVR2) and re-attach after resizing at the end.
+    base_alpha: Tensor | None = None
+    if finishing_input.ndim == 4 and finishing_input.shape[-1] == 4:
+        base_alpha = finishing_input[..., 3:4].detach().cpu()
+        finishing_rgb = finishing_input[..., :3].contiguous()
+    else:
+        finishing_rgb = finishing_input
+
     if "tiled-redraw" in finish_ids:
-        bw, bh, _ = image_dimensions(finishing_input)
+        bw, bh, _ = image_dimensions(finishing_rgb)
         tile_w = tiled_redraw.calculate_tile_dimension(
             bw,
             cfg.tiled_redraw_upscale_by,
@@ -1901,7 +1929,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
             if use_independent_refine:
                 upscaled = _run_cross_model_redraw(
                     cfg,
-                    finishing_input,
+                    finishing_rgb,
                     rendered_prompt,
                     upscale_model,
                     params,
@@ -1913,7 +1941,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
                     raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement tiled redraw")
                 upscaled = backend.redraw(
                     pipe,
-                    finishing_input,
+                    finishing_rgb,
                     cond,
                     negative_cond,
                     upscale_model,
@@ -1927,14 +1955,14 @@ def _run_workflow(config: WorkflowConfig | None = None,
             torch.cuda.empty_cache()
     else:
         say("[3/8] Tiled redraw skipped")
-        upscaled = finishing_input
+        upscaled = finishing_rgb
     stages["tiled_redraw"] = upscaled
 
     if "color-match" in finish_ids:
         say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
         with _stage(timings, "color_match", cfg, width, height):
             matched = color_match.color_match(
-                finishing_input, upscaled, cfg.color_match_method, cfg.color_match_strength
+                finishing_rgb, upscaled, cfg.color_match_method, cfg.color_match_strength
             )
     else:
         say("[4/8] ColorMatch skipped")
@@ -1946,9 +1974,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     gc.collect()
     torch.cuda.empty_cache()
 
-    # Preserve alpha channel cleanly if the base model returned 4-channel RGBA.
-    base_alpha: Tensor | None = None
-    if matched.ndim == 4 and matched.shape[-1] == 4:
+    if base_alpha is None and matched.ndim == 4 and matched.shape[-1] == 4:
         base_alpha = matched[..., 3:4].detach().cpu()
         matched_rgb = matched[..., :3].contiguous()
     else:

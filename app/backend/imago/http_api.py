@@ -383,7 +383,7 @@ def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple
             signature.append((str(path), None))
             continue
         signature.append((str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
-        if depth >= 2 or not path.is_dir() or (depth and path.is_symlink()):
+        if depth >= 3 or not path.is_dir() or (depth and path.is_symlink()):
             continue
         try:
             with os.scandir(path) as entries:
