@@ -344,6 +344,7 @@ describe("Studio recipes", () => {
 
   it("hydrates visual relay mode from the selected recipe", async () => {
     const { harness } = await mount();
+    await openSection(harness, "settings-guidance");
 
     expect(
       harness.container.querySelector<HTMLInputElement>(
