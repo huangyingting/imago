@@ -116,7 +116,7 @@ The deploying identity needs:
 The repository includes `.github/workflows/deploy-monitor.yml` for
 secretless deployment from GitHub Actions. It uses Azure workload identity
 federation rather than a client secret or Function publishing key. The Azure
-user-assigned managed identity is `id-github-fixit-imago-monitor`. Its
+user-assigned managed identity is `id-github-imago-monitor`. Its
 federated credential must accept the current repository subject:
 
 ```text
