@@ -23,6 +23,12 @@ param monitorSchedule string = '0 */10 * * * *'
 @description('Comma-separated email recipients for new containment incidents.')
 param notificationRecipients string = 'ythuang@microsoft.com'
 
+@description('Require Microsoft Entra platform authentication and monitor app roles for HTTP management.')
+param managementRequireEntra bool = false
+
+@description('Microsoft Entra app registration client ID for the management API when authentication is enabled.')
+param managementClientId string = ''
+
 @description('Name of the dedicated VNet used for Flex outbound integration and Storage private endpoints.')
 param virtualNetworkName string = 'vnet-imago-${take(environmentName, 12)}-${take(toLower(uniqueString(subscription().id, resourceGroup().id, environmentName)), 8)}'
 
@@ -330,6 +336,37 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       IMAGO_EMAIL_RECIPIENTS: notificationRecipients
       IMAGO_EMAIL_SENDER: 'DoNotReply@${emailDomain.properties.mailFromSenderDomain}'
       IMAGO_NOTIFICATION_PREFIX: 'notifications'
+      IMAGO_MANAGEMENT_REQUIRE_ENTRA: string(managementRequireEntra)
+    }
+  }
+}
+
+resource managementAuthentication 'Microsoft.Web/sites/config@2023-12-01' = if (managementRequireEntra) {
+  parent: functionApp
+  name: 'authsettingsV2'
+  properties: {
+    platform: {
+      enabled: true
+      runtimeVersion: '~1'
+    }
+    globalValidation: {
+      requireAuthentication: true
+      unauthenticatedClientAction: 'Return401'
+      redirectToProvider: 'azureactivedirectory'
+    }
+    identityProviders: {
+      azureActiveDirectory: {
+        enabled: true
+        registration: {
+          openIdIssuer: '${environment().authentication.loginEndpoint}${tenant().tenantId}/v2.0'
+          clientId: managementClientId
+        }
+        validation: {
+          allowedAudiences: [
+            'api://${managementClientId}'
+          ]
+        }
+      }
     }
   }
 }

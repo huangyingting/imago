@@ -9,6 +9,7 @@ User=krea2monitor
 Group=azureuser
 SupplementaryGroups=krea2monitor
 WorkingDirectory=/opt/krea2-monitor
+EnvironmentFile=-/etc/krea2-monitor/gateway.env
 RuntimeDirectory=unified-monitor-gateway
 RuntimeDirectoryMode=0750
 LoadCredentialEncrypted=monitor-api-key:/etc/krea2-monitor/queue-stop-function-key.cred

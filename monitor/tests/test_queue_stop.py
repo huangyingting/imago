@@ -13,6 +13,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
+from file_control_store import FileControlStore
+from service_config import vm_state_key
+from state_store import StateStore
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "queue_stop"))
 import coordination
 import distributor
@@ -296,61 +302,74 @@ class CycleTests(unittest.TestCase):
 
 
 class ActionsTests(unittest.TestCase):
-    def test_confirmed_empty_local_vm_is_removed_before_deallocation(self):
+    def local_setup(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        config = {
+            "global": {"control_file": str(root / "control.json"), "state_file": str(root / "state.json")},
+            "credentials": {"local": {"auth_type": "managed_identity"}},
+            "vms": [{"name": "VM13", "credential": "local", "subscription_id": "s",
+                     "resource_group": "g", "vm_name": "VM13", "job_check": {"type": "always"}}],
+        }
+        path = root / "config.yaml"
+        path.write_text(yaml.safe_dump(config))
+        (root / "control.json").write_text('{"schema_version":1,"vms":{}}')
+        return config, path
+
+    def test_confirmed_empty_local_vm_requests_deallocation_without_config_change(self):
+        config, path = self.local_setup()
+        original = path.read_text()
         record = {
             "name": "VM13",
             "kind": "local",
             "phase": "reserved",
-            "block": "  - name: VM13\n",
             "subscription_id": "s",
             "resource_group": "g",
             "vm_name": "VM13",
+            "previous_generation": 0,
         }
         state = {"records": {"VM13": record}, "observations": {}}
         local = {"VM13": {}}
-        events = []
         with (
-            mock.patch.object(watch, "power_state", return_value="PowerState/running"),
+            mock.patch.object(watch, "CONFIG", path),
             mock.patch.object(
                 watch, "probe", return_value={"empty": True, "instance_id": "i"}
             ),
-            mock.patch.object(
-                watch,
-                "remove_local",
-                side_effect=lambda name: (
-                    events.append("removed") or "backup",
-                    "block",
-                ),
-            ),
-            mock.patch.object(
-                watch,
-                "deallocate",
-                side_effect=lambda item: events.append("deallocated"),
-            ),
+            mock.patch.object(watch, "deallocate") as deallocate,
+            mock.patch.object(watch, "remove_local") as remove,
             mock.patch.object(watch, "save"),
         ):
             watch.process_local("VM13", record, state, local)
-        self.assertEqual(events, ["removed", "deallocated"])
-        self.assertEqual(record["phase"], "stopping")
-        self.assertNotIn("VM13", local)
+        self.assertEqual(path.read_text(), original)
+        deallocate.assert_not_called()
+        remove.assert_not_called()
+        self.assertIn("VM13", local)
+        self.assertEqual(record["phase"], "requested")
+        controls = FileControlStore(config["global"]["control_file"])
+        control = controls.get_vm_control(vm_state_key(config["vms"][0]))
+        self.assertEqual(control["mode"], "suspended")
+        self.assertEqual(control["desired_power"], "deallocated")
+        self.assertEqual(control["generation"], 1)
 
-    def test_work_appearing_before_local_stop_restores_monitoring(self):
+    def test_work_appearing_before_local_stop_keeps_monitoring(self):
+        _, path = self.local_setup()
         state = {
             "records": {
                 "VM13": {
                     "name": "VM13",
                     "kind": "local",
-                    "phase": "removed",
-                    "block": "  - name: VM13\n",
+                    "phase": "reserved",
                     "subscription_id": "s",
                     "resource_group": "g",
                     "vm_name": "VM13",
+                    "previous_generation": 0,
                 }
             },
             "observations": {},
         }
         with (
-            mock.patch.object(watch, "power_state", return_value="PowerState/running"),
+            mock.patch.object(watch, "CONFIG", path),
             mock.patch.object(
                 watch, "probe", return_value={"empty": False, "instance_id": "i"}
             ),
@@ -359,9 +378,32 @@ class ActionsTests(unittest.TestCase):
             mock.patch.object(watch, "save"),
         ):
             watch.process_local("VM13", state["records"]["VM13"], state, {})
-        restore.assert_called_once()
+        restore.assert_not_called()
         deallocate.assert_not_called()
         self.assertNotIn("VM13", state["records"])
+
+    def test_local_shutdown_waits_for_action_owner_acknowledgement(self):
+        config, path = self.local_setup()
+        vm = config["vms"][0]
+        key = vm_state_key(vm)
+        controls = FileControlStore(config["global"]["control_file"])
+        control = controls.set_vm_control(
+            key, mode="suspended", desired_power="deallocated", reason=watch.REASON,
+            requested_at="2026-12-19T00:00:00Z", requested_by="queue-stop",
+        )
+        record = {"name": "VM13", "kind": "local", "phase": "requested",
+                  "previous_generation": 0, "generation": control["generation"]}
+        state = {"records": {"VM13": record}, "observations": {}}
+        with mock.patch.object(watch, "CONFIG", path), mock.patch.object(watch, "save"):
+            watch.process_local("VM13", record, state, {})
+            self.assertEqual(record["phase"], "requested")
+            runtime = StateStore(config["global"]["state_file"])
+            runtime.bind_vm_key("VM13", key)
+            runtime.update_vm_state(key, control_generation_applied=1,
+                                    control_mode_applied="suspended",
+                                    last_power_state="PowerState/deallocated")
+            watch.process_local("VM13", record, state, {})
+        self.assertEqual(record["phase"], "retired")
 
     def test_function_control_change_prevents_shutdown(self):
         state = {
@@ -405,6 +447,7 @@ class ActionsTests(unittest.TestCase):
                 "mode": "suspended",
                 "desired_power": "deallocated",
                 "generation": 3,
+                "reason": watch.REASON,
             }
         }
         with (
@@ -425,9 +468,10 @@ class ActionsTests(unittest.TestCase):
                 "mode": "suspended",
                 "desired_power": "deallocated",
                 "reason": watch.REASON,
+                "expected_generation": 2,
             },
         )
-        self.assertEqual(record["phase"], "retired")
+        self.assertEqual(record["phase"], "requested")
         self.assertEqual(record["generation"], 3)
 
 

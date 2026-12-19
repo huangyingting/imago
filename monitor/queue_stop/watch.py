@@ -39,6 +39,7 @@ from coordination import (
 LOG = logging.getLogger("imago-queue-stop")
 CONFIG = Path(os.environ.get("IMAGO_MONITOR_CONFIG", "/etc/imago-monitor/config.yaml"))
 FUNCTION_URL = "https://<function-app>.azurewebsites.net/api/v1/vms"
+FUNCTION_AUTH_SCOPE = os.environ.get("IMAGO_QUEUE_STOP_ENTRA_SCOPE")
 REASON = "Automatic shutdown after confirmed empty imago queue"
 MIN_EMPTY_SECONDS = 300
 SSH_KEY = Path(os.environ.get("IMAGO_QUEUE_STOP_SSH_KEY", "/home/azureuser/.ssh/imago-queue-stop"))
@@ -138,7 +139,14 @@ def function_request(
     key: str, suffix: str = "", body: dict[str, Any] | None = None
 ) -> Any:
     data = None if body is None else json.dumps(body).encode()
-    headers = {"x-functions-key": key}
+    if FUNCTION_AUTH_SCOPE:
+        token = run(["az", "account", "get-access-token", "--scope", FUNCTION_AUTH_SCOPE,
+                     "--query", "accessToken", "-o", "tsv"], timeout=30, as_azureuser=True)
+        if not token:
+            raise RuntimeError("Function Entra token is empty")
+        headers = {"Authorization": "Bearer " + token}
+    else:
+        headers = {"x-functions-key": key}
     if data is not None:
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(
@@ -162,7 +170,10 @@ def function_inventory(key: str) -> dict[str, dict[str, Any]]:
         if name in seen:
             raise ValueError(f"duplicate Function VM {name}")
         seen.add(name)
-        if vm.get("monitor_service", True) and "imago" in (
+        control = vm.get("control") or {}
+        automatic = (control.get("mode") == "suspended" and control.get("reason") == REASON
+                     and control.get("desired_power") == "deallocated")
+        if automatic or vm.get("monitor_service", True) and "imago" in (
             vm.get("services") or []
         ):
             inventory[name] = vm
@@ -176,7 +187,7 @@ def local_inventory(path: Path = CONFIG) -> dict[str, dict[str, Any]]:
         raise TypeError("invalid local monitor configuration")
     global_cfg = config.get("global", {})
     control_file = global_cfg.get("control_file")
-    controls = FileControlStore(control_file).all() if control_file else {}
+    controls = FileControlStore(control_file) if control_file else None
     inventory = {}
     seen = set()
     for vm in config["vms"]:
@@ -184,8 +195,15 @@ def local_inventory(path: Path = CONFIG) -> dict[str, dict[str, Any]]:
         if name in seen:
             raise ValueError(f"duplicate local VM {name}")
         seen.add(name)
-        control = controls.get(vm_state_key(vm), {}) if control_file else {}
-        if control.get("mode", "managed") != "managed":
+        if controls is not None:
+            controls.bind_vm_key(name, vm_state_key(vm))
+            control = controls.get_vm_control(vm_state_key(vm))
+        else:
+            control = {}
+        if control.get("mode", "managed") != "managed" and not (
+            control.get("mode") == "suspended" and control.get("reason") == REASON
+            and control.get("desired_power") == "deallocated"
+        ):
             continue
         names = [
             canonical_service_name(service["name"])
@@ -195,7 +213,7 @@ def local_inventory(path: Path = CONFIG) -> dict[str, dict[str, Any]]:
             )
         ]
         if "imago" in names:
-            inventory[name] = vm
+            inventory[name] = {**vm, "control": control} if controls is not None else vm
     return inventory
 
 
@@ -357,62 +375,46 @@ def local_record(name: str, vm: dict[str, Any], block: str) -> dict[str, Any]:
 def process_local(
     name: str, record: dict[str, Any], state: dict[str, Any], local: dict[str, Any]
 ) -> None:
-    phase = record["phase"]
-    if phase == "retired":
-        return
-    power = power_state(record)
-    if power == "PowerState/deallocated":
-        if name in local:
-            record["phase"] = "removing"
-            save(state)
-            remove_local(name)
-            local.pop(name, None)
-        record["phase"] = "retired"
-        save(state)
-        LOG.info("[%s] monitoring removed; VM deallocated", name)
-        return
-    if power is None or power in (
-        "PowerState/deallocating",
-        "PowerState/stopping",
-        "PowerState/starting",
-    ):
-        LOG.info("[%s] power state unavailable or transitioning; retry later", name)
-        return
-    current = probe(name)
-    if current is None:
-        return
-    if not current["empty"]:
-        if name not in local:
-            restore_local(name, record["block"])
-        state["records"].pop(name)
-        state["observations"].pop(name, None)
-        save(state)
-        LOG.info("[%s] work appeared; monitoring retained", name)
-        return
-    if name in local:
-        record["phase"] = "removing"
-        save(state)
-        backup, _ = remove_local(name)
-        local.pop(name, None)
-        record["backup"] = backup
-        record["phase"] = "removed"
-        save(state)
-        LOG.info("[%s] local monitoring removed", name)
-    check = probe(name)
-    if check is None:
-        return
-    if not check["empty"]:
-        restore_local(name, record["block"])
-        state["records"].pop(name)
-        state["observations"].pop(name, None)
-        save(state)
-        LOG.info("[%s] work appeared before shutdown; monitoring restored", name)
-        return
-    deallocate(record)
-    record["phase"] = "stopping"
-    record["last_request_at"] = time.time()
-    save(state)
-    LOG.info("[%s] deallocation requested", name)
+    from control_store import ControlStoreConflictError
+    from file_control_store import FileControlStore
+    from management import ManagementService
+    from monitor import load_config
+    from service_config import vm_state_key
+    from state_store import StateStore
+
+    config = load_config(str(CONFIG))
+    vm = next((item for item in config["vms"] if item["name"] == name), None)
+    if vm is None:
+        raise RuntimeError(f"local VM {name!r} is no longer configured")
+    global_cfg = config.get("global", {})
+    control_path = global_cfg.get("control_file")
+    if not control_path:
+        raise RuntimeError("local monitor control_file is required for queue shutdown")
+    controls = FileControlStore(control_path)
+    key = vm_state_key(vm)
+    controls.bind_vm_key(name, key)
+    service = ManagementService(config, controls, lambda: StateStore(
+        global_cfg.get("state_file", "/var/lib/imago-monitor/state.json")),
+        owner="local", takes_effect="next poll")
+    def current() -> dict[str, Any]:
+        return controls.get_vm_control(key)
+    def applied(control: dict[str, Any]) -> bool:
+        runtime = service.state
+        runtime.bind_vm_key(name, key)
+        state_vm = runtime.get_vm_state(key)
+        return (state_vm.get("control_generation_applied") == control.get("generation")
+                and state_vm.get("control_mode_applied") == "suspended"
+                and state_vm.get("last_power_state") == "PowerState/deallocated")
+    def request() -> dict[str, Any]:
+        return service.set_control(name, {
+            "mode": "suspended", "desired_power": "deallocated", "reason": REASON,
+            "expected_generation": record["previous_generation"],
+        }, "queue-stop")["control"]
+    record.setdefault("previous_generation", current().get("generation", 0))
+    try:
+        _shutdown_decision(name, record, state, current, applied, request)
+    except ControlStoreConflictError:
+        LOG.warning("[%s] control changed concurrently; preserving reservation for recheck", name)
 
 
 def process_function(
@@ -428,61 +430,85 @@ def process_function(
             "[%s] no longer in Function inventory; preserving reservation", name
         )
         return
-    control = vm.get("control") or {}
-    if (
-        control.get("mode") == "suspended"
-        and control.get("reason") == REASON
-        and control.get("desired_power") == "deallocated"
-    ):
-        record["phase"] = "retired"
+    def current() -> dict[str, Any]:
+        latest = function_inventory(key).get(name)
+        if latest is None:
+            raise RuntimeError("VM disappeared from Function inventory")
+        return latest.get("control") or {}
+    def applied(control: dict[str, Any]) -> bool:
+        latest = function_inventory(key).get(name) or {}
+        runtime = latest.get("state") or {}
+        return (runtime.get("control_generation_applied") == control.get("generation")
+                and runtime.get("control_mode_applied") == "suspended"
+                and runtime.get("last_power_state") == "PowerState/deallocated")
+    def request() -> dict[str, Any]:
+        from urllib.parse import quote
+        result = function_request(key, "/" + quote(name, safe="") + "/control", {
+            "mode": "suspended", "desired_power": "deallocated", "reason": REASON,
+            "expected_generation": record["previous_generation"],
+        })
+        return result.get("control") or {}
+    record.setdefault("previous_generation", (vm.get("control") or {}).get("generation", 0))
+    _shutdown_decision(name, record, state, current, applied, request)
+
+
+def _shutdown_decision(name: str, record: dict[str, Any], state: dict[str, Any],
+                       current: Any, applied: Any, request: Any) -> None:
+    control = current()
+    auto = (control.get("mode") == "suspended" and control.get("reason") == REASON
+            and control.get("desired_power") == "deallocated")
+    if auto:
+        if record.get("generation") not in (None, control.get("generation")):
+            state["records"].pop(name)
+            state["observations"].pop(name, None)
+            save(state)
+            return
         record["generation"] = control.get("generation")
+        record["phase"] = "requested"
         save(state)
+        if applied(control):
+            record["phase"] = "retired"
+            save(state)
+            LOG.info("[%s] action owner confirmed deallocation", name)
         return
-    if (
-        control.get("mode") != "managed"
-        or control.get("generation") != record["previous_generation"]
-    ):
+    if (control.get("mode") != "managed"
+            or control.get("generation") != record["previous_generation"]):
         state["records"].pop(name)
         state["observations"].pop(name, None)
         save(state)
         LOG.warning("[%s] operator control changed; no shutdown requested", name)
         return
-    current = probe(name)
-    if current is None:
+    check = probe(name)
+    if check is None:
         return
-    if not current["empty"]:
+    if not check["empty"]:
         state["records"].pop(name)
         state["observations"].pop(name, None)
         save(state)
         LOG.info("[%s] work appeared; monitoring retained", name)
         return
-    # Do not overwrite an operator change made while the guest was checked.
-    latest = function_inventory(key).get(name)
-    latest_control = (latest or {}).get("control") or {}
-    if (
-        latest_control.get("mode") != "managed"
-        or latest_control.get("generation") != record["previous_generation"]
-    ):
+    latest = current()
+    if (latest.get("mode") != "managed"
+            or latest.get("generation") != record["previous_generation"]):
         state["records"].pop(name)
         state["observations"].pop(name, None)
         save(state)
         LOG.warning("[%s] operator control changed; no shutdown requested", name)
         return
-    result = function_request(
-        key,
-        "/" + name + "/control",
-        {"mode": "suspended", "desired_power": "deallocated", "reason": REASON},
-    )
-    control = result.get("control") or {}
-    if (
-        control.get("mode") != "suspended"
-        or control.get("desired_power") != "deallocated"
-    ):
-        raise RuntimeError("Function did not confirm suspended deallocation")
-    record["phase"] = "retired"
+    try:
+        control = request()
+    except urllib.error.HTTPError as exc:
+        if exc.code != 409:
+            raise
+        LOG.warning("[%s] control changed concurrently; preserving reservation for recheck", name)
+        return
+    if (control.get("mode") != "suspended" or control.get("desired_power") != "deallocated"
+            or control.get("reason") != REASON):
+        raise RuntimeError("Action owner did not confirm suspended deallocation")
+    record["phase"] = "requested"
     record["generation"] = control.get("generation")
     save(state)
-    LOG.info("[%s] Function monitoring suspended; deallocation requested", name)
+    LOG.info("[%s] deallocation requested from action owner", name)
 
 
 def cycle(key: str, *, now: float | None = None) -> None:
@@ -499,8 +525,12 @@ def cycle(key: str, *, now: float | None = None) -> None:
         if record.get("phase") != "retired":
             continue
         if record.get("kind") == "local" and name in local:
-            state["records"].pop(name)
-            state["observations"].pop(name, None)
+            control = local[name].get("control") or {}
+            if "control" not in local[name] or (control.get("mode", "managed") == "managed" and control.get(
+                "generation", 0
+            ) > record.get("generation", 0)):
+                state["records"].pop(name)
+                state["observations"].pop(name, None)
         elif record.get("kind") == "function" and name in function:
             control = function[name].get("control") or {}
             if control.get("mode") == "managed" and control.get(
@@ -524,7 +554,9 @@ def cycle(key: str, *, now: float | None = None) -> None:
             LOG.error("[%s] pending shutdown will be retried: %s", name, exc)
     candidates = {}
     for name, vm in local.items():
-        if name not in overlap and name not in state["records"]:
+        control = vm.get("control") or {}
+        if (name not in overlap and name not in state["records"]
+                and control.get("mode", "managed") == "managed"):
             candidates[name] = ("local", vm)
     for name, vm in function.items():
         control = vm.get("control") or {}
@@ -561,8 +593,8 @@ def cycle(key: str, *, now: float | None = None) -> None:
         if now - previous.get("since", now) < MIN_EMPTY_SECONDS:
             continue
         if kind == "local":
-            block = vm_block(CONFIG.read_text(encoding="utf-8"), name)
-            record = local_record(name, vm, block)
+            record = local_record(name, vm, "")
+            record["previous_generation"] = (vm.get("control") or {}).get("generation", 0)
         else:
             record = {
                 "name": name,
@@ -584,15 +616,18 @@ def cycle(key: str, *, now: float | None = None) -> None:
 
 
 def main() -> int:
+    global FUNCTION_AUTH_SCOPE
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--credential", type=Path, required=True)
+    parser.add_argument("--credential", type=Path)
+    parser.add_argument("--entra-scope", default=FUNCTION_AUTH_SCOPE)
     args = parser.parse_args()
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
-    key = args.credential.read_text(encoding="utf-8").strip()
-    if not key:
-        raise ValueError("Function credential is empty")
+    FUNCTION_AUTH_SCOPE = args.entra_scope
+    key = args.credential.read_text(encoding="utf-8").strip() if args.credential else ""
+    if not key and not FUNCTION_AUTH_SCOPE:
+        raise ValueError("Function credential or Entra scope is required")
     try:
         with shared_lock(blocking=False):
             cycle(key)

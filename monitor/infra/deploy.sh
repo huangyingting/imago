@@ -5,6 +5,7 @@ usage() {
   echo "Usage: $0 --subscription ID --tenant-id ID --resource-group NAME --location REGION \\"
   echo "          --environment-name NAME --function-app-name NAME \\"
   echo "          --config function-config.json [--schedule NCRONTAB]"
+  echo "          [--management-require-entra --management-client-id UUID]"
 }
 
 SUBSCRIPTION_ID=""
@@ -15,6 +16,8 @@ ENVIRONMENT_NAME=""
 FUNCTION_APP_NAME=""
 CONFIG_FILE=""
 SCHEDULE="0 */10 * * * *"
+MANAGEMENT_REQUIRE_ENTRA=false
+MANAGEMENT_CLIENT_ID=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -26,6 +29,8 @@ while [[ $# -gt 0 ]]; do
     --function-app-name) FUNCTION_APP_NAME="$2"; shift 2 ;;
     --config) CONFIG_FILE="$2"; shift 2 ;;
     --schedule) SCHEDULE="$2"; shift 2 ;;
+    --management-require-entra) MANAGEMENT_REQUIRE_ENTRA=true; shift ;;
+    --management-client-id) MANAGEMENT_CLIENT_ID="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -63,7 +68,11 @@ PREPARE_ARGS=(
   --function-app-name "$FUNCTION_APP_NAME"
   --location "$LOCATION"
   --schedule "$SCHEDULE"
+  --management-client-id "$MANAGEMENT_CLIENT_ID"
 )
+if [[ "$MANAGEMENT_REQUIRE_ENTRA" == true ]]; then
+  PREPARE_ARGS+=(--management-require-entra)
+fi
 python3 "$SCRIPT_DIR/prepare_parameters.py" "${PREPARE_ARGS[@]}"
 
 az account set --subscription "$SUBSCRIPTION_ID"
@@ -156,6 +165,8 @@ cp \
   "$PROJECT_ROOT/function_app.py" \
   "$PROJECT_ROOT/guest_actions.py" \
   "$PROJECT_ROOT/host.json" \
+  "$PROJECT_ROOT/management.py" \
+  "$PROJECT_ROOT/management_auth.py" \
   "$PROJECT_ROOT/monitor.py" \
   "$PROJECT_ROOT/notifications.py" \
   "$PROJECT_ROOT/requirements.txt" \
