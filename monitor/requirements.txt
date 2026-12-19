@@ -2,5 +2,5 @@ azure-functions>=1.21.0
 azure-communication-email>=1.0.0
 azure-identity>=1.16.0
 azure-mgmt-compute>=32.0.0
-azure-storage-blob>=12.24.0
+azure-storage-blob>=12.31.1
 PyYAML>=6.0
