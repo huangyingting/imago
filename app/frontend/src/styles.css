@@ -2519,6 +2519,38 @@ textarea:focus-visible {
   border-top: 1px solid var(--line);
 }
 
+.workflow-canvas__controls--flush {
+  padding-top: 0;
+  border-top: none;
+}
+
+.workflow-canvas__card--add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 118px;
+  border-style: dashed;
+  color: var(--muted);
+  font-size: var(--step-0);
+  text-align: center;
+  cursor: pointer;
+}
+
+.workflow-canvas__card--add:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.workflow-canvas__num {
+  width: 72px;
+  height: var(--compact-control-height, 28px);
+  padding: 0 8px;
+  font-size: var(--compact-control-font-size, var(--step-1));
+}
+
 .workflow-canvas__control {
   display: inline-flex;
   align-items: center;
@@ -2620,9 +2652,9 @@ textarea:focus-visible {
 .settings-section__toggle {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 8px;
   background: none;
   border: 0;
   color: var(--ink);
@@ -2673,7 +2705,7 @@ textarea:focus-visible {
 }
 
 .settings-section__body {
-  padding: 4px 10px 10px;
+  padding: 4px 8px 8px;
 }
 
 .composer__service-note {

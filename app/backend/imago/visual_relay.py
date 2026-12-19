@@ -185,20 +185,47 @@ class StructureControlResult:
     control: Tensor
 
 
+_COMPUTE_DTYPES = (torch.bfloat16, torch.float16, torch.float32)
+
+
+def _linear_device_dtype(module: nn.Module) -> tuple[torch.device, torch.dtype]:
+    """Infer execution device and floating compute dtype for any linear layer."""
+    ref = next(iter(module.parameters()), None)
+    if ref is None:
+        ref = next(iter(module.buffers()), None)
+    if ref is None:
+        raise TypeError(f"linear module {type(module).__name__!r} has no tensors")
+    device = ref.device
+    input_dtype = getattr(module, "input_dtype", None)
+    if isinstance(input_dtype, torch.dtype) and input_dtype in _COMPUTE_DTYPES:
+        return device, input_dtype
+    weight = getattr(module, "weight", None)
+    if isinstance(weight, Tensor) and weight.dtype in _COMPUTE_DTYPES:
+        return device, weight.dtype
+    return device, torch.bfloat16
+
+
+def _is_linear_like(module: object) -> bool:
+    return (
+        isinstance(module, nn.Module)
+        and hasattr(module, "in_features")
+        and hasattr(module, "out_features")
+    )
+
+
 class _ControlLoRALinear(nn.Module):
-    """Add one immutable low-rank ControlNet update to a BF16 linear."""
+    """Add one immutable low-rank ControlNet update to any linear layer."""
 
     def __init__(
         self,
-        base: nn.Linear,
+        base: nn.Module,
         down: Tensor,
         up: Tensor,
         strength: float,
     ) -> None:
         super().__init__()
         self.base = base
-        dtype = base.weight.dtype
-        device = base.weight.device
+        device, dtype = _linear_device_dtype(base)
         self.register_buffer("down", down.to(device=device, dtype=dtype))
         self.register_buffer("up", up.to(device=device, dtype=dtype))
         self.strength = float(strength)
@@ -212,8 +239,9 @@ class _ControlLoRALinear(nn.Module):
         return self.base.out_features
 
     def forward(self, value: Tensor) -> Tensor:
-        update = F.linear(F.linear(value, self.down), self.up)
-        return self.base(value) + update * self.strength
+        update = F.linear(F.linear(value.to(self.down.dtype), self.down), self.up)
+        out = self.base(value)
+        return out + update.to(out.dtype) * self.strength
 
 
 def _join_prompt(prefix: str, prompt: str) -> str:
@@ -344,10 +372,9 @@ def install_depth_control(
     strength: float,
 ) -> Tensor:
     """Install the Krea 2 ControlNet-LoRA and return its depth projection."""
-    if not isinstance(model.first, nn.Linear):
-        raise TypeError("visual relay requires an unquantized Krea 2 first projection")
-    if not model.first.weight.is_floating_point():
-        raise TypeError("visual relay requires BF16, FP16, or FP32 DiT weights")
+    if not _is_linear_like(model.first):
+        raise TypeError("visual relay requires a Krea 2 first projection")
+    first_device, first_dtype = _linear_device_dtype(model.first)
 
     with safe_open(checkpoint_path, framework="pt", device="cpu") as checkpoint:
         checkpoint_keys = set(checkpoint.keys())
@@ -365,8 +392,8 @@ def install_depth_control(
         # half; replacing the complete projection would silently revert that
         # part of the chosen base model.
         control_projection = first[:, model.first.in_features:].to(
-            device=model.first.weight.device,
-            dtype=model.first.weight.dtype,
+            device=first_device,
+            dtype=first_dtype,
         ) * float(strength)
 
         expected_adapters = len(model.blocks) * len(CONTROL_TARGETS)
@@ -375,9 +402,9 @@ def install_depth_control(
             for suffix in CONTROL_TARGETS:
                 path = f"blocks.{index}.{suffix}"
                 base = model.get_submodule(path)
-                if not isinstance(base, nn.Linear):
+                if not _is_linear_like(base):
                     raise TypeError(
-                        f"depth-control target {path!r} is not an unquantized linear"
+                        f"depth-control target {path!r} is not a linear layer"
                     )
                 down_name = f"{path}.A"
                 up_name = f"{path}.B"
@@ -419,10 +446,11 @@ def _control_forward(
     )
     if (control_height, control_width) != (grid_height, grid_width):
         raise ValueError("depth control latent must match the sampled latent grid")
-    target = model.first(patches) + F.linear(
+    first_out = model.first(patches)
+    target = first_out + F.linear(
         control_patches.to(control_projection.dtype),
         control_projection,
-    )
+    ).to(first_out.dtype)
     time = model.tmlp(
         timestep_embedding(
             timesteps,

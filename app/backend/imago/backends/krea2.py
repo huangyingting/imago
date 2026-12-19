@@ -243,7 +243,11 @@ class Krea2Backend:
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> Krea2Pipeline:
         """Release the cached DiT and build an uncompiled multi-pass pipeline."""
         self.release_dits()
-        models = replace(model_config(cfg, plan), compile_blocks=False)
+        models = replace(
+            model_config(cfg, plan),
+            compile_blocks=False,
+            optimize_dit=False,
+        )
         return self._register_runtime(Krea2Pipeline(models, shared_models=self.shared_models))
 
     def release_dits(self) -> None:
