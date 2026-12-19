@@ -560,9 +560,14 @@ def test_moody_v2_profile_is_filename_specific_and_keeps_other_finetunes_officia
         ({"width": 1_328}, "multiples of 32"),
     ],
 )
-def test_moody_v2_rejects_settings_from_the_official_moss_profile(updates, message):
+def test_moody_v2_rejects_settings_from_the_official_moss_profile(
+    shared_bundle, updates, message,
+):
+    path = shared_bundle.parent / MOODY_V2_NAME
+    single_file_checkpoint(path, shared=True)
     cfg = moss_config(
-        dit_model_name=MOODY_V2_NAME,
+        model_root=str(shared_bundle.parents[1]),
+        dit_model_name=path.name,
         steps=25,
         scheduler="beta",
         width=1_344,
