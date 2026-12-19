@@ -38,6 +38,7 @@ from azure_client import (
     build_credential,
 )
 from command_store import CommandStore, CommandStoreError, FileCommandStore, utc_now
+from control_store import ControlStoreError
 from guest_actions import (
     BUILTIN_GUEST_ACTIONS,
     command_service_name,
@@ -47,7 +48,9 @@ from guest_actions import (
 from hooks import has_pending_job, is_imago_working
 from service_config import (
     azure_vm_resource_id,
+    canonical_service_name,
     configured_services,
+    monitored_services,
     vm_state_key,
 )
 from state_store import (
@@ -231,6 +234,10 @@ def validate_config(config: Any) -> Dict[str, Any]:
         value = global_cfg.get(key, default)
         if not isinstance(value, str) or not value.strip():
             raise ConfigError(f"global.{key} must be a non-empty string")
+    if "control_file" in global_cfg:
+        value = global_cfg["control_file"]
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigError("global.control_file must be a non-empty string")
     log_level = global_cfg.get("log_level", "INFO")
     if not isinstance(log_level, str) or log_level.upper() not in {
         "CRITICAL",
@@ -805,6 +812,73 @@ def _synchronize_recovery_state(
             legacy_attempts,
         )
 
+    if updates:
+        state.update_vm_state(name, **updates)
+        vm_state.update(updates)
+    return vm_state
+
+
+def _discard_disabled_service_recoveries(
+    name: str,
+    state: StateStore,
+    vm_state: Dict[str, Any],
+    overrides: Dict[str, bool],
+) -> Dict[str, Any]:
+    """Clear incidents belonging to explicitly unmonitored services only."""
+    disabled = {service for service, enabled in overrides.items() if not enabled}
+    if not disabled:
+        return vm_state
+    updates: Dict[str, Any] = {}
+    service_states = vm_state.get("service_states", {})
+    removed = {
+        service: incident
+        for service, incident in service_states.items()
+        if service.removesuffix(".service") in disabled
+    }
+    remaining = {
+        service: incident
+        for service, incident in service_states.items()
+        if service not in removed
+    }
+    if removed:
+        updates["service_states"] = remaining
+        removed_reasons = {
+            incident.get("recovery_lockout_reason")
+            for incident in removed.values()
+            if incident.get("recovery_lockout")
+        }
+        if (
+            vm_state.get("recovery_lockout_reason") in removed_reasons
+            and not any(
+                incident.get("recovery_lockout") for incident in remaining.values()
+            )
+        ):
+            updates.update(recovery_lockout=False, recovery_lockout_reason=None)
+    legacy_service = vm_state.get("recovery_service_name")
+    if (
+        isinstance(legacy_service, str)
+        and legacy_service.removesuffix(".service") in disabled
+    ):
+        updates.update(cleared_recovery_state())
+        remaining_lockouts = [
+            incident
+            for incident in remaining.values()
+            if incident.get("recovery_lockout")
+        ]
+        if remaining_lockouts:
+            updates.update(
+                recovery_lockout=True,
+                recovery_lockout_reason=remaining_lockouts[0].get("recovery_lockout_reason"),
+            )
+    if any(
+        vm_state.get("disabled_reason")
+        in {
+            f"{service} active but not performing work",
+            f"{service}.service active but not performing work",
+        }
+        for service in disabled
+    ):
+        updates.update(permanently_disabled=False, disabled_reason=None)
     if updates:
         state.update_vm_state(name, **updates)
         vm_state.update(updates)
@@ -1436,16 +1510,42 @@ def process_vm(
     client = cred_cache.compute_client(cred_name, cred_cfg, vm_cfg["subscription_id"])
     vm_ctrl = VmController(client, vm_cfg["resource_group"], vm_cfg["vm_name"])
 
-    services = configured_services(vm_cfg, global_cfg)
-    multi_service = vm_cfg.get("services") is not None
+    overrides = control.get("service_overrides", {})
+    services = monitored_services(
+        vm_cfg, global_cfg, overrides, control.get("service_set_managed", False)
+    )
+    multi_service = vm_cfg.get("services") is not None or len(services) > 1
     recovery_timeout = int(global_cfg.get("recovery_timeout_seconds", 900))
     observe_only = vm_cfg.get("observe_only", False) or control_mode == "observe"
-    monitor_service = vm_cfg.get("monitor_service", True)
+    monitor_service = bool(services)
     if control_mode == "managed":
-        vm_state = _synchronize_recovery_state(
-            name, vm_cfg, vm_state, state, now, services
+        recovery_overrides = dict(overrides)
+        if control.get("service_set_managed", False):
+            known_services = [
+                service["name"] for service in configured_services(vm_cfg, global_cfg)
+            ]
+            known_services.extend(vm_state.get("service_states", {}))
+            if vm_state.get("recovery_service_name"):
+                known_services.append(vm_state["recovery_service_name"])
+            reason = vm_state.get("disabled_reason") or ""
+            suffix = " active but not performing work"
+            if reason.endswith(suffix):
+                known_services.append(reason[:-len(suffix)])
+            for service in known_services:
+                recovery_overrides.setdefault(canonical_service_name(service), False)
+        vm_state = _discard_disabled_service_recoveries(
+            name, state, vm_state, recovery_overrides
         )
-    if control_mode == "managed" and not monitor_service and (
+        if monitor_service:
+            recovery_cfg = (
+                {**vm_cfg, "services": services}
+                if multi_service and vm_cfg.get("services") is None
+                else vm_cfg
+            )
+            vm_state = _synchronize_recovery_state(
+                name, recovery_cfg, vm_state, state, now, services
+            )
+    if control_mode == "managed" and not monitor_service and not overrides and (
         vm_state["recovery_lockout"]
         or vm_state["permanently_disabled"]
         or vm_state["cloud_recovery_issued"]
@@ -2074,6 +2174,21 @@ def authenticate_device_code_credential(
     print(f"Authenticated {credential_name}.", flush=True)
 
 
+def load_local_controls(config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Load one consistent control snapshot for the local action owner."""
+    path = config.get("global", {}).get("control_file")
+    if path is None:
+        return {}
+    from control_store import default_vm_control
+    from file_control_store import FileControlStore
+
+    snapshot = FileControlStore(path).all()
+    return {
+        vm["name"]: snapshot.get(vm_state_key(vm), default_vm_control())
+        for vm in config["vms"]
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="imago multi-tenant Azure VM monitor")
     parser.add_argument(
@@ -2139,8 +2254,11 @@ def main() -> int:
 
     if args.once:
         try:
-            run_once(config, cred_cache, state, command_store=command_store)
-        except StateStoreError as exc:
+            run_once(
+                config, cred_cache, state, load_local_controls(config),
+                command_store=command_store,
+            )
+        except (StateStoreError, ControlStoreError) as exc:
             log.critical("%s", exc)
             return 2
         return 0
@@ -2148,8 +2266,11 @@ def main() -> int:
     while not _SHOULD_STOP:
         cycle_start = time.monotonic()
         try:
-            run_once(config, cred_cache, state, command_store=command_store)
-        except StateStoreError as exc:
+            run_once(
+                config, cred_cache, state, load_local_controls(config),
+                command_store=command_store,
+            )
+        except (StateStoreError, ControlStoreError) as exc:
             log.critical("%s; stopping monitor to avoid unsafe actions", exc)
             return 2
         elapsed = time.monotonic() - cycle_start

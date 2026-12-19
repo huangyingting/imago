@@ -15,6 +15,7 @@ from azure.core.exceptions import (
 )
 from azure.core.credentials import TokenCredential
 from azure.storage.blob import BlobClient, ContentSettings
+from service_config import canonical_service_name
 
 
 CONTROL_SCHEMA_VERSION = 1
@@ -122,7 +123,7 @@ def validate_vm_control(control: Any, context: str) -> Dict[str, Any]:
             f"{context}.requested_at and requested_by are required"
         )
 
-    return {
+    normalized = {
         "mode": mode,
         "desired_power": desired_power,
         "reason": reason,
@@ -130,6 +131,30 @@ def validate_vm_control(control: Any, context: str) -> Dict[str, Any]:
         "requested_at": requested_at,
         "requested_by": requested_by,
     }
+    if "service_overrides" in control:
+        overrides = control["service_overrides"]
+        if not isinstance(overrides, dict) or len(overrides) > 100:
+            raise ControlValidationError(
+                f"{context}.service_overrides must be an object with at most 100 entries"
+            )
+        normalized_overrides = {}
+        for service, enabled in overrides.items():
+            try:
+                canonical = canonical_service_name(service)
+            except ValueError as exc:
+                raise ControlValidationError(f"{context}: {exc}") from exc
+            if canonical != service or not isinstance(enabled, bool):
+                raise ControlValidationError(
+                    f"{context}.service_overrides must map canonical service names "
+                    "to booleans"
+                )
+            normalized_overrides[canonical] = enabled
+        normalized["service_overrides"] = normalized_overrides
+    if "service_set_managed" in control:
+        if not isinstance(control["service_set_managed"], bool):
+            raise ControlValidationError(f"{context}.service_set_managed must be boolean")
+        normalized["service_set_managed"] = control["service_set_managed"]
+    return normalized
 
 
 def validate_control_data(data: Any, source: str) -> Dict[str, Any]:
@@ -264,6 +289,9 @@ class BlobControlStore:
                 "requested_at": requested_at,
                 "requested_by": requested_by,
             }
+            for field in ("service_overrides", "service_set_managed"):
+                if existing and field in existing:
+                    candidate[field] = copy.deepcopy(existing[field])
             candidate = validate_vm_control(
                 candidate,
                 f"control for VM {vm_name!r}",
@@ -275,6 +303,99 @@ class BlobControlStore:
             ):
                 return copy.deepcopy(existing)
 
+            previous = copy.deepcopy(self._data)
+            self._data["vms"][vm_name] = candidate
+            try:
+                self._save()
+            except Exception:
+                self._data = previous
+                raise
+            return copy.deepcopy(candidate)
+
+    def set_service_monitoring(
+        self,
+        vm_name: str,
+        *,
+        service_name: str,
+        enabled: bool,
+        requested_at: str,
+        requested_by: str,
+    ) -> Dict[str, Any]:
+        """Set one durable service override without changing VM power policy."""
+        if not isinstance(vm_name, str) or not vm_name.strip():
+            raise ControlValidationError("vm_name must be a non-empty string")
+        try:
+            service_name = canonical_service_name(service_name)
+        except ValueError as exc:
+            raise ControlValidationError(str(exc)) from exc
+        if not isinstance(enabled, bool):
+            raise ControlValidationError("enabled must be a boolean")
+
+        with self._lock:
+            existing = self._data["vms"].get(vm_name)
+            overrides = copy.deepcopy((existing or {}).get("service_overrides", {}))
+            if existing and overrides.get(service_name) is enabled:
+                return copy.deepcopy(existing)
+            overrides[service_name] = enabled
+            candidate = {
+                **(existing or default_vm_control()),
+                "generation": (existing or {}).get("generation", 0) + 1,
+                "requested_at": requested_at,
+                "requested_by": requested_by,
+                "service_overrides": overrides,
+            }
+            candidate = validate_vm_control(
+                candidate, f"control for VM {vm_name!r}"
+            )
+            previous = copy.deepcopy(self._data)
+            self._data["vms"][vm_name] = candidate
+            try:
+                self._save()
+            except Exception:
+                self._data = previous
+                raise
+            return copy.deepcopy(candidate)
+
+    def set_monitored_services(
+        self,
+        vm_name: str,
+        *,
+        configured_services: list[str],
+        services: list[str],
+        requested_at: str,
+        requested_by: str,
+    ) -> Dict[str, Any]:
+        """Atomically replace the effective service set, preserving VM policy."""
+        if not isinstance(vm_name, str) or not vm_name.strip():
+            raise ControlValidationError("vm_name must be a non-empty string")
+        if not isinstance(services, list) or len(services) > 100:
+            raise ControlValidationError("services must be a list of at most 100 names")
+        try:
+            desired = [canonical_service_name(name) for name in services]
+            baseline = {canonical_service_name(name) for name in configured_services}
+        except ValueError as exc:
+            raise ControlValidationError(str(exc)) from exc
+        if len(set(desired)) != len(desired):
+            raise ControlValidationError("services must not contain duplicate units")
+
+        with self._lock:
+            existing = self._data["vms"].get(vm_name)
+            old_overrides = (existing or {}).get("service_overrides", {})
+            names = baseline | set(old_overrides) | set(desired)
+            overrides = {name: name in desired for name in sorted(names)}
+            if existing and old_overrides == overrides and existing.get("service_set_managed"):
+                return copy.deepcopy(existing)
+            candidate = {
+                **(existing or default_vm_control()),
+                "generation": (existing or {}).get("generation", 0) + 1,
+                "requested_at": requested_at,
+                "requested_by": requested_by,
+                "service_overrides": overrides,
+                "service_set_managed": True,
+            }
+            candidate = validate_vm_control(
+                candidate, f"control for VM {vm_name!r}"
+            )
             previous = copy.deepcopy(self._data)
             self._data["vms"][vm_name] = candidate
             try:
