@@ -331,7 +331,7 @@ def test_runtime_settings_reconfigure_without_reloading_models():
     upscaler.runner = fake
     assert upscaler.load() is fake
     assert rebuilds == [1]
-    assert fake.vae_tiling == ((1024, 1024), (128, 128))
+    assert fake.vae_tiling == ((1088, 1088), (64, 64))
     upscaler.cfg = replace(cfg, seed=77, resolution=2048, cfg_scale=2.0, cfg_rescale=0.2)
     assert upscaler.load() is fake
     assert rebuilds == [1]
@@ -818,3 +818,31 @@ def test_vae_zero_padding_fast_path_retains_noncontiguous_materialization(monkey
     second = conv.memory_limit_conv(x.transpose(-1, -2))
     assert len(calls) == 1
     assert torch.equal(first, second.transpose(-1, -2))
+
+
+def test_seedvr2_vae_memory_limit_scales_on_high_vram_gpus(monkeypatch):
+    from types import SimpleNamespace
+    from imago.seedvr2 import runner as seedvr2_runner
+
+    cfg = seedvr2_runner.SeedVR2Config()
+    assert cfg.vae_tile - cfg.vae_tile_overlap == 1024
+
+    base = {"conv_max_mem": 0.5, "norm_max_mem": 0.5}
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_properties",
+        lambda _dev: SimpleNamespace(total_memory=80 * (1024 ** 3)),
+    )
+    assert seedvr2_runner._vae_memory_limit(torch.device("cuda"), base) == {
+        "conv_max_mem": 4.0,
+        "norm_max_mem": 4.0,
+    }
+
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_properties",
+        lambda _dev: SimpleNamespace(total_memory=24 * (1024 ** 3)),
+    )
+    assert seedvr2_runner._vae_memory_limit(torch.device("cuda"), base) == base
+    assert seedvr2_runner._vae_memory_limit(torch.device("cpu"), base) == base

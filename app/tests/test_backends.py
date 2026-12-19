@@ -20,7 +20,7 @@ from imago.backends.krea2 import DESCRIPTOR as KREA2, Krea2Backend
 from imago.residency import ResidencyManager
 
 SRC = Path(__file__).resolve().parents[1] / "backend" / "imago"
-BUILTIN_IDS = ("krea2", "moss_image", "moss_image_dmd")
+BUILTIN_IDS = ("krea2", "moss_image", "moss_image_dmd", "z_image")
 
 
 def _descriptor(backend_id="fake", **overrides):
@@ -369,3 +369,139 @@ def test_orchestration_does_not_import_krea2_internals(name):
     leaked = _KREA2_PRIVATE & set(_imported_modules(SRC / name))
     assert not leaked, f"{name} imports Krea2 internals: {sorted(leaked)}"
     assert "Krea2Pipeline" not in (SRC / name).read_text()
+
+
+def test_z_image_bundle_and_plan_resolution():
+    bundle = bundles.declared_bundle("z-image-turbo")
+    assert bundle is not None
+    assert bundle.backend == "z_image"
+    assert bundle.model == "z_image_turbo_bf16.safetensors"
+    assert {c.role for c in bundle.components} == {"dit", "text_encoder", "tokenizer", "vae"}
+
+    cfg = workflow.WorkflowConfig(
+        dit_model_name="z_image_turbo_bf16.safetensors",
+        loras=(),
+        width=1024,
+        height=1024,
+        steps=9,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="simple",
+    )
+    plan = planning.resolve_execution_plan(cfg)
+    assert plan.render.foundation.backend_id == "z_image"
+    assert plan.render.foundation.bundle_id == "z-image-turbo"
+    assert plan.render.denoise.program_id == "z-image-turbo"
+    assert plan.render.denoise.steps == 9
+
+    with pytest.raises(ValueError, match="CFG 1"):
+        planning.resolve_execution_plan(
+            workflow.WorkflowConfig(
+                dit_model_name="z_image_turbo_bf16.safetensors",
+                loras=(),
+                width=1024,
+                height=1024,
+                steps=9,
+                cfg=2.0,
+                sampler_name="euler",
+                scheduler="simple",
+            )
+        )
+
+
+def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
+    from imago import jobs
+
+    # Krea2 base -> Z-Image Turbo 2nd-stage refine
+    cfg = workflow.WorkflowConfig(
+        dit_model_name="moodyKrea2Mix_v70BF16.safetensors",
+        run_tiled_redraw=True,
+        tiled_redraw_model_name="z_image_turbo_bf16.safetensors",
+        tiled_redraw_steps=9,
+        tiled_redraw_denoise=0.35,
+    )
+    plan = planning.resolve_execution_plan(cfg)
+    redraw = next(s for s in plan.finish if s.stage_id == "tiled-redraw")
+    assert redraw.model == "z_image_turbo_bf16.safetensors"
+    assert redraw.backend_id == "z_image"
+
+    # MOSS base -> Z-Image Turbo 2nd-stage refine is allowed when explicit refiner is set
+    moss_cfg = workflow.WorkflowConfig(
+        dit_model_name="moss_image_sft",
+        loras=(),
+        width=1024,
+        height=1024,
+        steps=50,
+        cfg=3.0,
+        sampler_name="euler",
+        scheduler="moss",
+        run_tiled_redraw=True,
+        tiled_redraw_model_name="z_image_turbo_bf16.safetensors",
+        tiled_redraw_steps=9,
+        tiled_redraw_denoise=0.35,
+    )
+    moss_plan = planning.resolve_execution_plan(moss_cfg)
+    moss_redraw = next(s for s in moss_plan.finish if s.stage_id == "tiled-redraw")
+    assert moss_redraw.backend_id == "z_image"
+
+    # MOSS base without external refiner remains rejected
+    with pytest.raises(ValueError, match="tiled redraw"):
+        planning.resolve_execution_plan(
+            workflow.WorkflowConfig(
+                dit_model_name="moss_image_sft",
+                loras=(),
+                width=1024,
+                height=1024,
+                steps=50,
+                cfg=3.0,
+                sampler_name="euler",
+                scheduler="moss",
+                run_tiled_redraw=True,
+                tiled_redraw_model_name=None,
+            )
+        )
+
+    # JobEnhancement JSON roundtrip preserves tiled_redraw.model
+    enh = jobs.JobEnhancement.from_json(
+        {
+            "preset": "custom",
+            "tiled_redraw": {
+                "enabled": True,
+                "model": "z_image_turbo_bf16.safetensors",
+                "steps": 9,
+                "denoise": 0.35,
+            },
+        },
+        workflow.WorkflowConfig(),
+    )
+    assert enh.tiled_redraw.model == "z_image_turbo_bf16.safetensors"
+    assert enh.as_json()["tiled_redraw"]["model"] == "z_image_turbo_bf16.safetensors"
+    applied = enh.apply(workflow.WorkflowConfig(), validate_resources=False)
+    assert applied.tiled_redraw_model_name == "z_image_turbo_bf16.safetensors"
+
+    # Model-agnostic refine_defaults are declared per backend descriptor
+    krea_rd = registry.descriptor_for("krea2").as_json()["refine_defaults"]
+    zimg_rd = registry.descriptor_for("z_image").as_json()["refine_defaults"]
+    moss_rd = registry.descriptor_for("moss_image").as_json()["refine_defaults"]
+    assert krea_rd == {
+        "steps": 2,
+        "denoise": 0.1,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "upscale_by": 2.0,
+        "large_canvas_upscale_by": 2.0,
+        "large_canvas_threshold": 1536,
+        "color_match": True,
+    }
+    assert zimg_rd == {
+        "steps": 9,
+        "denoise": 0.35,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "upscale_by": 1.5,
+        "large_canvas_upscale_by": 1.0,
+        "large_canvas_threshold": 1536,
+        "color_match": True,
+    }
+    assert moss_rd is None
+

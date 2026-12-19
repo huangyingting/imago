@@ -177,11 +177,52 @@ EVENT_HEARTBEAT_SECONDS = 15.0
 EVENT_RETRY_MS = 3_000
 
 _UPSCALE_MODEL_PRESENTATION = {
+    "4x-UltraSharpV2_Lite.pth": {
+        "label": "UltraSharp V2 Lite · Fast natural skin",
+        "description": (
+            "Fastest natural skin pores and crisp detail without stripes or "
+            "color shift."
+        ),
+    },
+    "2xNomosUni_esrgan_multijpg.safetensors": {
+        "label": "NomosUni 2x · Fast smooth",
+        "description": (
+            "Native 2x upscale with smooth skin transitions and no downscale "
+            "aliasing."
+        ),
+    },
+    "4xFaceUpDAT.pth": {
+        "label": "FaceUp DAT · Portrait filmic skin",
+        "description": (
+            "Dedicated portrait model for soft, natural filmic human skin."
+        ),
+    },
+    "4xFaceUpSharpDAT.pth": {
+        "label": "FaceUp Sharp DAT · Portrait crisp detail",
+        "description": (
+            "Dedicated portrait model for crisp eyelashes, hair, and fine "
+            "skin pores."
+        ),
+    },
+    "4xNomos2_hq_atd.safetensors": {
+        "label": "Nomos2 HQ ATD · Clean photography",
+        "description": (
+            "High-fidelity clean photography and portraits with near-zero "
+            "color shift."
+        ),
+    },
     "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth": {
         "label": "SwinIR classical x4 · Fidelity",
         "description": (
             "Highest-fidelity reconstruction for faces, text, diagrams, "
             "and source-preserving work."
+        ),
+    },
+    "1x-SuperScale_RPLKSR_S.safetensors": {
+        "label": "SuperScale 1x · Clean clarity refiner",
+        "description": (
+            "Clean 1x micro-clarity refiner (~1.7s at 4K) without skin spots "
+            "or grid artifacts."
         ),
     },
     "4xNomosWebPhoto_RealPLKSR.pth": {
@@ -191,6 +232,72 @@ _UPSCALE_MODEL_PRESENTATION = {
         ),
     },
 }
+
+_BLEND_PRESETS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "fast-natural-skin",
+        "label": "Fast natural skin",
+        "description": "Fastest (~1s), natural skin pores, no stripes or color shift.",
+        "upscale_model": "4x-UltraSharpV2_Lite.pth",
+        "refiner_model": None,
+    },
+    {
+        "id": "fast-natural-skin-refined",
+        "label": "Fast natural skin + 1x clarity",
+        "description": "Adds clean 1x clarity refinement (~1.6s total) without spots or grid artifacts.",
+        "upscale_model": "4x-UltraSharpV2_Lite.pth",
+        "refiner_model": "1x-SuperScale_RPLKSR_S.safetensors",
+    },
+    {
+        "id": "fast-2x-smooth",
+        "label": "Fast 2x smooth",
+        "description": "Native 2x upscale (~0.9s) with smooth skin transitions.",
+        "upscale_model": "2xNomosUni_esrgan_multijpg.safetensors",
+        "refiner_model": None,
+    },
+    {
+        "id": "portrait-filmic",
+        "label": "Portrait filmic skin",
+        "description": "Dedicated portrait model for soft, filmic human skin (~25s).",
+        "upscale_model": "4xFaceUpDAT.pth",
+        "refiner_model": None,
+    },
+    {
+        "id": "portrait-filmic-refined",
+        "label": "Portrait filmic skin + 1x clarity",
+        "description": "Soft filmic portrait skin with clean 1x clarity refinement (~26s).",
+        "upscale_model": "4xFaceUpDAT.pth",
+        "refiner_model": "1x-SuperScale_RPLKSR_S.safetensors",
+    },
+    {
+        "id": "portrait-crisp",
+        "label": "Portrait crisp detail",
+        "description": "Dedicated portrait model for crisp lashes, hair, and fine pores (~25s).",
+        "upscale_model": "4xFaceUpSharpDAT.pth",
+        "refiner_model": None,
+    },
+    {
+        "id": "photo-clean-hq",
+        "label": "Clean HQ photography",
+        "description": "High-fidelity photography and portraits with near-zero color shift (~24s).",
+        "upscale_model": "4xNomos2_hq_atd.safetensors",
+        "refiner_model": None,
+    },
+    {
+        "id": "archival-fidelity",
+        "label": "Archival fidelity (SwinIR)",
+        "description": "Non-GAN reconstruction for maximum source fidelity (~13s).",
+        "upscale_model": "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
+        "refiner_model": None,
+    },
+    {
+        "id": "nomos-web-photo",
+        "label": "NomosWebPhoto · Fast photo",
+        "description": "Fast photographic enhancement with stronger texture changes.",
+        "upscale_model": "4xNomosWebPhoto_RealPLKSR.pth",
+        "refiner_model": None,
+    },
+)
 
 
 def _upscale_model_options(names: list[str]) -> list[dict[str, str]]:
@@ -208,6 +315,38 @@ def _upscale_model_options(names: list[str]) -> list[dict[str, str]]:
         }
         for name in names
     ]
+
+
+def _blend_presets(
+    upscale_models: list[str],
+    refiner_models: list[str],
+) -> list[dict[str, Any]]:
+    available = set(upscale_models)
+    refiners = set(refiner_models)
+    presets: list[dict[str, Any]] = []
+    covered_models: set[str] = set()
+    for preset in _BLEND_PRESETS:
+        upscaler = preset["upscale_model"]
+        refiner = preset["refiner_model"]
+        if upscaler not in available:
+            continue
+        if refiner is not None and refiner not in refiners:
+            continue
+        presets.append(dict(preset))
+        if refiner is None:
+            covered_models.add(upscaler)
+    for name in upscale_models:
+        if name in covered_models or name in refiners:
+            continue
+        meta = _UPSCALE_MODEL_PRESENTATION.get(name, {})
+        presets.append({
+            "id": name,
+            "label": meta.get("label", name),
+            "description": meta.get("description", ""),
+            "upscale_model": name,
+            "refiner_model": None,
+        })
+    return presets
 
 
 def _refiner_models(names: list[str], model_root: str) -> list[str]:
@@ -505,9 +644,15 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "program_preview": True,
         "enhancement": {
             "presets": presets,
+            "refinement_models": [
+                model
+                for model in diffusion_models
+                if "refine" in model_backends[model]["tasks"]
+            ],
             "upscale_models": upscale_models,
             "upscale_model_options": _upscale_model_options(upscale_models),
-            "refiner_models": _refiner_models(upscale_models, cfg.model_root),
+            "refiner_models": (refiner_models := _refiner_models(upscale_models, cfg.model_root)),
+            "blend_presets": _blend_presets(upscale_models, refiner_models),
             "seedvr2_models": seedvr2_models,
             "samplers": sorted(sampling.SAMPLERS),
             "schedulers": sorted(sampling.SCHEDULERS),
@@ -2054,6 +2199,11 @@ class RuntimeStatus:
         with self._lock:
             return self._cancel_job == job_id
 
+    def clear_cancel(self, job_id: str) -> None:
+        with self._lock:
+            if self._cancel_job == job_id:
+                self._cancel_job = None
+
     def cancelled(self) -> None:
         with self._lock:
             self._cancel_job = None
@@ -2494,12 +2644,16 @@ class HttpApiServer:
         for name in (
             "prompt",
             "seed",
+            "performance_mode",
+            "variation_mode",
             "width",
             "height",
             "steps",
             "moss_workflow",
+            "workflow",
             "dit_model_name",
             "decode_vae_name",
+            "extension",
             "negative_prompt",
             "negative_guidance_strength",
             "negative_guidance_steps",
@@ -3971,7 +4125,11 @@ class HttpApiServer:
                 try:
                     job = submitted_jobs.get(job_id)
                     if job.state == "running":
-                        if not runtime.request_cancel(job_id) or not submitted_jobs.request_cancel(job_id):
+                        if not runtime.request_cancel(job_id):
+                            self._error(HTTPStatus.CONFLICT, "job_not_cancellable", "job is not active in this worker")
+                            return
+                        if not submitted_jobs.request_cancel(job_id):
+                            runtime.clear_cancel(job_id)
                             self._error(HTTPStatus.CONFLICT, "job_not_cancellable", "job is not active in this worker")
                             return
                         self._json(HTTPStatus.ACCEPTED, {"cancelling": True})
@@ -4459,7 +4617,15 @@ class HttpApiServer:
                         if "enhancement" in payload:
                             request["enhancement"] = payload["enhancement"]
                         with api._defaults_lock:
-                            job = submitted_jobs.submit(request, job_config)
+                            output = recipes.default_output()
+                            job = submitted_jobs.submit(
+                                request,
+                                job_config,
+                                default_output=(
+                                    output["subdir"],
+                                    output.get("format"),
+                                ),
+                            )
                     except JobNotFoundError:
                         self._error(HTTPStatus.NOT_FOUND, "job_not_found", "submitted job not found")
                         return

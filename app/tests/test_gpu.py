@@ -716,8 +716,8 @@ def test_seedvr2_tiling_is_enabled_by_default():
     from imago.seedvr2 import SeedVR2Config
 
     cfg = SeedVR2Config()
-    assert cfg.vae_tile == 1024
-    assert cfg.vae_tile_overlap == 128
+    assert cfg.vae_tile == 1088
+    assert cfg.vae_tile_overlap == 64
 # --- whole workflow ----------------------------------------------------------------
 
 def test_workflow_without_seedvr2(tmp_path, model_root):

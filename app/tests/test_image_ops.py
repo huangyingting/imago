@@ -77,6 +77,28 @@ def test_resize_bchw_center_crop_keeps_aspect():
     assert out.shape == (1, 3, 16, 16)
 
 
+def test_resize_bchw_noop_when_size_matches():
+    image = torch.rand(1, 3, 16, 24)
+    assert image_ops.resize_bchw(image, 24, 16, "lanczos", "disabled") is image
+
+
+def test_separable_lanczos_tensor_matches_pil_lanczos():
+    y_grid, x_grid = torch.meshgrid(
+        torch.linspace(0, 1, 64), torch.linspace(0, 1, 96), indexing="ij"
+    )
+    image = torch.stack(
+        [
+            torch.sin(x_grid * 20) * 0.5 + 0.5,
+            torch.cos(y_grid * 15) * 0.5 + 0.5,
+            (x_grid + y_grid) * 0.5,
+        ],
+        dim=0,
+    ).unsqueeze(0)
+    pil_out = image_ops.resize_lanczos_bchw(image, 48, 32)
+    tensor_out = image_ops._resize_lanczos_tensor(image, 48, 32)
+    assert torch.allclose(pil_out, tensor_out, atol=2 / 255)
+
+
 def test_count_upscale_tiles():
     assert image_ops.count_upscale_tiles(1024, 1024, 512, 512, 32) > 0
     assert image_ops.count_upscale_tiles(512, 512, 512, 512, 0) == 1
@@ -117,6 +139,51 @@ def test_tiled_upscale_matches_direct_upscale_for_identity():
     )
     assert out.shape == image.shape
     assert torch.allclose(out, image, atol=2e-2)
+
+
+@pytest.mark.parametrize(
+    "height,width",
+    [(64, 64), (48, 64), (36, 64), (64, 44), (20, 48), (12, 20)],
+)
+def test_uniform_batched_tiled_upscale_handles_all_aspect_ratios(height, width):
+    image = torch.rand(1, 3, height, width)
+    seen_shapes = []
+
+    def double(tile):
+        seen_shapes.append(tuple(tile.shape[2:]))
+        return tile.repeat_interleave(2, dim=2).repeat_interleave(2, dim=3)
+
+    unbatched = image_ops.tiled_upscale(
+        image,
+        double,
+        tile_x=32,
+        tile_y=32,
+        overlap=8,
+        upscale_amount=2.0,
+        uniform_tiles=True,
+        tile_batch=1,
+    )
+    batched_shapes = []
+
+    def double_batched(tile):
+        batched_shapes.append(tuple(tile.shape))
+        return tile.repeat_interleave(2, dim=2).repeat_interleave(2, dim=3)
+
+    batched = image_ops.tiled_upscale(
+        image,
+        double_batched,
+        tile_x=32,
+        tile_y=32,
+        overlap=8,
+        upscale_amount=2.0,
+        uniform_tiles=True,
+        tile_batch=4,
+    )
+    expected = image.repeat_interleave(2, dim=2).repeat_interleave(2, dim=3)
+    assert set(seen_shapes) == {(32, 32)}
+    assert all(shape[2:] == (32, 32) for shape in batched_shapes)
+    torch.testing.assert_close(unbatched, expected, atol=1e-5, rtol=1e-5)
+    torch.testing.assert_close(batched, expected, atol=1e-5, rtol=1e-5)
 
 
 def test_tiled_upscale_batches_matching_tiles_across_images():
@@ -172,7 +239,7 @@ def test_tiled_upscale_reuses_broadcast_feather_mask_without_output_drift():
     assert torch.equal(optimized, reference_tiled_upscale())
 
 
-def test_upscale_model_defaults_to_1024_and_retries_512_on_oom(monkeypatch):
+def test_upscale_model_defaults_to_aligned_tile_and_retries_halved_on_oom(monkeypatch):
     class IdentityUpscaler:
         scale = 1
 
@@ -183,7 +250,7 @@ def test_upscale_model_defaults_to_1024_and_retries_512_on_oom(monkeypatch):
 
     def fake_tiled_upscale(samples, _function, *, tile_x, tile_y, **_kwargs):
         attempted_tiles.append((tile_x, tile_y))
-        if tile_x == 1024:
+        if tile_x == upscale.DEFAULT_TILE:
             raise torch.cuda.OutOfMemoryError
         return samples
 
@@ -195,7 +262,10 @@ def test_upscale_model_defaults_to_1024_and_retries_512_on_oom(monkeypatch):
         IdentityUpscaler(), image, device="cpu"
     )
 
-    assert attempted_tiles == [(1024, 1024), (512, 512)]
+    assert attempted_tiles == [
+        (upscale.DEFAULT_TILE, upscale.DEFAULT_TILE),
+        (upscale.DEFAULT_TILE // 2, upscale.DEFAULT_TILE // 2),
+    ]
     assert torch.equal(output, image)
 
 
@@ -230,7 +300,7 @@ def test_upscale_retries_cpu_stitching_before_reducing_tile(monkeypatch):
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
     image = torch.rand(1, 16, 16, 3)
     assert torch.equal(upscale.upscale_with_model(IdentityUpscaler(), image, device="cpu"), image)
-    assert attempts == [("cuda", 1024), ("cpu", 1024)]
+    assert attempts == [("cuda", upscale.DEFAULT_TILE), ("cpu", upscale.DEFAULT_TILE)]
 
 
 # --- TiledRedraw helpers -----------------------------------------------------------

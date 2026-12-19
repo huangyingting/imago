@@ -61,11 +61,10 @@ class SeedVR2Config:
     keep_dit_resident: bool = True
 
     #: Spatially tiled VAE encode/decode settings.
-    #: Tiling is always the fast path at 4K (~10 s and ~35 GB cheaper than the
-    #: official whole-frame VAE); it is skipped automatically when the image
-    #: already fits in a single tile.
-    vae_tile: int = 1024
-    vae_tile_overlap: int = 128
+    #: Stride ``1088 - 64 = 1024`` aligns with 4096/3072/2048 outputs so 4K
+    #: 4:3 uses 12 tiles instead of 20 while keeping raised-cosine blending.
+    vae_tile: int = 1088
+    vae_tile_overlap: int = 64
 
     def config_path(self) -> Path:
         return CONFIG_DIR / f"main_{self.variant}.yaml"
@@ -110,6 +109,23 @@ def resolve_embeddings(
         + ", ".join(str(c) for c in candidates)
         + "). They ship with the SeedVR repository and the SeedVR2 weights."
     )
+
+
+def _vae_memory_limit(
+    device: torch.device,
+    configured: dict[str, float],
+) -> dict[str, float]:
+    """Scale VAE chunk budget up on 40+ GiB GPUs (A100/H100) to avoid micro-slicing."""
+    limit = dict(configured)
+    if device.type == "cuda" and torch.cuda.is_available():
+        try:
+            total_bytes = torch.cuda.get_device_properties(device).total_memory
+        except (AssertionError, RuntimeError):
+            total_bytes = 0
+        if total_bytes >= 40 * (1024 ** 3):
+            limit["conv_max_mem"] = max(float(limit.get("conv_max_mem", 0.5)), 4.0)
+            limit["norm_max_mem"] = max(float(limit.get("norm_max_mem", 0.5)), 4.0)
+    return limit
 
 
 class SeedVR2Upscaler:
@@ -169,7 +185,9 @@ class SeedVR2Upscaler:
         )
         runner.configure_vae_model()
         if hasattr(runner.vae, "set_memory_limit"):
-            runner.vae.set_memory_limit(**runner.config.vae.memory_limit)
+            runner.vae.set_memory_limit(
+                **_vae_memory_limit(self.device, dict(runner.config.vae.memory_limit))
+            )
         self._configure_runtime(runner)
         self.runner = runner
         return runner

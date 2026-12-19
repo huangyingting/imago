@@ -646,7 +646,7 @@ function CreateViewComponent({
     if (!attempted && !touched.has(field)) {
       return undefined;
     }
-    return validation.errors[field];
+    return validation.errors[field] ?? settingsValidation.errors[field];
   };
 
   const setField = useCallback(
@@ -691,7 +691,7 @@ function CreateViewComponent({
             negativeGuidanceStrength: "0", anatomyReview: false,
             visualRelayMode: "off",
             ...(withoutCfg ? { negativePrompt: "" } : {}),
-            ...(latestValuesRef.current.tiledRedrawEnabled
+            ...(latestValuesRef.current.tiledRedrawEnabled && !latestValuesRef.current.tiledRedrawModel
               ? {
                   tiledRedrawEnabled: false, colorMatchEnabled: false,
                   ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
@@ -1348,13 +1348,37 @@ function CreateViewComponent({
     setSubmitError(null);
   };
 
+  const refineDefaultsPatch = (
+    modelName: string,
+    width: string,
+    height: string,
+  ): Partial<GenerationFormValues> => {
+    const rd = options?.model_backends?.[modelName]?.refine_defaults;
+    if (!rd) return {};
+    const longestSide = Math.max(Number(width) || 0, Number(height) || 0);
+    const upscaleBy = longestSide >= rd.large_canvas_threshold
+      ? rd.large_canvas_upscale_by
+      : rd.upscale_by;
+    return {
+      tiledRedrawSteps: String(rd.steps),
+      tiledRedrawDenoise: String(rd.denoise),
+      tiledRedrawSampler: rd.sampler,
+      tiledRedrawScheduler: rd.scheduler,
+      tiledRedrawUpscaleBy: String(upscaleBy),
+      colorMatchEnabled: rd.color_match,
+    };
+  };
+
   const selectEnhancementPreset = (presetId: string) => {
     const preset = options?.enhancement?.presets.find(
       (entry) => entry.id === presetId,
     );
     if (!preset) return;
-    const targetSizes = preset.sizes ?? standardSizes;
-    const next = remapFraming(
+    const isNativeKrea = !selectedBackend || selectedBackend.family === "krea2";
+    const targetSizes = isNativeKrea
+      ? (preset.sizes ?? standardSizes)
+      : (selectedBackend?.sizes ?? standardSizes);
+    let next = remapFraming(
       {
         ...values,
         ...generationFormFromEnhancement(preset.settings),
@@ -1363,6 +1387,23 @@ function CreateViewComponent({
       sizes,
       targetSizes,
     );
+    if (next.tiledRedrawEnabled) {
+      const nativeRedraw = !selectedBackend || selectedBackend.capabilities.includes("finish.tiled-redraw");
+      const refinementModels = options?.enhancement?.refinement_models ?? [];
+      if (!nativeRedraw && !next.tiledRedrawModel && refinementModels.length > 0) {
+        const picked = refinementModels[0];
+        next = {
+          ...next,
+          tiledRedrawModel: picked,
+          ...refineDefaultsPatch(picked, next.width, next.height),
+        };
+      } else if (nativeRedraw && !next.tiledRedrawModel && selectedBackend?.refine_defaults) {
+        next = {
+          ...next,
+          ...refineDefaultsPatch(next.model, next.width, next.height),
+        };
+      }
+    }
     dispatchForm({ type: "replace-values", values: next });
     setSubmitError(null);
   };
@@ -1394,6 +1435,19 @@ function CreateViewComponent({
       Object.assign(updates, { tiledRedrawEnabled: false, colorMatchEnabled: false, seedvr2Enabled: false, blendEnabled: false });
     } else if (enabled && ["tiledRedrawEnabled", "seedvr2Enabled", "blendEnabled"].includes(stage)) {
       updates.modelUpscaleEnabled = false;
+    }
+    if (stage === "tiledRedrawEnabled" && enabled && !values.tiledRedrawModel) {
+      const nativeRedraw = !selectedBackend || selectedBackend.capabilities.includes("finish.tiled-redraw");
+      const refinementModels = options?.enhancement?.refinement_models ?? [];
+      if (!nativeRedraw && refinementModels.length > 0) {
+        const picked = refinementModels[0];
+        Object.assign(updates, {
+          tiledRedrawModel: picked,
+          ...refineDefaultsPatch(picked, values.width, values.height),
+        });
+      } else if (nativeRedraw && selectedBackend?.refine_defaults) {
+        Object.assign(updates, refineDefaultsPatch(values.model, values.width, values.height));
+      }
     }
     if (stage === "tiledRedrawEnabled" && !enabled) updates.colorMatchEnabled = false;
     if (stage === "seedvr2Enabled" && !enabled) updates.blendEnabled = false;
@@ -1651,10 +1705,13 @@ function CreateViewComponent({
     recipes.find((recipe) => recipe.id === selectedRecipeId) ?? null;
   const recipeDisplayName = (recipe: Recipe) =>
     recipe.id === originalRecipeId ? c("Original") : recipe.name;
-  const formForRecipe = (recipe: Recipe) => ({
+  const formForRecipe = (
+    recipe: Recipe,
+    baseDefaults: GenerationDefaults | null = defaults,
+  ) => ({
     ...formFromRecipe(
-      defaults
-        ? formFromDefaults(INITIAL_GENERATION_FORM, defaults)
+      baseDefaults
+        ? formFromDefaults(INITIAL_GENERATION_FORM, baseDefaults)
         : INITIAL_GENERATION_FORM,
       recipe,
       visualRelayPresets,
@@ -1712,12 +1769,20 @@ function CreateViewComponent({
       return next;
     });
     revealInvalidSettings(settingsValidation.errors);
+    const firstError = Object.values(settingsValidation.errors).find(Boolean);
     window.requestAnimationFrame(() => {
-      formRef.current
-        ?.querySelector<HTMLElement>(
-          '.composer__rail [aria-invalid="true"]',
-        )
-        ?.focus();
+      const invalid = formRef.current?.querySelector<HTMLElement>(
+        '.composer__rail [aria-invalid="true"]',
+      );
+      if (invalid) {
+        invalid.focus();
+      } else if (firstError) {
+        onNotify({
+          tone: "error",
+          title: c("Could not update recipe"),
+          description: firstError,
+        });
+      }
     });
   };
 
@@ -1892,7 +1957,24 @@ function CreateViewComponent({
         }
         restoreRecipeFocusRef.current = false;
       } else {
-        dispatchForm({ type: "sync-overrides" });
+        if (
+          canonicalRecipeFingerprint(latestValuesRef.current) ===
+          submittedValues
+        ) {
+          dispatchForm({
+            type: "replace-values",
+            values: {
+              ...formForRecipe(response.recipe),
+              prompt: latestValuesRef.current.prompt,
+              editMode: latestValuesRef.current.editMode,
+              editSource: latestValuesRef.current.editSource,
+              editMask: latestValuesRef.current.editMask,
+              editStrength: latestValuesRef.current.editStrength,
+            },
+          });
+        } else {
+          dispatchForm({ type: "sync-overrides" });
+        }
         recipeSelectionEstablishedRef.current = true;
         setSelectedRecipeId(response.recipe.id);
         recipeEditorReturnTargetRef.current = "more";
@@ -1935,7 +2017,7 @@ function CreateViewComponent({
     }
   };
 
-  const updateRecipe = async (): Promise<boolean> => {
+  const updateRecipe = async (reconcile = true): Promise<boolean> => {
     if (
       !recipeDataReady ||
       !selectedRecipe ||
@@ -1950,9 +2032,24 @@ function CreateViewComponent({
     if (!draft) {
       return false;
     }
+    const submittedValues = canonicalRecipeFingerprint(values);
     setRecipeBusy(true);
     try {
       const response = await api.updateRecipe(selectedRecipe.id, draft);
+      const nextDefaults =
+        response.recipe.id === defaultRecipeId && defaults
+          ? {
+              ...defaults,
+              params: response.recipe.params,
+              enhancement: response.recipe.enhancement,
+              output: {
+                ...defaults.output,
+                subdir: response.recipe.output.subdir,
+                format:
+                  response.recipe.output.format ?? defaults.output.format,
+              },
+            }
+          : defaults;
       setRecipes((current) =>
         current.map((item) =>
           item.id === response.recipe.id ? response.recipe : item,
@@ -1963,7 +2060,7 @@ function CreateViewComponent({
           current
             ? {
                 ...current,
-                  params: response.recipe.params,
+                params: response.recipe.params,
                 enhancement: response.recipe.enhancement,
                 output: {
                   ...current.output,
@@ -1974,6 +2071,22 @@ function CreateViewComponent({
               }
             : current,
         );
+      }
+      if (
+        reconcile &&
+        canonicalRecipeFingerprint(latestValuesRef.current) === submittedValues
+      ) {
+        dispatchForm({
+          type: "replace-values",
+          values: {
+            ...formForRecipe(response.recipe, nextDefaults),
+            prompt: latestValuesRef.current.prompt,
+            editMode: latestValuesRef.current.editMode,
+            editSource: latestValuesRef.current.editSource,
+            editMask: latestValuesRef.current.editMask,
+            editStrength: latestValuesRef.current.editStrength,
+          },
+        });
       }
       onNotify({
         tone: "success",
@@ -1995,7 +2108,7 @@ function CreateViewComponent({
   const saveAndSwitchRecipe = async () => {
     const targetId = pendingRecipeId;
     const submittedValues = canonicalRecipeFingerprint(values);
-    if (!targetId || !(await updateRecipe())) {
+    if (!targetId || !(await updateRecipe(false))) {
       return;
     }
     if (
@@ -2484,7 +2597,7 @@ function CreateViewComponent({
                   applyRecipe(selectedRecipe.id, true);
                 }
               },
-              saveSelectedChanges: updateRecipe,
+              saveSelectedChanges: () => updateRecipe(),
               discardTemporaryChanges: () =>
                 applyRecipe(defaultRecipeId, true),
             }}
@@ -2880,7 +2993,7 @@ function CreateViewComponent({
           </section>}
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
-              <StudioSettingsOrder>
+              <StudioSettingsOrder text={c}>
               <SettingsSection
                 id="settings-generation"
                 title={c("Base generation")}
@@ -3443,7 +3556,7 @@ function CreateViewComponent({
                             ]
                           : []),
                         ...(options?.enhancement?.presets ?? [])
-                          .filter((preset) => latentControlsAvailable || !preset.settings.tiled_redraw.enabled).map(
+                          .filter((preset) => latentControlsAvailable || (options?.enhancement?.refinement_models?.length ?? 0) > 0 || !preset.settings.tiled_redraw.enabled).map(
                           (preset) => ({
                             value: preset.id,
                             label: c(preset.label),
@@ -3453,7 +3566,7 @@ function CreateViewComponent({
                       ]}
                     />
                   </Field>
-                  <PipelineControls values={values} options={options} onChange={setEnhancementField} onStage={setPipelineStage} onBlur={touch} errorFor={displayedError} text={c} />
+                  <PipelineControls values={values} options={options} onChange={setEnhancementField} onFields={setEnhancementFields} onStage={setPipelineStage} onBlur={touch} errorFor={displayedError} text={c} />
                   {values.modelUpscaleEnabled && (
                     <>
                       <Field

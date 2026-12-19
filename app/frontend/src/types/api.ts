@@ -126,6 +126,7 @@ export interface LoraCollection {
 
 export interface TiledRedrawSettings {
   enabled: boolean;
+  model?: string | null;
   upscale_model: string;
   upscale_by: number;
   steps: number;
@@ -400,6 +401,17 @@ export interface GenerationPlanPreview {
   program_graph?: StageGraph;
 }
 
+export interface RefineDefaults {
+  steps: number;
+  denoise: number;
+  sampler: string;
+  scheduler: string;
+  upscale_by: number;
+  large_canvas_upscale_by: number;
+  large_canvas_threshold: number;
+  color_match: boolean;
+}
+
 export interface ModelBackend {
   id: string;
   family: string;
@@ -413,6 +425,7 @@ export interface ModelBackend {
   schedulers: Scheduler[];
   default_steps: number;
   default_cfg: number;
+  refine_defaults?: RefineDefaults | null;
   minimum_cfg?: number | null;
   fixed_steps?: number | null;
   sampling_profile?: string;
@@ -481,8 +494,16 @@ export interface ComposerOptions {
       sizes?: SizePresetOption[];
       settings: EnhancementSettings;
     }>;
+    refinement_models?: string[];
     upscale_models: string[];
     refiner_models?: string[];
+    blend_presets?: Array<{
+      id: string;
+      label: string;
+      description: string;
+      upscale_model: string;
+      refiner_model: string | null;
+    }>;
     upscale_model_options?: Array<{
       id: string;
       label: string;
@@ -525,6 +546,7 @@ export interface GenerationDefaults {
     performance_mode?: PerformanceMode;
     variation_mode?: VariationMode;
     moss_workflow?: MossWorkflow;
+    workflow?: string;
     width: number;
     height: number;
     steps: number;
@@ -562,6 +584,7 @@ export interface RecipeSettings {
     performance_mode?: PerformanceMode;
     variation_mode?: VariationMode;
     moss_workflow?: MossWorkflow;
+    workflow?: string;
     width: number;
     height: number;
     steps: number;

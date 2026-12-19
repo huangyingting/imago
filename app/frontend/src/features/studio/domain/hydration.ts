@@ -61,6 +61,7 @@ export function formFromDefaults(
     performanceMode: params.performance_mode ?? "standard",
     variationMode: params.variation_mode ?? "stable",
     mossWorkflow: params.moss_workflow ?? "standard",
+    workflow: params.workflow && params.workflow !== "standard" ? params.workflow : undefined,
     width: String(params.width),
     height: String(params.height),
     seed: String(params.seed),
@@ -133,6 +134,7 @@ export function formFromRecipe(
     performanceMode: params.performance_mode ?? "standard",
     variationMode: params.variation_mode ?? "stable",
     mossWorkflow: params.moss_workflow ?? "standard",
+    workflow: params.workflow && params.workflow !== "standard" ? params.workflow : undefined,
     width: String(params.width),
     height: String(params.height),
     steps: String(
