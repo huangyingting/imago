@@ -48,15 +48,31 @@ Manual work added after the request is outside the distribution lock and may
 arrive before the VM powers off.
 
 The coordination state is `/var/lib/imago-queue-stop/state.json`; scheduled
-assignment times are in its `assignments/last.json` sibling. The Function key
-is stored as a host-encrypted systemd credential. The watcher reads the local
-monitor inventory from `/etc/imago-monitor/config.yaml` and uses
-`/home/azureuser/.ssh/imago-queue-stop` for SSH. Override either path in
-`/etc/imago-monitor/queue-stop.env` with `IMAGO_MONITOR_CONFIG` or
-`IMAGO_QUEUE_STOP_SSH_KEY`; the key must be readable by `azureuser`. The source
-index identity is derived from the configured prompt pattern, not from a fixed
-database ID. The watcher fails closed if its state or Function inventory cannot
-be read. Inspect status and logs with:
+assignment times are in its `assignments/last.json` sibling. On the existing
+installation, `/var/lib/imago-queue-stop` links to the original
+`/var/lib/krea2-queue-stop`, so the watcher and distributor use the same lock,
+reservations and assignment history. Never replace that link while either
+service is active.
+
+The Function key is stored as a host-encrypted systemd credential. On this
+installation the watcher reads `/etc/krea2-monitor/config.yaml` and uses
+`/home/azureuser/.ssh/imago-queue-stop` for SSH. Its public key is restricted
+on each guest to the fixed, root-owned queue-proof program; it cannot provide
+a shell or transfer files. Guest host keys are obtained through authenticated
+Azure RunCommand and pinned in `/home/azureuser/.ssh/imago-queue-stop-known-hosts`.
+The corresponding overrides are `IMAGO_MONITOR_CONFIG`,
+`IMAGO_QUEUE_STOP_SSH_KEY` and `IMAGO_QUEUE_STOP_KNOWN_HOSTS` in
+`/etc/krea2-monitor/queue-stop.env`. The SSH files must be readable by
+`azureuser`. The probe checks `/data/imago/imago.toml`, the prompt files under
+`/data/imago/prompts`, and their source index in `/data/imago/state`; the index
+identity is derived from the configured prompt pattern. VM02 is excluded
+because its monitored service is vLLM, not Imago.
+
+The prompt distributor needs a separate credential with permission to transfer
+files; the read-only queue proof key cannot be used for that purpose. A missing
+or invalid distribution credential causes delivery to fail rather than making
+the queue proof key writable. The watcher fails closed if its state or Function
+inventory cannot be read. Inspect status and logs with:
 
 ```bash
 systemctl status imago-queue-stop.timer imago-queue-stop.service
