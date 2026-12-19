@@ -32,16 +32,19 @@ prevents scheduled distribution from assigning files during or after the
 shutdown decision. Manual copies or submissions made outside this coordinated
 service are not serialized with it.
 
-For local-monitor VMs, the watcher backs up and removes the VM's entry, restarts
-and validates the monitor, rechecks the queue, then requests Azure
-deallocation. If work appeared before shutdown, it restores the entry. A
-reservation survives interruptions and keeps the VM out of scheduled prompt
-distribution while an incomplete action is retried.
+For local-monitor VMs, the watcher rechecks the queue and writes `suspended`
+with desired power `deallocated` to the configured local control file. The VM
+entry stays in the monitor configuration; the daemon alone performs the Azure
+action. A missing local `global.control_file` fails closed. A reservation
+survives interruptions and keeps the VM out of scheduled prompt distribution
+while an incomplete action is retried.
 
-For Azure Function VMs, the watcher requests `suspended` control with desired
-power `deallocated`. This stops monitoring and lets the Function timer perform
-and retry the deallocation. The Function applies that request asynchronously,
-so manual work added after the request is outside the distribution lock and may
+For Azure Function VMs, the watcher requests the same `suspended` control with
+desired power `deallocated`. The timer performs and retries the deallocation.
+Both deployments use per-VM `expected_generation` so an operator change made
+during a probe is not overwritten. Both wait for the owner's acknowledged
+generation and `PowerState/deallocated` before retiring the reservation.
+Manual work added after the request is outside the distribution lock and may
 arrive before the VM powers off.
 
 The coordination state is `/var/lib/imago-queue-stop/state.json`; scheduled
@@ -63,7 +66,7 @@ sudo cat /var/lib/imago-queue-stop/state.json
 
 To pause the policy without changing VM state, run
 `sudo systemctl disable --now imago-queue-stop.timer`. To return a VM to normal
-monitoring, restore its local monitor entry or set its Function control to
-`managed`. The watcher releases its distribution reservation when it observes
-that operator action. The automatic empty-queue policy still applies after
+monitoring, set its local or Function control to `managed`. The watcher
+releases its distribution reservation when it observes that operator action.
+The automatic empty-queue policy still applies after
 monitoring is restored.

@@ -12,6 +12,15 @@ global:
   command_store_dir: /var/lib/imago-monitor/commands
   command_ttl_seconds: 3600       # pending commands expire after one hour
   command_retention_seconds: 604800 # retain terminal results for seven days
+  # Provision this file before enabling local management or queue shutdown.
+  # control_file: /var/lib/imago-monitor/control.json
+  # Optional local email notifications (Azure Communication Email).
+  # notifications:
+  #   email_endpoint: https://your-resource.communication.azure.com
+  #   sender: DoNotReply@your-domain.azurecomm.net
+  #   recipients: [operator@example.com]
+  #   credential: tenant-managed
+  #   marker_dir: /var/lib/imago-monitor/notifications
   recovery_timeout_seconds: 900    # max time to remain non-active after the one cloud recovery
   max_concurrent_vms: 4            # monitor independent VMs in parallel
   service_name: imago              # systemd unit name to watch on each VM

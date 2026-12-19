@@ -17,8 +17,11 @@ FILES = (
     "durability.py",
     "file_control_store.py",
     "guest_actions.py",
+    "management.py",
+    "management_auth.py",
     "monitor.py",
     "monitorctl.py",
+    "notifications.py",
     "service_config.py",
     "state_store.py",
     "unified_gateway.py",
@@ -27,13 +30,12 @@ FILES = (
 
 def adapted_watcher(source: str) -> str:
     marker = '        if "krea2pipe" in (vm.get("services") or []):'
-    if source.count(marker) != 1:
+    adapted_marker = '        if vm.get("monitor_service", True) and "krea2pipe" in (vm.get("services") or []):'
+    automatic_marker = '        if automatic or vm.get("monitor_service", True) and "krea2pipe" in (vm.get("services") or []):'
+    if source.count(marker) != 1 and source.count(adapted_marker) != 1 and source.count(automatic_marker) != 1:
         raise ValueError("Legacy Function inventory filter has changed")
-    source = source.replace(
-        marker,
-        '        if vm.get("monitor_service", True) and "krea2pipe" in (vm.get("services") or []):',
-        1,
-    )
+    if source.count(marker) == 1:
+        source = source.replace(marker, adapted_marker, 1)
     start = source.index("def local_inventory(")
     end = source.index("\ndef vm_block(", start)
     replacement = """def local_inventory(path: Path = CONFIG) -> dict[str, dict[str, Any]]:
@@ -47,7 +49,7 @@ def adapted_watcher(source: str) -> str:
         raise TypeError("invalid local monitor configuration")
     global_cfg = config.get("global", {})
     control_file = global_cfg.get("control_file")
-    controls = FileControlStore(control_file).all() if control_file else {}
+    controls = FileControlStore(control_file) if control_file else None
     inventory = {}
     seen = set()
     for vm in config["vms"]:
@@ -55,17 +57,54 @@ def adapted_watcher(source: str) -> str:
         if name in seen:
             raise ValueError(f"duplicate local VM {name}")
         seen.add(name)
-        control = controls.get(vm_state_key(vm), {}) if control_file else {}
-        if control.get("mode", "managed") != "managed":
+        if controls is not None:
+            controls.bind_vm_key(name, vm_state_key(vm))
+            control = controls.get_vm_control(vm_state_key(vm))
+        else:
+            control = {}
+        if control.get("mode", "managed") != "managed" and not (
+            control.get("mode") == "suspended" and control.get("reason") == REASON
+            and control.get("desired_power") == "deallocated"
+        ):
             continue
         services = monitored_services(vm, global_cfg, control.get("service_overrides"), control.get("service_set_managed", False))
         names = [canonical_service_name(service["name"]) for service in services]
         if "krea2pipe" in names:
-            inventory[name] = vm
+            inventory[name] = {**vm, "control": control} if controls is not None else vm
     return inventory
 
 """
-    return source[:start] + replacement + source[end:]
+    source = source[:start] + replacement + source[end:]
+    current = (ROOT / "queue_stop" / "watch.py").read_text(encoding="utf-8")
+    if "def function_inventory(key: str)" in source:
+        marker = "def function_inventory("
+        old_start = source.index(marker)
+        old_end = source.index("\ndef ", old_start + len(marker))
+        new_start = current.index(marker)
+        new_end = current.index("\ndef ", new_start + len(marker))
+        function = current[new_start:new_end].replace('"imago"', '"krea2pipe"')
+        source = source[:old_start] + function + source[old_end:]
+    for name in ("function_request", "process_local", "process_function", "_shutdown_decision", "cycle", "main"):
+        old_marker = f"def {name}("
+        if old_marker not in source:
+            continue
+        old_start = source.index(old_marker)
+        old_end = source.find("\ndef ", old_start + len(old_marker))
+        if old_end == -1:
+            old_end = len(source)
+        new_start = current.index(old_marker)
+        new_end = current.find("\ndef ", new_start + len(old_marker))
+        if new_end == -1:
+            new_end = len(current)
+        source = source[:old_start] + current[new_start:new_end] + source[old_end:]
+    if "def _shutdown_decision(" not in source and "def process_local(" in source:
+        marker = "def _shutdown_decision("
+        start = current.index(marker)
+        end = current.index("\ndef cycle(", start)
+        source = source.replace("def cycle(", current[start:end] + "def cycle(", 1)
+    if "FUNCTION_AUTH_SCOPE" not in source and "def function_request(" in source:
+        source = source.replace("def function_request(", 'FUNCTION_AUTH_SCOPE = os.environ.get("IMAGO_QUEUE_STOP_ENTRA_SCOPE")\n\n\ndef function_request(', 1)
+    return source
 
 
 def package(destination: Path, legacy_watcher: Path) -> None:
@@ -91,7 +130,7 @@ def package(destination: Path, legacy_watcher: Path) -> None:
             raise ValueError("Device credential cache layout changed")
         text = text.replace(old, new)
     azure.write_text(text, encoding="utf-8")
-    for name in ("monitor.py", "admin_cli.py", "unified_gateway.py"):
+    for name in ("monitor.py", "admin_cli.py", "unified_gateway.py", "notifications.py"):
         path = destination / name
         text = path.read_text(encoding="utf-8")
         text = text.replace("/var/lib/imago-monitor/", "/var/lib/krea2-monitor/")

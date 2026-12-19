@@ -4,8 +4,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import tempfile
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, Iterable
 
 from azure.communication.email import EmailClient
@@ -14,12 +17,50 @@ from azure.core.exceptions import AzureError, ResourceExistsError, ResourceNotFo
 from azure.storage.blob import BlobClient, ContentSettings
 
 from service_config import vm_state_key
+from durability import fsync_directory
+from management import NotificationError
 
 log = logging.getLogger("imagomonitor.notifications")
 
 
-class NotificationError(RuntimeError):
-    """Raised when containment notifications cannot be reconciled."""
+class FileNotificationMarker:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def upload_blob(self, data: bytes, *, overwrite: bool, content_settings: Any = None) -> None:
+        temporary = None
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            if not overwrite:
+                fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as output:
+                    output.write(data)
+                    output.flush()
+                    os.fsync(output.fileno())
+            else:
+                fd, temporary = tempfile.mkstemp(prefix=".notification-", dir=self.path.parent)
+                with os.fdopen(fd, "wb") as output:
+                    output.write(data)
+                    output.flush()
+                    os.fsync(output.fileno())
+                os.replace(temporary, self.path)
+            fsync_directory(str(self.path.parent))
+        except FileExistsError as exc:
+            raise ResourceExistsError("Notification marker already exists") from exc
+        except OSError as exc:
+            raise NotificationError(f"Cannot write notification marker {self.path}: {exc}") from exc
+        finally:
+            if temporary and os.path.exists(temporary):
+                os.unlink(temporary)
+
+    def delete_blob(self) -> None:
+        try:
+            self.path.unlink()
+            fsync_directory(str(self.path.parent))
+        except FileNotFoundError as exc:
+            raise ResourceNotFoundError("Notification marker is absent") from exc
+        except OSError as exc:
+            raise NotificationError(f"Cannot clear notification marker {self.path}: {exc}") from exc
 
 
 class ContainmentNotifier:
@@ -28,14 +69,15 @@ class ContainmentNotifier:
     def __init__(
         self,
         *,
-        account_url: str,
-        container_name: str,
-        prefix: str,
-        credential: TokenCredential,
+        account_url: str | None = None,
+        container_name: str | None = None,
+        prefix: str = "notifications",
+        credential: TokenCredential | None = None,
         email_endpoint: str,
         sender: str,
         recipients: Iterable[str],
         email_client: EmailClient | None = None,
+        marker_directory: str | None = None,
     ) -> None:
         normalized_recipients = tuple(
             recipient.strip() for recipient in recipients if recipient.strip()
@@ -46,10 +88,13 @@ class ContainmentNotifier:
         self._container_name = container_name
         self._prefix = prefix.strip("/") or "notifications"
         self._credential = credential
+        self._marker_directory = Path(marker_directory) if marker_directory else None
         self._sender = sender.strip()
         self._recipients = normalized_recipients
         if not self._sender:
             raise NotificationError("A notification sender is required")
+        if self._marker_directory is None and (not account_url or not container_name or credential is None):
+            raise NotificationError("Blob notification markers require storage and a credential")
         self._email_client = email_client or EmailClient(
             email_endpoint.rstrip("/"), credential
         )
@@ -58,10 +103,12 @@ class ContainmentNotifier:
     def _timestamp() -> str:
         return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
-    def _marker(self, vm_key: str, incident_type: str) -> BlobClient:
+    def _marker(self, vm_key: str, incident_type: str) -> BlobClient | FileNotificationMarker:
         digest = hashlib.sha256(
             f"{vm_key}\0{incident_type}".encode("utf-8")
         ).hexdigest()
+        if self._marker_directory is not None:
+            return FileNotificationMarker(self._marker_directory / f"{digest}.json")
         return BlobClient(
             account_url=self._account_url,
             container_name=self._container_name,
@@ -168,7 +215,7 @@ class ContainmentNotifier:
         try:
             return self._send(
                 "[imago-monitor] Email notification test",
-                "This is a one-time delivery test from the deployed imago-monitor Function.",
+                "This is a one-time delivery test from imago-monitor.",
             )
         except Exception as exc:
             raise NotificationError(f"Test email failed: {exc}") from exc
@@ -196,3 +243,22 @@ class ContainmentNotifier:
                     self._claim_and_send(vm, incident_type, reason)
                 else:
                     self._clear_marker(vm_key, incident_type)
+
+
+def build_local_notifier(config: Dict[str, Any]) -> ContainmentNotifier | None:
+    settings = config.get("global", {}).get("notifications")
+    if settings is None:
+        return None
+    from azure_client import build_credential
+
+    credential_name = settings.get("credential")
+    if credential_name:
+        credential = build_credential(credential_name, config.get("credentials", {})[credential_name])
+    else:
+        credential = build_credential("local-notifications", {"auth_type": "managed_identity"})
+    state_path = config.get("global", {}).get("state_file", "/var/lib/imago-monitor/state.json")
+    return ContainmentNotifier(
+        marker_directory=settings.get("marker_dir") or str(Path(state_path).parent / "notifications"),
+        credential=credential, email_endpoint=settings["email_endpoint"],
+        sender=settings["sender"], recipients=settings["recipients"],
+    )

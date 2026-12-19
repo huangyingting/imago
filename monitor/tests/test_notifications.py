@@ -1,11 +1,13 @@
 """Containment email notification tests."""
 
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 
-from notifications import ContainmentNotifier, NotificationError
+from notifications import ContainmentNotifier, NotificationError, build_local_notifier
 
 
 VM = {
@@ -119,6 +121,26 @@ class ContainmentNotifierTests(unittest.TestCase):
                 )
 
         marker.delete_blob.assert_not_called()
+
+    def test_local_markers_are_private_and_rearm_after_recovery(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "markers"
+            email = Mock()
+            notifier = ContainmentNotifier(marker_directory=str(path), email_endpoint="https://email.example",
+                                            sender="sender@example.com", recipients=["recipient@example.com"],
+                                            email_client=email)
+            state = FakeState({"recovery_lockout": True, "permanently_disabled": False})
+            notifier.reconcile({"vms": [VM]}, state)
+            notifier.reconcile({"vms": [VM]}, state)
+            self.assertEqual(email.begin_send.call_count, 1)
+            self.assertEqual(next(path.glob("*.json")).stat().st_mode & 0o777, 0o600)
+            notifier.reconcile({"vms": [VM]}, FakeState({"recovery_lockout": False}))
+            self.assertEqual(list(path.glob("*.json")), [])
+            notifier.reconcile({"vms": [VM]}, state)
+            self.assertEqual(email.begin_send.call_count, 2)
+
+    def test_local_notifier_is_optional(self):
+        self.assertIsNone(build_local_notifier({"global": {}}))
 
 
 if __name__ == "__main__":

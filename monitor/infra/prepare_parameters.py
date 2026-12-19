@@ -22,6 +22,8 @@ def main() -> int:
     parser.add_argument("--function-app-name", required=True)
     parser.add_argument("--location", required=True)
     parser.add_argument("--schedule", default="0 */10 * * * *")
+    parser.add_argument("--management-require-entra", action="store_true")
+    parser.add_argument("--management-client-id", default="")
     args = parser.parse_args()
 
     if not re.fullmatch(
@@ -41,6 +43,10 @@ def main() -> int:
             "function-app-name must contain 2-60 lowercase letters, numbers, "
             "or hyphens and cannot start or end with a hyphen"
         )
+    if args.management_require_entra and not re.fullmatch(
+        r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}", args.management_client_id
+    ):
+        raise ValueError("management-client-id must be a UUID when Entra is required")
 
     with open(args.config, "r", encoding="utf-8") as config_file:
         config = validate_config(json.load(config_file))
@@ -74,6 +80,8 @@ def main() -> int:
             "location": {"value": args.location},
             "monitorConfig": {"value": config},
             "monitorSchedule": {"value": args.schedule},
+            "managementRequireEntra": {"value": args.management_require_entra},
+            "managementClientId": {"value": args.management_client_id},
             "monitoredVmScopes": {
                 "value": [
                     {

@@ -31,6 +31,12 @@ class LegacyUnifiedInstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already configured"):
             installer.candidate_config(updated, "/other")
 
+    def test_upgrade_requires_the_existing_control_path_without_rewriting(self):
+        original = "global:\n  state_file: /state\n  control_file: /private/control.json\nvms: []\n"
+        self.assertEqual(installer.upgrade_config(original, "/private/control.json"), original)
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            installer.upgrade_config(original, "/other")
+
     def test_atomic_install_preserves_existing_permissions(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

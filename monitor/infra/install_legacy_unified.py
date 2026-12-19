@@ -54,6 +54,15 @@ def candidate_config(original: str, control_path: str) -> str:
     return candidate
 
 
+def upgrade_config(original: str, control_path: str) -> str:
+    config = yaml.safe_load(original)
+    if not isinstance(config, dict) or not isinstance(config.get("global"), dict):
+        raise ValueError("Invalid local monitor config")
+    if config["global"].get("control_file") != control_path:
+        raise ValueError("Local control_file does not match the installed unified control path")
+    return original
+
+
 def atomic_install(
     source: Path, destination: Path, old_stat: os.stat_result | None
 ) -> None:
@@ -91,9 +100,14 @@ def main() -> None:
     parser.add_argument(
         "--apply", action="store_true", help="Install after read-only preflight"
     )
+    parser.add_argument("--upgrade", action="store_true", help="Upgrade an existing unified installation")
+    parser.add_argument("--skip-remote-preflight", action="store_true",
+                        help="Upgrade without remote inventory when DNS/network is unavailable")
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise SystemExit("Run this installer as root")
+    if args.skip_remote_preflight and not args.upgrade:
+        raise SystemExit("--skip-remote-preflight requires --upgrade")
     lock_fd = os.open(LOCK, os.O_RDWR | os.O_NOFOLLOW)
     fcntl.flock(lock_fd, fcntl.LOCK_EX)
     try:
@@ -105,19 +119,17 @@ def main() -> None:
         ):
             raise RuntimeError("A queue shutdown reservation is in progress")
         run(["systemctl", "is-active", "--quiet", "krea2-monitor.service"])
-        if (
-            UNIT.exists()
-            or UNIT.is_symlink()
-            or CONTROL.exists()
-            or CONTROL.is_symlink()
-        ):
+        if args.upgrade:
+            if not UNIT.is_file() or UNIT.is_symlink() or not CONTROL.is_file() or CONTROL.is_symlink():
+                raise RuntimeError("An existing unified installation is required for upgrade")
+        elif UNIT.exists() or UNIT.is_symlink() or CONTROL.exists() or CONTROL.is_symlink():
             raise RuntimeError(
                 "Gateway unit or control file already exists; refusing to replace"
             )
         if CONFIG.is_symlink():
             raise RuntimeError("Refusing to replace a symlinked monitor config")
         original = CONFIG.read_text(encoding="utf-8")
-        candidate = candidate_config(original, str(CONTROL))
+        candidate = upgrade_config(original, str(CONTROL)) if args.upgrade else candidate_config(original, str(CONTROL))
         with tempfile.TemporaryDirectory(
             prefix="krea2-unified-", dir="/var/tmp"
         ) as temp:
@@ -141,10 +153,9 @@ def main() -> None:
             preview = stage / "preview-config.yaml"
             preview.write_text(candidate.replace(str(CONTROL), str(preview_control), 1))
             # Keep the Function key only in a pipe to the preflight process.
-            key = subprocess.run(
+            key = b"" if args.skip_remote_preflight else subprocess.run(
                 ["systemd-creds", "decrypt", "--name=monitor-api-key", CREDENTIAL, "-"],
-                check=True,
-                capture_output=True,
+                check=True, capture_output=True,
             ).stdout
             preflight = """import json,os,sys
 from pathlib import Path
@@ -152,11 +163,15 @@ sys.path.insert(0,sys.argv[1])
 from unified_gateway import UnifiedMonitor
 fd=os.memfd_create('monitor-key');os.write(fd,sys.stdin.buffer.read())
 app=UnifiedMonitor(sys.argv[2],sys.argv[3],f'/proc/self/fd/{fd}',sys.argv[4],sys.argv[5])
-items=app.list_vms()['vms']
-if any(v['ownership_conflict'] for v in items):raise SystemExit('Conflicting VM owners')
-cloud=[v for v in items if v['name']=='AIJE' and v['owner']=='function']
-if len(cloud)!=1 or 'configured_services' not in cloud[0]:raise SystemExit('Existing Function does not yet expose the new service controls')
-print('Unified preflight: %d VMs; no ownership conflicts; Function route version present' % len(items))
+if sys.argv[6] == 'local':
+ items=app._service(app._config()).list_vms()['vms']
+ print('Unified local preflight: %d VMs; remote inventory not checked' % len(items))
+else:
+ items=app.list_vms()['vms']
+ if any(v['ownership_conflict'] for v in items):raise SystemExit('Conflicting VM owners')
+ cloud=[v for v in items if v['name']=='AIJE' and v['owner']=='function']
+ if len(cloud)!=1 or 'configured_services' not in cloud[0]:raise SystemExit('Existing Function does not yet expose the new service controls')
+ print('Unified preflight: %d VMs; no ownership conflicts; Function route version present' % len(items))
 os.close(fd)
 """
             result = subprocess.run(
@@ -169,6 +184,7 @@ os.close(fd)
                     FUNCTION,
                     str(LOCK),
                     str(QUEUE_STATE),
+                    "local" if args.skip_remote_preflight else "remote",
                 ],
                 input=key,
                 capture_output=True,
@@ -188,7 +204,7 @@ os.close(fd)
                 stdout=subprocess.DEVNULL,
             )
             if not args.apply:
-                print("Read-only preflight completed; use --apply to install")
+                print("Read-only preflight completed; use --apply to " + ("upgrade" if args.upgrade else "install"))
                 return
             if CONFIG.read_text(encoding="utf-8") != original:
                 raise RuntimeError("Local monitor config changed during preflight")
@@ -220,37 +236,43 @@ os.close(fd)
                     originals[str(relative)] = None
             config_stat = CONFIG.stat()
             shutil.copy2(CONFIG, backup / "config.yaml")
+            if args.upgrade:
+                shutil.copy2(UNIT, backup / "gateway.service")
             (backup / "manifest.json").write_text(json.dumps(originals, indent=2))
             stopped = False
             unit_installed = False
             control_created = False
             try:
                 stopped = True
+                if args.upgrade:
+                    run(["systemctl", "stop", "unified-monitor-gateway.service"])
                 run(["systemctl", "stop", "krea2-monitor.service"])
                 if CONFIG.read_text(encoding="utf-8") != original:
                     raise RuntimeError(
                         "Local monitor config changed before installation"
                     )
-                account = pwd.getpwnam("krea2monitor")
-                fd = os.open(
-                    CONTROL, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
-                )
-                control_created = True
-                with os.fdopen(fd, "w") as f:
-                    os.fchown(f.fileno(), account.pw_uid, account.pw_gid)
-                    f.write('{"schema_version":1,"vms":{}}\n')
-                    f.flush()
-                    os.fsync(f.fileno())
+                if not args.upgrade:
+                    account = pwd.getpwnam("krea2monitor")
+                    fd = os.open(
+                        CONTROL, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
+                    )
+                    control_created = True
+                    with os.fdopen(fd, "w") as f:
+                        os.fchown(f.fileno(), account.pw_uid, account.pw_gid)
+                        f.write('{"schema_version":1,"vms":{}}\n')
+                        f.flush()
+                        os.fsync(f.fileno())
                 for relative in rel_files:
                     target = INSTALL / relative
                     old_stat = target.stat() if target.exists() else None
                     atomic_install(stage / relative, target, old_stat)
-                config_source = stage / "final-config.yaml"
-                config_source.write_text(candidate)
-                atomic_install(config_source, CONFIG, config_stat)
+                if not args.upgrade:
+                    config_source = stage / "final-config.yaml"
+                    config_source.write_text(candidate)
+                    atomic_install(config_source, CONFIG, config_stat)
                 unit_source = ROOT / "systemd/unified-monitor-gateway.service"
                 unit_installed = True
-                atomic_install(unit_source, UNIT, None)
+                atomic_install(unit_source, UNIT, UNIT.stat() if args.upgrade else None)
                 os.chown(UNIT, 0, 0)
                 run(["systemctl", "daemon-reload"])
                 run(["systemctl", "start", "krea2-monitor.service"])
@@ -265,6 +287,19 @@ os.close(fd)
                     ]
                 )
                 wait_for_socket(Path(SOCKET))
+                if args.skip_remote_preflight:
+                    check = subprocess.run(
+                        ["sudo", "-n", "-u", "azadmin", PYTHON, "-c",
+                         "import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(b'GET /v1/invalid HTTP/1.0\\r\\n\\r\\n'); response=s.recv(1024); assert b' 404 ' in response, response",
+                         SOCKET],
+                        capture_output=True, text=True,
+                    )
+                    if check.returncode:
+                        raise RuntimeError("Gateway socket did not respond: " + (check.stderr or check.stdout)[-500:])
+                    print("Gateway socket responds; remote inventory remains unverified", flush=True)
+                    stopped = False
+                    print("Unified local gateway upgraded; backup:", backup, flush=True)
+                    return
                 check = subprocess.run(
                     [
                         "sudo",
@@ -299,7 +334,7 @@ os.close(fd)
                     ["systemctl", "enable", "unified-monitor-gateway.service"],
                     stdout=subprocess.DEVNULL,
                 )
-                print("Unified local gateway installed; backup:", backup, flush=True)
+                print("Unified local gateway " + ("upgraded" if args.upgrade else "installed") + "; backup:", backup, flush=True)
                 stopped = False
             except BaseException:
                 if stopped:
@@ -325,7 +360,8 @@ os.close(fd)
                             )
                             os.chmod(target, stat.S_IMODE(metadata[0]))
                             os.chown(target, metadata[1], metadata[2])
-                    atomic_install(backup / "config.yaml", CONFIG, config_stat)
+                    if not args.upgrade:
+                        atomic_install(backup / "config.yaml", CONFIG, config_stat)
                     if control_created:
                         try:
                             value = json.loads(CONTROL.read_text())
@@ -334,15 +370,20 @@ os.close(fd)
                         except (OSError, ValueError):
                             pass
                     if unit_installed:
-                        subprocess.run(
-                            ["systemctl", "disable", "unified-monitor-gateway.service"],
-                            check=False,
-                        )
-                        UNIT.unlink(missing_ok=True)
+                        if args.upgrade:
+                            atomic_install(backup / "gateway.service", UNIT, UNIT.stat() if UNIT.exists() else None)
+                        else:
+                            subprocess.run(
+                                ["systemctl", "disable", "unified-monitor-gateway.service"],
+                                check=False,
+                            )
+                            UNIT.unlink(missing_ok=True)
                     subprocess.run(["systemctl", "daemon-reload"], check=False)
                     restart = subprocess.run(
                         ["systemctl", "start", "krea2-monitor.service"], check=False
                     )
+                    if args.upgrade:
+                        subprocess.run(["systemctl", "start", "unified-monitor-gateway.service"], check=False)
                     print(
                         "Rolled back local monitor; backup:",
                         backup,

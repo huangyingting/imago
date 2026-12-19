@@ -5,10 +5,10 @@ monitor daemon and VMs owned by an Azure Function. It does not execute Azure
 VM actions. Each existing worker retains its own credentials, state and
 recovery responsibility; the gateway routes controls to that worker.
 
-The gateway's Unix socket is intended for a trusted operator group. It has no
-Internet listener. Access to the socket grants the ability to change VM power
-policy and service recovery. The Function key is read from a systemd encrypted
-credential and is never returned by the API.
+The gateway's Unix socket has no Internet listener. By default, access to it
+grants all management operations for compatibility; configure a permission
+policy for restricted operators. The Function key is read from a systemd
+encrypted credential and is never returned by the API.
 
 ## Ownership and availability
 
@@ -43,6 +43,11 @@ python3 monitorctl.py enable-service AIJE imago
 python3 monitorctl.py set-services AIJE imago
 python3 monitorctl.py control AIJE managed
 python3 monitorctl.py unlock-recovery AIJE
+python3 monitorctl.py command submit AIJE service-status --reason diagnostics --idempotency-key diagnose-001
+python3 monitorctl.py command list --vm AIJE
+python3 monitorctl.py command status COMMAND_ID
+python3 monitorctl.py command cancel COMMAND_ID
+python3 monitorctl.py test-notification --owner function
 ```
 
 The equivalent HTTP routes on the Unix socket are:
@@ -53,6 +58,14 @@ The equivalent HTTP routes on the Unix socket are:
 - `DELETE /v1/vms/{vm}/services/{service}` to disable monitoring
 - `PUT /v1/vms/{vm}/control` for the existing VM power-control modes
 - `POST /v1/vms/{vm}/unlock-recovery` and `POST /v1/vms/{vm}/enable`
+- `POST /v1/vms/{vm}/commands`, `GET /v1/commands`, and
+  `GET`/`DELETE /v1/commands/{id}` for guest commands
+- `POST /v1/notifications/test?owner=function` or `?owner=local`
+
+Command submission requires `Idempotency-Key`; use the same key when retrying
+an uncertain submission. Command GET/DELETE can take `?owner=local` or
+`?owner=function` to select an owner explicitly. The gateway reports a conflict
+if the same ID exists in both stores and no owner was selected.
 
 `PUT` of an additional service uses a `systemd_only` work check. Re-enabling a
 service from deployment configuration retains its configured work check.
@@ -63,14 +76,53 @@ power-control mode. The service list is kept in the same process-safe control
 model for either backend. Function writes use Blob ETags; local writes use a
 file lock and atomic replacement. A missing, corrupt or inaccessible control
 file is an error, not an empty set of controls.
+Control PUT also accepts `expected_generation`. A different current generation
+returns `409`; an identical retry remains idempotent. The queue watcher uses
+this to prevent overwriting an operator's intervening change.
 
 Enabling a service authorizes its action owner to restart that unit and apply
 the configured failure policy on later polls. Treat access to the gateway and
-the Function key as privileged. Service changes are rejected while a queue
-shutdown reservation or empty-queue observation is pending for that VM.
+the Function key as privileged. Service changes are rejected while a queue shutdown reservation or empty-queue
+observation is pending for that VM. An explicit `managed` control can override
+the queue policy while retaining the coordination lock.
 
-Existing separately authorised guest-command routes are not proxied by the
-first version of this gateway.
+## Permissions
+
+The Function and gateway share `read`, `control`, `guest-read`,
+`guest-execute`, and `notifications` permissions. `admin` grants all; `control`
+also grants read; `guest-execute` also grants guest-read. Built-in status and
+summary guest commands require `guest-read`; custom commands and service
+restart require `guest-execute`. Command cancellation requires `guest-execute`.
+
+For the gateway, set `KREA2_GATEWAY_PERMISSIONS_FILE` (legacy installation) or
+`IMAGO_GATEWAY_PERMISSIONS_FILE` (new installation) to a JSON policy, or pass
+`--permissions-file`. Example:
+
+```json
+{"default":[],"users":{"0":["admin"]},"groups":{"monitor-readers":["read"],"monitor-operators":["control","guest-execute"]}}
+```
+
+An absent policy retains compatibility: the Unix socket group is trusted for
+all operations. With a policy, only explicitly granted roles apply; the gateway
+looks up peer UID/GID and supplementary groups. The socket itself must still
+be restricted to the trusted group.
+
+The Function retains Function-key authentication by default for compatibility;
+that key is privileged and must not be handed to read-only users. To enforce
+Entra permissions, configure an API app registration with app roles named
+`monitor.read`, `monitor.control`, `monitor.guest-read`,
+`monitor.guest-execute`, `monitor.notifications`, or `monitor.admin`. Enable
+platform authentication and set `IMAGO_MANAGEMENT_REQUIRE_ENTRA=true` (legacy
+package: `KREA2_MANAGEMENT_REQUIRE_ENTRA=true`). The new Bicep deployment
+accepts `--management-require-entra --management-client-id UUID`. The Function
+then trusts platform-provided principal claims, not caller-supplied role data;
+authenticated principals without a role receive read access only. Configure
+the queue watcher as an Entra-authenticated automation principal with
+`monitor.control` before enabling this mode if it calls the Function directly.
+Set `IMAGO_QUEUE_STOP_ENTRA_SCOPE=api://CLIENT_ID/.default` for the watcher;
+it uses `az account get-access-token` as `azadmin`. For the gateway, set
+`IMAGO_GATEWAY_FUNCTION_ENTRA_SCOPE` (legacy: `KREA2_GATEWAY_FUNCTION_ENTRA_SCOPE`);
+its service identity must be able to obtain that token via `DefaultAzureCredential`.
 
 ## Local worker setup
 
@@ -84,3 +136,17 @@ credential caches and secret environment. Start the gateway only after the
 local daemon has loaded the control file and the Function has the service
 control routes. Test an inventory and one non-destructive service change before
 relying on it.
+
+For an existing installation, use `sudo python3 monitor/infra/install_legacy_unified.py
+--upgrade` from the repository. An upgrade preserves the control file and
+configuration, requires no active queue reservation, and rolls back on failure.
+If the remote hostname is independently confirmed unavailable, `--upgrade
+--skip-remote-preflight` can deploy only the local upgrade; it verifies local
+inventory and gateway readiness but does not claim remote ownership verification.
+
+Local notifications are optional. Configure `global.notifications` with
+`email_endpoint`, `sender`, `recipients`, optional `credential` (a configured
+identity with Azure Communication Email permission), and optional `marker_dir`.
+Without `marker_dir`, markers live beside `state_file` under `notifications/`.
+The local daemon reconciles incidents after each poll; the gateway can send a
+test via `?owner=local`.

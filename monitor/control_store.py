@@ -47,6 +47,18 @@ def default_vm_control() -> Dict[str, Any]:
     }
 
 
+def _check_generation(existing: Any, expected: int | None) -> None:
+    if expected is None:
+        return
+    if isinstance(expected, bool) or not isinstance(expected, int) or expected < 0:
+        raise ControlValidationError("expected_generation must be a non-negative integer")
+    current = (existing or {}).get("generation", 0)
+    if current != expected:
+        raise ControlStoreConflictError(
+            f"Monitor control generation changed (expected {expected}, current {current})"
+        )
+
+
 def _validate_optional_text(
     value: Any,
     field: str,
@@ -272,6 +284,7 @@ class BlobControlStore:
         reason: str | None,
         requested_at: str,
         requested_by: str,
+        expected_generation: int | None = None,
     ) -> Dict[str, Any]:
         """Conditionally persist an idempotent control update."""
         if not isinstance(vm_name, str) or not vm_name.strip():
@@ -279,6 +292,11 @@ class BlobControlStore:
 
         with self._lock:
             existing = self._data["vms"].get(vm_name)
+            if expected_generation is not None and (
+                isinstance(expected_generation, bool) or
+                not isinstance(expected_generation, int) or expected_generation < 0
+            ):
+                raise ControlValidationError("expected_generation must be a non-negative integer")
             candidate = {
                 "mode": mode,
                 "desired_power": desired_power,
@@ -303,6 +321,7 @@ class BlobControlStore:
             ):
                 return copy.deepcopy(existing)
 
+            _check_generation(existing, expected_generation)
             previous = copy.deepcopy(self._data)
             self._data["vms"][vm_name] = candidate
             try:
