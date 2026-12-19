@@ -1197,7 +1197,12 @@ def load_text_encoder(
 def _upscale_descriptor(path: str):
     import spandrel
 
-    sd = torch.load(path, map_location="cpu", weights_only=True)
+    if path.lower().endswith(".safetensors"):
+        from safetensors.torch import load_file
+
+        sd = load_file(path, device="cpu")
+    else:
+        sd = torch.load(path, map_location="cpu", weights_only=True)
     if "module.layers.0.residual_group.blocks.0.norm1.weight" in sd:
         sd = {k.replace("module.", ""): v for k, v in sd.items()}
     out = spandrel.ModelLoader().load_from_state_dict(sd).eval()
@@ -1227,6 +1232,17 @@ def upscale_model_scale_hint(name: str) -> int | None:
     return int(match.group(1)) if match is not None else None
 
 
+_EAGER_UPSCALE_ARCHITECTURES = frozenset({
+    "SPAN",
+    "DAT",
+    "ATD",
+    "DRCT",
+    "HAT",
+    "SwinIR",
+    "Swin2SR",
+})
+
+
 def load_upscale_model(name: str, device="cuda",
                        model_root: str = DEFAULT_MODEL_ROOT):
     """Load a spandrel-compatible image upscaler."""
@@ -1239,11 +1255,14 @@ def load_upscale_model(name: str, device="cuda",
         # forwards to it, so NHWC + compilation can be applied underneath it.
         accel.tune_backends()
         architecture = getattr(getattr(out, "architecture", None), "id", None)
-        if architecture == "SPAN":
-            # SPAN rewrites eval_conv weights during every forward; Inductor
-            # can change their stride and then reject the next call.
-            logger.info("using eager execution for SPAN upscale model %s", name)
+        if architecture in _EAGER_UPSCALE_ARCHITECTURES:
+            # SPAN mutates eval_conv weights on every forward; window-attention
+            # transformers recompile slowly across varying edge tile shapes.
+            logger.info("using eager execution for %s upscale model %s", architecture, name)
         else:
+            if getattr(out, "supports_half", False):
+                out = out.half()
+                logger.info("using FP16 compiled execution for %s upscale model %s", architecture, name)
             out._model = accel.compile_module(accel.channels_last(out.model))
     return out
 

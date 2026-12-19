@@ -6,7 +6,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
     id: "settings-generation",
     fields: [
       "performanceMode", "variationMode", "mossWorkflow", "model", "decodeVae",
-      "steps", "sampler", "scheduler", "cfg", "editMode", "editSource", "editMask", "editStrength",
+      "steps", "seed", "sampler", "scheduler", "cfg", "editMode", "editSource", "editMask", "editStrength",
     ],
   },
   {
@@ -33,6 +33,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "modelUpscaleModel",
       "modelUpscaleResolution",
       "tiledRedrawEnabled",
+      "tiledRedrawModel",
       "tiledRedrawUpscaleModel",
       "tiledRedrawUpscaleBy",
       "tiledRedrawSteps",
@@ -40,6 +41,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "tiledRedrawScheduler",
       "tiledRedrawDenoise",
       "tiledRedrawTraversal",
+      "tiledRedrawSeed",
       "colorMatchEnabled",
       "colorMatchMethod",
       "colorMatchStrength",
@@ -48,6 +50,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "seedvr2Resolution",
       "seedvr2MaxResolution",
       "seedvr2ColorCorrection",
+      "seedvr2Seed",
       "blendEnabled",
       "blendUpscaleModel",
       "blendRefinerModel",

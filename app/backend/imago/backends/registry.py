@@ -140,7 +140,13 @@ def _ensure_builtin() -> None:
 
         return MossDmdBackend()
 
+    def z_image_backend() -> ModelBackend:
+        from .z_image import ZImageBackend
+
+        return ZImageBackend()
+
     with _LOCK:
         _FACTORIES.setdefault(DEFAULT_BACKEND_ID, krea2_backend)
         _FACTORIES.setdefault("moss_image", moss_backend)
         _FACTORIES.setdefault("moss_image_dmd", moss_dmd_backend)
+        _FACTORIES.setdefault("z_image", z_image_backend)
