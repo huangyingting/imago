@@ -384,7 +384,23 @@ describe("shared theme styles", () => {
       /\.field__label-row label,\s*\.field__group-label\s*\{[^}]*font-size:\s*var\(--step-2\)/s,
     );
     expect(styles).toMatch(
-      /\.composer__rail \.field__label-row label,\s*\.composer__rail \.field__group-label,[^{]*\{[^}]*font-size:\s*var\(--compact-control-font-size\)/s,
+      /\.composer__rail \.field__label-row label,\s*\.composer__rail \.field__group-label\s*\{[^}]*font-size:\s*var\(--compact-control-font-size\);[^}]*font-weight:\s*var\(--weight-medium\)/s,
+    );
+  });
+
+  it("enforces unified 3-weight typography hierarchy and CJK 600 webfont in Generation Settings", () => {
+    expect(styles).toContain("--weight-regular: 400");
+    expect(styles).toContain("--weight-medium: 500");
+    expect(styles).toContain("--weight-semibold: 600");
+    expect(styles).toContain("noto-sans-sc-ui-600.woff2");
+    expect(styles).toMatch(
+      /\.settings-section__title\s*\{[^}]*font-size:\s*var\(--step-1\);[^}]*font-weight:\s*var\(--weight-semibold\)/s,
+    );
+    expect(styles).toMatch(
+      /\.settings-phase-card__title\s*\{[^}]*font-size:\s*var\(--step-1\);[^}]*font-weight:\s*var\(--weight-semibold\)/s,
+    );
+    expect(styles).toMatch(
+      /\.semantic-control__label\s*\{[^}]*font-size:\s*var\(--step-0\);[^}]*font-weight:\s*var\(--weight-medium\)/s,
     );
   });
 });

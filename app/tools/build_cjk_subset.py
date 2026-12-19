@@ -11,9 +11,18 @@ from fontTools import subset
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY_ROOT = PROJECT_ROOT.parent
 OUTPUT = PROJECT_ROOT / "frontend/src/fonts/noto-sans-sc-ui-400.woff2"
+OUTPUT_SEMIBOLD = PROJECT_ROOT / "frontend/src/fonts/noto-sans-sc-ui-600.woff2"
 SOURCE_SHA256 = (
     "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b"
 )
+SOURCE_SHA256_BY_WEIGHT = {
+    400: SOURCE_SHA256,
+    600: "ca094f6b0001fb048ca39ddd797a0cdb0179e1e55c6561e111c49c3e6a61d7b7",
+}
+OUTPUT_BY_WEIGHT = {
+    400: OUTPUT,
+    600: OUTPUT_SEMIBOLD,
+}
 SOURCE_REVISION = "f8d157532fbfaeda587e826d4cd5b21a49186f7c"
 TEXT_SOURCES = (
     (PROJECT_ROOT / "frontend/src", frozenset({".css", ".html", ".ts", ".tsx"})),
@@ -63,18 +72,28 @@ def main() -> int:
         "source",
         type=Path,
         help=(
-            "NotoSansCJKsc-Regular.otf from notofonts/noto-cjk revision "
+            "NotoSansCJKsc-{Regular,Medium}.otf from notofonts/noto-cjk revision "
             f"{SOURCE_REVISION}"
         ),
     )
-    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument(
+        "--weight",
+        type=int,
+        choices=sorted(SOURCE_SHA256_BY_WEIGHT),
+        default=400,
+        help="target UI font weight subset to build (400=Regular, 600=Medium)",
+    )
+    parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
 
+    expected_sha256 = SOURCE_SHA256_BY_WEIGHT[args.weight]
+    output_path = args.output or OUTPUT_BY_WEIGHT[args.weight]
+
     digest = hashlib.sha256(args.source.read_bytes()).hexdigest()
-    if digest != SOURCE_SHA256:
+    if digest != expected_sha256:
         parser.error(
             "source font does not match the pinned Noto CJK revision "
-            f"(expected SHA-256 {SOURCE_SHA256}, got {digest})"
+            f"(expected SHA-256 {expected_sha256}, got {digest})"
         )
 
     options = subset.Options()
@@ -90,8 +109,8 @@ def main() -> int:
     subsetter = subset.Subsetter(options=options)
     subsetter.populate(unicodes=required_codepoints())
     subsetter.subset(font)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    subset.save_font(font, str(args.output), options)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    subset.save_font(font, str(output_path), options)
     return 0
 
 
