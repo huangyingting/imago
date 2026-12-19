@@ -1170,6 +1170,8 @@ def load_vae(name: str = "qwen_image_vae.safetensors", device="cuda",
         model = WanVAE(dim=dim, z_dim=16, dim_mult=(1, 2, 4, 4), num_res_blocks=2,
                        attn_scales=(), temperal_downsample=(False, True, True),
                        image_channels=image_channels, conv_out_channels=conv_out_channels)
+    if device != "cpu":
+        accel.tune_backends()
     return _load_into(model, sd, dtype, device)
 
 
@@ -1241,6 +1243,13 @@ _EAGER_UPSCALE_ARCHITECTURES = frozenset({
     "SwinIR",
     "Swin2SR",
 })
+# Transformer upscalers verified to retain ~50 dB PSNR and run cleanly with
+# direct BF16 weights/inputs (ATD loses accuracy under BF16; SwinIR keeps FP32
+# internal buffers).
+_BF16_UPSCALE_ARCHITECTURES = frozenset({"DAT"})
+# Window-attention restoration models (e.g. SCUNet) recompile slowly across
+# einops/window shapes; run them eager (in FP16 when supported).
+_EAGER_RESTORATION_ARCHITECTURES = frozenset({"SCUNet"})
 
 
 def load_upscale_model(name: str, device="cuda",
@@ -1258,7 +1267,16 @@ def load_upscale_model(name: str, device="cuda",
         if architecture in _EAGER_UPSCALE_ARCHITECTURES:
             # SPAN mutates eval_conv weights on every forward; window-attention
             # transformers recompile slowly across varying edge tile shapes.
-            logger.info("using eager execution for %s upscale model %s", architecture, name)
+            if (
+                architecture in _BF16_UPSCALE_ARCHITECTURES
+                and getattr(out, "supports_bfloat16", False)
+                and torch.cuda.is_available()
+                and torch.cuda.is_bf16_supported()
+            ):
+                out = out.to(torch.bfloat16)
+                logger.info("using BF16 eager execution for %s upscale model %s", architecture, name)
+            else:
+                logger.info("using eager execution for %s upscale model %s", architecture, name)
         else:
             if getattr(out, "supports_half", False):
                 out = out.half()
@@ -1297,7 +1315,14 @@ def load_restoration_model(
     model = model.to(device)
     if device != "cpu":
         accel.tune_backends()
-        model._model = accel.compile_module(
-            accel.channels_last(model.model)
-        )
+        architecture = getattr(getattr(model, "architecture", None), "id", None)
+        if getattr(model, "supports_half", False):
+            model = model.half()
+            logger.info("using FP16 execution for %s restoration model %s", architecture, name)
+        if architecture in _EAGER_RESTORATION_ARCHITECTURES:
+            logger.info("using eager execution for %s restoration model %s", architecture, name)
+        else:
+            model._model = accel.compile_module(
+                accel.channels_last(model.model)
+            )
     return model
