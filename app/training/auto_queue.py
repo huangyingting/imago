@@ -726,9 +726,9 @@ def status(config: QueueConfig) -> dict[str, Any]:
 
 def config_template(user: str) -> str:
     return f"""[queue]
-inbox = "/data/imago-training/inbox"
-training_root = "/data/imago-training"
-state_directory = "/data/imago-training/auto-queue"
+inbox = "/data/imago/training/inbox"
+training_root = "/data/imago/training"
+state_directory = "/data/imago/training/auto-queue"
 user = {pipeline.toml_string(user)}
 poll_seconds = 30
 settle_seconds = 120
@@ -739,7 +739,7 @@ rolling_backup_count = 8
 pipeline_python = "/usr/bin/python3.12"
 
 [evaluation]
-imago_executable = "/data/imago/current/.venv/bin/imago"
+imago_executable = "/data/imago/runtime/current/.venv/bin/imago"
 model_root = "/data/ComfyUI/models"
 diffusion_model = "moodyKrea2Mix_v50BF16.safetensors"
 text_encoder = "qwen3vl_4b_bf16.safetensors"

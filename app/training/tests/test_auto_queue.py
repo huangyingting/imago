@@ -32,12 +32,12 @@ class AutoQueueTests(unittest.TestCase):
         self.config_path = self.root / "queue.toml"
         self.config_path.write_text(
             auto_queue.config_template("trainer")
-            .replace("/data/imago-training/inbox", str(self.root / "inbox"))
-            .replace("/data/imago-training/auto-queue", str(self.root / "state"))
-            .replace("/data/imago-training", str(self.root / "training"))
+            .replace("/data/imago/training/inbox", str(self.root / "inbox"))
+            .replace("/data/imago/training/auto-queue", str(self.root / "state"))
+            .replace("/data/imago/training", str(self.root / "training"))
             .replace("/data/ComfyUI/models", str(self.root / "models"))
             .replace(
-                "/data/imago/current/.venv/bin/imago",
+                "/data/imago/runtime/current/.venv/bin/imago",
                 str(self.root / "imago"),
             ),
             encoding="utf-8",
@@ -59,7 +59,7 @@ class AutoQueueTests(unittest.TestCase):
         ):
             self.assertEqual(
                 tomllib.loads(source)["evaluation"]["imago_executable"],
-                "/data/imago/current/.venv/bin/imago",
+                "/data/imago/runtime/current/.venv/bin/imago",
             )
 
     def test_evaluation_executable_follows_release_switches_without_reloading(self):

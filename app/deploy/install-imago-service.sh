@@ -3,10 +3,13 @@
 set -Eeuo pipefail
 
 APP_HOME="/data/imago"
-RELEASES_DIR="${APP_HOME}/releases"
+RUNTIME_DIR="${APP_HOME}/runtime"
+RELEASES_DIR="${RUNTIME_DIR}/releases"
 RELEASE_A="${RELEASES_DIR}/release-a"
 RELEASE_B="${RELEASES_DIR}/release-b"
-CURRENT_LINK="${APP_HOME}/current"
+CURRENT_LINK="${RUNTIME_DIR}/current"
+BIN_DIR="${RUNTIME_DIR}/bin"
+CACHE_DIR="${RUNTIME_DIR}/cache"
 CONFIG_PATH="${APP_HOME}/imago.toml"
 MODEL_ROOT="/data/ComfyUI/models"
 DATA_MOUNT="/data"
@@ -22,7 +25,7 @@ DEPLOY_BACKUP="${APP_HOME}/.imago-deploy-rollback"
 TRANSACTION_JOURNAL="${APP_HOME}/.imago-deploy-transaction"
 TRANSACTION_JOURNAL_TEMP="${TRANSACTION_JOURNAL}.new"
 MEDIA_MIGRATION_JOURNAL="${DEPLOY_BACKUP}/media-migration.json"
-CURRENT_LINK_NEXT="${APP_HOME}/.current.next"
+CURRENT_LINK_NEXT="${RUNTIME_DIR}/.current.next"
 SUBMITTED_QUEUE_NAME=".imago-submitted-job-queue.sqlite3"
 IDLE_QUEUE_NAME=".imago-idle-job-queue.sqlite3"
 RECIPES_NAME="recipes.json"
@@ -65,8 +68,8 @@ usage() {
     cat <<'EOF'
 Usage: sudo deploy/install-imago-service.sh [OPTIONS]
 
-Installs imago in an inactive release slot under /data/imago/releases and
-atomically switches /data/imago/current. Runtime configuration, generated
+Installs imago in an inactive release slot under /data/imago/runtime/releases and
+atomically switches /data/imago/runtime/current. Runtime configuration, generated
 output, caches, and uv remain outside releases. If uv is unavailable, the
 official Astral standalone installer installs it under /data/imago/bin without
 modifying shell profiles.
@@ -340,6 +343,12 @@ resolve_runtime_home() {
         [[ -d "${resolved}" ]] || fail \
             "Current release is unavailable: ${resolved}"
         printf '%s\n' "${resolved}"
+    elif [[ -L "${APP_HOME}/current" ]]; then
+        resolved="$(readlink -f -- "${APP_HOME}/current")" || fail \
+            "Could not resolve ${APP_HOME}/current."
+        [[ -d "${resolved}" ]] || fail \
+            "Current release is unavailable: ${resolved}"
+        printf '%s\n' "${resolved}"
     else
         printf '%s\n' "${APP_HOME}"
     fi
@@ -493,7 +502,10 @@ OnFailure=
 Type=simple
 User=${SERVICE_USER}
 Group=${SERVICE_GROUP}
-Environment=HOME=${APP_HOME}
+Environment=HOME=${RUNTIME_DIR}
+Environment=XDG_CACHE_HOME=${CACHE_DIR}
+Environment=TRITON_CACHE_DIR=${CACHE_DIR}/triton
+Environment=CUDA_CACHE_PATH=${CACHE_DIR}/nv
 Environment=PYTHONUNBUFFERED=1
 Environment=TORCHINDUCTOR_CACHE_DIR=/var/cache/imago/inductor
 Environment=IMAGO_DEPLOY_MARKER=${DEPLOY_MARKER}
@@ -594,7 +606,10 @@ service_preflight() {
     timeout "${PROBE_TIMEOUT}" nvidia-modprobe -u >/dev/null 2>&1 \
         || fail "NVIDIA UVM initialization failed."
     timeout "${PROBE_TIMEOUT}" runuser -u "${SERVICE_USER}" -- env \
-        HOME="${APP_HOME}" \
+        HOME="${RUNTIME_DIR}" \
+        XDG_CACHE_HOME="${CACHE_DIR}" \
+        TRITON_CACHE_DIR="${CACHE_DIR}/triton" \
+        CUDA_CACHE_PATH="${CACHE_DIR}/nv" \
         "${runtime_home}/.venv/bin/python" \
         -c 'import torch; torch.cuda.init()' >/dev/null 2>&1 \
         || fail "PyTorch CUDA initialization failed."
@@ -1027,9 +1042,13 @@ for group in video render; do
 done
 
 install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-    "${APP_HOME}/bin" \
-    "${APP_HOME}/.cache" \
-    "${APP_HOME}/.cache/uv" \
+    "${RUNTIME_DIR}" \
+    "${BIN_DIR}" \
+    "${CACHE_DIR}" \
+    "${CACHE_DIR}/uv" \
+    "${CACHE_DIR}/nv" \
+    "${CACHE_DIR}/triton" \
+    "${RUNTIME_DIR}/logs" \
     "${RELEASES_DIR}"
 install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${APP_HOME}/prompts"
@@ -1038,6 +1057,8 @@ UV_SOURCE=""
 if [[ -n "${UV_BIN:-}" ]]; then
     [[ -x "${UV_BIN}" ]] || fail "UV_BIN is not executable: ${UV_BIN}"
     UV_SOURCE="${UV_BIN}"
+elif [[ -x "${BIN_DIR}/uv" ]]; then
+    UV_SOURCE="${BIN_DIR}/uv"
 elif [[ -x "${APP_HOME}/bin/uv" ]]; then
     UV_SOURCE="${APP_HOME}/bin/uv"
 elif command -v uv >/dev/null; then
@@ -1050,14 +1071,14 @@ elif [[ -n "${SUDO_USER:-}" ]]; then
 fi
 
 if [[ -n "${UV_SOURCE}" ]]; then
-    if [[ "${UV_SOURCE}" != "${APP_HOME}/bin/uv" ]]; then
+    if [[ "${UV_SOURCE}" != "${BIN_DIR}/uv" ]]; then
         install -m 0755 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-            "${UV_SOURCE}" "${APP_HOME}/bin/uv"
+            "${UV_SOURCE}" "${BIN_DIR}/uv"
     fi
 else
     [[ "${UV_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail \
         "UV_VERSION must be a stable semantic version such as 0.12.3"
-    UV_INSTALLER="${APP_HOME}/.uv-installer-${UV_VERSION}.sh"
+    UV_INSTALLER="${RUNTIME_DIR}/.uv-installer-${UV_VERSION}.sh"
     rm -f -- "${UV_INSTALLER}"
     UV_INSTALLER_URL="https://astral.sh/uv/${UV_VERSION}/install.sh"
     if command -v curl >/dev/null; then
@@ -1073,16 +1094,20 @@ else
         || fail "uv installer checksum verification failed."
     chmod 0644 "${UV_INSTALLER}"
     runuser -u "${SERVICE_USER}" -- env \
-        HOME="${APP_HOME}" \
-        UV_UNMANAGED_INSTALL="${APP_HOME}/bin" \
+        HOME="${RUNTIME_DIR}" \
+        UV_UNMANAGED_INSTALL="${BIN_DIR}" \
         UV_NO_MODIFY_PATH=1 \
         sh "${UV_INSTALLER}"
-    [[ -x "${APP_HOME}/bin/uv" ]] || fail \
-        "Astral's uv installer did not create ${APP_HOME}/bin/uv"
+    [[ -x "${BIN_DIR}/uv" ]] || fail \
+        "Astral's uv installer did not create ${BIN_DIR}/uv"
     rm -f -- "${UV_INSTALLER}"
     UV_INSTALLER=""
 fi
-runuser -u "${SERVICE_USER}" -- "${APP_HOME}/bin/uv" --version
+runuser -u "${SERVICE_USER}" -- "${BIN_DIR}/uv" --version
+
+if [[ -d "${APP_HOME}/.cache/uv" && ! -L "${APP_HOME}/.cache/uv" && -z "$(ls -A "${CACHE_DIR}/uv" 2>/dev/null)" ]]; then
+    mv "${APP_HOME}/.cache/uv"/* "${CACHE_DIR}/uv/" 2>/dev/null || true
+fi
 
 PREVIOUS_RUNTIME="$(resolve_runtime_home)"
 choose_inactive_release
@@ -1101,9 +1126,9 @@ rsync -a --delete --chown="${SERVICE_USER}:${SERVICE_GROUP}" \
 preserve_existing_web_assets
 
 runuser -u "${SERVICE_USER}" -- env \
-    HOME="${APP_HOME}" \
-    UV_CACHE_DIR="${APP_HOME}/.cache/uv" \
-    "${APP_HOME}/bin/uv" sync \
+    HOME="${RUNTIME_DIR}" \
+    UV_CACHE_DIR="${CACHE_DIR}/uv" \
+    "${BIN_DIR}/uv" sync \
         --project "${STAGED_RELEASE}" \
         --frozen \
         --no-dev
@@ -1177,7 +1202,7 @@ sync -f "${DEPLOY_BACKUP}"
 rm -f -- "${CURRENT_LINK_NEXT}"
 ln -s "${STAGED_RELEASE}" "${CURRENT_LINK_NEXT}"
 mv -Tf -- "${CURRENT_LINK_NEXT}" "${CURRENT_LINK}"
-sync -f "${APP_HOME}"
+sync -f "${RUNTIME_DIR}"
 CURRENT_SWITCHED=1
 mark_transaction_state current-switched
 
@@ -1259,6 +1284,34 @@ trap - ERR INT TERM HUP
 DEPLOY_ACTIVE=0
 cleanup_deploy_backup
 rm -f -- "${DEPLOY_MARKER}" "${DEPLOY_MARKER_TEMP}"
+
+# Retire legacy top-level runtime directories once the new release under
+# /data/imago/runtime/ has committed cleanly.
+if [[ -L "${APP_HOME}/current" ]]; then
+    rm -f -- "${APP_HOME}/current"
+fi
+if [[ -d "${APP_HOME}/releases" && ! -L "${APP_HOME}/releases" ]]; then
+    rm -rf -- "${APP_HOME}/releases"
+fi
+if [[ -d "${APP_HOME}/bin" && ! -L "${APP_HOME}/bin" ]]; then
+    rm -rf -- "${APP_HOME}/bin"
+fi
+for legacy_dir in .cache .nv .triton logs; do
+    if [[ -d "${APP_HOME}/${legacy_dir}" && ! -L "${APP_HOME}/${legacy_dir}" ]]; then
+        if [[ "${legacy_dir}" == "logs" ]]; then
+            cp -an "${APP_HOME}/logs"/. "${RUNTIME_DIR}/logs/" 2>/dev/null || true
+        fi
+        rm -rf -- "${APP_HOME}/${legacy_dir}"
+    fi
+done
+if [[ -d "${DATA_MOUNT}/imago-training" && ! -L "${DATA_MOUNT}/imago-training" ]]; then
+    if [[ -z "$(ls -A "${DATA_MOUNT}/imago-training" 2>/dev/null)" ]]; then
+        rmdir "${DATA_MOUNT}/imago-training" 2>/dev/null || true
+    elif [[ ! -e "${APP_HOME}/training" ]]; then
+        mv "${DATA_MOUNT}/imago-training" "${APP_HOME}/training" 2>/dev/null || true
+    fi
+fi
+
 printf 'Active release: %s\n' "${STAGED_RELEASE}"
 printf 'Configuration: %s\n' "${CONFIG_PATH}"
 printf 'State directory: %s\n' "${UNIT_STATE_DIR}"
