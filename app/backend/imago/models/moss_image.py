@@ -257,19 +257,25 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         self.video_head_modulation = nn.Linear(dim, 2 * dim)
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
-        """Fuse QKV projections and enable INT8 attention on SM80-SM89 when beneficial."""
-        fused = 0
+        """Fuse QKV projections, optionally quantize BF16 blocks to ConvRot INT8, and enable INT8 attention."""
         for layer in self.layers:
-            if layer.fuse_projections():
-                fused += 1
+            layer.fuse_projections()
         prequantized = bool(
             getattr(self, "_uses_int8", False)
             or getattr(self, "_uses_native_fp8", False)
             or getattr(self, "_uses_marlin", False)
         )
+        param = self.final_norm_video.weight
+        if int8_turbo and not prequantized and param.is_cuda:
+            from ..int8 import device_supports_int8, quantize_blocks_to_int8_convrot
+
+            if device_supports_int8(param.device, param.dtype):
+                converted = quantize_blocks_to_int8_convrot(self.layers)
+                if converted > 0:
+                    self._uses_int8 = True
+                    torch.cuda.empty_cache()
         if not (int8_turbo or prequantized):
             return
-        param = self.final_norm_video.weight
         if device_supports_int8_attention(param.device, param.dtype):
             for layer in self.layers:
                 layer._use_int8_attention = True

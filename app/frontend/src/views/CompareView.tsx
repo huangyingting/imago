@@ -2081,7 +2081,7 @@ function FullscreenResult({
   );
 }
 
-export function CompareView({
+function CompareViewComponent({
   onNotify,
   focus,
   onFocusHandled,
@@ -5196,3 +5196,5 @@ export function CompareView({
     </div>
   );
 }
+
+export const CompareView = memo(CompareViewComponent);
