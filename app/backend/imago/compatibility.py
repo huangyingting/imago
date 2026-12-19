@@ -84,7 +84,27 @@ def _standard_lora_targets() -> Shapes:
     }
 
 
-def validate_lora_metadata(item: Mapping[str, Any]) -> None:
+def lora_declared_families(item: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return the normalized base model family IDs declared for a LoRA catalog item."""
+    compatibility = item.get("compatibility", {})
+    found: list[str] = []
+    for field in ("families", "base_models", "backends"):
+        if field not in compatibility:
+            continue
+        values = compatibility[field]
+        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+            raise ValueError(f"LoRA compatibility.{field} must be a list of strings")
+        for value in values:
+            if value not in found:
+                found.append(value)
+    return tuple(found) if found else ("krea2",)
+
+
+def validate_lora_metadata(
+    item: Mapping[str, Any],
+    *,
+    required_family: str = "krea2",
+) -> None:
     compatibility = item.get("compatibility", {})
     for field in ("families", "base_models", "backends"):
         if field not in compatibility:
@@ -93,9 +113,10 @@ def validate_lora_metadata(item: Mapping[str, Any]) -> None:
         if (
             not isinstance(values, list)
             or not all(isinstance(value, str) for value in values)
-            or "krea2" not in values
+            or required_family not in values
         ):
-            raise ValueError(f"LoRA compatibility.{field} does not include krea2")
+            raise ValueError(f"LoRA compatibility.{field} does not include {required_family}")
+    family_label = "Krea2" if required_family == "krea2" else required_family
     for declaration in (compatibility, item):
         adapter_format = declaration.get("format")
         if adapter_format is not None and (
@@ -103,10 +124,59 @@ def validate_lora_metadata(item: Mapping[str, Any]) -> None:
                 "native_diffusion_model", "peft_transformer", "kohya_lora_unet", "lokr",
             }
         ):
-            raise ValueError(f"unsupported Krea2 LoRA format: {adapter_format}")
+            raise ValueError(f"unsupported {family_label} LoRA format: {adapter_format}")
         targets = declaration.get("targets")
         if targets is not None and targets != ["dit"]:
-            raise ValueError("Krea2 LoRAs must target only the DiT")
+            raise ValueError(f"{family_label} LoRAs must target only the DiT")
+
+
+_MOSS_PROJ_SHAPES: dict[str, tuple[int, int]] = {
+    "q": (3072, 3072),
+    "k": (3072, 3072),
+    "v": (3072, 3072),
+    "qkv": (9216, 3072),
+    "o": (3072, 3072),
+    "ffn_up_gate": (16384, 3072),
+    "ffn_down": (3072, 8192),
+}
+
+
+def validate_moss_lora(path: str | Path) -> None:
+    """Validate a MOSS-Image-SFT LoRA (down/up or A/B, with or without ``.proj.``, including fused ``qkv``)."""
+    from .backends.moss_image import _normalize_moss_adapter_key
+
+    pairs: dict[str, dict[str, tuple[int, ...]]] = {}
+    for key, shape in weight_shapes(path).items():
+        parsed = _normalize_moss_adapter_key(key)
+        if parsed is None:
+            raise ValueError(f"unsupported MOSS LoRA tensor: {key}")
+        target, slot = parsed
+        pair = pairs.setdefault(target, {})
+        if slot in pair:
+            raise ValueError(f"duplicate MOSS LoRA tensor: {key}")
+        pair[slot] = shape
+    if not pairs:
+        raise ValueError(f"no MOSS LoRA tensor pairs: {path}")
+    for target, pair in pairs.items():
+        parts = target.split(".")
+        layer_idx = int(parts[1])
+        proj = parts[2]
+        if not 0 <= layer_idx < 42 or proj not in _MOSS_PROJ_SHAPES:
+            raise ValueError(f"LoRA target is not compatible with MOSS: {target}")
+        if "alpha" in pair and prod(pair["alpha"]) != 1:
+            raise ValueError(f"MOSS LoRA alpha must be scalar: {target}")
+        if "down" not in pair or "up" not in pair:
+            raise ValueError(f"incomplete MOSS LoRA tensor pair: {target}")
+        down, up = pair["down"], pair["up"]
+        if len(down) != 2 or len(up) != 2 or down[0] <= 0 or up[1] != down[0]:
+            raise ValueError(f"invalid MOSS LoRA rank: {target}")
+        expected = _MOSS_PROJ_SHAPES[proj]
+        actual = (up[0], down[1])
+        if actual != expected:
+            raise ValueError(
+                f"LoRA target {target} has shape {actual}, "
+                f"but MOSS requires {expected}"
+            )
 
 
 def validate_krea2_lora(path: str | Path, targets: Shapes | None = None) -> None:

@@ -257,12 +257,17 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         self.video_head_modulation = nn.Linear(dim, 2 * dim)
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
-        """Fuse QKV projections and optionally enable INT8 attention on A100/Ada."""
+        """Fuse QKV projections and enable INT8 attention on SM80-SM89 when beneficial."""
         fused = 0
         for layer in self.layers:
             if layer.fuse_projections():
                 fused += 1
-        if not int8_turbo:
+        prequantized = bool(
+            getattr(self, "_uses_int8", False)
+            or getattr(self, "_uses_native_fp8", False)
+            or getattr(self, "_uses_marlin", False)
+        )
+        if not (int8_turbo or prequantized):
             return
         param = self.final_norm_video.weight
         if device_supports_int8_attention(param.device, param.dtype):
@@ -296,7 +301,32 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
             text = self.text_embedder(encoder_hidden_states, text_rope)
         return rope, text
 
-    def forward(
+    def _time_embed(self, timestep: Tensor, batch: int, device: torch.device, dtype: torch.dtype) -> Tensor:
+        times = torch.as_tensor(timestep, device=device, dtype=torch.float32).reshape(-1).expand(batch)
+        half = self.config.freq_dim // 2
+        freq = 10000 ** (-torch.arange(half, device=times.device, dtype=torch.float64) / half)
+        phase = times.double()[:, None] * freq
+        embedding = torch.cat((phase.cos(), phase.sin()), -1).float()
+        return self.time_embedding(embedding.to(dtype)).float()
+
+    def forward_head(
+        self,
+        video_hidden: Tensor,
+        timestep: Tensor,
+        height: int,
+        width: int,
+    ) -> Tensor:
+        """Run only the timestep-conditioned output head on forecasted hidden tokens."""
+        batch = video_hidden.shape[0]
+        dtype = self.final_norm_video.weight.dtype
+        time = self._time_embed(timestep, batch, video_hidden.device, dtype)
+        head = self.video_head_modulation(time.to(dtype)).view(batch, 2, -1)
+        x = self.final_norm_video(video_hidden.to(dtype))
+        x = x * (1 + head[:, 1:2]) + head[:, 0:1]
+        x = self.final_linear_video(x.to(dtype))
+        return x.transpose(1, 2).reshape(batch, -1, height, width)
+
+    def forward_features(
         self,
         hidden_states: Tensor,
         timestep: Tensor,
@@ -305,7 +335,8 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         *,
         skip_layers: tuple[int, ...] = (),
         prepared: tuple[Tensor, Tensor] | None = None,
-    ) -> Tensor:
+    ) -> tuple[Tensor, Tensor]:
+        """Run full transformer backbone and return ``(velocity_prediction, video_hidden)``."""
         if any(type(i) is not int or not 0 <= i < len(self.layers) for i in skip_layers):
             raise ValueError("MOSS skip_layers contains an invalid layer index")
         if hidden_states.ndim != 4 or hidden_states.shape[1] != self.config.latent_channels:
@@ -319,13 +350,8 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
             if mask.shape != encoder_hidden_states.shape[:2] or not torch.all((mask == 0) | (mask == 1)):
                 raise ValueError("MOSS attention mask must be binary [B, S]")
             all_valid = bool(torch.all(mask == 1))
-        times = torch.as_tensor(timestep, device=hidden_states.device, dtype=torch.float32).reshape(-1).expand(batch)
-        half = self.config.freq_dim // 2
-        freq = 10000 ** (-torch.arange(half, device=times.device, dtype=torch.float64) / half)
-        phase = times.double()[:, None] * freq
-        embedding = torch.cat((phase.cos(), phase.sin()), -1).float()
         dtype = self.final_norm_video.weight.dtype
-        time = self.time_embedding(embedding.to(dtype)).float()
+        time = self._time_embed(timestep, batch, hidden_states.device, dtype)
         mod = self.shared_block_modulation(time.to(dtype)).view(batch, 6, -1)
         head = self.video_head_modulation(time.to(dtype)).view(batch, 2, -1)
 
@@ -349,13 +375,15 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
             for layer_index, layer in enumerate(self.layers):
                 if layer_index not in skip_layers:
                     x = layer(x, rope, mod)
-            x = self.final_norm_video(x[:, :height * width].to(self.final_norm_video.weight.dtype))
-            x = x * (1 + head[:, 1:2]) + head[:, 0:1]
-            x = self.final_linear_video(x.to(dtype))
-            return x.transpose(1, 2).reshape(batch, -1, height, width)
+            video_hidden = x[:, :height * width]
+            out = self.final_norm_video(video_hidden.to(dtype))
+            out = out * (1 + head[:, 1:2]) + head[:, 0:1]
+            out = self.final_linear_video(out.to(dtype))
+            return out.transpose(1, 2).reshape(batch, -1, height, width), video_hidden
 
         assert mask is not None
         outputs = []
+        hiddens = []
         for index in range(batch):
             context = encoder_hidden_states[index:index + 1, mask[index].bool()]
             if not context.shape[1]:
@@ -368,11 +396,33 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
             for layer_index, layer in enumerate(self.layers):
                 if layer_index not in skip_layers:
                     x = layer(x, rope, mod[index:index + 1])
-            x = self.final_norm_video(x[:, :height * width].to(self.final_norm_video.weight.dtype))
-            x = x * (1 + head[index:index + 1, 1, None]) + head[index:index + 1, 0, None]
-            x = self.final_linear_video(x.to(dtype))
-            outputs.append(x.transpose(1, 2).reshape(1, -1, height, width))
-        return torch.cat(outputs)
+            vh = x[:, :height * width]
+            hiddens.append(vh)
+            out = self.final_norm_video(vh.to(dtype))
+            out = out * (1 + head[index:index + 1, 1, None]) + head[index:index + 1, 0, None]
+            out = self.final_linear_video(out.to(dtype))
+            outputs.append(out.transpose(1, 2).reshape(1, -1, height, width))
+        return torch.cat(outputs), torch.cat(hiddens)
+
+    def forward(
+        self,
+        hidden_states: Tensor,
+        timestep: Tensor,
+        encoder_hidden_states: Tensor,
+        encoder_attention_mask: Tensor | None = None,
+        *,
+        skip_layers: tuple[int, ...] = (),
+        prepared: tuple[Tensor, Tensor] | None = None,
+    ) -> Tensor:
+        pred, _ = self.forward_features(
+            hidden_states,
+            timestep,
+            encoder_hidden_states,
+            encoder_attention_mask,
+            skip_layers=skip_layers,
+            prepared=prepared,
+        )
+        return pred
 
 
 def moss_sigmas(steps: int, shift: float = 5.0, total: int = 1000) -> Tensor:
