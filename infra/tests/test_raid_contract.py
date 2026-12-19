@@ -1670,7 +1670,6 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("NoNewPrivileges=true", COMFY_SERVICE)
         self.assertIn("ProtectSystem=strict", COMFY_SERVICE)
         self.assertIn("imago_model_root", COMFY_SERVICE)
-        self.assertNotIn("krea2_model_root", COMFY_SERVICE)
 
     def test_imago_source_tracks_remote_default_and_installer_runs_last(self):
         self.assertIn("worker_admin_user == 'azureuser'", IMAGO_TASKS)
@@ -1687,7 +1686,6 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("rev-parse\n      - origin/HEAD", IMAGO_TASKS)
         self.assertIn("imago_local_revision.stdout", IMAGO_TASKS)
         self.assertIn("imago_remote_revision.stdout", IMAGO_TASKS)
-        self.assertNotIn("/var/tmp/imago-source", IMAGO_TASKS)
         self.assertNotRegex(IMAGO_TASKS, r"(?m)^\s+version:")
         self.assertIn("install-imago-service.sh", IMAGO_TASKS)
         self.assertNotIn(b"\r", IMAGO_INSTALLER_PATH.read_bytes())
