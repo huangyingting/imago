@@ -631,25 +631,24 @@ resolve_snapshot_state_dir() {
 import tomllib
 from pathlib import Path
 
-with open(sys.argv[1], "rb") as handle:
-    configured = tomllib.load(handle).get("state-dir", "state")
+configured = tomllib.load(sys.stdin.buffer).get("state-dir", "state")
 if not isinstance(configured, str) or not configured:
     raise SystemExit("state-dir must be a non-empty string")
 if "\n" in configured or "\r" in configured:
     raise SystemExit("state-dir contains an unsafe newline")
 path = Path(configured).expanduser()
 if not path.is_absolute():
-    path = Path(sys.argv[2]) / path
+    path = Path(sys.argv[1]) / path
 path = path.resolve()
-approved_root = Path(sys.argv[3]).resolve()
+approved_root = Path(sys.argv[2]).resolve()
 if path == approved_root or not path.is_relative_to(approved_root):
     raise SystemExit(
         f"state-dir must be a strict descendant of {approved_root}"
     )
 print(path)' \
-                "${DEPLOY_BACKUP}/imago.toml" \
                 "${APP_HOME}" \
-                "${DATA_MOUNT}"
+                "${DATA_MOUNT}" \
+                <"${DEPLOY_BACKUP}/imago.toml"
     )
 }
 
