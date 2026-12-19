@@ -216,11 +216,11 @@ def tiled_decode(vae, z: torch.Tensor, tile_size: Tuple[int, int] = (512, 512),
         h_out, w_out = y1 - y0, x1 - x0
 
         w_h = _cached_edge_weights(
-            weight_cache, h_out, overlap_h, y_lat > 0, y_lat_end < height,
+            weight_cache, h_out, eff_ov_h, y_lat > 0, y_lat_end < height,
             ramp_h, tile.device, tile.dtype,
         ).view(1, 1, 1, h_out, 1)
         w_w = _cached_edge_weights(
-            weight_cache, w_out, overlap_w, x_lat > 0, x_lat_end < width,
+            weight_cache, w_out, eff_ov_w, x_lat > 0, x_lat_end < width,
             ramp_w, tile.device, tile.dtype,
         ).view(1, 1, 1, 1, w_out)
         tile = (tile * w_h).mul_(w_w)

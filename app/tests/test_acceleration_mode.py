@@ -7,7 +7,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from imago.int8 import ConvRotInt8Linear, ConvRotSpec
+from imago.int8 import ConvRotInt8Linear, ConvRotSpec, device_supports_int8_attention
 from imago.jobs import JobParameters
 from imago.models.dit import Attention, SwiGLU
 from imago.planning import (
@@ -162,3 +162,25 @@ def test_acceleration_mode_planning_and_job_params():
 
     eff = JobParameters.effective_json(turbo_cfg)
     assert eff["acceleration_mode"] == "turbo"
+
+
+def test_int8_attention_enabled_on_ampere_ada_and_disabled_on_hopper(monkeypatch):
+    import sys
+    import types
+
+    fake_ck = types.SimpleNamespace(list_backends=lambda: {"cuda": {"available": True}})
+    monkeypatch.setitem(sys.modules, "comfy_kitchen", fake_ck)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    fake_ops = types.SimpleNamespace(int8_attention=lambda *a, **kw: None)
+    monkeypatch.setattr(torch.ops, "comfy_kitchen", fake_ops, raising=False)
+
+    for cap, expected in (
+        ((7, 5), False),
+        ((8, 0), True),
+        ((8, 6), True),
+        ((8, 9), True),
+        ((9, 0), False),
+        ((10, 0), False),
+    ):
+        monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _dev=None, c=cap: c)
+        assert device_supports_int8_attention("cuda", torch.bfloat16) is expected
