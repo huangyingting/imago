@@ -1170,8 +1170,9 @@ def test_moss_apply_adapter_supports_int8_qweight_modules_and_add_adapter():
     weights = {
         "layers.0.q.lora_A.weight": torch.ones(2, 8),
         "layers.0.q.lora_B.weight": torch.ones(8, 2),
-        "layers.0.o.lora_A.weight": torch.ones(2, 8),
-        "layers.0.o.lora_B.weight": torch.ones(8, 2),
+        "lora_unet_layers_0_proj_o.lora_down.weight": torch.ones(2, 8),
+        "lora_unet_layers_0_proj_o.lora_up.weight": torch.ones(8, 2),
+        "lora_unet_layers_0_proj_o.alpha": torch.tensor(2.0),
     }
     assert apply_adapter(model, weights, strength=0.75) == 2
     assert len(model.layers[0].q.adapters) == 1

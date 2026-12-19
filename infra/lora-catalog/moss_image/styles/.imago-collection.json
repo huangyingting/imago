@@ -27,6 +27,116 @@
           "dit"
         ]
       }
+    },
+    {
+      "id": "moss-atmospheric-photography",
+      "label": "Atmospheric photography",
+      "path": "moss-atmospheric-photography__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Atmospheric photography visual style for MOSS-Image.",
+      "category": "Photography",
+      "default_strength": 0.7,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-cyberpunk-realism",
+      "label": "Cyberpunk realism",
+      "path": "moss-cyberpunk-realism__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Neon-lit realistic cyberpunk atmosphere and wet nocturnal streets for MOSS-Image.",
+      "category": "Photography",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "kohya_lora_unet",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-oblivion-cgi",
+      "label": "Oblivion CGI",
+      "path": "moss-oblivion-cgi__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Cinematic game-CGI lighting, layered architecture, and dramatic material response for MOSS-Image.",
+      "category": "Illustration",
+      "default_strength": 0.7,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-wanimal-style",
+      "label": "Wanimal Style",
+      "path": "moss-wanimal-style__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Low-light editorial photography with cool shadows, warm practical lights, and an adult/nude-art bias for MOSS-Image.",
+      "category": "Sensitive photography",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "kohya_lora_unet",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-luna-atlantis",
+      "label": "Luna Atlantis Photography",
+      "path": "moss-luna-atlantis__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Soft natural light, delicate portrait mood, and quiet atmospheric interiors for MOSS-Image.",
+      "category": "Photography",
+      "default_strength": 0.6,
+      "min_strength": 0,
+      "max_strength": 1.2,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "kohya_lora_unet",
+        "targets": [
+          "dit"
+        ]
+      }
     }
   ]
 }

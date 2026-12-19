@@ -524,7 +524,7 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
         {
             "name": (
                 "_internal/krea2/"
-                "conradlocke-identity-edit__v1.2.0.safetensors"
+                "conradlocke-identity-edit__v2.0.0.safetensors"
             ),
             "strength": 1.0,
             "triggers": [],

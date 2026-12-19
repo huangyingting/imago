@@ -556,7 +556,7 @@ def test_service_profiles_are_canonical_and_composed(capsys):
         }
     ]
     assert shown["identity_edit_layer"]["edit-lora"] == (
-        "_internal/krea2/conradlocke-identity-edit__v1.2.0.safetensors"
+        "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors"
     )
     assert shown["identity_edit_layer"]["edit-subject-boost"] == 1.0
     assert shown["identity_edit_layer"]["edit-scene-boost"] == 1.0

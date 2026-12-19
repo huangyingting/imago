@@ -292,7 +292,7 @@ def test_updating_default_recipe_refreshes_live_modes_and_output_format(tmp_path
     internal = Path(cfg.model_root) / "loras" / "_internal" / "krea2"
     internal.mkdir(parents=True, exist_ok=True)
     for name in (
-        "krea2-turbo-distill-4step__v1.0.0.safetensors",
+        "krea2-turbo-distill-4step__v1.1.0.safetensors",
         "krea2-turbo-sda__v1.0.0.safetensors",
     ):
         (internal / name).write_bytes(b"adapter")
