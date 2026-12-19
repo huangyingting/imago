@@ -1,0 +1,84 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+    branches:
+      - main
+    types:
+      - completed
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      (github.event_name == 'workflow_run'
+        && github.event.workflow_run.event == 'push'
+        && github.event.workflow_run.head_branch == 'main'
+        && github.event.workflow_run.conclusion == 'success')
+      || (github.event_name == 'workflow_dispatch'
+        && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Determine target commit
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          if [[ "${EVENT_NAME}" == "workflow_run" ]]; then
+            echo "sha=${RUN_SHA}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "sha=${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Checkout main at target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Create CalVer tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          set -euo pipefail
+
+          # Skip if this exact commit already has a release tag.
+          existing="$(git tag --points-at "${TARGET_SHA}" 'v*' | head -n 1 || true)"
+          if [[ -n "${existing}" ]]; then
+            echo "Commit ${TARGET_SHA} already tagged as ${existing}; skipping release."
+            exit 0
+          fi
+
+          # Ensure target commit is still the tip of origin/main to avoid releasing stale runs.
+          main_sha="$(git rev-parse origin/main)"
+          if [[ "${TARGET_SHA}" != "${main_sha}" ]]; then
+            echo "Commit ${TARGET_SHA} is superseded by origin/main (${main_sha}); skipping release."
+            exit 0
+          fi
+
+          base_tag="v$(date -u +%Y.%m.%d)"
+          tag="${base_tag}"
+          suffix=2
+          while git rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null; do
+            tag="${base_tag}.${suffix}"
+            suffix=$((suffix + 1))
+          done
+
+          echo "Creating release ${tag} for ${TARGET_SHA}..."
+          gh release create "${tag}" \
+            --target "${TARGET_SHA}" \
+            --title "${tag}" \
+            --generate-notes
