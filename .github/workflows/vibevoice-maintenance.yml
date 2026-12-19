@@ -1,0 +1,57 @@
+name: One-time VibeVoice maintenance
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Inspect or remove the VibeVoice plugin and model directory
+        required: true
+        type: choice
+        options: [inspect, remove]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  maintenance:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { vm: AIJE, subscription: 611f3010-1b15-4826-b93d-8de76fcd6484 }
+          - { vm: MLJE, subscription: 611f3010-1b15-4826-b93d-8de76fcd6484 }
+          - { vm: MLSEA, subscription: 611f3010-1b15-4826-b93d-8de76fcd6484 }
+          - { vm: AISEA, subscription: 611f3010-1b15-4826-b93d-8de76fcd6484 }
+          - { vm: AGJE, subscription: 513df66c-64b0-4c0b-a13a-7f37bb384aff }
+          - { vm: DLJE, subscription: 513df66c-64b0-4c0b-a13a-7f37bb384aff }
+    env:
+      TARGET_VM: ${{ matrix.vm }}
+      TARGET_SUBSCRIPTION: ${{ matrix.subscription }}
+      ACTION_MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: azure/login@v2
+        with:
+          client-id: 943d850d-6776-4b94-ad67-462d440bdb94
+          tenant-id: 16b3c013-d300-468d-ac64-7eda0820b6d3
+          subscription-id: ${{ env.TARGET_SUBSCRIPTION }}
+      - name: Run fixed VibeVoice maintenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$ACTION_MODE" in inspect|remove) ;; *) exit 1 ;; esac
+          case "$TARGET_VM" in AIJE|MLJE|MLSEA|AISEA|AGJE|DLJE) ;; *) exit 1 ;; esac
+          {
+            printf '#!/bin/sh\nset -eu\nexport VIBEVOICE_EXPECTED_HOST=%s\nexport VIBEVOICE_MODE=%s\n' "$TARGET_VM" "$ACTION_MODE"
+            printf '/usr/bin/python3 - <<\047VIBEVOICE_PYTHON\047\n'
+            cat monitor/infra/vibevoice_guest_maintenance.py
+            printf '\nVIBEVOICE_PYTHON\n'
+          } > "$RUNNER_TEMP/vibevoice.sh"
+          az vm run-command invoke --subscription "$TARGET_SUBSCRIPTION" --resource-group "$TARGET_VM" --name "$TARGET_VM" --command-id RunShellScript --scripts @"$RUNNER_TEMP/vibevoice.sh" -o json > "$RUNNER_TEMP/result.json"
+          python3 -c 'import json,os,sys; d=json.load(open(sys.argv[1])); m=[s.split("VIBEVOICE_RESULT ",1)[1] for v in d.get("value",[]) for s in v.get("message", "").splitlines() if s.startswith("VIBEVOICE_RESULT ")]; assert len(m)==1,"guest did not confirm completion"; r=json.loads(m[0]); assert r["host"].casefold()==os.environ["TARGET_VM"].casefold() and r["mode"]==os.environ["ACTION_MODE"]; print("VIBEVOICE_VERIFIED "+json.dumps(r,sort_keys=True))' "$RUNNER_TEMP/result.json"
+      - name: Sign out
+        if: always()
+        run: az logout || true
