@@ -72,3 +72,5 @@ The code and tests remain authoritative. In particular:
 The documents describe the repository revision that contains them. When prose
 and executable behavior disagree, treat the code and passing tests as the
 contract and update the documentation in the same change.
+
+- [Unified management](unified-management.md): one local interface for local and Azure Function monitor owners.

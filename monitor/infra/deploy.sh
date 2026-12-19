@@ -152,6 +152,7 @@ cp \
   "$PROJECT_ROOT/command_store.py" \
   "$PROJECT_ROOT/control_store.py" \
   "$PROJECT_ROOT/durability.py" \
+  "$PROJECT_ROOT/file_control_store.py" \
   "$PROJECT_ROOT/function_app.py" \
   "$PROJECT_ROOT/guest_actions.py" \
   "$PROJECT_ROOT/host.json" \
@@ -174,6 +175,8 @@ EXPECTED_FUNCTIONS=(
   management_enable_vm
   management_list_commands
   management_list_vms
+  management_replace_services
+  management_service_monitoring
   management_set_control
   management_submit_command
   management_test_notification
