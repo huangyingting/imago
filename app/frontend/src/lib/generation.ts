@@ -10,6 +10,7 @@ import type {
   StructureControlType,
   LoraSelection,
   OutputFormat,
+  AccelerationMode,
   PerformanceMode,
   RestorationMode,
   VisualRelayMode,
@@ -119,6 +120,7 @@ export const RESTORATION_MODES: readonly RestorationMode[] = [
 export interface GenerationFormValues {
   prompt: string;
   performanceMode: PerformanceMode;
+  accelerationMode: AccelerationMode;
   variationMode: VariationMode;
   mossWorkflow: MossWorkflow;
   workflow?: string;
@@ -408,6 +410,7 @@ export interface PendingGenerationRemix extends GenerationRemix {
 export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   prompt: "",
   performanceMode: "standard",
+  accelerationMode: "standard",
   variationMode: "stable",
   mossWorkflow: "standard",
   width: "",
@@ -741,6 +744,12 @@ export function generationRemixFromMetadata(
     planIntent?.performance === "fast"
   ) {
     values.performanceMode = planIntent.performance;
+  }
+  if (
+    base?.acceleration_mode === "standard" ||
+    base?.acceleration_mode === "turbo"
+  ) {
+    values.accelerationMode = base.acceleration_mode;
   }
   if (
     planIntent?.variation === "stable" ||
@@ -1178,6 +1187,8 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     prompt,
     performanceMode:
       requested?.performance_mode ?? effective?.performance_mode ?? "standard",
+    accelerationMode:
+      requested?.acceleration_mode ?? effective?.acceleration_mode ?? "standard",
     variationMode:
       requested?.variation_mode ?? effective?.variation_mode ?? "stable",
     mossWorkflow: requested?.moss_workflow ?? effective?.moss_workflow ?? "standard",
@@ -2091,6 +2102,7 @@ export function validateGenerationForm(
   }
 
   params.performance_mode = values.performanceMode;
+  params.acceleration_mode = values.accelerationMode;
   params.variation_mode = values.variationMode;
   const twoPass = values.mossWorkflow === "two-pass";
   const policy = context.backend?.composer;
@@ -2771,6 +2783,7 @@ export function validateGenerationSettings(
       params: {
         seed: params.seed ?? "random",
         performance_mode: values.performanceMode,
+        acceleration_mode: values.accelerationMode,
         variation_mode: values.variationMode,
         ...(params.moss_workflow ? { moss_workflow: params.moss_workflow } : {}),
         ...(params.workflow && params.workflow !== "standard"

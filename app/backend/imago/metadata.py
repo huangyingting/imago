@@ -156,6 +156,7 @@ def build_generation_manifest(
             "dtype": str(cfg.dtype).removeprefix("torch."),
             "fp8_backend": cfg.fp8_backend,
             "int8_backend": cfg.int8_backend,
+            "acceleration_mode": cfg.acceleration_mode,
             "seed_variance": {
                 "enabled": bool(cfg.seed_variance_strength),
                 "strength": cfg.seed_variance_strength,

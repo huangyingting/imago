@@ -25,6 +25,7 @@ from . import dlss5 as dlss5_runtime, loaders, restoration, visual_relay
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import (
+    ACCELERATION_MODES,
     PROGRAM_SCHEMA,
     PERFORMANCE_MODES,
     VARIATION_MODES,
@@ -89,6 +90,7 @@ JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
         "performance_mode",
+        "acceleration_mode",
         "variation_mode",
         "moss_workflow",
         "workflow",
@@ -1188,6 +1190,7 @@ class JobParameters:
 
     seed: int | None = None
     performance_mode: str | None = None
+    acceleration_mode: str | None = None
     variation_mode: str | None = None
     moss_workflow: str | None = None
     workflow: str | None = None
@@ -1240,6 +1243,7 @@ class JobParameters:
                 normalized["seed"] = seed
         for name, choices in (
             ("performance_mode", PERFORMANCE_MODES),
+            ("acceleration_mode", ACCELERATION_MODES),
             ("variation_mode", VARIATION_MODES),
             ("moss_workflow", {"standard", "two-pass"}),
         ):
@@ -1530,6 +1534,7 @@ class JobParameters:
         for name in (
             "seed",
             "performance_mode",
+            "acceleration_mode",
             "variation_mode",
             "moss_workflow",
             "width",
@@ -1654,6 +1659,7 @@ class JobParameters:
         return {
             "seed": cfg.seed,
             "performance_mode": plan.intent.performance,
+            "acceleration_mode": plan.render.foundation.acceleration_mode,
             "variation_mode": plan.intent.variation,
             **({"moss_workflow": cfg.moss_workflow} if plan.render.foundation.backend_id == "moss_image" else {}),
             **({"workflow": cfg.workflow} if cfg.workflow != "standard" else {}),

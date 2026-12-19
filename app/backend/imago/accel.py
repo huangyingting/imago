@@ -36,6 +36,10 @@ def tune_backends() -> None:
     # runs many convolutions at a handful of repeated shapes, so the one-off
     # search pays for itself immediately.
     torch.backends.cudnn.benchmark = True
+    # Ampere+ (A100/H100) accelerates FP32 matmuls (e.g. projections/embeddings)
+    # via TF32 tensor cores with zero effect on BF16/FP16 inference paths.
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
 
 
 def _compile_disabled() -> bool:

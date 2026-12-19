@@ -53,6 +53,7 @@ def model_config(cfg: Any, plan: ExecutionPlan | None = None) -> Krea2Models:
         dtype=cfg.dtype,
         fp8_backend=cfg.fp8_backend,
         int8_backend=cfg.int8_backend,
+        acceleration_mode=foundation.acceleration_mode,
     )
 
 

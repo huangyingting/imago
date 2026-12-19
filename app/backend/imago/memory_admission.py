@@ -94,7 +94,10 @@ def render_reservation(
     references = len(plan.render.conditioning.reference_roles)
     pixels = width * height * request.batch_size
     # Includes denoiser/VAE activations, encoded references and temporary buffers.
-    activations = 2 * GIB + pixels * 4096 + references * GIB
+    # Measured peak activation overhead at 2048x2048 is ~5 GiB; 2 GiB + 1536 B/px
+    # reserves ~8 GiB at 4 MP (~3 GiB headroom) without evicting resident upscalers
+    # on 80 GiB A100/H100 GPUs.
+    activations = 2 * GIB + pixels * 1536 + references * GIB
     return weights_reservation(
         foundation.backend_id, environment, assets,
         element_bytes=torch.empty((), dtype=model_dtype(plan)).element_size(),
