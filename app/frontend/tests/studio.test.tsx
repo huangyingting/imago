@@ -316,7 +316,7 @@ describe("studio shell", () => {
       expect(harness.container.querySelector("#style-stack")).toBeNull();
       expect(
         harness.container.querySelector<HTMLButtonElement>(
-          '[aria-labelledby="performance-mode-label"] button',
+          '[aria-labelledby="sampling-mode-label"] button',
         )?.disabled,
       ).toBe(true);
 
