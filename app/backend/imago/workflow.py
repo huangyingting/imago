@@ -251,6 +251,7 @@ class WorkflowConfig:
 
     # --- tiled diffusion upscale ---
     tiled_redraw_model_name: str | None = None
+    tiled_redraw_loras: tuple[tuple[str, float], ...] = ()
     tiled_redraw_seed: int = 82616517812345
     tiled_redraw_steps: int = 2
     tiled_redraw_cfg: float = 1.0
@@ -1517,14 +1518,16 @@ def _run_cross_model_redraw(
     from .backends.registry import descriptor_for
     from .bundles import backend_for_model
 
-    redraw_model = cfg.tiled_redraw_model_name
-    assert redraw_model is not None
+    redraw_model = cfg.tiled_redraw_model_name or cfg.dit_model_name
     refine_backend_id = backend_for_model(cfg.model_root, redraw_model)
     refine_desc = descriptor_for(refine_backend_id)
+    refine_loras = [
+        (name, strength) for name, strength in cfg.tiled_redraw_loras if strength
+    ]
     refine_cfg = replace(
         cfg,
         dit_model_name=redraw_model,
-        loras=[],
+        loras=refine_loras,
         edit_source_image=None,
         edit_reference_images=(),
         edit_subject_image=None,
@@ -1586,7 +1589,7 @@ def _run_cross_model_redraw(
             upscale_model,
             params,
             negative_guidance_strength=0.0,
-            negative_guidance_steps=0,
+            negative_guidance_steps=max(1, cfg.negative_guidance_steps),
         )
     finally:
         del refine_pipe, refine_cond, refine_neg
@@ -1891,7 +1894,11 @@ def _run_workflow(config: WorkflowConfig | None = None,
                 force_uniform_tiles=cfg.tiled_redraw_force_uniform_tiles,
             )
             redraw_model = cfg.tiled_redraw_model_name
-            if redraw_model and redraw_model != cfg.dit_model_name:
+            use_independent_refine = bool(
+                (redraw_model and redraw_model != cfg.dit_model_name)
+                or cfg.tiled_redraw_loras
+            )
+            if use_independent_refine:
                 upscaled = _run_cross_model_redraw(
                     cfg,
                     finishing_input,

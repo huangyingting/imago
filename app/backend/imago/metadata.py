@@ -405,6 +405,16 @@ def build_generation_manifest(
                     if cfg.tiled_redraw_model_name
                     else {}
                 ),
+                **(
+                    {
+                        "loras": [
+                            {"name": name, "strength": strength}
+                            for name, strength in cfg.tiled_redraw_loras
+                        ]
+                    }
+                    if cfg.tiled_redraw_loras
+                    else {}
+                ),
                 "seed": cfg.tiled_redraw_seed,
                 "steps": cfg.tiled_redraw_steps,
                 "cfg": cfg.tiled_redraw_cfg,

@@ -23,6 +23,7 @@ import { StudioField as Field, studioControlDescription as description } from ".
 interface Props {
   values: GenerationFormValues;
   options: ComposerOptions | null;
+  allowedModels?: string[];
   styleReferenceEnabled: boolean;
   onFieldChange: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
   onPerformanceChange: (mode: GenerationFormValues["performanceMode"]) => void;
@@ -37,7 +38,7 @@ interface Props {
 const ADVANCED_FIELDS = ["sampler", "scheduler", "cfg", "decodeVae"] as const;
 
 export function GenerationControls({
-  values, options, styleReferenceEnabled, onFieldChange, onPerformanceChange,
+  values, options, allowedModels, styleReferenceEnabled, onFieldChange, onPerformanceChange,
   onVariationChange, onRandomizeSeed, onBlur, errorFor, framing, text: c,
 }: Props) {
   const backend = options?.model_backends?.[values.model];
@@ -72,7 +73,9 @@ export function GenerationControls({
   const minimumSteps = fixedSteps ?? (fixedMode === "Fast" ? 4 : policy?.steps_min ?? (fullStepRange ? 1 : MIN_COMPOSER_STEPS));
   const maximumSteps = fixedSteps ?? (policy?.steps_max ?? (fullStepRange ? MAX_STEPS : MAX_COMPOSER_STEPS));
   const samplingLocked = fixedMode !== null || fixedSteps != null;
-  const modelChoices = options?.models ?? [];
+  const modelChoices = allowedModels && allowedModels.length > 0
+    ? allowedModels
+    : (options?.models ?? []);
   const rawDecodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
   const decodeVaeChoices =
     backend?.decode_vaes && backend.decode_vaes.length > 0

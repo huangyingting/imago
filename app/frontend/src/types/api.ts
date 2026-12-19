@@ -127,6 +127,7 @@ export interface LoraCollection {
 export interface TiledRedrawSettings {
   enabled: boolean;
   model?: string | null;
+  loras?: LoraSelection[];
   upscale_model: string;
   upscale_by: number;
   steps: number;
@@ -466,11 +467,34 @@ export interface ModelBackend {
   };
 }
 
+export interface StudioWorkflowDefinition {
+  id: string;
+  label: string;
+  description: string;
+  canvas:
+    | "prompt"
+    | "multi-reference-prompt"
+    | "single-source-cutout"
+    | "identity-references"
+    | "guidance-references";
+  allowed_families: string[];
+  models: string[];
+  sections: string[];
+  edit_mode: string | null;
+  max_references: number;
+  prompt_optional: boolean;
+  supports_alpha: boolean;
+  forces_png: boolean;
+  supports_refine: boolean;
+  supports_finishing: boolean;
+}
+
 /** What this deployment can actually offer, read from its model library. */
 export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
   model_backends?: Record<string, ModelBackend>;
+  workflows?: StudioWorkflowDefinition[];
   program_preview?: boolean;
   decode_vaes?: string[];
   lora_collections: LoraCollection[];
@@ -640,6 +664,7 @@ export interface RecipeSettings {
 export interface RecipeDraft extends RecipeSettings {
   name: string;
   description: string;
+  workflow?: string;
 }
 
 export interface Recipe

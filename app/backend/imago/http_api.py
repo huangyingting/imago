@@ -562,19 +562,35 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "upscale_models",
         cfg.model_root,
     )
+    identity_available = identity_edit_models_available(cfg)
+    style_ref_available = style_reference_models_available(cfg)
+    guidance_available = bool(
+        structure_control_models
+        or style_ref_available
+        or visual_relay_models_by_mode["fast"]
+        or visual_relay_models_by_mode["fidelity"]
+    )
+    from .workflows import available_studio_workflows
+    studio_workflows = available_studio_workflows(
+        diffusion_models,
+        model_backends,
+        identity_available=identity_available,
+        guidance_available=guidance_available,
+    )
     return {
         "sizes": aspect_ratio_presets(),
         "models": diffusion_models,
         "model_backends": model_backends,
+        "workflows": studio_workflows,
         "decode_vaes": decode_vaes,
         "lora_collections": lora_collections,
         "identity_edit": {
-            "available": identity_edit_models_available(cfg),
+            "available": identity_available,
             "sizes": aspect_ratio_presets(long_side=1_408),
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
         },
         "style_reference": {
-            "available": style_reference_models_available(cfg),
+            "available": style_ref_available,
             "min_images": 1,
             "max_images": 2,
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
