@@ -2078,7 +2078,7 @@ textarea:focus-visible {
 
 #advanced-controls {
   display: grid;
-  gap: 6px;
+  gap: 10px;
 }
 
 .composer__rail .field__label-row label,
@@ -2166,11 +2166,56 @@ textarea:focus-visible {
   letter-spacing: 0;
 }
 
-.settings-section {
+.settings-phase-card {
   overflow: hidden;
   background: var(--panel-surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
+}
+
+.settings-phase-card__header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+}
+
+.settings-phase-card__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.settings-phase-card__title {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+}
+
+.settings-phase-card__body {
+  display: grid;
+}
+
+.settings-section {
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.settings-section + .settings-section {
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
 
 .settings-section__toggle {
@@ -2229,8 +2274,7 @@ textarea:focus-visible {
 }
 
 .settings-section__body {
-  padding: 8px 10px;
-  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  padding: 4px 10px 10px;
 }
 
 .composer__service-note {
@@ -2380,26 +2424,24 @@ textarea:focus-visible {
   line-height: 1.5;
 }
 
-.pipeline-controls { display: grid; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.pipeline-controls { display: grid; gap: 8px; padding: 4px 0 0; }
 .pipeline-controls .studio-disclosure { grid-column: 1 / -1; }
-.pipeline-blend-controls { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
-.settings-phase-label {
-  margin: 14px 0 4px;
-  padding: 0 2px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.pipeline-blend-controls {
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: color-mix(in srgb, var(--surface-2) 78%, transparent);
 }
-.settings-phase-label:first-child { margin-top: 2px; }
 .pipeline-flow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px 6px;
-  padding: 7px 9px;
-  border: 1px solid var(--line);
+  padding: 7px 10px;
+  border: 0;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   font-size: 11px;
@@ -2767,38 +2809,45 @@ textarea:focus-visible {
 
 .finishing-stack {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 
 .finishing-stack__intro {
-  margin: 0 0 2px;
+  margin: 0 0 4px;
   color: var(--muted);
   font-size: var(--step-0);
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .finishing-card {
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--panel-surface);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.finishing-card + .finishing-card {
+  border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+  padding-top: 4px;
 }
 
 .finishing-card[data-enabled="true"] {
-  border-color: var(--accent-line);
-  background: color-mix(in srgb, var(--accent-soft) 30%, var(--panel-surface));
+  border-left: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding-left: 8px;
+  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
 }
 
 .finishing-card__header,
 .finishing-card__body {
-  padding: 6px 8px;
+  padding: 4px 2px;
 }
 
 .finishing-card__body {
   display: grid;
-  gap: 8px;
-  border-top: 1px solid var(--line);
+  gap: 6px;
+  padding-bottom: 6px;
 }
 
 .finishing-strength {
@@ -2868,8 +2917,8 @@ textarea:focus-visible {
 .studio-disclosure__content {
   display: grid;
   gap: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
+  padding: 4px 0 2px 8px;
+  border-left: 2px solid color-mix(in srgb, var(--line) 80%, transparent);
 }
 
 .studio-disclosure__content[hidden] {

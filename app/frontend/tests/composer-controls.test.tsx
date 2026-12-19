@@ -923,7 +923,7 @@ describe("Composer feature exposure", () => {
     const harness = await mount();
     const sections = [
       ...harness.container.querySelectorAll(
-        "#advanced-controls > .settings-section",
+        "#advanced-controls .settings-section",
       ),
     ]
       .sort(
@@ -2246,9 +2246,10 @@ describe("Configuration sections", () => {
         values: { dlss5Enabled: true, dlss5Tone: "3" },
       },
     });
-    expect(harness.container.querySelector<HTMLElement>("#dlss5-advanced")?.hidden).toBe(true);
+    expect(harness.container.querySelector<HTMLElement>("#settings-finishing-content")?.hidden).toBe(true);
     await promptAndSubmit(harness);
     expect(submit).not.toHaveBeenCalled();
+    expect(harness.container.querySelector<HTMLElement>("#settings-finishing-content")?.hidden).toBe(false);
     expect(harness.container.querySelector<HTMLElement>("#dlss5-advanced")?.hidden).toBe(false);
     expect(harness.container.querySelector("#dlss5-tone")?.getAttribute("aria-invalid")).toBe("true");
     harness.unmount();
@@ -2565,6 +2566,9 @@ describe("Configuration sections", () => {
 
   it("keeps DLSS advanced settings expanded when finishing is reopened", async () => {
     const harness = await mount();
+    if (harness.container.querySelector("#settings-finishing-heading button")?.getAttribute("aria-expanded") === "false") {
+      await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-finishing-heading button")?.click());
+    }
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.click());
     await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#dlss5-advanced-toggle")?.click());
     expect(harness.container.querySelector("#settings-finishing-heading button")?.getAttribute("aria-expanded")).toBe("true");
@@ -3008,7 +3012,7 @@ describe("Configuration sections", () => {
       upscale_by: 1,
     });
     expect(submit.mock.calls[0]?.[0]?.enhancement?.color_match.enabled).toBe(true);
-    const phases = [...harness.container.querySelectorAll<HTMLElement>(".settings-phase-label")]
+    const phases = [...harness.container.querySelectorAll<HTMLElement>(".settings-phase-card")]
       .map((node) => node.dataset.phase);
     expect(phases).toEqual(["phase-base", "phase-style", "phase-pipeline", "phase-finishing"]);
     const flowText = harness.container.querySelector("#pipeline-flow-summary")?.textContent ?? "";

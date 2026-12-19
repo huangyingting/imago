@@ -212,7 +212,7 @@ function CreateViewComponent({
       new Set(
         initialRemix
           ? STUDIO_SETTINGS_GROUPS
-          : ["generation", "guidance", "upscale", "finishing"],
+          : ["generation", "upscale"],
       ),
   );
   const [attempted, setAttempted] = useState(false);
