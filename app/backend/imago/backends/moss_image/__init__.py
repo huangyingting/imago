@@ -50,15 +50,26 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
     foundation = plan.render.foundation
     bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
     root = Path(normalize_model_root(environment.model_root))
+    vae_name = foundation.decode_vae or foundation.vae
+    vae_path = root / "vae" / vae_name
+    int8_te = root / "text_encoders" / "qwen35_9b_int8_convrot.safetensors"
+    use_int8_te = (
+        int8_te.is_file()
+        and torch.device(environment.device).type == "cuda"
+        and torch.cuda.is_available()
+    )
+    te_path = int8_te if use_int8_te else root / "text_encoders" / foundation.text_encoder
     files = dict.fromkeys((
         *(path for component in bundle.components for path in component.paths(environment.model_root)),
         *(root / "loras" / adapter.model for adapter in foundation.static_adapters),
+        *((vae_path,) if vae_path.is_file() else ()),
+        *((int8_te,) if use_int8_te else ()),
     ))
     return MossModels(
         dit=root / bundle.component("dit").asset,
-        text_encoder=root / "text_encoders" / foundation.text_encoder,
+        text_encoder=te_path,
         tokenizer=root / bundle.component("tokenizer").asset,
-        vae=root / "vae" / foundation.vae,
+        vae=vae_path,
         adapters=tuple(
             (
                 root / "loras" / adapter.model, adapter.strength,
@@ -79,42 +90,170 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
     )
 
 
-def apply_adapter(model: nn.Module, weights: dict[str, Tensor], strength: float = 1, *, complete: bool = False) -> int:
-    """Preserve small FP32 LoRA updates without merging into BF16 weights."""
+def _read_lora_default_alpha(path: Path) -> float | None:
+    """Read optional ``ss_network_alpha`` from safetensors metadata when present."""
+    if path.suffix.lower() != ".safetensors" or not path.is_file():
+        return None
+    from safetensors import safe_open
+
+    try:
+        with safe_open(str(path), framework="pt", device="cpu") as handle:
+            meta = handle.metadata() or {}
+    except Exception:
+        return None
+    raw = meta.get("ss_network_alpha")
+    if raw is None:
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def _normalize_moss_adapter_key(key: str) -> tuple[str, str] | None:
+    """Normalize MOSS LoRA tensor keys across kohya (down/up) and PEFT (A/B) layouts."""
+    slot: str | None = None
+    stem = key
+    for suffix, mapped in (
+        (".lora_down.weight", "down"),
+        (".lora_up.weight", "up"),
+        (".lora_A.weight", "down"),
+        (".lora_B.weight", "up"),
+        (".alpha", "alpha"),
+    ):
+        if key.endswith(suffix):
+            slot = mapped
+            stem = key[: -len(suffix)]
+            break
+    if slot is None:
+        return None
+    for prefix in ("diffusion_model.", "transformer.", "model.diffusion_model."):
+        if stem.startswith(prefix):
+            stem = stem[len(prefix) :]
+            break
+    parts = stem.split(".")
+    # Accept both layers.<idx>.<proj> and layers.<idx>.proj.<proj>
+    if len(parts) == 3 and parts[0] == "layers" and parts[1].isdigit():
+        layer_idx, proj = parts[1], parts[2]
+    elif len(parts) == 4 and parts[0] == "layers" and parts[1].isdigit() and parts[2] == "proj":
+        layer_idx, proj = parts[1], parts[3]
+    else:
+        return None
+    if proj not in {"q", "k", "v", "qkv", "o", "ffn_up_gate", "ffn_down"}:
+        return None
+    return f"layers.{layer_idx}.{proj}", slot
+
+
+def apply_adapter(
+    model: nn.Module,
+    weights: dict[str, Tensor],
+    strength: float = 1,
+    *,
+    complete: bool = False,
+    default_alpha: float | None = None,
+) -> int:
+    """Preserve small FP32 LoRA updates without merging into BF16/INT8/FP8 weights.
+
+    Supports both ``lora_down/lora_up`` (lodestones DMD) and ``lora_A/lora_B``
+    (CivitAI/SimpleTuner/Spine) layouts, with or without ``.proj.``, including
+    fused ``qkv`` projections (automatically split across ``q``, ``k``, ``v``
+    or attached directly to ``_qkv_fused``).
+    """
     from ...quantization import LowRankAdapter
 
-    targets = {
-        f"diffusion_model.{name}.": module
-        for name, module in model.named_modules()
-        if name.startswith("layers.") and isinstance(module, nn.Linear)
-        and name.rsplit(".", 1)[-1] in {"q", "k", "v", "o", "ffn_up_gate", "ffn_down"}
-    }
-    suffixes = ("lora_down.weight", "lora_up.weight")
-    prefixes = {key.removesuffix("lora_down.weight") for key in weights if key.endswith("lora_down.weight")}
-    required = {prefix + suffix for prefix in prefixes for suffix in suffixes}
-    allowed = required | {prefix + "alpha" for prefix in prefixes}
-    if (
-        not prefixes or not prefixes <= targets.keys()
-        or complete and prefixes != targets.keys()
-        or not required <= weights.keys() or not weights.keys() <= allowed
-        or not math.isfinite(strength)
-    ):
+    if not math.isfinite(strength):
+        raise ValueError("MOSS adapter strength must be finite")
+
+    targets: dict[str, nn.Module] = {}
+    layer_blocks: dict[str, nn.Module] = {}
+    for name, module in model.named_modules():
+        if name.startswith("layers.") and name.count(".") == 1:
+            layer_blocks[name] = module
+        if (
+            name.startswith("layers.")
+            and hasattr(module, "weight")
+        ):
+            parts = name.split(".")
+            if len(parts) == 3 and parts[1].isdigit() and parts[2] in {"q", "k", "v", "o", "ffn_up_gate", "ffn_down"}:
+                targets[f"layers.{parts[1]}.{parts[2]}"] = module
+            elif len(parts) == 4 and parts[1].isdigit() and parts[2] == "proj" and parts[3] in {"q", "k", "v", "o", "ffn_up_gate", "ffn_down"}:
+                targets[f"layers.{parts[1]}.{parts[3]}"] = module
+
+    grouped: dict[str, dict[str, Tensor]] = {}
+    for key, tensor in weights.items():
+        parsed = _normalize_moss_adapter_key(key)
+        if parsed is None:
+            raise ValueError(f"MOSS adapter must contain matching native projection LoRA pairs (unsupported key: {key})")
+        target_key, slot = parsed
+        slot_map = grouped.setdefault(target_key, {})
+        if slot in slot_map:
+            raise ValueError(f"MOSS adapter must contain matching native projection LoRA pairs (duplicate key: {target_key}.{slot})")
+        slot_map[slot] = tensor
+
+    if not grouped:
         raise ValueError("MOSS adapter must contain matching native projection LoRA pairs")
-    prepared = []
-    for prefix in sorted(prefixes):
-        module = targets[prefix]
-        down, up = (weights[prefix + suffix] for suffix in suffixes)
-        alpha = weights.get(prefix + "alpha")
+    if complete:
+        expected_complete = {k for k in targets if not k.endswith(".qkv")}
+        if set(grouped.keys()) != expected_complete:
+            raise ValueError("MOSS adapter must contain matching native projection LoRA pairs")
+
+    prepared: list[tuple[nn.Module, Tensor, Tensor, float]] = []
+    for target_key in sorted(grouped):
+        pair = grouped[target_key]
+        if "down" not in pair or "up" not in pair:
+            raise ValueError(f"MOSS adapter must contain matching native projection LoRA pairs (missing pair for {target_key})")
+        down, up = pair["down"], pair["up"]
+        alpha_tensor = pair.get("alpha")
         if (
             down.ndim != 2 or up.ndim != 2
             or down.shape[0] < 1 or up.shape[1] != down.shape[0]
-            or (up.shape[0], down.shape[1]) != tuple(module.weight.shape)
             or not down.is_floating_point() or not up.is_floating_point()
-            or alpha is not None and (alpha.numel() != 1 or not math.isfinite(float(alpha.item())))
         ):
-            raise ValueError(f"Invalid MOSS adapter tensors for {prefix}")
-        scale = strength * (float(alpha.item()) / down.shape[0] if alpha is not None else 1)
-        prepared.append((module, down, up, scale))
+            raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
+        if alpha_tensor is not None:
+            if alpha_tensor.numel() != 1 or not math.isfinite(float(alpha_tensor.item())):
+                raise ValueError(f"Invalid MOSS adapter alpha for {target_key}")
+            alpha_val = float(alpha_tensor.item())
+            scale = strength * (alpha_val / down.shape[0])
+        elif default_alpha is not None:
+            scale = strength * (default_alpha / down.shape[0])
+        else:
+            scale = strength
+
+        layer_prefix, proj = target_key.rsplit(".", 1)
+        if proj == "qkv":
+            block = layer_blocks.get(layer_prefix)
+            if block is None:
+                raise ValueError(f"MOSS adapter targets unknown layer: {layer_prefix}")
+            fused = getattr(block, "_qkv_fused", None)
+            if fused is not None:
+                out_f = getattr(fused, "out_features", fused.weight.shape[0] if hasattr(fused, "weight") else 0)
+                in_f = getattr(fused, "in_features", fused.weight.shape[1] if hasattr(fused, "weight") else 0)
+                if (up.shape[0], down.shape[1]) != (out_f, in_f):
+                    raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
+                prepared.append((fused, down, up, scale))
+            else:
+                q_mod = targets.get(f"{layer_prefix}.q")
+                k_mod = targets.get(f"{layer_prefix}.k")
+                v_mod = targets.get(f"{layer_prefix}.v")
+                if q_mod is None or k_mod is None or v_mod is None:
+                    raise ValueError(f"MOSS adapter targets missing q/k/v in {layer_prefix}")
+                dim = q_mod.weight.shape[0] if hasattr(q_mod, "weight") else getattr(q_mod, "out_features", 0)
+                in_f = q_mod.weight.shape[1] if hasattr(q_mod, "weight") else getattr(q_mod, "in_features", 0)
+                if up.shape[0] != 3 * dim or down.shape[1] != in_f:
+                    raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
+                for idx, mod in enumerate((q_mod, k_mod, v_mod)):
+                    prepared.append((mod, down, up[idx * dim : (idx + 1) * dim].contiguous(), scale))
+        else:
+            module = targets.get(target_key)
+            if module is None:
+                raise ValueError(f"MOSS adapter targets unknown projection: {target_key}")
+            out_f = getattr(module, "out_features", module.weight.shape[0] if hasattr(module, "weight") else 0)
+            in_f = getattr(module, "in_features", module.weight.shape[1] if hasattr(module, "weight") else 0)
+            if (up.shape[0], down.shape[1]) != (out_f, in_f):
+                raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
+            prepared.append((module, down, up, scale))
 
     def forward(module, inputs, output):
         result = output.float()
@@ -123,11 +262,109 @@ def apply_adapter(model: nn.Module, weights: dict[str, Tensor], strength: float 
         return result.to(output.dtype)
 
     for module, down, up, scale in prepared:
-        if not hasattr(module, "_moss_adapters"):
-            module.add_module("_moss_adapters", nn.ModuleList())
-            module.register_forward_hook(forward)
-        module._moss_adapters.append(LowRankAdapter(down, up, scale, torch.float32, module.weight.device))
+        dev = next(
+            (t.device for t in (*module.parameters(recurse=False), *module.buffers(recurse=False))),
+            torch.device("cpu"),
+        )
+        native_adapters = getattr(module, "adapters", None)
+        if isinstance(native_adapters, nn.ModuleList):
+            # NativeFP8Linear / ConvRotInt8Linear execute self.adapters directly inside forward()
+            # so torch.compile traces them without dropping Python forward hooks.
+            adapter_dtype = getattr(module, "input_dtype", torch.float32)
+            native_adapters.append(LowRankAdapter(down, up, scale, adapter_dtype, dev))
+        else:
+            if not hasattr(module, "_moss_adapters"):
+                module.add_module("_moss_adapters", nn.ModuleList())
+                module.register_forward_hook(forward)
+            module._moss_adapters.append(LowRankAdapter(down, up, scale, torch.float32, dev))
     return len(prepared)
+
+
+def load_flux2_vae(path: Path, device: str) -> Any:
+    """Load either a Diffusers ``AutoencoderKLFlux2`` directory or a single-file BFL ``flux2-vae.safetensors``."""
+    from diffusers import AutoencoderKLFlux2
+
+    if path.is_dir():
+        return AutoencoderKLFlux2.from_pretrained(
+            path, torch_dtype=torch.float32, local_files_only=True,
+        ).eval().requires_grad_(False).to(device)
+
+    from diffusers.loaders.single_file_utils import convert_ldm_vae_checkpoint
+    from safetensors.torch import load_file
+
+    raw = load_file(str(path))
+    vae = AutoencoderKLFlux2(
+        in_channels=3,
+        out_channels=3,
+        down_block_types=("DownEncoderBlock2D",) * 4,
+        up_block_types=("UpDecoderBlock2D",) * 4,
+        block_out_channels=(128, 256, 512, 512),
+        layers_per_block=2,
+        act_fn="silu",
+        latent_channels=32,
+        norm_num_groups=32,
+        sample_size=1024,
+        use_quant_conv=True,
+        use_post_quant_conv=True,
+        mid_block_add_attention=True,
+        batch_norm_eps=1e-4,
+        batch_norm_momentum=0.1,
+        patch_size=(2, 2),
+    )
+    converted = convert_ldm_vae_checkpoint(raw, vae.config)
+    for key, tensor in raw.items():
+        if key.startswith("bn."):
+            converted[key] = tensor
+        elif key.startswith("encoder.quant_conv."):
+            converted[key.removeprefix("encoder.")] = tensor
+        elif key.startswith("decoder.post_quant_conv."):
+            converted[key.removeprefix("decoder.")] = tensor
+    target_sd = vae.state_dict()
+    for key in list(converted):
+        if key in target_sd and converted[key].ndim == 4 and target_sd[key].ndim == 2:
+            converted[key] = converted[key].squeeze(-1).squeeze(-1)
+    vae.load_state_dict(converted, strict=True)
+    return vae.to(device=device, dtype=torch.float32).eval().requires_grad_(False)
+
+
+def _load_int8_qwen35_text_encoder(
+    weights_path: Path,
+    config_dir: Path,
+    device: str,
+    dtype: torch.dtype,
+) -> nn.Module:
+    """Load single-file ConvRot INT8 Qwen3.5-9B text encoder (~8.35 GiB VRAM on CUDA)."""
+    import json
+    from safetensors.torch import load_file
+    from transformers import AutoConfig, AutoModel
+
+    from ...int8 import ConvRotInt8Linear, ConvRotSpec
+
+    cfg = AutoConfig.from_pretrained(config_dir, local_files_only=True, trust_remote_code=False)
+    with torch.device("meta"):
+        model = AutoModel.from_config(cfg)
+    raw = load_file(str(weights_path))
+    # Drop vision tower keys — MOSS text encoding only uses language_model.
+    for key in [k for k in raw if k.startswith("visual.")]:
+        raw.pop(key)
+    q_prefixes = sorted({k[:-len(".comfy_quant")] for k in raw if k.endswith(".comfy_quant")})
+    for prefix in q_prefixes:
+        parent_name, _, leaf = prefix.rpartition(".")
+        parent = model.get_submodule(parent_name) if parent_name else model
+        w = raw.pop(prefix + ".weight").to(device)
+        scale = raw.pop(prefix + ".weight_scale").to(device)
+        meta_bytes = bytes(raw.pop(prefix + ".comfy_quant").tolist()).decode()
+        group_size = int(json.loads(meta_bytes).get("convrot_groupsize", 256))
+        bias = raw.pop(prefix + ".bias", None)
+        setattr(parent, leaf, ConvRotInt8Linear(w, ConvRotSpec(scale=scale, group_size=group_size), dtype, bias))
+    model.load_state_dict(raw, strict=False, assign=True)
+    del raw
+    if hasattr(model, "language_model") and hasattr(model.language_model, "rotary_emb"):
+        rot_cls = type(model.language_model.rotary_emb)
+        model.language_model.rotary_emb = rot_cls(config=cfg.text_config).to(device)
+    if hasattr(model, "visual"):
+        model.visual = None
+    return model.to(device).eval().requires_grad_(False)
 
 
 class MossRuntime:
@@ -154,10 +391,18 @@ class MossRuntime:
                     model = MOSSImageTransformer.from_pretrained(
                         self.models.dit, torch_dtype=self.models.dtype, local_files_only=True,
                     ).eval().requires_grad_(False).to(self.models.device)
+            loaded_adapters = []
+            uses_split_qkv = False
             for path, strength, managed in self.models.adapters:
                 with performance.PERFORMANCE.measure("model_load", "moss_image:adapter", model=path.name):
-                    count = apply_adapter(model, load_lora_file(str(path)), strength, complete=managed)
-                logger.info("MOSS: attached %d unmerged FP32 projections from %s", count, path)
+                    w = load_lora_file(str(path))
+                    default_alpha = _read_lora_default_alpha(path)
+                if any(
+                    (_normalize_moss_adapter_key(k) or ("", ""))[0].rsplit(".", 1)[-1] in {"q", "k", "v"}
+                    for k in w
+                ):
+                    uses_split_qkv = True
+                loaded_adapters.append((path, w, strength, managed, default_alpha))
             if (
                 self.models.acceleration_mode == "turbo"
                 and not (
@@ -179,7 +424,16 @@ class MossRuntime:
                             converted,
                         )
             accel.tune_backends()
-            if hasattr(model, "optimize_for_inference"):
+            if not uses_split_qkv and hasattr(model, "optimize_for_inference"):
+                model.optimize_for_inference(
+                    int8_turbo=self.models.acceleration_mode == "turbo",
+                )
+            for path, w, strength, managed, default_alpha in loaded_adapters:
+                count = apply_adapter(
+                    model, w, strength, complete=managed, default_alpha=default_alpha,
+                )
+                logger.info("MOSS: attached %d unmerged FP32 projections from %s", count, path)
+            if uses_split_qkv and hasattr(model, "optimize_for_inference"):
                 model.optimize_for_inference(
                     int8_turbo=self.models.acceleration_mode == "turbo",
                 )
@@ -197,10 +451,20 @@ class MossRuntime:
                 self._tokenizer = AutoTokenizer.from_pretrained(
                     self.models.tokenizer, local_files_only=True, trust_remote_code=False,
                 )
-                self._text_encoder = AutoModel.from_pretrained(
-                    self.models.text_encoder, dtype=self.models.dtype,
-                    local_files_only=True, trust_remote_code=False,
-                ).eval().requires_grad_(False).to(self.models.device)
+                if self.models.text_encoder.is_file():
+                    config_dir = self.models.text_encoder.parent / "moss_image_qwen35_9b"
+                    self._text_encoder = _load_int8_qwen35_text_encoder(
+                        self.models.text_encoder,
+                        config_dir,
+                        self.models.device,
+                        self.models.dtype,
+                    )
+                    logger.info("MOSS: loaded INT8 ConvRot Qwen3.5-9B text encoder (%s)", self.models.text_encoder.name)
+                else:
+                    self._text_encoder = AutoModel.from_pretrained(
+                        self.models.text_encoder, dtype=self.models.dtype,
+                        local_files_only=True, trust_remote_code=False,
+                    ).eval().requires_grad_(False).to(self.models.device)
         formatted = self._tokenizer.apply_chat_template(
             [{"role": "user", "content": prompt}], tokenize=False,
             add_generation_prompt=True, enable_thinking=True,
@@ -208,7 +472,12 @@ class MossRuntime:
         inputs = self._tokenizer(formatted, return_tensors="pt")
         if inputs.input_ids.shape[1] > 4096:
             raise ValueError("MOSS prompt exceeds 4096 tokens including the chat template")
-        return self._text_encoder(
+        runner = (
+            self._text_encoder.language_model
+            if getattr(self._text_encoder, "visual", True) is None and hasattr(self._text_encoder, "language_model")
+            else self._text_encoder
+        )
+        return runner(
             **inputs.to(self.models.device), use_cache=False, return_dict=True,
         ).last_hidden_state
 
@@ -303,27 +572,92 @@ class MossRuntime:
             else:
                 raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
             sigmas = sigmas.to(self.models.device)
+            num_steps = len(sigmas) - 1
+            use_spectrum = (
+                self.models.acceleration_mode == "turbo"
+                and not self.models.dmd
+                and num_steps >= 10
+            )
             if sampler == "euler":
-                for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
-                    noise = noise + (next_sigma - sigma) * velocity(noise, sigma)
+                dit = self.dit
+                if use_spectrum and hasattr(dit, "forward_features") and hasattr(dit, "forward_head"):
+                    from .spectrum import AdaptiveSpectrumSchedule, ChebyshevFeatureForecaster, SpectrumConfig
+
+                    spec_cfg = SpectrumConfig()
+                    sched = AdaptiveSpectrumSchedule(num_steps, spec_cfg, er_sde=False)
+                    pos_fc = ChebyshevFeatureForecaster(spec_cfg)
+                    neg_fc = ChebyshevFeatureForecaster(spec_cfg) if cfg != 1 else None
+                    pending_pos: Tensor | None = None
+                    prepare = getattr(dit, "prepare_conditioning", None)
+                    pos_prep = prepare(positive, height // 16, width // 16) if callable(prepare) else None
+                    neg_prep = (
+                        prepare(negative, height // 16, width // 16)
+                        if callable(prepare) and cfg != 1 and negative is not None else None
+                    )
+                    for step_idx, (sigma, next_sigma) in enumerate(zip(sigmas[:-1], sigmas[1:])):
+                        t = sigma * 1000
+                        if sched.is_forecast(step_idx, anchors_ready=pos_fc.can_forecast()):
+                            sched.mark_forecast()
+                            pred_pos_h = pos_fc.predict(step_idx)
+                            pending_pos = pred_pos_h
+                            pred = dit.forward_head(pred_pos_h, t, height // 16, width // 16).float()
+                            if cfg != 1 and neg_fc is not None:
+                                pred_neg_h = neg_fc.predict(step_idx)
+                                uncond = dit.forward_head(pred_neg_h, t, height // 16, width // 16).float()
+                                pred = uncond + cfg * (pred - uncond)
+                        else:
+                            sched.mark_actual()
+                            pred, pos_h = dit.forward_features(
+                                noise, t, positive, prepared=pos_prep,
+                            )
+                            pred = pred.float()
+                            if pending_pos is not None and pos_fc.can_forecast():
+                                sched.observe_drift(pos_fc.predict(step_idx), pos_h)
+                                pending_pos = None
+                            pos_fc.record(step_idx, pos_h)
+                            if cfg != 1 and neg_fc is not None:
+                                uncond, neg_h = dit.forward_features(
+                                    noise, t, negative,
+                                    skip_layers=skip_layers_for(sigma),
+                                    prepared=neg_prep,
+                                )
+                                uncond = uncond.float()
+                                neg_fc.record(step_idx, neg_h)
+                                pred = uncond + cfg * (pred - uncond)
+                        noise = noise + (next_sigma - sigma) * pred
+                    logger.info(
+                        "MOSS Spectrum (euler): %d actual / %d forecast steps (total %d)",
+                        sched.actual_steps, sched.forecast_steps, num_steps,
+                    )
+                else:
+                    for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
+                        noise = noise + (next_sigma - sigma) * velocity(noise, sigma)
             else:
                 from ... import sampling
 
+                extra = {}
+                if use_spectrum and sampler == "er_sde":
+                    from .spectrum import ErSdeSpectrumBridge
+
+                    bridge = ErSdeSpectrumBridge(num_steps)
+                    extra["spectrum_bridge"] = bridge
                 noise = sampling.sample(
                     velocity, noise, torch.zeros_like(noise), sigmas, sampler,
-                    model_sampling, seed=seed,
+                    model_sampling, seed=seed, **extra,
                 )
+                if "spectrum_bridge" in extra:
+                    s = extra["spectrum_bridge"].schedule
+                    logger.info(
+                        "MOSS Spectrum (er_sde): %d actual / %d forecast steps (total %d)",
+                        s.actual_steps, s.forecast_steps, num_steps,
+                    )
         return noise
 
     @torch.inference_mode()
     def decode(self, noise: Tensor) -> Tensor:
         if self._vae is None:
-            from diffusers import AutoencoderKLFlux2
-
             with performance.PERFORMANCE.measure("model_load", "moss_image:vae", model=self.models.vae.name):
-                vae = AutoencoderKLFlux2.from_pretrained(
-                    self.models.vae, torch_dtype=torch.float32, local_files_only=True,
-                ).eval().requires_grad_(False).to(self.models.device)
+                vae = load_flux2_vae(self.models.vae, self.models.device)
                 vae.enable_tiling()
                 if torch.device(self.models.device).type == "cuda":
                     accel.tune_backends()
@@ -395,15 +729,33 @@ class MossRuntime:
                 sampling.calculate_sigmas(model_sampling, item.scheduler, item.steps),
                 item.start_step, item.end_step, item.force_full_denoise,
             )
+            num_pass_steps = len(sigmas) - 1
+            extra = {}
+            if (
+                self.models.acceleration_mode == "turbo"
+                and not self.models.dmd
+                and item.sampler == "er_sde"
+                and num_pass_steps >= 10
+            ):
+                from .spectrum import ErSdeSpectrumBridge
+
+                extra["spectrum_bridge"] = ErSdeSpectrumBridge(num_pass_steps)
             logger.info(
-                "MOSS two-pass %s: %d steps @ %dx%d, %s/%s, seed=%d",
-                item.pass_id, len(sigmas) - 1, item.width, item.height,
+                "MOSS two-pass %s: %d steps @ %dx%d, %s/%s, seed=%d%s",
+                item.pass_id, num_pass_steps, item.width, item.height,
                 item.sampler, item.scheduler, pass_seed,
+                " (Spectrum)" if extra else "",
             )
             latent = sampling.sample(
                 velocity, noise, latent, sigmas, item.sampler, model_sampling,
-                seed=pass_seed,
+                seed=pass_seed, **extra,
             )
+            if "spectrum_bridge" in extra:
+                s = extra["spectrum_bridge"].schedule
+                logger.info(
+                    "MOSS Spectrum (%s): %d actual / %d forecast steps (total %d)",
+                    item.pass_id, s.actual_steps, s.forecast_steps, num_pass_steps,
+                )
         if latent is None:
             raise ValueError("MOSS two-pass sampling requires planned denoising passes")
         return latent
@@ -515,7 +867,7 @@ class MossBackend:
 
             denoise = (plan or resolve_execution_plan(cfg)).render.denoise
             protocol["passes"] = [item.as_json() for item in denoise.passes]
-            protocol["latent_upscale"] = {"method": "bicubic", "scale": 2}
+            protocol["latent_upscale"] = {"method": "bicubic", "scale": 1.5}
         if self.descriptor.variant == "dmd":
             protocol["distillation"] = {
                 "repo": "lodestones/MOSS-Image-SFT-8-steps-dmd",
@@ -526,26 +878,37 @@ class MossBackend:
                 "dtype": "float32",
                 "merged": False,
             }
+        decode_vae_name = (
+            plan.render.foundation.decode_vae
+            if plan is not None
+            else cfg.decode_vae_name or bundle.component("vae").name
+        )
         return {
             "models": {
                 "diffusion": bundle.model,
                 "text_encoder": bundle.component("text_encoder").name,
                 "vae": bundle.component("vae").name,
-                "decode_vae": bundle.component("vae").name,
+                "decode_vae": decode_vae_name,
             },
             "base": {"moss_image": protocol},
         }
 
     def asset_files(self, environment: RuntimeEnvironment, request: WorkflowConfig, plan: ExecutionPlan) -> tuple[Path, ...]:
+        del request
+        models = model_config(environment, plan)
         foundation = plan.render.foundation
         bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
-        return tuple(dict.fromkeys((
-            *(path for c in bundle.components for path in c.paths(environment.model_root)),
-            *(
-                Path(normalize_model_root(environment.model_root)) / "loras" / a.model
-                for a in plan.render.foundation.static_adapters
-            ),
-        )))
+        files: list[Path] = []
+        for component in bundle.components:
+            if component.role == "text_encoder" and models.text_encoder.is_file():
+                files.append(models.text_encoder)
+            elif component.role == "vae" and models.vae.is_file():
+                files.append(models.vae)
+            else:
+                files.extend(component.paths(environment.model_root))
+        for adapter in foundation.static_adapters:
+            files.append(Path(normalize_model_root(environment.model_root)) / "loras" / adapter.model)
+        return tuple(dict.fromkeys(files))
 
     def image_working_bytes(self, request: WorkflowConfig, plan: ExecutionPlan) -> int:
         width, height = request.resolve_size()
@@ -557,7 +920,10 @@ class MossBackend:
         models = model_config(environment, plan)
         assets = self.asset_files(environment, request, plan)
         adapter_paths = {path for path, _strength, _managed in models.adapters}
-        fp32_files = {path for path in assets if path.parent == models.vae or path in adapter_paths}
+        fp32_files = {
+            path for path in assets
+            if path == models.vae or path.parent == models.vae or path in adapter_paths
+        }
         regular = weights_reservation(
             self.descriptor.backend_id, environment,
             tuple(("model", path) for path in assets if path not in fp32_files),
@@ -584,8 +950,55 @@ class MossBackend:
         models = model_config(environment, plan)
         with self._lock:
             if self._runtime is None or self._models != models:
-                self.release()
-                self._runtime = self.runtime_factory(models)
+                prev_rt, prev_models = self._runtime, self._models
+                reused_te = (
+                    prev_rt is not None
+                    and prev_models is not None
+                    and prev_models.text_encoder == models.text_encoder
+                    and prev_models.tokenizer == models.tokenizer
+                    and prev_models.device == models.device
+                    and prev_models.dtype == models.dtype
+                    and prev_rt._text_encoder is not None
+                )
+                reused_vae = (
+                    prev_rt is not None
+                    and prev_models is not None
+                    and prev_models.vae == models.vae
+                    and prev_models.device == models.device
+                    and prev_rt._vae is not None
+                )
+                reused_dit = (
+                    prev_rt is not None
+                    and prev_models is not None
+                    and prev_models.dit == models.dit
+                    and prev_models.adapters == models.adapters
+                    and prev_models.device == models.device
+                    and prev_models.dtype == models.dtype
+                    and prev_models.int8_backend == models.int8_backend
+                    and prev_models.fp8_backend == models.fp8_backend
+                    and prev_models.acceleration_mode == models.acceleration_mode
+                    and prev_rt._dit is not None
+                )
+                saved_te = (prev_rt._text_encoder, prev_rt._tokenizer) if reused_te else (None, None)
+                saved_vae = prev_rt._vae if reused_vae else None
+                saved_dit = prev_rt._dit if reused_dit else None
+                if prev_rt is not None:
+                    if reused_te:
+                        prev_rt._text_encoder = prev_rt._tokenizer = None
+                    if reused_vae:
+                        prev_rt._vae = None
+                    if reused_dit:
+                        prev_rt._dit = None
+                    prev_rt.release()
+                self.residency.forget_owner(self.descriptor.backend_id)
+                gc.collect()
+                if torch.cuda.is_available() and not (reused_te and reused_vae and reused_dit):
+                    torch.cuda.empty_cache()
+                new_rt = self.runtime_factory(models)
+                new_rt._text_encoder, new_rt._tokenizer = saved_te
+                new_rt._vae = saved_vae
+                new_rt._dit = saved_dit
+                self._runtime = new_rt
                 self._models = models
             runtime = self._runtime
             for role in ("dit", "text_encoder", "vae"):

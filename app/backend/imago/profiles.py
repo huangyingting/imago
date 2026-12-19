@@ -214,7 +214,7 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
         1: BaseProfile(
             name="moss-image-sft-two-pass",
             revision=1,
-            description="Experimental two-pass MOSS ER-SDE with 2x latent refinement",
+            description="Experimental two-pass MOSS V5 ER-SDE with 1.5x latent refinement",
             values={
                 **_BASE_VALUES,
                 "dit-model": "moss_image_sft",
@@ -224,7 +224,7 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
                 "steps": 25,
                 "cfg": 3.0,
                 "sampler": "er_sde",
-                "scheduler": "beta",
+                "scheduler": "simple",
                 "loras": [],
             },
         ),

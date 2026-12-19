@@ -73,7 +73,11 @@ export function GenerationControls({
   const maximumSteps = fixedSteps ?? (policy?.steps_max ?? (fullStepRange ? MAX_STEPS : MAX_COMPOSER_STEPS));
   const samplingLocked = fixedMode !== null || fixedSteps != null;
   const modelChoices = options?.models ?? [];
-  const decodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
+  const rawDecodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
+  const decodeVaeChoices =
+    backend?.family === "moss_image"
+      ? rawDecodeVaeChoices.filter((name) => name.toLowerCase().includes("flux2"))
+      : rawDecodeVaeChoices;
   const modelHint = options
     ? c(modelChoices.length === 1
       ? "{count} base model is available on this machine."

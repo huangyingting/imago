@@ -1633,11 +1633,37 @@ function CreateViewComponent({
     setSubmitError(null);
   };
 
+  const compatibleLoraCollections = useMemo(() => {
+    const raw = options?.lora_collections ?? [];
+    const families = selectedBackend?.lora_families;
+    if (!families || families.length === 0) return raw;
+    const allowed = new Set(families);
+    return raw
+      .map((collection) => ({
+        ...collection,
+        items: collection.items.filter((item) => {
+          const compat = item.compatibility ?? {};
+          const declared: string[] = [];
+          for (const key of ["families", "base_models", "backends"] as const) {
+            const val = compat[key];
+            if (Array.isArray(val)) {
+              for (const entry of val) {
+                if (typeof entry === "string") declared.push(entry);
+              }
+            }
+          }
+          const targets = declared.length > 0 ? declared : ["krea2"];
+          return targets.some((family) => allowed.has(family));
+        }),
+      }))
+      .filter((collection) => collection.items.length > 0);
+  }, [options?.lora_collections, selectedBackend?.lora_families]);
+
   const stack = values.loras;
   const loraCatalog = useMemo(
     () =>
-      createLocalizedLoraCatalog(options?.lora_collections ?? [], locale),
-    [options?.lora_collections, locale],
+      createLocalizedLoraCatalog(compatibleLoraCollections, locale),
+    [compatibleLoraCollections, locale],
   );
   const {
     itemsByPath: semanticItemsByPath,

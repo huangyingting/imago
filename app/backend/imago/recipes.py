@@ -197,7 +197,7 @@ def normalize_settings(
                 "params.negative_guidance_strength requires a negative prompt"
             )
     normalized = parsed.as_json()
-    if parsed.decode_vae is None and supports_decode_vae:
+    if parsed.decode_vae is None and supports_decode_vae and backend.backend_id == "krea2":
         decode_vae = inherited.decode_vae_name or inherited.vae_name
         parsed = replace(parsed, decode_vae=decode_vae)
         normalized["decode_vae"] = decode_vae

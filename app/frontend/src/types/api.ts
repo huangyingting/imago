@@ -451,6 +451,7 @@ export interface ModelBackend {
   edit_mask?: boolean;
   edit_preserve_unedited?: boolean;
   render_stages?: string[];
+  lora_families?: string[];
   lora_formats: string[];
   sizes?: SizePresetOption[];
   resolution: {
