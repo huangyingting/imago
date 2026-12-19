@@ -737,11 +737,8 @@ def test_workflow_defaults_match_the_json():
     assert cfg.color_match_strength == pytest.approx(0.22)
     assert not cfg.run_color_match
     assert cfg.blend_factor == pytest.approx(0.4)
-    assert cfg.blend_upscale_model_name == "4xNomosWebPhoto_RealPLKSR.pth"
-    assert (
-        cfg.blend_refiner_model_name
-        == "1xSkinContrast-SuperUltraCompact.pth"
-    )
+    assert cfg.blend_upscale_model_name == "4x-UltraSharpV2_Lite.pth"
+    assert cfg.blend_refiner_model_name is None
     assert cfg.seedvr2.resolution == 4096 and cfg.seedvr2.max_resolution == 4096
     assert cfg.seedvr2.seed == 1234567892
     assert cfg.seedvr2.color_correction == "lab"

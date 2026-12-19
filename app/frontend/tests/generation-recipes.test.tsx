@@ -1550,4 +1550,95 @@ describe("Studio recipes", () => {
     ).toBe("Keep this composition");
     harness.unmount();
   });
+
+  it("clears Modified after saving when the server normalizes fields or omits standard workflow", async () => {
+    const update = vi.spyOn(api, "updateRecipe").mockResolvedValue({
+      recipe: {
+        ...RECIPE,
+        params: {
+          ...RECIPE.params,
+          steps: 9,
+          cfg: 1,
+          negative_prompt: "text",
+        },
+      },
+    });
+    const { harness } = await mount();
+    await chooseRecipe(harness);
+    await openSection(harness, "settings-generation");
+    await harness.act(() => {
+      setNativeValue(
+        harness.container.querySelector<HTMLTextAreaElement>("#prompt")!,
+        "Keep my prompt intact",
+      );
+      setNativeValue(
+        harness.container.querySelector<HTMLInputElement>("#steps")!,
+        "9",
+      );
+      setNativeValue(
+        harness.container.querySelector<HTMLInputElement>("#cfg")!,
+        "1.0",
+      );
+    });
+    await openSection(harness, "settings-negative");
+    await harness.act(() => {
+      setNativeValue(
+        harness.container.querySelector<HTMLTextAreaElement>("#negative-prompt")!,
+        "text   ",
+      );
+    });
+    expect(harness.container.textContent).toContain("Modified");
+
+    await harness.act(async () => {
+      button(harness.container, "Save changes").click();
+      await Promise.resolve();
+    });
+
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(harness.container.querySelector(".recipe-bar__state.is-dirty"))
+      .toBeNull();
+    expect(harness.container.textContent).not.toContain("Modified");
+    expect(
+      harness.container.querySelector<HTMLTextAreaElement>("#prompt")?.value,
+    ).toBe("Keep my prompt intact");
+    expect(
+      harness.container.querySelector<HTMLInputElement>("#cfg")?.value,
+    ).toBe("1");
+    harness.unmount();
+  });
+
+  it("expands a collapsed pipeline disclosure and focuses the invalid field on Save changes", async () => {
+    const update = vi.spyOn(api, "updateRecipe").mockResolvedValue({
+      recipe: RECIPE,
+    });
+    const { harness } = await mount();
+    await chooseRecipe(harness);
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>("#seedvr2-settings-toggle")?.click();
+    });
+    const seedvr2Seed = harness.container.querySelector<HTMLInputElement>("#seedvr2-seed")!;
+    await harness.act(() => {
+      setNativeValue(seedvr2Seed, "not-a-seed");
+    });
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>("#seedvr2-settings-toggle")?.click();
+    });
+    expect(
+      harness.container.querySelector("#seedvr2-settings")?.hasAttribute("hidden"),
+    ).toBe(true);
+
+    await harness.act(async () => {
+      button(harness.container, "Save changes").click();
+      await new Promise((resolve) => window.requestAnimationFrame(resolve));
+    });
+
+    expect(update).not.toHaveBeenCalled();
+    expect(
+      harness.container.querySelector("#seedvr2-settings")?.hasAttribute("hidden"),
+    ).toBe(false);
+    const reopenedSeed = harness.container.querySelector<HTMLInputElement>("#seedvr2-seed");
+    expect(reopenedSeed?.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(reopenedSeed);
+    harness.unmount();
+  });
 });

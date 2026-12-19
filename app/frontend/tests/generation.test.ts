@@ -34,7 +34,7 @@ const COMPLETE_FORM = {
 const EXPECTED_ENHANCEMENT = {
   model_upscale: {
     enabled: false,
-    model: "4xNomosWebPhoto_RealPLKSR.pth",
+    model: "4x-UltraSharpV2_Lite.pth",
     resolution: 4096,
   },
   dlss5: {
@@ -45,7 +45,8 @@ const EXPECTED_ENHANCEMENT = {
   revision: 1,
   tiled_redraw: {
     enabled: false,
-    upscale_model: "4xNomosWebPhoto_RealPLKSR.pth",
+    model: null,
+    upscale_model: "4x-UltraSharpV2_Lite.pth",
     upscale_by: 2,
     steps: 2,
     sampler: "euler",
@@ -69,8 +70,8 @@ const EXPECTED_ENHANCEMENT = {
   },
   blend: {
     enabled: true,
-    upscale_model: "4xNomosWebPhoto_RealPLKSR.pth",
-    refiner_model: "1xSkinContrast-SuperUltraCompact.pth",
+    upscale_model: "4x-UltraSharpV2_Lite.pth",
+    refiner_model: null,
     factor: 0.4,
     mode: "normal",
   },
@@ -1878,5 +1879,30 @@ describe("validateGenerationSettings", () => {
       sampler: expect.any(String),
       scheduler: expect.any(String),
     });
+  });
+
+  it("allows MOSS base renders with an explicit cross-model Z-Image refiner", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "Editorial portrait in soft window light",
+      model: "moss_image_sft",
+      decodeVae: "",
+      steps: "50",
+      cfg: "3",
+      sampler: "euler",
+      scheduler: "moss",
+      width: "1024",
+      height: "1024",
+      loras: [],
+      tiledRedrawEnabled: true,
+      tiledRedrawModel: "z_image_turbo_bf16.safetensors",
+      tiledRedrawSteps: "9",
+      tiledRedrawDenoise: "0.35",
+    });
+
+    expect(result.errors).toEqual({});
+    expect(result.payload?.enhancement?.tiled_redraw.model).toBe(
+      "z_image_turbo_bf16.safetensors",
+    );
   });
 });

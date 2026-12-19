@@ -211,11 +211,36 @@ const OPTIONS: ComposerOptions = {
       },
     ],
     upscale_models: [
+      "4x-UltraSharpV2_Lite.pth",
+      "4xFaceUpDAT.pth",
       "4xNomosWebPhoto_RealPLKSR.pth",
       "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
       "1xSkinContrast-SuperUltraCompact.pth",
     ],
     refiner_models: ["1xSkinContrast-SuperUltraCompact.pth"],
+    blend_presets: [
+      {
+        id: "fast-natural-skin",
+        label: "Fast natural skin",
+        description: "Fastest (~1–2s), natural skin pores, no stripes or color shift.",
+        upscale_model: "4x-UltraSharpV2_Lite.pth",
+        refiner_model: null,
+      },
+      {
+        id: "portrait-filmic",
+        label: "Portrait filmic skin",
+        description: "Dedicated portrait model for soft, filmic human skin (~20s).",
+        upscale_model: "4xFaceUpDAT.pth",
+        refiner_model: null,
+      },
+      {
+        id: "archival-fidelity",
+        label: "Archival fidelity (SwinIR)",
+        description: "Non-GAN reconstruction for maximum source fidelity (~22s).",
+        upscale_model: "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
+        refiner_model: null,
+      },
+    ],
     upscale_model_options: [
       {
         id: "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
@@ -2474,13 +2499,32 @@ describe("Configuration sections", () => {
     await harness.act(() => { if (factor) setNativeValue(factor, "0.4"); });
     expect(harness.container.querySelector("#pipeline-preset")?.textContent).toContain("SeedVR2 + Blend");
     await harness.act(() => { if (factor) setNativeValue(factor, "0.65"); });
+    expect(harness.container.querySelector("#blend-mode")).toBeNull();
+    await openMenu(harness, "blend-preset");
+    expect(menuOptions().some((item) => item.includes("Fast natural skin"))).toBe(true);
+    expect(menuOptions().some((item) => item.includes("Portrait filmic skin"))).toBe(true);
+    await chooseOption(harness, "Portrait filmic skin");
     await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#blend-models-toggle")?.click());
     await openMenu(harness, "blend-refiner-model");
     expect(menuOptions()).toContain("1xSkinContrast-SuperUltraCompact.pth");
     expect(menuOptions().some((option) => option.includes("4xNomosWebPhoto"))).toBe(false);
+    await chooseOption(harness, "1xSkinContrast-SuperUltraCompact.pth");
+    expect(harness.container.querySelector("#blend-preset")?.textContent).toContain("Custom");
+    await openMenu(harness, "blend-refiner-model");
     await chooseOption(harness, "None");
+    expect(harness.container.querySelector("#blend-preset")?.textContent).toContain("Portrait filmic skin");
     await promptAndSubmit(harness);
-    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({ preset: "seedvr2-blend", revision: 1, blend: { enabled: true, factor: 0.65, refiner_model: null } });
+    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
+      preset: "seedvr2-blend",
+      revision: 1,
+      blend: {
+        enabled: true,
+        upscale_model: "4xFaceUpDAT.pth",
+        refiner_model: null,
+        factor: 0.65,
+        mode: "normal",
+      },
+    });
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-seedvr2")?.click());
     expect(harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.checked).toBe(false);
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-blend")?.click());
@@ -2509,13 +2553,13 @@ describe("Configuration sections", () => {
 
   it("keeps expanded stage controls across section toggles and remounts", async () => {
     const harness = await mount();
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#blend-models-toggle")?.click());
+    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#seedvr2-settings-toggle")?.click());
     await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-upscale-heading button")?.click());
     await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-upscale-heading button")?.click());
-    expect(harness.container.querySelector("#blend-models-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    expect(harness.container.querySelector("#seedvr2-settings-toggle")?.getAttribute("aria-expanded")).toBe("true");
     harness.unmount();
     const next = await mount();
-    expect(next.container.querySelector("#blend-models-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    expect(next.container.querySelector("#seedvr2-settings-toggle")?.getAttribute("aria-expanded")).toBe("true");
     next.unmount();
   });
 
@@ -2878,6 +2922,103 @@ describe("Configuration sections", () => {
     expect(harness.container.querySelector("#settings-generation-heading")?.textContent)
       .toContain("CFG 1");
     expect(harness.container.querySelector("#cfg")).toBeNull();
+    harness.unmount();
+  });
+
+  it("exposes top-level refine model and strength controls driven by backend refine_defaults", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const customDefaults = {
+      ...DEFAULTS,
+      options: {
+        ...DEFAULTS.options,
+        models: [
+          ...DEFAULTS.options.models,
+          "alt_refiner_v1.safetensors",
+        ],
+        model_backends: {
+          ...DEFAULTS.options.model_backends,
+          "alt_refiner_v1.safetensors": {
+            id: "alt_refiner",
+            family: "alt_refiner",
+            variant: "turbo",
+            display_name: "Alt Refiner",
+            tasks: ["text_to_image", "refine"],
+            capabilities: [
+              "conditioning.text",
+              "denoise.alt",
+              "guidance.none",
+              "finish.tiled-redraw",
+              "finish.color-match",
+              "finish.seedvr2",
+              "finish.blend",
+            ],
+            guidance_modes: ["none"],
+            backend_params: ["model", "steps", "seed", "cfg"],
+            samplers: ["euler" as const],
+            schedulers: ["simple" as const],
+            default_sampler: "euler" as const,
+            default_scheduler: "simple" as const,
+            lora_formats: [],
+            default_steps: 9,
+            default_cfg: 1,
+            resolution: { multiple: 16, max_dimension: 4096, max_pixels: 16777216 },
+            refine_defaults: {
+              steps: 9,
+              denoise: 0.35,
+              sampler: "euler",
+              scheduler: "simple",
+              upscale_by: 1.5,
+              large_canvas_upscale_by: 1.0,
+              large_canvas_threshold: 1536,
+              color_match: true,
+            },
+          },
+        },
+        enhancement: {
+          ...DEFAULTS.options.enhancement!,
+          refinement_models: [
+            "moodyKrea2Mix_v50BF16.safetensors",
+            "alt_refiner_v1.safetensors",
+          ],
+        },
+      },
+    };
+    const harness = await mount(customDefaults);
+
+    await harness.act(() => {
+      harness.container.querySelector<HTMLInputElement>("#pipeline-tiled-redraw")?.click();
+    });
+    expect(harness.container.querySelector("#pipeline-redraw-controls")).not.toBeNull();
+    expect(harness.container.querySelector("#tiled-redraw-refine-model")).not.toBeNull();
+    expect(harness.container.querySelector("#tiled-redraw-denoise")).not.toBeNull();
+    expect(
+      harness.container.querySelector<HTMLElement>("#tiled-redraw-settings")?.hidden,
+    ).toBe(true);
+
+    await openMenu(harness, "tiled-redraw-refine-model");
+    await chooseOption(harness, "alt_refiner_v1.safetensors");
+    await promptAndSubmit(harness);
+
+    expect(submit.mock.calls[0]?.[0]?.enhancement?.tiled_redraw).toMatchObject({
+      enabled: true,
+      model: "alt_refiner_v1.safetensors",
+      steps: 9,
+      denoise: 0.35,
+      upscale_by: 1,
+    });
+    expect(submit.mock.calls[0]?.[0]?.enhancement?.color_match.enabled).toBe(true);
+    const phases = [...harness.container.querySelectorAll<HTMLElement>(".settings-phase-label")]
+      .map((node) => node.dataset.phase);
+    expect(phases).toEqual(["phase-base", "phase-style", "phase-pipeline", "phase-finishing"]);
+    const flowText = harness.container.querySelector("#pipeline-flow-summary")?.textContent ?? "";
+    expect(flowText).toContain("Base");
+    expect(flowText).toContain("Refine");
+    expect(flowText).toContain("Alt Refiner");
+    expect(flowText).toContain("35%");
+    expect(flowText).toContain("ColorMatch");
+    expect(flowText).toContain("SeedVR2");
+    expect(flowText).toContain("Blend");
     harness.unmount();
   });
 });
