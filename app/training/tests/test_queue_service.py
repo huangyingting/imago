@@ -29,12 +29,12 @@ class QueueServiceTests(unittest.TestCase):
             path = root / "queue.toml"
             path.write_text(
                 auto_queue.config_template("trainer")
-                .replace("/data/imago-training/inbox", str(root / "inbox"))
-                .replace("/data/imago-training/auto-queue", str(root / "state"))
-                .replace("/data/imago-training", str(root / "training"))
+                .replace("/data/imago/training/inbox", str(root / "inbox"))
+                .replace("/data/imago/training/auto-queue", str(root / "state"))
+                .replace("/data/imago/training", str(root / "training"))
                 .replace("/data/ComfyUI/models", str(root / "models"))
                 .replace(
-                    "/data/imago/current/.venv/bin/imago",
+                    "/data/imago/runtime/current/.venv/bin/imago",
                     str(root / "imago"),
                 )
             )

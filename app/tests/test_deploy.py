@@ -48,9 +48,10 @@ def test_service_installer_preserves_existing_deploy_behaviors():
         in script
     )
     assert 'DEPLOY_MARKER="${APP_HOME}/' not in script
+    assert 'RUNTIME_DIR="${APP_HOME}/runtime"' in script
     assert 'RELEASE_A="${RELEASES_DIR}/release-a"' in script
     assert 'RELEASE_B="${RELEASES_DIR}/release-b"' in script
-    assert 'CURRENT_LINK="${APP_HOME}/current"' in script
+    assert 'CURRENT_LINK="${RUNTIME_DIR}/current"' in script
     assert 'MODEL_ROOT="/data/ComfyUI/models"' in script
     assert 'SERVICE_USER="azureuser"' in script
     assert "dpkg-query -W -f='${Status}' python3-dev" in script
@@ -59,18 +60,18 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert "--no-install-recommends" in script
     assert "python3-dev" in script
     assert 'UV_VERSION="${UV_VERSION:-0.12.3}"' in script
-    assert 'elif [[ -x "${APP_HOME}/bin/uv" ]]' in script
+    assert 'elif [[ -x "${BIN_DIR}/uv" ]]' in script
     assert '"${sudo_home}/.local/bin/uv"' in script
     assert "https://astral.sh/uv/${UV_VERSION}/install.sh" in script
     assert "curl --proto '=https' --proto-redir '=https' --tlsv1.2 -LsSf" in script
     assert 'wget -qO "${UV_INSTALLER}"' in script
-    assert 'UV_UNMANAGED_INSTALL="${APP_HOME}/bin"' in script
+    assert 'UV_UNMANAGED_INSTALL="${BIN_DIR}"' in script
     assert "UV_NO_MODIFY_PATH=1" in script
     assert "nvidia-modprobe" in script
     assert "nvidia-smi" in script
     assert 'chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${APP_HOME}"' not in script
     assert 'rsync -a --delete --chown="${SERVICE_USER}:${SERVICE_GROUP}"' in script
-    assert '"${APP_HOME}/.cache" \\' in script
+    assert '"${CACHE_DIR}" \\' in script
     assert '"${SOURCE_ROOT}/THIRD_PARTY_NOTICES.md"' in script
     assert "backup_queue_state" in script
     assert "restore_queue_state" in script
@@ -111,7 +112,7 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert "from imago.deployment import probe_mcp_endpoint" in script
     assert '"${MCP_URL}"' in script
     assert "MCP check failed" in script
-    assert '"${APP_HOME}/bin/uv" sync' in script
+    assert '"${BIN_DIR}/uv" sync' in script
     assert '--project "${STAGED_RELEASE}"' in script
     assert '--project "${APP_HOME}"' not in script
     assert '"${APP_HOME}/.venv/bin/uv" sync' not in script
@@ -204,7 +205,7 @@ def test_upgrade_stages_before_stop_and_switches_current_atomically():
 
     stage = install_flow.index('clear_fixed_tree "${STAGED_RELEASE}"')
     preserve_assets = install_flow.index("preserve_existing_web_assets")
-    sync = install_flow.index('"${APP_HOME}/bin/uv" sync')
+    sync = install_flow.index('"${BIN_DIR}/uv" sync')
     validate = install_flow.index('validate_release_config "${STAGED_RELEASE}"')
     marker = install_flow.index("publish_deploy_marker drain")
     stop = install_flow.index(
@@ -223,7 +224,7 @@ def test_upgrade_stages_before_stop_and_switches_current_atomically():
     atomic_move = install_flow.index(
         'mv -Tf -- "${CURRENT_LINK_NEXT}" "${CURRENT_LINK}"'
     )
-    app_home_flush = install_flow.index('sync -f "${APP_HOME}"', atomic_move)
+    app_home_flush = install_flow.index('sync -f "${RUNTIME_DIR}"', atomic_move)
     switched_journal = install_flow.index(
         "mark_transaction_state current-switched",
         app_home_flush,
@@ -877,6 +878,8 @@ def test_rendered_unit_uses_effective_configured_sandbox_paths():
     harness = (
         "set -Eeuo pipefail\n"
         'APP_HOME="/data/imago"\n'
+        'RUNTIME_DIR="/data/imago/runtime"\n'
+        'CACHE_DIR="/data/imago/runtime/cache"\n'
         'SERVICE_USER="azureuser"\n'
         'SERVICE_GROUP="azureuser"\n'
         'SERVICE_DRIVER="/usr/local/libexec/imago-service"\n'
