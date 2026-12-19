@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import yaml
@@ -76,6 +77,15 @@ def atomic_install(
             os.unlink(name)
 
 
+def wait_for_socket(path: Path, timeout: float = 30) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.is_socket():
+            return
+        time.sleep(0.2)
+    raise TimeoutError(f"Gateway socket did not become ready: {path}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -95,7 +105,12 @@ def main() -> None:
         ):
             raise RuntimeError("A queue shutdown reservation is in progress")
         run(["systemctl", "is-active", "--quiet", "krea2-monitor.service"])
-        if UNIT.exists() or UNIT.is_symlink() or CONTROL.exists() or CONTROL.is_symlink():
+        if (
+            UNIT.exists()
+            or UNIT.is_symlink()
+            or CONTROL.exists()
+            or CONTROL.is_symlink()
+        ):
             raise RuntimeError(
                 "Gateway unit or control file already exists; refusing to replace"
             )
@@ -208,6 +223,7 @@ os.close(fd)
             (backup / "manifest.json").write_text(json.dumps(originals, indent=2))
             stopped = False
             unit_installed = False
+            control_created = False
             try:
                 stopped = True
                 run(["systemctl", "stop", "krea2-monitor.service"])
@@ -219,6 +235,7 @@ os.close(fd)
                 fd = os.open(
                     CONTROL, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
                 )
+                control_created = True
                 with os.fdopen(fd, "w") as f:
                     os.fchown(f.fileno(), account.pw_uid, account.pw_gid)
                     f.write('{"schema_version":1,"vms":{}}\n')
@@ -247,7 +264,8 @@ os.close(fd)
                         "unified-monitor-gateway.service",
                     ]
                 )
-                check = run(
+                wait_for_socket(Path(SOCKET))
+                check = subprocess.run(
                     [
                         "sudo",
                         "-n",
@@ -260,7 +278,13 @@ os.close(fd)
                         "list",
                     ],
                     capture_output=True,
+                    text=True,
                 )
+                if check.returncode:
+                    raise RuntimeError(
+                        "Gateway inventory check failed: "
+                        + (check.stderr or check.stdout)[-500:]
+                    )
                 inventory = json.loads(check.stdout)["vms"]
                 if any(vm.get("ownership_conflict") for vm in inventory):
                     raise RuntimeError("Live gateway reports conflicting VM owners")
@@ -302,6 +326,13 @@ os.close(fd)
                             os.chmod(target, stat.S_IMODE(metadata[0]))
                             os.chown(target, metadata[1], metadata[2])
                     atomic_install(backup / "config.yaml", CONFIG, config_stat)
+                    if control_created:
+                        try:
+                            value = json.loads(CONTROL.read_text())
+                            if value == {"schema_version": 1, "vms": {}}:
+                                CONTROL.unlink()
+                        except (OSError, ValueError):
+                            pass
                     if unit_installed:
                         subprocess.run(
                             ["systemctl", "disable", "unified-monitor-gateway.service"],

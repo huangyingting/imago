@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,15 @@ spec.loader.exec_module(installer)
 
 
 class LegacyUnifiedInstallerTests(unittest.TestCase):
+    def test_gateway_socket_readiness(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "gateway.sock"
+            with self.assertRaises(TimeoutError):
+                installer.wait_for_socket(path, timeout=0)
+            with socket.socket(socket.AF_UNIX) as server:
+                server.bind(str(path))
+                installer.wait_for_socket(path, timeout=1)
+
     def test_candidate_config_changes_only_control_path(self):
         original = "global:\n  state_file: /state\nvms:\n  - name: A\n"
         updated = installer.candidate_config(original, "/private/control.json")
