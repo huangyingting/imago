@@ -2924,6 +2924,92 @@ describe("Configuration sections", () => {
     expect(harness.container.querySelector("#cfg")).toBeNull();
     harness.unmount();
   });
+
+  it("exposes top-level refine model and strength controls driven by backend refine_defaults", async () => {
+    const submit = vi.spyOn(api, "submitJob")
+      .mockResolvedValue({ job: {} } as never);
+    const customDefaults = {
+      ...DEFAULTS,
+      options: {
+        ...DEFAULTS.options,
+        models: [
+          ...DEFAULTS.options.models,
+          "alt_refiner_v1.safetensors",
+        ],
+        model_backends: {
+          ...DEFAULTS.options.model_backends,
+          "alt_refiner_v1.safetensors": {
+            id: "alt_refiner",
+            family: "alt_refiner",
+            variant: "turbo",
+            display_name: "Alt Refiner",
+            tasks: ["text_to_image", "refine"],
+            capabilities: [
+              "conditioning.text",
+              "denoise.alt",
+              "guidance.none",
+              "finish.tiled-redraw",
+              "finish.color-match",
+              "finish.seedvr2",
+              "finish.blend",
+            ],
+            guidance_modes: ["none"],
+            backend_params: ["model", "steps", "seed", "cfg"],
+            samplers: ["euler" as const],
+            schedulers: ["simple" as const],
+            default_sampler: "euler" as const,
+            default_scheduler: "simple" as const,
+            lora_formats: [],
+            default_steps: 9,
+            default_cfg: 1,
+            resolution: { multiple: 16, max_dimension: 4096, max_pixels: 16777216 },
+            refine_defaults: {
+              steps: 9,
+              denoise: 0.35,
+              sampler: "euler",
+              scheduler: "simple",
+              upscale_by: 1.5,
+              large_canvas_upscale_by: 1.0,
+              large_canvas_threshold: 1536,
+              color_match: true,
+            },
+          },
+        },
+        enhancement: {
+          ...DEFAULTS.options.enhancement!,
+          refinement_models: [
+            "moodyKrea2Mix_v50BF16.safetensors",
+            "alt_refiner_v1.safetensors",
+          ],
+        },
+      },
+    };
+    const harness = await mount(customDefaults);
+
+    await harness.act(() => {
+      harness.container.querySelector<HTMLInputElement>("#pipeline-tiled-redraw")?.click();
+    });
+    expect(harness.container.querySelector("#pipeline-redraw-controls")).not.toBeNull();
+    expect(harness.container.querySelector("#tiled-redraw-refine-model")).not.toBeNull();
+    expect(harness.container.querySelector("#tiled-redraw-denoise")).not.toBeNull();
+    expect(
+      harness.container.querySelector<HTMLElement>("#tiled-redraw-settings")?.hidden,
+    ).toBe(true);
+
+    await openMenu(harness, "tiled-redraw-refine-model");
+    await chooseOption(harness, "alt_refiner_v1.safetensors");
+    await promptAndSubmit(harness);
+
+    expect(submit.mock.calls[0]?.[0]?.enhancement?.tiled_redraw).toMatchObject({
+      enabled: true,
+      model: "alt_refiner_v1.safetensors",
+      steps: 9,
+      denoise: 0.35,
+      upscale_by: 1,
+    });
+    expect(submit.mock.calls[0]?.[0]?.enhancement?.color_match.enabled).toBe(true);
+    harness.unmount();
+  });
 });
 
 describe("Composer layout", () => {

@@ -107,6 +107,32 @@ class ComposerPolicy:
 
 
 @dataclass(frozen=True)
+class RefineDefaults:
+    """Recommended second-stage refinement parameters for one model backend."""
+
+    steps: int
+    denoise: float
+    sampler: str
+    scheduler: str
+    upscale_by: float = 2.0
+    large_canvas_upscale_by: float = 1.0
+    large_canvas_threshold: int = 1536
+    color_match: bool = True
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "steps": self.steps,
+            "denoise": self.denoise,
+            "sampler": self.sampler,
+            "scheduler": self.scheduler,
+            "upscale_by": self.upscale_by,
+            "large_canvas_upscale_by": self.large_canvas_upscale_by,
+            "large_canvas_threshold": self.large_canvas_threshold,
+            "color_match": self.color_match,
+        }
+
+
+@dataclass(frozen=True)
 class BackendDescriptor:
     """Static facts a planner, validator, or client may rely on."""
 
@@ -140,6 +166,7 @@ class BackendDescriptor:
     edit_preserve_unedited: bool = False
     required_roles: tuple[str, ...] = ("dit",)
     render_stages: tuple[str, ...] = ("conditioning", "sample")
+    refine_defaults: RefineDefaults | None = None
 
     def __post_init__(self) -> None:
         unknown_tasks = set(self.tasks) - TASKS
@@ -190,6 +217,11 @@ class BackendDescriptor:
             "edit_preserve_unedited": self.edit_preserve_unedited,
             "required_roles": list(self.required_roles),
             "render_stages": list(self.render_stages),
+            "refine_defaults": (
+                self.refine_defaults.as_json()
+                if self.refine_defaults is not None
+                else None
+            ),
         }
 
 

@@ -691,7 +691,7 @@ function CreateViewComponent({
             negativeGuidanceStrength: "0", anatomyReview: false,
             visualRelayMode: "off",
             ...(withoutCfg ? { negativePrompt: "" } : {}),
-            ...(latestValuesRef.current.tiledRedrawEnabled
+            ...(latestValuesRef.current.tiledRedrawEnabled && !latestValuesRef.current.tiledRedrawModel
               ? {
                   tiledRedrawEnabled: false, colorMatchEnabled: false,
                   ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
@@ -1348,13 +1348,34 @@ function CreateViewComponent({
     setSubmitError(null);
   };
 
+  const refineDefaultsPatch = (
+    modelName: string,
+    width: string,
+    height: string,
+  ): Partial<GenerationFormValues> => {
+    const rd = options?.model_backends?.[modelName]?.refine_defaults;
+    if (!rd) return {};
+    const longestSide = Math.max(Number(width) || 0, Number(height) || 0);
+    const upscaleBy = longestSide >= rd.large_canvas_threshold
+      ? rd.large_canvas_upscale_by
+      : rd.upscale_by;
+    return {
+      tiledRedrawSteps: String(rd.steps),
+      tiledRedrawDenoise: String(rd.denoise),
+      tiledRedrawSampler: rd.sampler,
+      tiledRedrawScheduler: rd.scheduler,
+      tiledRedrawUpscaleBy: String(upscaleBy),
+      colorMatchEnabled: rd.color_match,
+    };
+  };
+
   const selectEnhancementPreset = (presetId: string) => {
     const preset = options?.enhancement?.presets.find(
       (entry) => entry.id === presetId,
     );
     if (!preset) return;
     const targetSizes = preset.sizes ?? standardSizes;
-    const next = remapFraming(
+    let next = remapFraming(
       {
         ...values,
         ...generationFormFromEnhancement(preset.settings),
@@ -1363,6 +1384,23 @@ function CreateViewComponent({
       sizes,
       targetSizes,
     );
+    if (next.tiledRedrawEnabled) {
+      const nativeRedraw = !selectedBackend || selectedBackend.capabilities.includes("finish.tiled-redraw");
+      const refinementModels = options?.enhancement?.refinement_models ?? [];
+      if (!nativeRedraw && !next.tiledRedrawModel && refinementModels.length > 0) {
+        const picked = refinementModels[0];
+        next = {
+          ...next,
+          tiledRedrawModel: picked,
+          ...refineDefaultsPatch(picked, next.width, next.height),
+        };
+      } else if (nativeRedraw && !next.tiledRedrawModel && selectedBackend?.refine_defaults) {
+        next = {
+          ...next,
+          ...refineDefaultsPatch(next.model, next.width, next.height),
+        };
+      }
+    }
     dispatchForm({ type: "replace-values", values: next });
     setSubmitError(null);
   };
@@ -1399,7 +1437,13 @@ function CreateViewComponent({
       const nativeRedraw = !selectedBackend || selectedBackend.capabilities.includes("finish.tiled-redraw");
       const refinementModels = options?.enhancement?.refinement_models ?? [];
       if (!nativeRedraw && refinementModels.length > 0) {
-        updates.tiledRedrawModel = refinementModels.find((m) => /z_image/i.test(m)) ?? refinementModels[0];
+        const picked = refinementModels[0];
+        Object.assign(updates, {
+          tiledRedrawModel: picked,
+          ...refineDefaultsPatch(picked, values.width, values.height),
+        });
+      } else if (nativeRedraw && selectedBackend?.refine_defaults) {
+        Object.assign(updates, refineDefaultsPatch(values.model, values.width, values.height));
       }
     }
     if (stage === "tiledRedrawEnabled" && !enabled) updates.colorMatchEnabled = false;

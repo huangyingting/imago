@@ -401,6 +401,17 @@ export interface GenerationPlanPreview {
   program_graph?: StageGraph;
 }
 
+export interface RefineDefaults {
+  steps: number;
+  denoise: number;
+  sampler: string;
+  scheduler: string;
+  upscale_by: number;
+  large_canvas_upscale_by: number;
+  large_canvas_threshold: number;
+  color_match: boolean;
+}
+
 export interface ModelBackend {
   id: string;
   family: string;
@@ -414,6 +425,7 @@ export interface ModelBackend {
   schedulers: Scheduler[];
   default_steps: number;
   default_cfg: number;
+  refine_defaults?: RefineDefaults | null;
   minimum_cfg?: number | null;
   fixed_steps?: number | null;
   sampling_profile?: string;
