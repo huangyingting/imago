@@ -438,12 +438,40 @@ def test_http_api_rejects_cross_origin_and_simple_csrf_mutations(tmp_path):
             ("/v1/source/pause", {"Sec-Fetch-Site": "cross-site"}, 403),
             ("/v1/source/pause", {"Origin": "https://evil.example"}, 403),
             ("/v1/source/pause", {"Origin": "null"}, 403),
+            (
+                "/v1/source/pause",
+                {
+                    "Sec-Fetch-Site": "same-site",
+                    "Origin": "https://other.example.com",
+                    "X-Forwarded-Host": "studio.example.com",
+                },
+                403,
+            ),
             ("/v1/source/pause", {"Content-Type": "text/plain"}, 415),
         ):
             req = urllib.request.Request(base + path, method="POST", headers=headers, data=b"")
             with pytest.raises(urllib.error.HTTPError) as exc:
                 urllib.request.urlopen(req, timeout=5)
             assert exc.value.code == expected
+
+        # Same-origin mutations behind a local reverse proxy (e.g. Caddy rewriting Host)
+        for headers in (
+            {
+                "Origin": "https://studio.example.com",
+                "X-Forwarded-Host": "studio.example.com",
+                "Content-Type": "application/json",
+            },
+            {
+                "Origin": "https://studio.example.com",
+                "Sec-Fetch-Site": "same-origin",
+                "Content-Type": "application/json",
+            },
+        ):
+            req = urllib.request.Request(
+                base + "/v1/source/pause", method="POST", headers=headers, data=b""
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                assert resp.status == 200
 
 
 def test_restore_backup_cli_uses_paths_from_existing_config(tmp_path):
