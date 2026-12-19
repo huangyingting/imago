@@ -247,7 +247,30 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         {select("tiled-redraw-sampler", "tiledRedrawSampler", "Sampler", choices(enhancement?.samplers, values.tiledRedrawSampler))}
         {select("tiled-redraw-scheduler", "tiledRedrawScheduler", "Scheduler", choices(enhancement?.schedulers, values.tiledRedrawScheduler))}
         {select("tiled-redraw-traversal", "tiledRedrawTraversal", "Traversal", choices(["checkerboard", "linear", "disabled"], values.tiledRedrawTraversal))}
-        {number("tiled-redraw-seed", "tiledRedrawSeed", "Seed", 0, Number.MAX_SAFE_INTEGER, 1)}
+        {field(
+          "tiled-redraw-seed",
+          "tiledRedrawSeed",
+          "Seed",
+          <div className="seed-inline">
+            <input
+              id="tiled-redraw-seed"
+              type="text"
+              inputMode="numeric"
+              value={String(values.tiledRedrawSeed)}
+              onChange={(event) => onChange("tiledRedrawSeed", event.target.value)}
+              onBlur={() => onBlur("tiledRedrawSeed")}
+              aria-invalid={Boolean(errorFor("tiledRedrawSeed"))}
+            />
+            <button
+              type="button"
+              className="button button--secondary button--small"
+              onClick={() => onChange("tiledRedrawSeed", "random")}
+            >
+              {c("Random")}
+            </button>
+          </div>,
+          "Enter a fixed seed or click Random for fresh texture per render.",
+        )}
       </StudioDisclosure>
     </div>}
     {values.tiledRedrawEnabled && <>

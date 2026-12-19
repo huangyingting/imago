@@ -758,8 +758,10 @@ describe("Composer model selection", () => {
     await chooseOption(harness, model.replace(/\.safetensors$/, ""));
     const modelField = harness.container.querySelector("#model")?.closest(".field");
     const workflowField = harness.container.querySelector("#moss-workflow")?.closest(".field");
+    const framingField = harness.container.querySelector("#size-preset")?.closest(".field");
     expect(workflowField).toBeInstanceOf(HTMLElement);
-    expect(modelField?.nextElementSibling).toBe(workflowField);
+    expect(modelField?.nextElementSibling).toBe(framingField);
+    expect(framingField?.nextElementSibling).toBe(workflowField);
     expect(harness.container.querySelector('label[for="moss-workflow"]')?.textContent).toContain(workflowLabel);
     await openMenu(harness, "moss-workflow");
     await chooseOption(harness, twoPassLabel);
@@ -3016,6 +3018,14 @@ describe("Configuration sections", () => {
     expect(flowText).toContain("ColorMatch");
     expect(flowText).toContain("SeedVR2");
     expect(flowText).toContain("Blend");
+
+    // Batch repeat ×4 submits 4 independent jobs with random seeds
+    submit.mockClear();
+    const repeat4 = [...harness.container.querySelectorAll<HTMLButtonElement>("#generation-repeat button")]
+      .find((btn) => btn.textContent === "×4");
+    await harness.act(() => repeat4?.click());
+    await promptAndSubmit(harness);
+    expect(submit).toHaveBeenCalledTimes(4);
     harness.unmount();
   });
 });
@@ -3154,7 +3164,7 @@ describe("Composer rail density", () => {
     expect(
       harness.container
         .querySelector("#size-preset")
-        ?.closest("#settings-upscale-content"),
+        ?.closest("#settings-generation-content"),
     ).not.toBeNull();
     expect(harness.container.querySelector("#steps")?.closest(".field--inline")).not.toBeNull();
     expect(harness.container.querySelector("#negative-prompt")?.closest(".field--inline")).toBeNull();

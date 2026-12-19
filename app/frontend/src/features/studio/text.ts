@@ -148,6 +148,13 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Refine & upscale": "精修与放大",
   "Finishing & saving": "润色与保存",
   "Execution flow": "执行链路",
+  "Repeat count": "连抽数量",
+  "Generate ×{count}": "连抽 ×{count}",
+  "Generate draft": "生成草稿",
+  "Queued {count} renders": "已排队 {count} 张渲染",
+  Random: "随机",
+  "Enter a fixed seed or click Random for fresh texture per render.":
+    "填固定种子可复现，点「随机」则每次生成全新微纹理。",
   "Sampling mode": "采样模式",
   "Standard preserves recipe sampling; Fast uses a fixed 4-step acceleration; Explore uses 8 steps without LoRAs for wider variation.":
     "标准保留配方参数；快速使用固定 4 步加速；探索使用 8 步且不加载 LoRA 以获得更大画面多样性。",

@@ -925,10 +925,15 @@ class JobEnhancement:
                     if "traversal" in tiled else current.tiled_redraw.traversal
                 ),
                 seed=(
-                    _seed(
-                        tiled["seed"],
-                        "enhancement.tiled_redraw.seed",
-                        (1 << 64) - 1,
+                    (
+                        secrets.randbits(64)
+                        if isinstance(tiled["seed"], str)
+                        and tiled["seed"].strip().casefold() == "random"
+                        else _seed(
+                            tiled["seed"],
+                            "enhancement.tiled_redraw.seed",
+                            (1 << 64) - 1,
+                        )
                     )
                     if "seed" in tiled else current.tiled_redraw.seed
                 ),
@@ -2654,7 +2659,11 @@ class SubmittedJobQueue:
                     else base_config
                 )
                 enhancement = JobEnhancement.from_json(raw_enhancement, enhancement_base)
-                if enhancement.tiled_redraw.enabled or enhancement.color_match.enabled:
+                if enhancement.tiled_redraw.enabled and not enhancement.tiled_redraw.model:
+                    raise InvalidJobRequest("promotion cannot rerun tiled redraw or color matching")
+                if enhancement.color_match.enabled and not (
+                    enhancement.tiled_redraw.enabled and enhancement.tiled_redraw.model
+                ):
                     raise InvalidJobRequest("promotion cannot rerun tiled redraw or color matching")
             if draft:
                 if render_config.batch_size != 1:
