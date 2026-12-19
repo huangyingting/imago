@@ -352,11 +352,11 @@ class VideoDiffusionInfer():
     @log_on_entry
     @log_runtime
     def configure_vae_model(self):
-        # Create vae model.
+        # Create vae model on CPU and assign checkpoint tensors directly to avoid
+        # transiently duplicating VAE weights on CUDA.
         dtype = getattr(torch, self.config.vae.dtype)
         self.vae = create_object(self.config.vae.model)
         self.vae.requires_grad_(False).eval()
-        self.vae.to(device=self.device, dtype=dtype)
 
         # Load vae checkpoint.
         state = load_checkpoint_state(
@@ -376,7 +376,9 @@ class VideoDiffusionInfer():
                 "SeedVR2 VAE checkpoint mismatch: "
                 f"missing={missing[:5]} unexpected={unexpected[:5]}"
             )
-        loading_info = self.vae.load_state_dict(state, strict=True)
+        loading_info = self.vae.load_state_dict(state, strict=True, assign=True)
+        self.vae.to(device=self.device, dtype=dtype)
+        self.vae.requires_grad_(False).eval()
         get_logger(__name__).info(
             "loaded SeedVR2 VAE weights from %s (%s)",
             self.config.vae.checkpoint,

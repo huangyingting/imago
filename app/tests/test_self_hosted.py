@@ -391,6 +391,61 @@ def test_draft_promotion_strips_default_tiled_redraw_and_uses_default_format(tmp
         assert isinstance(cross_promoted.config_snapshot["tiled_redraw_seed"], int)
 
 
+def test_event_hub_serializes_concurrent_publish_order():
+    import threading
+    from imago.events import EventHub
+
+    hub = EventHub()
+    sub = hub.subscribe()
+    barrier = threading.Barrier(4)
+
+    def worker(worker_id: int) -> None:
+        barrier.wait()
+        for i in range(25):
+            hub.publish("job", {"worker": worker_id, "i": i})
+
+    threads = [threading.Thread(target=worker, args=(w,)) for w in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    ids = []
+    while len(ids) < 100:
+        batch = sub.drain(timeout=1.0)
+        assert batch
+        ids.extend(ev.id for ev in batch)
+    assert ids == list(range(1, 101))
+
+
+def test_http_api_rejects_cross_origin_and_simple_csrf_mutations(tmp_path):
+    import urllib.error
+    import urllib.request
+    from imago import http_api
+
+    output = tmp_path / "media" / "source"
+    state = tmp_path / "state"
+    output.mkdir(parents=True)
+    state.mkdir(parents=True)
+    catalog = http_api.ImageCatalog(output, state)
+    status = http_api.RuntimeStatus("source")
+    with http_api.HttpApiServer(
+        "127.0.0.1", 0, catalog, status, backfill_thumbnails=False
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        for path, headers, expected in (
+            ("/v1/source/pause", {"Sec-Fetch-Site": "cross-site"}, 403),
+            ("/v1/source/pause", {"Origin": "https://evil.example"}, 403),
+            ("/v1/source/pause", {"Origin": "null"}, 403),
+            ("/v1/source/pause", {"Content-Type": "text/plain"}, 415),
+        ):
+            req = urllib.request.Request(base + path, method="POST", headers=headers, data=b"")
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(req, timeout=5)
+            assert exc.value.code == expected
+
+
 def test_restore_backup_cli_uses_paths_from_existing_config(tmp_path):
     custom_state = tmp_path / "custom-state"
     custom_media = tmp_path / "custom-media"
@@ -409,3 +464,57 @@ def test_restore_backup_cli_uses_paths_from_existing_config(tmp_path):
     (custom_state / "recipes.json").write_text('{"recipes":["modified"]}', encoding="utf-8")
     assert cli.main(["--config", str(config_path), "--restore-backup", str(destination)]) == 0
     assert (custom_state / "recipes.json").read_text(encoding="utf-8") == '{"recipes":[]}'
+
+
+def test_fp8_quantize_tiny_fp16_does_not_underflow_to_nan():
+    import torch
+    from imago.native_fp8 import _dynamic_per_row_quantize
+
+    tiny = torch.tensor([[1e-4, -2e-4], [0.0, 0.0]], dtype=torch.float16)
+    quantized, scale = _dynamic_per_row_quantize(tiny, torch.float8_e4m3fn)
+    assert torch.isfinite(quantized.float()).all()
+    assert torch.isfinite(scale).all()
+    assert (scale > 0).all()
+
+
+def test_difference_blend_returns_absolute_difference():
+    import torch
+    from imago.blend import image_blend
+
+    a = torch.full((1, 2, 2, 3), 0.2)
+    b = torch.full((1, 2, 2, 3), 0.7)
+    out = image_blend(a, b, blend_factor=1.0, blend_mode="difference")
+    assert torch.allclose(out, torch.full_like(a, 0.5), atol=1e-5)
+
+
+def test_catalog_reconcile_keeps_replaced_image_in_sqlite_index(tmp_path):
+    from PIL import Image
+    from imago import http_api
+
+    output = tmp_path / "media" / "source"
+    state = tmp_path / "state"
+    output.mkdir(parents=True)
+    state.mkdir(parents=True)
+    img_path = output / "sample.png"
+    Image.new("RGB", (16, 16), (10, 20, 30)).save(img_path)
+
+    catalog = http_api.ImageCatalog(output, state)
+    catalog.reconcile(max_age=0.0)
+    first_page, _ = catalog.list(limit=10)
+    assert len(first_page) == 1
+    image_id = first_page[0].image_id
+
+    Image.new("RGB", (32, 32), (200, 100, 50)).save(img_path)
+    catalog.reconcile(max_age=0.0)
+    rows = {row["id"]: row for row in catalog._index.load()}
+    assert image_id in rows
+    assert rows[image_id]["width"] == 32
+
+
+def test_seedvr2_video_autoencoder_accepts_assign_flag():
+    import inspect
+    from imago.seedvr2.vae.attn_video_vae import VideoAutoencoderKL, VideoAutoencoderKLWrapper
+
+    for cls in (VideoAutoencoderKL, VideoAutoencoderKLWrapper):
+        params = inspect.signature(cls.load_state_dict).parameters
+        assert "assign" in params

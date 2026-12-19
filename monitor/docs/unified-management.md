@@ -4,8 +4,7 @@ The gateway gives operators one local interface for VMs owned by the local
 monitor daemon and VMs owned by an Azure Function. It does not execute Azure
 VM actions. Each existing worker retains its own credentials, state and
 recovery responsibility; the gateway routes controls to that worker.
-The current Function endpoint is `https://<function-app>.azurewebsites.net/api`;
-`krea2-monitor` is a legacy name, not the default target.
+The current Function endpoint is `https://<function-app>.azurewebsites.net/api`.
 The gateway CLI defaults to that endpoint when `--function-url` is omitted;
 the systemd unit can still pass an explicit URL for a controlled deployment.
 
@@ -26,11 +25,6 @@ Moving a VM requires stopping its old worker's ownership before enabling the
 new one, and verifying the new worker's first check. There is no automatic
 failover or cross-tenant credential sharing.
 
-The regular Imago Function deployment refuses to run while the existing
-`krea2-monitor` Function is active in its subscription. This prevents a second
-Function from taking recovery actions for the same production VMs before an
-explicit ownership cutover.
-
 Function state is cached and local state is the daemon's last persisted state;
 neither is a live Azure query. Each control response includes a generation and
 is applied on the owner's next cycle. Check `control_generation_applied` in
@@ -41,8 +35,7 @@ previous snapshot.
 
 ```bash
 python3 monitorctl.py list
-python3 monitorctl.py disable-service VM08 krea2pipe
-python3 monitorctl.py enable-service VM08 krea2pipe
+python3 monitorctl.py disable-service VM08 imago
 python3 monitorctl.py enable-service VM08 imago
 python3 monitorctl.py set-services VM08 imago
 python3 monitorctl.py control VM08 managed
@@ -98,8 +91,7 @@ also grants read; `guest-execute` also grants guest-read. Built-in status and
 summary guest commands require `guest-read`; custom commands and service
 restart require `guest-execute`. Command cancellation requires `guest-execute`.
 
-For the gateway, set `KREA2_GATEWAY_PERMISSIONS_FILE` (legacy installation) or
-`IMAGO_GATEWAY_PERMISSIONS_FILE` (new installation) to a JSON policy, or pass
+For the gateway, set `IMAGO_GATEWAY_PERMISSIONS_FILE` to a JSON policy, or pass
 `--permissions-file`. Example:
 
 ```json
@@ -116,17 +108,16 @@ that key is privileged and must not be handed to read-only users. To enforce
 Entra permissions, configure an API app registration with app roles named
 `monitor.read`, `monitor.control`, `monitor.guest-read`,
 `monitor.guest-execute`, `monitor.notifications`, or `monitor.admin`. Enable
-platform authentication and set `IMAGO_MANAGEMENT_REQUIRE_ENTRA=true` (legacy
-package: `KREA2_MANAGEMENT_REQUIRE_ENTRA=true`). The new Bicep deployment
-accepts `--management-require-entra --management-client-id UUID`. The Function
-then trusts platform-provided principal claims, not caller-supplied role data;
-authenticated principals without a role receive read access only. Configure
+platform authentication and set `IMAGO_MANAGEMENT_REQUIRE_ENTRA=true`. The Bicep
+deployment accepts `--management-require-entra --management-client-id UUID`. The
+Function then trusts platform-provided principal claims, not caller-supplied role
+data; authenticated principals without a role receive read access only. Configure
 the queue watcher as an Entra-authenticated automation principal with
 `monitor.control` before enabling this mode if it calls the Function directly.
 Set `IMAGO_QUEUE_STOP_ENTRA_SCOPE=api://CLIENT_ID/.default` for the watcher;
 it uses `az account get-access-token` as `azureuser`. For the gateway, set
-`IMAGO_GATEWAY_FUNCTION_ENTRA_SCOPE` (legacy: `KREA2_GATEWAY_FUNCTION_ENTRA_SCOPE`);
-its service identity must be able to obtain that token via `DefaultAzureCredential`.
+`IMAGO_GATEWAY_FUNCTION_ENTRA_SCOPE`; its service identity must be able to obtain
+that token via `DefaultAzureCredential`.
 
 ## Local worker setup
 
@@ -140,13 +131,6 @@ credential caches and secret environment. Start the gateway only after the
 local daemon has loaded the control file and the Function has the service
 control routes. Test an inventory and one non-destructive service change before
 relying on it.
-
-For an existing installation, use `sudo python3 monitor/infra/install_legacy_unified.py
---upgrade` from the repository. An upgrade preserves the control file and
-configuration, requires no active queue reservation, and rolls back on failure.
-If the remote hostname is independently confirmed unavailable, `--upgrade
---skip-remote-preflight` can deploy only the local upgrade; it verifies local
-inventory and gateway readiness but does not claim remote ownership verification.
 
 Local notifications are optional. Configure `global.notifications` with
 `email_endpoint`, `sender`, `recipients`, optional `credential` (a configured

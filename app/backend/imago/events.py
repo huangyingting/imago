@@ -176,12 +176,10 @@ class EventHub:
             event = Event(self._sequence, event_type, dict(data or {}))
             self._history.append(event)
             subscribers = list(self._subscribers)
-        for subscriber in subscribers:
-            subscriber.push(event)
-        # Drop readers that overflowed while we were fanning out.
-        stale = [item for item in subscribers if item.closed]
-        for subscriber in stale:
-            self.release(subscriber)
+            for subscriber in subscribers:
+                subscriber.push(event)
+            # Drop readers that overflowed while we were fanning out.
+            self._subscribers = [item for item in self._subscribers if not item.closed]
         return event
 
     def subscribe(self, last_event_id: int | None = None) -> Subscription:

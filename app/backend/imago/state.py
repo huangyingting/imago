@@ -52,5 +52,5 @@ def atomic_write_text(
 
 
 def resolve_sqlite_state(state_dir: Path, database_name: str) -> Path:
-    """Return the canonical database path; renames belong to migration tooling."""
+    """Return the canonical SQLite state database path."""
     return state_dir / database_name

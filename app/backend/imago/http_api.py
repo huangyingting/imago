@@ -1308,6 +1308,13 @@ class ImageCatalog:
                             tombstones.add(image_id)
                         else:
                             discovered[image_id] = current
+                if self._scan_incomplete:
+                    # Preserve previously known records when parts of the tree
+                    # were temporarily unreadable; wait for a complete scan to
+                    # confirm deletions.
+                    for image_id, record in before.items():
+                        if image_id not in discovered and image_id not in tombstones:
+                            discovered[image_id] = record
                 obsolete = {
                     image_id
                     for image_id, record in self._records.items()
@@ -1318,10 +1325,12 @@ class ImageCatalog:
                     self._changed_locked()
                 self._reconciled_at = (
                     time.monotonic()
-                    if invalidations == self._invalidations else 0.0
+                    if invalidations == self._invalidations and not self._scan_incomplete
+                    else 0.0
                 )
                 self._mutations.clear()
                 changed = [record for key, record in discovered.items() if before.get(key) is not record]
+                removed_ids = obsolete - set(discovered)
                 for image_id in obsolete:
                     current = discovered.get(image_id)
                     for cache in (self._search_documents, self._manifest_cache):
@@ -1330,7 +1339,7 @@ class ImageCatalog:
                             current is None or cached[0] != current.revision
                         ):
                             cache.pop(image_id, None)
-            self._sync_index(changed, obsolete)
+            self._sync_index(changed, removed_ids)
             self._remove_thumbnails_many(obsolete)
 
     def invalidate(self) -> None:
@@ -1606,7 +1615,7 @@ class ImageCatalog:
             if record is None:
                 if reconciled or not _reconcile:
                     raise ImageNotFoundError(image_id)
-                self.reconcile()
+                self.reconcile(max_age=1.0)
                 reconciled = True
                 continue
             safe = self._safe_file(
@@ -2681,6 +2690,7 @@ class HttpApiServer:
             "tiled_redraw_denoise",
             "tiled_redraw_traversal",
             "tiled_redraw_seed",
+            "tiled_redraw_model_name",
             "run_tiled_redraw",
             "run_color_match",
             "color_match_method",
@@ -2806,6 +2816,7 @@ class HttpApiServer:
                     variant["job"] = None
                     variant["image"] = None
                     states.append("missing")
+                    completed += 1
                     continue
                 resolved_state = job.state
                 job_payload = job.as_json()
@@ -4209,7 +4220,65 @@ class HttpApiServer:
                     {"cleared": cleared, "counts": counts},
                 )
 
+            def _reject_cross_origin_mutation(self) -> bool:
+                fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+                if fetch_site == "cross-site":
+                    self._error(
+                        HTTPStatus.FORBIDDEN,
+                        "cross_origin_forbidden",
+                        "cross-site mutation requests are forbidden",
+                    )
+                    return True
+                origin = (self.headers.get("Origin") or "").strip()
+                if origin:
+                    if origin.lower() == "null":
+                        self._error(
+                            HTTPStatus.FORBIDDEN,
+                            "cross_origin_forbidden",
+                            "null origin mutation requests are forbidden",
+                        )
+                        return True
+                    parsed_origin = urlsplit(origin)
+                    host_header = (self.headers.get("Host") or "").strip()
+                    host, port = self.server.server_address[:2]
+                    origin_authority = parsed_origin.netloc
+                    if (
+                        not origin_authority
+                        or (
+                            origin_authority.casefold() != host_header.casefold()
+                            and not _matches_server_authority(
+                                origin_authority,
+                                str(host),
+                                int(port),
+                            )
+                        )
+                    ):
+                        self._error(
+                            HTTPStatus.FORBIDDEN,
+                            "cross_origin_forbidden",
+                            "cross-origin mutation requests are forbidden",
+                        )
+                        return True
+                return False
+
+            def _reject_cors_simple_content_type(self) -> bool:
+                raw_ct = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                if raw_ct in {
+                    "text/plain",
+                    "application/x-www-form-urlencoded",
+                    "multipart/form-data",
+                }:
+                    self._error(
+                        HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                        "unsupported_media_type",
+                        "simple cross-origin content types are not allowed",
+                    )
+                    return True
+                return False
+
             def do_DELETE(self) -> None:
+                if self._reject_cross_origin_mutation():
+                    return
                 if _deployment_active(
                     deployment_marker,
                     deployment_journal,
@@ -4378,6 +4447,8 @@ class HttpApiServer:
                     )
 
             def do_POST(self) -> None:
+                if self._reject_cross_origin_mutation():
+                    return
                 if _deployment_active(
                     deployment_marker,
                     deployment_journal,
@@ -4391,6 +4462,8 @@ class HttpApiServer:
                 target = urlsplit(self.path)
                 parts = [part for part in target.path.split("/") if part]
                 if target.path in {"/v1/source/pause", "/v1/source/resume"}:
+                    if self._reject_cors_simple_content_type():
+                        return
                     if target.query:
                         self._error(HTTPStatus.BAD_REQUEST, "invalid_request", "source controls do not accept query parameters")
                         return
@@ -4403,6 +4476,8 @@ class HttpApiServer:
                     and parts[3] == "describe"
                     and image_describer is not None
                 ):
+                    if self._reject_cors_simple_content_type():
+                        return
                     # A stored image carries no request body, so this route
                     # skips the upload machinery below entirely.
                     self._describe_catalog_image(parts[2], target.query)
@@ -4889,6 +4964,8 @@ class HttpApiServer:
                 )
 
             def do_PUT(self) -> None:
+                if self._reject_cross_origin_mutation():
+                    return
                 if _deployment_active(
                     deployment_marker,
                     deployment_journal,

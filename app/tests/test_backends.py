@@ -505,3 +505,151 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
     }
     assert moss_rd is None
 
+
+def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
+    from imago import recipes
+
+    for rel in (
+        "diffusion_models/z_image_turbo_bf16.safetensors",
+        "text_encoders/qwen_3_4b.safetensors",
+        "text_encoders/qwen_3_4b_tokenizer.json",
+        "vae/ae.safetensors",
+        "upscale_models/4x-UltraSharpV2_Lite.pth",
+    ):
+        asset = tmp_path / "models" / rel
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_bytes(b"stub")
+
+    base = workflow.WorkflowConfig(
+        model_root=str(tmp_path / "models"),
+        decode_vae_name="Wan2.1_VAE.pth",
+        run_seedvr2=False,
+        run_blend=False,
+        run_tiled_redraw=False,
+    )
+    store = recipes.RecipeStore(tmp_path / "state", initial_config=base)
+    created = store.create({
+        "name": "Z-Image Portrait",
+        "description": "",
+        "params": {
+            "seed": "random",
+            "width": 1024,
+            "height": 1024,
+            "steps": 9,
+            "model": "z_image_turbo_bf16.safetensors",
+            "negative_prompt": "",
+            "negative_guidance_strength": 0.0,
+            "negative_guidance_steps": 5,
+            "cfg": 1.0,
+            "sampler": "euler",
+            "scheduler": "simple",
+            "anatomy_review": False,
+            "loras": [],
+        },
+        "output": {"subdir": "", "format": "jpg"},
+        "enhancement": {
+            "preset": "base-only",
+            "tiled_redraw": {"enabled": False},
+            "color_match": {"enabled": False},
+            "seedvr2": {"enabled": False},
+            "blend": {"enabled": False},
+            "model_upscale": {"enabled": False},
+            "dlss5": {"enabled": False},
+        },
+    })
+    assert "decode_vae" not in created.settings["params"]
+    updated = store.update(
+        created.recipe_id,
+        {
+            "name": created.name,
+            "description": created.description,
+            "params": {**created.settings["params"], "steps": 4},
+            "output": created.settings["output"],
+            "enhancement": created.settings["enhancement"],
+        },
+    )
+    assert updated.settings["params"]["steps"] == 4
+    assert "decode_vae" not in updated.settings["params"]
+    with pytest.raises(recipes.InvalidRecipeRequest, match="CFG 1"):
+        store.update(
+            created.recipe_id,
+            {
+                "name": created.name,
+                "description": created.description,
+                "params": {**created.settings["params"], "cfg": 2.0},
+                "output": created.settings["output"],
+                "enhancement": created.settings["enhancement"],
+            },
+        )
+
+    # Switching backends when default base config has tiled_redraw + color_match enabled
+    from imago import jobs
+
+    tiled_base = workflow.WorkflowConfig(
+        model_root=str(tmp_path / "models"),
+        run_tiled_redraw=True,
+        run_color_match=True,
+        run_seedvr2=False,
+        run_blend=False,
+    )
+    switched = jobs.JobParameters.from_json({
+        "model": "z_image_turbo_bf16.safetensors",
+        "width": 1024,
+        "height": 1024,
+    }).apply_recipe(tiled_base, "portrait")
+    assert switched.run_tiled_redraw is False
+    assert switched.run_color_match is False
+    assert switched.decode_vae_name is None
+
+    # Saving a recipe with tiled_redraw.seed == "random" preserves "random" and validates against recipe model
+    moss_base = workflow.WorkflowConfig(
+        dit_model_name="moss_image_sft",
+        model_root=str(tmp_path / "models"),
+        loras=[],
+        width=1024,
+        height=1024,
+        steps=50,
+        cfg=3.0,
+        sampler_name="euler",
+        scheduler="moss",
+        run_seedvr2=False,
+        run_blend=False,
+    )
+    saved_settings, _, _ = recipes.normalize_settings(
+        {
+            "params": {
+                "seed": "random",
+                "width": 1024,
+                "height": 1024,
+                "steps": 8,
+                "model": "moodyKrea2Mix_v70BF16.safetensors",
+                "negative_prompt": "",
+                "negative_guidance_strength": 0.0,
+                "negative_guidance_steps": 5,
+                "cfg": 1.0,
+                "sampler": "er_sde",
+                "scheduler": "simple",
+                "anatomy_review": False,
+                "loras": [],
+            },
+            "output": {"subdir": "", "format": "jpg"},
+            "enhancement": {
+                "preset": "custom",
+                "tiled_redraw": {
+                    "enabled": True,
+                    "model": "z_image_turbo_bf16.safetensors",
+                    "upscale_by": 1.0,
+                    "steps": 9,
+                    "denoise": 0.35,
+                    "seed": "random",
+                },
+                "color_match": {"enabled": True},
+                "seedvr2": {"enabled": False},
+                "blend": {"enabled": False},
+            },
+        },
+        moss_base,
+    )
+    assert saved_settings["enhancement"]["tiled_redraw"]["seed"] == "random"
+    assert saved_settings["enhancement"]["tiled_redraw"]["model"] == "z_image_turbo_bf16.safetensors"
+

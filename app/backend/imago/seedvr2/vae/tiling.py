@@ -149,12 +149,14 @@ def tiled_decode(vae, z: torch.Tensor, tile_size: Tuple[int, int] = (512, 512),
     lat_ov_w = max(0, min(overlap_w // scale, lat_tile_w - 1))
     stride_h = max(1, lat_tile_h - lat_ov_h)
     stride_w = max(1, lat_tile_w - lat_ov_w)
+    eff_ov_h = lat_ov_h * scale
+    eff_ov_w = lat_ov_w * scale
 
     logger.info("tiled VAE decode %dx%d latent (tile=%s overlap=%s)", height, width,
                 tile_size, tile_overlap)
 
-    ramp_h = _ramp(overlap_h, z.device, z.dtype) if overlap_h > 0 else None
-    ramp_w = _ramp(overlap_w, z.device, z.dtype) if overlap_w > 0 else None
+    ramp_h = _ramp(eff_ov_h, z.device, z.dtype) if eff_ov_h > 0 else None
+    ramp_w = _ramp(eff_ov_w, z.device, z.dtype) if eff_ov_w > 0 else None
 
     result = None
     count = None

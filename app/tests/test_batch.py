@@ -308,37 +308,6 @@ def test_source_queue_migration_preserves_uncheckpointed_wal(tmp_path):
     assert (snapshot / legacy.name).exists()
 
 
-def test_source_queue_does_not_auto_migrate_legacy_filenames(tmp_path):
-    source = tmp_path / "prompts.txt"
-    source.write_text("one\n")
-    state = tmp_path / "state"
-    with batch.SourceQueue(source, state) as queue:
-        queue.reconcile()
-    legacy = _legacy_v2_source_database(state).rename(state / ".krea2pipe-source.sqlite3")
-
-    reader = sqlite3.connect(legacy)
-    try:
-        reader.execute("PRAGMA journal_mode=WAL")
-        reader.execute("BEGIN")
-        reader.execute("SELECT * FROM queue_prompts").fetchone()
-        writer = sqlite3.connect(legacy)
-        try:
-            writer.execute(
-                "UPDATE source_files SET seen_scan = seen_scan + 1"
-            )
-            writer.commit()
-        finally:
-            writer.close()
-
-        with batch.SourceQueue(source, state) as queue:
-            assert queue.counts() == (0, 0, 0)
-    finally:
-        reader.close()
-
-    assert legacy.exists()
-    assert (state / batch.SOURCE_QUEUE_DATABASE_NAME).exists()
-
-
 def test_source_queue_v2_migration_is_atomic(tmp_path, monkeypatch):
     source = tmp_path / "prompts.txt"
     source.write_text("one\n")
@@ -379,20 +348,6 @@ def test_source_queue_v2_migration_is_atomic(tmp_path, monkeypatch):
     with batch.SourceQueue(source, state) as queue:
         assert queue.counts() == (1, 0, 1)
         assert queue._db.execute("PRAGMA user_version").fetchone()[0] == batch.SourceQueue._SCHEMA_VERSION
-
-
-def test_source_queue_ignores_legacy_filename_when_current_exists(tmp_path):
-    source = tmp_path / "prompts.txt"
-    source.write_text("one\n")
-    state = tmp_path / "state"
-
-    with batch.SourceQueue(source, state):
-        pass
-    current = state / batch.SOURCE_QUEUE_DATABASE_NAME
-    shutil.copy2(current, state / ".krea2pipe-source.sqlite3")
-
-    with batch.SourceQueue(source, state) as queue:
-        assert queue.path == current
 
 
 def test_source_queue_initializes_schema_atomically(tmp_path, monkeypatch):

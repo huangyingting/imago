@@ -61,7 +61,7 @@ maximum_images = 80
 
 [caption]
 backend = "qwen"
-instruction_file = "/data/imago-training/my-character/caption-instruction.txt"
+instruction_file = "/data/imago/training/my-character/caption-instruction.txt"
 maximum_tokens = 160
 
 [training]
@@ -96,8 +96,8 @@ manage_inference_service = false
 [onetrainer]
 repository = "https://github.com/ifmylove2011/OneTrainer.git"
 revision = "0bba10c8c7cc795fade3e0c7492b9937f36b7152"
-root = "/data/imago-training/tools/OneTrainer"
-base_model = "/data/imago-training/models/Krea-2-Raw"
+root = "/data/imago/training/tools/OneTrainer"
+base_model = "/data/imago/training/models/Krea-2-Raw"
 epochs = 31
 backup_every_epochs = 1
 rolling_backup = true
@@ -105,7 +105,7 @@ rolling_backup_count = 8
 
 [preview]
 enabled = true
-prompts_file = "/data/imago-training/my-character/sample-prompts.txt"
+prompts_file = "/data/imago/training/my-character/sample-prompts.txt"
 every_epochs = 1
 width = 1024
 height = 1024

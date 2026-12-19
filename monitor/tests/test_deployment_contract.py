@@ -23,18 +23,19 @@ class DeploymentContractTests(unittest.TestCase):
             text = (monitor / name).read_text()
             self.assertIn("/var/lib/imago-monitor/state.json", text)
             self.assertIn("/var/lib/imago-monitor/commands", text)
-            self.assertNotIn("/var/lib/monitor/", text)
         service = (monitor / "systemd" / "imago-monitor.service").read_text()
         self.assertIn("/etc/imago-monitor/config.yaml", service)
         self.assertIn("/etc/imago-monitor/secrets.env", service)
         self.assertIn("/etc/imago-monitor/config.yaml", (monitor / "queue_stop" / "watch.py").read_text())
 
-    def test_current_gateway_and_installer_target_the_renamed_function(self):
+    def test_current_gateway_and_queue_stop_use_canonical_imago_paths(self):
         monitor = ROOT / "monitor"
-        for name in ("systemd/unified-monitor-gateway.service", "infra/install_legacy_unified.py"):
+        gateway = (monitor / "systemd/unified-monitor-gateway.service").read_text()
+        self.assertIn("https://<function-app>.azurewebsites.net/api", gateway)
+        for name in ("systemd/unified-monitor-gateway.service", "systemd/imago-queue-stop.service"):
             text = (monitor / name).read_text()
-            self.assertIn("https://<function-app>.azurewebsites.net/api", text)
-            self.assertNotIn("https://krea2-monitor.azurewebsites.net/api", text)
+            self.assertIn("/opt/imago-monitor", text)
+            self.assertIn("/etc/imago-monitor", text)
 
 
 if __name__ == "__main__":

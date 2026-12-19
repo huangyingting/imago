@@ -8,8 +8,8 @@ __pycache__/
 /state/
 
 # Worker provisioning: commit examples, not local access details or downloads.
-worker-provisioning/ansible/inventory.yml
-worker-provisioning/ansible/known_hosts
-worker-provisioning/infra/parameters.local.json
-worker-provisioning/**/*.retry
-worker-provisioning/**/*.part
+infra/ansible/inventory.yml
+infra/ansible/known_hosts
+infra/azure/parameters.local.json
+infra/**/*.retry
+infra/**/*.part
