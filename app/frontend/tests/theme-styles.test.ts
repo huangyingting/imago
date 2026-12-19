@@ -241,7 +241,7 @@ describe("shared theme styles", () => {
     const rootRule = styles.match(/:root\s*\{([^}]+)\}/)?.[1];
     const topbarRule = styles.match(/\n\.topbar\s*\{([^}]+)\}/)?.[1];
     const settingsRule = styles.match(
-      /\.settings-section\s*\{([^}]+)\}/,
+      /\.settings-phase-card\s*\{([^}]+)\}/,
     )?.[1];
     const fieldRule = styles.match(
       /\.field input,[\s\S]*?\.prompt-input textarea\s*\{([^}]+)\}/,

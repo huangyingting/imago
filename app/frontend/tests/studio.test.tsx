@@ -215,6 +215,11 @@ describe("studio shell", () => {
   it("supports visual guidance and one or two Style References", async () => {
     let harness = await mount();
     expect(harness.container.querySelector("#settings-structure")).toBeNull();
+    await harness.act(() =>
+      harness.container
+        .querySelector<HTMLButtonElement>("#settings-guidance-heading button")
+        ?.click()
+    );
     expect(
       harness.container
         .querySelector("#visual-guidance-enabled")
@@ -515,6 +520,11 @@ describe("studio shell", () => {
       },
     };
     harness = await mount();
+    await harness.act(() =>
+      harness.container
+        .querySelector<HTMLButtonElement>("#settings-guidance-heading button")
+        ?.click()
+    );
     const guidanceSwitch = harness.container.querySelector<HTMLInputElement>(
       "#visual-guidance-enabled",
     )!;
@@ -679,6 +689,11 @@ describe("studio shell", () => {
     });
 
     const harness = await mount();
+    await harness.act(() =>
+      harness.container
+        .querySelector<HTMLButtonElement>("#settings-guidance-heading button")
+        ?.click()
+    );
     expect(
       harness.container.querySelector<HTMLInputElement>(
         "#visual-guidance-enabled",
@@ -744,6 +759,11 @@ describe("studio shell", () => {
     }));
 
     const harness = await mount();
+    await harness.act(() =>
+      harness.container
+        .querySelector<HTMLButtonElement>("#settings-guidance-heading button")
+        ?.click()
+    );
     const guidanceSwitch = harness.container.querySelector<HTMLInputElement>(
       "#visual-guidance-enabled",
     )!;
