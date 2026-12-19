@@ -114,6 +114,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Two-pass (experimental)": "两阶段（实验）",
   "Standard is unchanged. Two-pass is experimental and does not replace existing recipes.": "标准流程保持不变。两阶段流程为实验功能，不替换现有配方。",
   "Experimental: 12 coarse steps, 2x latent resize, then 16 refinement steps. Requested size is the refined image size.": "实验流程：12 步基础生成、潜空间放大 2 倍，再精修 16 步。所选尺寸为精修后的图像尺寸。",
+  "Experimental V5: 15 coarse steps (18-step schedule), 1.5x latent resize, then 20 refinement steps (25-step schedule). Requested size is the refined image size.": "实验 V5 流程：18 步调度跑前 15 步基础生成、潜空间放大 1.5 倍，再 25 步调度精修后 20 步。所选尺寸为精修后的图像尺寸。",
   "Base generation": "基础生成",
   "Advanced settings": "高级设置",
   "{mode}: {steps} steps, euler / simple, CFG 1. Controlled by mode.": "{mode}：{steps} 步，euler / simple，CFG 1，由模式固定。",

@@ -796,6 +796,61 @@ def available_krea2_lora_collections(
     return collections
 
 
+def available_supported_lora_collections(
+    model_root: str = DEFAULT_MODEL_ROOT,
+) -> list[dict[str, Any]]:
+    """Return validated LoRA collections across all supported families (Krea2 and MOSS)."""
+    collections = []
+    for collection in available_lora_collections(model_root):
+        items = []
+        for item in collection["items"]:
+            try:
+                families = compatibility.lora_declared_families(item)
+                lora_path = resolve_model("loras", item["path"], model_root)
+                matched_any = False
+                if "krea2" in families:
+                    compatibility.validate_lora_metadata(item, required_family="krea2")
+                    compatibility.validate_krea2_lora(lora_path)
+                    matched_any = True
+                if "moss_image" in families:
+                    compatibility.validate_lora_metadata(item, required_family="moss_image")
+                    compatibility.validate_moss_lora(lora_path)
+                    matched_any = True
+                if not matched_any:
+                    raise ValueError(f"unsupported LoRA families: {families}")
+            except (OSError, ValueError) as exc:
+                logger.warning("excluding incompatible LoRA %s: %s", item["path"], exc)
+            else:
+                items.append(item)
+        if items:
+            collections.append({**collection, "items": items})
+    return collections
+
+
+def require_moss_lora(
+    name: str,
+    model_root: str = DEFAULT_MODEL_ROOT,
+) -> str:
+    path = require_model("loras", name, model_root, f"LoRA {name!r}")
+    lora_root = Path(normalize_model_root(model_root)) / "loras"
+    model_path_in_catalog = Path(path)
+    manifest = model_path_in_catalog.parent / LORA_COLLECTION_MANIFEST
+    if (
+        model_path_in_catalog.parent.parent == lora_root
+        and manifest.is_file()
+    ):
+        collection = _parse_lora_collection(manifest, lora_root)
+        metadata = manifest.with_name(LORA_COLLECTION_METADATA)
+        if metadata.is_file():
+            _apply_lora_collection_metadata(metadata, collection)
+        for item in collection["items"]:
+            if lora_root / item["path"] == model_path_in_catalog:
+                compatibility.validate_lora_metadata(item, required_family="moss_image")
+                break
+    compatibility.validate_moss_lora(path)
+    return path
+
+
 def lora_collection_kinds(
     names: Iterable[str],
     model_root: str = DEFAULT_MODEL_ROOT,

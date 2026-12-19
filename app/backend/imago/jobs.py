@@ -1519,7 +1519,14 @@ class JobParameters:
                 updates["width"] = max(multiple, round(base.width / multiple) * multiple)
                 updates["height"] = max(multiple, round(base.height / multiple) * multiple)
         selected_descriptor = descriptor_for(selected_backend)
-        if "decode_vae" not in selected_descriptor.backend_params and self.decode_vae is None:
+        if self.decode_vae is None and (
+            "decode_vae" not in selected_descriptor.backend_params
+            or (
+                selected_backend in {"moss_image", "moss_image_dmd"}
+                and base.decode_vae_name is not None
+                and "flux2" not in base.decode_vae_name.casefold()
+            )
+        ):
             updates["decode_vae_name"] = None
         if self.workflow is not None:
             options = selected_descriptor.composer.workflows
@@ -1607,14 +1614,18 @@ class JobParameters:
         if validate_model and self.loras is not None:
             try:
                 active = [entry for entry in self.loras if entry.strength]
-                model_path = (
-                    loaders.require_krea2_model(cfg.dit_model_name, cfg.model_root)
-                    if active else None
-                )
-                for entry in active:
-                    loaders.require_krea2_lora(
-                        entry.name, cfg.model_root, model_path=model_path,
-                    )
+                if active:
+                    if selected_backend == "moss_image":
+                        for entry in active:
+                            loaders.require_moss_lora(entry.name, cfg.model_root)
+                    else:
+                        model_path = loaders.require_krea2_model(
+                            cfg.dit_model_name, cfg.model_root
+                        )
+                        for entry in active:
+                            loaders.require_krea2_lora(
+                                entry.name, cfg.model_root, model_path=model_path,
+                            )
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
         if validate_model and self.decode_vae is not None:
@@ -1686,7 +1697,10 @@ class JobParameters:
             ),
             **(
                 {"decode_vae": Path(plan.render.foundation.decode_vae).expanduser().name}
-                if "decode_vae" in descriptor_for(plan.render.foundation.backend_id).backend_params else {}
+                if (
+                    "decode_vae" in descriptor_for(plan.render.foundation.backend_id).backend_params
+                    and (plan.render.foundation.backend_id == "krea2" or cfg.decode_vae_name is not None)
+                ) else {}
             ),
             "negative_prompt": cfg.negative_prompt,
             "negative_guidance_strength": cfg.negative_guidance_strength,

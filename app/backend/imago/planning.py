@@ -251,28 +251,28 @@ MOSS_IMAGE_CAPABILITIES = {
         "MOSS Euler/shift-5 with negative block 22 skipping",
         allowed_conditioning=("text",),
         exact_sampler="euler", exact_scheduler="moss",
-        allows_creative_adapters=False,
+        allows_creative_adapters=True,
     ),
     "denoise.moss-image-moody-v2": CapabilityContract(
         "denoise.moss-image-moody-v2", 1, "denoise",
         "Moody MOSS V2 Euler/beta sampling with full-model CFG",
         allowed_conditioning=("text",),
         exact_sampler="euler", exact_scheduler="beta", exact_steps=25,
-        allows_creative_adapters=False,
+        allows_creative_adapters=True,
     ),
     "denoise.moss-image-pornmaster-v2": CapabilityContract(
         "denoise.moss-image-pornmaster-v2", 1, "denoise",
         "PornMaster MOSS V2 ER-SDE/simple with early negative layer-22 skipping",
         allowed_conditioning=("text",),
         exact_sampler="er_sde", exact_scheduler="simple", exact_steps=25,
-        allows_creative_adapters=False,
+        allows_creative_adapters=True,
     ),
     "denoise.moss-image-two-pass": CapabilityContract(
         "denoise.moss-image-two-pass", 1, "denoise",
-        "MOSS ER-SDE coarse generation and 2x latent refinement",
+        "MOSS V5 ER-SDE coarse generation and 1.5x latent refinement",
         allowed_conditioning=("text",),
-        exact_sampler="er_sde", exact_scheduler="beta", exact_steps=25,
-        allows_creative_adapters=False,
+        exact_sampler="er_sde", exact_scheduler="simple", exact_steps=25,
+        allows_creative_adapters=True,
     ),
     **SHARED_FINISH_CAPABILITIES,
     **{
@@ -776,7 +776,7 @@ def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str
             names = {component.role: component.name for component in bundle.components}
             text_encoder = names.get("text_encoder", text_encoder)
             vae = names.get("vae", vae)
-            decode_vae = names.get("decode_vae", vae)
+            decode_vae = cfg.decode_vae_name or names.get("decode_vae", vae)
     return FoundationPlan(
         model=model,
         text_encoder=text_encoder,

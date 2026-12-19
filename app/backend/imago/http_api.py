@@ -94,7 +94,7 @@ from .labels import (
     select_batch,
 )
 from .loaders import (
-    available_krea2_lora_collections,
+    available_supported_lora_collections,
     available_generation_models,
     available_models,
     upscale_model_scale,
@@ -408,7 +408,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     mode is active and drops any manual copy, so offering it as a style
     adapter would only invite a selection the pipeline overrides.
     """
-    lora_collections = available_krea2_lora_collections(cfg.model_root)
+    lora_collections = available_supported_lora_collections(cfg.model_root)
     presets = []
     for option in enhancement_preset_options():
         base_profile_name = option.get("base_profile")

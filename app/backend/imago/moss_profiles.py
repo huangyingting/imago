@@ -75,7 +75,7 @@ TWO_PASS_MOSS_PROFILE = MossSamplingProfile(
     fixed_steps=True,
     cfg=3.0,
     sampler="er_sde",
-    scheduler="beta",
+    scheduler="simple",
     megapixels=4.0,
     multiple=32,
     uncond_skip_layers=(),
@@ -83,7 +83,7 @@ TWO_PASS_MOSS_PROFILE = MossSamplingProfile(
     uncond_skip_end_percent=0.0,
 )
 
-_MOODY_V2_PREFIX = "moody-moss-mix-v4.1_00001__clean-"
+_MOODY_V2_PREFIX = "moody-moss-mix-v"
 _PORNMASTER_V2_PREFIX = "pornmaster_moss_mix_v2_"
 
 

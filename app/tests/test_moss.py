@@ -100,7 +100,7 @@ def test_moss_rejects_undeclared_shards(shared_bundle, shard):
 @pytest.mark.parametrize(
     ("updates", "feature"),
     [
-        ({"loras": [("krea.safetensors", 1)]}, "LoRAs"),
+        ({"dit_model_name": "moss_image_sft_dmd", "steps": 8, "cfg": 1, "loras": [("krea.safetensors", 1)]}, "LoRAs"),
         ({"edit_subject_image": "subject.png"}, "Identity Edit"),
         ({"style_reference_images": ("style.png",)}, "Style Reference"),
         ({"structure_control_image": "depth.png"}, "structure control"),
@@ -595,7 +595,7 @@ def test_selecting_moody_v2_applies_its_defaults_and_restores_them_after_two_pas
         two_pass.steps,
         two_pass.sampler_name,
         two_pass.scheduler,
-    ) == (25, "er_sde", "beta")
+    ) == (25, "er_sde", "simple")
     restored = JobParameters(moss_workflow="standard").apply_recipe(
         two_pass, "portrait",
     )
