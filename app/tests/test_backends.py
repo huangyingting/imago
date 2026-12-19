@@ -479,3 +479,29 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
     applied = enh.apply(workflow.WorkflowConfig(), validate_resources=False)
     assert applied.tiled_redraw_model_name == "z_image_turbo_bf16.safetensors"
 
+    # Model-agnostic refine_defaults are declared per backend descriptor
+    krea_rd = registry.descriptor_for("krea2").as_json()["refine_defaults"]
+    zimg_rd = registry.descriptor_for("z_image").as_json()["refine_defaults"]
+    moss_rd = registry.descriptor_for("moss_image").as_json()["refine_defaults"]
+    assert krea_rd == {
+        "steps": 2,
+        "denoise": 0.1,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "upscale_by": 2.0,
+        "large_canvas_upscale_by": 2.0,
+        "large_canvas_threshold": 1536,
+        "color_match": True,
+    }
+    assert zimg_rd == {
+        "steps": 9,
+        "denoise": 0.35,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "upscale_by": 1.5,
+        "large_canvas_upscale_by": 1.0,
+        "large_canvas_threshold": 1536,
+        "color_match": True,
+    }
+    assert moss_rd is None
+
