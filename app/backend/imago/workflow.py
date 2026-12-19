@@ -242,9 +242,12 @@ class WorkflowConfig:
     edit_system_prompt: str = ""
     edit_prompt_prefix: str = DEFAULT_EDIT_PROMPT_PREFIX
     edit_source_image: str | None = None
+    edit_reference_images: tuple[str, ...] = ()
     edit_mask_image: str | None = None
     edit_mode: str | None = None
     edit_strength: float = 1.0
+    edit_resolution: int | None = None
+    edit_use_source_size: bool = False
 
     # --- tiled diffusion upscale ---
     tiled_redraw_model_name: str | None = None
@@ -463,8 +466,11 @@ class WorkflowConfig:
             edit_scene_image=None,
             edit_subject_boost_mask=None,
             edit_source_image=None,
+            edit_reference_images=(),
             edit_mask_image=None,
             edit_mode=None,
+            edit_resolution=None,
+            edit_use_source_size=False,
             structure_control_image=None,
             style_reference_images=(),
             style_reference_ids=(),
@@ -1021,9 +1027,11 @@ def _load_input(path: str, mode: str) -> LoadedInput:
             return entry[1]
     data = source.read_bytes()
     with Image.open(io.BytesIO(data)) as image:
-        tensor = image_ops.pil_to_tensor(
-            ImageOps.exif_transpose(image).convert(mode)
-        )
+        transposed = ImageOps.exif_transpose(image)
+        if mode == "RGBA":
+            tensor = image_ops.pil_to_tensor(transposed, keep_alpha=True)
+        else:
+            tensor = image_ops.pil_to_tensor(transposed.convert(mode))
     if mode == "L":
         tensor = tensor[..., 0]
     loaded = LoadedInput(tensor, metadata.input_id(path, data))
@@ -1046,8 +1054,8 @@ def _load_input(path: str, mode: str) -> LoadedInput:
     return loaded
 
 
-def _load_input_image(path: str) -> LoadedInput:
-    return _load_input(path, "RGB")
+def _load_input_image(path: str, *, keep_alpha: bool = False) -> LoadedInput:
+    return _load_input(path, "RGBA" if keep_alpha else "RGB")
 
 
 def _load_input_mask(path: str) -> LoadedInput:
@@ -1445,14 +1453,33 @@ def run_workflow(config: WorkflowConfig | None = None,
             cfg.edit_scene_image,
         )
     preflight(cfg)
+    keep_alpha = False
+    try:
+        from .backends.registry import descriptor_for
+        from .bundles import backend_for_model
+
+        keep_alpha = bool(
+            descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name)).output_alpha
+        )
+    except Exception:
+        keep_alpha = False
+    def _load_ref(path: str) -> LoadedInput:
+        return _load_input_image(path, keep_alpha=True) if keep_alpha else _load_input_image(path)
+
     inputs = (
-        _load_input_image(cfg.edit_source_image or cfg.edit_subject_image) if cfg.edit_source_image or cfg.edit_subject_image else None,
+        _load_ref(cfg.edit_source_image or cfg.edit_subject_image)
+        if cfg.edit_source_image or cfg.edit_subject_image
+        else None,
         _load_input_image(cfg.edit_scene_image) if cfg.edit_scene_image else None,
         _load_input_mask(cfg.edit_mask_image or cfg.edit_subject_boost_mask)
         if cfg.edit_mask_image or (cfg.edit_enabled and cfg.edit_subject_boost_mask) else None,
         tuple(
             _load_input_image(image)
             for image in cfg.style_reference_images
+        ),
+        tuple(
+            _load_ref(image)
+            for image in cfg.edit_reference_images
         ),
     )
     token = _CANCEL_REQUESTED.set(cancel_requested)
@@ -1499,10 +1526,14 @@ def _run_cross_model_redraw(
         dit_model_name=redraw_model,
         loras=[],
         edit_source_image=None,
+        edit_reference_images=(),
         edit_subject_image=None,
         edit_scene_image=None,
         edit_subject_boost_mask=None,
         edit_mask_image=None,
+        edit_mode=None,
+        edit_resolution=None,
+        edit_use_source_size=False,
         style_reference_images=(),
         structure_control_image=None,
         visual_relay_mode="off",
@@ -1686,19 +1717,27 @@ def _run_workflow(config: WorkflowConfig | None = None,
     backend = resolve_backend(plan)
     pipe = _cached_pipeline(cfg, plan)
     loaded_subject, loaded_scene, loaded_mask = inputs[:3]
-    loaded_style_references = inputs[3] if len(inputs) == 4 else ()
-    loaded_references = (
-        list(loaded_style_references)
-        if cfg.style_reference_enabled
-        else [
+    loaded_style_references = inputs[3] if len(inputs) >= 4 else ()
+    loaded_edit_references = inputs[4] if len(inputs) >= 5 else ()
+    if cfg.style_reference_enabled:
+        loaded_references = list(loaded_style_references)
+    elif cfg.edit_source_image:
+        loaded_references = [
+            reference
+            for reference in (loaded_subject, *loaded_edit_references)
+            if reference is not None
+        ]
+    else:
+        loaded_references = [
             reference
             for reference in (loaded_scene, loaded_subject)
             if reference is not None
         ]
-    )
     references = [reference.tensor for reference in loaded_references]
     if cfg.edit_source_image:
         reference_ids = {"source": {**loaded_subject.identifier, "id": Path(cfg.edit_source_image).stem}} if loaded_subject is not None else {}
+        for idx, (ref_path, ref_loaded) in enumerate(zip(cfg.edit_reference_images, loaded_edit_references), start=2):
+            reference_ids[f"reference-{idx}"] = {**ref_loaded.identifier, "id": Path(ref_path).stem}
         if loaded_mask is not None:
             reference_ids["mask"] = {**loaded_mask.identifier, "id": Path(cfg.edit_mask_image).stem}
     elif cfg.style_reference_enabled:
@@ -1900,16 +1939,29 @@ def _run_workflow(config: WorkflowConfig | None = None,
     gc.collect()
     torch.cuda.empty_cache()
 
+    # Preserve alpha channel cleanly if the base model returned 4-channel RGBA.
+    base_alpha: Tensor | None = None
+    if matched.ndim == 4 and matched.shape[-1] == 4:
+        base_alpha = matched[..., 3:4].detach().cpu()
+        matched_rgb = matched[..., :3].contiguous()
+    else:
+        matched_rgb = matched
+
     final = _run_nondiffusion_enhancements(
         cfg,
         plan,
-        matched,
+        matched_rgb,
         stages,
         timings,
         say,
         width,
         height,
     )
+    if base_alpha is not None:
+        alpha = base_alpha.to(device=final.device, dtype=final.dtype)
+        if alpha.shape[1:3] != final.shape[1:3]:
+            alpha = image_ops.resize_bhwc(alpha, "lanczos", final.shape[2], final.shape[1])
+        final = torch.cat([final[..., :3], alpha.clamp(0.0, 1.0)], dim=-1)
 
     cpu_images = {}
     for img in (final, base, *stages.values()):

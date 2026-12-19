@@ -240,6 +240,16 @@ export interface StyleReferenceRequest {
   images: string[];
 }
 
+export interface JobEditRequest {
+  source: string;
+  mode: string;
+  mask?: string;
+  strength?: number;
+  references?: string[];
+  resolution?: number;
+  use_source_size?: boolean;
+}
+
 export interface JobSubmission {
   prompt: string;
   draft?: boolean;
@@ -252,7 +262,7 @@ export interface JobSubmission {
   };
   control?: ImageControlReference;
   style_reference?: StyleReferenceRequest;
-  edit?: { source: string; mode: string; mask?: string; strength?: number };
+  edit?: JobEditRequest;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -276,7 +286,7 @@ export interface JobRequest {
   };
   control?: ImageControlReference;
   style_reference?: StyleReferenceRequest;
-  edit?: { source: string; mode: string; mask?: string; strength?: number };
+  edit?: JobEditRequest;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -435,6 +445,8 @@ export interface ModelBackend {
   default_sampler: Sampler;
   default_scheduler: Scheduler;
   composer?: ModelComposerPolicy;
+  max_references?: Record<string, number>;
+  output_alpha?: boolean;
   edit_modes?: string[];
   edit_mask?: boolean;
   edit_preserve_unedited?: boolean;

@@ -705,7 +705,7 @@ function CreateViewComponent({
             mossWorkflow: "standard",
             workflow: "standard",
             ...(latestValuesRef.current.editMode && !nextBackend?.edit_modes?.includes(latestValuesRef.current.editMode)
-              ? { editMode: "", editSource: "", editMask: "" } : {}),
+              ? { editMode: "", editSource: "", editReferences: [], editMask: "", editResolution: "", editUseSourceSize: false } : {}),
             loras: [],
             decodeVae: (nextBackend ? !nextBackend.backend_params.includes("decode_vae") : moss)
               ? "" : defaults?.params.decode_vae ?? "",
@@ -1994,8 +1994,11 @@ function CreateViewComponent({
               prompt: latestValuesRef.current.prompt,
               editMode: latestValuesRef.current.editMode,
               editSource: latestValuesRef.current.editSource,
+              editReferences: latestValuesRef.current.editReferences,
               editMask: latestValuesRef.current.editMask,
               editStrength: latestValuesRef.current.editStrength,
+              editResolution: latestValuesRef.current.editResolution,
+              editUseSourceSize: latestValuesRef.current.editUseSourceSize,
             },
           });
         } else {
@@ -2109,8 +2112,11 @@ function CreateViewComponent({
             prompt: latestValuesRef.current.prompt,
             editMode: latestValuesRef.current.editMode,
             editSource: latestValuesRef.current.editSource,
+            editReferences: latestValuesRef.current.editReferences,
             editMask: latestValuesRef.current.editMask,
             editStrength: latestValuesRef.current.editStrength,
+            editResolution: latestValuesRef.current.editResolution,
+            editUseSourceSize: latestValuesRef.current.editUseSourceSize,
           },
         });
       }
@@ -2257,15 +2263,92 @@ function CreateViewComponent({
     }
   };
 
-  const uploadEdit = async (file: File | undefined, kind: "source" | "mask") => {
-    if (!file) return;
+  const maxEditRefs = selectedBackend?.max_references?.edit ?? 1;
+  const multiEditRefsEnabled = maxEditRefs > 1 && values.editMode !== "remove_background";
+  const allEditRefs = [
+    ...(values.editSource ? [values.editSource] : []),
+    ...(multiEditRefsEnabled ? (values.editReferences ?? []) : []),
+  ];
+
+  const handleEditModeChange = (mode: string) => {
+    const nextPatch: Partial<GenerationFormValues> = { editMode: mode };
+    if (mode === "remove_background" && selectedBackend?.output_alpha) {
+      nextPatch.outputFormat = "png";
+    }
+    if (mode && (maxEditRefs > 1 || selectedBackend?.output_alpha)) {
+      if (values.editUseSourceSize === undefined) {
+        nextPatch.editUseSourceSize = true;
+      }
+      if (!values.editResolution) {
+        nextPatch.editResolution = "1024";
+      }
+    }
+    dispatchForm({ type: "patch-fields", values: nextPatch });
+    setSubmitError(null);
+  };
+
+  const insertEditTag = (tag: string) => {
+    const current = latestValuesRef.current.prompt;
+    const trimmed = current.trimEnd();
+    const next = trimmed ? `${trimmed} ${tag} ` : `${tag} `;
+    setField("prompt", next);
+  };
+
+  const removeEditRef = (index: number) => {
+    const current = [
+      ...(latestValuesRef.current.editSource ? [latestValuesRef.current.editSource] : []),
+      ...(latestValuesRef.current.editReferences ?? []),
+    ];
+    current.splice(index, 1);
+    dispatchForm({
+      type: "patch-fields",
+      values: {
+        editSource: current[0] ?? "",
+        editReferences: current.slice(1),
+      },
+    });
+  };
+
+  const uploadEdit = async (
+    files: FileList | File | null | undefined,
+    kind: "source" | "mask",
+  ) => {
+    const list = !files
+      ? []
+      : files instanceof File
+        ? [files]
+        : Array.from(files);
+    if (list.length === 0) return;
     const seq = editUploadSeqRef.current[kind] + 1;
     editUploadSeqRef.current[kind] = seq;
     setEditUploadBusy((current) => ({ ...current, [kind]: true }));
     try {
-      const response = await api.uploadEditReference(file, kind);
-      if (editUploadSeqRef.current[kind] !== seq) return;
-      setField(kind === "source" ? "editSource" : "editMask", response.reference.id);
+      if (kind === "mask" || !multiEditRefsEnabled) {
+        const response = await api.uploadEditReference(list[0], kind);
+        if (editUploadSeqRef.current[kind] !== seq) return;
+        setField(kind === "source" ? "editSource" : "editMask", response.reference.id);
+      } else {
+        const existing = [
+          ...(latestValuesRef.current.editSource ? [latestValuesRef.current.editSource] : []),
+          ...(latestValuesRef.current.editReferences ?? []),
+        ];
+        const remaining = Math.max(0, maxEditRefs - existing.length);
+        const batch = list.slice(0, remaining);
+        const uploaded: string[] = [];
+        for (const file of batch) {
+          const response = await api.uploadEditReference(file, "source");
+          if (editUploadSeqRef.current[kind] !== seq) return;
+          uploaded.push(response.reference.id);
+        }
+        const combined = [...existing, ...uploaded];
+        dispatchForm({
+          type: "patch-fields",
+          values: {
+            editSource: combined[0] ?? "",
+            editReferences: combined.slice(1),
+          },
+        });
+      }
     } catch (error) {
       if (editUploadSeqRef.current[kind] !== seq) return;
       setSubmitError(errorMessage(error));
@@ -3057,18 +3140,141 @@ function CreateViewComponent({
           </div>
           {genericEditModes.length > 0 && <section className="advanced-grid" aria-label={c("Image editing")}>
             <Field id="edit-mode" label={c("Image editing")} inline error={displayedError("editMode")}>
-              <Select id="edit-mode" compact value={values.editMode ?? ""} onChange={(value) => setField("editMode", value)} options={[{ value: "", label: c("Off") }, ...genericEditModes.map((mode) => ({ value: mode, label: mode }))]} />
+              <Select
+                id="edit-mode"
+                compact
+                value={values.editMode ?? ""}
+                onChange={handleEditModeChange}
+                options={[
+                  { value: "", label: c("Off") },
+                  ...genericEditModes.map((mode) => ({
+                    value: mode,
+                    label:
+                      mode === "instruction"
+                        ? c("Instruction edit")
+                        : mode === "remove_background"
+                          ? c("Remove background")
+                          : c(mode),
+                  })),
+                ]}
+              />
             </Field>
             {values.editMode && <>
-              <Field id="edit-source" label={c("Source image")} inline error={displayedError("editSource")}>
-                <input id="edit-source" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void uploadEdit(event.target.files?.[0], "source")} />
+              <Field
+                id="edit-source"
+                label={multiEditRefsEnabled ? c("Reference images") : c("Source image")}
+                inline
+                error={displayedError("editSource") ?? displayedError("editReferences")}
+              >
+                <input
+                  id="edit-source"
+                  className="structure-control__file"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple={multiEditRefsEnabled}
+                  disabled={editUploadBusy.source || (multiEditRefsEnabled && allEditRefs.length >= maxEditRefs)}
+                  onChange={(event) => {
+                    void uploadEdit(event.target.files, "source");
+                    event.target.value = "";
+                  }}
+                />
               </Field>
+              {allEditRefs.length > 0 && (
+                <div className="style-reference__list">
+                  {allEditRefs.map((refId, index) => (
+                    <div className="structure-control__card" key={`${refId}-${index}`}>
+                      <img
+                        src={`/v1/identity-references/${encodeURIComponent(refId)}/thumbnail`}
+                        alt={`<image${index + 1}>`}
+                      />
+                      <div className="structure-control__details">
+                        <strong>{multiEditRefsEnabled ? `<image${index + 1}>` : c("Source image")}</strong>
+                        <span>
+                          {index === 0
+                            ? c("Source image")
+                            : c("Reference {number}", { number: index + 1 })}
+                        </span>
+                      </div>
+                      <div className="style-reference__actions">
+                        {multiEditRefsEnabled && (
+                          <button
+                            type="button"
+                            className="button button--ghost button--sm"
+                            onClick={() => insertEditTag(`<image${index + 1}>`)}
+                          >
+                            {c("Insert")}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="button button--ghost button--sm"
+                          onClick={() => removeEditRef(index)}
+                        >
+                          {c("Remove")}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {(maxEditRefs > 1 || selectedBackend?.output_alpha) && <>
+                <Field id="edit-resolution" label={c("Reference size")} inline error={displayedError("editResolution")}>
+                  <Select
+                    id="edit-resolution"
+                    compact
+                    value={values.editResolution ?? "1024"}
+                    onChange={(value) => setField("editResolution", value)}
+                    options={[
+                      { value: "1024", label: "1024 px" },
+                      { value: "2048", label: "2048 px" },
+                      { value: "0", label: c("Original size") },
+                    ]}
+                  />
+                </Field>
+                <Field id="edit-canvas-size" label={c("Output size")} inline>
+                  <Select
+                    id="edit-canvas-size"
+                    compact
+                    value={values.editUseSourceSize ? "source" : "custom"}
+                    onChange={(value) => setField("editUseSourceSize", value === "source")}
+                    options={[
+                      { value: "source", label: c("Match source") },
+                      { value: "custom", label: c("Custom framing") },
+                    ]}
+                  />
+                </Field>
+                {selectedBackend?.output_alpha && values.editMode === "instruction" && (
+                  <Field id="edit-transparent-png" label={c("Transparent PNG")} inline>
+                    <button
+                      type="button"
+                      id="edit-transparent-png"
+                      className="button button--ghost button--sm"
+                      onClick={() => {
+                        const current = latestValuesRef.current.prompt.trim();
+                        const nextPrompt = /transparent|png|透明/i.test(current)
+                          ? current
+                          : current
+                            ? `${current}, transparent background, output a PNG image`
+                            : "transparent background, output a PNG image";
+                        dispatchForm({
+                          type: "patch-fields",
+                          values: { prompt: nextPrompt, outputFormat: "png" },
+                        });
+                      }}
+                    >
+                      {c("Add transparent PNG")}
+                    </button>
+                  </Field>
+                )}
+              </>}
               {selectedBackend?.edit_mask && <Field id="edit-mask" label={c("Mask")} inline error={displayedError("editMask")}>
-                <input id="edit-mask" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void uploadEdit(event.target.files?.[0], "mask")} />
+                <input id="edit-mask" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void uploadEdit(event.target.files, "mask")} />
               </Field>}
-              <Field id="edit-strength" label={c("Strength")} inline error={displayedError("editStrength")}>
-                <input id="edit-strength" type="number" min="0" max="1" step="0.05" value={values.editStrength ?? "1"} onChange={(event) => setField("editStrength", event.target.value)} />
-              </Field>
+              {values.editMode !== "instruction" && values.editMode !== "remove_background" && (
+                <Field id="edit-strength" label={c("Strength")} inline error={displayedError("editStrength")}>
+                  <input id="edit-strength" type="number" min="0" max="1" step="0.05" value={values.editStrength ?? "1"} onChange={(event) => setField("editStrength", event.target.value)} />
+                </Field>
+              )}
             </>}
           </section>}
           <div className="composer__rail-scroll">

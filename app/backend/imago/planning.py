@@ -316,6 +316,27 @@ Z_IMAGE_CAPABILITIES = {
     "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
     **SHARED_FINISH_CAPABILITIES,
 }
+QWEN_IMAGE_CAPABILITIES = {
+    "conditioning.text": CapabilityContract(
+        "conditioning.text", 1, "conditioning",
+        "Qwen3-VL 8B text conditioning for Qwen Image 2.1",
+    ),
+    "conditioning.edit": CapabilityContract(
+        "conditioning.edit", 1, "conditioning",
+        "Qwen3-VL 8B multi-image instruction editing with reference VAE latents",
+    ),
+    "denoise.qwen-image-2.1": CapabilityContract(
+        "denoise.qwen-image-2.1", 1, "denoise",
+        "Qwen Image 2.1 FlowMatch sampling with Prefix KV Cache",
+        allowed_conditioning=("text", "edit"),
+        allows_creative_adapters=False,
+    ),
+    "guidance.none": KREA2_CAPABILITIES["guidance.none"],
+    "guidance.cfg": KREA2_CAPABILITIES["guidance.cfg"],
+    "finish.tiled-redraw": KREA2_CAPABILITIES["finish.tiled-redraw"],
+    "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
+    **SHARED_FINISH_CAPABILITIES,
+}
 
 
 def _compile_moss_render(cfg: SupportsPlanning) -> CompiledRender:
@@ -336,17 +357,25 @@ def _compile_z_image_render(cfg: SupportsPlanning) -> CompiledRender:
     return compile_render(cfg)
 
 
+def _compile_qwen_image_render(cfg: SupportsPlanning) -> CompiledRender:
+    from .backends.qwen_image import compile_render
+
+    return compile_render(cfg)
+
+
 _CAPABILITY_TABLES: dict[str, dict[str, CapabilityContract]] = {
     "krea2": KREA2_CAPABILITIES,
     "moss_image": MOSS_IMAGE_CAPABILITIES,
     "moss_image_dmd": MOSS_IMAGE_DMD_CAPABILITIES,
     "z_image": Z_IMAGE_CAPABILITIES,
+    "qwen_image": QWEN_IMAGE_CAPABILITIES,
 }
 _RENDER_PLANNERS: dict[str, Callable[[SupportsPlanning], CompiledRender]] = {
     "krea2": compile_krea2_render,
     "moss_image": _compile_moss_render,
     "moss_image_dmd": _compile_moss_dmd_render,
     "z_image": _compile_z_image_render,
+    "qwen_image": _compile_qwen_image_render,
 }
 
 

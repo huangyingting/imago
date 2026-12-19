@@ -253,6 +253,8 @@ class RenderInputs:
     tiled_redraw_cfg: float = 1.0
     edit_mode: str | None = None
     edit_strength: float = 1.0
+    edit_resolution: int | None = None
+    edit_use_source_size: bool = False
 
     @classmethod
     def from_config(cls, cfg: WorkflowConfig) -> RenderInputs:

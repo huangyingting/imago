@@ -7,7 +7,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
     fields: [
       "performanceMode", "accelerationMode", "variationMode", "mossWorkflow", "model", "decodeVae",
       "dimensions", "width", "height",
-      "steps", "seed", "sampler", "scheduler", "cfg", "editMode", "editSource", "editMask", "editStrength",
+      "steps", "seed", "sampler", "scheduler", "cfg", "editMode", "editSource", "editReferences", "editMask", "editStrength", "editResolution", "editUseSourceSize",
     ],
   },
   {
