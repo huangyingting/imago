@@ -769,6 +769,7 @@ export function ImageDetailDrawer({
                                 ? { preset: "model-upscale", revision: 1 }
                                 : {
                                     preset: "custom",
+                                    model_upscale: { enabled: false },
                                     tiled_redraw: {
                                       enabled: true,
                                       model: "z_image_turbo_bf16.safetensors",

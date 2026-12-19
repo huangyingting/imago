@@ -3026,6 +3026,9 @@ describe("Configuration sections", () => {
     await harness.act(() => repeat4?.click());
     await promptAndSubmit(harness);
     expect(submit).toHaveBeenCalledTimes(4);
+    for (const [payload] of submit.mock.calls) {
+      expect(payload.params?.seed).toBe("random");
+    }
     harness.unmount();
   });
 });
