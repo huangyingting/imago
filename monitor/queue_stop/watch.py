@@ -11,7 +11,6 @@ import logging
 import os
 import pwd
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -25,8 +24,6 @@ from typing import Any
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from file_control_store import FileControlStore
-from service_config import canonical_service_name, monitored_services, vm_state_key
 from coordination import (
     STATE_PATH,
     atomic_json,
@@ -35,6 +32,8 @@ from coordination import (
     shared_lock,
     validate_name,
 )
+from file_control_store import FileControlStore
+from service_config import canonical_service_name, monitored_services, vm_state_key
 
 LOG = logging.getLogger("imago-queue-stop")
 CONFIG = Path(os.environ.get("IMAGO_MONITOR_CONFIG", "/etc/imago-monitor/config.yaml"))
@@ -43,6 +42,9 @@ FUNCTION_AUTH_SCOPE = os.environ.get("IMAGO_QUEUE_STOP_ENTRA_SCOPE")
 REASON = "Automatic shutdown after confirmed empty imago queue"
 MIN_EMPTY_SECONDS = 300
 SSH_KEY = Path(os.environ.get("IMAGO_QUEUE_STOP_SSH_KEY", "/home/azadmin/.ssh/imago-queue-stop"))
+SSH_KNOWN_HOSTS = Path(os.environ.get(
+    "IMAGO_QUEUE_STOP_KNOWN_HOSTS", "/home/azadmin/.ssh/imago-queue-stop-known-hosts"
+))
 
 # A status response can lag behind files just copied to the source directory.
 # For a prospective shutdown, require the live source index and all current
@@ -117,11 +119,15 @@ def probe(name: str) -> dict[str, Any] | None:
         "-o",
         "PasswordAuthentication=no",
         "-o",
+        "IdentitiesOnly=yes",
+        "-o",
         "StrictHostKeyChecking=yes",
+        "-o",
+        f"UserKnownHostsFile={SSH_KNOWN_HOSTS}",
         "-o",
         "ConnectTimeout=12",
         f"azadmin@{name.lower()}.i-csu.com",
-        "python3 -c " + shlex.quote(REMOTE_PROBE),
+        "/usr/bin/python3 /usr/local/libexec/imago-queue-stop-proof-v1",
     ]
     try:
         value = json.loads(run(command, timeout=40, as_azadmin=True))
@@ -264,7 +270,7 @@ def replace_config(new: str, old: str) -> str:
     from monitor import load_config
 
     st = CONFIG.stat()
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%S%fZ")
     backup = str(CONFIG) + ".backup-" + stamp + "-queue-stop"
     shutil.copy2(CONFIG, backup)
 
@@ -378,9 +384,10 @@ def process_local(
     from control_store import ControlStoreConflictError
     from file_control_store import FileControlStore
     from management import ManagementService
-    from monitor import load_config
     from service_config import vm_state_key
     from state_store import StateStore
+
+    from monitor import load_config
 
     config = load_config(str(CONFIG))
     vm = next((item for item in config["vms"] if item["name"] == name), None)

@@ -14,7 +14,6 @@ from pathlib import Path
 from unittest import mock
 
 import yaml
-
 from file_control_store import FileControlStore
 from service_config import vm_state_key
 from state_store import StateStore
@@ -102,10 +101,15 @@ class ProbeTests(unittest.TestCase):
     def test_probe_uses_configured_ssh_key(self):
         with (
             mock.patch.object(watch, "SSH_KEY", Path("/tmp/queue-stop-key")),
+            mock.patch.object(watch, "SSH_KNOWN_HOSTS", Path("/tmp/queue-known-hosts")),
             mock.patch.object(watch, "run", return_value='{"empty":true,"instance_id":"i"}') as run,
         ):
             self.assertTrue(watch.probe("AGSEA")["empty"])
         self.assertIn("/tmp/queue-stop-key", run.call_args.args[0])
+        self.assertIn("UserKnownHostsFile=/tmp/queue-known-hosts", run.call_args.args[0])
+        self.assertIn("IdentitiesOnly=yes", run.call_args.args[0])
+        self.assertEqual(run.call_args.args[0][-1],
+                         "/usr/bin/python3 /usr/local/libexec/imago-queue-stop-proof-v1")
 
     def test_busy_or_in_flight_work_is_not_empty(self):
         for status, jobs in [

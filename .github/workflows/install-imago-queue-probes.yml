@@ -1,0 +1,68 @@
+name: Install restricted Imago queue probes
+
+on:
+  workflow_dispatch:
+    inputs:
+      public_key:
+        description: Dedicated Ed25519 public key for read-only Imago queue checks
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: imago-queue-probe-provision
+  cancel-in-progress: false
+
+jobs:
+  install:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { vm: AIJE, subscription: 611f3010-1b15-4826-b93d-8de76fcd6484 }
+          - { vm: MLJE, subscription: 611f3010-1b15-4826-b93d-8de76fcd6484 }
+          - { vm: MLSEA, subscription: 611f3010-1b15-4826-b93d-8de76fcd6484 }
+          - { vm: AISEA, subscription: 611f3010-1b15-4826-b93d-8de76fcd6484 }
+          - { vm: AGJE, subscription: 513df66c-64b0-4c0b-a13a-7f37bb384aff }
+          - { vm: DLJE, subscription: 513df66c-64b0-4c0b-a13a-7f37bb384aff }
+    env:
+      PROBE_PUBLIC_KEY: ${{ inputs.public_key }}
+      TARGET_VM: ${{ matrix.vm }}
+      TARGET_SUBSCRIPTION: ${{ matrix.subscription }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: monitor/requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r monitor/requirements.txt
+      - name: Prepare the fixed read-only guest installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python monitor/infra/build_queue_probe_install.py --public-key "$PROBE_PUBLIC_KEY" --vm "$TARGET_VM" --output "$RUNNER_TEMP/imago-probe-install.sh"
+      - name: Sign in with workload identity
+        uses: azure/login@v2
+        with:
+          client-id: 943d850d-6776-4b94-ad67-462d440bdb94
+          tenant-id: 16b3c013-d300-468d-ac64-7eda0820b6d3
+          subscription-id: ${{ env.TARGET_SUBSCRIPTION }}
+      - name: Install restricted probe and return the public host key
+        shell: bash
+        run: |
+          set -euo pipefail
+          az vm run-command invoke --subscription "$TARGET_SUBSCRIPTION" --resource-group "$TARGET_VM" --name "$TARGET_VM" --command-id RunShellScript --scripts @"$RUNNER_TEMP/imago-probe-install.sh" -o json > "$RUNNER_TEMP/result.json"
+          python monitor/infra/read_queue_probe_result.py --vm "$TARGET_VM" --input "$RUNNER_TEMP/result.json"
+      - name: Sign out
+        if: always()
+        run: az logout || true
