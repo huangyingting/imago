@@ -38,6 +38,7 @@ class Krea2Models:
     fp8_backend: str = "auto"
     int8_backend: str = "auto"
     compile_blocks: bool = True
+    optimize_dit: bool = True
     acceleration_mode: str = "standard"
 
     def __post_init__(self) -> None:
@@ -76,7 +77,7 @@ class Krea2Models:
             self.model_root, self.dit_model_name, self.loras, self.device,
             self.runtime_loras,
             self.dtype, self.fp8_backend, self.int8_backend,
-            self.compile_blocks, self.acceleration_mode,
+            self.compile_blocks, self.optimize_dit, self.acceleration_mode,
         )
 
 
@@ -225,13 +226,14 @@ class Krea2Pipeline:
                     )
                 runtime_adapter_gates[adapter_id] = gate
             loaders.finalize_dit_quantization(dit)
-            with performance.PERFORMANCE.measure(
-                "model_load", "krea2:optimize", model=self.config.dit_model_name
-            ):
-                if hasattr(dit, "optimize_for_inference"):
-                    dit.optimize_for_inference(
-                        int8_turbo=self.config.acceleration_mode == "turbo",
-                    )
+            if self.config.optimize_dit:
+                with performance.PERFORMANCE.measure(
+                    "model_load", "krea2:optimize", model=self.config.dit_model_name
+                ):
+                    if hasattr(dit, "optimize_for_inference"):
+                        dit.optimize_for_inference(
+                            int8_turbo=self.config.acceleration_mode == "turbo",
+                        )
             # Compute-dtype and ConvRot INT8 (torch.ops.comfy_kitchen) weights
             # benefit from one reusable compiled graph across repeated blocks.
             # Marlin and Native FP8 currently graph-break inside their GEMMs.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import math
 import os
@@ -850,15 +851,19 @@ def _required_input_file(name: str, label: str) -> Path:
     return path
 
 
-def _validate_edit_vision_weights(text_encoder: Path) -> None:
+@functools.lru_cache(maxsize=128)
+def _inspect_edit_vision_weights(
+    path: str, mtime_ns: int, size: int,
+) -> str | None:
+    del mtime_ns, size
     prefix = "model.visual."
-    with safe_open(text_encoder, framework="pt", device="cpu") as checkpoint:
+    with safe_open(path, framework="pt", device="cpu") as checkpoint:
         visual_keys = [
             key for key in checkpoint.keys()
             if key.startswith(prefix)
         ]
         if not visual_keys:
-            raise ValueError(
+            return (
                 "identity edit requires a Qwen3-VL checkpoint with vision weights"
             )
         quantized = any(
@@ -867,28 +872,51 @@ def _validate_edit_vision_weights(text_encoder: Path) -> None:
             for key in visual_keys
         )
     if quantized:
-        raise ValueError(
+        return (
             "grounded editing currently requires compute-dtype Qwen "
             "vision weights"
         )
+    return None
+
+
+def _validate_edit_vision_weights(text_encoder: Path) -> None:
+    st = text_encoder.stat()
+    error = _inspect_edit_vision_weights(
+        str(text_encoder), st.st_mtime_ns, st.st_size
+    )
+    if error is not None:
+        raise ValueError(error)
+
+
+@functools.lru_cache(maxsize=128)
+def _inspect_depth_control_dit_weights(
+    path: str, mtime_ns: int, size: int,
+) -> str | None:
+    del mtime_ns, size
+    with safe_open(path, framework="pt", device="cpu") as checkpoint:
+        keys = set(checkpoint.keys())
+    has_first = any(
+        key == "first.weight" or key.endswith(".first.weight")
+        for key in keys
+    )
+    has_block_q = any(
+        key == "blocks.0.attn.wq.weight"
+        or key.endswith(".blocks.0.attn.wq.weight")
+        for key in keys
+    )
+    if not (has_first and has_block_q):
+        return "depth control requires a Krea 2 DiT checkpoint"
+    return None
 
 
 def _validate_depth_control_dit_weights(dit: Path) -> None:
-    with safe_open(dit, framework="pt", device="cpu") as checkpoint:
-        quantized = any(
-            key.endswith(".comfy_quant")
-            or (
-                key.endswith(".weight")
-                and checkpoint.get_slice(key).get_dtype().startswith(
-                    ("F8", "I8")
-                )
-            )
-            for key in checkpoint.keys()
-        )
-    if quantized:
-        raise ValueError(
-            "depth control requires compute-dtype Krea 2 linear weights"
-        )
+    """Ensure the DiT checkpoint is a Krea 2 model (any supported precision)."""
+    st = dit.stat()
+    error = _inspect_depth_control_dit_weights(
+        str(dit), st.st_mtime_ns, st.st_size
+    )
+    if error is not None:
+        raise ValueError(error)
 
 
 def validate_identity_edit_models(cfg: WorkflowConfig) -> None:

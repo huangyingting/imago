@@ -398,6 +398,9 @@ class ConvRotInt8Linear(nn.Module):
             else None
         )
         self.adapters = adapters or nn.ModuleList()
+        self._refresh_adapters()
+
+    def _refresh_adapters(self) -> None:
         static_low_rank = [
             adapter
             for adapter in self.adapters
@@ -427,6 +430,10 @@ class ConvRotInt8Linear(nn.Module):
             self._merged_down = None
             self._merged_up = None
             self._extra_adapters = self.adapters
+
+    def add_adapter(self, adapter: nn.Module) -> None:
+        self.adapters.append(adapter)
+        self._refresh_adapters()
 
     @classmethod
     def from_linear(
