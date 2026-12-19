@@ -1500,6 +1500,8 @@ class JobParameters:
             if "cfg" not in descriptor.guidance_modes:
                 updates["negative_prompt"] = ""
         selected_descriptor = descriptor_for(selected_backend)
+        if "decode_vae" not in selected_descriptor.backend_params and self.decode_vae is None:
+            updates["decode_vae_name"] = None
         if self.workflow is not None:
             options = selected_descriptor.composer.workflows
             if not options or self.workflow not in {option.id for option in options}:
