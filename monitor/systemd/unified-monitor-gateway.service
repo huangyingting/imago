@@ -1,25 +1,25 @@
 [Unit]
 Description=Unified local and Function monitor management gateway
-After=network-online.target krea2-monitor.service
+After=network-online.target imago-monitor.service
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=krea2monitor
+User=imagomonitor
 Group=azadmin
-SupplementaryGroups=krea2monitor
-WorkingDirectory=/opt/krea2-monitor
-EnvironmentFile=-/etc/krea2-monitor/gateway.env
+SupplementaryGroups=imagomonitor
+WorkingDirectory=/opt/imago-monitor
+EnvironmentFile=-/etc/imago-monitor/gateway.env
 RuntimeDirectory=unified-monitor-gateway
 RuntimeDirectoryMode=0750
-LoadCredentialEncrypted=monitor-api-key:/etc/krea2-monitor/queue-stop-function-key.cred
-ExecStart=/opt/krea2-monitor/venv/bin/python /opt/krea2-monitor/unified_gateway.py --config /etc/krea2-monitor/config.yaml --function-url https://imago-monitor.azurewebsites.net/api --function-key-file ${CREDENTIALS_DIRECTORY}/monitor-api-key --coordination-lock /var/lib/krea2-queue-stop/coordination.lock --queue-state /var/lib/krea2-queue-stop/state.json --socket /run/unified-monitor-gateway/control.sock
+LoadCredentialEncrypted=monitor-api-key:/etc/imago-monitor/queue-stop-function-key.cred
+ExecStart=/opt/imago-monitor/venv/bin/python /opt/imago-monitor/unified_gateway.py --config /etc/imago-monitor/config.yaml --function-url https://imago-monitor.azurewebsites.net/api --function-key-file ${CREDENTIALS_DIRECTORY}/monitor-api-key --coordination-lock /var/lib/imago-queue-stop/coordination.lock --queue-state /var/lib/imago-queue-stop/state.json --socket /run/unified-monitor-gateway/control.sock
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=true
 ProtectSystem=strict
 PrivateTmp=true
-ReadWritePaths=/var/lib/krea2-monitor /var/lib/krea2-queue-stop/coordination.lock
+ReadWritePaths=/var/lib/imago-monitor /var/lib/imago-queue-stop/coordination.lock
 
 [Install]
 WantedBy=multi-user.target
