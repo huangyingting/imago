@@ -509,3 +509,12 @@ def test_catalog_reconcile_keeps_replaced_image_in_sqlite_index(tmp_path):
     rows = {row["id"]: row for row in catalog._index.load()}
     assert image_id in rows
     assert rows[image_id]["width"] == 32
+
+
+def test_seedvr2_video_autoencoder_accepts_assign_flag():
+    import inspect
+    from imago.seedvr2.vae.attn_video_vae import VideoAutoencoderKL, VideoAutoencoderKLWrapper
+
+    for cls in (VideoAutoencoderKL, VideoAutoencoderKLWrapper):
+        params = inspect.signature(cls.load_state_dict).parameters
+        assert "assign" in params
