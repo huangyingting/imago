@@ -17,7 +17,7 @@ from control_store import ControlStoreError
 from file_control_store import FileControlStore
 from monitor import load_local_controls
 from service_config import vm_state_key
-from unified_gateway import GatewayError, UnifiedMonitor, UnixServer
+from unified_gateway import DEFAULT_FUNCTION_URL, GatewayError, UnifiedMonitor, UnixServer, argument_parser
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "queue_stop"))
 import watch
@@ -78,6 +78,16 @@ class UnifiedGatewayTests(unittest.TestCase):
             str(self.root / "coordination.lock"),
             str(self.root / "queue-state.json"),
         )
+
+    def test_cli_defaults_to_current_function_and_accepts_explicit_override(self):
+        args = ["--config", "config.yaml", "--function-key-file", "key",
+                "--coordination-lock", "lock", "--queue-state", "queue.json",
+                "--socket", "socket"]
+        self.assertEqual(argument_parser().parse_args(args).function_url, DEFAULT_FUNCTION_URL)
+        self.assertEqual(DEFAULT_FUNCTION_URL, "https://imago-monitor.azurewebsites.net/api")
+        self.assertEqual(argument_parser().parse_args(
+            [*args, "--function-url", "https://override.example/api"]
+        ).function_url, "https://override.example/api")
 
     def test_list_combines_two_owners_without_exposing_credentials(self):
         with patch.object(self.gateway, "_remote", return_value={"vms": [remote_vm()]}):

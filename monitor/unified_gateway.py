@@ -26,6 +26,7 @@ from monitor import ConfigError, load_config
 from state_store import StateStore, StateStoreError
 
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,62}$")
+DEFAULT_FUNCTION_URL = "https://imago-monitor.azurewebsites.net/api"
 
 
 class GatewayError(RuntimeError):
@@ -416,13 +417,18 @@ class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         super().__init__(address, Handler)
 
 
-def main() -> None:
+def argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("config", "function-url", "function-key-file", "coordination-lock", "queue-state", "socket"):
+    for name in ("config", "function-key-file", "coordination-lock", "queue-state", "socket"):
         parser.add_argument("--" + name, required=True)
+    parser.add_argument("--function-url", default=DEFAULT_FUNCTION_URL)
     parser.add_argument("--permissions-file", default=os.environ.get("IMAGO_GATEWAY_PERMISSIONS_FILE"))
     parser.add_argument("--function-entra-scope", default=os.environ.get("IMAGO_GATEWAY_FUNCTION_ENTRA_SCOPE"))
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> None:
+    args = argument_parser().parse_args()
     path = Path(args.socket)
     if path.exists() or path.is_symlink():
         if not stat.S_ISSOCK(path.lstat().st_mode):
