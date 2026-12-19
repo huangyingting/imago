@@ -295,93 +295,102 @@ class Krea2Backend:
             if cfg.conditioning == "identity" or cfg.conditioning == "style-reference"
             else prefetch(lambda: pipe.dit)
         )
+        dit_awaited = False
 
-        say("[1/8] encoding prompt")
-        with stage("text_encode"):
-            negative_required = bool(
-                cfg.guidance_scale != 1.0
-                or cfg.negative_guidance_strength
-                or ("tiled-redraw" in finish_ids and cfg.tiled_redraw_cfg != 1.0)
-            )
-            if cfg.conditioning == "style-reference":
-                cond = pipe.encode_style_references(
-                    prompt, references, reference_keys=keys,
+        try:
+            say("[1/8] encoding prompt")
+            with stage("text_encode"):
+                negative_required = bool(
+                    cfg.guidance_scale != 1.0
+                    or cfg.negative_guidance_strength
+                    or ("tiled-redraw" in finish_ids and cfg.tiled_redraw_cfg != 1.0)
                 )
-                negative_cond = None
-            elif cfg.conditioning == "identity":
-                cond = pipe.encode_grounded(
-                    prompt,
-                    references,
-                    cfg.edit_grounding_px,
-                    cfg.edit_system_prompt,
-                    reference_keys=keys,
-                )
-                negative_cond = (
-                    pipe.encode_grounded_weighted(
-                        cfg.negative_prompt,
+                if cfg.conditioning == "style-reference":
+                    cond = pipe.encode_style_references(
+                        prompt, references, reference_keys=keys,
+                    )
+                    negative_cond = None
+                elif cfg.conditioning == "identity":
+                    cond = pipe.encode_grounded(
+                        prompt,
                         references,
                         cfg.edit_grounding_px,
                         cfg.edit_system_prompt,
                         reference_keys=keys,
                     )
-                    if negative_required
-                    else None
+                    negative_cond = (
+                        pipe.encode_grounded_weighted(
+                            cfg.negative_prompt,
+                            references,
+                            cfg.edit_grounding_px,
+                            cfg.edit_system_prompt,
+                            reference_keys=keys,
+                        )
+                        if negative_required
+                        else None
+                    )
+                else:
+                    cond = pipe.encode_prompt(prompt)
+                    negative_cond = (
+                        pipe.encode_prompt_weighted(cfg.negative_prompt)
+                        if negative_required
+                        else None
+                    )
+                if cfg.seed_variance_strength:
+                    cond = enhancers.apply_seed_variance(
+                        cond,
+                        batch_size=cfg.batch_size,
+                        seed=cfg.seed,
+                        strength=cfg.seed_variance_strength,
+                        randomize_percent=cfg.seed_variance_percent,
+                        distribution=cfg.seed_variance_distribution,
+                        granularity=cfg.seed_variance_granularity,
+                        mask_percent=cfg.seed_variance_mask_percent,
+                        mask_starts_at=cfg.seed_variance_mask_starts_at,
+                    )
+            if cfg.negative_guidance_strength:
+                say(
+                    "negative-conditioning guidance: "
+                    f"{cfg.negative_guidance_strength:g} for the first "
+                    f"{min(cfg.negative_guidance_steps, cfg.steps)} steps"
                 )
-            else:
-                cond = pipe.encode_prompt(prompt)
-                negative_cond = (
-                    pipe.encode_prompt_weighted(cfg.negative_prompt)
-                    if negative_required
-                    else None
-                )
-            if cfg.seed_variance_strength:
-                cond = enhancers.apply_seed_variance(
-                    cond,
-                    batch_size=cfg.batch_size,
-                    seed=cfg.seed,
-                    strength=cfg.seed_variance_strength,
-                    randomize_percent=cfg.seed_variance_percent,
-                    distribution=cfg.seed_variance_distribution,
-                    granularity=cfg.seed_variance_granularity,
-                    mask_percent=cfg.seed_variance_mask_percent,
-                    mask_starts_at=cfg.seed_variance_mask_starts_at,
-                )
-        if cfg.negative_guidance_strength:
-            say(
-                "negative-conditioning guidance: "
-                f"{cfg.negative_guidance_strength:g} for the first "
-                f"{min(cfg.negative_guidance_steps, cfg.steps)} steps"
-            )
 
-        session = Krea2RenderSession(
-            runtime=pipe,
-            request=request,
-            conditioning=cond,
-            negative_conditioning=negative_cond,
-            rendered_prompt=prompt,
-        )
-        plural = "s" if len(references) != 1 else ""
-        if cfg.conditioning == "style-reference":
-            say(f"preparing {len(references)} style reference{plural}")
-            with stage("style_reference_source_encode"):
-                session.source_latents = pipe.prepare_style_reference_sources(
-                    references, reference_keys=keys,
-                )
-        elif cfg.conditioning == "identity":
-            say(f"preparing {len(references)} edit reference{plural}")
-            with stage("edit_source_encode"):
-                session.source_latents = pipe.prepare_edit_sources(
-                    references,
-                    request.width,
-                    request.height,
-                    reference_keys=keys,
-                )
-                if request.subject_mask is not None:
-                    session.subject_boost_mask = pipe.prepare_edit_mask(
-                        request.subject_mask,
-                        references[-1],
+            session = Krea2RenderSession(
+                runtime=pipe,
+                request=request,
+                conditioning=cond,
+                negative_conditioning=negative_cond,
+                rendered_prompt=prompt,
+            )
+            plural = "s" if len(references) != 1 else ""
+            if cfg.conditioning == "style-reference":
+                say(f"preparing {len(references)} style reference{plural}")
+                with stage("style_reference_source_encode"):
+                    session.source_latents = pipe.prepare_style_reference_sources(
+                        references, reference_keys=keys,
+                    )
+            elif cfg.conditioning == "identity":
+                say(f"preparing {len(references)} edit reference{plural}")
+                with stage("edit_source_encode"):
+                    session.source_latents = pipe.prepare_edit_sources(
+                        references,
                         request.width,
                         request.height,
+                        reference_keys=keys,
                     )
-        wait_for_dit()
-        return session
+                    if request.subject_mask is not None:
+                        session.subject_boost_mask = pipe.prepare_edit_mask(
+                            request.subject_mask,
+                            references[-1],
+                            request.width,
+                            request.height,
+                        )
+            wait_for_dit()
+            dit_awaited = True
+            return session
+        finally:
+            if not dit_awaited:
+                try:
+                    wait_for_dit()
+                except BaseException:
+                    pass

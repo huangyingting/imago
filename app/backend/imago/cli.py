@@ -1525,10 +1525,20 @@ def _fail_runtime(runtime, error, token) -> None:
             runtime.fail_output(error, token)
 
 
+def _pending_source_ids(writer) -> frozenset[bytes]:
+    if writer is None:
+        return frozenset()
+    sources = getattr(writer, "pending_sources", None)
+    if sources is not None:
+        return frozenset(sources)
+    single = getattr(writer, "pending_source", None)
+    return frozenset((single,)) if single is not None else frozenset()
+
+
 def _next_source_prompt(queue, runtime):
     writer = getattr(runtime, "output_writer", None)
-    pending = writer.pending_source if writer is not None else None
-    if pending is None:
+    pending = _pending_source_ids(writer)
+    if not pending:
         return queue.next_pending()
     prompt = queue.next_pending(exclude=pending)
     if prompt is None:
@@ -1536,7 +1546,8 @@ def _next_source_prompt(queue, runtime):
             writer.wait()
         except BaseException:
             logger.exception("previous source output could not be saved")
-        return queue.next_pending(exclude=writer.pending_source) if writer.pending_source is not None else queue.next_pending()
+        remaining = _pending_source_ids(writer)
+        return queue.next_pending(exclude=remaining) if remaining else queue.next_pending()
     return prompt
 
 

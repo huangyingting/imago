@@ -223,3 +223,23 @@ def test_late_output_does_not_clear_current_runtime():
     runtime.finish_output(["second.png"], runtime.current_token())
     assert runtime.snapshot()["state"] == "idle"
     assert events[-1][0] == "completed"
+
+
+def test_output_writer_retains_multiple_concurrent_source_reservations(tmp_path):
+    source = tmp_path / "prompts.txt"
+    source.write_text("first\nsecond\nthird\n")
+    with batch.SourceQueue(source, tmp_path / "state") as queue, workflow.OutputWriter() as writer:
+        queue.reconcile()
+        first = queue.next_pending()
+        assert first is not None
+        writer.reserve_source(first.identifier)
+        second = queue.next_pending(exclude=writer.pending_sources)
+        assert second is not None and second.text == "second"
+        writer.reserve_source(second.identifier)
+        third = queue.next_pending(exclude=writer.pending_sources)
+        assert third is not None and third.text == "third"
+        writer.release_source(first.identifier)
+        assert first.identifier not in writer.pending_sources
+        assert second.identifier in writer.pending_sources
+        writer.release_source(second.identifier)
+        assert not writer.pending_sources

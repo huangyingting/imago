@@ -744,6 +744,7 @@ export function QueuePanel({
         onNotify?.({
           key: `job:${job.id}`,
           tone: "info",
+          priority: job.state === "running" ? 1 : 2,
           title: t(job.state === "running" ? "Cancellation requested" : "Job cancelled"),
         });
       } catch (error) {

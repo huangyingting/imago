@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -321,24 +323,44 @@ def pending_jobs(config: QueueConfig, now: datetime) -> list[dict[str, Any]]:
     return result
 
 
+def _chown_dir_fd(dir_fd: int, display_path: Path, uid: int, gid: int) -> None:
+    os.fchown(dir_fd, uid, gid)
+    with os.scandir(dir_fd) as entries:
+        for entry in entries:
+            child_path = display_path / entry.name
+            info = os.lstat(entry.name, dir_fd=dir_fd)
+            mode = info.st_mode
+            if stat.S_ISLNK(mode):
+                raise pipeline.PipelineError(
+                    f"symlink not allowed in training workspace: {child_path}"
+                )
+            if stat.S_ISDIR(mode):
+                child_fd = os.open(
+                    entry.name,
+                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                    dir_fd=dir_fd,
+                )
+                try:
+                    _chown_dir_fd(child_fd, child_path, uid, gid)
+                finally:
+                    os.close(child_fd)
+            elif stat.S_ISREG(mode):
+                os.chown(entry.name, uid, gid, dir_fd=dir_fd, follow_symlinks=False)
+            else:
+                raise pipeline.PipelineError(
+                    f"unsupported special file in training workspace: {child_path}"
+                )
+
+
 def chown_tree(path: Path, user: str) -> None:
     account = pwd.getpwnam(user)
     if path.is_symlink():
         raise pipeline.PipelineError(f"refusing to chown symlinked workspace: {path}")
-    os.chown(path, account.pw_uid, account.pw_gid, follow_symlinks=False)
-    for current, directories, files in os.walk(path, followlinks=False):
-        current_path = Path(current)
-        os.chown(current_path, account.pw_uid, account.pw_gid, follow_symlinks=False)
-        for name in list(directories):
-            entry = current_path / name
-            if entry.is_symlink():
-                raise pipeline.PipelineError(f"symlink not allowed in training workspace: {entry}")
-            os.chown(entry, account.pw_uid, account.pw_gid, follow_symlinks=False)
-        for name in files:
-            entry = current_path / name
-            if entry.is_symlink():
-                raise pipeline.PipelineError(f"symlink not allowed in training workspace: {entry}")
-            os.chown(entry, account.pw_uid, account.pw_gid, follow_symlinks=False)
+    dir_fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        _chown_dir_fd(dir_fd, path, account.pw_uid, account.pw_gid)
+    finally:
+        os.close(dir_fd)
 
 
 def copy_sources(
@@ -726,19 +748,39 @@ def restore_inference(config: QueueConfig, job: dict[str, Any]) -> None:
 
 
 def run_once(config: QueueConfig) -> bool:
-    now = datetime.now(UTC)
-    persisted = pending_jobs(config, now)
-    persisted_ids = {candidate["id"] for candidate in persisted}
-    discovered = [
-        candidate
-        for candidate in discover(config, now)
-        if candidate["id"] not in persisted_ids and eligible(config, candidate, now)
-    ]
-    candidates = [*persisted, *discovered]
-    if not candidates:
-        return False
-    process(config, candidates[0])
-    return True
+    config.state_directory.mkdir(parents=True, exist_ok=True)
+    lock_path = config.state_directory / "auto-queue.lock"
+    lock_fd = os.open(
+        lock_path,
+        os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
+        0o600,
+    )
+    locked = False
+    try:
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locked = True
+        except BlockingIOError:
+            return False
+        now = datetime.now(UTC)
+        persisted = pending_jobs(config, now)
+        persisted_ids = {candidate["id"] for candidate in persisted}
+        discovered = [
+            candidate
+            for candidate in discover(config, now)
+            if candidate["id"] not in persisted_ids and eligible(config, candidate, now)
+        ]
+        candidates = [*persisted, *discovered]
+        if not candidates:
+            return False
+        process(config, candidates[0])
+        return True
+    finally:
+        try:
+            if locked:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        finally:
+            os.close(lock_fd)
 
 
 def status(config: QueueConfig) -> dict[str, Any]:

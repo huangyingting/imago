@@ -37,7 +37,7 @@ def _blend_mode(img1: Tensor, img2: Tensor, mode: str) -> Tensor:
             img1 + (2 * img2 - 1) * (_g(img1) - img1),
         )
     if mode == "difference":
-        return img1 - img2
+        return (img1 - img2).abs()
     choices = ", ".join(MODES)
     raise ValueError(f"unsupported blend mode {mode!r}; choose one of: {choices}")
 
