@@ -34,6 +34,7 @@ import { PipelineControls } from "../features/studio/components/PipelineControls
 import { StudioWorkbench } from "../features/studio/components/StudioWorkbench";
 import { StudioSettingsOrder } from "../features/studio/components/StudioSettingsOrder";
 import { GenerationControls } from "../features/studio/components/GenerationControls";
+import { WorkflowCanvas } from "../features/studio/components/WorkflowCanvas";
 import { Tooltip } from "../components/Tooltip";
 import {
   StudioField as Field,
@@ -1848,6 +1849,59 @@ function CreateViewComponent({
     revealSettingsErrors();
   };
 
+  const studioWorkflows = options?.workflows ?? [];
+  const activeWorkflowId =
+    values.editMode === "remove_background"
+      ? "remove-background"
+      : values.editMode
+        ? "image-edit"
+        : visualGuidanceSource !== "off" || styleReferenceEnabled
+          ? "visual-guidance"
+          : "text-to-image";
+  const activeWorkflow = studioWorkflows.find((wf) => wf.id === activeWorkflowId) ?? null;
+
+  const selectStudioWorkflow = (workflowId: string) => {
+    const target = studioWorkflows.find((wf) => wf.id === workflowId);
+    const currentModel = latestValuesRef.current.model;
+    const needsModelSwitch = Boolean(
+      target && target.models.length > 0 && !target.models.includes(currentModel),
+    );
+    if (needsModelSwitch && target) {
+      setField("model", target.models[0]);
+    }
+    if (workflowId === "text-to-image") {
+      setStyleReferenceEnabled(false);
+      setVisualGuidanceSource("off");
+      setStructureReference(null);
+      dispatchForm({
+        type: "patch-fields",
+        values: { editMode: "", visualRelayMode: "off" },
+      });
+    } else if (workflowId === "image-edit" || workflowId === "remove-background") {
+      setStyleReferenceEnabled(false);
+      setVisualGuidanceSource("off");
+      setStructureReference(null);
+      const editMode = workflowId === "remove-background" ? "remove_background" : "instruction";
+      dispatchForm({
+        type: "patch-fields",
+        values: {
+          editMode,
+          visualRelayMode: "off",
+          editUseSourceSize: latestValuesRef.current.editUseSourceSize ?? true,
+          editResolution: latestValuesRef.current.editResolution || "1024",
+          ...(workflowId === "remove-background" ? { outputFormat: "png" } : {}),
+        },
+      });
+    } else if (workflowId === "visual-guidance") {
+      dispatchForm({
+        type: "patch-fields",
+        values: { editMode: "" },
+      });
+      setOpenSettings((current) => new Set(current).add("guidance"));
+    }
+    setSubmitError(null);
+  };
+
   const recipeDraft = (
     name: string,
     description: string,
@@ -1859,6 +1913,7 @@ function CreateViewComponent({
     return {
       name,
       description,
+      workflow: activeWorkflowId,
       ...settingsValidation.settings,
     };
   };
@@ -1916,6 +1971,16 @@ function CreateViewComponent({
       setStructureReference(null);
     } else if (!structureReference) {
       setVisualGuidanceSource("off");
+    }
+    if (recipe.workflow === "image-edit") {
+      setStyleReferenceEnabled(false);
+      recipeValues.editMode = "instruction";
+    } else if (recipe.workflow === "remove-background") {
+      setStyleReferenceEnabled(false);
+      recipeValues.editMode = "remove_background";
+      recipeValues.outputFormat = "png";
+    } else if (recipe.workflow === "text-to-image") {
+      recipeValues.editMode = "";
     }
     dispatchForm({ type: "apply-recipe", values: recipeValues });
     setTouched(new Set());
@@ -2287,48 +2352,6 @@ function CreateViewComponent({
     } finally {
       setRecipeBusy(false);
     }
-  };
-
-  const editCapableModels = useMemo(
-    () =>
-      (options?.models ?? []).filter((model) =>
-        options?.model_backends?.[model]?.edit_modes?.includes("instruction"),
-      ),
-    [options?.models, options?.model_backends],
-  );
-  const cutoutCapableModels = useMemo(
-    () =>
-      (options?.models ?? []).filter((model) =>
-        options?.model_backends?.[model]?.edit_modes?.includes("remove_background"),
-      ),
-    [options?.models, options?.model_backends],
-  );
-  const currentTaskMode: "create" | "edit" | "cutout" =
-    values.editMode === "remove_background"
-      ? "cutout"
-      : values.editMode
-        ? "edit"
-        : "create";
-
-  const selectTaskMode = (nextMode: "create" | "edit" | "cutout") => {
-    if (nextMode === "create") {
-      handleEditModeChange("");
-      return;
-    }
-    const targetEditMode = nextMode === "cutout" ? "remove_background" : "instruction";
-    const candidates = nextMode === "cutout" ? cutoutCapableModels : editCapableModels;
-    const currentSupports = Boolean(selectedBackend?.edit_modes?.includes(targetEditMode));
-    if (!currentSupports && candidates.length > 0) {
-      setField("model", candidates[0]);
-    }
-    const nextPatch: Partial<GenerationFormValues> = {
-      editMode: targetEditMode,
-      editUseSourceSize: values.editUseSourceSize ?? true,
-      editResolution: values.editResolution || "1024",
-      ...(nextMode === "cutout" ? { outputFormat: "png" } : {}),
-    };
-    dispatchForm({ type: "patch-fields", values: nextPatch });
-    setSubmitError(null);
   };
 
   const maxEditRefs = selectedBackend?.max_references?.edit ?? 1;
@@ -2768,6 +2791,8 @@ function CreateViewComponent({
         <section className="composer__canvas">
           <RecipeBar
             state={{
+              workflows: studioWorkflows,
+              activeWorkflowId,
               recipes,
               selectedRecipe,
               selectedRecipeId,
@@ -2784,6 +2809,7 @@ function CreateViewComponent({
               menuOpen: recipeMenuOpen,
             }}
             actions={{
+              selectWorkflow: selectStudioWorkflow,
               selectRecipe: requestRecipeSelection,
               toggleMenu: () =>
                 setRecipeMenuOpen((current) => !current),
@@ -2830,9 +2856,50 @@ function CreateViewComponent({
             </div>
           )}
 
+          {values.editMode && (
+            <WorkflowCanvas
+              mode={values.editMode}
+              backend={selectedBackend}
+              references={allEditRefs}
+              maxReferences={maxEditRefs}
+              uploadBusy={editUploadBusy.source}
+              resolution={values.editResolution ?? "1024"}
+              useSourceSize={Boolean(values.editUseSourceSize)}
+              sourceError={displayedError("editSource") ?? displayedError("editReferences")}
+              resolutionError={displayedError("editResolution")}
+              maskError={displayedError("editMask")}
+              strengthValue={values.editStrength}
+              strengthError={displayedError("editStrength")}
+              onUploadSource={(files) => void uploadEdit(files, "source")}
+              onUploadMask={(files) => void uploadEdit(files, "mask")}
+              onInsertTag={insertEditTag}
+              onRemoveReference={removeEditRef}
+              onResolutionChange={(value) => setField("editResolution", value)}
+              onUseSourceSizeChange={(useSource) => setField("editUseSourceSize", useSource)}
+              onStrengthChange={(value) => setField("editStrength", value)}
+              onAddTransparentPng={() => {
+                const current = latestValuesRef.current.prompt.trim();
+                const nextPrompt = /transparent|png|透明/i.test(current)
+                  ? current
+                  : current
+                    ? `${current}, transparent background, output a PNG image`
+                    : "transparent background, output a PNG image";
+                dispatchForm({
+                  type: "patch-fields",
+                  values: { prompt: nextPrompt, outputFormat: "png" },
+                });
+              }}
+              text={c}
+            />
+          )}
+
           <Field
             id="prompt"
-            label={c("Prompt")}
+            label={
+              values.editMode === "remove_background"
+                ? c("Optional instruction")
+                : c("Prompt")
+            }
             error={promptError}
             className="field--grow"
             action={
@@ -3206,184 +3273,30 @@ function CreateViewComponent({
               {c(allVisibleSettingsOpen ? "Collapse all" : "Expand all")}
             </button>
           </div>
-          {(editCapableModels.length > 0 || cutoutCapableModels.length > 0) && (
-            <div className="composer__task-bar">
-              <div
-                id="task-mode"
-                className="segmented segmented--tight"
-                role="group"
-                aria-label={c("Task mode")}
-              >
-                <button
-                  type="button"
-                  className={`segmented__option ${currentTaskMode === "create" ? "is-active" : ""}`}
-                  aria-pressed={currentTaskMode === "create"}
-                  onClick={() => selectTaskMode("create")}
-                >
-                  {c("Text to image")}
-                </button>
-                {editCapableModels.length > 0 && (
-                  <button
-                    type="button"
-                    className={`segmented__option ${currentTaskMode === "edit" ? "is-active" : ""}`}
-                    aria-pressed={currentTaskMode === "edit"}
-                    onClick={() => selectTaskMode("edit")}
-                  >
-                    {c("Image edit")}
-                  </button>
-                )}
-                {cutoutCapableModels.length > 0 && (
-                  <button
-                    type="button"
-                    className={`segmented__option ${currentTaskMode === "cutout" ? "is-active" : ""}`}
-                    aria-pressed={currentTaskMode === "cutout"}
-                    onClick={() => selectTaskMode("cutout")}
-                  >
-                    {c("Remove background")}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-          {genericEditModes.length > 0 && <section className="advanced-grid" aria-label={c("Image editing")}>
-            <Field id="edit-mode" label={c("Image editing")} inline error={displayedError("editMode")}>
-              <Select
-                id="edit-mode"
-                compact
-                value={values.editMode ?? ""}
-                onChange={handleEditModeChange}
-                options={[
-                  { value: "", label: c("Off") },
-                  ...genericEditModes.map((mode) => ({
-                    value: mode,
-                    label:
-                      mode === "instruction"
-                        ? c("Instruction edit")
-                        : mode === "remove_background"
-                          ? c("Remove background")
-                          : c(mode),
-                  })),
-                ]}
-              />
-            </Field>
-            {values.editMode && <>
-              <Field
-                id="edit-source"
-                label={multiEditRefsEnabled ? c("Reference images") : c("Source image")}
-                inline
-                error={displayedError("editSource") ?? displayedError("editReferences")}
-              >
-                <input
-                  id="edit-source"
-                  className="structure-control__file"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  multiple={multiEditRefsEnabled}
-                  disabled={editUploadBusy.source || (multiEditRefsEnabled && allEditRefs.length >= maxEditRefs)}
-                  onChange={(event) => {
-                    void uploadEdit(event.target.files, "source");
-                    event.target.value = "";
-                  }}
+          {genericEditModes.length > 0 && studioWorkflows.length === 0 && (
+            <section className="advanced-grid" aria-label={c("Image editing")}>
+              <Field id="edit-mode" label={c("Image editing")} inline error={displayedError("editMode")}>
+                <Select
+                  id="edit-mode"
+                  compact
+                  value={values.editMode ?? ""}
+                  onChange={handleEditModeChange}
+                  options={[
+                    { value: "", label: c("Off") },
+                    ...genericEditModes.map((mode) => ({
+                      value: mode,
+                      label:
+                        mode === "instruction"
+                          ? c("Instruction edit")
+                          : mode === "remove_background"
+                            ? c("Remove background")
+                            : c(mode),
+                    })),
+                  ]}
                 />
               </Field>
-              {allEditRefs.length > 0 && (
-                <div className="style-reference__list">
-                  {allEditRefs.map((refId, index) => (
-                    <div className="structure-control__card" key={`${refId}-${index}`}>
-                      <img
-                        src={`/v1/identity-references/${encodeURIComponent(refId)}/thumbnail`}
-                        alt={`<image${index + 1}>`}
-                      />
-                      <div className="structure-control__details">
-                        <strong>{multiEditRefsEnabled ? `<image${index + 1}>` : c("Source image")}</strong>
-                        <span>
-                          {index === 0
-                            ? c("Source image")
-                            : c("Reference {number}", { number: index + 1 })}
-                        </span>
-                      </div>
-                      <div className="style-reference__actions">
-                        {multiEditRefsEnabled && (
-                          <button
-                            type="button"
-                            className="button button--ghost button--sm"
-                            onClick={() => insertEditTag(`<image${index + 1}>`)}
-                          >
-                            {c("Insert")}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="button button--ghost button--sm"
-                          onClick={() => removeEditRef(index)}
-                        >
-                          {c("Remove")}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {(maxEditRefs > 1 || selectedBackend?.output_alpha) && <>
-                <Field id="edit-resolution" label={c("Reference size")} inline error={displayedError("editResolution")}>
-                  <Select
-                    id="edit-resolution"
-                    compact
-                    value={values.editResolution ?? "1024"}
-                    onChange={(value) => setField("editResolution", value)}
-                    options={[
-                      { value: "1024", label: "1024 px" },
-                      { value: "2048", label: "2048 px" },
-                      { value: "0", label: c("Original size") },
-                    ]}
-                  />
-                </Field>
-                <Field id="edit-canvas-size" label={c("Output size")} inline>
-                  <Select
-                    id="edit-canvas-size"
-                    compact
-                    value={values.editUseSourceSize ? "source" : "custom"}
-                    onChange={(value) => setField("editUseSourceSize", value === "source")}
-                    options={[
-                      { value: "source", label: c("Match source") },
-                      { value: "custom", label: c("Custom framing") },
-                    ]}
-                  />
-                </Field>
-                {selectedBackend?.output_alpha && values.editMode === "instruction" && (
-                  <Field id="edit-transparent-png" label={c("Transparent PNG")} inline>
-                    <button
-                      type="button"
-                      id="edit-transparent-png"
-                      className="button button--ghost button--sm"
-                      onClick={() => {
-                        const current = latestValuesRef.current.prompt.trim();
-                        const nextPrompt = /transparent|png|透明/i.test(current)
-                          ? current
-                          : current
-                            ? `${current}, transparent background, output a PNG image`
-                            : "transparent background, output a PNG image";
-                        dispatchForm({
-                          type: "patch-fields",
-                          values: { prompt: nextPrompt, outputFormat: "png" },
-                        });
-                      }}
-                    >
-                      {c("Add transparent PNG")}
-                    </button>
-                  </Field>
-                )}
-              </>}
-              {selectedBackend?.edit_mask && <Field id="edit-mask" label={c("Mask")} inline error={displayedError("editMask")}>
-                <input id="edit-mask" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void uploadEdit(event.target.files, "mask")} />
-              </Field>}
-              {values.editMode !== "instruction" && values.editMode !== "remove_background" && (
-                <Field id="edit-strength" label={c("Strength")} inline error={displayedError("editStrength")}>
-                  <input id="edit-strength" type="number" min="0" max="1" step="0.05" value={values.editStrength ?? "1"} onChange={(event) => setField("editStrength", event.target.value)} />
-                </Field>
-              )}
-            </>}
-          </section>}
+            </section>
+          )}
           <div className="composer__rail-scroll">
             <div id="advanced-controls">
               <StudioSettingsOrder text={c}>
@@ -3402,6 +3315,7 @@ function CreateViewComponent({
                 <GenerationControls
                   values={values}
                   options={options}
+                  allowedModels={activeWorkflow?.models}
                   styleReferenceEnabled={styleReferenceEnabled}
                   onFieldChange={setField}
                   onPerformanceChange={selectPerformanceMode}
@@ -3906,6 +3820,7 @@ function CreateViewComponent({
                 </div>
               </SettingsSection>}
 
+              {activeWorkflow?.supports_finishing !== false && (
               <SettingsSection
                 id="settings-upscale"
                 title={c("Image pipeline")}
@@ -4038,7 +3953,9 @@ function CreateViewComponent({
                   )}
                 </div>
               </SettingsSection>
+              )}
 
+              {activeWorkflow?.supports_finishing !== false && (
               <SettingsSection
                 id="settings-finishing"
                 title={c("Image enhancements")}
@@ -4072,6 +3989,7 @@ function CreateViewComponent({
                   text={c}
                 />
               </SettingsSection>
+              )}
 
               {loraControlsAvailable && <>
               <SettingsSection

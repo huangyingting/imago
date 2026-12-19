@@ -32,20 +32,91 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
       ? [{
           value: "",
           label: c("Same as base model"),
-          hint: backend?.display_name,
+          hint: backend?.model_label ?? backend?.display_name,
         }]
       : []),
-    ...Array.from(new Set([...refinementModels, ...(values.tiledRedrawModel ? [values.tiledRedrawModel] : [])])).map((value) => ({
-      value,
-      label: value,
-      hint: options?.model_backends?.[value]?.display_name,
-    })),
+    ...Array.from(new Set([...refinementModels, ...(values.tiledRedrawModel ? [values.tiledRedrawModel] : [])])).map((value) => {
+      const meta = options?.model_backends?.[value];
+      const fallbackLabel = value.split("/").pop() ?? value;
+      return {
+        value,
+        label: meta?.model_label || fallbackLabel,
+        hint: meta?.model_badge || meta?.display_name,
+        group: meta?.family_label,
+      };
+    }),
   ];
+  const refineModelId = values.tiledRedrawModel || values.model;
+  const refineBackend = options?.model_backends?.[refineModelId];
+  const refineSupportsLoras = Boolean(refineBackend && refineBackend.lora_formats.length > 0);
+  const refineLoraCandidates = refineSupportsLoras
+    ? (options?.lora_collections ?? []).flatMap((collection) => {
+        const families = refineBackend?.lora_families ?? [];
+        return collection.items
+          .filter((item) => {
+            if (families.length === 0) return true;
+            const compat = item.compatibility ?? {};
+            const declared: string[] = [];
+            for (const key of ["families", "base_models", "backends"] as const) {
+              const val = compat[key];
+              if (Array.isArray(val)) {
+                for (const entry of val) {
+                  if (typeof entry === "string") declared.push(entry);
+                }
+              }
+            }
+            const targets = declared.length > 0 ? declared : ["krea2"];
+            return targets.some((f) => families.includes(f));
+          })
+          .map((item) => ({
+            value: item.path,
+            label: item.label,
+            hint: collection.label,
+            group: collection.label,
+            defaultStrength: item.default_strength,
+          }));
+      })
+    : [];
+  const availableRefineLoraChoices = refineLoraCandidates.filter(
+    (item) => !values.tiledRedrawLoras.some((entry) => entry.name === item.value),
+  );
+  const addRefineLora = (path: string) => {
+    const match = refineLoraCandidates.find((item) => item.value === path);
+    if (!match) return;
+    onFields({
+      tiledRedrawLoras: [
+        ...values.tiledRedrawLoras,
+        { name: path, strength: match.defaultStrength, triggers: [] },
+      ],
+    });
+  };
+  const updateRefineLoraStrength = (index: number, raw: string) => {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return;
+    onFields({
+      tiledRedrawLoras: values.tiledRedrawLoras.map((entry, idx) =>
+        idx === index ? { ...entry, strength: parsed } : entry,
+      ),
+    });
+  };
+  const removeRefineLora = (index: number) => {
+    onFields({
+      tiledRedrawLoras: values.tiledRedrawLoras.filter((_, idx) => idx !== index),
+    });
+  };
   const selectRefineModel = (modelName: string) => {
     const targetModel = modelName || values.model;
-    const rd = options?.model_backends?.[targetModel]?.refine_defaults;
+    const nextBackend = options?.model_backends?.[targetModel];
+    const prevFamily = refineBackend?.family;
+    const nextFamily = nextBackend?.family;
+    const resetLoras =
+      !nextBackend?.lora_formats.length || (prevFamily && nextFamily && prevFamily !== nextFamily);
+    const rd = nextBackend?.refine_defaults;
     if (!rd) {
-      onChange("tiledRedrawModel", modelName);
+      onFields({
+        tiledRedrawModel: modelName,
+        ...(resetLoras ? { tiledRedrawLoras: [] } : {}),
+      });
       return;
     }
     const longestSide = Math.max(Number(values.width) || 0, Number(values.height) || 0);
@@ -54,6 +125,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
       : rd.upscale_by;
     onFields({
       tiledRedrawModel: modelName,
+      ...(resetLoras ? { tiledRedrawLoras: [] } : {}),
       tiledRedrawSteps: String(rd.steps),
       tiledRedrawDenoise: String(rd.denoise),
       tiledRedrawSampler: rd.sampler,
@@ -237,6 +309,54 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         <input id="tiled-redraw-denoise" className="slider" type="range" min="0" max="1" step="0.05" value={values.tiledRedrawDenoise} onChange={(event) => onChange("tiledRedrawDenoise", event.target.value)} onBlur={() => onBlur("tiledRedrawDenoise")} aria-invalid={Boolean(errorFor("tiledRedrawDenoise"))} />
         <output htmlFor="tiled-redraw-denoise">{Math.round(Number(values.tiledRedrawDenoise) * 100)}%</output>
       </div>, "Lower stays closer to the base image; higher redraws more texture and fine detail.")}
+      {refineSupportsLoras && (
+        <div id="tiled-redraw-loras" className="refine-loras">
+          {values.tiledRedrawLoras.length > 0 && (
+            <div className="refine-loras__list">
+              {values.tiledRedrawLoras.map((entry, index) => {
+                const match = refineLoraCandidates.find((item) => item.value === entry.name);
+                const label = match?.label ?? entry.name.split("/").pop()?.replace(/\.[^.]+$/, "") ?? entry.name;
+                return (
+                  <div className="refine-loras__item" key={entry.name}>
+                    <span className="refine-loras__name">{label}</span>
+                    <input
+                      type="number"
+                      className="refine-loras__strength"
+                      min="-4"
+                      max="4"
+                      step="0.05"
+                      aria-label={`${label} ${c("Strength")}`}
+                      value={entry.strength}
+                      onChange={(event) => updateRefineLoraStrength(index, event.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="button button--ghost button--sm"
+                      onClick={() => removeRefineLora(index)}
+                    >
+                      {c("Remove")}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {availableRefineLoraChoices.length > 0 && field(
+            "tiled-redraw-add-lora",
+            "tiledRedrawLoras",
+            "Refine LoRAs",
+            <Select
+              id="tiled-redraw-add-lora"
+              compact
+              value=""
+              placeholder={c("Add refine LoRA")}
+              options={availableRefineLoraChoices}
+              onChange={addRefineLora}
+            />,
+            "Attach independent LoRAs exclusively to the refine diffusion stage.",
+          )}
+        </div>
+      )}
       <StudioDisclosure
         id="tiled-redraw-settings" title={c("Advanced redraw settings")}
         forceOpen={hasError("tiledRedrawUpscaleModel", "tiledRedrawUpscaleBy", "tiledRedrawSteps", "tiledRedrawSampler", "tiledRedrawScheduler", "tiledRedrawTraversal", "tiledRedrawSeed")}

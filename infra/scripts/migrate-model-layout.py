@@ -243,6 +243,11 @@ def rewrite_recipes_json(path: Path, *, apply: bool) -> list[str]:
         params = recipe.get("params")
         if not isinstance(params, dict):
             continue
+        if "workflow" not in recipe or not recipe.get("workflow"):
+            relay = params.get("visual_relay_mode")
+            inferred = "visual-guidance" if isinstance(relay, str) and relay != "off" else "text-to-image"
+            recipe["workflow"] = inferred
+            changes.append(f"recipe[{recipe.get('name')}].workflow: (missing) -> {inferred}")
         if isinstance(params.get("model"), str):
             new_model = rewrite_model_id(params["model"])
             if new_model != params["model"]:

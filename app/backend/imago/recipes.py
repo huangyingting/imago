@@ -316,12 +316,14 @@ class Recipe:
     settings: dict[str, Any]
     created_at: str
     updated_at: str
+    workflow: str = "text-to-image"
 
     def as_json(self) -> dict[str, Any]:
         return {
             "id": self.recipe_id,
             "name": self.name,
             "description": self.description,
+            "workflow": self.workflow,
             **self.settings,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
@@ -597,6 +599,7 @@ class RecipeStore:
             "id",
             "name",
             "description",
+            "workflow",
             "params",
             "enhancement",
             "output",
@@ -678,6 +681,17 @@ class RecipeStore:
         if allow_server_fields and existing is None:
             created_at = _text(value["created_at"], "created_at", 64)
             updated_at = _text(value["updated_at"], "updated_at", 64)
+        raw_workflow = value.get("workflow")
+        if raw_workflow is not None and not isinstance(raw_workflow, str):
+            raise InvalidRecipeRequest("workflow must be a string")
+        from .workflows import infer_recipe_workflow
+        try:
+            workflow_id = infer_recipe_workflow(
+                settings,
+                raw_workflow.strip() if isinstance(raw_workflow, str) and raw_workflow.strip() else None,
+            )
+        except ValueError as exc:
+            raise InvalidRecipeRequest(str(exc)) from exc
         return Recipe(
             recipe_id=recipe_id,
             name=name,
@@ -685,6 +699,7 @@ class RecipeStore:
             settings=settings,
             created_at=created_at,
             updated_at=updated_at,
+            workflow=workflow_id,
         )
 
     def get_default(self) -> Recipe:

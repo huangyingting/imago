@@ -524,10 +524,15 @@ class JobTiledRedraw:
     traversal: str
     seed: int
     model: str | None = None
+    loras: tuple[JobLora, ...] = ()
 
     def as_json(self) -> dict[str, Any]:
         payload = asdict(self)
         payload["seed"] = str(self.seed)
+        if self.loras:
+            payload["loras"] = [lora.as_json() for lora in self.loras]
+        else:
+            payload.pop("loras", None)
         return payload
 
 
@@ -630,6 +635,10 @@ class JobEnhancement:
             tiled_redraw=JobTiledRedraw(
                 enabled=cfg.run_tiled_redraw,
                 model=cfg.tiled_redraw_model_name,
+                loras=tuple(
+                    JobLora(name, strength, ())
+                    for name, strength in cfg.tiled_redraw_loras
+                ),
                 upscale_model=cfg.upscale_model_name,
                 upscale_by=cfg.tiled_redraw_upscale_by,
                 steps=cfg.tiled_redraw_steps,
@@ -731,6 +740,7 @@ class JobEnhancement:
                 {
                     "enabled",
                     "model",
+                    "loras",
                     "upscale_model",
                     "upscale_by",
                     "steps",
@@ -875,6 +885,11 @@ class JobEnhancement:
                             "enhancement.tiled_redraw.model",
                         )
                     )
+                ),
+                loras=(
+                    _loras(tiled["loras"])
+                    if "loras" in tiled
+                    else current.tiled_redraw.loras
                 ),
                 upscale_model=(
                     _model_id(
@@ -1150,6 +1165,9 @@ class JobEnhancement:
             dlss5_seed=self.dlss5.seed,
             run_tiled_redraw=self.tiled_redraw.enabled,
             tiled_redraw_model_name=self.tiled_redraw.model,
+            tiled_redraw_loras=tuple(
+                (entry.name, entry.strength) for entry in self.tiled_redraw.loras
+            ),
             upscale_model_name=self.tiled_redraw.upscale_model,
             tiled_redraw_upscale_by=self.tiled_redraw.upscale_by,
             tiled_redraw_steps=self.tiled_redraw.steps,

@@ -485,13 +485,63 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
-  it("exposes Qwen Image 2.1 multi-image editing, resolution controls, and transparent PNG helper", async () => {
-    const model = "qwen_image_2.1_bf16.safetensors";
+  it("exposes Workflow selector, WorkflowCanvas for multi-image editing and cutout, and transparent PNG helper", async () => {
+    const model = "qwen_image/qwen-image-2.1__bf16.safetensors";
     const harness = await mount({
       ...DEFAULTS,
       options: {
         ...OPTIONS,
         models: [...OPTIONS.models, model],
+        workflows: [
+          {
+            id: "text-to-image",
+            label: "Text to image",
+            description: "T2I",
+            canvas: "prompt",
+            allowed_families: ["krea2", "qwen_image"],
+            models: [...OPTIONS.models, model],
+            sections: ["generation", "upscale", "finishing", "delivery"],
+            edit_mode: null,
+            max_references: 0,
+            prompt_optional: false,
+            supports_alpha: true,
+            forces_png: false,
+            supports_refine: true,
+            supports_finishing: true,
+          },
+          {
+            id: "image-edit",
+            label: "Image edit",
+            description: "Multi-image editing",
+            canvas: "multi-reference-prompt",
+            allowed_families: ["qwen_image"],
+            models: [model],
+            sections: ["generation", "upscale", "finishing", "delivery"],
+            edit_mode: "instruction",
+            max_references: 10,
+            prompt_optional: false,
+            supports_alpha: true,
+            forces_png: false,
+            supports_refine: true,
+            supports_finishing: true,
+          },
+          {
+            id: "remove-background",
+            label: "Remove background",
+            description: "One-click RGBA PNG",
+            canvas: "single-source-cutout",
+            allowed_families: ["qwen_image"],
+            models: [model],
+            sections: ["generation", "delivery"],
+            edit_mode: "remove_background",
+            max_references: 1,
+            prompt_optional: true,
+            supports_alpha: true,
+            forces_png: true,
+            supports_refine: false,
+            supports_finishing: false,
+          },
+        ],
         model_backends: {
           [model]: {
             ...mossBackend,
@@ -506,26 +556,27 @@ describe("Composer model selection", () => {
         },
       },
     });
-    await openMenu(harness, "model");
-    await chooseOption(harness, model);
-    await openMenu(harness, "edit-mode");
-    await chooseOption(harness, "Instruction edit");
+    expect(harness.container.querySelector("#studio-workflow")).not.toBeNull();
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Image edit");
+    expect(harness.container.querySelector(".workflow-canvas")).not.toBeNull();
     expect(harness.container.querySelector<HTMLInputElement>("#edit-source")?.multiple).toBe(true);
     expect(harness.container.querySelector("#edit-resolution")).not.toBeNull();
     expect(harness.container.querySelector("#edit-canvas-size")).not.toBeNull();
     expect(harness.container.querySelector("#edit-transparent-png")).not.toBeNull();
 
-    // Task mode switcher switches directly to Cutout (remove_background) and back to Text to image.
-    const taskButtons = [...harness.container.querySelectorAll<HTMLButtonElement>("#task-mode button")];
-    expect(taskButtons.length).toBe(3);
-    await harness.act(async () => {
-      taskButtons[2].click();
-    });
-    expect(harness.container.querySelector("#edit-mode")?.textContent).toContain("Remove background");
-    await harness.act(async () => {
-      taskButtons[0].click();
-    });
-    expect(harness.container.querySelector("#edit-source")).toBeNull();
+    // Switching to Remove background hides incompatible finishing sections & switches to single-source cutout.
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Remove background");
+    expect(harness.container.querySelector<HTMLInputElement>("#edit-source")?.multiple).toBe(false);
+    expect(harness.container.querySelector("#settings-upscale")).toBeNull();
+    expect(harness.container.querySelector("#settings-finishing")).toBeNull();
+
+    // Switching back to Text to image removes WorkflowCanvas and restores finishing sections.
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Text to image");
+    expect(harness.container.querySelector(".workflow-canvas")).toBeNull();
+    expect(harness.container.querySelector("#settings-upscale")).not.toBeNull();
     harness.unmount();
   });
 

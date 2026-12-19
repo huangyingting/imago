@@ -96,6 +96,7 @@ export interface StudioGenerationSpec {
     tiledRedraw: {
       enabled: boolean;
       model?: string;
+      loras?: GenerationFormValues["loras"];
       upscaleModel: string;
       upscaleBy: string;
       steps: string;
@@ -228,6 +229,7 @@ export function generationSpecFromForm(
       tiledRedraw: {
         enabled: values.tiledRedrawEnabled,
         model: values.tiledRedrawModel,
+        loras: structuredClone(values.tiledRedrawLoras),
         upscaleModel: values.tiledRedrawUpscaleModel,
         upscaleBy: values.tiledRedrawUpscaleBy,
         steps: values.tiledRedrawSteps,
@@ -326,6 +328,7 @@ export function generationFormFromSpec(
     enhancementRevision: spec.postprocess.preset.revision,
     tiledRedrawEnabled: spec.postprocess.tiledRedraw.enabled,
     tiledRedrawModel: spec.postprocess.tiledRedraw.model ?? "",
+    tiledRedrawLoras: structuredClone(spec.postprocess.tiledRedraw.loras ?? []),
     tiledRedrawUpscaleModel: spec.postprocess.tiledRedraw.upscaleModel,
     tiledRedrawUpscaleBy: spec.postprocess.tiledRedraw.upscaleBy,
     tiledRedrawSteps: spec.postprocess.tiledRedraw.steps,
@@ -382,6 +385,10 @@ function enhancementFromSpec(
       : {}),
     tiled_redraw: {
       enabled: postprocess.tiledRedraw.enabled,
+      ...(postprocess.tiledRedraw.model ? { model: postprocess.tiledRedraw.model } : {}),
+      ...(postprocess.tiledRedraw.loras && postprocess.tiledRedraw.loras.length > 0
+        ? { loras: structuredClone(postprocess.tiledRedraw.loras) }
+        : {}),
       upscale_model: postprocess.tiledRedraw.upscaleModel,
       upscale_by: Number(postprocess.tiledRedraw.upscaleBy),
       steps: Number(postprocess.tiledRedraw.steps),
