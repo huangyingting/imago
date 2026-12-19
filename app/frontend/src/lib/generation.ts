@@ -2179,6 +2179,8 @@ export function validateGenerationForm(
   if (decodeVae) {
     if (moss) {
       errors.decodeVae = "MOSS-Image-SFT uses its bundled FLUX.2 VAE.";
+    } else if (context.backend && !context.backend.backend_params.includes("decode_vae")) {
+      errors.decodeVae = `${context.backend.display_name} does not support a separate decode VAE.`;
     } else if (
       decodeVae.length > 255 ||
       decodeVae === "." ||
@@ -2596,6 +2598,52 @@ export function validateGenerationForm(
     if (Number(values.width) % multiple || Number(values.height) % multiple) {
       errors.dimensions = `MOSS-Image-SFT dimensions must be multiples of ${multiple}.`;
     }
+  } else if (context.backend && context.backend.family !== "krea2") {
+    const b = context.backend;
+    const unsupported = `${b.display_name} does not support this feature.`;
+    if (values.performanceMode !== "standard" && !b.capabilities.includes("denoise.fast-4")) {
+      errors.performanceMode = unsupported;
+    }
+    if (values.variationMode !== "stable" && !b.capabilities.includes("denoise.explore-8")) {
+      errors.variationMode = unsupported;
+    }
+    if (b.samplers.length > 0 && !b.samplers.includes(values.sampler)) {
+      errors.sampler = unsupported;
+    }
+    if (b.schedulers.length > 0 && !b.schedulers.includes(values.scheduler)) {
+      errors.scheduler = unsupported;
+    }
+    if (!b.guidance_modes.includes("cfg") && Number(values.cfg) !== 1) {
+      errors.cfg = `${b.display_name} requires CFG 1.`;
+    }
+    if (b.lora_formats.length === 0 && values.loras.some((entry) => entry.strength !== 0)) {
+      errors.loras = unsupported;
+    }
+    if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim() && !b.capabilities.includes("finish.tiled-redraw")) {
+      errors.tiledRedrawEnabled = unsupported;
+    }
+    if (values.anatomyReview && !b.capabilities.includes("review.anatomy")) {
+      errors.anatomyReview = unsupported;
+    }
+    if (Number(values.negativeGuidanceStrength) !== 0 && !b.guidance_modes.includes("krea2_negative")) {
+      errors.negativeGuidanceStrength = unsupported;
+    }
+    if (values.visualRelayMode !== "off" && !b.tasks.includes("visual_relay")) {
+      errors.visualRelayMode = unsupported;
+    }
+    if (context.identityEnabled && !b.edit_modes?.includes("identity")) {
+      errors.identity = unsupported;
+    }
+    if (context.structureControlReference && !b.tasks.includes("structure_control")) {
+      errors.structureControl = unsupported;
+    }
+    if (context.styleReferenceEnabled && !b.tasks.includes("style_reference")) {
+      errors.styleReference = unsupported;
+    }
+    const multiple = b.resolution.multiple;
+    if (multiple > 1 && (Number(values.width) % multiple || Number(values.height) % multiple)) {
+      errors.dimensions = `${b.display_name} dimensions must be multiples of ${multiple}.`;
+    }
   }
   const editModes = context.backend?.edit_modes ?? [];
   const edit = values.editMode && editModes.includes(values.editMode) ? {
@@ -2703,8 +2751,8 @@ export function validateGenerationSettings(
         height: params.height ?? Number(values.height),
         steps: params.steps ?? Number(values.steps),
         model: values.model.trim(),
-        ...(values.decodeVae?.trim() && !isMossModel(values.model) && values.mossWorkflow !== "two-pass"
-          ? { decode_vae: values.decodeVae.trim() }
+        ...(params.decode_vae
+          ? { decode_vae: params.decode_vae }
           : {}),
         negative_prompt: values.negativePrompt.trim(),
         negative_guidance_strength:

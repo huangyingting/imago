@@ -139,12 +139,20 @@ def normalize_settings(
     except (InvalidJobRequest, BundleError) as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
     moss = backend.family == "moss_image"
+    supports_decode_vae = "decode_vae" in backend.backend_params
     if backend.backend_id == "moss_image" and parsed.moss_workflow is None:
         parsed = replace(parsed, moss_workflow="standard")
     if not allow_runtime_steps:
         if moss:
             if not 1 <= parsed.steps <= 100:
                 raise InvalidRecipeRequest("params.steps must be between 1 and 100")
+        elif backend.family != "krea2":
+            min_steps = backend.composer.steps_min
+            max_steps = backend.composer.steps_max
+            if not min_steps <= parsed.steps <= max_steps:
+                raise InvalidRecipeRequest(
+                    f"params.steps must be between {min_steps} and {max_steps}"
+                )
         elif (
             parsed.performance_mode == "fast"
             and parsed.steps != FAST_RECIPE_STEPS
@@ -152,9 +160,8 @@ def normalize_settings(
             raise InvalidRecipeRequest(
                 "params.steps must be 4 when performance_mode is fast"
             )
-        if (
-            not moss
-            and parsed.performance_mode != "fast"
+        elif (
+            parsed.performance_mode != "fast"
             and not MIN_RECIPE_STEPS <= parsed.steps <= MAX_RECIPE_STEPS
         ):
             raise InvalidRecipeRequest(
@@ -190,13 +197,18 @@ def normalize_settings(
                 "params.negative_guidance_strength requires a negative prompt"
             )
     normalized = parsed.as_json()
-    if parsed.decode_vae is None and not moss:
+    if parsed.decode_vae is None and supports_decode_vae:
         decode_vae = inherited.decode_vae_name or inherited.vae_name
         parsed = replace(parsed, decode_vae=decode_vae)
         normalized["decode_vae"] = decode_vae
+    elif not supports_decode_vae:
+        parsed = replace(parsed, decode_vae=None)
+        normalized.pop("decode_vae", None)
     inherited_values = {
         name: (
-            "off" if moss and name == "visual_relay_mode" else getattr(inherited, name)
+            "off"
+            if not backend.supports("visual_relay") and name == "visual_relay_mode"
+            else getattr(inherited, name)
         )
         for name in (
             "visual_relay_mode",
@@ -279,7 +291,7 @@ def normalize_settings(
     }
     if enhancement is not None:
         settings["enhancement"] = enhancement.as_json()
-    if moss:
+    if backend.family != "krea2":
         try:
             resolved = runtime.apply_recipe(inherited.without_identity_references(), "")
             if enhancement is not None:

@@ -505,3 +505,80 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
     }
     assert moss_rd is None
 
+
+def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
+    from imago import recipes
+
+    for rel in (
+        "diffusion_models/z_image_turbo_bf16.safetensors",
+        "text_encoders/qwen_3_4b.safetensors",
+        "text_encoders/qwen_3_4b_tokenizer.json",
+        "vae/ae.safetensors",
+        "upscale_models/4x-UltraSharpV2_Lite.pth",
+    ):
+        asset = tmp_path / "models" / rel
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_bytes(b"stub")
+
+    base = workflow.WorkflowConfig(
+        model_root=str(tmp_path / "models"),
+        decode_vae_name="Wan2.1_VAE.pth",
+        run_seedvr2=False,
+        run_blend=False,
+        run_tiled_redraw=False,
+    )
+    store = recipes.RecipeStore(tmp_path / "state", initial_config=base)
+    created = store.create({
+        "name": "Z-Image Portrait",
+        "description": "",
+        "params": {
+            "seed": "random",
+            "width": 1024,
+            "height": 1024,
+            "steps": 9,
+            "model": "z_image_turbo_bf16.safetensors",
+            "negative_prompt": "",
+            "negative_guidance_strength": 0.0,
+            "negative_guidance_steps": 5,
+            "cfg": 1.0,
+            "sampler": "euler",
+            "scheduler": "simple",
+            "anatomy_review": False,
+            "loras": [],
+        },
+        "output": {"subdir": "", "format": "jpg"},
+        "enhancement": {
+            "preset": "base-only",
+            "tiled_redraw": {"enabled": False},
+            "color_match": {"enabled": False},
+            "seedvr2": {"enabled": False},
+            "blend": {"enabled": False},
+            "model_upscale": {"enabled": False},
+            "dlss5": {"enabled": False},
+        },
+    })
+    assert "decode_vae" not in created.settings["params"]
+    updated = store.update(
+        created.recipe_id,
+        {
+            "name": created.name,
+            "description": created.description,
+            "params": {**created.settings["params"], "steps": 4},
+            "output": created.settings["output"],
+            "enhancement": created.settings["enhancement"],
+        },
+    )
+    assert updated.settings["params"]["steps"] == 4
+    assert "decode_vae" not in updated.settings["params"]
+    with pytest.raises(recipes.InvalidRecipeRequest, match="CFG 1"):
+        store.update(
+            created.recipe_id,
+            {
+                "name": created.name,
+                "description": created.description,
+                "params": {**created.settings["params"], "cfg": 2.0},
+                "output": created.settings["output"],
+                "enhancement": created.settings["enhancement"],
+            },
+        )
+

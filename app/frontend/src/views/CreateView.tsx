@@ -671,12 +671,18 @@ function CreateViewComponent({
           : isMossDmdModel(value);
         const nextSizes = nextBackend?.sizes ?? deploymentSizes;
         const remapped = remapFraming(latestValuesRef.current, sizes, nextSizes);
+        const multiple = nextBackend?.resolution.multiple ?? 8;
+        const snap = (dim: string) => {
+          const n = Number(dim);
+          if (!Number.isFinite(n) || n <= 0) return dim;
+          return String(Math.max(multiple, Math.round(n / multiple) * multiple));
+        };
         dispatchForm({
           type: "patch-fields",
           values: {
             model: value,
-            width: remapped.width,
-            height: remapped.height,
+            width: snap(remapped.width),
+            height: snap(remapped.height),
             steps: String(nextBackend?.default_steps ?? (moss && !withoutCfg ? 50 : 8)),
             cfg: String(nextBackend?.default_cfg ?? (moss && !withoutCfg ? 3 : 1)),
             sampler: nextBackend?.default_sampler ?? (moss ? "euler" : "er_sde"),
