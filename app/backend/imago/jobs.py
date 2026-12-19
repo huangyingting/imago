@@ -1492,6 +1492,8 @@ class JobParameters:
                 structure_control_image=None,
                 style_reference_images=(),
                 run_tiled_redraw=False,
+                run_color_match=False,
+                tiled_redraw_model_name=None,
                 negative_guidance_strength=0.0,
                 seed_variance_strength=0.0,
                 prompt_adherence_strength=0.0,

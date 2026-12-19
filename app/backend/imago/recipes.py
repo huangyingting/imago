@@ -201,9 +201,6 @@ def normalize_settings(
         decode_vae = inherited.decode_vae_name or inherited.vae_name
         parsed = replace(parsed, decode_vae=decode_vae)
         normalized["decode_vae"] = decode_vae
-    elif not supports_decode_vae:
-        parsed = replace(parsed, decode_vae=None)
-        normalized.pop("decode_vae", None)
     inherited_values = {
         name: (
             "off"
@@ -243,6 +240,13 @@ def normalize_settings(
     else:
         runtime = parsed
     enhancement = None
+    preserved_redraw_random_seed = False
+    try:
+        resolved_recipe_cfg = runtime.apply_recipe(
+            inherited.without_identity_references(), ""
+        )
+    except InvalidJobRequest as exc:
+        raise InvalidRecipeRequest(str(exc)) from exc
     if value.get("enhancement") is not None:
         try:
             # Recipes saved before these opt-in stages existed must not inherit
@@ -258,6 +262,13 @@ def normalize_settings(
                     **raw_enhancement,
                 }
             if isinstance(raw_enhancement, dict):
+                raw_tiled = raw_enhancement.get("tiled_redraw")
+                if (
+                    isinstance(raw_tiled, dict)
+                    and isinstance(raw_tiled.get("seed"), str)
+                    and raw_tiled["seed"].strip().casefold() == "random"
+                ):
+                    preserved_redraw_random_seed = True
                 raw_dlss5 = raw_enhancement.get("dlss5")
                 if isinstance(raw_dlss5, dict):
                     if not (set(raw_dlss5) - {"enabled", "intensity"}):
@@ -268,10 +279,10 @@ def normalize_settings(
                     }
             enhancement = JobEnhancement.from_json(
                 raw_enhancement,
-                inherited,
+                resolved_recipe_cfg,
             )
             enhancement.apply(
-                inherited,
+                resolved_recipe_cfg,
                 validate_resources=False,
             )
             if validate_refiner and enhancement.blend.enabled and enhancement.blend.refiner_model:
@@ -290,14 +301,10 @@ def normalize_settings(
         "output": _output(value.get("output")),
     }
     if enhancement is not None:
-        settings["enhancement"] = enhancement.as_json()
-    if backend.family != "krea2":
-        try:
-            resolved = runtime.apply_recipe(inherited.without_identity_references(), "")
-            if enhancement is not None:
-                enhancement.apply(resolved, validate_resources=False)
-        except InvalidJobRequest as exc:
-            raise InvalidRecipeRequest(str(exc)) from exc
+        enhancement_json = enhancement.as_json()
+        if preserved_redraw_random_seed and isinstance(enhancement_json.get("tiled_redraw"), dict):
+            enhancement_json["tiled_redraw"]["seed"] = "random"
+        settings["enhancement"] = enhancement_json
     return settings, runtime, enhancement
 
 
