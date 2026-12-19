@@ -20,8 +20,55 @@ class CausalConv3d(nn.Conv3d):
         super().__init__(*args, **kwargs)
         self._padding = 2 * self.padding[0]
         self.padding = (0, self.padding[1], self.padding[2])
+        self._weight_2d: Tensor | None = None
+        self._weight_2d_version: int | None = None
+
+    def _apply(self, fn, recurse=True):
+        self._weight_2d = None
+        self._weight_2d_version = None
+        return super()._apply(fn, recurse=recurse)
+
+    def _load_from_state_dict(self, *args, **kwargs):
+        self._weight_2d = None
+        self._weight_2d_version = None
+        return super()._load_from_state_dict(*args, **kwargs)
+
+    def _still_frame_weight_2d(self) -> Tensor:
+        weight = self.weight
+        if self.kernel_size[0] == 1:
+            return weight[:, :, 0]
+        cached = self._weight_2d
+        version = weight._version
+        if (
+            cached is None
+            or self._weight_2d_version != version
+            or cached.device != weight.device
+            or cached.dtype != weight.dtype
+        ):
+            cached = weight[:, :, -1].contiguous()
+            self._weight_2d = cached
+            self._weight_2d_version = version
+        return cached
 
     def forward(self, x: Tensor) -> Tensor:
+        # For a single frame (T=1) with full causal temporal padding (k_t - 1),
+        # all preceding padded frames are zero, so the 3D convolution depends
+        # solely on the last temporal kernel slice and is mathematically
+        # identical to a 2D convolution (3x fewer FLOPs for k_t=3, no pad copy).
+        if (
+            x.shape[2] == 1
+            and self.dilation[0] == 1
+            and self._padding == self.kernel_size[0] - 1
+        ):
+            return F.conv2d(
+                x.squeeze(2),
+                self._still_frame_weight_2d(),
+                self.bias,
+                stride=self.stride[1:],
+                padding=self.padding[1:],
+                dilation=self.dilation[1:],
+                groups=self.groups,
+            ).unsqueeze(2)
         if self._padding > 0:
             x = F.pad(x, (0, 0, 0, 0, self._padding, 0))
         return super().forward(x)

@@ -16,6 +16,13 @@ from diffusers.models.modeling_utils import ModelMixin
 from torch import Tensor, nn
 from torch.nn import functional as F
 
+from ..int8 import (
+    ConvRotInt8Linear,
+    device_supports_int8_attention,
+    fuse_convrot_int8_linears,
+    int8_attention,
+)
+
 
 class RMSNorm(nn.Module):
     def __init__(self, dim: int):
@@ -38,12 +45,54 @@ def rotate(x: Tensor, rope: Tensor) -> Tensor:
     return x * cos + torch.cat((-b, a), -1) * sin
 
 
-def attention(q: Tensor, k: Tensor, v: Tensor, rope: Tensor, heads: int) -> Tensor:
+def attention(
+    q: Tensor,
+    k: Tensor,
+    v: Tensor,
+    rope: Tensor,
+    heads: int,
+    *,
+    use_int8_attention: bool = False,
+) -> Tensor:
     shape = (*q.shape[:2], heads, q.shape[-1] // heads)
-    q = rotate(q.reshape(shape), rope).transpose(1, 2)
-    k = rotate(k.reshape(shape), rope).transpose(1, 2)
+    q = rotate(q.reshape(shape), rope).transpose(1, 2).to(v.dtype)
+    k = rotate(k.reshape(shape), rope).transpose(1, 2).to(v.dtype)
     v = v.reshape(shape).transpose(1, 2)
-    return F.scaled_dot_product_attention(q.to(v.dtype), k.to(v.dtype), v).transpose(1, 2).flatten(2)
+    if (
+        use_int8_attention
+        and q.is_cuda
+        and v.dtype in (torch.bfloat16, torch.float16)
+        and q.shape[-1] in (64, 128)
+    ):
+        out = int8_attention(q, k, v)
+    else:
+        out = F.scaled_dot_product_attention(q, k, v)
+    return out.transpose(1, 2).flatten(2)
+
+
+def _fuse_plain_linears(layers: tuple[nn.Linear, ...]) -> nn.Linear | None:
+    first = layers[0]
+    if any(
+        type(layer) is not nn.Linear
+        or layer.bias is not None
+        or layer.in_features != first.in_features
+        or layer.weight.dtype != first.weight.dtype
+        or layer.weight.device != first.weight.device
+        or hasattr(layer, "_moss_adapters")
+        or bool(layer._forward_hooks)
+        for layer in layers
+    ):
+        return None
+    fused_weight = torch.cat([layer.weight.detach() for layer in layers], dim=0).contiguous()
+    fused = nn.Linear(
+        first.in_features,
+        fused_weight.shape[0],
+        bias=False,
+        device=first.weight.device,
+        dtype=first.weight.dtype,
+    )
+    fused.weight = nn.Parameter(fused_weight, requires_grad=False)
+    return fused
 
 
 class TextBlock(nn.Module):
@@ -90,14 +139,43 @@ class Block(nn.Module):
         })
         self.proj["ffn_up_gate"] = nn.Linear(dim, 2 * ffn_dim, bias=False)
         self.proj["ffn_down"] = nn.Linear(ffn_dim, dim, bias=False)
+        self._qkv_fused: nn.Module | None = None
+        self._use_int8_attention: bool = False
+
+    def fuse_projections(self) -> bool:
+        if self._qkv_fused is not None:
+            return True
+        if not all(name in self.proj for name in ("q", "k", "v")):
+            return False
+        layers = (self.proj["q"], self.proj["k"], self.proj["v"])
+        if any(hasattr(layer, "_moss_adapters") or bool(layer._forward_hooks) for layer in layers):
+            return False
+        fused: nn.Module | None = None
+        if all(isinstance(layer, ConvRotInt8Linear) for layer in layers):
+            fused = fuse_convrot_int8_linears(layers)  # type: ignore[arg-type]
+        elif all(type(layer) is nn.Linear for layer in layers):
+            fused = _fuse_plain_linears(layers)  # type: ignore[arg-type]
+        if fused is None:
+            return False
+        self._qkv_fused = fused
+        del self.proj["q"]
+        del self.proj["k"]
+        del self.proj["v"]
+        return True
 
     def forward(self, x: Tensor, rope: Tensor, modulation: Tensor) -> Tensor:
         shift_a, scale_a, gate_a, shift_f, scale_f, gate_f = modulation.unbind(1)
         y = self.norm1(x) * (1 + scale_a[:, None]) + shift_a[:, None]
         y = y.to(self.norm1.weight.dtype)
-        q = self.q_norm(self.proj["q"](y).unflatten(-1, (self.heads, -1))).flatten(2)
-        k = self.k_norm(self.proj["k"](y).unflatten(-1, (self.heads, -1))).flatten(2)
-        x = x + self.proj["o"](attention(q, k, self.proj["v"](y), rope, self.heads)) * gate_a[:, None]
+        if self._qkv_fused is not None:
+            q_raw, k_raw, v_raw = self._qkv_fused(y).chunk(3, dim=-1)
+        else:
+            q_raw, k_raw, v_raw = self.proj["q"](y), self.proj["k"](y), self.proj["v"](y)
+        q = self.q_norm(q_raw.unflatten(-1, (self.heads, -1))).flatten(2)
+        k = self.k_norm(k_raw.unflatten(-1, (self.heads, -1))).flatten(2)
+        x = x + self.proj["o"](
+            attention(q, k, v_raw, rope, self.heads, use_int8_attention=self._use_int8_attention)
+        ) * gate_a[:, None]
         y = self.norm2(x) * (1 + scale_f[:, None]) + shift_f[:, None]
         hidden, gate = self.proj["ffn_up_gate"](y.to(self.norm2.weight.dtype)).chunk(2, -1)
         return x + self.proj["ffn_down"](situ(hidden, gate)) * gate_f[:, None]
@@ -108,6 +186,7 @@ class RoPE(nn.Module):
         super().__init__()
         self.num_bands, self.base = head_dim // 8, base
         self.register_buffer("bands", self._default_bands(torch.device("cpu")))
+        self._cache: dict[tuple[int, int, int, torch.device, torch.dtype], Tensor] = {}
 
     def _default_bands(self, device: torch.device) -> Tensor:
         exponent = torch.arange(self.num_bands, device="cpu", dtype=torch.float32) / self.num_bands
@@ -116,13 +195,28 @@ class RoPE(nn.Module):
     def _apply(self, fn, recurse=True):
         super()._apply(fn, recurse=recurse)
         self.bands = self._default_bands(self.bands.device)
+        self._cache.clear()
         return self
 
     def _load_from_state_dict(self, *args, **kwargs):
         super()._load_from_state_dict(*args, **kwargs)
         self.bands = self._default_bands(self.bands.device)
+        self._cache.clear()
 
-    def forward(self, height: int, width: int, text_length: int, device: torch.device) -> Tensor:
+    def forward(
+        self,
+        height: int,
+        width: int,
+        text_length: int,
+        device: torch.device,
+        *,
+        dtype: torch.dtype | None = None,
+    ) -> Tensor:
+        out_dtype = dtype or torch.float32
+        key = (height, width, text_length, device, out_dtype)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
         if self.bands.dtype != torch.float32:
             self.bands = self._default_bands(device)
         h, w = torch.meshgrid(
@@ -134,7 +228,11 @@ class RoPE(nn.Module):
         text = torch.zeros(text_length, 4, device=device, dtype=torch.float32)
         text[:, 1] = torch.arange(text_length, device=device)
         phase = torch.cat((image, text), 0).unsqueeze(-1) * self.bands
-        return torch.cat((phase.sin(), phase.cos()), -2).flatten(-2).unsqueeze(0)
+        rope = torch.cat((phase.sin(), phase.cos()), -2).flatten(-2).unsqueeze(0).to(out_dtype)
+        if len(self._cache) >= 8:
+            self._cache.clear()
+        self._cache[key] = rope
+        return rope
 
 
 class MOSSImageTransformer(ModelMixin, ConfigMixin):
@@ -158,9 +256,55 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         self.final_linear_video = nn.Linear(dim, latent_channels, bias=False)
         self.video_head_modulation = nn.Linear(dim, 2 * dim)
 
+    def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
+        """Fuse QKV projections and optionally enable INT8 attention on A100/Ada."""
+        fused = 0
+        for layer in self.layers:
+            if layer.fuse_projections():
+                fused += 1
+        if not int8_turbo:
+            return
+        param = self.final_norm_video.weight
+        if device_supports_int8_attention(param.device, param.dtype):
+            for layer in self.layers:
+                layer._use_int8_attention = True
+
+    def prepare_conditioning(
+        self,
+        encoder_hidden_states: Tensor,
+        height: int,
+        width: int,
+        encoder_attention_mask: Tensor | None = None,
+    ) -> tuple[Tensor, Tensor] | None:
+        """Precompute RoPE and projected text tokens once per denoising pass."""
+        if encoder_hidden_states.ndim != 3 or not encoder_hidden_states.shape[1]:
+            return None
+        if encoder_attention_mask is not None:
+            if encoder_attention_mask.shape != encoder_hidden_states.shape[:2]:
+                return None
+            if not bool(torch.all(encoder_attention_mask == 1)):
+                return None
+        dtype = self.final_norm_video.weight.dtype
+        device = self.final_norm_video.weight.device
+        text_length = encoder_hidden_states.shape[1]
+        rope = self.rope(height, width, text_length, device, dtype=dtype)
+        text_rope = rope[:, height * width:]
+        batch = encoder_hidden_states.shape[0]
+        if batch > 1 and encoder_hidden_states.stride(0) == 0:
+            text = self.text_embedder(encoder_hidden_states[:1], text_rope).expand(batch, -1, -1)
+        else:
+            text = self.text_embedder(encoder_hidden_states, text_rope)
+        return rope, text
+
     def forward(
-        self, hidden_states: Tensor, timestep: Tensor, encoder_hidden_states: Tensor,
-        encoder_attention_mask: Tensor | None = None, *, skip_layers: tuple[int, ...] = (),
+        self,
+        hidden_states: Tensor,
+        timestep: Tensor,
+        encoder_hidden_states: Tensor,
+        encoder_attention_mask: Tensor | None = None,
+        *,
+        skip_layers: tuple[int, ...] = (),
+        prepared: tuple[Tensor, Tensor] | None = None,
     ) -> Tensor:
         if any(type(i) is not int or not 0 <= i < len(self.layers) for i in skip_layers):
             raise ValueError("MOSS skip_layers contains an invalid layer index")
@@ -170,10 +314,11 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         if encoder_hidden_states.ndim != 3 or encoder_hidden_states.shape[0] != batch:
             raise ValueError("MOSS conditioning must be [B, S, text_dim]")
         mask = encoder_attention_mask
-        if mask is None:
-            mask = torch.ones(encoder_hidden_states.shape[:2], dtype=torch.bool, device=hidden_states.device)
-        if mask.shape != encoder_hidden_states.shape[:2] or not torch.all((mask == 0) | (mask == 1)):
-            raise ValueError("MOSS attention mask must be binary [B, S]")
+        all_valid = mask is None
+        if mask is not None:
+            if mask.shape != encoder_hidden_states.shape[:2] or not torch.all((mask == 0) | (mask == 1)):
+                raise ValueError("MOSS attention mask must be binary [B, S]")
+            all_valid = bool(torch.all(mask == 1))
         times = torch.as_tensor(timestep, device=hidden_states.device, dtype=torch.float32).reshape(-1).expand(batch)
         half = self.config.freq_dim // 2
         freq = 10000 ** (-torch.arange(half, device=times.device, dtype=torch.float64) / half)
@@ -183,6 +328,33 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         time = self.time_embedding(embedding.to(dtype)).float()
         mod = self.shared_block_modulation(time.to(dtype)).view(batch, 6, -1)
         head = self.video_head_modulation(time.to(dtype)).view(batch, 2, -1)
+
+        if all_valid:
+            if not encoder_hidden_states.shape[1]:
+                raise ValueError("MOSS requires at least one valid text token")
+            video = hidden_states.flatten(2).transpose(1, 2)
+            video = self.video_embedder(video.to(dtype).contiguous())
+            if prepared is not None:
+                rope, text = prepared
+            else:
+                rope = self.rope(
+                    height, width, encoder_hidden_states.shape[1], hidden_states.device, dtype=video.dtype
+                )
+                text_rope = rope[:, height * width:]
+                if batch > 1 and encoder_hidden_states.stride(0) == 0:
+                    text = self.text_embedder(encoder_hidden_states[:1], text_rope).expand(batch, -1, -1)
+                else:
+                    text = self.text_embedder(encoder_hidden_states, text_rope)
+            x = torch.cat((video, text), 1)
+            for layer_index, layer in enumerate(self.layers):
+                if layer_index not in skip_layers:
+                    x = layer(x, rope, mod)
+            x = self.final_norm_video(x[:, :height * width].to(self.final_norm_video.weight.dtype))
+            x = x * (1 + head[:, 1:2]) + head[:, 0:1]
+            x = self.final_linear_video(x.to(dtype))
+            return x.transpose(1, 2).reshape(batch, -1, height, width)
+
+        assert mask is not None
         outputs = []
         for index in range(batch):
             context = encoder_hidden_states[index:index + 1, mask[index].bool()]
@@ -190,7 +362,7 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
                 raise ValueError("MOSS requires at least one valid text token")
             video = hidden_states[index:index + 1].flatten(2).transpose(1, 2)
             video = self.video_embedder(video.to(dtype).contiguous())
-            rope = self.rope(height, width, context.shape[1], hidden_states.device).to(video.dtype)
+            rope = self.rope(height, width, context.shape[1], hidden_states.device, dtype=video.dtype)
             text = self.text_embedder(context, rope[:, height * width:])
             x = torch.cat((video, text), 1)
             for layer_index, layer in enumerate(self.layers):
