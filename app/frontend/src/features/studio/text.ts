@@ -143,10 +143,16 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Model upscale + DLSS 5": "模型放大 + DLSS 5",
   "Upscale directly to 4K, then enhance with DLSS5NR": "直接使用模型放大至 4K，再以 DLSS5NR 增强",
   "Upscale model": "放大模型",
-  "Refine model": "重绘模型",
-  "Same as base model": "跟随基础模型（默认）",
-  "Use the base model by default, or pick another model such as Z-Image Turbo for second-stage refinement.":
-    "默认沿用底图模型；也可以指定另一个模型（例如 Z-Image Turbo）对底图做二次精修。",
+  "Refine model": "精修模型",
+  "Refine strength": "精修强度",
+  "Advanced redraw settings": "高级重绘参数",
+  "Same as base model": "跟随底图模型（默认）",
+  "Run a second-stage diffusion pass (same or different model) to refine skin and texture before final upscaling.":
+    "在最终放大前再跑一轮扩散精修（可用底图同模型，也可换任意其他模型），补充皮肤与细节纹理。",
+  "Reuse the base model or choose any installed refine-capable model; recommended steps and scale update automatically.":
+    "默认沿用底图模型，也可任选已安装的支持精修的模型；切换后会自动带入该模型的推荐步数、强度与倍率。",
+  "Lower stays closer to the base image; higher redraws more texture and fine detail.":
+    "数值越低越贴近底图，越高重画出的皮肤和材质细节越多。",
   "SwinIR classical x4 · Fidelity": "SwinIR 经典 x4 · 保真",
   "Highest-fidelity reconstruction for faces, text, diagrams, and source-preserving work.":
     "面向人脸、文字、图表及原图保真工作的高保真重建。",
@@ -593,10 +599,10 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Matches tiled-redraw color back to the base render. It is unavailable when tiled redraw is disabled.":
     "把分块重绘后的色调拉回原图；未开启分块重绘时不可用。",
   "This combination of stages has no named processing type.": "当前阶段组合属于自定义方案。",
-  "Tiled redraw": "分块重绘补细节",
+  "Tiled redraw": "二阶段精修",
   "Native tiled redraw. It runs before SeedVR2.":
-    "把图切块重画补细节，在 SeedVR2 之前运行。",
-  "Tiled redraw settings": "分块重绘设置",
+    "在 SeedVR2 之前执行二阶段扩散精修。",
+  "Tiled redraw settings": "高级重绘参数",
   Upscaler: "放大模型",
   Scale: "倍率",
   Steps: "步数",
@@ -625,9 +631,9 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Use the native tiled redraw stage": "使用原生分块重绘阶段",
   "Redraw fine detail while preserving the framing":
     "在保留画幅的同时重绘精细细节",
-  "Maximum detail": "最高细节",
+  "Maximum detail": "二阶段精修 + 4K",
   "Apply the complete high-detail enhancement flow":
-    "应用完整的高细节增强流程",
+    "执行二阶段精修、色彩对齐、SeedVR2 4K 与常规细节混合",
   "2x tiled redraw, then ColorMatch": "2 倍分块重绘，然后执行 ColorMatch",
   "Tiled redraw, ColorMatch, SeedVR2, then conventional blend":
     "依次执行分块重绘、ColorMatch、SeedVR2 和常规混合",

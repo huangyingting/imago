@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from .base import BackendDescriptor, ComposerPolicy, LicensePolicy, ResolutionPolicy, WorkflowOption
+from .base import BackendDescriptor, ComposerPolicy, LicensePolicy, RefineDefaults, ResolutionPolicy, WorkflowOption
 
 KREA2_DESCRIPTOR = BackendDescriptor(
     backend_id="krea2",
@@ -39,6 +39,16 @@ KREA2_DESCRIPTOR = BackendDescriptor(
     default_steps=8,
     default_cfg=1,
     composer=ComposerPolicy(steps_min=6, steps_max=12),
+    refine_defaults=RefineDefaults(
+        steps=2,
+        denoise=0.1,
+        sampler="euler",
+        scheduler="simple",
+        upscale_by=2.0,
+        large_canvas_upscale_by=2.0,
+        large_canvas_threshold=1536,
+        color_match=True,
+    ),
     lora_families=("krea2",),
     lora_formats=(
         "peft_transformer", "native_diffusion_model", "kohya_lora_unet", "lokr",
@@ -129,6 +139,16 @@ Z_IMAGE_DESCRIPTOR = BackendDescriptor(
         steps_min=4,
         steps_max=16,
         steps_hint="Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
+    ),
+    refine_defaults=RefineDefaults(
+        steps=9,
+        denoise=0.35,
+        sampler="euler",
+        scheduler="simple",
+        upscale_by=1.5,
+        large_canvas_upscale_by=1.0,
+        large_canvas_threshold=1536,
+        color_match=True,
     ),
     required_roles=("dit", "text_encoder", "tokenizer", "vae"),
     render_stages=("conditioning", "sample"),

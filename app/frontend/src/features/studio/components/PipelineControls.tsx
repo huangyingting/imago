@@ -26,9 +26,40 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   const tiledRedrawNative = available("tiled-redraw");
   const tiledRedrawAvailable = tiledRedrawNative || refinementModels.length > 0;
   const refinementChoices = [
-    ...(tiledRedrawNative ? [{ value: "", label: c("Same as base model") }] : []),
-    ...Array.from(new Set([...refinementModels, ...(values.tiledRedrawModel ? [values.tiledRedrawModel] : [])])).map((value) => ({ value, label: value })),
+    ...(tiledRedrawNative
+      ? [{
+          value: "",
+          label: c("Same as base model"),
+          hint: backend?.display_name,
+        }]
+      : []),
+    ...Array.from(new Set([...refinementModels, ...(values.tiledRedrawModel ? [values.tiledRedrawModel] : [])])).map((value) => ({
+      value,
+      label: value,
+      hint: options?.model_backends?.[value]?.display_name,
+    })),
   ];
+  const selectRefineModel = (modelName: string) => {
+    const targetModel = modelName || values.model;
+    const rd = options?.model_backends?.[targetModel]?.refine_defaults;
+    if (!rd) {
+      onChange("tiledRedrawModel", modelName);
+      return;
+    }
+    const longestSide = Math.max(Number(values.width) || 0, Number(values.height) || 0);
+    const upscaleBy = longestSide >= rd.large_canvas_threshold
+      ? rd.large_canvas_upscale_by
+      : rd.upscale_by;
+    onFields({
+      tiledRedrawModel: modelName,
+      tiledRedrawSteps: String(rd.steps),
+      tiledRedrawDenoise: String(rd.denoise),
+      tiledRedrawSampler: rd.sampler,
+      tiledRedrawScheduler: rd.scheduler,
+      tiledRedrawUpscaleBy: String(upscaleBy),
+      colorMatchEnabled: rd.color_match,
+    });
+  };
   const choices = (items: string[] | undefined, current: string, none = false) => [
     ...(none ? [{ value: "", label: c("None") }] : []),
     ...Array.from(new Set([...(items ?? []), ...(current ? [current] : [])])).map((value) => ({ value, label: value })),
@@ -109,21 +140,36 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   return <div className="pipeline-controls field--wide" aria-describedby="pipeline-stage-hint">
     <p className="sr-only" id="pipeline-stage-hint">{c("Stages run in order. Direct upscale cannot be combined with tiled redraw, SeedVR2, or blend.")}</p>
     {available("model-upscale") && toggle("pipeline-model-upscale", "modelUpscaleEnabled", "Direct model upscale", "Enlarge directly with an upscale model only. Fastest, without AI redraw.")}
-    {tiledRedrawAvailable && toggle("pipeline-tiled-redraw", "tiledRedrawEnabled", "Tiled redraw", "Split the image into tiles and redraw with diffusion to add fine detail.")}
-    {values.tiledRedrawEnabled && <StudioDisclosure
-      id="tiled-redraw-settings" title={c("Tiled redraw settings")}
-      forceOpen={hasError("tiledRedrawModel", "tiledRedrawUpscaleModel", "tiledRedrawUpscaleBy", "tiledRedrawSteps", "tiledRedrawSampler", "tiledRedrawScheduler", "tiledRedrawDenoise", "tiledRedrawTraversal", "tiledRedrawSeed")}
-    >
-      {refinementChoices.length > 0 && select("tiled-redraw-refine-model", "tiledRedrawModel", "Refine model", refinementChoices, "Use the base model by default, or pick another model such as Z-Image Turbo for second-stage refinement.")}
-      {select("tiled-redraw-model", "tiledRedrawUpscaleModel", "Upscale model", blendUpscalers(values.tiledRedrawUpscaleModel))}
-      {number("tiled-redraw-scale", "tiledRedrawUpscaleBy", "Redraw scale", 1, 4, 0.5)}
-      {number("tiled-redraw-steps", "tiledRedrawSteps", "Redraw steps", 1, 100, 1)}
-      {select("tiled-redraw-sampler", "tiledRedrawSampler", "Sampler", choices(enhancement?.samplers, values.tiledRedrawSampler))}
-      {select("tiled-redraw-scheduler", "tiledRedrawScheduler", "Scheduler", choices(enhancement?.schedulers, values.tiledRedrawScheduler))}
-      {number("tiled-redraw-denoise", "tiledRedrawDenoise", "Denoise", 0, 1, 0.05)}
-      {select("tiled-redraw-traversal", "tiledRedrawTraversal", "Traversal", choices(["checkerboard", "linear", "disabled"], values.tiledRedrawTraversal))}
-      {number("tiled-redraw-seed", "tiledRedrawSeed", "Seed", 0, Number.MAX_SAFE_INTEGER, 1)}
-    </StudioDisclosure>}
+    {tiledRedrawAvailable && toggle("pipeline-tiled-redraw", "tiledRedrawEnabled", "Tiled redraw", "Run a second-stage diffusion pass (same or different model) to refine skin and texture before final upscaling.")}
+    {values.tiledRedrawEnabled && <div id="pipeline-redraw-controls" className="pipeline-blend-controls">
+      {refinementChoices.length > 0 && field("tiled-redraw-refine-model", "tiledRedrawModel", "Refine model",
+        <Select
+          id="tiled-redraw-refine-model"
+          compact
+          value={values.tiledRedrawModel}
+          options={refinementChoices}
+          onChange={selectRefineModel}
+          invalid={Boolean(errorFor("tiledRedrawModel"))}
+        />,
+        "Reuse the base model or choose any installed refine-capable model; recommended steps and scale update automatically.",
+      )}
+      {field("tiled-redraw-denoise", "tiledRedrawDenoise", "Refine strength", <div className="generation-settings__steps">
+        <input id="tiled-redraw-denoise" className="slider" type="range" min="0" max="1" step="0.05" value={values.tiledRedrawDenoise} onChange={(event) => onChange("tiledRedrawDenoise", event.target.value)} onBlur={() => onBlur("tiledRedrawDenoise")} aria-invalid={Boolean(errorFor("tiledRedrawDenoise"))} />
+        <output htmlFor="tiled-redraw-denoise">{Math.round(Number(values.tiledRedrawDenoise) * 100)}%</output>
+      </div>, "Lower stays closer to the base image; higher redraws more texture and fine detail.")}
+      <StudioDisclosure
+        id="tiled-redraw-settings" title={c("Advanced redraw settings")}
+        forceOpen={hasError("tiledRedrawUpscaleModel", "tiledRedrawUpscaleBy", "tiledRedrawSteps", "tiledRedrawSampler", "tiledRedrawScheduler", "tiledRedrawTraversal", "tiledRedrawSeed")}
+      >
+        {select("tiled-redraw-model", "tiledRedrawUpscaleModel", "Upscale model", blendUpscalers(values.tiledRedrawUpscaleModel))}
+        {number("tiled-redraw-scale", "tiledRedrawUpscaleBy", "Redraw scale", 1, 4, 0.5)}
+        {number("tiled-redraw-steps", "tiledRedrawSteps", "Redraw steps", 1, 100, 1)}
+        {select("tiled-redraw-sampler", "tiledRedrawSampler", "Sampler", choices(enhancement?.samplers, values.tiledRedrawSampler))}
+        {select("tiled-redraw-scheduler", "tiledRedrawScheduler", "Scheduler", choices(enhancement?.schedulers, values.tiledRedrawScheduler))}
+        {select("tiled-redraw-traversal", "tiledRedrawTraversal", "Traversal", choices(["checkerboard", "linear", "disabled"], values.tiledRedrawTraversal))}
+        {number("tiled-redraw-seed", "tiledRedrawSeed", "Seed", 0, Number.MAX_SAFE_INTEGER, 1)}
+      </StudioDisclosure>
+    </div>}
     {values.tiledRedrawEnabled && <>
       {toggle("color-match-enabled", "colorMatchEnabled", "ColorMatch", "Pull tiled-redraw colors back to match the original image.")}
       {values.colorMatchEnabled && <StudioDisclosure
