@@ -1670,7 +1670,7 @@ class RaidContractTests(unittest.TestCase):
             "imago_repository: https://github.com/huangyingting/imago.git",
             PLAYBOOK,
         )
-        self.assertIn("imago_source_path: /data/imago-source", PLAYBOOK)
+        self.assertIn("imago_source_path: /data/imago/runtime/source", PLAYBOOK)
         self.assertIn('repo: "{{ imago_repository }}"', IMAGO_TASKS)
         self.assertIn('dest: "{{ imago_source_path }}"', IMAGO_TASKS)
         self.assertIn("update: true", IMAGO_TASKS)

@@ -497,13 +497,13 @@ def migrate(args) -> None:
     if source.exists():
         if not args.dry_run:
             source.rename(target)
-    current = target / "current"
-    if current.is_symlink():
-        old = os.readlink(current)
-        new = old.replace(str(source), str(target))
-        if old != new and not args.dry_run:
-            current.unlink()
-            current.symlink_to(new)
+    for current in (target / "runtime" / "current", target / "current"):
+        if current.is_symlink():
+            old = os.readlink(current)
+            new = old.replace(str(source), str(target))
+            if old != new and not args.dry_run:
+                current.unlink()
+                current.symlink_to(new)
     old_config = target / "krea2pipe.toml"
     new_config = target / "imago.toml"
     if old_config.exists():
@@ -591,10 +591,10 @@ def main() -> int:
     parser.add_argument("--source", type=Path, default=Path("/data/krea2"))
     parser.add_argument("--target", type=Path, default=Path("/data/imago"))
     parser.add_argument("--training-source", type=Path, default=Path("/data/krea2-training"))
-    parser.add_argument("--training-target", type=Path, default=Path("/data/imago-training"))
+    parser.add_argument("--training-target", type=Path, default=Path("/data/imago/training"))
     parser.add_argument("--model-root", type=Path, default=Path("/data/ComfyUI/models"))
     parser.add_argument("--checkout-source", type=Path, default=Path("/data/krea2-source"))
-    parser.add_argument("--checkout-target", type=Path, default=Path("/data/imago-source"))
+    parser.add_argument("--checkout-target", type=Path, default=Path("/data/imago/runtime/source"))
     parser.add_argument("--queue-state-source", type=Path, default=Path("/var/lib/krea2-queue-stop"))
     parser.add_argument("--queue-state-target", type=Path, default=Path("/var/lib/imago-queue-stop"))
     parser.add_argument("--source-pattern", dest="source_patterns", action="append", default=[], help="historical source pattern; repeat for a combined configuration")

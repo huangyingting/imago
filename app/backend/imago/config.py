@@ -162,7 +162,7 @@ _PLACEHOLDERS: dict[str, Any] = {
     "reconcile_interval": 300,
     "width": 1248,
     "height": 1248,
-    "log_file": "/data/imago/logs/imago.log",
+    "log_file": "/data/imago/runtime/logs/imago.log",
     "edit_subject_image": "/data/imago/subject.jpg",
     "edit_scene_image": "/data/imago/scene.jpg",
     "edit_subject_boost_mask": "/data/imago/subject-boost-mask.png",

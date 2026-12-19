@@ -3,7 +3,7 @@ schema_version = 1
 [project]
 name = "my-character"
 trigger = "ohwx_character"
-workspace = "/data/imago-training/my-character"
+workspace = "/data/imago/training/my-character"
 author = ""
 license = "other"
 description = "Krea 2 character LoKR trained from a consented dataset."
@@ -11,18 +11,18 @@ description = "Krea 2 character LoKR trained from a consented dataset."
 [tool]
 repository = "https://github.com/shootthesound/Fizgig.git"
 revision = "f320f2b301904114b4b7ebac8ff3ac068c079f01"
-root = "/data/imago-training/tools/Fizgig"
-models_directory = "/data/imago-training/models"
+root = "/data/imago/training/tools/Fizgig"
+models_directory = "/data/imago/training/models"
 
 [models]
-raw_dit = "/data/imago-training/models/krea2_raw_bf16.safetensors"
-turbo_lora = "/data/imago-training/models/krea2_turbo_lora_rank_64_bf16.safetensors"
-vae = "/data/imago-training/models/qwen_image_vae.safetensors"
-text_encoder = "/data/imago-training/models/qwen3vl_4b_fp8_scaled.safetensors"
+raw_dit = "/data/imago/training/models/krea2_raw_bf16.safetensors"
+turbo_lora = "/data/imago/training/models/krea2_turbo_lora_rank_64_bf16.safetensors"
+vae = "/data/imago/training/models/qwen_image_vae.safetensors"
+text_encoder = "/data/imago/training/models/qwen3vl_4b_fp8_scaled.safetensors"
 
 [preparation]
 enabled = true
-source_directory = "/data/imago-training/my-character/raw"
+source_directory = "/data/imago/training/my-character/raw"
 recursive = true
 target_images = 30
 maximum_source_images = 500
@@ -50,8 +50,8 @@ minimum_derived_edge = 512
 derived_portrait_face_fraction = 0.32
 
 [dataset]
-image_directory = "/data/imago-training/my-character/images"
-cache_directory = "/data/imago-training/my-character/cache"
+image_directory = "/data/imago/training/my-character/images"
+cache_directory = "/data/imago/training/my-character/cache"
 resolution = [1024, 1024]
 batch_size = 1
 num_repeats = 1
