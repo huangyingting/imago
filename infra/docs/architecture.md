@@ -115,8 +115,13 @@ tasks are not reused as independent roles.
     │   ├── models/
     │   └── run.sh
     ├── hf/cache/
-    ├── imago-source/                # persistent monorepo checkout
-    └── app/                       # application installation
+    ├── imago/
+    │   ├── imago.toml               # active configuration
+    │   ├── media/                   # generated images (source, jobs, idle, evaluations)
+    │   ├── prompts/                 # source prompt inputs
+    │   ├── state/                   # recipes and SQLite queues
+    │   ├── training/                # optional training workspace
+    │   └── runtime/                 # releases, current, bin, cache, logs, source checkout
 ```
 
 The data mount persists by filesystem UUID in `/etc/fstab`; the RAID definition
@@ -154,7 +159,7 @@ configure TLS, identity, and reverse proxying to loopback ComfyUI.
 
 ### Imago
 
-The final Ansible task updates `/data/imago-source` to `origin/HEAD` and invokes
+The final Ansible task updates `/data/imago/runtime/source` to `origin/HEAD` and invokes
 `app/deploy/install-imago-service.sh` with a pinned `uv` installer
 version. The external installer owns:
 

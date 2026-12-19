@@ -75,7 +75,7 @@ reserved for recovery.
 ## Automatic drop-folder queue
 
 For unattended operation, install the generic queue once and then drop one
-folder per character into `/data/imago-training/inbox/`. No project config is
+folder per character into `/data/imago/training/inbox/`. No project config is
 required inside the folder:
 
 ```text
@@ -103,11 +103,11 @@ Create and review the host-level configuration:
 
 ```bash
 sudo python3 app/training/auto_queue.py init-config \
-  --output /data/imago-training/auto-queue.toml \
+  --output /data/imago/training/auto-queue.toml \
   --user "$(id -un)"
 
 sudo python3 app/training/queue_service.py install \
-  --config /data/imago-training/auto-queue.toml \
+  --config /data/imago/training/auto-queue.toml \
   --python /usr/bin/python3.12 \
   --start
 ```
@@ -138,7 +138,7 @@ Automatic identity scores are useful for repeatable checkpoint selection, but
 they do not measure every kind of prompt drift or aesthetic artifact. Review
 the generated comparison sheet before publishing a real-person adapter.
 
-Checkpoint evaluation defaults to `/data/imago/current/.venv/bin/imago`.
+Checkpoint evaluation defaults to `/data/imago/runtime/current/.venv/bin/imago`.
 The queue preserves this symlink path so later evaluations follow the active
 inference release after a deployment, without restarting the training queue.
 For an existing config pinned to a release slot, update
@@ -148,7 +148,7 @@ Inspect the queue without changing it:
 
 ```bash
 python3 app/training/auto_queue.py status \
-  --config /data/imago-training/auto-queue.toml
+  --config /data/imago/training/auto-queue.toml
 
 sudo systemctl status imago-training.service
 sudo journalctl -u imago-training.service -f
@@ -171,11 +171,11 @@ python3 app/training/pipeline.py init \
   --name my-character \
   --trigger ohwx_character \
   --backend onetrainer \
-  --workspace /data/imago-training/my-character
+  --workspace /data/imago/training/my-character
 ```
 
 Put consented, unedited source images in
-`/data/imago-training/my-character/raw/`. Supply more than the 30-image target
+`/data/imago/training/my-character/raw/`. Supply more than the 30-image target
 when possible so the selector has alternatives. Varied backgrounds, clothing,
 angles, expressions, lighting, and camera distances remain valuable. Images do
 not need a common aspect ratio. Do not burn a name, trigger, or other label into
@@ -186,7 +186,7 @@ Review `training.toml`, `caption-instruction.txt`, and
 
 ```bash
 python3 app/training/pipeline.py all \
-  --config /data/imago-training/my-character/training.toml \
+  --config /data/imago/training/my-character/training.toml \
   --download-models
 ```
 
@@ -209,10 +209,10 @@ safe to run while `imago.service` is active:
 
 ```bash
 python3 app/training/pipeline.py setup \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 
 python3 app/training/pipeline.py prepare \
-  --config /data/imago-training/my-character/training.toml \
+  --config /data/imago/training/my-character/training.toml \
   --cpu-only
 ```
 
@@ -240,7 +240,7 @@ reanalyze unchanged input:
 
 ```bash
 python3 app/training/pipeline.py prepare \
-  --config /data/imago-training/my-character/training.toml \
+  --config /data/imago/training/my-character/training.toml \
   --cpu-only \
   --force
 ```
@@ -254,14 +254,14 @@ Inspect the exact commands and automatically selected epoch count:
 
 ```bash
 python3 app/training/pipeline.py plan \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 ```
 
 Run the entire caption/cache/train/verify pipeline:
 
 ```bash
 python3 app/training/pipeline.py run \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 ```
 
 Do not bypass the free-VRAM guard just to run beside production inference.
@@ -278,7 +278,7 @@ DiT, VAE, or Turbo LoRA. To regenerate all captions:
 
 ```bash
 python3 app/training/pipeline.py caption \
-  --config /data/imago-training/my-character/training.toml \
+  --config /data/imago/training/my-character/training.toml \
   --overwrite
 ```
 
@@ -394,14 +394,14 @@ For a direct Fizgig run, request a graceful pause with:
 
 ```bash
 python3 app/training/pipeline.py pause \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 ```
 
 Resume the newest complete state:
 
 ```bash
 python3 app/training/pipeline.py run \
-  --config /data/imago-training/my-character/training.toml \
+  --config /data/imago/training/my-character/training.toml \
   --resume-latest
 ```
 
@@ -442,7 +442,7 @@ live under `/opt`:
 
 ```bash
 sudo python3 app/training/service.py install \
-  --config /data/imago-training/my-character/training.toml \
+  --config /data/imago/training/my-character/training.toml \
   --user "$(id -un)" \
   --python /usr/bin/python3 \
   --start
@@ -460,17 +460,17 @@ Inspect the service and follow its journal:
 
 ```bash
 sudo python3 app/training/service.py status \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 
 sudo python3 app/training/service.py logs \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 ```
 
 Request a graceful persistent pause:
 
 ```bash
 sudo python3 app/training/service.py pause \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 ```
 
 The pause command disables boot autostart first. For OneTrainer it stops the
@@ -481,7 +481,7 @@ re-enable boot recovery with:
 
 ```bash
 sudo python3 app/training/service.py resume \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 ```
 
 An abrupt power loss can lose progress since the previous complete backup, but
@@ -490,28 +490,28 @@ Remove the unit only when the run and its service are no longer needed:
 
 ```bash
 sudo python3 app/training/service.py uninstall \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 ```
 
 For diagnostics without systemd, the exact service entry point is:
 
 ```bash
 python3 app/training/pipeline.py service \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 ```
 
 Show dataset, GPU, journal, state, and artifact status:
 
 ```bash
 python3 app/training/pipeline.py status \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 ```
 
 Re-run only final compatibility verification:
 
 ```bash
 python3 app/training/pipeline.py verify \
-  --config /data/imago-training/my-character/training.toml
+  --config /data/imago/training/my-character/training.toml
 ```
 
 Outputs are under the project workspace:

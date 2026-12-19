@@ -328,9 +328,7 @@ while the worker is idle does not reset queue completion. The roots must be
 pairwise distinct and non-overlapping so every catalog record has one
 unambiguous `source`, `job`, or `idle` namespace.
 
-The runtime opens only canonical Imago queue names. The separate
-`deploy/migrate-imago.py` script handles installation migration and rejects
-conflicting files before deployment.
+The runtime opens only canonical Imago queue names under `/data/imago/state`.
 
 ### Source queue
 
@@ -650,9 +648,7 @@ flowchart TB
 The default root is `/data/ComfyUI/models`; it is a configurable filesystem
 location, not a runtime dependency on that application. Set `model-root` in TOML or
 `IMAGO_MODEL_ROOT` to use a separate root such as `/data/imago/models`.
-Provisioning and systemd use the configured path. The optional migration script
-`app/deploy/migrate-model-root.py` renames on one filesystem and can be
-reversed with `--rollback`; it is not required.
+Provisioning and systemd use the configured path.
 
 A backend declares `required_roles`, supported tasks and edit modes, mask and
 unedited-region capabilities, and a `ComposerPolicy` (steps, workflow choices,
