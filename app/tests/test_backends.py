@@ -582,3 +582,74 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
             },
         )
 
+    # Switching backends when default base config has tiled_redraw + color_match enabled
+    from imago import jobs
+
+    tiled_base = workflow.WorkflowConfig(
+        model_root=str(tmp_path / "models"),
+        run_tiled_redraw=True,
+        run_color_match=True,
+        run_seedvr2=False,
+        run_blend=False,
+    )
+    switched = jobs.JobParameters.from_json({
+        "model": "z_image_turbo_bf16.safetensors",
+        "width": 1024,
+        "height": 1024,
+    }).apply_recipe(tiled_base, "portrait")
+    assert switched.run_tiled_redraw is False
+    assert switched.run_color_match is False
+    assert switched.decode_vae_name is None
+
+    # Saving a recipe with tiled_redraw.seed == "random" preserves "random" and validates against recipe model
+    moss_base = workflow.WorkflowConfig(
+        dit_model_name="moss_image_sft",
+        model_root=str(tmp_path / "models"),
+        loras=[],
+        width=1024,
+        height=1024,
+        steps=50,
+        cfg=3.0,
+        sampler_name="euler",
+        scheduler="moss",
+        run_seedvr2=False,
+        run_blend=False,
+    )
+    saved_settings, _, _ = recipes.normalize_settings(
+        {
+            "params": {
+                "seed": "random",
+                "width": 1024,
+                "height": 1024,
+                "steps": 8,
+                "model": "moodyKrea2Mix_v70BF16.safetensors",
+                "negative_prompt": "",
+                "negative_guidance_strength": 0.0,
+                "negative_guidance_steps": 5,
+                "cfg": 1.0,
+                "sampler": "er_sde",
+                "scheduler": "simple",
+                "anatomy_review": False,
+                "loras": [],
+            },
+            "output": {"subdir": "", "format": "jpg"},
+            "enhancement": {
+                "preset": "custom",
+                "tiled_redraw": {
+                    "enabled": True,
+                    "model": "z_image_turbo_bf16.safetensors",
+                    "upscale_by": 1.0,
+                    "steps": 9,
+                    "denoise": 0.35,
+                    "seed": "random",
+                },
+                "color_match": {"enabled": True},
+                "seedvr2": {"enabled": False},
+                "blend": {"enabled": False},
+            },
+        },
+        moss_base,
+    )
+    assert saved_settings["enhancement"]["tiled_redraw"]["seed"] == "random"
+    assert saved_settings["enhancement"]["tiled_redraw"]["model"] == "z_image_turbo_bf16.safetensors"
+

@@ -604,6 +604,7 @@ function CreateViewComponent({
           type: "hydrate-defaults",
           values: hydratedDefaults,
           visualRelayPresets: response.options.visual_relay_presets,
+          modelBackends: response.options.model_backends,
         });
       })
       .catch((error) => {
@@ -2313,7 +2314,7 @@ function CreateViewComponent({
         let lastJob: Job | null = null;
         for (let index = 0; index < count; index += 1) {
           const itemPayload = count > 1 && basePayload.params
-            ? { ...basePayload, params: { ...basePayload.params, seed: undefined } }
+            ? { ...basePayload, params: { ...basePayload.params, seed: "random" as const } }
             : basePayload;
           const response = await api.submitJob(
             draftOnly ? { ...itemPayload, draft: true, enhancement: undefined } : itemPayload,

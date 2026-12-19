@@ -1604,7 +1604,12 @@ def _run_workflow(config: WorkflowConfig | None = None,
         rendered_prompt = cfg.resolve_effective_prompt()
         finishing_input = _run_dlss5(cfg, base, stages, timings, say, width, height, position="before-upscale")
         if "tiled-redraw" in finish_ids and cfg.tiled_redraw_model_name:
-            tile_w, tile_h = tiled_redraw.tiled_redraw_tile_size(width, height)
+            tile_w = tiled_redraw.calculate_tile_dimension(
+                width, cfg.tiled_redraw_upscale_by, cfg.tiled_redraw_tile_padding
+            )
+            tile_h = tiled_redraw.calculate_tile_dimension(
+                height, cfg.tiled_redraw_upscale_by, cfg.tiled_redraw_tile_padding
+            )
             say(f"[3/8] Cross-model refine ({cfg.tiled_redraw_model_name})")
             with _stage(timings, "tiled_redraw", cfg, width, height):
                 upscale_model = _cached_upscale_model(

@@ -768,13 +768,33 @@ export function generationRemixFromMetadata(
     values.height = String(height);
   }
 
+  const model = compatibleModel(models?.diffusion);
+  if (model !== null) {
+    values.model = model;
+  }
+  const metadataPlan = isRecord(data.execution_plan) ? data.execution_plan : null;
+  const metadataRender = isRecord(metadataPlan?.render) ? metadataPlan.render : null;
+  const metadataFoundation = isRecord(metadataRender?.foundation) ? metadataRender.foundation : null;
+  const metadataBackend = typeof metadataFoundation?.backend === "string"
+    ? metadataFoundation.backend
+    : typeof metadataFoundation?.backend_id === "string"
+      ? metadataFoundation.backend_id
+      : null;
+  const nonKreaMetadata = metadataBackend !== null
+    ? metadataBackend !== "krea2"
+    : isMossModel(model ?? "") || base?.scheduler === "moss" || values.mossWorkflow === "two-pass" || /moss|z_image/i.test(model ?? "");
+
   const steps = compatibleInteger(base?.steps, 1, MAX_STEPS);
   if (steps !== null) {
-    values.steps = String(clampSteps(
-      steps, compatibleModel(models?.diffusion) ?? "", undefined,
-      base?.scheduler === "moss" ? "moss" : undefined,
-      values.mossWorkflow,
-    ));
+    values.steps = String(
+      nonKreaMetadata
+        ? steps
+        : clampSteps(
+            steps, model ?? "", undefined,
+            base?.scheduler === "moss" ? "moss" : undefined,
+            values.mossWorkflow,
+          ),
+    );
   }
   const seed = compatibleSeed(base?.seed);
   if (seed !== null) {
@@ -794,12 +814,8 @@ export function generationRemixFromMetadata(
     values.scheduler = base?.scheduler as Scheduler;
   }
 
-  const model = compatibleModel(models?.diffusion);
-  if (model !== null) {
-    values.model = model;
-  }
   const decodeVae = compatibleModel(models?.decode_vae);
-  if (decodeVae !== null && !isMossModel(model ?? "") && base?.scheduler !== "moss" && values.mossWorkflow !== "two-pass") {
+  if (decodeVae !== null && !nonKreaMetadata) {
     values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(models?.loras);
@@ -937,6 +953,11 @@ export function generationRemixFromMetadata(
       1,
       Number.MAX_SAFE_INTEGER,
     );
+    const finishPlanStages = Array.isArray(metadataPlan?.finish) ? metadataPlan.finish : [];
+    const plannedRedrawStage = finishPlanStages.find(
+      (entry): entry is Record<string, unknown> => isRecord(entry) && entry.id === "tiled-redraw",
+    );
+    const tiledRefineModel = compatibleModel(tiled.model) ?? compatibleModel(plannedRedrawStage?.model);
     Object.assign(
       values,
       generationFormFromEnhancement({
@@ -944,6 +965,7 @@ export function generationRemixFromMetadata(
         ...(revision === null ? {} : { revision }),
         tiled_redraw: {
           enabled: tiled.enabled as boolean,
+          model: tiledRefineModel,
           upscale_model: tiledModel,
           upscale_by: tiled.upscale_by as number,
           steps: tiled.steps as number,
@@ -1280,17 +1302,29 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     values.width = String(width);
     values.height = String(height);
   }
+  const model = compatibleModel(requested?.model ?? effective?.model);
+  if (model !== null) {
+    values.model = model;
+  }
+  const scheduler = requested?.scheduler ?? effective?.scheduler;
+  const nonKreaJob = job.program?.backend !== undefined
+    ? job.program.backend !== "krea2"
+    : isMossModel(model ?? "") || scheduler === "moss" || values.mossWorkflow === "two-pass" || /moss|z_image/i.test(model ?? "");
   const steps = compatibleInteger(
     requested?.steps ?? effective?.steps,
     1,
     MAX_STEPS,
   );
   if (steps !== null) {
-    values.steps = String(clampSteps(
-      steps, compatibleModel(requested?.model ?? effective?.model) ?? "", undefined,
-      (requested?.scheduler ?? effective?.scheduler) === "moss" ? "moss" : undefined,
-      values.mossWorkflow,
-    ));
+    values.steps = String(
+      nonKreaJob
+        ? steps
+        : clampSteps(
+            steps, model ?? "", undefined,
+            scheduler === "moss" ? "moss" : undefined,
+            values.mossWorkflow,
+          ),
+    );
   }
   const seed = compatibleSeed(requested?.seed ?? effective?.seed);
   if (seed !== null) {
@@ -1304,18 +1338,13 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   if ((SAMPLERS as readonly unknown[]).includes(sampler)) {
     values.sampler = sampler as Sampler;
   }
-  const scheduler = requested?.scheduler ?? effective?.scheduler;
   if ((SCHEDULERS as readonly unknown[]).includes(scheduler)) {
     values.scheduler = scheduler as Scheduler;
-  }
-  const model = compatibleModel(requested?.model ?? effective?.model);
-  if (model !== null) {
-    values.model = model;
   }
   const decodeVae = compatibleModel(
     requested?.decode_vae ?? effective?.decode_vae,
   );
-  if (decodeVae !== null && !isMossModel(model ?? "") && scheduler !== "moss" && values.mossWorkflow !== "two-pass") {
+  if (decodeVae !== null && !nonKreaJob) {
     values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(requested?.loras ?? effective?.loras);

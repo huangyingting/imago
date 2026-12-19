@@ -15,6 +15,7 @@ export type StudioFormEvent =
       type: "hydrate-defaults";
       values: GenerationFormValues;
       visualRelayPresets?: ComposerOptions["visual_relay_presets"];
+    modelBackends?: ComposerOptions["model_backends"];
     }
   | {
       type: "patch-fields";
@@ -51,9 +52,14 @@ export function studioFormReducer(
         state.overrides,
         event.visualRelayPresets,
       );
+      const merged = { ...event.values, ...overrides };
+      const backend = event.modelBackends?.[merged.model];
+      if (backend && !backend.backend_params.includes("decode_vae") && !overrides.decodeVae) {
+        merged.decodeVae = "";
+      }
       return {
         overrides,
-        values: { ...event.values, ...overrides },
+        values: merged,
       };
     }
     case "patch-fields":
