@@ -352,6 +352,10 @@ class VideoDiffusionInfer():
         else:
             self.dit.to(device=self.device, dtype=dtype)
         self.dit.eval().requires_grad_(False)
+        if self.device.type == "cuda":
+            from imago import accel
+
+            accel.tune_backends()
 
         if acceleration_mode == "turbo" and self.device.type == "cuda":
             from imago.int8 import (
@@ -418,6 +422,10 @@ class VideoDiffusionInfer():
         loading_info = self.vae.load_state_dict(state, strict=True, assign=True)
         self.vae.to(device=self.device, dtype=dtype)
         self.vae.requires_grad_(False).eval()
+        if self.device.type == "cuda":
+            from imago import accel
+
+            accel.tune_backends()
         get_logger(__name__).info(
             "loaded SeedVR2 VAE weights from %s (%s)",
             self.config.vae.checkpoint,

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import Tensor, nn
 
-from ... import performance
+from ... import accel, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
 from ...memory_admission import GIB, weights_reservation
@@ -178,6 +178,13 @@ class MossRuntime:
                             "MOSS: quantized %d transformer linears to ConvRot INT8 (turbo)",
                             converted,
                         )
+            accel.tune_backends()
+            if hasattr(model, "optimize_for_inference"):
+                model.optimize_for_inference(
+                    int8_turbo=self.models.acceleration_mode == "turbo",
+                )
+            if torch.device(self.models.device).type == "cuda" and hasattr(model, "layers"):
+                accel.compile_repeated_blocks(model.layers)
             self._dit = model
         return self._dit
 
@@ -246,13 +253,40 @@ class MossRuntime:
                 value = float(sigma.reshape(-1)[0].detach().cpu())
                 return uncond_skip_layers if sigma_end <= value <= sigma_start else ()
 
+            prepared_cache: dict[str, tuple[Tensor, Tensor] | None] = {}
+
             def velocity(latent: Tensor, sigma: Tensor) -> Tensor:
-                prediction = self.dit(latent, sigma * 1000, positive).float()
-                if cfg != 1:
-                    uncond = self.dit(
-                        latent, sigma * 1000, negative,
-                        skip_layers=skip_layers_for(sigma),
+                dit = self.dit
+                if "pos" not in prepared_cache:
+                    prepare = getattr(dit, "prepare_conditioning", None)
+                    prepared_cache["pos"] = (
+                        prepare(positive, height // 16, width // 16)
+                        if callable(prepare) else None
+                    )
+                    prepared_cache["neg"] = (
+                        prepare(negative, height // 16, width // 16)
+                        if callable(prepare) and cfg != 1 and negative is not None else None
+                    )
+                pos_prepared = prepared_cache["pos"]
+                if pos_prepared is not None:
+                    prediction = dit(
+                        latent, sigma * 1000, positive, prepared=pos_prepared,
                     ).float()
+                else:
+                    prediction = dit(latent, sigma * 1000, positive).float()
+                if cfg != 1:
+                    neg_prepared = prepared_cache["neg"]
+                    if neg_prepared is not None:
+                        uncond = dit(
+                            latent, sigma * 1000, negative,
+                            skip_layers=skip_layers_for(sigma),
+                            prepared=neg_prepared,
+                        ).float()
+                    else:
+                        uncond = dit(
+                            latent, sigma * 1000, negative,
+                            skip_layers=skip_layers_for(sigma),
+                        ).float()
                     prediction = uncond + cfg * (prediction - uncond)
                 return prediction
 
@@ -287,14 +321,22 @@ class MossRuntime:
             from diffusers import AutoencoderKLFlux2
 
             with performance.PERFORMANCE.measure("model_load", "moss_image:vae", model=self.models.vae.name):
-                self._vae = AutoencoderKLFlux2.from_pretrained(
+                vae = AutoencoderKLFlux2.from_pretrained(
                     self.models.vae, torch_dtype=torch.float32, local_files_only=True,
                 ).eval().requires_grad_(False).to(self.models.device)
-                self._vae.enable_tiling()
+                vae.enable_tiling()
+                if torch.device(self.models.device).type == "cuda":
+                    accel.tune_backends()
+                    vae = accel.channels_last(vae)
+                    if hasattr(vae, "decoder"):
+                        vae.decoder = accel.compile_module(vae.decoder)
+                self._vae = vae
         bn, eps = self._vae.bn, self._vae.config.batch_norm_eps
         z = noise * (bn.running_var + eps).sqrt().view(1, -1, 1, 1) + bn.running_mean.view(1, -1, 1, 1)
         b, c, h, w = z.shape
         z = z.reshape(b, c // 4, 2, 2, h, w).permute(0, 1, 4, 2, 5, 3).reshape(b, c // 4, 2 * h, 2 * w)
+        if z.is_cuda:
+            z = z.contiguous(memory_format=torch.channels_last)
         image = self._vae.decode(z, return_dict=False)[0]
         return ((image.float().clamp(-1, 1) + 1) / 2).movedim(1, -1).cpu()
 
@@ -311,15 +353,35 @@ class MossRuntime:
         model_sampling = MossFlowSampling()
         latent = None
 
-        def velocity(x, sigma):
-            prediction = self.dit(x, sigma * 1000, positive).float()
-            if cfg != 1:
-                uncond = self.dit(x, sigma * 1000, negative).float()
-                prediction = uncond + cfg * (prediction - uncond)
-            return prediction
-
         for item in passes:
             size = (item.height // 16, item.width // 16)
+            prepared_cache: dict[str, tuple[Tensor, Tensor] | None] = {}
+
+            def velocity(x, sigma, _size=size, _cache=prepared_cache):
+                dit = self.dit
+                if "pos" not in _cache:
+                    prepare = getattr(dit, "prepare_conditioning", None)
+                    _cache["pos"] = (
+                        prepare(positive, _size[0], _size[1])
+                        if callable(prepare) else None
+                    )
+                    _cache["neg"] = (
+                        prepare(negative, _size[0], _size[1])
+                        if callable(prepare) and cfg != 1 and negative is not None else None
+                    )
+                pos_prepared = _cache["pos"]
+                if pos_prepared is not None:
+                    prediction = dit(x, sigma * 1000, positive, prepared=pos_prepared).float()
+                else:
+                    prediction = dit(x, sigma * 1000, positive).float()
+                if cfg != 1:
+                    neg_prepared = _cache["neg"]
+                    if neg_prepared is not None:
+                        uncond = dit(x, sigma * 1000, negative, prepared=neg_prepared).float()
+                    else:
+                        uncond = dit(x, sigma * 1000, negative).float()
+                    prediction = uncond + cfg * (prediction - uncond)
+                return prediction
             if latent is None:
                 latent = torch.zeros(batch_size, 128, *size, device=self.models.device)
             else:

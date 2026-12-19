@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 from pathlib import Path
 from typing import Mapping
@@ -8,6 +9,7 @@ import torch
 import torch.nn.functional as F
 from safetensors import safe_open
 
+from .. import accel
 from ..gpu_memory import CudaMemorySnapshot, cuda_memory_snapshot
 from .geometry import Geometry, WindowPhases
 from .layout import inverse_tiled_token
@@ -109,6 +111,79 @@ def mp_global_exp_weight(values: torch.Tensor) -> torch.Tensor:
     return result.to(values.dtype)
 
 
+def _window_softmax_core(
+    logits: torch.Tensor, window_key_order: torch.Tensor
+) -> torch.Tensor:
+    exponentials = mp_exp_weight(logits)
+    physical = exponentials.index_select(-1, window_key_order)
+    parity_sums = []
+    for parity in (0, 1):
+        pair_sums = []
+        for pair in range(4):
+            key = pair * 2 + parity
+            terms = [
+                (
+                    physical[..., key + offset]
+                    + physical[..., key + offset + 8]
+                ).to(torch.float16)
+                for offset in (0, 16, 32, 48)
+            ]
+            pair_sums.append(
+                (((terms[0] + terms[1]).to(torch.float16) + terms[2]).to(
+                    torch.float16
+                ) + terms[3]).to(torch.float16)
+            )
+        parity_sums.append(
+            (((pair_sums[0] + pair_sums[1]).to(torch.float16) + pair_sums[2]).to(
+                torch.float16
+            ) + pair_sums[3]).to(torch.float16)
+        )
+    total = (parity_sums[0] + parity_sums[1]).to(torch.float16)
+    reciprocal = (1.0 / total.float()).to(torch.float16)
+    normalized = (exponentials * reciprocal.unsqueeze(-1)).to(torch.float16)
+    return normalized.to(logits.dtype)
+
+
+def _sum_softmax_block_core(values: torch.Tensor) -> torch.Tensor:
+    pair_sums = []
+    for parity in (0, 1):
+        groups = []
+        for pair in range(4):
+            key = pair * 2 + parity
+            terms = [
+                (
+                    values[..., key + offset]
+                    + values[..., key + offset + 8]
+                ).to(torch.float16)
+                for offset in (0, 16, 32, 48)
+            ]
+            groups.append(
+                (((terms[0] + terms[1]).to(torch.float16) + terms[2]).to(
+                    torch.float16
+                ) + terms[3]).to(torch.float16)
+            )
+        pair_sums.append(
+            (((groups[0] + groups[1]).to(torch.float16) + groups[2]).to(
+                torch.float16
+            ) + groups[3]).to(torch.float16)
+        )
+    return (pair_sums[0] + pair_sums[1]).to(torch.float16)
+
+
+@lru_cache(maxsize=1)
+def _compiled_cuda_ops():
+    """Fuse DLSS5NR's tree reductions & bit-level exp helpers into Triton kernels."""
+    accel.tune_backends()
+    return {
+        "cubic_silu": accel.compile_module(mp_cubic_silu, dynamic=True),
+        "half_tree_normalize": accel.compile_module(mp_half_tree_normalize, dynamic=True),
+        "global_tree_normalize": accel.compile_module(mp_global_tree_normalize, dynamic=True),
+        "global_exp_weight": accel.compile_module(mp_global_exp_weight, dynamic=True),
+        "window_softmax_core": accel.compile_module(_window_softmax_core, dynamic=True),
+        "sum_softmax_block": accel.compile_module(_sum_softmax_block_core, dynamic=True),
+    }
+
+
 class WeightStore:
     def __init__(self, path: Path, device: torch.device, dtype: torch.dtype) -> None:
         self.path, self.device, self.dtype = path, device, dtype
@@ -184,6 +259,21 @@ class DLSS5NR(torch.nn.Module):
             dtype=torch.long,
             device=self.device_,
         )
+        if self.device_.type == "cuda":
+            ops = _compiled_cuda_ops()
+            self._cubic_silu = ops["cubic_silu"]
+            self._half_tree_normalize = ops["half_tree_normalize"]
+            self._global_tree_normalize = ops["global_tree_normalize"]
+            self._global_exp_weight = ops["global_exp_weight"]
+            self._window_softmax_fn = ops["window_softmax_core"]
+            self._sum_softmax_fn = ops["sum_softmax_block"]
+        else:
+            self._cubic_silu = mp_cubic_silu
+            self._half_tree_normalize = mp_half_tree_normalize
+            self._global_tree_normalize = mp_global_tree_normalize
+            self._global_exp_weight = mp_global_exp_weight
+            self._window_softmax_fn = _window_softmax_core
+            self._sum_softmax_fn = _sum_softmax_block_core
 
     def publish(self, x: torch.Tensor) -> torch.Tensor:
         if not self.quantize_activations:
@@ -243,60 +333,11 @@ class DLSS5NR(torch.nn.Module):
         return torch.einsum("...c,ech->...eh", self.half(x), self.half(weight))
 
     def _window_softmax(self, logits: torch.Tensor) -> torch.Tensor:
-        exponentials = mp_exp_weight(logits)
-        physical = exponentials.index_select(-1, self.window_key_order)
-        parity_sums = []
-        for parity in (0, 1):
-            pair_sums = []
-            for pair in range(4):
-                key = pair * 2 + parity
-                terms = [
-                    (
-                        physical[..., key + offset]
-                        + physical[..., key + offset + 8]
-                    ).to(torch.float16)
-                    for offset in (0, 16, 32, 48)
-                ]
-                pair_sums.append(
-                    (((terms[0] + terms[1]).to(torch.float16) + terms[2]).to(
-                        torch.float16
-                    ) + terms[3]).to(torch.float16)
-                )
-            parity_sums.append(
-                (((pair_sums[0] + pair_sums[1]).to(torch.float16) + pair_sums[2]).to(
-                    torch.float16
-                ) + pair_sums[3]).to(torch.float16)
-            )
-        total = (parity_sums[0] + parity_sums[1]).to(torch.float16)
-        reciprocal = (1.0 / total.float()).to(torch.float16)
-        normalized = (exponentials * reciprocal.unsqueeze(-1)).to(torch.float16)
-        return self.publish(normalized.to(logits.dtype))
+        return self.publish(self._window_softmax_fn(logits, self.window_key_order))
 
     @staticmethod
     def _sum_softmax_block(values: torch.Tensor) -> torch.Tensor:
-        pair_sums = []
-        for parity in (0, 1):
-            groups = []
-            for pair in range(4):
-                key = pair * 2 + parity
-                terms = [
-                    (
-                        values[..., key + offset]
-                        + values[..., key + offset + 8]
-                    ).to(torch.float16)
-                    for offset in (0, 16, 32, 48)
-                ]
-                groups.append(
-                    (((terms[0] + terms[1]).to(torch.float16) + terms[2]).to(
-                        torch.float16
-                    ) + terms[3]).to(torch.float16)
-                )
-            pair_sums.append(
-                (((groups[0] + groups[1]).to(torch.float16) + groups[2]).to(
-                    torch.float16
-                ) + groups[3]).to(torch.float16)
-            )
-        return (pair_sums[0] + pair_sums[1]).to(torch.float16)
+        return _sum_softmax_block_core(values)
 
     def _attention(
         self, x: torch.Tensor, block: int, width: int, height: int, phase: tuple[int, int]
@@ -322,9 +363,9 @@ class DLSS5NR(torch.nn.Module):
         for start in range(0, windows.shape[0], chunk_windows):
             chunk = windows[start : start + chunk_windows]
             q, k, v = chunk[:, :, 0], chunk[:, :, 1], chunk[:, :, 2]
-            q = mp_half_tree_normalize(q)
+            q = self._half_tree_normalize(q)
             q = self.publish((q.to(torch.float16) * scale.to(torch.float16)).to(q.dtype))
-            k = self.publish(mp_half_tree_normalize(k))
+            k = self.publish(self._half_tree_normalize(k))
             v = self.publish(v)
             logits = torch.matmul(self.half(q), self.half(k).transpose(-1, -2)) + prior
             scores = self._window_softmax(logits)
@@ -338,18 +379,18 @@ class DLSS5NR(torch.nn.Module):
         qkv = _global_qkv_layout(self.mm(x, f"{p}.qkv", partition=512))
         q, k, v = qkv[:, 0], qkv[:, 1], qkv[:, 2]
         scale = self.weights.get(f"{p}.head_scale").reshape(-1, 1, 1).to(torch.float16)
-        q = mp_global_tree_normalize(q)
+        q = self._global_tree_normalize(q)
         q = (q.to(torch.float16) * q.new_tensor(32.0**0.5).to(torch.float16)).to(
             torch.float16
         )
         q = self.publish((q * scale).to(torch.float16).to(q.dtype))
-        k = self.publish(mp_global_tree_normalize(k))
+        k = self.publish(self._global_tree_normalize(k))
         v = self.publish(v)
         attention_dtype = torch.float16 if self.device_.type == "cuda" else self.dtype
         logits = torch.matmul(
             q.to(attention_dtype), k.to(attention_dtype).transpose(-1, -2)
         )
-        exponentials = mp_global_exp_weight(logits)
+        exponentials = self._global_exp_weight(logits)
         tokens = exponentials.shape[-1]
         padded_tokens = ((tokens + 63) // 64) * 64
         if padded_tokens != tokens:
@@ -361,7 +402,7 @@ class DLSS5NR(torch.nn.Module):
             v = F.pad(v, (0, 0, 0, padded_tokens - tokens))
         total = exponentials.new_zeros(exponentials.shape[:-1], dtype=torch.float16)
         for start in range(0, padded_tokens, 64):
-            block_sum = self._sum_softmax_block(exponentials[..., start : start + 64])
+            block_sum = self._sum_softmax_fn(exponentials[..., start : start + 64])
             total = (total + block_sum).to(torch.float16)
         padding = padded_tokens - tokens
         if padding:
@@ -439,7 +480,7 @@ class DLSS5NR(torch.nn.Module):
             y = self.publish(self.mm(x, f"{p}.ffn.initial")).reshape(*x.shape[:-1], 8, 64)
             w1 = self.weights.get(f"{p}.ffn.expand")
             w2 = self.weights.get(f"{p}.ffn.contract")
-            y = self.publish(mp_cubic_silu(self._expert_mm(y, w1)))
+            y = self.publish(self._cubic_silu(self._expert_mm(y, w1)))
             y = self.publish(self._expert_mm(y, w2).reshape_as(x))
             ffn_raw = self.mm_residual(
                 y,
@@ -451,7 +492,7 @@ class DLSS5NR(torch.nn.Module):
         elif self.weights.ndim(f"{p}.ffn.expand") == 3:
             w1 = self.weights.get(f"{p}.ffn.expand")
             w2 = self.weights.get(f"{p}.ffn.contract")
-            y = self.publish(mp_cubic_silu(self._shared_expert_mm(x, w1)))
+            y = self.publish(self._cubic_silu(self._shared_expert_mm(x, w1)))
             y = self.publish(self._expert_mm(y, w2).reshape_as(x))
             ffn_raw = self.mm_residual(
                 y,
@@ -461,7 +502,7 @@ class DLSS5NR(torch.nn.Module):
             )
             ffn = self.publish(ffn_raw)
         else:
-            y = self.publish(mp_cubic_silu(self.mm(x, f"{p}.ffn.expand")))
+            y = self.publish(self._cubic_silu(self.mm(x, f"{p}.ffn.expand")))
             ffn_raw = self.mm_residual(
                 y,
                 f"{p}.ffn.contract",
@@ -548,7 +589,7 @@ class DLSS5NR(torch.nn.Module):
             source = x_windows[start:stop]
             skip = skip_windows[start:stop]
             y = self.publish(
-                mp_cubic_silu(self.mm(source, f"{p}.ffn.expand"))
+                self._cubic_silu(self.mm(source, f"{p}.ffn.expand"))
             )
             ffn_raw = self.mm_residual(
                 y,
@@ -559,11 +600,11 @@ class DLSS5NR(torch.nn.Module):
             ffn = self.publish(ffn_raw)
             qkv = _window_qkv_layout(self.mm(ffn, f"{p}.attn.qkv"), c)
             q, k, v = qkv.permute(0, 2, 3, 1, 4).unbind(2)
-            q = mp_half_tree_normalize(q)
+            q = self._half_tree_normalize(q)
             q = self.publish(
                 (q.to(torch.float16) * scale.to(torch.float16)).to(q.dtype)
             )
-            k = self.publish(mp_half_tree_normalize(k))
+            k = self.publish(self._half_tree_normalize(k))
             v = self.publish(v)
             logits = (
                 torch.matmul(
@@ -596,7 +637,7 @@ class DLSS5NR(torch.nn.Module):
 
     def _vit_block(self, x: torch.Tensor, block: int) -> torch.Tensor:
         p = f"blocks.{block}"
-        y = self.publish(mp_cubic_silu(self.mm(x, f"{p}.ffn.expand")))
+        y = self.publish(self._cubic_silu(self.mm(x, f"{p}.ffn.expand")))
         y = self.publish(
             self.mm_residual(
                 y,

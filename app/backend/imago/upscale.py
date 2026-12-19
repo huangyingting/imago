@@ -77,7 +77,7 @@ def _stitch_device(image: Tensor, scale: float, device: str) -> str:
     return device if _available_cuda_bytes(device) >= 2 * required + 512 * 1024**2 else "cpu"
 
 
-@torch.no_grad()
+@torch.inference_mode()
 def upscale_with_model(
     upscale_model,
     image: Tensor,

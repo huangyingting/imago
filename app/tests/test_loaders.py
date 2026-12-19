@@ -1539,3 +1539,10 @@ def test_native_fp8_finalization_preserves_packed_buffer_dtypes(monkeypatch):
     assert model.layer.weight.dtype == torch.float8_e4m3fn
     assert model.layer.weight_scale.dtype == torch.float32
     assert model._uses_native_fp8
+
+
+def test_spandrel_dat_bf16_and_scunet_eager_fp16_policies():
+    assert "DAT" in loaders._BF16_UPSCALE_ARCHITECTURES
+    assert "ATD" not in loaders._BF16_UPSCALE_ARCHITECTURES
+    assert "SCUNet" in loaders._EAGER_RESTORATION_ARCHITECTURES
+
