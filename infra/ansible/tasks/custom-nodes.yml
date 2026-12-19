@@ -18,7 +18,7 @@
     that:
       - custom_node_manifest_version | int == 2
       - comfyui_custom_nodes is sequence
-      - comfyui_custom_nodes | length == 21
+      - comfyui_custom_nodes | length == 20
       - >-
         (comfyui_custom_nodes
          | map(attribute='destination')
@@ -26,7 +26,7 @@
          | list
          | length) == (comfyui_custom_nodes | length)
     fail_msg: >-
-      infra/custom-nodes.yml must contain 21 uniquely named custom
+      infra/custom-nodes.yml must contain 20 uniquely named custom
       node destinations in the supported manifest format.
 
 - name: Validate custom-node manifest entries
@@ -60,6 +60,23 @@
     owner: "{{ worker_admin_user }}"
     group: "{{ worker_admin_user }}"
     mode: '0644'
+
+- name: Remove the obsolete VibeVoice custom node
+  ansible.builtin.file:
+    path: "{{ comfyui_path }}/custom_nodes/VibeVoice-ComfyUI"
+    state: absent
+  register: obsolete_vibevoice_node
+
+- name: Remove obsolete VibeVoice models
+  ansible.builtin.file:
+    path: "{{ imago_model_root }}/vibevoice"
+    state: absent
+
+- name: Record obsolete custom-node removal
+  ansible.builtin.set_fact:
+    comfyui_restart_required: true
+  when: obsolete_vibevoice_node.changed
+  changed_when: false
 
 - name: Update ComfyUI custom-node repositories
   ansible.builtin.include_tasks: install-custom-node.yml

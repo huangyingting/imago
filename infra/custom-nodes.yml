@@ -69,11 +69,6 @@ comfyui_custom_nodes:
     revision: f7f14462ff06a50cac6c14b668b822f6e2640a54
     destination: ComfyUI-Simple-Prompt-Batcher
 
-  - name: VibeVoice
-    repository: https://github.com/Enemyx-net/VibeVoice-ComfyUI
-    revision: b0a8efc23c9d902d7ebd8fe3f79515a23d343bc2
-    destination: VibeVoice-ComfyUI
-
   - name: SeedVR2 Video Upscaler
     repository: https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler
     revision: 4490bd1f482e026674543386bb2a4d176da245b9
