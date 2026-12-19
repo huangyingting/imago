@@ -1155,6 +1155,7 @@ def _run_nondiffusion_enhancements(
                     base, seed_out, cfg.blend_factor, cfg.blend_mode,
                     _cached_upscale_model(cfg.blend_refiner_model_name, cfg.device, cfg.model_root)
                     if cfg.blend_refiner_model_name else None,
+                    device=cfg.device,
                 )
             stages["blend"] = image
         elif node.stage_id == "cleanup":

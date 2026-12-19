@@ -2918,9 +2918,9 @@ class SubmittedJobQueue:
             self._db.execute(f"PRAGMA user_version={self._SCHEMA_VERSION}")
             self._available.set()
         self._counts_changed(len(jobs), queued=len(jobs))
-        self._notify_worker()
         for job in jobs:
             self._notify_change("queued", job)
+        self._notify_worker()
         return jobs
 
     def get(self, job_id: str) -> SubmittedJob:

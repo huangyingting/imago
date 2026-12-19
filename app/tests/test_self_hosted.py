@@ -391,6 +391,61 @@ def test_draft_promotion_strips_default_tiled_redraw_and_uses_default_format(tmp
         assert isinstance(cross_promoted.config_snapshot["tiled_redraw_seed"], int)
 
 
+def test_event_hub_serializes_concurrent_publish_order():
+    import threading
+    from imago.events import EventHub
+
+    hub = EventHub()
+    sub = hub.subscribe()
+    barrier = threading.Barrier(4)
+
+    def worker(worker_id: int) -> None:
+        barrier.wait()
+        for i in range(25):
+            hub.publish("job", {"worker": worker_id, "i": i})
+
+    threads = [threading.Thread(target=worker, args=(w,)) for w in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    ids = []
+    while len(ids) < 100:
+        batch = sub.drain(timeout=1.0)
+        assert batch
+        ids.extend(ev.id for ev in batch)
+    assert ids == list(range(1, 101))
+
+
+def test_http_api_rejects_cross_origin_and_simple_csrf_mutations(tmp_path):
+    import urllib.error
+    import urllib.request
+    from imago import http_api
+
+    output = tmp_path / "media" / "source"
+    state = tmp_path / "state"
+    output.mkdir(parents=True)
+    state.mkdir(parents=True)
+    catalog = http_api.ImageCatalog(output, state)
+    status = http_api.RuntimeStatus("source")
+    with http_api.HttpApiServer(
+        "127.0.0.1", 0, catalog, status, backfill_thumbnails=False
+    ) as server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        for path, headers, expected in (
+            ("/v1/source/pause", {"Sec-Fetch-Site": "cross-site"}, 403),
+            ("/v1/source/pause", {"Origin": "https://evil.example"}, 403),
+            ("/v1/source/pause", {"Origin": "null"}, 403),
+            ("/v1/source/pause", {"Content-Type": "text/plain"}, 415),
+        ):
+            req = urllib.request.Request(base + path, method="POST", headers=headers, data=b"")
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(req, timeout=5)
+            assert exc.value.code == expected
+
+
 def test_restore_backup_cli_uses_paths_from_existing_config(tmp_path):
     custom_state = tmp_path / "custom-state"
     custom_media = tmp_path / "custom-media"
