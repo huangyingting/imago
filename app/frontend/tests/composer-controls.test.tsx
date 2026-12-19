@@ -485,6 +485,38 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
+  it("exposes Qwen Image 2.1 multi-image editing, resolution controls, and transparent PNG helper", async () => {
+    const model = "qwen_image_2.1_bf16.safetensors";
+    const harness = await mount({
+      ...DEFAULTS,
+      options: {
+        ...OPTIONS,
+        models: [...OPTIONS.models, model],
+        model_backends: {
+          [model]: {
+            ...mossBackend,
+            id: "qwen_image",
+            family: "qwen_image",
+            display_name: "Qwen Image 2.1",
+            edit_modes: ["instruction", "remove_background"],
+            edit_mask: false,
+            max_references: { edit: 10 },
+            output_alpha: true,
+          },
+        },
+      },
+    });
+    await openMenu(harness, "model");
+    await chooseOption(harness, model);
+    await openMenu(harness, "edit-mode");
+    await chooseOption(harness, "Instruction edit");
+    expect(harness.container.querySelector<HTMLInputElement>("#edit-source")?.multiple).toBe(true);
+    expect(harness.container.querySelector("#edit-resolution")).not.toBeNull();
+    expect(harness.container.querySelector("#edit-canvas-size")).not.toBeNull();
+    expect(harness.container.querySelector("#edit-transparent-png")).not.toBeNull();
+    harness.unmount();
+  });
+
   it("uses backend metadata for shared-library IDs rather than filename rules", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const model = "shared_poster_model";

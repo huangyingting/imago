@@ -1100,6 +1100,12 @@ def validate_models(cfg: WorkflowConfig) -> None:
         foundation = plan.render.foundation
         bundle = resolve_bundle(cfg, foundation.model, foundation.backend_id)
         backend.validate_assets(cfg.model_root, bundle)
+        if cfg.edit_source_image:
+            _required_input_file(cfg.edit_source_image, "edit source image")
+            for idx, ref_path in enumerate(cfg.edit_reference_images, start=2):
+                _required_input_file(ref_path, f"edit reference image {idx}")
+            if cfg.edit_mask_image:
+                _required_input_file(cfg.edit_mask_image, "edit mask image")
         validate_enhancement_models(cfg)
         return
     foundation = plan.render.foundation

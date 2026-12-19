@@ -107,6 +107,22 @@ model_bundles:
       - {role: text_encoder, asset: text_encoders/qwen_3_4b.safetensors}
       - {role: tokenizer, asset: text_encoders/qwen_3_4b_tokenizer.json}
       - {role: vae, asset: vae/ae.safetensors}
+  - id: qwen-image-21
+    name: Qwen Image 2.1
+    model: qwen_image_2.1_bf16.safetensors
+    backend: qwen_image
+    family: qwen_image
+    variant: base
+    license:
+      id: apache-2.0
+      commercial_use: true
+      url: https://huggingface.co/Comfy-Org/Qwen-Image-2.1
+    requirements:
+      dtypes: [bfloat16]
+    components:
+      - {role: dit, asset: diffusion_models/qwen_image_2.1_bf16.safetensors}
+      - {role: text_encoder, asset: text_encoders/qwen3vl_8b_bf16.safetensors}
+      - {role: vae, asset: vae/qwen_image_2.1_vae.safetensors}
 
 # Destinations are relative to /data/ComfyUI/models. URLs are pinned to an
 # immutable revision where the source supports one, and every download is
@@ -406,6 +422,30 @@ comfyui_model_assets:
     destination: vae/ae.safetensors
     size_bytes: 335304388
     sha256: afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38
+
+  - name: Qwen Image 2.1 BF16
+    source: huggingface
+    url: >-
+      https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/aacf31a6d48e707f352ecba714cee0680da3479b/diffusion_models/qwen_image_2.1_bf16.safetensors
+    destination: diffusion_models/qwen_image_2.1_bf16.safetensors
+    size_bytes: 14230280616
+    sha256: 89f4158d066cc33906a199fca85634f766892dd78f49b6698dabf187ac86c4bc
+
+  - name: Qwen3-VL 8B BF16 text encoder (Qwen Image 2.1)
+    source: huggingface
+    url: >-
+      https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/aacf31a6d48e707f352ecba714cee0680da3479b/text_encoders/qwen3vl_8b_bf16.safetensors
+    destination: text_encoders/qwen3vl_8b_bf16.safetensors
+    size_bytes: 17534334616
+    sha256: 68bdc82bc1b66851162ae656225e7e2068166b603db19bd5d5a3b90eb12669a9
+
+  - name: Qwen Image 2.1 RGBA VAE
+    source: huggingface
+    url: >-
+      https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/vae/diffusion_pytorch_model.safetensors
+    destination: vae/qwen_image_2.1_vae.safetensors
+    size_bytes: 1350989512
+    sha256: a07a1b7c4ee2966a1b3bdc37de9b4f983d56937e46619f709a80b6e490675417
 
 comfyui_lora_assets:
   - name: Atmospheric Photography Krea 2 LoRA

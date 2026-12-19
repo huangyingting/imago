@@ -223,17 +223,23 @@ def save_image_batch(
         image.shape[1],
     )
     target_dir.mkdir(parents=True, exist_ok=True)
+    # JPEG cannot store an alpha channel; promote 4-channel RGBA outputs to PNG.
+    effective_extension = (
+        "png"
+        if image.ndim == 4 and image.shape[-1] == 4 and extension.lower() in {"jpg", "jpeg"}
+        else extension
+    )
 
     paths = []
     batch = image.shape[0]
     for index in range(batch):
         suffix = "" if batch == 1 else f"_{index:02d}"
-        path = str(target_dir / f"{basename}{suffix}.{extension}")
+        path = str(target_dir / f"{basename}{suffix}.{effective_extension}")
         collision = 1
         while os.path.exists(path):
             path = str(
                 target_dir
-                / f"{basename}{suffix}_{collision:02d}.{extension}"
+                / f"{basename}{suffix}_{collision:02d}.{effective_extension}"
             )
             collision += 1
         image_file = tensor_to_pil(image, index)
@@ -246,19 +252,19 @@ def save_image_batch(
                 batch_index=index,
                 width=image.shape[2],
                 height=image.shape[1],
-                image_format=extension,
+                image_format=effective_extension,
             )
             manifest_text = image_metadata.encode_manifest(
                 image_manifest
             )
         descriptor, temporary = tempfile.mkstemp(
             prefix=f".{basename}-",
-            suffix=f".{extension}",
+            suffix=f".{effective_extension}",
             dir=target_dir,
         )
         os.close(descriptor)
         try:
-            if extension == "png":
+            if effective_extension == "png":
                 from PIL.PngImagePlugin import PngInfo
 
                 info = PngInfo()
@@ -279,8 +285,8 @@ def save_image_batch(
             else:
                 image_format = (
                     "JPEG"
-                    if extension in {"jpg", "jpeg"}
-                    else extension.upper()
+                    if effective_extension in {"jpg", "jpeg"}
+                    else effective_extension.upper()
                 )
                 save_options: dict[str, Any] = {
                     "optimize": True,

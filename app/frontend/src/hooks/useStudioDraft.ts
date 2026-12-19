@@ -126,9 +126,16 @@ function isDraft(value: unknown): value is GenerationDraft {
       field === "editMode" ||
       field === "editSource" ||
       field === "editMask" ||
-      field === "editStrength"
+      field === "editStrength" ||
+      field === "editResolution"
     ) {
       return typeof entry === "string";
+    }
+    if (field === "editReferences") {
+      return Array.isArray(entry) && entry.every((item) => typeof item === "string");
+    }
+    if (field === "editUseSourceSize") {
+      return typeof entry === "boolean";
     }
     if (field === "structureControlType") {
       return entry === "depth";

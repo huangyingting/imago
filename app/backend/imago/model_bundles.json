@@ -333,6 +333,45 @@
         ]
       },
       "variant": "turbo"
+    },
+    {
+      "backend": "qwen_image",
+      "components": [
+        {
+          "asset": "diffusion_models/qwen_image_2.1_bf16.safetensors",
+          "role": "dit",
+          "sha256": "89f4158d066cc33906a199fca85634f766892dd78f49b6698dabf187ac86c4bc",
+          "size_bytes": 14230280616
+        },
+        {
+          "asset": "text_encoders/qwen3vl_8b_bf16.safetensors",
+          "role": "text_encoder",
+          "sha256": "68bdc82bc1b66851162ae656225e7e2068166b603db19bd5d5a3b90eb12669a9",
+          "size_bytes": 17534334616
+        },
+        {
+          "asset": "vae/qwen_image_2.1_vae.safetensors",
+          "role": "vae",
+          "sha256": "a07a1b7c4ee2966a1b3bdc37de9b4f983d56937e46619f709a80b6e490675417",
+          "size_bytes": 1350989512
+        }
+      ],
+      "family": "qwen_image",
+      "id": "qwen-image-21",
+      "license": {
+        "commercial_use": true,
+        "id": "apache-2.0",
+        "terms": null,
+        "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1"
+      },
+      "model": "qwen_image_2.1_bf16.safetensors",
+      "name": "Qwen Image 2.1",
+      "requirements": {
+        "dtypes": [
+          "bfloat16"
+        ]
+      },
+      "variant": "base"
     }
   ],
   "schema_version": 2

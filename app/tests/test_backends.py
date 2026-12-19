@@ -20,7 +20,7 @@ from imago.backends.krea2 import DESCRIPTOR as KREA2, Krea2Backend
 from imago.residency import ResidencyManager
 
 SRC = Path(__file__).resolve().parents[1] / "backend" / "imago"
-BUILTIN_IDS = ("krea2", "moss_image", "moss_image_dmd", "z_image")
+BUILTIN_IDS = ("krea2", "moss_image", "moss_image_dmd", "qwen_image", "z_image")
 
 
 def _descriptor(backend_id="fake", **overrides):

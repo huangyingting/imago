@@ -473,6 +473,21 @@ def build_generation_manifest(
         **({"edit": {
             "mode": cfg.edit_mode, "strength": cfg.edit_strength,
             "source": dict(edit_reference_ids.get("source", {})) if edit_reference_ids else {},
+            **(
+                {
+                    "references": [
+                        dict(edit_reference_ids[key])
+                        for key in sorted(
+                            (k for k in edit_reference_ids if k.startswith("reference-")),
+                            key=lambda k: int(k.split("-", 1)[1]),
+                        )
+                    ]
+                }
+                if edit_reference_ids and any(k.startswith("reference-") for k in edit_reference_ids)
+                else {}
+            ),
+            **({"resolution": cfg.edit_resolution} if cfg.edit_resolution is not None else {}),
+            **({"use_source_size": True} if cfg.edit_use_source_size else {}),
             "mask": dict(edit_reference_ids.get("mask", {})) if edit_reference_ids else {},
         }} if cfg.edit_source_image else {}),
         "output": {

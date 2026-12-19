@@ -1,0 +1,285 @@
+"""Unit tests for Qwen-Image-2.1 backend, model math, editing, and RGBA output."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from PIL import Image
+import pytest
+import torch
+
+from imago.backends.qwen_image import (
+    REMOVE_BACKGROUND_PROMPT,
+    edit_canvas_dimensions,
+    prepare_reference_image,
+    prompt_requests_alpha,
+)
+from imago.backends.registry import descriptor_for
+from imago.bundles import declared_bundle, resolve_bundle
+from imago.image_ops import pil_to_tensor
+from imago.image_output import save_image_batch
+from imago.jobs import InvalidJobRequest, JobImageEdit, SubmittedJobQueue
+from imago.models.qwen_image21 import (
+    PrefixKVCache,
+    QwenImage21Transformer2DModel,
+    process_latent_in,
+    process_latent_out,
+)
+from imago.planning import resolve_execution_plan
+from imago.workflow import WorkflowConfig
+
+
+def _write_png(path: Path, size: tuple[int, int] = (640, 480), *, rgba: bool = False) -> Path:
+    mode = "RGBA" if rgba else "RGB"
+    color = (120, 40, 200, 128) if rgba else (120, 40, 200)
+    Image.new(mode, size, color).save(path, format="PNG")
+    return path
+
+
+def test_qwen_image_descriptor_and_bundle_metadata():
+    desc = descriptor_for("qwen_image")
+    assert desc.backend_id == "qwen_image"
+    assert desc.output_alpha is True
+    assert desc.resolution.multiple == 32
+    assert desc.max_references["edit"] == 10
+    assert desc.edit_modes == ("instruction", "remove_background")
+    assert "text_to_image" in desc.tasks
+    assert "edit" in desc.tasks
+    assert "refine" in desc.tasks
+
+    bundle = declared_bundle("qwen-image-21")
+    assert bundle is not None
+    assert bundle.backend == "qwen_image"
+    roles = {c.role: c.asset for c in bundle.components}
+    assert roles["dit"] == "diffusion_models/qwen_image_2.1_bf16.safetensors"
+    assert roles["text_encoder"] == "text_encoders/qwen3vl_8b_bf16.safetensors"
+    assert roles["vae"] == "vae/qwen_image_2.1_vae.safetensors"
+
+
+def test_qwen_image_canvas_and_reference_sizing():
+    assert edit_canvas_dimensions(1920, 1080, 1024) == (1376, 768)
+    assert edit_canvas_dimensions(1000, 1000, 0) == (992, 992)
+    assert edit_canvas_dimensions(1000, 2000, 2048)[0] % 32 == 0
+    assert edit_canvas_dimensions(1000, 2000, 2048)[1] % 32 == 0
+
+    rgba = pil_to_tensor(Image.new("RGBA", (640, 480), (10, 20, 30, 128)), keep_alpha=True)
+    vlm_rgb, prepared = prepare_reference_image(rgba, resolution=512)
+    assert vlm_rgb.shape[-1] == 3
+    assert prepared.shape[0] == 1
+    assert prepared.shape[3] == 4
+    assert prepared.shape[1] % 32 == 0 and prepared.shape[2] % 32 == 0
+    assert abs(float(prepared[..., 3].mean()) - 128 / 255.0) < 0.02
+
+    rgb = pil_to_tensor(Image.new("RGB", (640, 480), (10, 20, 30)), keep_alpha=True)
+    _, prepared_rgb = prepare_reference_image(rgb, resolution=512)
+    assert prepared_rgb.shape[3] == 4
+    assert float(prepared_rgb[..., 3].min()) == pytest.approx(1.0)
+
+
+def test_prompt_requests_alpha_detection():
+    assert prompt_requests_alpha("Remove the background, and output a PNG image")
+    assert prompt_requests_alpha("导出透明背景贴纸")
+    assert not prompt_requests_alpha("A cozy autumn cabin in the woods")
+
+
+def test_qwen_image_latent_norm_roundtrip():
+    x = torch.randn(1, 64, 1, 4, 4, dtype=torch.float32)
+    normed = process_latent_in(x)
+    restored = process_latent_out(normed)
+    assert torch.allclose(x, restored, atol=1e-5)
+
+
+def test_qwen_image_transformer_t2i_and_prefix_kv_cache_parity():
+    torch.manual_seed(0)
+    model = QwenImage21Transformer2DModel(
+        in_channels=64,
+        out_channels=64,
+        num_layers=2,
+        attention_head_dim=32,
+        num_attention_heads=4,
+        context_in_dim=64,
+        axes_dims_rope=(8, 12, 12),
+        mlp_ratio=2,
+    ).eval()
+
+    x = torch.randn(1, 64, 4, 4)
+    t = torch.tensor([0.5])
+    ctx = torch.randn(1, 10, 64)
+
+    with torch.no_grad():
+        out_t2i = model(x, t, ctx)
+    assert out_t2i.shape == x.shape
+
+    ref1 = torch.randn(1, 64, 2, 2)
+    ref2 = torch.randn(1, 64, 2, 4)
+    slots = (3, 7)
+
+    with torch.no_grad():
+        uncached = model(x, t, ctx, ref_latents=[ref1, ref2], image_slots=slots)
+
+        cache = PrefixKVCache()
+        cached_step1 = model(
+            x, t, ctx, ref_latents=[ref1, ref2], image_slots=slots,
+            prefix_cache=cache, cache_key="pos",
+        )
+        assert cache.get("pos") is not None
+
+        t2 = torch.tensor([0.25])
+        x2 = torch.randn(1, 64, 4, 4)
+        uncached_step2 = model(x2, t2, ctx, ref_latents=[ref1, ref2], image_slots=slots)
+        cached_step2 = model(
+            x2, t2, ctx, ref_latents=[ref1, ref2], image_slots=slots,
+            prefix_cache=cache, cache_key="pos",
+        )
+
+    assert torch.allclose(uncached, cached_step1, atol=1e-4)
+    assert torch.allclose(uncached_step2, cached_step2, atol=1e-4)
+
+    # Fused QKV must be numerically identical to unfused to_q/to_k/to_v.
+    model.optimize_for_inference(int8_turbo=False)
+    with torch.no_grad():
+        fused_cache = PrefixKVCache()
+        fused_step1 = model(
+            x, t, ctx, ref_latents=[ref1, ref2], image_slots=slots,
+            prefix_cache=fused_cache, cache_key="pos",
+        )
+        fused_step2 = model(
+            x2, t2, ctx, ref_latents=[ref1, ref2], image_slots=slots,
+            prefix_cache=fused_cache, cache_key="pos",
+        )
+    assert torch.allclose(uncached, fused_step1, atol=1e-4)
+    assert torch.allclose(uncached_step2, fused_step2, atol=1e-4)
+
+
+def test_qwen_image_planning_and_validation(tmp_path: Path):
+    src = _write_png(tmp_path / "src.png", (640, 480))
+    cfg = WorkflowConfig(
+        dit_model_name="qwen_image_2.1_bf16.safetensors",
+        prompt="Edit <image1>",
+        width=1024,
+        height=1024,
+        steps=25,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="simple",
+        loras=[],
+        decode_vae_name=None,
+        edit_source_image=str(src),
+        edit_mode="instruction",
+    )
+    plan = resolve_execution_plan(cfg)
+    assert plan.render.foundation.backend_id == "qwen_image"
+    assert plan.render.conditioning.protocol == "edit"
+    assert plan.render.denoise.program_id == "qwen-image-2.1"
+
+    bad_size = WorkflowConfig(
+        dit_model_name="qwen_image_2.1_bf16.safetensors",
+        prompt="hi",
+        width=1000,
+        height=1024,
+        steps=25,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="simple",
+        loras=[],
+        decode_vae_name=None,
+    )
+    with pytest.raises(ValueError, match="multiples of 32"):
+        resolve_execution_plan(bad_size)
+
+
+def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
+    refs_dir = tmp_path / "refs"
+    refs_dir.mkdir()
+    ref_paths = {
+        f"ref{i}": _write_png(refs_dir / f"ref{i}.png", (640, 480))
+        for i in range(1, 12)
+    }
+
+    queue = SubmittedJobQueue(tmp_path / "jobs.sqlite3")
+    base = WorkflowConfig(
+        dit_model_name="qwen_image_2.1_bf16.safetensors",
+        width=1024,
+        height=1024,
+        steps=25,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="simple",
+        loras=[],
+        decode_vae_name=None,
+    )
+
+    # Multi-image edit (3 references total) preserves all IDs in active_reference_ids
+    job = queue.submit(
+        {
+            "prompt": "Combine <image1>, <image2>, and <image3>",
+            "params": {"model": "qwen_image_2.1_bf16.safetensors"},
+            "edit": {
+                "source": "ref1",
+                "mode": "instruction",
+                "references": ["ref2", "ref3"],
+                "resolution": 1024,
+                "use_source_size": True,
+            },
+        },
+        base_config=base,
+        identity_resolver=lambda rid: ref_paths[rid],
+    )
+    assert queue.active_reference_ids() >= {"ref1", "ref2", "ref3"}
+    job_json = job.as_json()
+    assert job_json["request"]["edit"]["references"] == ["ref2", "ref3"]
+    assert job_json["request"]["edit"]["resolution"] == 1024
+    assert job_json["request"]["edit"]["use_source_size"] is True
+
+    # Reject more than 10 references (1 source + 10 extra = 11)
+    with pytest.raises(InvalidJobRequest, match="at most 10"):
+        queue.submit(
+            {
+                "prompt": "Too many images",
+                "params": {"model": "qwen_image_2.1_bf16.safetensors"},
+                "edit": {
+                    "source": "ref1",
+                    "mode": "instruction",
+                    "references": [f"ref{i}" for i in range(2, 12)],
+                },
+            },
+            base_config=base,
+            identity_resolver=lambda rid: ref_paths[rid],
+        )
+
+    # One-click remove_background accepts blank prompt and forces PNG output
+    rb_job = queue.submit(
+        {
+            "prompt": "",
+            "params": {"model": "qwen_image_2.1_bf16.safetensors"},
+            "edit": {
+                "source": "ref1",
+                "mode": "remove_background",
+                "resolution": 1024,
+                "use_source_size": True,
+            },
+            "output": {"subdir": "", "format": "jpg"},
+        },
+        base_config=base,
+        identity_resolver=lambda rid: ref_paths[rid],
+    )
+    rb_json = rb_job.as_json()
+    assert rb_json["request"]["prompt"] == REMOVE_BACKGROUND_PROMPT
+    assert rb_json["effective"]["output"]["format"] == "png"
+
+
+def test_save_image_batch_promotes_rgba_to_png(tmp_path: Path):
+    rgba = torch.zeros((1, 32, 32, 4), dtype=torch.float32)
+    rgba[..., 0] = 1.0
+    rgba[:, :16, :, 3] = 1.0
+    rgba[:, 16:, :, 3] = 0.0
+
+    saved = save_image_batch(rgba, str(tmp_path), filename="cutout", extension="jpg")
+    assert len(saved) == 1
+    out_path = Path(saved[0])
+    assert out_path.suffix == ".png"
+    with Image.open(out_path) as img:
+        assert img.mode == "RGBA"
+        assert img.getpixel((4, 4))[3] == 255
+        assert img.getpixel((4, 24))[3] == 0

@@ -1493,6 +1493,9 @@ class JobParameters:
                 visual_relay_mode="off",
                 edit_subject_image=None,
                 edit_scene_image=None,
+                edit_source_image=None,
+                edit_reference_images=(),
+                edit_mask_image=None,
                 structure_control_image=None,
                 style_reference_images=(),
                 run_tiled_redraw=False,
@@ -1505,6 +1508,16 @@ class JobParameters:
             )
             if "cfg" not in descriptor.guidance_modes:
                 updates["negative_prompt"] = ""
+            multiple = descriptor.resolution.multiple
+            if (
+                self.width is None
+                and self.height is None
+                and base.width is not None
+                and base.height is not None
+                and (base.width % multiple or base.height % multiple)
+            ):
+                updates["width"] = max(multiple, round(base.width / multiple) * multiple)
+                updates["height"] = max(multiple, round(base.height / multiple) * multiple)
         selected_descriptor = descriptor_for(selected_backend)
         if "decode_vae" not in selected_descriptor.backend_params and self.decode_vae is None:
             updates["decode_vae_name"] = None
@@ -1860,6 +1873,9 @@ class JobImageEdit:
     mode: str = "instruction"
     mask: str | None = None
     strength: float = 1.0
+    references: tuple[str, ...] = ()
+    resolution: int | None = None
+    use_source_size: bool = False
 
     @classmethod
     def from_json(cls, value: object) -> JobImageEdit | None:
@@ -1867,7 +1883,7 @@ class JobImageEdit:
             return None
         if not isinstance(value, dict):
             raise InvalidJobRequest("edit must be a JSON object")
-        unknown = set(value) - {"source", "mode", "mask", "strength"}
+        unknown = set(value) - {"source", "mode", "mask", "strength", "references", "resolution", "use_source_size"}
         if unknown:
             raise InvalidJobRequest(f"unknown edit field: {sorted(unknown)[0]}")
         source = _text(value.get("source"), "edit.source")
@@ -1876,16 +1892,43 @@ class JobImageEdit:
         strength = _number(value.get("strength", 1.0), "edit.strength")
         if not 0 <= strength <= 1:
             raise InvalidJobRequest("edit.strength must be between 0 and 1")
-        return cls(source, mode, mask, strength)
+        raw_refs = value.get("references")
+        references: tuple[str, ...] = ()
+        if raw_refs is not None:
+            if not isinstance(raw_refs, list):
+                raise InvalidJobRequest("edit.references must be a list of uploaded reference IDs")
+            references = tuple(
+                _text(item, f"edit.references[{index}]")
+                for index, item in enumerate(raw_refs)
+            )
+        raw_resolution = value.get("resolution")
+        resolution: int | None = None
+        if raw_resolution is not None:
+            if isinstance(raw_resolution, bool) or not isinstance(raw_resolution, int):
+                raise InvalidJobRequest("edit.resolution must be an integer")
+            if not (0 <= raw_resolution <= 4096) or (raw_resolution % 32 != 0):
+                raise InvalidJobRequest("edit.resolution must be between 0 and 4096 and a multiple of 32")
+            resolution = raw_resolution
+        use_source_size = value.get("use_source_size", False)
+        if not isinstance(use_source_size, bool):
+            raise InvalidJobRequest("edit.use_source_size must be a boolean")
+        return cls(source, mode, mask, strength, references, resolution, use_source_size)
 
     def as_json(self) -> dict:
-        return {"source": self.source, "mode": self.mode, "strength": self.strength,
-                **({"mask": self.mask} if self.mask else {})}
+        return {
+            "source": self.source,
+            "mode": self.mode,
+            "strength": self.strength,
+            **({"mask": self.mask} if self.mask else {}),
+            **({"references": list(self.references)} if self.references else {}),
+            **({"resolution": self.resolution} if self.resolution is not None else {}),
+            **({"use_source_size": True} if self.use_source_size else {}),
+        }
 
     def apply(self, cfg: WorkflowConfig, resolve: Callable[[str], os.PathLike]) -> WorkflowConfig:
         from .backends.registry import descriptor_for
         from .bundles import backend_for_model
-        from PIL import Image
+        from PIL import Image, ImageOps
 
         descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
         if self.mode not in descriptor.edit_modes:
@@ -1894,19 +1937,45 @@ class JobImageEdit:
             raise InvalidJobRequest(f"model {cfg.dit_model_name!r} does not support edit masks")
         if self.mode == "inpaint" and not self.mask:
             raise InvalidJobRequest("inpaint requires edit.mask")
+        max_refs = descriptor.max_references.get("edit", 1)
+        if 1 + len(self.references) > max_refs:
+            raise InvalidJobRequest(
+                f"model {cfg.dit_model_name!r} supports at most {max_refs} edit reference image(s)"
+            )
         try:
             source = resolve(self.source)
+            extra_paths = tuple(os.fspath(resolve(ref_id)) for ref_id in self.references)
             mask = resolve(self.mask) if self.mask else None
             if mask is not None:
                 with Image.open(source) as source_image, Image.open(mask) as mask_image:
                     if source_image.size != mask_image.size:
                         raise InvalidJobRequest("edit mask dimensions must match the source image")
+            source_size: tuple[int, int] | None = None
+            if self.use_source_size and descriptor.family == "qwen_image":
+                with Image.open(source) as source_image:
+                    source_size = ImageOps.exif_transpose(source_image).size
         except (InvalidIdentityReference, OSError, ValueError) as exc:
             if isinstance(exc, InvalidJobRequest):
                 raise
             raise InvalidJobRequest(str(exc)) from exc
-        cfg = replace(cfg, edit_source_image=os.fspath(source), edit_mask_image=os.fspath(mask) if mask else None,
-                      edit_mode=self.mode, edit_strength=self.strength)
+        updates: dict[str, Any] = {
+            "edit_source_image": os.fspath(source),
+            "edit_reference_images": extra_paths,
+            "edit_mask_image": os.fspath(mask) if mask else None,
+            "edit_mode": self.mode,
+            "edit_strength": self.strength,
+            "edit_resolution": self.resolution,
+            "edit_use_source_size": self.use_source_size,
+        }
+        if source_size is not None:
+            from .backends.qwen_image import edit_canvas_dimensions
+
+            updates["width"], updates["height"] = edit_canvas_dimensions(
+                source_size[0], source_size[1], self.resolution
+            )
+        if self.mode == "remove_background" and descriptor.output_alpha:
+            updates["extension"] = "png"
+        cfg = replace(cfg, **updates)
         if descriptor.family == "krea2" and self.mode == "identity":
             cfg = cfg.with_identity_references(source)
             width, height = cfg.resolve_size()
@@ -2033,6 +2102,7 @@ def _restore_config(
         for tuple_field in (
             "style_reference_images",
             "style_reference_ids",
+            "edit_reference_images",
         ):
             if tuple_field in values:
                 values[tuple_field] = tuple(values[tuple_field])
@@ -2477,6 +2547,11 @@ class SubmittedJobQueue:
             edit = request.get("edit")
             if isinstance(edit, dict):
                 reference_ids.update(edit[role] for role in ("source", "mask") if isinstance(edit.get(role), str))
+                extra_refs = edit.get("references")
+                if isinstance(extra_refs, list):
+                    reference_ids.update(
+                        ref_id for ref_id in extra_refs if isinstance(ref_id, str)
+                    )
             style_reference = request.get("style_reference")
             if isinstance(style_reference, dict):
                 images = style_reference.get("images")
@@ -2580,7 +2655,16 @@ class SubmittedJobQueue:
             raise InvalidJobRequest(
                 "comparison trigger-policy exemptions must be unique LoRA names"
             )
-        normalized = self._normalize_prompt(payload.get("prompt"))
+        edit = JobImageEdit.from_json(payload.get("edit"))
+        raw_prompt = payload.get("prompt")
+        if (
+            edit is not None
+            and edit.mode == "remove_background"
+            and (raw_prompt is None or (isinstance(raw_prompt, str) and not raw_prompt.strip()))
+        ):
+            from .backends.qwen_image import REMOVE_BACKGROUND_PROMPT
+            raw_prompt = REMOVE_BACKGROUND_PROMPT
+        normalized = self._normalize_prompt(raw_prompt)
         draft = payload.get("draft", False)
         if not isinstance(draft, bool):
             raise InvalidJobRequest("draft must be true or false")
@@ -2597,7 +2681,6 @@ class SubmittedJobQueue:
         style_reference = JobStyleReferences.from_json(
             payload.get("style_reference")
         )
-        edit = JobImageEdit.from_json(payload.get("edit"))
         if sum(
             item is not None
             for item in (identity, control, style_reference, edit)

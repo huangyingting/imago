@@ -125,9 +125,12 @@ export interface GenerationFormValues {
   mossWorkflow: MossWorkflow;
   workflow?: string;
   editSource?: string;
+  editReferences?: string[];
   editMask?: string;
   editMode?: string;
   editStrength?: string;
+  editResolution?: string;
+  editUseSourceSize?: boolean;
   width: string;
   height: string;
   steps: string;
@@ -1195,8 +1198,11 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     workflow: requested?.workflow,
     editMode: job.request.edit?.mode,
     editSource: job.request.edit?.source,
+    editReferences: job.request.edit?.references ? [...job.request.edit.references] : undefined,
     editMask: job.request.edit?.mask,
     editStrength: job.request.edit?.strength === undefined ? undefined : String(job.request.edit.strength),
+    editResolution: job.request.edit?.resolution === undefined ? undefined : String(job.request.edit.resolution),
+    editUseSourceSize: job.request.edit?.use_source_size,
     // Experimental anatomy screening must never be re-enabled implicitly.
     anatomyReview: false,
     finalCleanup: false,
@@ -2095,7 +2101,7 @@ export function validateGenerationForm(
   const params: NonNullable<JobSubmission["params"]> = {};
   let control: JobSubmission["control"];
 
-  if (!prompt) {
+  if (!prompt && values.editMode !== "remove_background") {
     errors.prompt = "Enter a prompt to generate an image.";
   } else if (prompt.length > MAX_PROMPT_LENGTH) {
     errors.prompt = `Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`;
@@ -2682,22 +2688,41 @@ export function validateGenerationForm(
       errors.styleReference = unsupported;
     }
     const multiple = b.resolution.multiple;
-    if (multiple > 1 && (Number(values.width) % multiple || Number(values.height) % multiple)) {
+    const usingSourceCanvas = Boolean(values.editMode && values.editUseSourceSize);
+    if (!usingSourceCanvas && multiple > 1 && (Number(values.width) % multiple || Number(values.height) % multiple)) {
       errors.dimensions = `${b.display_name} dimensions must be multiples of ${multiple}.`;
     }
   }
   const editModes = context.backend?.edit_modes ?? [];
+  const extraEditRefs = (values.editReferences ?? []).filter(Boolean);
+  const rawEditRes = values.editResolution?.trim();
+  const parsedEditRes = rawEditRes !== undefined && rawEditRes !== "" ? Number(rawEditRes) : undefined;
   const edit = values.editMode && editModes.includes(values.editMode) ? {
-    source: values.editSource ?? "", mode: values.editMode,
+    source: values.editSource ?? "",
+    mode: values.editMode,
+    ...(extraEditRefs.length > 0 && values.editMode !== "remove_background" ? { references: extraEditRefs } : {}),
     ...(values.editMask ? { mask: values.editMask } : {}),
     ...(values.editStrength ? { strength: Number(values.editStrength) } : {}),
+    ...(parsedEditRes !== undefined && Number.isFinite(parsedEditRes) ? { resolution: parsedEditRes } : {}),
+    ...(values.editUseSourceSize ? { use_source_size: true } : {}),
   } : undefined;
   if (values.editMode && !editModes.includes(values.editMode)) errors.editMode = "This model does not support this edit mode.";
   if (edit && !edit.source) errors.editSource = "Upload a source image before editing.";
+  const maxEditRefs = context.backend?.max_references?.edit ?? 1;
+  if (edit && 1 + (edit.references?.length ?? 0) > maxEditRefs) {
+    errors.editReferences = `This model supports at most ${maxEditRefs} edit reference image(s).`;
+  }
+  if (edit && parsedEditRes !== undefined && (!Number.isInteger(parsedEditRes) || parsedEditRes < 0 || parsedEditRes > 4096 || parsedEditRes % 32 !== 0)) {
+    errors.editResolution = "Reference resolution must be 0 or a multiple of 32 up to 4096.";
+  }
   if (edit?.mode === "inpaint" && !edit.mask) errors.editMask = "Inpainting requires a mask.";
   if (edit?.mask && !context.backend?.edit_mask) errors.editMask = "This model does not support edit masks.";
   if (edit?.strength !== undefined && (!Number.isFinite(edit.strength) || edit.strength < 0 || edit.strength > 1)) errors.editStrength = "Edit strength must be between 0 and 1.";
   if (edit && (control || styleReferenceEnabled || context.identityEnabled || context.structureControlReference)) errors.editMode = "Image editing cannot be combined with other reference modes.";
+  const effectiveFormat: OutputFormat =
+    edit?.mode === "remove_background" && context.backend?.output_alpha
+      ? "png"
+      : values.outputFormat;
   const hasErrors = Object.keys(errors).length > 0;
   if (hasErrors) {
     return { errors: localizeGenerationErrors(errors, locale), payload: null };
@@ -2720,7 +2745,7 @@ export function validateGenerationForm(
       enhancement: enhancement!,
       output: {
         subdir: subdir ?? "",
-        format: values.outputFormat,
+        format: effectiveFormat,
       },
     },
   };
