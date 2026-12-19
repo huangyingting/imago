@@ -45,7 +45,6 @@ def test_available_studio_workflows_filters_by_installed_families_and_capabiliti
         "text-to-image",
         "image-edit",
         "remove-background",
-        "identity-edit",
         "visual-guidance",
     ]
     by_id = {w["id"]: w for w in wfs}

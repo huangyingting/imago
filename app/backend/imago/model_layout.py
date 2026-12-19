@@ -158,15 +158,22 @@ def parse_checkpoint_display(
         slug, variant = stem, ""
 
     badge = _format_variant_badge(variant) if variant else ""
+    if "__" in stem:
+        # Canonical <family>-<slug>__<variant> names already separate label and version badge cleanly.
+        trimmed = slug
+        for prefix in _FAMILY_SLUG_PREFIXES.get(resolved_family, ()):
+            if trimmed.casefold().startswith(prefix):
+                candidate = trimmed[len(prefix) :]
+                if candidate:
+                    trimmed = candidate
+                break
+        if declared_name and resolved_family in {"qwen_image", "z_image"}:
+            return declared_name, badge
+        label = _humanize_slug(trimmed) or declared_name or stem
+        return label, badge
+
     if declared_name:
         return declared_name, badge
 
-    trimmed = slug
-    for prefix in _FAMILY_SLUG_PREFIXES.get(resolved_family, ()):
-        if trimmed.casefold().startswith(prefix):
-            candidate = trimmed[len(prefix) :]
-            if candidate:
-                trimmed = candidate
-            break
-    label = _humanize_slug(trimmed) or stem
+    label = _humanize_slug(slug) or stem
     return label, badge
