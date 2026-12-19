@@ -1661,24 +1661,16 @@ journalctl -u imago -f
 The installer runs the service as `azadmin`, configures
 `/data/ComfyUI/models` as the model root, and enables the systemd service.
 Application code and its locked environment occupy alternating
-`/data/imago/releases/release-a` and `release-b` slots; the
-`/data/imago/current` symlink selects the active release. Configuration,
-state, prompts, outputs, caches, and the application-local `uv` binary stay
-outside those replaceable slots. Prompt files placed under
-`/data/imago/prompts` are consumed recursively and images are written under
-`/data/imago/media/source/<hostname>`; submitted jobs use
-`/data/imago/media/jobs` and idle generation uses
-`/data/imago/media/idle`. The portable `%hostname` subdirectory token is
-resolved when each source/theme image is saved. During an upgrade, the
-installer stops the service, atomically moves the old output directories into
-`media-dir`, rewrites saved job output paths, and updates the operational
-configuration. No old output-directory aliases are kept; the relative paths
-within each image origin, and therefore its catalog ID, stay unchanged.
-Historical `/data/imago/evaluations` reports move to
-`media-dir/evaluations/archive`, with embedded report paths updated. An
-installation already using `media-dir` also migrates this archive on its next
-upgrade, without replacing existing evaluations; conflicting destinations
-stop the installer before it changes output. Pass `--no-start` to
+`/data/imago/runtime/releases/release-a` and `release-b` slots; the
+`/data/imago/runtime/current` symlink selects the active release. Configuration,
+state, prompts, outputs, caches (`/data/imago/runtime/cache`), logs
+(`/data/imago/runtime/logs`), and the application-local `uv` binary
+(`/data/imago/runtime/bin/uv`) stay outside those replaceable slots. Prompt
+files placed under `/data/imago/prompts` are consumed recursively and images are
+written under `/data/imago/media/source/<hostname>`; submitted jobs use
+`/data/imago/media/jobs` and idle generation uses `/data/imago/media/idle`. The
+portable `%hostname` subdirectory token is resolved when each source/theme image
+is saved. Pass `--no-start` to
 install or update the service without starting it. The deployment script
 targets a Debian/Ubuntu systemd host; the `azadmin` account and
 `/data/ComfyUI/models` must already exist.
@@ -1748,10 +1740,10 @@ journalctl -b -u data.mount -u imago
 ```
 
 The installer does not require uv to be installed beforehand. It first reuses,
-in order, an explicit `UV_BIN`, `/data/imago/bin/uv`, uv from root's `PATH`, or
+in order, an explicit `UV_BIN`, `/data/imago/runtime/bin/uv`, uv from root's `PATH`, or
 the invoking sudo user's `~/.local/bin/uv`. If none exists, it downloads and
 SHA-256 verifies Astral's versioned standalone installer, then runs it as
-`azadmin` with `UV_UNMANAGED_INSTALL=/data/imago/bin` and
+`azadmin` with `UV_UNMANAGED_INSTALL=/data/imago/runtime/bin` and
 `UV_NO_MODIFY_PATH=1`. This avoids root-owned uv state and does not alter shell
 profiles. Clean bootstrap requires `curl` or `wget`; later redeployments reuse
 the application-local binary and can run without downloading uv again. The
@@ -2577,8 +2569,7 @@ error and normally leave the worker ready for later work. Because this lane
 always has precedence, a continuous stream of submissions can delay file/theme
 work.
 
-For an existing installation, follow [Installation migration](docs/migration.md)
-before deploying Imago. The runtime only opens canonical Imago files.
+The runtime opens only canonical Imago queue and state files under `/data/imago/state`.
 
 The installer enforces `service-mode = true` and `api-host = "127.0.0.1"`.
 It preserves a configured API port and changes an explicit finite
@@ -3072,7 +3063,7 @@ Console logging defaults to `INFO` and is available through `journalctl` under
 systemd. The first service stop signal finishes the active render, persists
 its completion, and exits without claiming another item; a second signal
 forces interruption. Set `log-level = "DEBUG"` for diagnostics or configure
-`log-file = "/data/imago/logs/imago.log"` for an additional rotating log
+`log-file = "/data/imago/runtime/logs/imago.log"` for an additional rotating log
 (10 MiB per file, five backups). A forced or non-service interruption exits
 with status 130 without marking the active prompt complete.
 

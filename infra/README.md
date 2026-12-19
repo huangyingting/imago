@@ -23,7 +23,7 @@ and models.
 
 The imago systemd unit remains owned by
 `../app/deploy/install-imago-service.sh`. Provisioning updates the
-persistent monorepo checkout at `/data/imago-source` from its remote default
+persistent monorepo checkout at `/data/imago/runtime/source` from its remote default
 branch and invokes that installer last rather than copy or recreate its service
 definition.
 
@@ -444,7 +444,7 @@ Guest automation runs in this order:
 10. Download and verify the pinned ComfyUI model and LoRA assets.
 11. Install `comfy.service` and leave it disabled/stopped unless explicitly
   enabled; when enabled, it listens on loopback TCP 8080.
-12. Update the persistent `/data/imago-source` monorepo checkout to its remote
+12. Update the persistent `/data/imago/runtime/source` monorepo checkout to its remote
   default branch and invoke its application-owned installer as the final step,
   enabling and starting `imago.service`.
 

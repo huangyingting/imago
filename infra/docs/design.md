@@ -57,7 +57,7 @@ volume:
 - `/data/ComfyUI` and its virtual environment;
 - `/data/ComfyUI/models` and custom nodes;
 - `/data/hf/cache`;
-- `/data/imago-source`; and
+- `/data/imago/runtime/source`; and
 - the Imago installation under `/data/imago`.
 
 RAID configuration precedes every data-consuming task. ComfyUI and Imago

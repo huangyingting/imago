@@ -24,7 +24,6 @@ DEPLOY_MARKER_TEMP="${DEPLOY_MARKER}.new"
 DEPLOY_BACKUP="${APP_HOME}/.imago-deploy-rollback"
 TRANSACTION_JOURNAL="${APP_HOME}/.imago-deploy-transaction"
 TRANSACTION_JOURNAL_TEMP="${TRANSACTION_JOURNAL}.new"
-MEDIA_MIGRATION_JOURNAL="${DEPLOY_BACKUP}/media-migration.json"
 CURRENT_LINK_NEXT="${RUNTIME_DIR}/.current.next"
 SUBMITTED_QUEUE_NAME=".imago-submitted-job-queue.sqlite3"
 IDLE_QUEUE_NAME=".imago-idle-job-queue.sqlite3"
@@ -47,7 +46,6 @@ DEPLOY_ACTIVE=0
 QUEUE_BACKUP_READY=0
 SERVICE_STOPPED=0
 CURRENT_SWITCHED=0
-MEDIA_LAYOUT=""
 RECOVERING_INTERRUPTED=0
 STAGED_RELEASE=""
 PREVIOUS_RUNTIME=""
@@ -117,14 +115,6 @@ rollback_deployment() {
 
     if [[ "${SERVICE_STOPPED}" -eq 1 || "${CURRENT_SWITCHED}" -eq 1 ]]; then
         systemctl stop "${SERVICE_NAME}.service" || rollback_failed=1
-    fi
-    if [[ -f "${MEDIA_MIGRATION_JOURNAL}" ]] \
-        && ! python3 "${SOURCE_ROOT}/deploy/migrate-media.py" rollback \
-            "${CONFIG_PATH}" "${APP_HOME}" "${DATA_MOUNT}" \
-            "${MEDIA_MIGRATION_JOURNAL}"; then
-        printf 'Error: %s Media rollback failed; service remains stopped.\n' \
-            "${reason}" >&2
-        exit 1
     fi
 
     if [[ -f "${DEPLOY_BACKUP}/had-current-link" ]]; then
@@ -340,12 +330,6 @@ resolve_runtime_home() {
             "${CURRENT_LINK} exists but is not a symbolic link."
         resolved="$(readlink -f -- "${CURRENT_LINK}")" || fail \
             "Could not resolve ${CURRENT_LINK}."
-        [[ -d "${resolved}" ]] || fail \
-            "Current release is unavailable: ${resolved}"
-        printf '%s\n' "${resolved}"
-    elif [[ -L "${APP_HOME}/current" ]]; then
-        resolved="$(readlink -f -- "${APP_HOME}/current")" || fail \
-            "Could not resolve ${APP_HOME}/current."
         [[ -d "${resolved}" ]] || fail \
             "Current release is unavailable: ${resolved}"
         printf '%s\n' "${resolved}"
@@ -877,11 +861,8 @@ preserve_existing_web_assets() {
 configure_runtime_directories() {
     local log_parent=""
 
-    if [[ "${MEDIA_LAYOUT}" == "media" ]]; then
-        install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-            "$(dirname -- "${UNIT_OUTPUT_DIR}")"
-    fi
     install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+        "$(dirname -- "${UNIT_OUTPUT_DIR}")" \
         "${UNIT_STATE_DIR}" \
         "${UNIT_OUTPUT_DIR}" \
         "${UNIT_JOB_OUTPUT_DIR}" \
@@ -1059,8 +1040,6 @@ if [[ -n "${UV_BIN:-}" ]]; then
     UV_SOURCE="${UV_BIN}"
 elif [[ -x "${BIN_DIR}/uv" ]]; then
     UV_SOURCE="${BIN_DIR}/uv"
-elif [[ -x "${APP_HOME}/bin/uv" ]]; then
-    UV_SOURCE="${APP_HOME}/bin/uv"
 elif command -v uv >/dev/null; then
     UV_SOURCE="$(command -v uv)"
 elif [[ -n "${SUDO_USER:-}" ]]; then
@@ -1105,10 +1084,6 @@ else
 fi
 runuser -u "${SERVICE_USER}" -- "${BIN_DIR}/uv" --version
 
-if [[ -d "${APP_HOME}/.cache/uv" && ! -L "${APP_HOME}/.cache/uv" && -z "$(ls -A "${CACHE_DIR}/uv" 2>/dev/null)" ]]; then
-    mv "${APP_HOME}/.cache/uv"/* "${CACHE_DIR}/uv/" 2>/dev/null || true
-fi
-
 PREVIOUS_RUNTIME="$(resolve_runtime_home)"
 choose_inactive_release
 clear_fixed_tree "${STAGED_RELEASE}"
@@ -1139,13 +1114,7 @@ if [[ ! -e "${CONFIG_PATH}" ]]; then
     printf '\nsources = ["/data/imago/prompts/**/*.txt"]\n' >>"${CONFIG_PATH}"
 fi
 secure_shared_config
-
-MEDIA_LAYOUT="$(python3 "${SOURCE_ROOT}/deploy/migrate-media.py" check \
-    "${CONFIG_PATH}" "${APP_HOME}" "${DATA_MOUNT}" \
-    "${MEDIA_MIGRATION_JOURNAL}")" || fail "Output layout cannot be migrated."
-if [[ "${MEDIA_LAYOUT}" != "legacy" ]]; then
-    validate_release_config "${STAGED_RELEASE}"
-fi
+validate_release_config "${STAGED_RELEASE}"
 
 publish_deploy_marker drain
 
@@ -1173,10 +1142,6 @@ fi
 mark_transaction_state service-stopped
 
 backup_queue_state
-python3 "${SOURCE_ROOT}/deploy/migrate-media.py" apply \
-    "${CONFIG_PATH}" "${APP_HOME}" "${DATA_MOUNT}" \
-    "${MEDIA_MIGRATION_JOURNAL}"
-MEDIA_LAYOUT="media"
 if [[ "${#PROFILE_COMMAND[@]}" -gt 3 ]]; then
     (
         cd "${APP_HOME}"
@@ -1284,34 +1249,6 @@ trap - ERR INT TERM HUP
 DEPLOY_ACTIVE=0
 cleanup_deploy_backup
 rm -f -- "${DEPLOY_MARKER}" "${DEPLOY_MARKER_TEMP}"
-
-# Retire legacy top-level runtime directories once the new release under
-# /data/imago/runtime/ has committed cleanly.
-if [[ -L "${APP_HOME}/current" ]]; then
-    rm -f -- "${APP_HOME}/current"
-fi
-if [[ -d "${APP_HOME}/releases" && ! -L "${APP_HOME}/releases" ]]; then
-    rm -rf -- "${APP_HOME}/releases"
-fi
-if [[ -d "${APP_HOME}/bin" && ! -L "${APP_HOME}/bin" ]]; then
-    rm -rf -- "${APP_HOME}/bin"
-fi
-for legacy_dir in .cache .nv .triton logs; do
-    if [[ -d "${APP_HOME}/${legacy_dir}" && ! -L "${APP_HOME}/${legacy_dir}" ]]; then
-        if [[ "${legacy_dir}" == "logs" ]]; then
-            cp -an "${APP_HOME}/logs"/. "${RUNTIME_DIR}/logs/" 2>/dev/null || true
-        fi
-        rm -rf -- "${APP_HOME}/${legacy_dir}"
-    fi
-done
-if [[ -d "${DATA_MOUNT}/imago-training" && ! -L "${DATA_MOUNT}/imago-training" ]]; then
-    if [[ -z "$(ls -A "${DATA_MOUNT}/imago-training" 2>/dev/null)" ]]; then
-        rmdir "${DATA_MOUNT}/imago-training" 2>/dev/null || true
-    elif [[ ! -e "${APP_HOME}/training" ]]; then
-        mv "${DATA_MOUNT}/imago-training" "${APP_HOME}/training" 2>/dev/null || true
-    fi
-fi
-
 printf 'Active release: %s\n' "${STAGED_RELEASE}"
 printf 'Configuration: %s\n' "${CONFIG_PATH}"
 printf 'State directory: %s\n' "${UNIT_STATE_DIR}"

@@ -64,9 +64,6 @@ def test_primary_project_surfaces_do_not_reference_legacy_names():
     suffixes = {".py", ".md", ".toml", ".sh"}
     exempt = {
         ROOT / "THIRD_PARTY_NOTICES.md",
-        ROOT / "docs" / "migration.md",
-        ROOT / "deploy" / "migrate-imago.py",
-        ROOT / "tests" / "test_imago_migration.py",
         Path(__file__),
     }
     paths = [
