@@ -1861,7 +1861,31 @@ function CreateViewComponent({
   const activeWorkflow = studioWorkflows.find((wf) => wf.id === activeWorkflowId) ?? null;
 
   const selectStudioWorkflow = (workflowId: string) => {
+    if (workflowId === activeWorkflowId) return;
     const target = studioWorkflows.find((wf) => wf.id === workflowId);
+    const matchingRecipes = recipes.filter(
+      (recipe) => (recipe.workflow ?? "text-to-image") === workflowId,
+    );
+    const preferredRecipe =
+      matchingRecipes.find((recipe) => recipe.id === defaultRecipeId) ??
+      matchingRecipes[0] ??
+      null;
+
+    if (preferredRecipe) {
+      applyRecipe(preferredRecipe.id, false);
+      if (workflowId === "visual-guidance") {
+        setOpenSettings((current) => new Set(current).add("guidance"));
+      }
+      return;
+    }
+
+    // No saved recipe exists for this workflow yet: detach from the previous
+    // workflow's recipe so switching workflows never marks e.g. KREA2 as Modified.
+    setSelectedRecipeId("");
+    setRecipeMenuOpen(false);
+    setConfirmingRecipeAction(null);
+    setPendingRecipeId(null);
+
     const currentModel = latestValuesRef.current.model;
     const needsModelSwitch = Boolean(
       target && target.models.length > 0 && !target.models.includes(currentModel),
@@ -1897,6 +1921,17 @@ function CreateViewComponent({
         type: "patch-fields",
         values: { editMode: "" },
       });
+      if (structureControlSourceAvailable) {
+        setVisualGuidanceSource("reference");
+      } else if (generatedVisualRelayModes.length > 0) {
+        setVisualGuidanceSource("generated");
+        dispatchForm({
+          type: "patch-fields",
+          values: { visualRelayMode: generatedVisualRelayModes[0].id },
+        });
+      } else if (styleReferenceAvailable) {
+        setStyleReferenceEnabled(true);
+      }
       setOpenSettings((current) => new Set(current).add("guidance"));
     }
     setSubmitError(null);
@@ -1980,6 +2015,9 @@ function CreateViewComponent({
       recipeValues.editMode = "remove_background";
       recipeValues.outputFormat = "png";
     } else if (recipe.workflow === "text-to-image") {
+      setStyleReferenceEnabled(false);
+      setVisualGuidanceSource("off");
+      setStructureReference(null);
       recipeValues.editMode = "";
     }
     dispatchForm({ type: "apply-recipe", values: recipeValues });
@@ -2793,6 +2831,10 @@ function CreateViewComponent({
             state={{
               workflows: studioWorkflows,
               activeWorkflowId,
+              workflowBusy:
+                recipeBusy ||
+                structureUploadBusy ||
+                styleReferenceUploadBusy,
               recipes,
               selectedRecipe,
               selectedRecipeId,
@@ -2901,7 +2943,11 @@ function CreateViewComponent({
                 : c("Prompt")
             }
             error={promptError}
-            className="field--grow"
+            className={
+              values.editMode === "remove_background"
+                ? "field--compact-prompt"
+                : "field--grow"
+            }
             action={
               triggerBuckets.length > 0 ? (
                 <div
@@ -3044,7 +3090,7 @@ function CreateViewComponent({
               <textarea
                 id="prompt"
                 name="prompt"
-                rows={6}
+                rows={values.editMode === "remove_background" ? 2 : 6}
                 value={values.prompt}
                 onChange={(event) => setField("prompt", event.target.value)}
                 onPaste={handlePromptPaste}
@@ -3052,7 +3098,11 @@ function CreateViewComponent({
                   if (values.prompt.trim()) touch("prompt");
                 }}
                 placeholder={c(
-                  "A cinematic editorial portrait, soft window light, tactile fabrics, quiet confidence...",
+                  values.editMode === "remove_background"
+                    ? "Leave blank for default background removal, or add a custom instruction..."
+                    : values.editMode === "instruction"
+                      ? "Describe how to edit <image1>, <image2>, e.g. keep the subject in <image1> and change the lighting..."
+                      : "A cinematic editorial portrait, soft window light, tactile fabrics, quiet confidence...",
                 )}
                 aria-invalid={Boolean(promptError)}
                 aria-describedby={controlDescription("prompt", promptError)}
@@ -3061,6 +3111,7 @@ function CreateViewComponent({
                 {values.prompt.length.toLocaleString()}
               </span>
             </div>
+            {values.editMode !== "remove_background" && (
             <div className="prompt-queue-control">
               <label htmlFor="prompt-draft-only"><input id="prompt-draft-only" type="checkbox" checked={draftOnly} disabled={submitting} onChange={(event) => setDraftOnly(event.target.checked)} /><span>{c("Draft only")}</span></label>
               <label htmlFor="prompt-queue-each-line">
@@ -3108,6 +3159,7 @@ function CreateViewComponent({
                 )}
               </span>
             </div>
+            )}
           </Field>
 
           {descriptionDialog.open && (
@@ -4462,7 +4514,7 @@ function CreateViewComponent({
               )}
 
               </>}
-              {cfgAvailable && <SettingsSection
+              {cfgAvailable && activeWorkflowId !== "remove-background" && <SettingsSection
                 id="settings-negative"
                 title={c("Negative prompt")}
                 summary={`${c(values.negativePrompt.trim() ? "Prompt set" : "No negative prompt")} · ${guidanceSummary}`}

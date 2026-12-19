@@ -113,6 +113,10 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Add refine LoRA": "添加精修 LoRA",
   "Attach independent LoRAs exclusively to the refine diffusion stage.":
     "为精修扩散阶段单独添加 LoRA（自动按精修模型筛选）。",
+  "Leave blank for default background removal, or add a custom instruction...":
+    "留空将使用默认去背景指令，或输入自定义要求…",
+  "Describe how to edit <image1>, <image2>, e.g. keep the subject in <image1> and change the lighting...":
+    "用 <image1>、<image2> 描述修改指令，例如：保留 <image1> 的主体，将光线与场景替换为 <image2>…",
   "Instruction edit": "指令编辑",
   "Remove background": "一键去背景",
   inpaint: "局部重绘",
