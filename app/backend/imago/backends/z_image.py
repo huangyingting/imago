@@ -223,6 +223,7 @@ class ZImageRuntime:
         if self._text_encoder is None:
             from safetensors.torch import load_file
             from transformers import Qwen3Config, Qwen3Model
+            from transformers.models.qwen3.modeling_qwen3 import Qwen3RotaryEmbedding
 
             with performance.PERFORMANCE.measure(
                 "model_load", "z_image:text_encoder", model=self.models.text_encoder.name
@@ -240,7 +241,8 @@ class ZImageRuntime:
                     max_position_embeddings=40960,
                     tie_word_embeddings=True,
                 )
-                model = Qwen3Model(qcfg)
+                with torch.device("meta"):
+                    model = Qwen3Model(qcfg)
                 raw = load_file(str(self.models.text_encoder))
                 stripped = {
                     (k[6:] if k.startswith("model.") else k): v for k, v in raw.items()
@@ -248,6 +250,7 @@ class ZImageRuntime:
                 del raw
                 model.load_state_dict(stripped, strict=True, assign=True)
                 del stripped
+                model.rotary_emb = Qwen3RotaryEmbedding(config=qcfg)
                 model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
                 self._text_encoder = model
         return self._text_encoder

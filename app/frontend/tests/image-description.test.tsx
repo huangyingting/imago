@@ -125,7 +125,7 @@ describe("image description", () => {
       await Promise.resolve();
     });
 
-    expect(describeImage).toHaveBeenCalledWith(file);
+    expect(describeImage).toHaveBeenCalledWith(file, expect.any(AbortSignal));
     const result = document.querySelector<HTMLTextAreaElement>(
       "#image-description-result",
     );

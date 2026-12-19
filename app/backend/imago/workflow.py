@@ -720,22 +720,27 @@ class OutputWriter:
         self._lock = threading.Lock()
         self._condition = threading.Condition(self._lock)
         self._pending: Future[None] | None = None
-        self._source: bytes | None = None
+        self._sources: set[bytes] = set()
         self._closed = False
 
     @property
     def pending_source(self) -> bytes | None:
         with self._lock:
-            return self._source
+            return next(iter(self._sources), None)
+
+    @property
+    def pending_sources(self) -> frozenset[bytes]:
+        with self._lock:
+            return frozenset(self._sources)
 
     def reserve_source(self, identifier: bytes) -> None:
         with self._lock:
-            self._source = identifier
+            self._sources.add(identifier)
 
     def release_source(self, identifier: bytes) -> None:
         with self._condition:
-            if self._source == identifier:
-                self._source = None
+            if identifier in self._sources:
+                self._sources.discard(identifier)
                 self._condition.notify_all()
 
     def submit(self, output: _WorkflowOutput) -> Future[None]:
@@ -754,12 +759,13 @@ class OutputWriter:
 
     def wait(self) -> None:
         with self._condition:
-            future, source = self._pending, self._source
+            future = self._pending
+            sources = frozenset(self._sources)
         if future is not None:
             future.result()
-        if source is not None:
+        if sources:
             with self._condition:
-                self._condition.wait_for(lambda: self._source != source)
+                self._condition.wait_for(lambda: not (self._sources & sources))
 
     def __enter__(self):
         return self
