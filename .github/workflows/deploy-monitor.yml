@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 45
 
     env:
-      AZURE_CLIENT_ID: f3fdf6ff-7a01-452e-be2b-66afe88cc5b5
+      AZURE_CLIENT_ID: 943d850d-6776-4b94-ad67-462d440bdb94
       AZURE_TENANT_ID: 16b3c013-d300-468d-ac64-7eda0820b6d3
       AZURE_SUBSCRIPTION_ID: 611f3010-1b15-4826-b93d-8de76fcd6484
       AZURE_RESOURCE_GROUP: IMAGO
