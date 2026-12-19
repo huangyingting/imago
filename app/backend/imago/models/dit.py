@@ -21,7 +21,16 @@ from einops import rearrange
 from torch import Tensor
 
 from .. import enhancers
+from ..int8 import (
+    ConvRotInt8Linear,
+    device_supports_int8,
+    device_supports_int8_attention,
+    fuse_convrot_int8_linears,
+    int8_attention,
+    quantize_blocks_to_int8_convrot,
+)
 from ..native_fp8 import NativeFP8Linear, linear_group
+from ..quantization import get_low_rank_adapters
 
 
 @dataclass(frozen=True)
@@ -159,16 +168,91 @@ class QKNorm(nn.Module):
         return self.qnorm(q), self.knorm(k)
 
 
+def _fuse_plain_linears(linears: tuple[nn.Linear, ...]) -> nn.Linear | None:
+    """Concatenate parallel compute-dtype nn.Linear layers sharing one input."""
+    if len(linears) < 2 or any(type(layer) is not nn.Linear for layer in linears):
+        return None
+    if any(get_low_rank_adapters(layer) is not None for layer in linears):
+        return None
+    first = linears[0]
+    if any(
+        layer.in_features != first.in_features
+        or layer.weight.device != first.weight.device
+        or layer.weight.dtype != first.weight.dtype
+        for layer in linears[1:]
+    ):
+        return None
+    has_bias = any(layer.bias is not None for layer in linears)
+    total_out = sum(layer.out_features for layer in linears)
+    fused = nn.Linear(
+        first.in_features,
+        total_out,
+        bias=has_bias,
+        device=first.weight.device,
+        dtype=first.weight.dtype,
+    )
+    with torch.no_grad():
+        fused.weight.copy_(torch.cat([layer.weight for layer in linears], dim=0))
+        if has_bias and fused.bias is not None:
+            fused.bias.copy_(
+                torch.cat(
+                    [
+                        layer.bias
+                        if layer.bias is not None
+                        else torch.zeros(
+                            layer.out_features,
+                            device=first.weight.device,
+                            dtype=first.weight.dtype,
+                        )
+                        for layer in linears
+                    ],
+                    dim=0,
+                )
+            )
+    fused.requires_grad_(False)
+    return fused
+
+
 class SwiGLU(nn.Module):
     def __init__(self, features: int, multiplier: int, bias: bool = False, multiple: int = 128):
         super().__init__()
         mlpdim = int(2 * features / 3) * multiplier
         mlpdim = multiple * ((mlpdim + multiple - 1) // multiple)
+        self.mlpdim = mlpdim
         self.gate = nn.Linear(features, mlpdim, bias=bias)
         self.up = nn.Linear(features, mlpdim, bias=bias)
         self.down = nn.Linear(mlpdim, features, bias=bias)
+        self._fused_gate_up: nn.Module | None = None
+        self._fused_swiglu_down: bool = False
+
+    def fuse_projections(self) -> bool:
+        if self._fused_gate_up is None and self.gate is not None and self.up is not None:
+            fused: nn.Module | None = None
+            if isinstance(self.gate, ConvRotInt8Linear) and isinstance(
+                self.up, ConvRotInt8Linear
+            ):
+                fused = fuse_convrot_int8_linears((self.gate, self.up))
+            elif type(self.gate) is nn.Linear and type(self.up) is nn.Linear:
+                fused = _fuse_plain_linears((self.gate, self.up))
+            if fused is not None:
+                self._fused_gate_up = fused
+                self.gate = None  # type: ignore[assignment]
+                self.up = None  # type: ignore[assignment]
+        self._fused_swiglu_down = (
+            self._fused_gate_up is not None
+            and isinstance(self.down, ConvRotInt8Linear)
+            and len(self.down.adapters) == 0
+            and self.down.in_features % self.down.group_size == 0
+        )
+        return self._fused_gate_up is not None
 
     def forward(self, x: Tensor) -> Tensor:
+        if self._fused_gate_up is not None:
+            gate_up = self._fused_gate_up(x)
+            if self._fused_swiglu_down:
+                return self.down(gate_up, input_act="swiglu")
+            gate, up = gate_up.chunk(2, dim=-1)
+            return self.down(F.silu(gate).mul_(up))
         if (
             isinstance(self.gate, NativeFP8Linear)
             and isinstance(self.up, NativeFP8Linear)
@@ -195,6 +279,39 @@ class Attention(nn.Module):
         self.gate = nn.Linear(dim, dim, bias=bias)
         self.qknorm = QKNorm(self.headdim)
         self.wo = nn.Linear(dim, dim, bias=bias)
+        self._fused_qkvg: nn.Module | None = None
+        self._qkvg_splits: tuple[int, int, int, int] = (
+            self.headdim * self.heads,
+            self.headdim * self.kvheads,
+            self.headdim * self.kvheads,
+            dim,
+        )
+        self._use_int8_attention: bool = False
+
+    def fuse_projections(self) -> bool:
+        if self._fused_qkvg is not None:
+            return True
+        if (
+            self.wq is None
+            or self.wk is None
+            or self.wv is None
+            or self.gate is None
+        ):
+            return False
+        layers = (self.wq, self.wk, self.wv, self.gate)
+        fused: nn.Module | None = None
+        if all(isinstance(layer, ConvRotInt8Linear) for layer in layers):
+            fused = fuse_convrot_int8_linears(layers)  # type: ignore[arg-type]
+        elif all(type(layer) is nn.Linear for layer in layers):
+            fused = _fuse_plain_linears(layers)
+        if fused is None:
+            return False
+        self._fused_qkvg = fused
+        self.wq = None  # type: ignore[assignment]
+        self.wk = None  # type: ignore[assignment]
+        self.wv = None  # type: ignore[assignment]
+        self.gate = None  # type: ignore[assignment]
+        return True
 
     def forward(
         self,
@@ -202,7 +319,10 @@ class Attention(nn.Module):
         freqs: Tensor | None = None,
         attention_bias: Tensor | ReferenceAttentionBias | None = None,
     ) -> Tensor:
-        q, k, v, gate = linear_group(x, (self.wq, self.wk, self.wv, self.gate))
+        if self._fused_qkvg is not None:
+            q, k, v, gate = self._fused_qkvg(x).split(self._qkvg_splits, dim=-1)
+        else:
+            q, k, v, gate = linear_group(x, (self.wq, self.wk, self.wv, self.gate))
         q = rearrange(q, "B L (H D) -> B H L D", H=self.heads)
         k = rearrange(k, "B L (H D) -> B H L D", H=self.kvheads)
         v = rearrange(v, "B L (H D) -> B H L D", H=self.kvheads)
@@ -211,6 +331,14 @@ class Attention(nn.Module):
             q, k = apply_rope(q, k, freqs)
         if isinstance(attention_bias, ReferenceAttentionBias):
             out = reference_attention(q, k, v, attention_bias)
+        elif (
+            self._use_int8_attention
+            and attention_bias is None
+            and q.is_cuda
+            and q.dtype in (torch.bfloat16, torch.float16)
+            and self.headdim in (64, 128)
+        ):
+            out = int8_attention(q, k, v)
         else:
             options = {"enable_gqa": self.kvheads != self.heads}
             if attention_bias is not None:
@@ -355,6 +483,41 @@ class SingleStreamDiT(nn.Module):
         self.tproj = nn.Sequential(
             nn.GELU(approximate="tanh"), nn.Linear(c.features, c.features * 6)
         )
+
+    def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
+        """Fuse parallel block projections and optionally enable INT8 Turbo."""
+        for block in self.blocks:
+            block.attn.fuse_projections()
+            block.mlp.fuse_projections()
+
+        if not int8_turbo:
+            return
+
+        param = next(self.parameters(), None)
+        if param is None:
+            param = next(self.buffers(), None)
+        if param is None or not param.is_cuda:
+            return
+
+        compute_dtype = self.first.weight.dtype
+        already_quantized = bool(
+            getattr(self, "_uses_int8", False)
+            or getattr(self, "_uses_native_fp8", False)
+            or getattr(self, "_uses_marlin", False)
+        )
+        if not already_quantized and device_supports_int8(
+            param.device, compute_dtype
+        ):
+            converted = quantize_blocks_to_int8_convrot(self.blocks)
+            if converted > 0:
+                self._uses_int8 = True
+                for block in self.blocks:
+                    block.mlp.fuse_projections()
+                torch.cuda.empty_cache()
+
+        if device_supports_int8_attention(param.device, compute_dtype):
+            for block in self.blocks:
+                block.attn._use_int8_attention = True
 
     def process_img(
         self,

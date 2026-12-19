@@ -112,6 +112,9 @@ function isDraft(value: unknown): value is GenerationDraft {
     if (field === "performanceMode") {
       return entry === "standard" || entry === "fast";
     }
+    if (field === "accelerationMode") {
+      return entry === "standard" || entry === "turbo";
+    }
     if (field === "variationMode") {
       return entry === "stable" || entry === "explore";
     }

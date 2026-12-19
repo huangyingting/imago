@@ -11,22 +11,22 @@ comfyui_custom_nodes:
 
   - name: Impact Subpack
     repository: https://github.com/ltdrdata/ComfyUI-Impact-Subpack
-    revision: 50c7b71a6a224734cc9b21963c6d1926816a97f1
+    revision: b4bf952cde06df01eb3deff27d6dc6a9fc9d464a
     destination: ComfyUI-Impact-Subpack
 
   - name: rgthree-comfy
     repository: https://github.com/rgthree/rgthree-comfy
-    revision: 2c5342a8cb0eaecaabf61435a5f37dd594c510ba
+    revision: 274be266c91a00b99123230ba6b7cba210e48fd5
     destination: rgthree-comfy
 
   - name: KJNodes
     repository: https://github.com/kijai/ComfyUI-KJNodes
-    revision: 57105374f47d0fbb49c9c3926fb981702e0a4b5c
+    revision: 01cec8f4519e35fdbd4f3e40c8e72bcf3fe692db
     destination: ComfyUI-KJNodes
 
   - name: Use Everywhere
     repository: https://github.com/chrisgoringe/cg-use-everywhere
-    revision: 50ae9f8c5d8b9538589663c90a15d4067a02969c
+    revision: c598ea8287d605b7798e2aa1f5e7ed5c3116f8c8
     destination: cg-use-everywhere
 
   - name: ComfyUI Essentials
@@ -61,7 +61,7 @@ comfyui_custom_nodes:
 
   - name: Image Saver
     repository: https://github.com/alexopus/ComfyUI-Image-Saver
-    revision: b4b349e553d0f43713fa6914708b70b296392f73
+    revision: e059c73cc01a219eca269cab9fa070e00fd12543
     destination: ComfyUI-Image-Saver
 
   - name: Simple Prompt Batcher
@@ -71,7 +71,7 @@ comfyui_custom_nodes:
 
   - name: SeedVR2 Video Upscaler
     repository: https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler
-    revision: 4490bd1f482e026674543386bb2a4d176da245b9
+    revision: f7362118d67db1045f4374428a0f5c814c7d0b7a
     destination: ComfyUI-SeedVR2_VideoUpscaler
 
   - name: WAS Node Suite
@@ -81,7 +81,7 @@ comfyui_custom_nodes:
 
   - name: Z-Image Power Nodes
     repository: https://github.com/martin-rizzo/ComfyUI-ZImagePowerNodes
-    revision: b86ef467b205efef3d96e67359a530af61a30b27
+    revision: 9821373db3e7ca99ebc5d1a8cc9e9a3d7fed1e74
     destination: ComfyUI-ZImagePowerNodes
 
   - name: Conditioning Noise Injection
@@ -91,7 +91,7 @@ comfyui_custom_nodes:
 
   - name: Impact Pack
     repository: https://github.com/ltdrdata/ComfyUI-Impact-Pack
-    revision: 429d0159ad429e64d2b3916e6e7be9c22d025c3c
+    revision: cefd6ec120317b39b02d7ee441dca09b431014a7
     destination: ComfyUI-Impact-Pack
 
   - name: Krea Seed Variance Enhancer
@@ -101,5 +101,5 @@ comfyui_custom_nodes:
 
   - name: RES4LYF
     repository: https://github.com/ClownsharkBatwing/RES4LYF
-    revision: 0d753fada0cd5ae1dd69372caee9c3e7012a5dcb
+    revision: 0dd475a83a2dfc9a5c40eb5fa0ccacdf62c74800
     destination: RES4LYF

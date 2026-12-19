@@ -41,6 +41,8 @@ EVICTION_ORDER: tuple[str, ...] = ("dit", "decode_vae", "vae")
 DEFAULT_KEEP_WARM: frozenset[str] = frozenset({"text_encoder", "assistant_vlm"})
 #: Share of device memory available to resident and incoming working sets.
 DEFAULT_BUDGET_FRACTION = 0.85
+HIGH_VRAM_BUDGET_FRACTION = 0.90
+HIGH_VRAM_THRESHOLD_BYTES = 40 * (1024 ** 3)
 MAX_LEASE_SECONDS = 7 * 24 * 3600
 logger = logging.getLogger(__name__)
 
@@ -159,7 +161,12 @@ def _device_budget(device: str = "cuda") -> float:
         return float("inf")
     if torch.cuda.is_available():
         free, total = torch.cuda.mem_get_info(torch.device(device))
-        return min(total * DEFAULT_BUDGET_FRACTION, free + torch.cuda.memory_reserved(device))
+        fraction = (
+            HIGH_VRAM_BUDGET_FRACTION
+            if total >= HIGH_VRAM_THRESHOLD_BYTES
+            else DEFAULT_BUDGET_FRACTION
+        )
+        return min(total * fraction, free + torch.cuda.memory_reserved(device))
     return float("inf")
 
 

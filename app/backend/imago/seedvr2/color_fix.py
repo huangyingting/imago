@@ -75,11 +75,37 @@ def wavelet_reconstruction(content_feat: Tensor, style_feat: Tensor) -> Tensor:
     return content_high + style_low
 
 
-def match_histogram(source: Tensor, reference: Tensor) -> Tensor:
+def match_histogram(
+    source: Tensor,
+    reference: Tensor,
+    *,
+    fast: bool = False,
+    bins: int = 1024,
+) -> Tensor:
     """Quantile (CDF) matching of ``source`` onto ``reference``."""
     shape = source.shape
     src = source.flatten()
     ref = reference.flatten()
+    if fast and src.numel() >= 65536 and bins >= 16:
+        s_min = src.min().item()
+        s_max = src.max().item()
+        r_min = ref.min().item()
+        r_max = ref.max().item()
+        if s_max > s_min and r_max > r_min:
+            src_hist = torch.histc(src, bins=bins, min=s_min, max=s_max)
+            ref_hist = torch.histc(ref, bins=bins, min=r_min, max=r_max)
+            src_cdf = src_hist.cumsum(0)
+            src_cdf = src_cdf / src_cdf[-1].clamp_min(1.0)
+            ref_cdf = ref_hist.cumsum(0)
+            ref_cdf = ref_cdf / ref_cdf[-1].clamp_min(1.0)
+            mapped_bins = torch.searchsorted(ref_cdf, src_cdf).clamp_(0, bins - 1)
+            ref_centers = torch.linspace(
+                r_min, r_max, steps=bins, device=source.device, dtype=src.dtype
+            )
+            lut = ref_centers[mapped_bins]
+            scale = (bins - 1) / (s_max - s_min)
+            idx = ((src - s_min) * scale).long().clamp_(0, bins - 1)
+            return lut[idx].reshape(shape)
     src_sorted, src_index = torch.sort(src)
     ref_sorted, _ = torch.sort(ref)
     if src_sorted.numel() == ref_sorted.numel():
@@ -94,7 +120,8 @@ def match_histogram(source: Tensor, reference: Tensor) -> Tensor:
 
 
 def lab_color_transfer(content_feat: Tensor, style_feat: Tensor,
-                       luminance_weight: float = 0.8) -> Tensor:
+                       luminance_weight: float = 0.8,
+                       *, fast: bool = False) -> Tensor:
     """Wavelet reconstruction followed by CIELAB histogram matching.
 
     Inputs and outputs are in ``[-1, 1]``.  ``luminance_weight`` is how much of
@@ -111,10 +138,10 @@ def lab_color_transfer(content_feat: Tensor, style_feat: Tensor,
     content_lab = rgb_to_lab(content.add(1.0).mul(0.5).clamp_(0.0, 1.0))
     style_lab = rgb_to_lab(style.add(1.0).mul(0.5).clamp_(0.0, 1.0))
 
-    matched_a = match_histogram(content_lab[:, 1], style_lab[:, 1])
-    matched_b = match_histogram(content_lab[:, 2], style_lab[:, 2])
+    matched_a = match_histogram(content_lab[:, 1], style_lab[:, 1], fast=fast)
+    matched_b = match_histogram(content_lab[:, 2], style_lab[:, 2], fast=fast)
     if luminance_weight < 1.0:
-        matched_l = match_histogram(content_lab[:, 0], style_lab[:, 0])
+        matched_l = match_histogram(content_lab[:, 0], style_lab[:, 0], fast=fast)
         lightness = content_lab[:, 0] * luminance_weight + matched_l * (1.0 - luminance_weight)
     else:
         lightness = content_lab[:, 0]
@@ -123,7 +150,13 @@ def lab_color_transfer(content_feat: Tensor, style_feat: Tensor,
     return result.mul_(2.0).sub_(1.0).to(dtype)
 
 
-def apply_color_correction(method: str, content_feat: Tensor, style_feat: Tensor) -> Tensor:
+def apply_color_correction(
+    method: str,
+    content_feat: Tensor,
+    style_feat: Tensor,
+    *,
+    fast: bool = False,
+) -> Tensor:
     """Dispatch on the ``color_correction`` name used by the workflow."""
     if method in (None, "none", "disabled"):
         return content_feat
@@ -132,5 +165,5 @@ def apply_color_correction(method: str, content_feat: Tensor, style_feat: Tensor
     if method == "adain":
         return adain_color_fix(content_feat, style_feat)
     if method == "lab":
-        return lab_color_transfer(content_feat, style_feat)
+        return lab_color_transfer(content_feat, style_feat, fast=fast)
     raise ValueError(f"unknown color correction method: {method!r}")

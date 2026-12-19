@@ -644,7 +644,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("comfyui_path: /data/ComfyUI", PLAYBOOK)
         self.assertIn("Comfy-Org/ComfyUI.git", PLAYBOOK)
         self.assertIn(
-            "comfyui_revision: 1f641fd9337f0ec4d635a28415a8d25a8d15f753",
+            "comfyui_revision: 3345662d7ab15b79fad722a618152b8d3d4dc7a7",
             PLAYBOOK,
         )
         self.assertIn('version: "{{ comfyui_revision }}"', COMFYUI_TASKS)

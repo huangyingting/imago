@@ -56,6 +56,7 @@ class ZImageModels:
     device: str
     dtype: torch.dtype
     asset_identity: tuple[tuple[str, int, int, int, int], ...] = ()
+    acceleration_mode: str = "standard"
 
 
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> ZImageModels:
@@ -78,6 +79,7 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> ZImage
             if path.is_file()
             for stat in (path.stat(),)
         ),
+        acceleration_mode=foundation.acceleration_mode,
     )
 
 
@@ -200,6 +202,17 @@ class ZImageRuntime:
                 model.load_state_dict(converted, strict=True, assign=True)
                 del converted
                 model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+                if self.models.acceleration_mode == "turbo" and hasattr(model, "layers"):
+                    from ..int8 import device_supports_int8, quantize_blocks_to_int8_convrot
+
+                    if device_supports_int8(self.models.device, self.models.dtype):
+                        converted = quantize_blocks_to_int8_convrot(model.layers)
+                        if converted > 0:
+                            torch.cuda.empty_cache()
+                            logger.info(
+                                "Z-Image: quantized %d transformer linears to ConvRot INT8 (turbo)",
+                                converted,
+                            )
                 self._dit = model
         return self._dit
 

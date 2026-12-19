@@ -207,6 +207,7 @@ class WorkflowConfig:
     # --- base sampling ---
     seed: int = 1099257494857840
     performance_mode: str = "standard"
+    acceleration_mode: str = "standard"
     variation_mode: str = "stable"
     moss_workflow: str = "standard"
     workflow: str = "standard"
@@ -555,6 +556,7 @@ class WorkflowConfig:
             model_dir=model_dir,
             device=self.device,
             dtype=str(self.dtype).removeprefix("torch."),
+            acceleration_mode=self.acceleration_mode,
         )
 
     def resolve_dlss5_seed(self) -> int:
