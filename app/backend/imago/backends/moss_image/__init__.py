@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import logging
 import math
+import re
 import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -112,6 +113,11 @@ def _read_lora_default_alpha(path: Path) -> float | None:
     return value if math.isfinite(value) and value > 0 else None
 
 
+_KOHYA_MOSS_KEY_RE = re.compile(
+    r"^lora_unet_layers_(\d+)_(?:proj_)?(ffn_up_gate|ffn_down|qkv|[qkvo])$"
+)
+
+
 def _normalize_moss_adapter_key(key: str) -> tuple[str, str] | None:
     """Normalize MOSS LoRA tensor keys across kohya (down/up) and PEFT (A/B) layouts."""
     slot: str | None = None
@@ -129,6 +135,9 @@ def _normalize_moss_adapter_key(key: str) -> tuple[str, str] | None:
             break
     if slot is None:
         return None
+    kohya = _KOHYA_MOSS_KEY_RE.match(stem)
+    if kohya is not None:
+        return f"layers.{kohya.group(1)}.{kohya.group(2)}", slot
     for prefix in ("diffusion_model.", "transformer.", "model.diffusion_model."):
         if stem.startswith(prefix):
             stem = stem[len(prefix) :]

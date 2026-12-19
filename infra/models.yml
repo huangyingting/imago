@@ -618,14 +618,14 @@ comfyui_lora_assets:
     sha256: 903a1eea9181bc765149ecda51f95aba72bf530fd4754ed1ee5ba00e46d6d940
     authentication: civitai
 
-  - name: KreaFactory V1 Krea 2 LoRA
+  - name: KreaFactory V2 Krea 2 LoRA
     source: civitai
-    model_version_id: 3112670
-    file_id: 2992773
-    url: https://civitai.com/api/download/models/3112670?fileId=2992773
-    destination: loras/krea2/styles/kreafactory__v1.0.0.safetensors
-    size_bytes: 228588904
-    sha256: 1bdd05ebd6d566d3cb138f7383daed445731af7b834116faa044f8d53189270b
+    model_version_id: 3365684
+    file_id: 3253620
+    url: https://civitai.com/api/download/models/3365684?fileId=3253620
+    destination: loras/krea2/styles/kreafactory__v2.0.0.safetensors
+    size_bytes: 228615552
+    sha256: 94849d52bc0b9868b470c87664815df8c37ca4abbd821d28a90a76b8daae538c
     authentication: civitai
 
   - name: Cinematic Photography V3 Krea 2 LoRA
@@ -900,12 +900,12 @@ comfyui_lora_assets:
     sha256: b13956cea46bb1756336b9c188b5dc72d683a12ef48ed4db0189a895a1715d08
     authentication: huggingface
 
-  - name: "Conrad Locke Krea 2 Identity Edit v1.2"
+  - name: "Conrad Locke Krea 2 Identity Edit v2.0"
     source: huggingface
-    url: https://huggingface.co/conradlocke/krea2-identity-edit/resolve/89e9e7a09ee2e5c9331e952063d79b1b8a703280/krea2_identity_edit_v1_2.safetensors
-    destination: loras/_internal/krea2/conradlocke-identity-edit__v1.2.0.safetensors
-    size_bytes: 1828256432
-    sha256: 6adf9a69cc9502d286db7b69964d37da7e9cfe4b05b4d004bc275f087d3fd3cf
+    url: https://huggingface.co/conradlocke/krea2-identity-edit/resolve/f33b26291c640e8ec50b0da420bfee3c9a660daa/krea2_identity_edit_v2.safetensors
+    destination: loras/_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors
+    size_bytes: 1828285728
+    sha256: c53843f9451963a6cb3c22dc4975205056b93a6575fb9347dd2bc6e055ef9877
 
   - name: "Ostris Krea 2 Turbo Style Reference v1.0"
     source: huggingface
@@ -914,12 +914,12 @@ comfyui_lora_assets:
     size_bytes: 457111760
     sha256: f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8
 
-  - name: "Krea 2 Turbo four-step distillation adapter v1.0"
+  - name: "Krea 2 Turbo four-step distillation adapter v1.1"
     source: huggingface
-    url: https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA/resolve/597eb1382f58a1fa38b5694ee19a364ee2690103/krea2_turbo_4step_rank_64_lora_comfyui.safetensors
-    destination: loras/_internal/krea2/krea2-turbo-distill-4step__v1.0.0.safetensors
-    size_bytes: 438140968
-    sha256: 7590b2d2772f45d7b1252124c63918b1b807e93fbf9eab20546fa7233b4dc482
+    url: https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA/resolve/d4d6c8e9edb60587f9f6531b89995e668d5982dc/krea2_turbo_4step_rank_64_lora_comfyui.safetensors
+    destination: loras/_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors
+    size_bytes: 438141176
+    sha256: 27a3d1644fa1a8c137b8549591e50acc4746f8e9bc736fccff80e506a8ee8ac7
 
   - name: "Krea 2 Turbo SDA diversity adapter v1.0"
     source: huggingface
@@ -2046,14 +2046,14 @@ comfyui_lora_assets:
     sha256: 3d614a7032c3f904e3182a793a97e656825a387487c565e90d4f66e2f9c4c0a9
     authentication: civitai
 
-  - name: "Mystic XXX Krea 2 LoRA"
+  - name: "Mystic XXX v4 Krea 2 LoRA"
     source: civitai
-    model_version_id: 3116175
-    file_id: 2996388
-    url: https://civitai.com/api/download/models/3116175?fileId=2996388
-    destination: loras/krea2/styles/krea2-mysticxxx__v3.0.0.safetensors
-    size_bytes: 228587304
-    sha256: 3437fb03a86c0a3be180b3da67f6a042a13d928d79d46b8835c3d04be6ec4382
+    model_version_id: 3482796
+    file_id: 3389904
+    url: https://civitai.com/api/download/models/3482796?fileId=3389904
+    destination: loras/krea2/styles/krea2-mysticxxx__v4.0.0.safetensors
+    size_bytes: 228587656
+    sha256: c34c49c20c99f072f8e4d75ac591b982533cdb335950c9b8ca7165d94bd596dc
     authentication: civitai
 
   - name: "Voyespy Krea 2 LoRA"
@@ -2066,24 +2066,24 @@ comfyui_lora_assets:
     sha256: e91061cda3143391c246bb9c67dd5fe79ce52ed0bf76da4b9ada15603800cf7a
     authentication: civitai
 
-  - name: "SNOFS Krea 2 LoRA"
+  - name: "SNOFS v1.6 Krea 2 LoRA"
     source: civitai
-    model_version_id: 3290120
-    file_id: 3174557
-    url: https://civitai.com/api/download/models/3290120?fileId=3174557
-    destination: loras/krea2/styles/snofs-krea__v1.4.0.safetensors
-    size_bytes: 1562410296
-    sha256: 767888edde83003f14cf930f13f174fe2a7431e252a515ddf04bd93d382a8932
+    model_version_id: 3446779
+    file_id: 3345891
+    url: https://civitai.com/api/download/models/3446779?fileId=3345891
+    destination: loras/krea2/styles/snofs-krea__v1.6.0.safetensors
+    size_bytes: 1562410216
+    sha256: fb6448cadf5293b33b02d650974f6d94280f48315b237198876f0b6a75674f08
     authentication: civitai
 
-  - name: "Bondage & gags megapack Krea 2 LoRA"
+  - name: "Bondage & gags megapack V2 Krea 2 LoRA"
     source: civitai
-    model_version_id: 3115420
-    file_id: 2995651
-    url: https://civitai.com/api/download/models/3115420?fileId=2995651
-    destination: loras/krea2/styles/bondage-gags-megapack-krea__v1.0.0.safetensors
-    size_bytes: 457113160
-    sha256: 695b0b690437153dc5b17671da017d939d3493aa75d9bbd0cc2cd9fb6e479c3c
+    model_version_id: 3493885
+    file_id: 3404275
+    url: https://civitai.com/api/download/models/3493885?fileId=3404275
+    destination: loras/krea2/styles/bondage-gags-megapack-krea__v2.0.0.safetensors
+    size_bytes: 457239584
+    sha256: 59ab9a11cf5b3f4f22fc9aa083635cdcfc8701c2ca3b9eab722a64c5ae31fc71
     authentication: civitai
 
   - name: "Wetness Krea 2 LoRA"
@@ -2114,6 +2114,56 @@ comfyui_lora_assets:
     destination: loras/moss_image/styles/moss-cinematic-photography__v1.0.0.safetensors
     size_bytes: 257992384
     sha256: 2370a3a38b61d93c6b4b9fa0ada8c91d7c9f22581b38d0a640f133913470b62e
+    authentication: civitai
+
+  - name: "Atmospheric Photography MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3418379
+    file_id: 3311840
+    url: https://civitai.com/api/download/models/3418379?fileId=3311840
+    destination: loras/moss_image/styles/moss-atmospheric-photography__v1.0.0.safetensors
+    size_bytes: 72608528
+    sha256: 89e72cd1de6a5b01acefbeefe1f069ab0d7c0efb9e740d71858d272cda14026b
+    authentication: civitai
+
+  - name: "Cyberpunk Realism MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3430753
+    file_id: 3326622
+    url: https://civitai.com/api/download/models/3430753?fileId=3326622
+    destination: loras/moss_image/styles/moss-cyberpunk-realism__v1.0.0.safetensors
+    size_bytes: 72708640
+    sha256: 007d2aaf09ff44a5cb362aeb6cfd80c8e4d1af629dc0a85c3ab3908408326bcf
+    authentication: civitai
+
+  - name: "Oblivion CGI MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3415950
+    file_id: 3308877
+    url: https://civitai.com/api/download/models/3415950?fileId=3308877
+    destination: loras/moss_image/styles/moss-oblivion-cgi__v1.0.0.safetensors
+    size_bytes: 145223150
+    sha256: f48d83e05d8989cb7ef3b3888d8ebba1d7d87afb27fadf5dc66cab3a06910e2d
+    authentication: civitai
+
+  - name: "Wanimal Style MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3430326
+    file_id: 3326088
+    url: https://civitai.com/api/download/models/3430326?fileId=3326088
+    destination: loras/moss_image/styles/moss-wanimal-style__v1.0.0.safetensors
+    size_bytes: 74419520
+    sha256: b58282455c682665bee5a4c5894a81b46c8d9148cfa8fa76be2bccb91a0087dd
+    authentication: civitai
+
+  - name: "Luna Atlantis Photography MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3430201
+    file_id: 3325965
+    url: https://civitai.com/api/download/models/3430201?fileId=3325965
+    destination: loras/moss_image/styles/moss-luna-atlantis__v1.0.0.safetensors
+    size_bytes: 74434072
+    sha256: 7bed3f5debcf2755a035327bd0ae1d4deefc5c858456f37eb7bc162c14c3fb33
     authentication: civitai
 
 comfyui_lora_catalog_files:

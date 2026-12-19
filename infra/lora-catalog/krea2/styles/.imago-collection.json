@@ -347,8 +347,8 @@
     {
       "id": "kreafactory",
       "label": "KreaFactory",
-      "path": "kreafactory__v1.0.0.safetensors",
-      "version": "1.0.0",
+      "path": "kreafactory__v2.0.0.safetensors",
+      "version": "2.0.0",
       "description": "Indigo paper, gold geometry, and refined painterly illustration.",
       "category": "Illustration",
       "default_strength": 0.75,
@@ -443,8 +443,8 @@
     {
       "id": "mysticxxx",
       "label": "Mystic XXX",
-      "path": "krea2-mysticxxx__v3.0.0.safetensors",
-      "version": "3.0.0",
+      "path": "krea2-mysticxxx__v4.0.0.safetensors",
+      "version": "4.0.0",
       "description": "Mystic XXX visual style.",
       "category": "Adult concepts",
       "default_strength": 1,
@@ -479,8 +479,8 @@
     {
       "id": "snofs-krea",
       "label": "SNOFS",
-      "path": "snofs-krea__v1.4.0.safetensors",
-      "version": "1.4.0",
+      "path": "snofs-krea__v1.6.0.safetensors",
+      "version": "1.6.0",
       "description": "SNOFS natural-language adult concept and texture adapter for Krea2.",
       "category": "Adult concepts",
       "default_strength": 1,
@@ -497,8 +497,8 @@
     {
       "id": "bondage-gags-megapack",
       "label": "Bondage & gags megapack",
-      "path": "bondage-gags-megapack-krea__v1.0.0.safetensors",
-      "version": "1.0.0",
+      "path": "bondage-gags-megapack-krea__v2.0.0.safetensors",
+      "version": "2.0.0",
       "description": "General Krea2 adapter for bondage poses, restraints, and gag concepts.",
       "category": "Adult concepts",
       "default_strength": 1,

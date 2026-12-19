@@ -232,7 +232,7 @@ class WorkflowConfig:
     edit_subject_image: str | None = None
     edit_scene_image: str | None = None
     edit_lora_name: str = (
-        "_internal/krea2/conradlocke-identity-edit__v1.2.0.safetensors"
+        "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors"
     )
     edit_lora_strength: float = 1.0
     edit_subject_boost: float = 1.0

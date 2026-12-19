@@ -31,7 +31,7 @@ PERFORMANCE_MODES = frozenset({"standard", "fast"})
 ACCELERATION_MODES = frozenset({"standard", "turbo"})
 VARIATION_MODES = frozenset({"stable", "explore"})
 DISTILL_ADAPTER = (
-    "_internal/krea2/krea2-turbo-distill-4step__v1.0.0.safetensors"
+    "_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors"
 )
 SDA_ADAPTER = "_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors"
 SDA_ADAPTER_ID = "diversity.sda"

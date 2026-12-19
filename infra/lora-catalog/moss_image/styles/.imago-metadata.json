@@ -19,6 +19,102 @@
           "guidance": "建议强度 0.6 至 1.0，增强电影感布光、景深层次与自然胶片对比度。"
         }
       }
+    },
+    {
+      "id": "moss-atmospheric-photography",
+      "trigger_words": [
+        "atmospheric photography"
+      ],
+      "trigger_policy": "optional",
+      "guidance": "Use strength 0.5 to 0.9 for moody atmospheric light, deeper shadows, and natural environmental contrast on MOSS-Image.",
+      "source": {
+        "url": "https://civitai.com/models/2775666?modelVersionId=3418379",
+        "sha256": "89e72cd1de6a5b01acefbeefe1f069ab0d7c0efb9e740d71858d272cda14026b",
+        "original_filename": "atmospheric photography.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "氛围摄影（MOSS）",
+          "description": "适用于 MOSS-Image 的氛围摄影视觉风格。",
+          "category": "摄影",
+          "guidance": "建议强度 0.5 至 0.9，强化光影层次、暗部纵深与环境色彩对比。"
+        }
+      }
+    },
+    {
+      "id": "moss-cyberpunk-realism",
+      "trigger_words": [],
+      "guidance": "Use strength 0.6 to 1.0 for realistic neon-lit cyberpunk scenes, wet reflections, and nocturnal color contrast on MOSS-Image.",
+      "source": {
+        "url": "https://civitai.com/models/2628831?modelVersionId=3430753",
+        "sha256": "007d2aaf09ff44a5cb362aeb6cfd80c8e4d1af629dc0a85c3ab3908408326bcf",
+        "original_filename": "CyperPunk_Moss-Image-000050.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "赛博写实（MOSS）",
+          "description": "适用于 MOSS-Image 的霓虹夜景与写实赛博朋克氛围。",
+          "category": "摄影",
+          "guidance": "建议强度 0.6 至 1.0，突出夜景霓虹反射与写实赛博质感。"
+        }
+      }
+    },
+    {
+      "id": "moss-oblivion-cgi",
+      "trigger_words": [
+        "oblivioncgi style, 3d render, cgi,"
+      ],
+      "trigger_policy": "required_one",
+      "guidance": "Use strength 0.6 to 1.0 for dramatic game-CGI lighting, rich surface shaders, and cinematic staging on MOSS-Image.",
+      "source": {
+        "url": "https://civitai.com/models/2543841?modelVersionId=3415950",
+        "sha256": "f48d83e05d8989cb7ef3b3888d8ebba1d7d87afb27fadf5dc66cab3a06910e2d",
+        "original_filename": "OblivionCGI.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Oblivion 电影感 CGI（MOSS）",
+          "description": "适用于 MOSS-Image 的游戏 CGI 光影与戏剧化材质风格。",
+          "category": "插画",
+          "guidance": "建议强度 0.6 至 1.0，搭配触发词呈现电影级 CGI 渲染光影与材质细节。"
+        }
+      }
+    },
+    {
+      "id": "moss-wanimal-style",
+      "trigger_words": [],
+      "guidance": "Use strength 0.6 to 1.0 for low-light editorial photography with cool shadows and warm practical lights on MOSS-Image; intended only for adult workflows.",
+      "source": {
+        "url": "https://civitai.com/models/2968565?modelVersionId=3430326",
+        "sha256": "b58282455c682665bee5a4c5894a81b46c8d9148cfa8fa76be2bccb91a0087dd",
+        "original_filename": "wanimal_style_moss_v1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Wanimal 摄影风格（MOSS）",
+          "description": "适用于 MOSS-Image 的冷暖低照度编辑人像风格。",
+          "category": "敏感摄影",
+          "guidance": "无需触发词，建议强度 0.6 至 1.0，仅用于明确成人工作流。"
+        }
+      }
+    },
+    {
+      "id": "moss-luna-atlantis",
+      "trigger_words": [],
+      "guidance": "Use strength 0.5 to 0.8 for soft natural light, delicate portrait mood, and quiet atmospheric interiors on MOSS-Image.",
+      "source": {
+        "url": "https://civitai.com/models/2953070?modelVersionId=3430201",
+        "sha256": "7bed3f5debcf2755a035327bd0ae1d4deefc5c858456f37eb7bc162c14c3fb33",
+        "original_filename": "luna_style_moss_v1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Luna Atlantis 摄影（MOSS）",
+          "description": "适用于 MOSS-Image 的柔和自然光与安静情绪人像摄影风格。",
+          "category": "摄影",
+          "guidance": "建议强度 0.5 至 0.8，营造柔和自然光影与细腻肖像氛围。"
+        }
+      }
     }
   ]
 }
