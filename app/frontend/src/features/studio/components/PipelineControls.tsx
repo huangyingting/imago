@@ -213,8 +213,10 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
 
   const baseW = Number(values.width);
   const baseH = Number(values.height);
-  const baseDim = Number.isFinite(baseW) && Number.isFinite(baseH) && baseW > 0 && baseH > 0
-    ? `${baseW}×${baseH}` : "";
+  const baseDim = values.editMode && values.editUseSourceSize
+    ? c("Match source")
+    : Number.isFinite(baseW) && Number.isFinite(baseH) && baseW > 0 && baseH > 0
+      ? `${baseW}×${baseH}` : "";
   const redrawSize = values.tiledRedrawEnabled
     ? expectedOutputSize({ ...values, seedvr2Enabled: false, modelUpscaleEnabled: false })
     : null;

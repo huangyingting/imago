@@ -173,7 +173,7 @@ def apply_adapter(
             layer_blocks[name] = module
         if (
             name.startswith("layers.")
-            and hasattr(module, "weight")
+            and (hasattr(module, "weight") or hasattr(module, "qweight"))
         ):
             parts = name.split(".")
             if len(parts) == 3 and parts[1].isdigit() and parts[2] in {"q", "k", "v", "o", "ffn_up_gate", "ffn_down"}:
@@ -272,7 +272,11 @@ def apply_adapter(
             # NativeFP8Linear / ConvRotInt8Linear execute self.adapters directly inside forward()
             # so torch.compile traces them without dropping Python forward hooks.
             adapter_dtype = getattr(module, "input_dtype", torch.float32)
-            native_adapters.append(LowRankAdapter(down, up, scale, adapter_dtype, dev))
+            adapter = LowRankAdapter(down, up, scale, adapter_dtype, dev)
+            if hasattr(module, "add_adapter"):
+                module.add_adapter(adapter)
+            else:
+                native_adapters.append(adapter)
         else:
             if not hasattr(module, "_moss_adapters"):
                 module.add_module("_moss_adapters", nn.ModuleList())
