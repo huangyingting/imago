@@ -148,6 +148,9 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Refine & upscale": "精修与放大",
   "Finishing & saving": "润色与保存",
   "Execution flow": "执行链路",
+  "Sampling mode": "采样模式",
+  "Standard preserves recipe sampling; Fast uses a fixed 4-step acceleration; Explore uses 8 steps without LoRAs for wider variation.":
+    "标准保留配方参数；快速使用固定 4 步加速；探索使用 8 步且不加载 LoRA 以获得更大画面多样性。",
   Base: "底图",
   Refine: "精修",
   "Refine model": "精修模型",
