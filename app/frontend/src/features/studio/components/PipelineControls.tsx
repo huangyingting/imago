@@ -298,6 +298,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         <Select
           id="tiled-redraw-refine-model"
           compact
+          showHintInTrigger
           value={values.tiledRedrawModel}
           options={refinementChoices}
           onChange={selectRefineModel}

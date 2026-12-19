@@ -39,6 +39,7 @@ interface SelectProps {
   compact?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
+  showHintInTrigger?: boolean;
 }
 
 /**
@@ -56,6 +57,7 @@ export function Select({
   compact = false,
   disabled = false,
   ariaLabel,
+  showHintInTrigger = false,
 }: SelectProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -108,14 +110,17 @@ export function Select({
     menu.style.setProperty("--menu-control-font-size", style.fontSize);
     menu.style.setProperty("--menu-control-padding-block", style.paddingBlock);
     const rect = trigger.getBoundingClientRect();
+    const hasGroups = options.some((option) => Boolean(option.group));
+    const maxHeight = hasGroups ? 340 : MENU_MAX_HEIGHT;
     const below = window.innerHeight - rect.bottom - 12;
     const above = rect.top - 12;
     const content =
-      menu.scrollHeight > 0 ? menu.scrollHeight + 12 : MENU_MAX_HEIGHT;
-    const wanted = Math.min(MENU_MAX_HEIGHT, content);
+      menu.scrollHeight > 0 ? menu.scrollHeight + 12 : maxHeight;
+    const wanted = Math.min(maxHeight, content);
     const up = below < wanted && above > below;
     const room = window.innerWidth - EDGE * 2;
-    const width = Math.min(room, Math.round(rect.width));
+    const minMenuWidth = hasGroups ? 288 : 0;
+    const width = Math.min(room, Math.max(Math.round(rect.width), minMenuWidth));
     let x = rect.left;
     if (x + width > window.innerWidth - EDGE) {
       x = rect.right - width;
@@ -129,10 +134,10 @@ export function Select({
     );
     menu.style.setProperty(
       "--menu-max",
-      `${Math.round(Math.max(132, Math.min(MENU_MAX_HEIGHT, up ? above : below)))}px`,
+      `${Math.round(Math.max(132, Math.min(maxHeight, up ? above : below)))}px`,
     );
     menu.dataset.placement = up ? "up" : "down";
-  }, []);
+  }, [options]);
 
   useEffect(() => {
     if (!open) {
@@ -314,6 +319,9 @@ export function Select({
         >
           {selected ? selected.label : (placeholder ?? t("Select"))}
         </span>
+        {showHintInTrigger && selected?.hint && (
+          <small className="select__trigger-hint">{selected.hint}</small>
+        )}
         <ChevronDown size={16} aria-hidden="true" />
       </button>
 

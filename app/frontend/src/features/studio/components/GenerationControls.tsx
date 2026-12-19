@@ -141,7 +141,7 @@ export function GenerationControls({
       <Field id="model" label={c("Model")} inline error={errorFor("model")} hint={modelHint}>
         {options ? (
           <Select
-            id="model" compact
+            id="model" compact showHintInTrigger
             invalid={Boolean(errorFor("model"))}
             describedBy={description("model", errorFor("model"), modelHint)}
             value={values.model}
