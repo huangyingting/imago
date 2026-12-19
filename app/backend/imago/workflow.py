@@ -1469,6 +1469,89 @@ def run_workflow(config: WorkflowConfig | None = None,
     return result
 
 
+def _run_cross_model_redraw(
+    cfg: WorkflowConfig,
+    finishing_input: Tensor,
+    rendered_prompt: str,
+    upscale_model: Any,
+    params: tiled_redraw.TiledRedrawParams,
+    width: int,
+    height: int,
+) -> Tensor:
+    from .backends.registry import descriptor_for
+    from .bundles import backend_for_model
+
+    redraw_model = cfg.tiled_redraw_model_name
+    assert redraw_model is not None
+    refine_backend_id = backend_for_model(cfg.model_root, redraw_model)
+    refine_desc = descriptor_for(refine_backend_id)
+    refine_cfg = replace(
+        cfg,
+        dit_model_name=redraw_model,
+        loras=[],
+        edit_source_image=None,
+        edit_subject_image=None,
+        edit_scene_image=None,
+        edit_subject_boost_mask=None,
+        edit_mask_image=None,
+        style_reference_images=(),
+        structure_control_image=None,
+        visual_relay_mode="off",
+        performance_mode="standard",
+        variation_mode="stable",
+        moss_workflow="standard",
+        workflow="standard",
+        anatomy_review=False,
+        run_tiled_redraw=False,
+        run_color_match=False,
+        run_model_upscale=False,
+        run_seedvr2=False,
+        run_blend=False,
+        run_dlss5=False,
+        negative_guidance_strength=0.0,
+        seed_variance_strength=0.0,
+        prompt_adherence_strength=0.0,
+        prompt_adherence_text_scale=1.0,
+        decode_vae_name=None,
+        width=max(refine_desc.resolution.multiple, (width // refine_desc.resolution.multiple) * refine_desc.resolution.multiple),
+        height=max(refine_desc.resolution.multiple, (height // refine_desc.resolution.multiple) * refine_desc.resolution.multiple),
+        steps=cfg.tiled_redraw_steps,
+        cfg=1.0 if refine_desc.guidance_modes == ("none",) else cfg.tiled_redraw_cfg,
+        sampler_name=refine_desc.default_sampler or cfg.tiled_redraw_sampler_name,
+        scheduler=refine_desc.default_scheduler or cfg.tiled_redraw_scheduler,
+    )
+    refine_plan = resolve_execution_plan(refine_cfg)
+    refine_backend = resolve_backend(refine_plan)
+    if not isinstance(refine_backend, RedrawBackend):
+        raise ValueError(
+            f"backend {refine_backend.descriptor.backend_id!r} does not implement tiled redraw"
+        )
+    refine_pipe = _cached_pipeline(refine_cfg, refine_plan)
+    if hasattr(refine_pipe, "encode_prompt"):
+        refine_cond = refine_pipe.encode_prompt(rendered_prompt)
+        refine_neg = (
+            refine_pipe.encode_prompt(cfg.negative_prompt)
+            if refine_desc.guidance_modes != ("none",) and cfg.tiled_redraw_cfg != 1.0
+            else None
+        )
+    else:
+        refine_cond = rendered_prompt
+        refine_neg = None
+    try:
+        return refine_backend.redraw(
+            refine_pipe,
+            finishing_input,
+            refine_cond,
+            refine_neg,
+            upscale_model,
+            params,
+            negative_guidance_strength=0.0,
+            negative_guidance_steps=0,
+        )
+    finally:
+        del refine_pipe, refine_cond, refine_neg
+
+
 def _run_workflow(config: WorkflowConfig | None = None,
                   progress: Callable[[str], None] | None = None, *,
                   inputs: tuple[
@@ -1508,7 +1591,9 @@ def _run_workflow(config: WorkflowConfig | None = None,
     width, height = cfg.resolve_size()
     say(f"base resolution: {width}x{height}")
     if cfg.promote_image:
-        if cfg.run_tiled_redraw or cfg.run_color_match:
+        if (cfg.run_tiled_redraw or cfg.run_color_match) and not (
+            cfg.run_tiled_redraw and cfg.tiled_redraw_model_name
+        ):
             raise ValueError("promotion cannot rerun tiled redraw or color matching")
         with _stage(timings, "load_base", cfg, width, height):
             with Image.open(cfg.promote_image) as source:
@@ -1516,10 +1601,55 @@ def _run_workflow(config: WorkflowConfig | None = None,
         if image_dimensions(base)[:2] != (width, height):
             raise ValueError("draft base dimensions do not match the original job")
         stages = {"base": base}
-        final = _run_dlss5(cfg, base, stages, timings, say, width, height, position="before-upscale")
-        final = _run_nondiffusion_enhancements(cfg, plan, final, stages, timings, say, width, height)
+        rendered_prompt = cfg.resolve_effective_prompt()
+        finishing_input = _run_dlss5(cfg, base, stages, timings, say, width, height, position="before-upscale")
+        if "tiled-redraw" in finish_ids and cfg.tiled_redraw_model_name:
+            tile_w, tile_h = tiled_redraw.tiled_redraw_tile_size(width, height)
+            say(f"[3/8] Cross-model refine ({cfg.tiled_redraw_model_name})")
+            with _stage(timings, "tiled_redraw", cfg, width, height):
+                upscale_model = _cached_upscale_model(
+                    cfg.upscale_model_name, cfg.device, cfg.model_root
+                )
+                params = tiled_redraw.TiledRedrawParams(
+                    upscale_by=cfg.tiled_redraw_upscale_by,
+                    seed=cfg.tiled_redraw_seed,
+                    steps=cfg.tiled_redraw_steps,
+                    cfg=cfg.tiled_redraw_cfg,
+                    sampler_name=cfg.tiled_redraw_sampler_name,
+                    scheduler=cfg.tiled_redraw_scheduler,
+                    denoise=cfg.tiled_redraw_denoise,
+                    order=cfg.tiled_redraw_traversal,
+                    tile_width=tile_w,
+                    tile_height=tile_h,
+                    mask_blur=cfg.tiled_redraw_mask_blur,
+                    tile_padding=cfg.tiled_redraw_tile_padding,
+                    force_uniform_tiles=cfg.tiled_redraw_force_uniform_tiles,
+                )
+                upscaled = _run_cross_model_redraw(
+                    cfg,
+                    finishing_input,
+                    rendered_prompt,
+                    upscale_model,
+                    params,
+                    width,
+                    height,
+                )
+                gc.collect()
+                torch.cuda.empty_cache()
+            stages["tiled_redraw"] = upscaled
+            if "color-match" in finish_ids:
+                say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
+                with _stage(timings, "color_match", cfg, width, height):
+                    matched = color_match.color_match(
+                        finishing_input, upscaled, cfg.color_match_method, cfg.color_match_strength
+                    )
+            else:
+                matched = upscaled
+            stages["color_match"] = matched
+            finishing_input = matched
+        final = _run_nondiffusion_enhancements(cfg, plan, finishing_input, stages, timings, say, width, height)
         out_w, out_h, _ = image_dimensions(final)
-        return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=cfg.resolve_effective_prompt(), width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, {}, None, cfg.resolve_effective_prompt())
+        return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, {}, None, rendered_prompt)
     if plan.render.strategy == "structure-control":
         return _run_structure_control_workflow(
             cfg,
@@ -1709,74 +1839,15 @@ def _run_workflow(config: WorkflowConfig | None = None,
             )
             redraw_model = cfg.tiled_redraw_model_name
             if redraw_model and redraw_model != cfg.dit_model_name:
-                from .backends.registry import descriptor_for
-                from .bundles import backend_for_model
-
-                refine_backend_id = backend_for_model(cfg.model_root, redraw_model)
-                refine_desc = descriptor_for(refine_backend_id)
-                refine_cfg = replace(
+                upscaled = _run_cross_model_redraw(
                     cfg,
-                    dit_model_name=redraw_model,
-                    loras=[],
-                    edit_source_image=None,
-                    edit_subject_image=None,
-                    edit_scene_image=None,
-                    edit_subject_boost_mask=None,
-                    edit_mask_image=None,
-                    style_reference_images=(),
-                    structure_control_image=None,
-                    visual_relay_mode="off",
-                    performance_mode="standard",
-                    variation_mode="stable",
-                    moss_workflow="standard",
-                    workflow="standard",
-                    anatomy_review=False,
-                    run_tiled_redraw=False,
-                    run_color_match=False,
-                    run_model_upscale=False,
-                    run_seedvr2=False,
-                    run_blend=False,
-                    run_dlss5=False,
-                    negative_guidance_strength=0.0,
-                    seed_variance_strength=0.0,
-                    prompt_adherence_strength=0.0,
-                    prompt_adherence_text_scale=1.0,
-                    decode_vae_name=None,
-                    width=max(refine_desc.resolution.multiple, (width // refine_desc.resolution.multiple) * refine_desc.resolution.multiple),
-                    height=max(refine_desc.resolution.multiple, (height // refine_desc.resolution.multiple) * refine_desc.resolution.multiple),
-                    steps=cfg.tiled_redraw_steps,
-                    cfg=1.0 if refine_desc.guidance_modes == ("none",) else cfg.tiled_redraw_cfg,
-                    sampler_name=refine_desc.default_sampler or cfg.tiled_redraw_sampler_name,
-                    scheduler=refine_desc.default_scheduler or cfg.tiled_redraw_scheduler,
-                )
-                refine_plan = resolve_execution_plan(refine_cfg)
-                refine_backend = resolve_backend(refine_plan)
-                if not isinstance(refine_backend, RedrawBackend):
-                    raise ValueError(
-                        f"backend {refine_backend.descriptor.backend_id!r} does not implement tiled redraw"
-                    )
-                refine_pipe = _cached_pipeline(refine_cfg, refine_plan)
-                if hasattr(refine_pipe, "encode_prompt"):
-                    refine_cond = refine_pipe.encode_prompt(rendered_prompt)
-                    refine_neg = (
-                        refine_pipe.encode_prompt(cfg.negative_prompt)
-                        if refine_desc.guidance_modes != ("none",) and cfg.tiled_redraw_cfg != 1.0
-                        else None
-                    )
-                else:
-                    refine_cond = rendered_prompt
-                    refine_neg = None
-                upscaled = refine_backend.redraw(
-                    refine_pipe,
                     finishing_input,
-                    refine_cond,
-                    refine_neg,
+                    rendered_prompt,
                     upscale_model,
                     params,
-                    negative_guidance_strength=0.0,
-                    negative_guidance_steps=0,
+                    width,
+                    height,
                 )
-                del refine_pipe, refine_cond, refine_neg
             else:
                 if not isinstance(backend, RedrawBackend):
                     raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement tiled redraw")

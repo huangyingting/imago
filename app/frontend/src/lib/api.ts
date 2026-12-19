@@ -513,8 +513,17 @@ export const api = {
     return requestJson(`/v1/jobs/${encodeURIComponent(id)}`, { signal });
   },
 
-  promoteJob(id: string, signal?: AbortSignal): Promise<JobResponse> {
-    return requestJson(`/v1/jobs/${encodeURIComponent(id)}/promote`, {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}", signal});
+  promoteJob(
+    id: string,
+    enhancement?: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<JobResponse> {
+    return requestJson(`/v1/jobs/${encodeURIComponent(id)}/promote`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(enhancement ? { enhancement } : {}),
+      signal,
+    });
   },
 
   pauseSource(paused: boolean, signal?: AbortSignal): Promise<{source_paused:boolean}> {

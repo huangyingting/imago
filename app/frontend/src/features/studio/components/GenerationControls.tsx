@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Dices } from "lucide-react";
 
 import { Select } from "../../../components/Select";
@@ -29,6 +30,7 @@ interface Props {
   onRandomizeSeed: () => void;
   onBlur: (field: GenerationField) => void;
   errorFor: (field: GenerationField) => string | undefined;
+  framing?: ReactNode;
   text: ComposerTranslate;
 }
 
@@ -36,7 +38,7 @@ const ADVANCED_FIELDS = ["sampler", "scheduler", "cfg", "decodeVae"] as const;
 
 export function GenerationControls({
   values, options, styleReferenceEnabled, onFieldChange, onPerformanceChange,
-  onVariationChange, onRandomizeSeed, onBlur, errorFor, text: c,
+  onVariationChange, onRandomizeSeed, onBlur, errorFor, framing, text: c,
 }: Props) {
   const backend = options?.model_backends?.[values.model];
   const moss = backend ? backend.family === "moss_image" : isMossModel(values.model);
@@ -136,6 +138,7 @@ export function GenerationControls({
           />
         ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
       </Field>
+      {framing}
       {samplingModeOptions.length > 1 && (
         <Field
           id="sampling-mode" label={c("Sampling mode")} groupLabel inline

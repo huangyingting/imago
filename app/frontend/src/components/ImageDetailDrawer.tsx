@@ -268,6 +268,7 @@ export function ImageDetailDrawer({
   const { locale, t } = useI18n();
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
   const [promoting, setPromoting] = useState(false);
+  const [promoteMode, setPromoteMode] = useState<"default" | "seedvr2-blend" | "model-upscale" | "z-image-4k">("default");
   const [metadataLoading, setMetadataLoading] = useState(true);
   const [metadataMissing, setMetadataMissing] = useState(false);
   const [metadataError, setMetadataError] = useState<string | null>(null);
@@ -737,7 +738,62 @@ export function ImageDetailDrawer({
         <aside className="image-detail__drawer">
           <header className="image-detail__head">
             <div className="image-detail__tools">
-              {metadata?.draft === true && typeof metadata.job_id === "string" && <button type="button" className="button button--secondary button--small" disabled={promoting} onClick={async () => { setPromoting(true); try { await api.promoteJob(metadata.job_id as string); onNotify({tone:"success",title:t("Final queued")}); } catch (error) { onNotify({tone:"error",title:t("Could not promote draft"),description:errorMessage(error,locale)}); } finally { setPromoting(false); } }}>{t("Make final")}</button>}
+              {metadata?.draft === true && typeof metadata.job_id === "string" && (
+                <div className="image-detail__promote">
+                  <select
+                    id="promote-pipeline"
+                    aria-label={t("Refinish pipeline")}
+                    value={promoteMode}
+                    disabled={promoting}
+                    onChange={(event) => setPromoteMode(event.target.value as typeof promoteMode)}
+                    className="image-detail__promote-select"
+                  >
+                    <option value="default">{t("Default 4K")}</option>
+                    <option value="seedvr2-blend">{t("Standard 4K")}</option>
+                    <option value="model-upscale">{t("Direct upscale 4K")}</option>
+                    <option value="z-image-4k">{t("Z-Image refine + 4K")}</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="button button--secondary button--small"
+                    disabled={promoting}
+                    onClick={async () => {
+                      setPromoting(true);
+                      try {
+                        const enhancement =
+                          promoteMode === "default"
+                            ? undefined
+                            : promoteMode === "seedvr2-blend"
+                              ? { preset: "seedvr2-blend", revision: 1 }
+                              : promoteMode === "model-upscale"
+                                ? { preset: "model-upscale", revision: 1 }
+                                : {
+                                    preset: "custom",
+                                    tiled_redraw: {
+                                      enabled: true,
+                                      model: "z_image_turbo_bf16.safetensors",
+                                      upscale_by: 1,
+                                      steps: 9,
+                                      denoise: 0.35,
+                                      seed: "random",
+                                    },
+                                    color_match: { enabled: true },
+                                    seedvr2: { enabled: true },
+                                    blend: { enabled: true },
+                                  };
+                        await api.promoteJob(metadata.job_id as string, enhancement);
+                        onNotify({ tone: "success", title: t("Final queued") });
+                      } catch (error) {
+                        onNotify({ tone: "error", title: t("Could not promote draft"), description: errorMessage(error, locale) });
+                      } finally {
+                        setPromoting(false);
+                      }
+                    }}
+                  >
+                    {t("Make final")}
+                  </button>
+                </div>
+              )}
               {remix && onRemix && (
                 <Tooltip label={t("Remix in Studio")} placement="bottom">
                   <button
