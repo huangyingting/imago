@@ -157,6 +157,9 @@ The API routes are:
 - `DELETE /api/v1/vms/{name}/services/{service}` — disable that service check;
 - `POST /api/v1/vms/{name}/unlock-recovery` — clear service-recovery lockout;
 - `POST /api/v1/vms/{name}/enable` — also clear permanent disable.
+- `POST /api/v1/vms/{name}/commands` — queue an allowlisted guest action;
+  `GET /api/v1/commands` and `GET`/`DELETE /api/v1/commands/{id}` inspect or cancel it.
+- `POST /api/v1/notifications/test` — send an optional notification test.
 
 Service controls are durable and do not change the VM's power policy. New
 services use a `systemd_only` work check; configured services retain their
@@ -164,6 +167,8 @@ original checks. `GET /vms` reports effective services and the separate
 deployment-configured services. Updates apply on the next timer cycle. The
 [unified management gateway](docs/unified-management.md) exposes the same
 controls for local and Function-owned VMs without moving their credentials.
+Both share the same management implementation and operation permissions; see
+the gateway guide for local UID/group roles and optional Entra app roles.
 
 Use the host or function key in the `x-functions-key` header; do not put it in
 URLs or logs. A reason is required for `suspended` and optional for `observe`

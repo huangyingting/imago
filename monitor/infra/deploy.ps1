@@ -28,7 +28,11 @@ param(
     [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
     [string]$ConfigFile,
 
-    [string]$Schedule = '0 */10 * * * *'
+    [string]$Schedule = '0 */10 * * * *',
+
+    [switch]$ManagementRequireEntra,
+
+    [string]$ManagementClientId = ''
 )
 
 Set-StrictMode -Version Latest
@@ -130,8 +134,10 @@ try {
         '--environment-name', $EnvironmentName,
         '--function-app-name', $FunctionAppName,
         '--location', $Location,
-        '--schedule', $Schedule
+        '--schedule', $Schedule,
+        '--management-client-id', $ManagementClientId
     )
+    if ($ManagementRequireEntra) { $prepareArguments += '--management-require-entra' }
     Invoke-CheckedCommand `
         -Executable $python `
         -Arguments $prepareArguments `
@@ -258,6 +264,8 @@ try {
         'function_app.py',
         'guest_actions.py',
         'host.json',
+        'management.py',
+        'management_auth.py',
         'monitor.py',
         'notifications.py',
         'requirements.txt',

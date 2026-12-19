@@ -87,6 +87,8 @@ still include:
 - `control_store.py`;
 - `function_app.py`;
 - `host.json`;
+- `management.py`;
+- `management_auth.py`;
 - `monitor.py`;
 - `notifications.py`;
 - `requirements.txt`;

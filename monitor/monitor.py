@@ -238,6 +238,23 @@ def validate_config(config: Any) -> Dict[str, Any]:
         value = global_cfg["control_file"]
         if not isinstance(value, str) or not value.strip():
             raise ConfigError("global.control_file must be a non-empty string")
+    if "notifications" in global_cfg:
+        value = global_cfg["notifications"]
+        if not isinstance(value, dict):
+            raise ConfigError("global.notifications must be a mapping")
+        if set(value) - {"email_endpoint", "sender", "recipients", "marker_dir", "credential"}:
+            raise ConfigError("global.notifications contains unknown fields")
+        for key in ("email_endpoint", "sender"):
+            if not isinstance(value.get(key), str) or not value[key].strip():
+                raise ConfigError(f"global.notifications.{key} must be a non-empty string")
+        recipients = value.get("recipients")
+        if not isinstance(recipients, list) or not recipients or any(
+            not isinstance(item, str) or not item.strip() for item in recipients
+        ):
+            raise ConfigError("global.notifications.recipients must be a non-empty list of strings")
+        for key in ("marker_dir", "credential"):
+            if key in value and (not isinstance(value[key], str) or not value[key].strip()):
+                raise ConfigError(f"global.notifications.{key} must be a non-empty string")
     log_level = global_cfg.get("log_level", "INFO")
     if not isinstance(log_level, str) or log_level.upper() not in {
         "CRITICAL",
@@ -304,6 +321,9 @@ def validate_config(config: Any) -> Dict[str, Any]:
     credentials = config.get("credentials")
     if not isinstance(credentials, dict) or not credentials:
         raise ConfigError("credentials must be a non-empty mapping")
+    notifications = global_cfg.get("notifications", {})
+    if notifications.get("credential") and notifications["credential"] not in credentials:
+        raise ConfigError("global.notifications.credential references unknown credential")
 
     required_by_auth_type = {
         "client_secret": ("tenant_id", "client_id", "client_secret"),
@@ -2179,14 +2199,10 @@ def load_local_controls(config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     path = config.get("global", {}).get("control_file")
     if path is None:
         return {}
-    from control_store import default_vm_control
     from file_control_store import FileControlStore
+    from management import controls_for_config
 
-    snapshot = FileControlStore(path).all()
-    return {
-        vm["name"]: snapshot.get(vm_state_key(vm), default_vm_control())
-        for vm in config["vms"]
-    }
+    return controls_for_config(FileControlStore(path), config)
 
 
 def main() -> int:
@@ -2247,6 +2263,15 @@ def main() -> int:
             )
         )
 
+    notifier = None
+    if global_cfg.get("notifications"):
+        from management import NotificationError
+        try:
+            from notifications import build_local_notifier
+            notifier = build_local_notifier(config)
+        except (NotificationError, ModuleNotFoundError):
+            log.exception("Containment email notification configuration failed")
+
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
@@ -2258,6 +2283,11 @@ def main() -> int:
                 config, cred_cache, state, load_local_controls(config),
                 command_store=command_store,
             )
+            if notifier is not None:
+                try:
+                    notifier.reconcile(config, state)
+                except NotificationError:
+                    log.exception("Containment email notification reconciliation failed")
         except (StateStoreError, ControlStoreError) as exc:
             log.critical("%s", exc)
             return 2
@@ -2270,6 +2300,11 @@ def main() -> int:
                 config, cred_cache, state, load_local_controls(config),
                 command_store=command_store,
             )
+            if notifier is not None:
+                try:
+                    notifier.reconcile(config, state)
+                except NotificationError:
+                    log.exception("Containment email notification reconciliation failed")
         except (StateStoreError, ControlStoreError) as exc:
             log.critical("%s; stopping monitor to avoid unsafe actions", exc)
             return 2

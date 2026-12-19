@@ -51,7 +51,8 @@ replaced JSON file. One process must own that file.
 4. loads and validates the separate managed-identity `BlobControlStore`; and
 5. calls `run_once` with one immutable control snapshot.
 
-The same Function app exposes Function-key-protected HTTP routes for listing
+The same Function app exposes HTTP routes (Function key by default, optionally
+Entra-authenticated) for listing
 cached status, changing per-VM control, unlocking recovery, and enabling a
 permanently disabled VM. HTTP handlers do not perform Azure VM actions. A
 control update takes effect through the timer, preserving one action owner.
@@ -79,6 +80,9 @@ cadence is independently controlled by elapsed wall-clock time.
 | `command_store.py` | Guest command schema and atomic local file backend |
 | `blob_command_store.py` | Per-command Blob backend with conditional updates |
 | `function_app.py` | Azure timer and key-protected HTTP entry points |
+| `management.py` | Shared management operations and error/response contract |
+| `management_auth.py` | Shared operation permissions and local/Entra role mapping |
+| `unified_gateway.py` | Unix gateway and VM-owner routing |
 | `admin_cli.py` | Local-state inspection and explicit operator resets |
 | `infra/main.bicep` | Flex Function, private Storage, networking, identity, and RBAC |
 | `infra/deploy.ps1`, `infra/deploy.sh` | Validation, infrastructure update, package build, publication |

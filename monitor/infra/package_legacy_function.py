@@ -20,6 +20,8 @@ FILES = (
     "function_app.py",
     "guest_actions.py",
     "host.json",
+    "management.py",
+    "management_auth.py",
     "monitor.py",
     "notifications.py",
     "requirements.txt",

@@ -11,13 +11,12 @@ import getpass
 import json
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
 
-from command_store import CommandStoreError, FileCommandStore, utc_now
-from guest_actions import command_service_name
+from command_store import CommandStoreError, FileCommandStore
+from management import ManagementError, ManagementService
 from monitor import ConfigError, load_config
-from service_config import azure_vm_resource_id, vm_state_key
-from state_store import StateStore, StateStoreError, cleared_all_recovery_state
+from service_config import vm_state_key
+from state_store import StateStore, StateStoreError
 
 
 def main() -> int:
@@ -90,10 +89,12 @@ def main() -> int:
                     "/var/lib/imago-monitor/commands",
                 )
             )
+            management = ManagementService(config, None, None, command_store, owner="local",
+                                           takes_effect="no later than the next local poll")
             if args.command_cmd == "status":
                 print(
                     json.dumps(
-                        command_store.get(args.command_id),
+                        management.command(args.command_id, "GET")["command"],
                         indent=2,
                         sort_keys=True,
                     )
@@ -102,53 +103,25 @@ def main() -> int:
             if args.command_cmd == "list":
                 print(
                     json.dumps(
-                        command_store.list(vm_name=args.vm, limit=args.limit),
+                        management.list_commands(args.vm, args.limit)["commands"],
                         indent=2,
                         sort_keys=True,
                     )
                 )
                 return 0
             if args.command_cmd == "cancel":
-                record = command_store.cancel(args.command_id, utc_now())
+                record = management.command(args.command_id, "DELETE")["command"]
                 print(json.dumps(record, indent=2, sort_keys=True))
                 return 0
 
-            vm_cfg = next(
-                (vm for vm in config["vms"] if vm["name"] == args.vm_name),
-                None,
-            )
-            if vm_cfg is None:
-                raise ConfigError(f"Unknown VM {args.vm_name!r}")
-            if args.action not in vm_cfg.get("allowed_guest_actions", []):
-                raise ConfigError(
-                    f"Action {args.action!r} is not allowed for VM {args.vm_name!r}"
-                )
-            selected_service = command_service_name(
-                args.action,
-                args.service,
-                vm_cfg,
-                config,
-            )
-            requested_at = datetime.now(timezone.utc)
-            expires_at = requested_at + timedelta(
-                seconds=int(
-                    config.get("global", {}).get("command_ttl_seconds", 3600)
-                )
-            )
-            record = command_store.submit(
+            record = management.submit_command(
                 args.vm_name,
-                args.action,
-                vm_resource_id=azure_vm_resource_id(vm_cfg),
-                service_name=selected_service,
-                reason=args.reason,
-                requested_at=requested_at.isoformat().replace("+00:00", "Z"),
-                requested_by=getpass.getuser(),
-                expires_at=expires_at.isoformat().replace("+00:00", "Z"),
-                idempotency_key=args.idempotency_key or str(uuid.uuid4()),
-            )
+                {"action": args.action, "service": args.service, "reason": args.reason},
+                args.idempotency_key or str(uuid.uuid4()), getpass.getuser(),
+            )["command"]
             print(json.dumps(record, indent=2, sort_keys=True))
             return 0
-        except (CommandStoreError, ConfigError, ValueError) as exc:
+        except (CommandStoreError, ConfigError, ManagementError, ValueError) as exc:
             print(f"Command error: {exc}")
             return 2
 
@@ -174,17 +147,12 @@ def main() -> int:
         return 2
 
     if args.cmd == "enable":
-        store.update_vm_state(
-            args.vm_name,
-            permanently_disabled=False,
-            disabled_reason=None,
-            **cleared_all_recovery_state(),
-        )
+        ManagementService(config, None, store, owner="local", takes_effect="next poll").reset(args.vm_name, "enable")
         print(f"Re-enabled auto-start and cleared recovery lockout for {args.vm_name}")
         return 0
 
     if args.cmd in {"unlock-recovery", "reset-attempts"}:
-        store.update_vm_state(args.vm_name, **cleared_all_recovery_state())
+        ManagementService(config, None, store, owner="local", takes_effect="next poll").reset(args.vm_name, "unlock-recovery")
         if args.cmd == "reset-attempts":
             print("Warning: reset-attempts is deprecated; use unlock-recovery")
         print(f"Cleared service recovery lockout for {args.vm_name}")
