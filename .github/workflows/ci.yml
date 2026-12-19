@@ -27,9 +27,14 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.12.3'
+          enable-cache: true
+          cache-dependency-glob: app/uv.lock
       - name: Install locked application dependencies
         working-directory: app
         run: uv sync --frozen
+      - name: Check model bundle manifest parity
+        working-directory: app
+        run: uv run python -m imago.bundles --check
       - name: Test application CPU paths
         working-directory: app
         run: uv run pytest -q --ignore=tests/test_gpu.py
