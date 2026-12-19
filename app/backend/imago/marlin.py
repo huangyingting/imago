@@ -230,6 +230,7 @@ class MarlinFP8Linear(nn.Module):
         super().__init__()
         self.in_features = in_features
         self.out_features = out_features
+        self.input_dtype = scales.dtype
         self.register_buffer("qweight", qweight)
         self.register_buffer("scales", scales)
         self.register_buffer("workspace", workspace)
@@ -239,6 +240,9 @@ class MarlinFP8Linear(nn.Module):
             else None
         )
         self.adapters = adapters or nn.ModuleList()
+
+    def add_adapter(self, adapter: nn.Module) -> None:
+        self.adapters.append(adapter)
 
     @classmethod
     def from_weight(

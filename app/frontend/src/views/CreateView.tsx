@@ -35,6 +35,10 @@ import { StudioWorkbench } from "../features/studio/components/StudioWorkbench";
 import { StudioSettingsOrder } from "../features/studio/components/StudioSettingsOrder";
 import { GenerationControls } from "../features/studio/components/GenerationControls";
 import { WorkflowCanvas } from "../features/studio/components/WorkflowCanvas";
+import {
+  GuidanceCanvas,
+  type GuidanceCanvasMode,
+} from "../features/studio/components/GuidanceCanvas";
 import { Tooltip } from "../components/Tooltip";
 import {
   StudioField as Field,
@@ -1911,9 +1915,18 @@ function CreateViewComponent({
         values: {
           editMode,
           visualRelayMode: "off",
-          editUseSourceSize: latestValuesRef.current.editUseSourceSize ?? true,
-          editResolution: latestValuesRef.current.editResolution || "1024",
-          ...(workflowId === "remove-background" ? { outputFormat: "png" } : {}),
+          editUseSourceSize: true,
+          editResolution: "1024",
+          outputFormat: "png",
+          // Clean starter defaults for edit/cutout: do not inherit heavy 4K upscaling from T2I recipes.
+          enhancementPreset: "base-only",
+          enhancementRevision: "1",
+          tiledRedrawEnabled: false,
+          colorMatchEnabled: false,
+          seedvr2Enabled: false,
+          blendEnabled: false,
+          modelUpscaleEnabled: false,
+          negativePrompt: "",
         },
       });
     } else if (workflowId === "visual-guidance") {
@@ -1921,20 +1934,75 @@ function CreateViewComponent({
         type: "patch-fields",
         values: { editMode: "" },
       });
-      if (structureControlSourceAvailable) {
+      if (styleReferenceAvailable) {
+        setStyleReferenceEnabled(true);
+        setVisualGuidanceSource("off");
+      } else if (structureControlSourceAvailable) {
+        setStyleReferenceEnabled(false);
         setVisualGuidanceSource("reference");
       } else if (generatedVisualRelayModes.length > 0) {
+        setStyleReferenceEnabled(false);
         setVisualGuidanceSource("generated");
         dispatchForm({
           type: "patch-fields",
           values: { visualRelayMode: generatedVisualRelayModes[0].id },
         });
-      } else if (styleReferenceAvailable) {
-        setStyleReferenceEnabled(true);
       }
-      setOpenSettings((current) => new Set(current).add("guidance"));
     }
     setSubmitError(null);
+  };
+
+  const guidanceCanvasMode: GuidanceCanvasMode = styleReferenceEnabled
+    ? "style"
+    : visualGuidanceSource === "reference"
+      ? "depth"
+      : "relay";
+
+  const selectGuidanceCanvasMode = (nextMode: GuidanceCanvasMode) => {
+    if (nextMode === "style") {
+      setVisualGuidanceSource("off");
+      setStructureReference(null);
+      dispatchForm({ type: "patch-fields", values: { visualRelayMode: "off" } });
+      setStyleReferenceMode(true);
+    } else if (nextMode === "depth") {
+      setStyleReferenceEnabled(false);
+      if (!structureControlSourceAvailable) {
+        const compatibleModel = structureControlCapability?.compatible_models?.[0];
+        if (compatibleModel) {
+          setField("model", compatibleModel);
+        }
+      }
+      setVisualGuidanceSource("reference");
+      dispatchForm({ type: "patch-fields", values: { visualRelayMode: "off" } });
+    } else {
+      setStyleReferenceEnabled(false);
+      setStructureReference(null);
+      const activeRelayModes = visualRelayModes.filter(isActiveVisualRelayMode);
+      if (generatedVisualRelayModes.length === 0) {
+        const compatibleModel = activeRelayModes.find((m) => m.compatible_models?.length)?.compatible_models?.[0];
+        if (compatibleModel) {
+          setField("model", compatibleModel);
+        }
+      }
+      setVisualGuidanceSource("generated");
+      const modeId = generatedVisualRelayModes[0]?.id ?? activeRelayModes[0]?.id ?? "fast";
+      dispatchForm({ type: "patch-fields", values: { visualRelayMode: modeId } });
+    }
+    setSubmitError(null);
+  };
+
+  const uploadStyleFile = async (file: File) => {
+    const fakeEvent = {
+      currentTarget: { files: [file], value: "" },
+    } as unknown as ChangeEvent<HTMLInputElement>;
+    await uploadStyleReference(fakeEvent);
+  };
+
+  const uploadDepthFile = async (file: File) => {
+    const fakeEvent = {
+      currentTarget: { files: [file], value: "" },
+    } as unknown as ChangeEvent<HTMLInputElement>;
+    await uploadStructureReference(fakeEvent);
   };
 
   const recipeDraft = (
@@ -2898,6 +2966,42 @@ function CreateViewComponent({
             </div>
           )}
 
+          {activeWorkflowId === "visual-guidance" && (
+            <GuidanceCanvas
+              mode={guidanceCanvasMode}
+              styleAvailable={styleReferenceAvailable}
+              depthAvailable={structureControlCapability?.available === true}
+              relayAvailable={visualRelayModes.some(isActiveVisualRelayMode)}
+              onModeChange={selectGuidanceCanvasMode}
+              styleReferences={styleReferences}
+              styleUploadBusy={styleReferenceUploadBusy}
+              styleError={styleReferenceError}
+              onAddStyleReference={(file) => void uploadStyleFile(file)}
+              onRemoveStyleReference={removeStyleReference}
+              onSwapStyleReferences={swapStyleReferences}
+              depthReference={structureReference}
+              depthUploadBusy={structureUploadBusy}
+              depthError={structureError}
+              depthMode={values.structureControlMode}
+              depthModes={structureControlModes}
+              depthStrength={values.structureControlStrength}
+              onUploadDepthReference={(file) => void uploadDepthFile(file)}
+              onRemoveDepthReference={removeStructureReference}
+              onDepthModeChange={(mode) => setField("structureControlMode", mode)}
+              onDepthStrengthChange={(value) => setField("structureControlStrength", value)}
+              relayMode={values.visualRelayMode}
+              relayModes={generatedVisualRelayModes}
+              sourcePreset={values.visualRelaySourcePreset}
+              targetPreset={values.visualRelayTargetPreset}
+              sourcePresets={visualRelayPresets?.source ?? []}
+              targetPresets={visualRelayPresets?.target ?? []}
+              onRelayModeChange={(mode) => setField("visualRelayMode", mode)}
+              onSourcePresetChange={(presetId) => selectVisualRelayPreset("source", presetId)}
+              onTargetPresetChange={(presetId) => selectVisualRelayPreset("target", presetId)}
+              text={c}
+            />
+          )}
+
           {values.editMode && (
             <WorkflowCanvas
               mode={values.editMode}
@@ -3214,6 +3318,7 @@ function CreateViewComponent({
           <footer className="composer__footer">
             <div className="composer__submit">
               <div className="composer__primary-actions">
+                {activeWorkflowId !== "remove-background" && (
                 <button
                   type="button"
                   className="button button--secondary button--describe"
@@ -3234,7 +3339,8 @@ function CreateViewComponent({
                   )}
                   {c("Describe image")}
                 </button>
-                {!queueEachLine && (
+                )}
+                {!queueEachLine && activeWorkflowId !== "remove-background" && (
                   <div
                     id="generation-repeat"
                     className="segmented segmented--tight generation-repeat"
@@ -3292,11 +3398,17 @@ function CreateViewComponent({
                               promptQueue.prompts.length.toLocaleString(locale),
                           },
                         )
-                    : repeatCount > 1
-                      ? c("Generate ×{count}", { count: repeatCount })
-                      : draftOnly
-                        ? c("Generate draft")
-                        : c("Generate")}
+                    : activeWorkflowId === "remove-background"
+                      ? c("Remove background")
+                      : repeatCount > 1
+                        ? c("Generate ×{count}", { count: repeatCount })
+                        : draftOnly
+                          ? c("Generate draft")
+                          : activeWorkflowId === "image-edit"
+                            ? c("Apply edit")
+                            : activeWorkflowId === "visual-guidance"
+                              ? c("Generate guided")
+                              : c("Generate")}
                 </button>
               </div>
             </div>
@@ -3379,6 +3491,7 @@ function CreateViewComponent({
                   onBlur={touch}
                   errorFor={displayedError}
                   framing={
+                    values.editMode && values.editUseSourceSize ? undefined : (
                     <Field
                       id="size-preset"
                       label={c("Framing")}
@@ -3407,6 +3520,7 @@ function CreateViewComponent({
                         </p>
                       )}
                     </Field>
+                    )
                   }
                   text={c}
                 />
@@ -4514,7 +4628,13 @@ function CreateViewComponent({
               )}
 
               </>}
-              {cfgAvailable && activeWorkflowId !== "remove-background" && <SettingsSection
+              {cfgAvailable &&
+                activeWorkflowId !== "remove-background" &&
+                !(
+                  activeWorkflowId === "image-edit" &&
+                  (Number(values.cfg) || 1) <= 1 &&
+                  !values.negativePrompt.trim()
+                ) && <SettingsSection
                 id="settings-negative"
                 title={c("Negative prompt")}
                 summary={`${c(values.negativePrompt.trim() ? "Prompt set" : "No negative prompt")} · ${guidanceSummary}`}

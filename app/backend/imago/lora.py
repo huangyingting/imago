@@ -116,11 +116,18 @@ def apply_lora(
         return 0
 
     params = dict(model.named_parameters())
+    quantized_modules = {
+        mod_name: mod
+        for mod_name, mod in model.named_modules()
+        if mod_name and hasattr(mod, "add_adapter") and hasattr(mod, "input_dtype")
+    }
     legacy_targets: dict[str, str] = {}
     for name in params:
         if name.endswith(".weight"):
             base = name.removesuffix(".weight")
             legacy_targets[f"lora_unet_{base.replace('.', '_')}"] = base
+    for base in quantized_modules:
+        legacy_targets[f"lora_unet_{base.replace('.', '_')}"] = base
     patched = 0
     unmatched: list[str] = []
 
@@ -142,10 +149,10 @@ def apply_lora(
         is_lokr = "W1" in tensors and "W2" in tensors
         if not is_lora and not is_lokr:
             continue
-        if name not in params:
+        quant_module = quantized_modules.get(base)
+        if name not in params and quant_module is None:
             unmatched.append(name)
             continue
-        weight = params[name]
         alpha = 1.0
         if is_lora and "alpha" in tensors:
             alpha = (
@@ -154,12 +161,56 @@ def apply_lora(
             )
         from .quantization import (
             FLOAT8_DTYPES,
+            KroneckerAdapter,
+            LowRankAdapter,
             add_kronecker_adapter,
             add_low_rank_adapter,
         )
 
         if runtime_gate is not None and is_lokr:
             raise RuntimeError("runtime-gated LoKR adapters are not supported")
+        if quant_module is not None:
+            expected = (quant_module.out_features, quant_module.in_features)
+            ref = next(iter(quant_module.buffers()), None)
+            if ref is None:
+                ref = next(iter(quant_module.parameters()))
+            device = ref.device
+            dtype = quant_module.input_dtype
+            if is_lokr:
+                w1, w2 = tensors["W1"], tensors["W2"]
+                actual = (
+                    (w1.shape[0] * w2.shape[0], w1.shape[1] * w2.shape[1])
+                    if w1.ndim == w2.ndim == 2
+                    else None
+                )
+                if actual != expected:
+                    raise ValueError(
+                        f"LoKR produced shape {actual} for weight {expected}"
+                    )
+                quant_module.add_adapter(
+                    KroneckerAdapter(w1, w2, strength * alpha, dtype, device)
+                )
+            else:
+                down, up = tensors["A"], tensors["B"]
+                actual = (up.shape[0], down.shape[1])
+                if actual != expected or down.shape[0] != up.shape[1]:
+                    raise ValueError(
+                        f"LoRA target {base!r} produced shape {actual} for weight {expected}"
+                    )
+                quant_module.add_adapter(
+                    LowRankAdapter(
+                        down,
+                        up,
+                        strength * alpha,
+                        dtype,
+                        device,
+                        adapter_id=adapter_id,
+                        gate=runtime_gate,
+                    )
+                )
+            patched += 1
+            continue
+        weight = params[name]
         if runtime_gate is not None:
             module = model.get_submodule(base)
             if not isinstance(module, torch.nn.Linear):
