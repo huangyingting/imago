@@ -29,7 +29,7 @@ UNIT = Path("/etc/systemd/system/unified-monitor-gateway.service")
 CREDENTIAL = "/etc/krea2-monitor/queue-stop-function-key.cred"
 PYTHON = str(INSTALL / "venv/bin/python")
 SOCKET = "/run/unified-monitor-gateway/control.sock"
-FUNCTION = "https://krea2-monitor.azurewebsites.net/api"
+FUNCTION = "https://imago-monitor.azurewebsites.net/api"
 
 
 def run(command: list[str], **kwargs):

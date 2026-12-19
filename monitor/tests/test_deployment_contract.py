@@ -29,6 +29,13 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertIn("/etc/imago-monitor/secrets.env", service)
         self.assertIn("/etc/imago-monitor/config.yaml", (monitor / "queue_stop" / "watch.py").read_text())
 
+    def test_current_gateway_and_installer_target_the_renamed_function(self):
+        monitor = ROOT / "monitor"
+        for name in ("systemd/unified-monitor-gateway.service", "infra/install_legacy_unified.py"):
+            text = (monitor / name).read_text()
+            self.assertIn("https://imago-monitor.azurewebsites.net/api", text)
+            self.assertNotIn("https://krea2-monitor.azurewebsites.net/api", text)
+
 
 if __name__ == "__main__":
     unittest.main()

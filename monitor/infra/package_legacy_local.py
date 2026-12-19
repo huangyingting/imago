@@ -29,6 +29,8 @@ FILES = (
 
 
 def adapted_watcher(source: str) -> str:
+    source = source.replace("https://krea2-monitor.azurewebsites.net/api/v1/vms",
+                            "https://imago-monitor.azurewebsites.net/api/v1/vms")
     marker = '        if "krea2pipe" in (vm.get("services") or []):'
     adapted_marker = '        if vm.get("monitor_service", True) and "krea2pipe" in (vm.get("services") or []):'
     automatic_marker = '        if automatic or vm.get("monitor_service", True) and "krea2pipe" in (vm.get("services") or []):'
