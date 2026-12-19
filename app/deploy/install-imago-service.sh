@@ -21,8 +21,9 @@ SERVICE_DRIVER="/usr/local/libexec/imago-service"
 DEPLOY_LOCK="/run/lock/imago-deploy.lock"
 DEPLOY_MARKER="/run/imago-deploying"
 DEPLOY_MARKER_TEMP="${DEPLOY_MARKER}.new"
-DEPLOY_BACKUP="${APP_HOME}/.imago-deploy-rollback"
-TRANSACTION_JOURNAL="${APP_HOME}/.imago-deploy-transaction"
+DEPLOY_STATE_DIR="/var/lib/imago-deploy"
+DEPLOY_BACKUP="${DEPLOY_STATE_DIR}/rollback"
+TRANSACTION_JOURNAL="${DEPLOY_STATE_DIR}/transaction"
 TRANSACTION_JOURNAL_TEMP="${TRANSACTION_JOURNAL}.new"
 CURRENT_LINK_NEXT="${RUNTIME_DIR}/.current.next"
 SUBMITTED_QUEUE_NAME=".imago-submitted-job-queue.sqlite3"
@@ -131,7 +132,11 @@ rollback_deployment() {
     fi
 
     if [[ -f "${DEPLOY_BACKUP}/had-config" ]]; then
-        cp -a "${DEPLOY_BACKUP}/imago.toml" "${CONFIG_PATH}" \
+        if [[ -L "${CONFIG_PATH}" ]]; then
+            rm -f -- "${CONFIG_PATH}" || rollback_failed=1
+        fi
+        install -m 0640 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+            "${DEPLOY_BACKUP}/imago.toml" "${CONFIG_PATH}" \
             || rollback_failed=1
     else
         rm -f -- "${CONFIG_PATH}" || rollback_failed=1
@@ -241,7 +246,7 @@ mark_transaction_state() {
     esac
     if [[ "${name}" == "transaction-active" ]]; then
         mode=0644
-        parent="${APP_HOME}"
+        parent="${DEPLOY_STATE_DIR}"
         target="${TRANSACTION_JOURNAL}"
         temporary="${TRANSACTION_JOURNAL_TEMP}"
     fi
@@ -262,7 +267,7 @@ clear_transaction_journal() {
     sync || return 1
     rm -f -- "${TRANSACTION_JOURNAL}" "${TRANSACTION_JOURNAL_TEMP}" \
         || return 1
-    if sync -f "${APP_HOME}"; then
+    if sync -f "${DEPLOY_STATE_DIR}"; then
         return 0
     fi
 
@@ -274,7 +279,7 @@ clear_transaction_journal() {
     sync -f "${TRANSACTION_JOURNAL_TEMP}" || return 1
     mv -f -- "${TRANSACTION_JOURNAL_TEMP}" "${TRANSACTION_JOURNAL}" \
         || return 1
-    sync -f "${APP_HOME}" || return 1
+    sync -f "${DEPLOY_STATE_DIR}" || return 1
     return 1
 }
 
@@ -729,6 +734,7 @@ restore_queue_state() {
 
     [[ -f "${backup_dir}/state-dir" ]] || return 0
     state_dir="$(cat "${backup_dir}/state-dir")"
+    require_approved_runtime_path "rollback state-dir" "${state_dir}" || return 1
     if [[ ! -d "${state_dir}" ]]; then
         install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
             "${state_dir}" || return 1
@@ -762,7 +768,7 @@ restore_queue_state() {
 
 snapshot_existing_installation() {
     clear_fixed_tree "${DEPLOY_BACKUP}"
-    install -d -m 0750 -o root -g "${SERVICE_GROUP}" "${DEPLOY_BACKUP}"
+    install -d -m 0700 -o root -g root "${DEPLOY_BACKUP}"
 
     if [[ -L "${CURRENT_LINK}" ]]; then
         : >"${DEPLOY_BACKUP}/had-current-link"
@@ -986,6 +992,14 @@ getent passwd "${SERVICE_USER}" >/dev/null || fail \
     "Required service user does not exist: ${SERVICE_USER}"
 SERVICE_GROUP="$(id -gn "${SERVICE_USER}")"
 
+if [[ ! -e "${DEPLOY_STATE_DIR}" ]]; then
+    install -d -m 0750 -o root -g "${SERVICE_GROUP}" "${DEPLOY_STATE_DIR}"
+elif [[ ! -d "${DEPLOY_STATE_DIR}" || -L "${DEPLOY_STATE_DIR}" ]]; then
+    fail "${DEPLOY_STATE_DIR} must be a real directory."
+else
+    chown root:"${SERVICE_GROUP}" "${DEPLOY_STATE_DIR}"
+    chmod 0750 "${DEPLOY_STATE_DIR}"
+fi
 if [[ ! -e "${APP_HOME}" ]]; then
     install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" "${APP_HOME}"
 elif [[ ! -d "${APP_HOME}" || -L "${APP_HOME}" ]]; then
@@ -1057,7 +1071,7 @@ if [[ -n "${UV_SOURCE}" ]]; then
 else
     [[ "${UV_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail \
         "UV_VERSION must be a stable semantic version such as 0.12.3"
-    UV_INSTALLER="${RUNTIME_DIR}/.uv-installer-${UV_VERSION}.sh"
+    UV_INSTALLER="${DEPLOY_STATE_DIR}/.uv-installer-${UV_VERSION}.sh"
     rm -f -- "${UV_INSTALLER}"
     UV_INSTALLER_URL="https://astral.sh/uv/${UV_VERSION}/install.sh"
     if command -v curl >/dev/null; then

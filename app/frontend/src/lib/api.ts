@@ -527,7 +527,12 @@ export const api = {
   },
 
   pauseSource(paused: boolean, signal?: AbortSignal): Promise<{source_paused:boolean}> {
-    return requestJson(`/v1/source/${paused ? "pause" : "resume"}`, {method:"POST", signal});
+    return requestJson(`/v1/source/${paused ? "pause" : "resume"}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      signal,
+    });
   },
 
   async cancelJob(id: string, signal?: AbortSignal): Promise<void> {
@@ -597,7 +602,11 @@ export const api = {
   ): Promise<ImageDescriptionResponse> {
     return requestJson(
       `/v1/images/${encodeURIComponent(id)}/describe`,
-      { method: "POST", signal },
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal,
+      },
     );
   },
 

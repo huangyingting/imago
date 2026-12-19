@@ -323,12 +323,22 @@ def pending_jobs(config: QueueConfig, now: datetime) -> list[dict[str, Any]]:
 
 def chown_tree(path: Path, user: str) -> None:
     account = pwd.getpwnam(user)
-    for current, directories, files in os.walk(path):
-        os.chown(current, account.pw_uid, account.pw_gid)
-        for name in directories:
-            os.chown(Path(current) / name, account.pw_uid, account.pw_gid)
+    if path.is_symlink():
+        raise pipeline.PipelineError(f"refusing to chown symlinked workspace: {path}")
+    os.chown(path, account.pw_uid, account.pw_gid, follow_symlinks=False)
+    for current, directories, files in os.walk(path, followlinks=False):
+        current_path = Path(current)
+        os.chown(current_path, account.pw_uid, account.pw_gid, follow_symlinks=False)
+        for name in list(directories):
+            entry = current_path / name
+            if entry.is_symlink():
+                raise pipeline.PipelineError(f"symlink not allowed in training workspace: {entry}")
+            os.chown(entry, account.pw_uid, account.pw_gid, follow_symlinks=False)
         for name in files:
-            os.chown(Path(current) / name, account.pw_uid, account.pw_gid)
+            entry = current_path / name
+            if entry.is_symlink():
+                raise pipeline.PipelineError(f"symlink not allowed in training workspace: {entry}")
+            os.chown(entry, account.pw_uid, account.pw_gid, follow_symlinks=False)
 
 
 def copy_sources(
@@ -399,28 +409,41 @@ def copy_curated_dataset(workspace: Path, trigger: str) -> None:
         )
 
 
+def _safe_workspace_target(path: Path, workspace: Path) -> bool:
+    if path.is_symlink():
+        return False
+    try:
+        resolved = path.resolve(strict=False)
+        ws = workspace.resolve(strict=False)
+    except OSError:
+        return False
+    return resolved != ws and resolved.is_relative_to(ws)
+
+
 def completed_project_cleanup(project: pipeline.Config) -> dict[str, Any]:
     removed: list[str] = []
     warnings: list[str] = []
+    workspace = project.workspace
     for path in (
         project.onetrainer_workspace / "backup",
         project.cache / "onetrainer",
     ):
         try:
-            if path.is_dir():
+            if path.is_dir() and _safe_workspace_target(path, workspace):
                 shutil.rmtree(path)
                 removed.append(str(path))
         except OSError as exc:
             warnings.append(f"{path}: {exc}")
     recommended = project.output / f"{project.name}-recommended.safetensors"
-    for path in sorted(project.output.glob("*.safetensors")):
-        if path == recommended:
-            continue
-        try:
-            path.unlink()
-            removed.append(str(path))
-        except OSError as exc:
-            warnings.append(f"{path}: {exc}")
+    if project.output.is_dir() and _safe_workspace_target(project.output, workspace):
+        for path in sorted(project.output.glob("*.safetensors")):
+            if path == recommended or not _safe_workspace_target(path, workspace):
+                continue
+            try:
+                path.unlink()
+                removed.append(str(path))
+            except OSError as exc:
+                warnings.append(f"{path}: {exc}")
     return {"removed": removed, "warnings": warnings, "completed_at": utc_now()}
 
 
@@ -430,7 +453,14 @@ def run_as(user: str, command: list[str], *, log: Path) -> None:
     if os.geteuid() != account.pw_uid:
         prefix = ["runuser", "--user", user, "--"]
     log.parent.mkdir(parents=True, exist_ok=True)
-    with log.open("a", encoding="utf-8") as handle:
+    if log.is_symlink():
+        raise pipeline.PipelineError(f"refusing to write symlinked log file: {log}")
+    fd = os.open(
+        log,
+        os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,
+        0o644,
+    )
+    with os.fdopen(fd, "a", encoding="utf-8") as handle:
         process = subprocess.Popen(
             [*prefix, *command],
             stdout=handle,
