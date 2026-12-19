@@ -988,9 +988,55 @@ class SourceQueue:
         last_line = b""
         occurrences: Counter[bytes] = Counter()
         rows: list[PromptRow] = []
+        parsed_prompts: list[tuple[Prompt, bytes, int, int, int]] = []
         profile_name: str | None = None
         profile_revision: int | None = None
         found_prompt = False
+        # Parse and hash the file outside SQLite's write transaction so large
+        # or slow prompt files never block render-worker completion commits.
+        with file.open("rb") as fh:
+            for line_count, raw in enumerate(fh, start=1):
+                byte_length = len(raw)
+                last_line = raw
+                tail = (tail + raw)[-self._TAIL_BYTES:]
+                content_hash = self._extend_content_hash(content_hash, raw)
+                text = _normalize_prompt_text(raw)
+                profile = _parse_profile_directive(file, line_count, text)
+                if profile is not None:
+                    if found_prompt:
+                        raise ValueError(
+                            f"{file}:{line_count}: imago-profile must "
+                            "appear before the first prompt"
+                        )
+                    if profile_name is not None:
+                        raise ValueError(
+                            f"{file}:{line_count}: duplicate "
+                            "imago-profile directive"
+                        )
+                    profile_name, profile_revision = profile
+                elif text and not text.startswith("#"):
+                    found_prompt = True
+                    text_hash = self._text_hash(text)
+                    occurrences[text_hash] += 1
+                    parsed_prompts.append(
+                        (
+                            Prompt(
+                                file,
+                                line_count,
+                                text,
+                                profile_name=profile_name,
+                                profile_revision=profile_revision,
+                            ),
+                            text_hash,
+                            occurrences[text_hash],
+                            byte_offset,
+                            byte_length,
+                        )
+                    )
+                byte_offset += byte_length
+        after = file.stat()
+        if self._snapshot(before) != self._snapshot(after):
+            raise _FileChangedDuringIndex(file_string)
         with self._db:
             stored = (
                 stored
@@ -1004,54 +1050,21 @@ class SourceQueue:
                 "WHERE source_id = ? AND file_id = ?",
                 (self.source_id, file_id),
             )
-            with file.open("rb") as fh:
-                for line_count, raw in enumerate(fh, start=1):
-                    byte_length = len(raw)
-                    last_line = raw
-                    tail = (tail + raw)[-self._TAIL_BYTES:]
-                    content_hash = self._extend_content_hash(content_hash, raw)
-                    text = _normalize_prompt_text(raw)
-                    profile = _parse_profile_directive(file, line_count, text)
-                    if profile is not None:
-                        if found_prompt:
-                            raise ValueError(
-                                f"{file}:{line_count}: imago-profile must "
-                                "appear before the first prompt"
-                            )
-                        if profile_name is not None:
-                            raise ValueError(
-                                f"{file}:{line_count}: duplicate "
-                                "imago-profile directive"
-                            )
-                        profile_name, profile_revision = profile
-                    elif text and not text.startswith("#"):
-                        found_prompt = True
-                        text_hash = self._text_hash(text)
-                        occurrences[text_hash] += 1
-                        rows.append(
-                            self._prompt_row(
-                                Prompt(
-                                    file,
-                                    line_count,
-                                    text,
-                                    profile_name=profile_name,
-                                    profile_revision=profile_revision,
-                                ),
-                                file_id,
-                                file_key,
-                                text_hash,
-                                occurrences[text_hash],
-                                byte_offset,
-                                byte_length,
-                            )
-                        )
-                        if len(rows) >= self._INSERT_BATCH:
-                            self._record_prompt_rows(rows)
-                    byte_offset += byte_length
+            for prompt, text_hash, occ, offset, length in parsed_prompts:
+                rows.append(
+                    self._prompt_row(
+                        prompt,
+                        file_id,
+                        file_key,
+                        text_hash,
+                        occ,
+                        offset,
+                        length,
+                    )
+                )
+                if len(rows) >= self._INSERT_BATCH:
+                    self._record_prompt_rows(rows)
             self._record_prompt_rows(rows)
-            after = file.stat()
-            if self._snapshot(before) != self._snapshot(after):
-                raise _FileChangedDuringIndex(file_string)
             self._db.execute(
                 "DELETE FROM source_prompts "
                 "WHERE source_id = ? AND file_id = ? AND active = 0",
