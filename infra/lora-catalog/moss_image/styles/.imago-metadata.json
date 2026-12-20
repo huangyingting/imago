@@ -60,27 +60,6 @@
       }
     },
     {
-      "id": "moss-oblivion-cgi",
-      "trigger_words": [
-        "oblivioncgi style, 3d render, cgi,"
-      ],
-      "trigger_policy": "required_one",
-      "guidance": "Use strength 0.6 to 1.0 for dramatic game-CGI lighting, rich surface shaders, and cinematic staging on MOSS-Image.",
-      "source": {
-        "url": "https://civitai.com/models/2543841?modelVersionId=3415950",
-        "sha256": "f48d83e05d8989cb7ef3b3888d8ebba1d7d87afb27fadf5dc66cab3a06910e2d",
-        "original_filename": "OblivionCGI.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "Oblivion 电影感 CGI（MOSS）",
-          "description": "适用于 MOSS-Image 的游戏 CGI 光影与精致材质风格。",
-          "category": "插画",
-          "guidance": "建议强度 0.6 至 1.0，搭配触发词呈现电影级 CGI 渲染光影与材质细节。"
-        }
-      }
-    },
-    {
       "id": "moss-wanimal-style",
       "trigger_words": [],
       "guidance": "Use strength 0.6 to 1.0 for low-light editorial photography with cool shadows and warm practical lights on MOSS-Image; intended only for adult workflows.",
