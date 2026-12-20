@@ -10,12 +10,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "steps", "seed", "sampler", "scheduler", "cfg", "editMode", "editSource", "editReferences", "editMask", "editStrength", "editResolution", "editUseSourceSize",
     ],
   },
-  {
-    group: "guidance",
-    id: "settings-guidance",
-    fields: ["structureControl", "structureControlType", "structureControlMode", "structureControlStrength", "visualRelayMode", "visualRelaySourcePreset", "visualRelaySourcePrefix", "visualRelayTargetPreset", "visualRelayTargetPrefix"],
-  },
-  { group: "style", id: "settings-style", fields: ["styleReference", "loras"] },
+  { group: "style", id: "settings-style", fields: ["loras"] },
   { group: "character", id: "settings-character", fields: ["loras"] },
   { group: "human", id: "settings-human", fields: ["loras"] },
   { group: "image", id: "settings-image", fields: ["loras"] },

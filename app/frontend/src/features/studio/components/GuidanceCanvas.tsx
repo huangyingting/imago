@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { ArrowLeftRight, Compass, Layers, Palette, Upload, X } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, Compass, Layers, LoaderCircle, Palette, Upload, X } from "lucide-react";
 
 import { Select } from "../../../components/Select";
+import { MAX_VISUAL_RELAY_PREFIX_LENGTH } from "../../../lib/generation";
 import type {
   IdentityReference,
   StructureControlMode,
@@ -20,32 +21,45 @@ interface GuidanceCanvasProps {
   onModeChange: (mode: GuidanceCanvasMode) => void;
   // Style reference state
   styleReferences: IdentityReference[];
+  unavailableStyleReferenceIds?: ReadonlySet<string>;
   styleUploadBusy: boolean;
   styleError?: string;
-  onAddStyleReference: (file: File) => void;
+  onAddStyleReference: (file: File, replaceIndex?: number) => void;
   onRemoveStyleReference: (index: number) => void;
   onSwapStyleReferences: () => void;
+  onStylePreviewAvailability?: (id: string, available: boolean) => void;
   // Depth structure control state
   depthReference: IdentityReference | null;
   depthUploadBusy: boolean;
   depthError?: string;
   depthMode: StructureControlMode;
-  depthModes: Array<{ id: StructureControlMode; label: string }>;
+  depthModes: Array<{ id: StructureControlMode; label: string; description?: string }>;
   depthStrength: string;
+  depthStrengthError?: string;
+  depthMinStrength?: number;
+  depthMaxStrength?: number;
   onUploadDepthReference: (file: File) => void;
   onRemoveDepthReference: () => void;
   onDepthModeChange: (mode: StructureControlMode) => void;
   onDepthStrengthChange: (value: string) => void;
   // Visual relay state
   relayMode: VisualRelayMode;
-  relayModes: Array<{ id: Exclude<VisualRelayMode, "off">; label: string }>;
+  relayModes: Array<{ id: Exclude<VisualRelayMode, "off">; label: string; description?: string }>;
   sourcePreset: string;
   targetPreset: string;
+  sourcePrefix: string;
+  targetPrefix: string;
+  sourcePrefixError?: string;
+  targetPrefixError?: string;
   sourcePresets: VisualRelayPresetOption[];
   targetPresets: VisualRelayPresetOption[];
   onRelayModeChange: (mode: Exclude<VisualRelayMode, "off">) => void;
   onSourcePresetChange: (presetId: string) => void;
   onTargetPresetChange: (presetId: string) => void;
+  onSourcePrefixChange: (value: string) => void;
+  onTargetPrefixChange: (value: string) => void;
+  onBlurSourcePrefix?: () => void;
+  onBlurTargetPrefix?: () => void;
   text: ComposerTranslate;
 }
 
@@ -56,17 +70,22 @@ export function GuidanceCanvas({
   relayAvailable,
   onModeChange,
   styleReferences,
+  unavailableStyleReferenceIds,
   styleUploadBusy,
   styleError,
   onAddStyleReference,
   onRemoveStyleReference,
   onSwapStyleReferences,
+  onStylePreviewAvailability,
   depthReference,
   depthUploadBusy,
   depthError,
   depthMode,
   depthModes,
   depthStrength,
+  depthStrengthError,
+  depthMinStrength = 0.05,
+  depthMaxStrength = 2,
   onUploadDepthReference,
   onRemoveDepthReference,
   onDepthModeChange,
@@ -75,14 +94,28 @@ export function GuidanceCanvas({
   relayModes,
   sourcePreset,
   targetPreset,
+  sourcePrefix,
+  targetPrefix,
+  sourcePrefixError,
+  targetPrefixError,
   sourcePresets,
   targetPresets,
   onRelayModeChange,
   onSourcePresetChange,
   onTargetPresetChange,
+  onSourcePrefixChange,
+  onTargetPrefixChange,
+  onBlurSourcePrefix,
+  onBlurTargetPrefix,
   text: c,
 }: GuidanceCanvasProps) {
   const [dragActive, setDragActive] = useState(false);
+  const [prefixesOpen, setPrefixesOpen] = useState(false);
+  const showPrefixes =
+    prefixesOpen ||
+    sourcePreset === "custom" ||
+    targetPreset === "custom" ||
+    Boolean(sourcePrefixError || targetPrefixError);
 
   const handleDrop = (event: React.DragEvent<HTMLElement>) => {
     event.preventDefault();
@@ -109,6 +142,11 @@ export function GuidanceCanvas({
       ? [{ id: "relay" as const, label: c("Two-stage"), icon: <Layers size={13} aria-hidden="true" /> }]
       : []),
   ];
+
+  const numericDepthStrength = Number(depthStrength);
+  const strengthLabel = Number.isFinite(numericDepthStrength)
+    ? numericDepthStrength.toFixed(2)
+    : "—";
 
   return (
     <section
@@ -142,6 +180,7 @@ export function GuidanceCanvas({
                 type="button"
                 className={`segmented__option ${mode === tab.id ? "is-active" : ""}`}
                 aria-pressed={mode === tab.id}
+                disabled={styleUploadBusy || depthUploadBusy}
                 onClick={() => onModeChange(tab.id)}
               >
                 {tab.label}
@@ -153,6 +192,11 @@ export function GuidanceCanvas({
 
       {mode === "style" && (
         <>
+          <p className="field__hint">
+            {c(
+              "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.",
+            )}
+          </p>
           {styleError && (
             <p className="workflow-canvas__error" role="alert">
               {styleError}
@@ -164,30 +208,71 @@ export function GuidanceCanvas({
                 <div className="workflow-canvas__card" key={`${ref.id}-${index}`}>
                   <img
                     src={ref.thumbnail_url ?? ref.url}
+                    onLoad={() => onStylePreviewAvailability?.(ref.id, true)}
+                    onError={(event) => {
+                      if (
+                        ref.thumbnail_url &&
+                        event.currentTarget.dataset.fallback !== "source"
+                      ) {
+                        event.currentTarget.dataset.fallback = "source";
+                        event.currentTarget.src = ref.url;
+                        return;
+                      }
+                      onStylePreviewAvailability?.(ref.id, false);
+                    }}
                     alt={c("Style reference {number} preview", { number: index + 1 })}
                   />
                   <div className="workflow-canvas__card-meta">
-                    <strong>{c("Reference {number}", { number: index + 1 })}</strong>
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label={c("Remove")}
-                      onClick={() => onRemoveStyleReference(index)}
-                    >
-                      <X size={13} aria-hidden="true" />
-                    </button>
+                    <strong>
+                      {unavailableStyleReferenceIds?.has(ref.id)
+                        ? c("Reference unavailable · replace or remove")
+                        : ref.width && ref.height
+                          ? `${ref.width} × ${ref.height}`
+                          : c("Reference {number}", { number: index + 1 })}
+                    </strong>
+                    <div className="workflow-canvas__card-actions">
+                      <label className="workflow-canvas__action-chip">
+                        <span>{c("Replace")}</span>
+                        <input
+                          className="sr-only"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={styleUploadBusy}
+                          onChange={(event) => {
+                            const f = event.target.files?.[0];
+                            if (f) onAddStyleReference(f, index);
+                            event.target.value = "";
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        disabled={styleUploadBusy}
+                        aria-label={c("Remove style reference {number}", { number: index + 1 })}
+                        onClick={() => onRemoveStyleReference(index)}
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
               {styleReferences.length < 2 && (
                 <label className="workflow-canvas__card workflow-canvas__card--add">
-                  <Upload size={16} aria-hidden="true" />
-                  <span>{styleUploadBusy ? c("Uploading…") : c("Add second reference")}</span>
+                  {styleUploadBusy ? (
+                    <LoaderCircle className="spin" size={16} aria-hidden="true" />
+                  ) : (
+                    <Upload size={16} aria-hidden="true" />
+                  )}
+                  <span>{styleUploadBusy ? c("Uploading reference…") : c("Add second reference")}</span>
                   <input
+                    id="style-reference-add"
                     className="sr-only"
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     disabled={styleUploadBusy}
+                    aria-invalid={Boolean(styleError)}
                     onChange={(event) => {
                       const f = event.target.files?.[0];
                       if (f) onAddStyleReference(f);
@@ -199,13 +284,23 @@ export function GuidanceCanvas({
             </div>
           ) : (
             <label className="workflow-canvas__dropzone workflow-canvas__dropzone--compact">
-              <Upload size={17} aria-hidden="true" />
-              <span>{c("Add one or two Style Reference images.")}</span>
+              {styleUploadBusy ? (
+                <LoaderCircle className="spin" size={17} aria-hidden="true" />
+              ) : (
+                <Upload size={17} aria-hidden="true" />
+              )}
+              <span>
+                {styleUploadBusy
+                  ? c("Uploading reference…")
+                  : c("Add one or two Style Reference images.")}
+              </span>
               <input
+                id="style-reference-add"
                 className="sr-only"
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
                 disabled={styleUploadBusy}
+                aria-invalid={Boolean(styleError)}
                 onChange={(event) => {
                   const f = event.target.files?.[0];
                   if (f) onAddStyleReference(f);
@@ -219,6 +314,7 @@ export function GuidanceCanvas({
               <button
                 type="button"
                 className="workflow-canvas__action-chip"
+                disabled={styleUploadBusy}
                 onClick={onSwapStyleReferences}
               >
                 <ArrowLeftRight size={13} aria-hidden="true" />
@@ -244,27 +340,58 @@ export function GuidanceCanvas({
                   alt={c("Structure reference preview")}
                 />
                 <div className="workflow-canvas__card-meta">
-                  <strong>{c("Depth")}</strong>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={c("Remove structure reference")}
-                    onClick={onRemoveDepthReference}
-                  >
-                    <X size={13} aria-hidden="true" />
-                  </button>
+                  <strong>
+                    {depthReference.width && depthReference.height
+                      ? `${depthReference.width} × ${depthReference.height}`
+                      : c("Depth")}
+                  </strong>
+                  <div className="workflow-canvas__card-actions">
+                    <label className="workflow-canvas__action-chip">
+                      <span>{c("Replace")}</span>
+                      <input
+                        className="sr-only"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        disabled={depthUploadBusy}
+                        onChange={(event) => {
+                          const f = event.target.files?.[0];
+                          if (f) onUploadDepthReference(f);
+                          event.target.value = "";
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      disabled={depthUploadBusy}
+                      aria-label={c("Remove structure reference")}
+                      onClick={onRemoveDepthReference}
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
           ) : (
             <label className="workflow-canvas__dropzone workflow-canvas__dropzone--compact">
-              <Upload size={17} aria-hidden="true" />
-              <span>{c("Depth keeps the reference layout and pose while your prompt controls the new image. Use one reference at a time.")}</span>
+              {depthUploadBusy ? (
+                <LoaderCircle className="spin" size={17} aria-hidden="true" />
+              ) : (
+                <Upload size={17} aria-hidden="true" />
+              )}
+              <span>
+                {depthUploadBusy
+                  ? c("Uploading reference…")
+                  : c("Depth keeps the reference layout and pose while your prompt controls the new image. Use one reference at a time.")}
+              </span>
               <input
+                id="structure-reference"
                 className="sr-only"
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
                 disabled={depthUploadBusy}
+                aria-invalid={Boolean(depthError)}
                 onChange={(event) => {
                   const f = event.target.files?.[0];
                   if (f) onUploadDepthReference(f);
@@ -276,72 +403,156 @@ export function GuidanceCanvas({
           <div className="workflow-canvas__controls">
             {depthModes.length > 0 && (
               <div className="workflow-canvas__control">
-                <label htmlFor="guidance-depth-mode">{c("Mode")}</label>
+                <label htmlFor="structure-control-mode">{c("Mode")}</label>
                 <Select
-                  id="guidance-depth-mode"
+                  id="structure-control-mode"
                   compact
                   value={depthMode}
                   onChange={(value) => onDepthModeChange(value as StructureControlMode)}
-                  options={depthModes.map((item) => ({ value: item.id, label: c(item.label) }))}
+                  options={depthModes.map((item) => ({
+                    value: item.id,
+                    label: c(item.label),
+                    hint: item.description,
+                  }))}
                 />
               </div>
             )}
             <div className="workflow-canvas__control">
-              <label htmlFor="guidance-depth-strength">{c("Strength")}</label>
-              <input
-                id="guidance-depth-strength"
-                type="number"
-                min="0.05"
-                max="2"
-                step="0.05"
-                className="workflow-canvas__num"
-                value={depthStrength}
-                onChange={(event) => onDepthStrengthChange(event.target.value)}
-              />
+              <label htmlFor="structure-control-strength">{c("Strength")}</label>
+              <div className="structure-control__strength">
+                <input
+                  id="structure-control-strength"
+                  className="slider"
+                  type="range"
+                  min={depthMinStrength}
+                  max={depthMaxStrength}
+                  step="0.05"
+                  value={depthStrength}
+                  aria-invalid={Boolean(depthStrengthError)}
+                  onChange={(event) => onDepthStrengthChange(event.target.value)}
+                />
+                <output htmlFor="structure-control-strength">{strengthLabel}</output>
+              </div>
             </div>
           </div>
+          {depthStrengthError && (
+            <p className="workflow-canvas__error" role="alert">
+              {depthStrengthError}
+            </p>
+          )}
         </>
       )}
 
       {mode === "relay" && (
-        <div className="workflow-canvas__controls workflow-canvas__controls--flush">
-          {relayModes.length > 0 && (
-            <div className="workflow-canvas__control">
-              <label htmlFor="guidance-relay-mode">{c("Mode")}</label>
-              <Select
-                id="guidance-relay-mode"
-                compact
-                value={relayMode === "off" ? (relayModes[0]?.id ?? "fast") : relayMode}
-                onChange={(value) => onRelayModeChange(value as Exclude<VisualRelayMode, "off">)}
-                options={relayModes.map((item) => ({ value: item.id, label: c(item.label) }))}
-              />
+        <>
+          <div className="workflow-canvas__controls workflow-canvas__controls--flush">
+            {relayModes.length > 0 && (
+              <div className="workflow-canvas__control">
+                <label htmlFor="visual-relay-mode">{c("Mode")}</label>
+                <Select
+                  id="visual-relay-mode"
+                  compact
+                  value={relayMode === "off" ? (relayModes[0]?.id ?? "fast") : relayMode}
+                  onChange={(value) => onRelayModeChange(value as Exclude<VisualRelayMode, "off">)}
+                  options={relayModes.map((item) => ({
+                    value: item.id,
+                    label: c(item.label),
+                    hint: item.description,
+                  }))}
+                />
+              </div>
+            )}
+            {sourcePresets.length > 0 && (
+              <div className="workflow-canvas__control">
+                <label htmlFor="visual-relay-source-preset">{c("Source style")}</label>
+                <Select
+                  id="visual-relay-source-preset"
+                  compact
+                  value={sourcePreset}
+                  onChange={onSourcePresetChange}
+                  options={[
+                    ...sourcePresets.map((item) => ({
+                      value: item.id,
+                      label: c(item.label),
+                      hint: item.description ? c(item.description) : undefined,
+                    })),
+                    { value: "custom", label: c("Custom") },
+                  ]}
+                />
+              </div>
+            )}
+            {targetPresets.length > 0 && (
+              <div className="workflow-canvas__control">
+                <label htmlFor="visual-relay-target-preset">{c("Target style")}</label>
+                <Select
+                  id="visual-relay-target-preset"
+                  compact
+                  value={targetPreset}
+                  onChange={onTargetPresetChange}
+                  options={[
+                    ...targetPresets.map((item) => ({
+                      value: item.id,
+                      label: c(item.label),
+                      hint: item.description ? c(item.description) : undefined,
+                    })),
+                    { value: "custom", label: c("Custom") },
+                  ]}
+                />
+              </div>
+            )}
+          </div>
+          <div className="studio-disclosure">
+            <button
+              id="guidance-relay-prefixes-toggle"
+              type="button"
+              className="studio-disclosure__toggle"
+              aria-expanded={showPrefixes}
+              aria-controls="guidance-relay-prefixes"
+              onClick={() => setPrefixesOpen((open) => !open)}
+            >
+              {c("Stage instructions")}
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            <div id="guidance-relay-prefixes" className="studio-disclosure__content" hidden={!showPrefixes}>
+              <div className="guidance-canvas__prefixes">
+                <div className="guidance-canvas__prefix-field">
+                  <label htmlFor="visual-relay-source-prefix">{c("Source instructions")}</label>
+                  <textarea
+                    id="visual-relay-source-prefix"
+                    rows={2}
+                    maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
+                    value={sourcePrefix}
+                    onChange={(event) => onSourcePrefixChange(event.target.value)}
+                    onBlur={onBlurSourcePrefix}
+                    aria-invalid={Boolean(sourcePrefixError)}
+                  />
+                  {sourcePrefixError && (
+                    <p className="workflow-canvas__error" role="alert">
+                      {sourcePrefixError}
+                    </p>
+                  )}
+                </div>
+                <div className="guidance-canvas__prefix-field">
+                  <label htmlFor="visual-relay-target-prefix">{c("Target instructions")}</label>
+                  <textarea
+                    id="visual-relay-target-prefix"
+                    rows={2}
+                    maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
+                    value={targetPrefix}
+                    onChange={(event) => onTargetPrefixChange(event.target.value)}
+                    onBlur={onBlurTargetPrefix}
+                    aria-invalid={Boolean(targetPrefixError)}
+                  />
+                  {targetPrefixError && (
+                    <p className="workflow-canvas__error" role="alert">
+                      {targetPrefixError}
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
-          )}
-          {sourcePresets.length > 0 && (
-            <div className="workflow-canvas__control">
-              <label htmlFor="guidance-relay-source">{c("Source style")}</label>
-              <Select
-                id="guidance-relay-source"
-                compact
-                value={sourcePreset}
-                onChange={onSourcePresetChange}
-                options={sourcePresets.map((item) => ({ value: item.id, label: c(item.label) }))}
-              />
-            </div>
-          )}
-          {targetPresets.length > 0 && (
-            <div className="workflow-canvas__control">
-              <label htmlFor="guidance-relay-target">{c("Target style")}</label>
-              <Select
-                id="guidance-relay-target"
-                compact
-                value={targetPreset}
-                onChange={onTargetPresetChange}
-                options={targetPresets.map((item) => ({ value: item.id, label: c(item.label) }))}
-              />
-            </div>
-          )}
-        </div>
+          </div>
+        </>
       )}
     </section>
   );
