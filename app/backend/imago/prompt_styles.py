@@ -31,135 +31,143 @@ PROMPT_STYLE_PRESETS: tuple[PromptStylePreset, ...] = (
         style_id="period-cinema",
         label="Period cinema 35mm",
         group="Cinema",
-        description="Dramatic volumetric sunbeams, chiaroscuro shadows, silk texture, and 35mm period film grading.",
+        description="ARRI Alexa 65 + Cooke prime lenses, 35mm film grain, real actors in period costume on a practical set.",
         prefix=(
-            "Epic Chinese period drama 35mm film still, directed by Zhang Yimou and Wong Kar-wai, "
-            "dramatic volumetric window sunbeams piercing soft incense haze, rich chiaroscuro shadow depth, "
-            "luxurious silk embroidery texture, warm amber rim accents against deep jade shadows, "
-            "anamorphic shallow depth of field, Kodak Vision3 500T film grain, theatrical color grading."
+            "Cinematic period film still: a photorealistic frame shot on ARRI Alexa 65 with Cooke prime lenses, "
+            "subtle 35mm film grain. Real actors in historical costume on a practical set, authentic woven silk, "
+            "wood, and lacquer textures, natural skin with visible pores and fine lines. Single photographic frame; "
+            "no watermark, illustration, painting, CGI, video-game render or airbrushed skin."
         ),
     ),
     PromptStylePreset(
         style_id="cinema-film",
         label="Cinematic 35mm film",
         group="Cinema",
-        description="Anamorphic movie still look with directional key light, golden rim, and fine Portra grain.",
+        description="ARRI Alexa 65 + Cooke prime lenses, subtle 35mm grain, real actors on a practical set with natural skin.",
         prefix=(
-            "Cinematic 35mm anamorphic movie still, dramatic directional key light and deep moody shadows, "
-            "warm golden rim light on hair, teal-and-amber theatrical color grading, Kodak Portra 400 fine film grain, "
-            "rich cinematic atmosphere and shallow depth of field."
+            "Cinematic film still: a photorealistic frame shot on ARRI Alexa 65 with Cooke prime lenses, "
+            "subtle 35mm film grain. Real actors in costume on a practical set, natural skin with visible pores "
+            "and fine lines. Single photographic frame; no watermark, illustration, painting, CGI, video-game render "
+            "or airbrushed skin."
         ),
     ),
     PromptStylePreset(
         style_id="noir-neon",
-        label="Neo-noir neon cinema",
+        label="Nocturnal 35mm film",
         group="Cinema",
-        description="Electric cyan and crimson neon rim light with velvety deep shadows and cinema clarity.",
+        description="Panavision anamorphic lenses on Kodak Vision3 500T film stock, deep blacks and fine nocturnal film grain.",
         prefix=(
-            "Moody nocturnal neo-noir 35mm cinema still inspired by Wong Kar-wai and Blade Runner, "
-            "dramatic electric cyan and crimson neon rim lighting reflecting off glossy surfaces and skin, "
-            "deep velvety black shadows, crisp high-definition lens clarity, rich atmospheric bokeh and cinematic contrast."
+            "Low-light 35mm cinema still: a photorealistic frame shot on Panavision anamorphic prime lenses "
+            "with Kodak Vision3 500T high-speed film stock, rich deep blacks and organic shadow roll-off, crisp fine "
+            "film grain, real people on a practical location, natural skin with visible pores and fine lines. "
+            "Single photographic frame; no watermark, illustration, painting, CGI, video-game render or airbrushed skin."
         ),
     ),
     PromptStylePreset(
         style_id="leica-photo",
         label="Leica documentary",
         group="Photography",
-        description="Authentic candid window-light photography with crisp tonal contrast and natural skin pores.",
+        description="Leica M11 50mm f/1.4 Summilux documentary realism with raw skin pores, stray hairs, and optical fidelity.",
         prefix=(
-            "Candid documentary photograph shot on Leica M11 50mm f/1.4 Summilux, natural available window light "
-            "with crisp tonal contrast, authentic raw skin pores and stray hairs, unposed realism, deep natural shadows, "
-            "true-to-life optical color."
+            "Candid documentary photograph: a photorealistic frame shot on Leica M11 with 50mm f/1.4 Summilux lens, "
+            "natural optical tonal range, unposed real people on a real-world location, authentic raw skin with "
+            "visible pores, fine lines, and stray hairs. Single photographic frame; no watermark, illustration, "
+            "painting, CGI, video-game render or airbrushed skin."
         ),
     ),
     PromptStylePreset(
         style_id="ultra-detailed",
         label="Ultra-detailed 150MP",
         group="Photography",
-        description="Razor-sharp medium-format optical micro-contrast for pores, lashes, knits, and fine textures.",
+        description="Phase One IQ4 150MP medium-format optical micro-contrast for pores, lashes, and fine fabric weave.",
         prefix=(
-            "Commercial ultra-detailed photograph shot on Phase One XF IQ4 150MP medium format with 85mm sharp prime lens, "
-            "sculpted directional natural window sidelight, high micro-contrast and crisp specular catchlights, "
-            "every single eyelash, natural skin pore, fabric knit fiber, and wood grain rendered in razor-sharp 8K optical fidelity."
+            "Ultra-detailed medium-format photograph: a razor-sharp photorealistic frame shot on Phase One IQ4 150MP "
+            "with 85mm prime lens, high optical micro-contrast and resolving power, real-world surfaces with crisp "
+            "fabric weave, eyelashes, natural skin with visible pores and fine lines. Single photographic frame; "
+            "no watermark, illustration, painting, CGI, video-game render or airbrushed skin."
         ),
     ),
     PromptStylePreset(
         style_id="magazine-editorial",
         label="Editorial magazine",
         group="Photography",
-        description="Hasselblad medium-format fashion portrait with sculptural rim lighting and luxury polish.",
+        description="Hasselblad X2D medium-format 90mm portrait with refined tonal separation and crisp garment textures.",
         prefix=(
-            "Vogue high-fashion editorial portrait photographed on Hasselblad X2D medium format 90mm lens, "
-            "sculptural directional rim lighting, luminous skin specular highlights, refined studio-grade shadow contrast, "
-            "crisp luxury fabric texture, polished contemporary magazine color grading."
+            "Editorial magazine photograph: a photorealistic frame shot on Hasselblad X2D medium format with 90mm "
+            "prime lens, refined optical depth and clean tonal separation, crisp garment and material textures, "
+            "high-resolution natural skin with visible pores and fine lines. Single photographic frame; no watermark, "
+            "illustration, painting, CGI, video-game render or airbrushed skin."
         ),
     ),
     PromptStylePreset(
         style_id="golden-hour",
-        label="Golden hour backlight",
+        label="Portra 400 portrait",
         group="Photography",
-        description="Warm low-angle sunset backlight with glowing hair rim light and crisp high-definition clarity.",
+        description="Canon RF 85mm f/1.2L with Kodak Portra 400 film color response, organic tonal roll-off, and natural skin.",
         prefix=(
-            "Luminous golden hour portrait photograph shot on Canon RF 85mm f/1.2L, warm low-angle sunset backlight "
-            "creating glowing amber hair rim light and translucent skin radiance, crisp optical sharpness, "
-            "rich honey-gold highlights balanced with cool deep shadows, natural high-definition micro-detail."
+            "Analog color portrait photograph: a photorealistic frame shot on Canon RF 85mm f/1.2L with Kodak Portra "
+            "400 color response, gentle organic highlight roll-off, shallow optical depth of field, natural skin with "
+            "visible pores, fine lines, and stray hairs. Single photographic frame; no watermark, illustration, "
+            "painting, CGI, video-game render or airbrushed skin."
         ),
     ),
     PromptStylePreset(
         style_id="vintage-analog",
         label="Medium-format vintage",
         group="Vintage & Art",
-        description="Sharp Mamiya 6x7 Kodachrome film look with warm amber highlights, deep teal shadows, and zero haze.",
+        description="Mamiya RZ67 110mm f/2.8 on Kodachrome 64 film with sharp optical focus and 1990s analog grain.",
         prefix=(
-            "Crisp medium-format 1990s vintage analog photograph shot on Mamiya RZ67 110mm f/2.8 with Kodachrome 64 film, "
-            "razor-sharp optical focus and high micro-contrast, rich nostalgic warm amber highlights, deep emerald-teal shadows, "
-            "classic authentic analog film grain and timeless editorial color palette, zero haze, ultra-clear detail."
+            "Vintage analog medium-format photograph: a sharp photorealistic frame shot on Mamiya RZ67 110mm f/2.8 "
+            "with Kodachrome 64 film stock, crisp optical focus, authentic 1990s chemical print color response and "
+            "fine analog grain, natural skin with visible pores and fine lines. Single photographic frame; "
+            "no watermark, illustration, painting, CGI, video-game render or airbrushed skin."
         ),
     ),
     PromptStylePreset(
         style_id="bw-fine-art",
         label="Fine art monochrome",
         group="Vintage & Art",
-        description="Leica Monochrom high-contrast black-and-white photography with sculptural silver-gelatin detail.",
+        description="Leica M11 Monochrom 50mm APO-Summicron pure black-and-white frame with ten-zone silver-gelatin tones.",
         prefix=(
-            "Fine art black and white monochrome photograph shot on Leica M11 Monochrom 50mm APO-Summicron, "
-            "dramatic Ansel Adams ten-zone tonal contrast, luminous silver-gelatin highlights and deep rich blacks, "
-            "sculptural directional sidelight, razor-sharp pores, eyelashes, and fabric textures, pure monochrome grayscale."
+            "Fine art monochrome photograph: a pure black-and-white frame shot on Leica M11 Monochrom with 50mm "
+            "APO-Summicron lens, rich ten-zone silver-gelatin tonal gradation, deep blacks and crisp micro-detail, "
+            "natural skin with visible pores and fine lines. Single monochrome photographic frame; no color, "
+            "watermark, illustration, painting, CGI or airbrushed skin."
         ),
     ),
     PromptStylePreset(
         style_id="oil-painting",
         label="Classical oil painting",
         group="CG & Illustration",
-        description="Museum-grade Rembrandt/Sargent impasto oil canvas with chiaroscuro gallery lighting and crisp brushstrokes.",
+        description="Textured linen canvas with visible oil brushstrokes, translucent glazes, and tactile painterly depth.",
         prefix=(
-            "Museum-quality classical oil painting on textured linen canvas in the style of John Singer Sargent and Rembrandt, "
-            "rich visible impasto oil brushstrokes and palette knife texture, dramatic chiaroscuro gallery lighting, "
-            "luminous glazed skin tones and deep amber-umber shadows, crisp masterful painterly detail, pure oil painting artwork, not a photograph."
+            "Classical oil painting on textured linen canvas: rich visible impasto brushstrokes, layered translucent "
+            "oil glazes, fine painterly surface texture and tactile canvas weave throughout. Single painting frame; "
+            "no watermark, live-action photography, camera lens grain, 3D CGI render or digital airbrush."
         ),
     ),
     PromptStylePreset(
         style_id="cinematic-3d",
         label="Cinematic 3D CGI",
         group="CG & Illustration",
-        description="High-end UE5/Octane 3D animated movie render with stylized sculpt, SSS skin, and volumetric rim light.",
+        description="UE5 / Octane 3D animated film frame with stylized sculpt, subsurface skin shader, and PBR materials.",
         prefix=(
-            "3D CG animated movie render, Final Fantasy VII Remake and Pixar style stylized 3D CGI character art, "
-            "rendered in Octane and Unreal Engine 5, smooth sculpted 3D CG porcelain face with large expressive 3D anime-realistic eyes, "
-            "glossy subsurface scattering skin shader, ultra-crisp 3D rendered individual hair strands and fabric physics, "
-            "dramatic volumetric 3D studio rim lighting, pure 3D computer graphics render, not a real photo."
+            "High-end 3D CGI animated film frame: stylized semi-realistic 3D character sculpt rendered in Unreal "
+            "Engine 5 and Octane Render, detailed subsurface scattering skin shader, physically based fabric and "
+            "individual hair strand simulation, crisp 3D optical depth of field. Single 3D CGI frame; no watermark, "
+            "2D flat lineart, hand-drawn sketch or live-action photograph."
         ),
     ),
     PromptStylePreset(
         style_id="art-2d",
         label="2D anime film art",
         group="CG & Illustration",
-        description="Theatrical 2D cel-shaded Japanese anime illustration with crisp ink linework and painterly lighting.",
+        description="Theatrical 2D Japanese anime frame with crisp ink linework, cel-and-watercolor shading, and 2D artwork.",
         prefix=(
-            "Pure 2D Japanese anime illustration, 2D cel-shaded theatrical anime film key visual in the style of Kyoto Animation and Makoto Shinkai, "
-            "clean sharp black ink lineart outlines, stylized 2D anime character face with expressive anime eyes, "
-            "vivid hand-painted gouache and watercolor background, luminous cel-shaded sunlight and crisp 2D highlights, "
-            "flat 2D anime art style, strictly illustration, no 3D render, no realistic photograph."
+            "Theatrical 2D Japanese anime film frame: clean razor-sharp hand-drawn ink linework, stylized 2D anime "
+            "character design, crisp cel-and-watercolor painted shading, detailed hand-painted 2D background artwork. "
+            "Single 2D anime frame; no watermark, realistic human pores, live-action photograph, camera film grain "
+            "or 3D CGI render."
         ),
     ),
 )
