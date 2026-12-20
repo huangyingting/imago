@@ -778,26 +778,28 @@ class MossRuntime:
                 sampler=eff_sampler, scheduler=eff_scheduler,
             )
 
-        overlap = 192
-        tile_w = max(512, min(1536, ((target_w // 2 + overlap // 2 + 15) // 16) * 16))
-        tile_h = max(512, min(1536, ((target_h // 2 + overlap // 2 + 15) // 16) * 16))
+        tile_w = max(64, min(1536, ((target_w // 2 + 96 + 15) // 16) * 16))
+        tile_h = max(64, min(1536, ((target_h // 2 + 96 + 15) // 16) * 16))
         tile_w = min(tile_w, (target_w // 16) * 16)
         tile_h = min(tile_h, (target_h // 16) * 16)
+        overlap_x = min(192, max(16, (tile_w // 4 // 16) * 16))
+        overlap_y = min(192, max(16, (tile_h // 4 // 16) * 16))
 
-        def positions(full: int, size: int) -> list[int]:
+        def positions(full: int, size: int, ov: int) -> list[int]:
             if full <= size:
                 return [0]
-            step = max(16, size - overlap)
+            step = max(16, size - ov)
             coords = list(range(0, full - size, step))
             if not coords or coords[-1] != full - size:
                 coords.append(full - size)
             return coords
 
-        xs = positions(target_w, tile_w)
-        ys = positions(target_h, tile_h)
+        xs = positions(target_w, tile_w, overlap_x)
+        ys = positions(target_h, tile_h, overlap_y)
         acc = torch.zeros_like(scaled, dtype=torch.float32)
         wsum = torch.zeros((scaled.shape[0], target_h, target_w, 1), dtype=torch.float32)
-        ramp = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, overlap)))
+        ramp_x = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, overlap_x)))
+        ramp_y = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, overlap_y)))
         tile_idx = 0
         for yi, y in enumerate(ys):
             for xi, x in enumerate(xs):
@@ -811,13 +813,13 @@ class MossRuntime:
                 my = torch.ones(tile_h, dtype=torch.float32)
                 mx = torch.ones(tile_w, dtype=torch.float32)
                 if yi > 0:
-                    my[:overlap] = ramp
+                    my[:overlap_y] = ramp_y
                 if yi < len(ys) - 1:
-                    my[-overlap:] = ramp.flip(0)
+                    my[-overlap_y:] = ramp_y.flip(0)
                 if xi > 0:
-                    mx[:overlap] = ramp
+                    mx[:overlap_x] = ramp_x
                 if xi < len(xs) - 1:
-                    mx[-overlap:] = ramp.flip(0)
+                    mx[-overlap_x:] = ramp_x.flip(0)
                 mask = (my[:, None] * mx[None, :])[None, :, :, None]
                 acc[:, y : y + tile_h, x : x + tile_w, :] += out_tile * mask
                 wsum[:, y : y + tile_h, x : x + tile_w, :] += mask
@@ -1088,6 +1090,15 @@ class MossBackend:
         with self._lock:
             if self._runtime is None or self._models != models:
                 prev_rt, prev_models = self._runtime, self._models
+                def _identities_match(a: MossModels, b: MossModels, prefixes: tuple[Path, ...]) -> bool:
+                    def _filter(ident: tuple[tuple[str, int, int, int, int], ...]) -> tuple:
+                        roots = tuple(str(p) for p in prefixes)
+                        return tuple(
+                            entry for entry in ident
+                            if any(entry[0] == r or entry[0].startswith(r + "/") for r in roots)
+                        )
+                    return _filter(a.asset_identity) == _filter(b.asset_identity)
+
                 reused_te = (
                     prev_rt is not None
                     and prev_models is not None
@@ -1096,6 +1107,7 @@ class MossBackend:
                     and prev_models.device == models.device
                     and prev_models.dtype == models.dtype
                     and prev_rt._text_encoder is not None
+                    and _identities_match(prev_models, models, (models.text_encoder, models.tokenizer))
                 )
                 reused_vae = (
                     prev_rt is not None
@@ -1103,6 +1115,7 @@ class MossBackend:
                     and prev_models.vae == models.vae
                     and prev_models.device == models.device
                     and prev_rt._vae is not None
+                    and _identities_match(prev_models, models, (models.vae,))
                 )
                 reused_dit = (
                     prev_rt is not None
@@ -1115,6 +1128,11 @@ class MossBackend:
                     and prev_models.fp8_backend == models.fp8_backend
                     and prev_models.acceleration_mode == models.acceleration_mode
                     and prev_rt._dit is not None
+                    and _identities_match(
+                        prev_models,
+                        models,
+                        (models.dit, *(p for p, _s, _m in models.adapters)),
+                    )
                 )
                 saved_te = (prev_rt._text_encoder, prev_rt._tokenizer) if reused_te else (None, None)
                 saved_vae = prev_rt._vae if reused_vae else None

@@ -116,6 +116,16 @@ describe("MOSS generation settings", () => {
     }, "two-pass.png");
     expect(remix?.values).toMatchObject({ mossWorkflow: "two-pass", steps: "25" });
     expect(remix?.values).not.toHaveProperty("decodeVae");
+    const fastRemix = generationRemixFromMetadata({
+      prompt: { positive: values.prompt },
+      models: { diffusion: "moss_image/moss-pornmaster__v2-int8_convrot.safetensors", decode_vae: "flux2-vae__moss-slim-f32.safetensors" },
+      base: { steps: 16, sampler: "er_sde", scheduler: "simple", moss_image: { workflow: "fast" } },
+    }, "fast.png");
+    expect(fastRemix?.values).toMatchObject({
+      mossWorkflow: "fast",
+      steps: "16",
+      decodeVae: "flux2-vae__moss-slim-f32.safetensors",
+    });
     const job: Job = {
       id: "two-pass", state: "succeeded",
       request: { prompt: values.prompt, params: {

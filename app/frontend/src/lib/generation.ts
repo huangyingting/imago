@@ -807,7 +807,7 @@ export function generationRemixFromMetadata(
       : null;
   const nonKreaMetadata = metadataBackend !== null
     ? metadataBackend !== "krea2"
-    : isMossModel(model ?? "") || base?.scheduler === "moss" || values.mossWorkflow === "two-pass" || /moss|z_image/i.test(model ?? "");
+    : isMossModel(model ?? "") || base?.scheduler === "moss" || values.mossWorkflow === "two-pass" || values.mossWorkflow === "fast" || /moss|z_image/i.test(model ?? "");
 
   const steps = compatibleInteger(base?.steps, 1, MAX_STEPS);
   if (steps !== null) {
@@ -840,7 +840,13 @@ export function generationRemixFromMetadata(
   }
 
   const decodeVae = compatibleModel(models?.decode_vae);
-  if (decodeVae !== null && !nonKreaMetadata) {
+  if (
+    decodeVae !== null &&
+    (
+      !nonKreaMetadata ||
+      (decodeVae.toLowerCase().startsWith("flux2-vae") && decodeVae.toLowerCase().endsWith(".safetensors"))
+    )
+  ) {
     values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(models?.loras);
@@ -1339,7 +1345,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const scheduler = requested?.scheduler ?? effective?.scheduler;
   const nonKreaJob = job.program?.backend !== undefined
     ? job.program.backend !== "krea2"
-    : isMossModel(model ?? "") || scheduler === "moss" || values.mossWorkflow === "two-pass" || /moss|z_image/i.test(model ?? "");
+    : isMossModel(model ?? "") || scheduler === "moss" || values.mossWorkflow === "two-pass" || values.mossWorkflow === "fast" || /moss|z_image/i.test(model ?? "");
   const steps = compatibleInteger(
     requested?.steps ?? effective?.steps,
     1,
@@ -1374,7 +1380,13 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const decodeVae = compatibleModel(
     requested?.decode_vae ?? effective?.decode_vae,
   );
-  if (decodeVae !== null && !nonKreaJob) {
+  if (
+    decodeVae !== null &&
+    (
+      !nonKreaJob ||
+      (decodeVae.toLowerCase().startsWith("flux2-vae") && decodeVae.toLowerCase().endsWith(".safetensors"))
+    )
+  ) {
     values.decodeVae = decodeVae;
   }
   const loras = compatibleLoras(requested?.loras ?? effective?.loras);

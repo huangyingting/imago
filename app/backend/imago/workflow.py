@@ -1535,7 +1535,11 @@ def _run_cross_model_redraw(
         else (refine_desc.default_scheduler or refine_desc.schedulers[0])
     )
     refine_cfg_scale = (
-        1.0 if refine_desc.guidance_modes == ("none",) else float(params.cfg)
+        1.0
+        if refine_desc.guidance_modes == ("none",)
+        else 2.5
+        if refine_backend_id == "moss_image" and float(params.cfg) <= 1.0
+        else float(params.cfg)
     )
     refine_params = replace(
         params,

@@ -1487,11 +1487,13 @@ function CreateViewComponent({
     if (
       defaults &&
       !values.negativePrompt &&
-      overrides.negativePrompt === undefined
+      overrides.negativePrompt === undefined &&
+      !(selectedBackend?.default_negative_prompt ||
+        (selectedBackend?.family === "moss_image" && selectedBackend.variant !== "dmd"))
     ) {
       setField("negativePrompt", c(NEGATIVE_PROMPT_SUGGESTION));
     }
-  }, [defaults, overrides.negativePrompt, values.negativePrompt, setField, c]);
+  }, [defaults, overrides.negativePrompt, values.negativePrompt, selectedBackend, setField, c]);
 
   useEffect(() => {
     if (
