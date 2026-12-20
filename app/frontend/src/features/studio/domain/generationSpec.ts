@@ -434,6 +434,24 @@ function enhancementFromSpec(
   };
 }
 
+function jobEditFromSpec(
+  mode: string,
+  source: string,
+  edit: NonNullable<StudioGenerationSpec["edit"]>,
+): NonNullable<JobSubmission["edit"]> {
+  const references = (edit.references ?? []).filter(Boolean);
+  const resolution = edit.resolution?.trim() ? Number(edit.resolution) : undefined;
+  return {
+    mode,
+    source,
+    ...(references.length > 0 && mode !== "remove_background" ? { references } : {}),
+    ...(edit.mask ? { mask: edit.mask } : {}),
+    ...(edit.strength ? { strength: Number(edit.strength) } : {}),
+    ...(resolution !== undefined && Number.isFinite(resolution) ? { resolution } : {}),
+    ...(edit.useSourceSize ? { use_source_size: true } : {}),
+  };
+}
+
 export function jobSubmissionFromGenerationSpec(
   spec: StudioGenerationSpec,
 ): JobSubmission {
@@ -488,7 +506,7 @@ export function jobSubmissionFromGenerationSpec(
           }),
       loras: structuredClone(spec.conditioning.adapters),
     },
-    ...(spec.edit?.mode && spec.edit.source ? { edit: { mode: spec.edit.mode, source: spec.edit.source, ...(spec.edit.mask ? { mask: spec.edit.mask } : {}), ...(spec.edit.strength ? { strength: Number(spec.edit.strength) } : {}) } } : {}),
+    ...(spec.edit?.mode && spec.edit.source ? { edit: jobEditFromSpec(spec.edit.mode, spec.edit.source, spec.edit) } : {}),
     enhancement: enhancementFromSpec(spec),
     output: {
       subdir: spec.output.subdir.trim(),

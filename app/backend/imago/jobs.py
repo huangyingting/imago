@@ -1692,9 +1692,10 @@ class JobParameters:
             validate_settings(cfg)
         except ValueError as exc:
             raise InvalidJobRequest(str(exc)) from exc
+        model_path: str | None = None
         if validate_model and self.model is not None:
             try:
-                loaders.require_generation_model(self.model, cfg.model_root)
+                model_path = loaders.require_generation_model(self.model, cfg.model_root)
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
         if validate_model and self.loras is not None:
@@ -1704,9 +1705,10 @@ class JobParameters:
                     from .backends.registry import get_backend
 
                     backend = get_backend(selected_backend)
-                    model_path = loaders.require_generation_model(
-                        cfg.dit_model_name, cfg.model_root
-                    )
+                    if model_path is None:
+                        model_path = loaders.require_generation_model(
+                            cfg.dit_model_name, cfg.model_root
+                        )
                     for entry in active:
                         backend.validate_lora(
                             entry.name, cfg.model_root, model_path=model_path,

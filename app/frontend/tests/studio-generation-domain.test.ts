@@ -228,6 +228,28 @@ describe("StudioGenerationSpec", () => {
     expect(submission).not.toHaveProperty("version");
   });
 
+  it("round-trips multi-reference edit fields through the job submission", () => {
+    const spec = generationSpecFromForm({
+      ...FORM,
+      editMode: "instruction",
+      editSource: "source-id",
+      editReferences: ["ref-a", "", "ref-b"],
+      editResolution: "1024",
+      editUseSourceSize: true,
+    });
+    const submission = jobSubmissionFromGenerationSpec(spec);
+
+    expect(submission.edit).toEqual({
+      mode: "instruction",
+      source: "source-id",
+      references: ["ref-a", "ref-b"],
+      resolution: 1024,
+      use_source_size: true,
+    });
+    const restored = generationSpecFromJobSubmission(submission, spec);
+    expect(jobSubmissionFromGenerationSpec(restored)).toEqual(submission);
+  });
+
   it("normalizes whitespace around the existing random seed token", () => {
     const spec = generationSpecFromForm({
       ...FORM,

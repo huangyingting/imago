@@ -37,7 +37,6 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
-    from ..tiled_redraw import TiledRedrawParams
     from ..workflow import WorkflowConfig
 
 BACKEND_ID = "qwen_image"
