@@ -1142,6 +1142,56 @@ def test_moss_bf16_partial_layer_lora_uses_hook_free_adapted_linear():
     assert float((adapted - base).norm() / base.norm()) > 0.01
 
 
+def test_moss_overlapping_q_and_qkv_projections_preserve_both_updates():
+    from imago.backends.moss_image import apply_adapter
+
+    model = tiny_dit().to(dtype=torch.float32).eval()
+    dim = model.config.dim
+    with torch.no_grad():
+        for name in ("q", "k", "v"):
+            model.layers[0].proj[name].weight.zero_()
+    weights = {
+        "layers.0.proj.q.lora_A.weight": torch.ones(1, dim),
+        "layers.0.proj.q.lora_B.weight": torch.full((dim, 1), 2.0),
+        "layers.0.proj.qkv.lora_A.weight": torch.ones(1, dim),
+        "layers.0.proj.qkv.lora_B.weight": torch.full((3 * dim, 1), 4.0),
+    }
+    assert apply_adapter(model, weights, strength=1.0) == 4
+    inp = torch.zeros(1, dim)
+    inp[0, 0] = 1.0
+    with torch.inference_mode():
+        q_out = model.layers[0].proj["q"](inp)
+    # Both q (+2) and qkv's q-slice (+4) must accumulate to 6.0, not overwrite to 2.0 or 4.0.
+    torch.testing.assert_close(q_out, torch.full_like(q_out, 6.0))
+
+
+def test_accel_compile_module_falls_back_to_eager_on_lazy_compiler_failure(monkeypatch):
+    from imago import accel
+
+    monkeypatch.setattr(accel.torch.cuda, "is_available", lambda: True)
+    monkeypatch.delenv("TORCHDYNAMO_DISABLE", raising=False)
+
+    def failing_backend(gm, example_inputs):
+        raise RuntimeError("boom compiler")
+
+    mod = torch.nn.Linear(4, 4, bias=False)
+    with torch.no_grad():
+        mod.weight.copy_(torch.eye(4))
+    compiled = accel.compile_module(mod, backend=failing_backend)
+    x = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
+    out = compiled(x)
+    torch.testing.assert_close(out, x)
+    # Subsequent calls run eagerly without retrying the failed backend
+    assert compiled.__dict__["_compiled"] is None
+    torch.testing.assert_close(compiled(x), x)
+
+    # Also verify non-Module callables (e.g. bound cached-step methods) fall back cleanly
+    compiled_fn = accel.compile_module(lambda t: t + 1.0, backend=failing_backend)
+    torch.testing.assert_close(compiled_fn(x), x + 1.0)
+    assert compiled_fn._compiled_fn is None
+
+
+
 
 
 def test_moss_schedule_matches_official_v2_grid():

@@ -1477,15 +1477,22 @@ def _render(
         if runtime is not None and job_id
         else None
     )
+    begin_finalizing = (
+        (lambda: runtime.begin_finalizing(job_id))
+        if runtime is not None and job_id
+        else None
+    )
     if runtime is not None and writer is not None:
         width, height = cfg.resolve_size()
         from .planning import resolve_execution_plan
         model = resolve_execution_plan(cfg).render.foundation.model
         runtime.set_eta(performance.PERFORMANCE.estimate(model, width, height, cfg.batch_size, draft=cfg.draft, finishing_only=bool(cfg.promote_image)))
         result = run_workflow(cfg, progress=report, output_writer=writer,
-                              cancel_requested=cancel_requested)
+                              cancel_requested=cancel_requested,
+                              begin_finalizing=begin_finalizing)
     elif cancel_requested is not None:
-        result = run_workflow(cfg, progress=report, cancel_requested=cancel_requested)
+        result = run_workflow(cfg, progress=report, cancel_requested=cancel_requested,
+                              begin_finalizing=begin_finalizing)
     else:
         result = run_workflow(cfg, progress=report)
     for path in result.paths:

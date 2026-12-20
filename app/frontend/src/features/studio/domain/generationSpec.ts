@@ -466,8 +466,8 @@ export function jobSubmissionFromGenerationSpec(
       restoration_strength: Number(spec.postprocess.restoration.strength),
       tonal_balance: spec.postprocess.tonalBalance,
       prompt_style: spec.prompt.style ?? "off",
-      ...(spec.prompt.style === "custom" && spec.prompt.prefix?.trim()
-        ? { prompt_prefix: spec.prompt.prefix.trim() }
+      ...(spec.prompt.style === "custom"
+        ? { prompt_prefix: (spec.prompt.prefix ?? "").trim() }
         : {}),
       visual_relay_mode: spec.mode.kind,
       ...(spec.mode.kind === "off"
@@ -523,8 +523,8 @@ export function recipeSettingsFromGenerationSpec(
       restoration_strength: Number(spec.postprocess.restoration.strength),
       tonal_balance: spec.postprocess.tonalBalance,
       prompt_style: spec.prompt.style ?? "off",
-      ...(spec.prompt.style === "custom" && spec.prompt.prefix?.trim()
-        ? { prompt_prefix: spec.prompt.prefix.trim() }
+      ...(spec.prompt.style === "custom"
+        ? { prompt_prefix: (spec.prompt.prefix ?? "").trim() }
         : {}),
       visual_relay_mode: spec.mode.kind,
       loras: structuredClone(spec.conditioning.adapters),

@@ -1785,7 +1785,7 @@ class JobParameters:
             "restoration_strength": cfg.restoration_strength,
             "tonal_balance": cfg.run_tonal_balance,
             "prompt_style": cfg.prompt_style,
-            **({"prompt_prefix": cfg.prompt_prefix} if cfg.prompt_prefix else {}),
+            "prompt_prefix": cfg.prompt_prefix,
             "loras": [
                 {
                     "name": name,

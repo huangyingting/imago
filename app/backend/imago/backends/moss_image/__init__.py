@@ -300,7 +300,10 @@ def apply_adapter(
                 raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
             prepared.append((parent, attr, module, down, up, scale))
 
-    for parent, attr, module, down, up, scale in prepared:
+    for parent, attr, _module, down, up, scale in prepared:
+        # Always resolve the live module on parent so overlapping projections
+        # (e.g. both q and qkv in one adapter) append instead of overwriting.
+        module = parent[attr] if isinstance(parent, nn.ModuleDict) else getattr(parent, attr)
         dev = next(
             (t.device for t in (*module.parameters(), *module.buffers())),
             torch.device("cpu"),

@@ -4827,3 +4827,38 @@ def test_favorite_store_retries_after_a_transient_read_error(
     monkeypatch.setattr(Path, "read_text", read_text)
 
     assert reopened.contains("a" * 32)
+
+
+def test_runtime_status_begin_finalizing_is_atomic_with_request_cancel():
+    runtime = RuntimeStatus("source")
+    runtime.begin({"source": "submitted", "job_id": "job-1", "prompt": "hi"})
+    # Once finalizing begins, late cancel requests must be rejected
+    assert runtime.begin_finalizing("job-1") is True
+    assert runtime.request_cancel("job-1") is False
+
+    # Conversely, if cancel was already requested, begin_finalizing must return False
+    runtime.begin({"source": "submitted", "job_id": "job-2", "prompt": "hi"})
+    assert runtime.request_cancel("job-2") is True
+    assert runtime.begin_finalizing("job-2") is False
+
+
+def test_recipe_normalization_persists_empty_prompt_prefix_over_inherited_custom():
+    from imago.recipes import normalize_settings
+
+    inherited = WorkflowConfig(prompt_style="custom", prompt_prefix="Old custom prefix.")
+    raw = _recipe_payload()
+    settings = {k: raw[k] for k in ("params", "enhancement", "output")}
+    settings["params"] = {**settings["params"], "prompt_style": "custom", "prompt_prefix": ""}
+    normalized, parsed, _ = normalize_settings(settings, inherited)
+    assert normalized["params"]["prompt_prefix"] == ""
+    assert parsed.prompt_prefix == ""
+    assert parsed.apply_recipe(inherited, "test prompt").prompt_prefix == ""
+
+    settings_omitted = {k: raw[k] for k in ("params", "enhancement", "output")}
+    omitted_params = {**settings_omitted["params"], "prompt_style": "custom"}
+    omitted_params.pop("prompt_prefix", None)
+    settings_omitted["params"] = omitted_params
+    normalized2, parsed2, _ = normalize_settings(settings_omitted, inherited)
+    assert normalized2["params"]["prompt_prefix"] == ""
+    assert parsed2.apply_recipe(inherited, "test prompt").prompt_prefix == ""
+
