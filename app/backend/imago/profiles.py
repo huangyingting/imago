@@ -78,6 +78,8 @@ _BASE_VALUES = {
     "acceleration-mode": "standard",
     "variation-mode": "stable",
     "moss-workflow": "standard",
+    "prompt-style": "off",
+    "prompt-prefix": "",
     "steps": 8,
     "cfg": 1.0,
     "sampler": "er_sde",

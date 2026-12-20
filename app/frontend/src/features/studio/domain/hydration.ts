@@ -117,6 +117,8 @@ export function formFromDefaults(
     restorationMode: params.restoration_mode ?? "off",
     restorationStrength: String(params.restoration_strength ?? 1),
     tonalBalance: params.tonal_balance ?? false,
+    promptStyle: params.prompt_style ?? "off",
+    promptPrefix: params.prompt_prefix ?? "",
     visualRelayMode: normalizeVisualRelayMode(params.visual_relay_mode),
     visualRelaySourcePreset: matchingVisualRelayPreset(
       sourcePrefix,
@@ -187,6 +189,8 @@ export function formFromRecipe(
     restorationMode: params.restoration_mode ?? "off",
     restorationStrength: String(params.restoration_strength ?? 1),
     tonalBalance: params.tonal_balance ?? false,
+    promptStyle: params.prompt_style ?? "off",
+    promptPrefix: params.prompt_prefix ?? "",
     visualRelayMode: normalizeVisualRelayMode(params.visual_relay_mode),
     visualRelaySourcePreset: matchingVisualRelayPreset(
       sourcePrefix,

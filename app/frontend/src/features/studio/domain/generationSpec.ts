@@ -16,6 +16,8 @@ export interface StudioGenerationSpec {
   prompt: {
     positive: string;
     negative: string;
+    style?: string;
+    prefix?: string;
   };
   canvas: {
     width: string;
@@ -141,6 +143,8 @@ export function generationSpecFromForm(
     prompt: {
       positive: values.prompt,
       negative: values.negativePrompt,
+      style: values.promptStyle || "off",
+      prefix: values.promptPrefix,
     },
     canvas: {
       width: values.width,
@@ -273,6 +277,8 @@ export function generationFormFromSpec(
   return {
     prompt: spec.prompt.positive,
     negativePrompt: spec.prompt.negative,
+    promptStyle: spec.prompt.style ?? "off",
+    promptPrefix: spec.prompt.prefix ?? "",
     width: spec.canvas.width,
     height: spec.canvas.height,
     model: spec.render.model,
@@ -459,6 +465,10 @@ export function jobSubmissionFromGenerationSpec(
       restoration_mode: spec.postprocess.restoration.mode,
       restoration_strength: Number(spec.postprocess.restoration.strength),
       tonal_balance: spec.postprocess.tonalBalance,
+      prompt_style: spec.prompt.style ?? "off",
+      ...(spec.prompt.style === "custom" && spec.prompt.prefix?.trim()
+        ? { prompt_prefix: spec.prompt.prefix.trim() }
+        : {}),
       visual_relay_mode: spec.mode.kind,
       ...(spec.mode.kind === "off"
         ? {}
@@ -512,6 +522,10 @@ export function recipeSettingsFromGenerationSpec(
       restoration_mode: spec.postprocess.restoration.mode,
       restoration_strength: Number(spec.postprocess.restoration.strength),
       tonal_balance: spec.postprocess.tonalBalance,
+      prompt_style: spec.prompt.style ?? "off",
+      ...(spec.prompt.style === "custom" && spec.prompt.prefix?.trim()
+        ? { prompt_prefix: spec.prompt.prefix.trim() }
+        : {}),
       visual_relay_mode: spec.mode.kind,
       loras: structuredClone(spec.conditioning.adapters),
     },
@@ -587,6 +601,12 @@ export function generationSpecFromJobSubmission(
     if (params.tonal_balance !== undefined) {
       values.tonalBalance = params.tonal_balance;
     }
+    if (params.prompt_style !== undefined) {
+      values.promptStyle = params.prompt_style;
+    }
+    if (params.prompt_prefix !== undefined) {
+      values.promptPrefix = params.prompt_prefix;
+    }
     if (params.visual_relay_mode !== undefined) {
       values.visualRelayMode = params.visual_relay_mode;
     }
@@ -628,6 +648,8 @@ export function generationSpecFromRecipeSettings(
     restoration_mode: settings.params.restoration_mode ?? "off",
     restoration_strength: settings.params.restoration_strength ?? 1,
     tonal_balance: settings.params.tonal_balance ?? false,
+    prompt_style: settings.params.prompt_style ?? "off",
+    prompt_prefix: settings.params.prompt_prefix ?? "",
     visual_relay_mode: settings.params.visual_relay_mode ?? "off",
   };
   return generationSpecFromJobSubmission(

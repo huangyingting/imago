@@ -667,6 +667,10 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--moss-workflow", default=d.moss_workflow,
                    choices=("standard", "fast", "two-pass"),
                    help="MOSS SFT workflow: universal 25-step standard, 12-step semi-distilled fast, or experimental two-pass")
+    g.add_argument("--prompt-style", default=d.prompt_style,
+                   help="optional style prefix preset (off, custom, or a curated preset id)")
+    g.add_argument("--prompt-prefix", default=d.prompt_prefix,
+                   help="custom style prompt prefix used when --prompt-style=custom")
     g.add_argument("--cfg", type=float, default=d.cfg,
                    help="base guidance scale; 1 matches Krea 2 and skips standard "
                         "negative-conditioning evaluation")
@@ -1283,6 +1287,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         default_recipe_id=args.default_recipe_id,
         prompt=args.prompt,
         negative_prompt=args.negative_prompt,
+        prompt_style=args.prompt_style,
+        prompt_prefix=args.prompt_prefix,
         theme_system_prompt=args.theme_system_prompt,
         model_root=model_root,
         dit_model_name=args.dit_model_name,

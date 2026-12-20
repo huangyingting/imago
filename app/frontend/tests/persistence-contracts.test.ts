@@ -11,8 +11,9 @@ import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
 describe("persistence contracts", () => {
   it("keeps the Studio draft key and legacy stored envelope", () => {
     expect(STUDIO_DRAFT_KEY).toBe("imago-studio-draft-v7");
-    expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(73);
+    expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(75);
     expect(INITIAL_GENERATION_FORM.accelerationMode).toBe("standard");
+    expect(INITIAL_GENERATION_FORM.promptStyle).toBe("off");
     expect(INITIAL_GENERATION_FORM.mossWorkflow).toBe("standard");
     expect(INITIAL_GENERATION_FORM.modelUpscaleEnabled).toBe(false);
     expect(INITIAL_GENERATION_FORM.dlss5Enabled).toBe(false);

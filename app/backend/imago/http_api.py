@@ -569,6 +569,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         or visual_relay_models_by_mode["fast"]
         or visual_relay_models_by_mode["fidelity"]
     )
+    from .prompt_styles import prompt_style_options
     from .workflows import available_studio_workflows
     studio_workflows = available_studio_workflows(
         diffusion_models,
@@ -581,6 +582,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "models": diffusion_models,
         "model_backends": model_backends,
         "workflows": studio_workflows,
+        "prompt_styles": prompt_style_options(),
         "decode_vaes": decode_vaes,
         "lora_collections": lora_collections,
         "identity_edit": {

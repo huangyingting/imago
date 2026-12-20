@@ -132,6 +132,8 @@ class WorkflowConfig:
     promote_image: str | None = None
     job_id: str | None = None
     negative_prompt: str = ""
+    prompt_style: str = "off"
+    prompt_prefix: str = ""
     prompt_theme: Optional[str] = None
     prompt_index: Optional[int] = None
     prompt_seed: Optional[int] = None
@@ -354,10 +356,18 @@ class WorkflowConfig:
         return self.apply_edit_prompt_prefix(self.resolve_user_prompt())
 
     def resolve_effective_prompt(self) -> str:
+        from .prompt_styles import apply_prompt_prefix
+
         effective = assemble_effective_prompt(
             self.resolve_user_prompt(),
             self.resolve_lora_trigger_buckets(),
         )
+        if self.edit_mode != "remove_background":
+            effective = apply_prompt_prefix(
+                effective,
+                self.prompt_style,
+                self.prompt_prefix,
+            )
         effective = self.apply_edit_prompt_prefix(effective)
         if len(effective) > MAX_PROMPT_LENGTH:
             raise ValueError(

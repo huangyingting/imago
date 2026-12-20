@@ -29,22 +29,66 @@
       }
     },
     {
-      "id": "moss-cyberpunk-realism",
-      "label": "Cyberpunk realism",
-      "path": "moss-cyberpunk-realism__v1.0.0.safetensors",
+      "id": "moss-afterlight",
+      "label": "Afterlight golden light",
+      "path": "moss-afterlight__v1.0.0.safetensors",
       "version": "1.0.0",
-      "description": "Neon-lit realistic cyberpunk atmosphere and wet nocturnal streets for MOSS-Image.",
+      "description": "Warm low-sun golden rim light, airy cinematic atmosphere, and clean skin rendering for MOSS-Image.",
       "category": "Photography",
-      "default_strength": 0.8,
+      "default_strength": 0.7,
       "min_strength": 0,
-      "max_strength": 1.5,
+      "max_strength": 1.4,
       "step": 0.05,
       "sensitive": false,
       "compatibility": {
         "base_models": [
           "moss_image"
         ],
-        "format": "kohya_lora_unet",
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-candid-iphone",
+      "label": "Candid iPhone realism",
+      "path": "moss-candid-iphone__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Authentic smartphone candid sharpness, raw skin texture, and natural everyday light for MOSS-Image.",
+      "category": "Photography",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-nicegirls-ultrareal",
+      "label": "NiceGirls UltraReal",
+      "path": "moss-nicegirls-ultrareal__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Photorealistic natural portrait skin detail and clean facial refinement for MOSS-Image.",
+      "category": "Photography",
+      "default_strength": 0.75,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
         "targets": [
           "dit"
         ]

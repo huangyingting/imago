@@ -148,6 +148,18 @@ export function GenerationControls({
     "Standard uses lossless compute precision. INT8 Turbo enables dynamic ConvRot INT8 and INT8 attention across DiT and SeedVR2 for ~2x faster inference on A100/Ampere+ GPUs.",
   );
 
+  const promptStyles = options?.prompt_styles ?? [];
+  const promptStyleValue =
+    values.promptStyle === "off" ||
+    values.promptStyle === "custom" ||
+    promptStyles.some((item) => item.id === values.promptStyle)
+      ? values.promptStyle
+      : "off";
+  const selectedPromptStyle = promptStyles.find((item) => item.id === promptStyleValue);
+  const promptStyleHint = selectedPromptStyle
+    ? c(selectedPromptStyle.description)
+    : c("Prepends a tested HD photography, cinema, or art-style prefix before your prompt (works on every model, zero extra render time).");
+
   return (
     <div className="generation-settings">
       <Field id="model" label={c("Model")} inline error={errorFor("model")} hint={modelHint}>
@@ -173,6 +185,49 @@ export function GenerationControls({
         ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
       </Field>
       {framing}
+      {promptStyles.length > 0 && values.editMode !== "remove_background" && (
+        <>
+          <Field
+            id="prompt-style" label={c("Style look")} inline
+            error={errorFor("promptStyle")}
+            hint={promptStyleHint}
+          >
+            <Select
+              id="prompt-style" compact
+              value={promptStyleValue}
+              invalid={Boolean(errorFor("promptStyle"))}
+              describedBy={description("prompt-style", errorFor("promptStyle"), promptStyleHint)}
+              onChange={(value) => onFieldChange("promptStyle", value)}
+              options={[
+                { value: "off", label: c("Off (use prompt as-is)") },
+                ...promptStyles.map((item) => ({
+                  value: item.id,
+                  label: c(item.label),
+                  group: c(item.group),
+                })),
+                { value: "custom", label: c("Custom prefix"), group: c("Custom") },
+              ]}
+            />
+          </Field>
+          {promptStyleValue === "custom" && (
+            <Field
+              id="prompt-prefix" label={c("Custom prefix")} inline
+              error={errorFor("promptPrefix")}
+              hint={c("Prepended before your prompt on every render and saved in recipes.")}
+            >
+              <input
+                id="prompt-prefix" type="text"
+                value={values.promptPrefix}
+                onChange={(event) => onFieldChange("promptPrefix", event.target.value)}
+                onBlur={() => onBlur("promptPrefix")}
+                placeholder={c("e.g. Cinematic 35mm film still, dramatic lighting...")}
+                aria-invalid={Boolean(errorFor("promptPrefix"))}
+                aria-describedby={description("prompt-prefix", errorFor("promptPrefix"))}
+              />
+            </Field>
+          )}
+        </>
+      )}
       {samplingModeOptions.length > 1 && (
         <Field
           id="sampling-mode" label={c("Sampling mode")} groupLabel inline
