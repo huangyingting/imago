@@ -2136,16 +2136,6 @@ comfyui_lora_assets:
     sha256: 007d2aaf09ff44a5cb362aeb6cfd80c8e4d1af629dc0a85c3ab3908408326bcf
     authentication: civitai
 
-  - name: "Oblivion CGI MOSS-Image LoRA"
-    source: civitai
-    model_version_id: 3415950
-    file_id: 3308877
-    url: https://civitai.com/api/download/models/3415950?fileId=3308877
-    destination: loras/moss_image/styles/moss-oblivion-cgi__v1.0.0.safetensors
-    size_bytes: 145223150
-    sha256: f48d83e05d8989cb7ef3b3888d8ebba1d7d87afb27fadf5dc66cab3a06910e2d
-    authentication: civitai
-
   - name: "Wanimal Style MOSS-Image LoRA"
     source: civitai
     model_version_id: 3430326
