@@ -38,6 +38,7 @@ export interface StudioGenerationSpec {
     mossWorkflow?: GenerationFormValues["mossWorkflow"];
     workflow?: string;
     decodeVae?: string;
+    vaeDegrid?: boolean;
     seed: string;
     sampling: {
       steps: string;
@@ -120,6 +121,7 @@ export interface StudioGenerationSpec {
       maxResolution: string;
       colorCorrection: string;
       seed: string;
+      degrid: boolean;
     };
     blend: {
       enabled: boolean;
@@ -171,6 +173,7 @@ export function generationSpecFromForm(
       mossWorkflow: values.mossWorkflow,
       workflow: values.workflow,
       decodeVae: values.decodeVae,
+      vaeDegrid: values.vaeDegrid,
       seed: values.seed,
       sampling: {
         steps: values.steps,
@@ -255,6 +258,7 @@ export function generationSpecFromForm(
         maxResolution: values.seedvr2MaxResolution,
         colorCorrection: values.seedvr2ColorCorrection,
         seed: values.seedvr2Seed,
+        degrid: values.seedvr2Degrid,
       },
       blend: {
         enabled: values.blendEnabled,
@@ -292,6 +296,7 @@ export function generationFormFromSpec(
     editResolution: spec.edit?.resolution,
     editUseSourceSize: spec.edit?.useSourceSize,
     decodeVae: spec.render.decodeVae ?? "",
+    vaeDegrid: spec.render.vaeDegrid ?? true,
     seed: spec.render.seed,
     performanceMode: spec.mode.performance,
     accelerationMode: spec.mode.acceleration ?? "standard",
@@ -352,6 +357,7 @@ export function generationFormFromSpec(
     seedvr2MaxResolution: spec.postprocess.seedvr2.maxResolution,
     seedvr2ColorCorrection: spec.postprocess.seedvr2.colorCorrection,
     seedvr2Seed: spec.postprocess.seedvr2.seed,
+    seedvr2Degrid: spec.postprocess.seedvr2.degrid,
     blendEnabled: spec.postprocess.blend.enabled,
     blendUpscaleModel: spec.postprocess.blend.upscaleModel,
     blendRefinerModel: spec.postprocess.blend.refinerModel,
@@ -416,6 +422,7 @@ function enhancementFromSpec(
       max_resolution: Number(postprocess.seedvr2.maxResolution),
       color_correction: postprocess.seedvr2.colorCorrection,
       seed: Number(postprocess.seedvr2.seed),
+      degrid: postprocess.seedvr2.degrid,
     },
     blend: {
       enabled: postprocess.blend.enabled,
@@ -450,6 +457,9 @@ export function jobSubmissionFromGenerationSpec(
       model: spec.render.model.trim(),
       ...(spec.render.decodeVae?.trim()
         ? { decode_vae: spec.render.decodeVae.trim() }
+        : {}),
+      ...(!isMossModel(spec.render.model) && spec.render.vaeDegrid !== undefined
+        ? { vae_degrid: spec.render.vaeDegrid }
         : {}),
       negative_prompt: spec.prompt.negative.trim(),
       negative_guidance_strength:
@@ -569,6 +579,9 @@ export function generationSpecFromJobSubmission(
     if (params.model !== undefined) values.model = params.model;
     if (params.decode_vae !== undefined) {
       values.decodeVae = params.decode_vae;
+    }
+    if (params.vae_degrid !== undefined) {
+      values.vaeDegrid = params.vae_degrid;
     }
     if (params.negative_prompt !== undefined) {
       values.negativePrompt = params.negative_prompt;

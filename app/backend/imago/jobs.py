@@ -99,6 +99,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "steps",
         "model",
         "decode_vae",
+        "vae_degrid",
         "negative_prompt",
         "negative_guidance_strength",
         "negative_guidance_steps",
@@ -556,6 +557,7 @@ class JobSeedVR2:
     max_resolution: int
     color_correction: str
     seed: int
+    degrid: bool = True
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -662,6 +664,7 @@ class JobEnhancement:
                 max_resolution=cfg.seedvr2.max_resolution,
                 color_correction=cfg.seedvr2.color_correction,
                 seed=cfg.seedvr2.seed,
+                degrid=cfg.seedvr2.degrid,
             ),
             blend=JobBlend(
                 enabled=cfg.run_blend,
@@ -770,6 +773,7 @@ class JobEnhancement:
                     "max_resolution",
                     "color_correction",
                     "seed",
+                    "degrid",
                 }
             ),
         )
@@ -1015,6 +1019,13 @@ class JobEnhancement:
                     )
                     if "seed" in seedvr2 else current.seedvr2.seed
                 ),
+                degrid=(
+                    _boolean(
+                        seedvr2["degrid"],
+                        "enhancement.seedvr2.degrid",
+                    )
+                    if "degrid" in seedvr2 else current.seedvr2.degrid
+                ),
             ),
             blend=JobBlend(
                 enabled=(
@@ -1189,6 +1200,7 @@ class JobEnhancement:
                 max_resolution=self.seedvr2.max_resolution,
                 color_correction=self.seedvr2.color_correction,
                 seed=self.seedvr2.seed,
+                degrid=self.seedvr2.degrid,
             ),
             run_blend=self.blend.enabled,
             blend_upscale_model_name=self.blend.upscale_model,
@@ -1220,6 +1232,7 @@ class JobParameters:
     steps: int | None = None
     model: str | None = None
     decode_vae: str | None = None
+    vae_degrid: bool | None = None
     negative_prompt: str | None = None
     negative_guidance_strength: float | None = None
     negative_guidance_steps: int | None = None
@@ -1439,6 +1452,11 @@ class JobParameters:
                 value["tonal_balance"],
                 "params.tonal_balance",
             )
+        if "vae_degrid" in value:
+            normalized["vae_degrid"] = _boolean(
+                value["vae_degrid"],
+                "params.vae_degrid",
+            )
         if "prompt_style" in value:
             from .prompt_styles import PROMPT_STYLE_CHOICES
 
@@ -1653,6 +1671,8 @@ class JobParameters:
             updates["dit_model_name"] = self.model
         if self.decode_vae is not None:
             updates["decode_vae_name"] = self.decode_vae
+        if self.vae_degrid is not None:
+            updates["vae_degrid"] = self.vae_degrid
         if self.sampler is not None:
             updates["sampler_name"] = self.sampler
         if self.loras is not None:
@@ -1768,6 +1788,11 @@ class JobParameters:
                     "decode_vae" in descriptor_for(plan.render.foundation.backend_id).backend_params
                     and (plan.render.foundation.backend_id == "krea2" or cfg.decode_vae_name is not None)
                 ) else {}
+            ),
+            **(
+                {"vae_degrid": cfg.vae_degrid}
+                if "vae_degrid" in descriptor_for(plan.render.foundation.backend_id).backend_params
+                else {}
             ),
             "negative_prompt": cfg.negative_prompt,
             "negative_guidance_strength": cfg.negative_guidance_strength,

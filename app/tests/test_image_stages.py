@@ -834,3 +834,11 @@ def test_upscale_with_model_suppresses_2px_nyquist_lattice():
     assert out.shape == (1, 32, 32, 3)
     assert (out[:, 4:-4, 4:-4, :] - 0.5).abs().max().item() < 1e-6
 
+    raw = upscale.upscale_with_model(
+        CheckerboardUpscaler(),
+        torch.full((1, 16, 16, 3), 0.5),
+        device="cpu",
+        degrid=False,
+    )
+    assert (raw[:, 4:-4, 4:-4, :] - 0.5).abs().min().item() > 0.011
+

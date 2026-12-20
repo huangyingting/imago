@@ -2747,6 +2747,7 @@ class HttpApiServer:
             "restoration_mode",
             "restoration_strength",
             "run_tonal_balance",
+            "vae_degrid",
             "loras",
             "lora_trigger_buckets",
             "enhancement_preset",

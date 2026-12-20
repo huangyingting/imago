@@ -151,6 +151,7 @@ export interface SeedVR2Settings {
   max_resolution: number;
   color_correction: string;
   seed: number;
+  degrid?: boolean;
 }
 
 export interface BlendSettings {
@@ -209,6 +210,7 @@ export interface JobSubmitParams {
   steps?: number;
   model?: string;
   decode_vae?: string;
+  vae_degrid?: boolean;
   negative_prompt?: string;
   negative_guidance_strength?: number;
   negative_guidance_steps?: number;
@@ -308,6 +310,7 @@ export interface EffectiveJob {
     steps: number;
     model: string;
     decode_vae?: string;
+    vae_degrid?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -613,6 +616,7 @@ export interface GenerationDefaults {
     steps: number;
     model: string;
     decode_vae?: string;
+    vae_degrid?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -654,6 +658,7 @@ export interface RecipeSettings {
     steps: number;
     model: string;
     decode_vae?: string;
+    vae_degrid?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;

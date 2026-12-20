@@ -260,6 +260,7 @@ class RenderInputs:
     edit_strength: float = 1.0
     edit_resolution: int | None = None
     edit_use_source_size: bool = False
+    vae_degrid: bool = True
 
     @classmethod
     def from_config(cls, cfg: WorkflowConfig) -> RenderInputs:

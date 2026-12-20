@@ -367,12 +367,18 @@ class QwenImageRuntime:
         return process_latent_in(latent)
 
     @torch.no_grad()
-    def decode_vae(self, latent: Tensor, *, preserve_alpha: bool = False) -> Tensor:
+    def decode_vae(
+        self,
+        latent: Tensor,
+        *,
+        preserve_alpha: bool = False,
+        degrid: bool = True,
+    ) -> Tensor:
         """Decode normalized 64-ch latent -> BHWC float32 [0, 1] (RGBA if transparent or requested, else RGB)."""
         z = process_latent_out(latent.to(self.models.device, dtype=self.models.dtype)).unsqueeze(2)
         decoded = self.vae.decode(z).sample.squeeze(2)  # (B, 4, H, W)
         rgba_bchw = (decoded.float() * 0.5 + 0.5).clamp_(0.0, 1.0)
-        rgb = suppress_vae_nyquist_grid(rgba_bchw[:, :3])
+        rgb = suppress_vae_nyquist_grid(rgba_bchw[:, :3]) if degrid else rgba_bchw[:, :3]
         if preserve_alpha or float(rgba_bchw[:, 3].min().item()) < _OPAQUE_ALPHA_THRESHOLD:
             return torch.cat([rgb, rgba_bchw[:, 3:4]], dim=1).movedim(1, -1).contiguous()
         return rgb.movedim(1, -1).contiguous()
@@ -604,6 +610,7 @@ class QwenImageRenderSession:
     scheduler: str
     batch_size: int = 1
     preserve_alpha: bool = False
+    vae_degrid: bool = True
 
     def sample_latent(self, seed: int) -> Tensor:
         return self.runtime.sample_latent(
@@ -623,7 +630,11 @@ class QwenImageRenderSession:
         )
 
     def decode(self, samples: Tensor) -> Tensor:
-        return self.runtime.decode_vae(samples, preserve_alpha=self.preserve_alpha)
+        return self.runtime.decode_vae(
+            samples,
+            preserve_alpha=self.preserve_alpha,
+            degrid=self.vae_degrid,
+        )
 
     def sample(self, seed: int) -> Tensor:
         return self.decode(self.sample_latent(seed))
@@ -788,6 +799,7 @@ class QwenImageBackend:
             scheduler=denoise.scheduler,
             batch_size=request.plan.intent.batch_size,
             preserve_alpha=preserve_alpha,
+            vae_degrid=inputs.vae_degrid,
         )
 
     def redraw(

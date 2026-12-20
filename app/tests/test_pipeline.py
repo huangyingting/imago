@@ -1026,6 +1026,9 @@ def test_krea2_vae_decode_suppresses_2px_checkerboard():
     assert decoded.shape == (1, 32, 32, 3)
     assert (decoded[:, 4:-4, 4:-4, :] - 0.5).abs().max().item() < 1e-6
 
+    raw = pipe.vae_decode(torch.zeros(1, 16, 4, 4), degrid=False)
+    assert (raw[:, 4:-4, 4:-4, :] - 0.5).abs().min().item() > 0.014
+
 
 def test_qwen_image_decode_vae_degrids_rgb_only_without_touching_alpha():
     from types import SimpleNamespace

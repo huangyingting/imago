@@ -52,6 +52,7 @@ class SeedVR2Config:
     cfg_scale: float = 1.0
     cfg_rescale: float = 0.0
     color_correction: str = "lab"
+    degrid: bool = True
     cond_noise_scale: float = 0.0
 
     device: str = "cuda"
@@ -398,9 +399,10 @@ class SeedVR2Upscaler:
                 fast=cfg.acceleration_mode == "turbo",
             )
             sample = sample.clamp(-1, 1).mul_(0.5).add_(0.5)
-            sample = suppress_vae_nyquist_grid(
-                sample, limit=DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT
-            )
+            if cfg.degrid:
+                sample = suppress_vae_nyquist_grid(
+                    sample, limit=DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT
+                )
             outputs.append(
                 sample.permute(0, 2, 3, 1).contiguous().cpu().float()
             )
