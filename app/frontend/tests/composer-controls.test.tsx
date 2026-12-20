@@ -1025,33 +1025,34 @@ describe("Composer feature exposure", () => {
 
     expect(sections.slice(0, 3)).toEqual([
       "settings-generation-heading",
-      "settings-guidance-heading",
       "settings-style-heading",
+      "settings-negative-heading",
     ]);
     expect(
-      harness.container
-        .querySelector("#visual-guidance-enabled")
-        ?.closest("#settings-guidance-content"),
-    ).not.toBeNull();
+      harness.container.querySelector("#settings-guidance"),
+    ).toBeNull();
     harness.unmount();
   });
 
-  it("shows Visual guidance only for a compatible base model", async () => {
+  it("shows Visual guidance only on the left canvas when the Visual guidance workflow is selected", async () => {
     const harness = await mount();
 
     expect(
-      harness.container.querySelector("#visual-guidance-enabled"),
-    ).not.toBeNull();
-    await openMenu(harness, "model");
-    await chooseOption(harness, "turbo.safetensors");
-    expect(
-      harness.container.querySelector("#visual-guidance-enabled"),
+      harness.container.querySelector(".guidance-canvas"),
     ).toBeNull();
-    await openMenu(harness, "model");
-    await chooseOption(harness, "krea2-flux.safetensors");
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Visual guidance");
     expect(
-      harness.container.querySelector("#visual-guidance-enabled"),
+      harness.container.querySelector(".guidance-canvas"),
     ).not.toBeNull();
+    expect(
+      harness.container.querySelector("#settings-guidance"),
+    ).toBeNull();
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Text to image");
+    expect(
+      harness.container.querySelector(".guidance-canvas"),
+    ).toBeNull();
     harness.unmount();
   });
 
@@ -1340,10 +1341,9 @@ describe("Composer LoRA stack", () => {
             Number(getComputedStyle(right).order),
         )
         .map((section) => section.getAttribute("aria-labelledby"))
-        .slice(0, 7),
+        .slice(0, 6),
     ).toEqual([
       "settings-generation-heading",
-      "settings-guidance-heading",
       "settings-style-heading",
       "settings-character-heading",
       "settings-human-heading",
@@ -1431,11 +1431,8 @@ describe("Composer LoRA stack", () => {
     await openMenu(harness, "style-add");
     await chooseOption(harness, "Unapproved style");
     expect(harness.container.textContent).toContain("Unapproved style");
-    const styleReferenceToggle =
-      harness.container.querySelector<HTMLInputElement>(
-        "#style-reference-enabled",
-      )!;
-    await harness.act(() => styleReferenceToggle.click());
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Visual guidance");
     expect(
       harness.container.querySelector(
         "#settings-character-heading",
@@ -1456,7 +1453,8 @@ describe("Composer LoRA stack", () => {
       "compatible Style, Human, or Image adapters can remain active",
     );
 
-    await harness.act(() => styleReferenceToggle.click());
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Text to image");
     expect(harness.container.querySelector("#style-stack")).not.toBeNull();
     expect(harness.container.querySelector("#settings-human")).not.toBeNull();
     expect(harness.container.querySelector("#settings-image")).not.toBeNull();
@@ -2528,18 +2526,12 @@ describe("Configuration sections", () => {
     const harness = await mount();
 
     expect(harness.container.querySelector("#color-match-enabled")).toBeNull();
-    const visualGuidance =
-      harness.container.querySelector<HTMLInputElement>(
-        "#visual-guidance-enabled",
-      );
-    expect(visualGuidance).not.toBeNull();
-    await harness.act(() => visualGuidance?.click());
-    expect(visualGuidance?.checked).toBe(true);
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Visual guidance");
+    expect(harness.container.querySelector(".guidance-canvas")).not.toBeNull();
     await openMenu(harness, "pipeline-preset");
     await chooseOption(harness, "Maximum detail");
-    expect(
-      harness.container.querySelector("#visual-guidance-enabled"),
-    ).toBeNull();
+    expect(harness.container.querySelector(".guidance-canvas")).toBeNull();
     expect(harness.container.querySelector("#tiled-redraw-enabled")).toBeNull();
     expect(
       harness.container.querySelector<HTMLInputElement>(
@@ -2893,11 +2885,8 @@ describe("Configuration sections", () => {
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
 
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLInputElement>("#visual-guidance-enabled")
-        ?.click();
-    });
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Visual guidance");
     await openMenu(harness, "visual-relay-mode");
     expect(menuOptions()).toEqual([
       "FastFaster. Preserves composition with a reference image and depth guidance.",
@@ -2908,7 +2897,7 @@ describe("Configuration sections", () => {
     expect(menuOptions()).toEqual([
       "Cinematic photographRealistic photo.",
       "Cinematic 3DDimensional character render.",
-      "CustomWrite custom target-medium instructions",
+      "Custom",
     ]);
     await chooseOption(harness, "Cinematic 3D");
 
@@ -2930,16 +2919,18 @@ describe("Configuration sections", () => {
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
 
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLInputElement>("#visual-guidance-enabled")
-        ?.click();
-    });
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Visual guidance");
     await openMenu(harness, "visual-relay-mode");
     await chooseOption(harness, "Fast");
     await openMenu(harness, "visual-relay-target-preset");
     await chooseOption(harness, "Cinematic 3D");
 
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>("#guidance-relay-prefixes-toggle")
+        ?.click();
+    });
     const target = harness.container.querySelector<HTMLTextAreaElement>(
       "#visual-relay-target-prefix",
     );
@@ -3251,7 +3242,6 @@ describe("Composer rail density", () => {
       );
     expect(sections).toEqual([
       "Base generation",
-      "Visual guidance",
       "Style",
       "Negative prompt",
       "Generation checks",

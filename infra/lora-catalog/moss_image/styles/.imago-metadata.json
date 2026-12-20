@@ -74,7 +74,7 @@
       "translations": {
         "zh-CN": {
           "label": "Oblivion 电影感 CGI（MOSS）",
-          "description": "适用于 MOSS-Image 的游戏 CGI 光影与戏剧化材质风格。",
+          "description": "适用于 MOSS-Image 的游戏 CGI 光影与精致材质风格。",
           "category": "插画",
           "guidance": "建议强度 0.6 至 1.0，搭配触发词呈现电影级 CGI 渲染光影与材质细节。"
         }

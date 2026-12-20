@@ -1,5 +1,4 @@
 import {
-  ArrowLeftRight,
   Check,
   CircleAlert,
   ImagePlus,
@@ -690,7 +689,8 @@ function CreateViewComponent({
       const samplingProfileChanged = typeof value === "string"
         && samplingProfile(value) !== samplingProfile(latestValuesRef.current.model);
       if (field === "model" && typeof value === "string" && (backendChanged || samplingProfileChanged)) {
-        const moss = isMossModel(value);
+        const prevBackend = options?.model_backends?.[latestValuesRef.current.model];
+        const moss = nextBackend ? nextBackend.family === "moss_image" : isMossModel(value);
         const withoutCfg = nextBackend
           ? !nextBackend.guidance_modes.includes("cfg")
           : isMossDmdModel(value);
@@ -702,6 +702,25 @@ function CreateViewComponent({
           if (!Number.isFinite(n) || n <= 0) return dim;
           return String(Math.max(multiple, Math.round(n / multiple) * multiple));
         };
+        const sameLoraFamily = Boolean(
+          nextBackend &&
+          prevBackend &&
+          nextBackend.family === prevBackend.family &&
+          nextBackend.lora_formats.length > 0,
+        );
+        const nextDecodeVae = (() => {
+          if (nextBackend && !nextBackend.backend_params.includes("decode_vae")) return "";
+          const allowed = nextBackend?.decode_vaes ?? [];
+          const currentVae = latestValuesRef.current.decodeVae;
+          if (allowed.length > 0) {
+            if (currentVae && allowed.includes(currentVae)) return currentVae;
+            if (defaults?.params.decode_vae && allowed.includes(defaults.params.decode_vae)) {
+              return defaults.params.decode_vae;
+            }
+            return "";
+          }
+          return moss ? "" : defaults?.params.decode_vae ?? "";
+        })();
         dispatchForm({
           type: "patch-fields",
           values: {
@@ -717,9 +736,8 @@ function CreateViewComponent({
             workflow: "standard",
             ...(latestValuesRef.current.editMode && !nextBackend?.edit_modes?.includes(latestValuesRef.current.editMode)
               ? { editMode: "", editSource: "", editReferences: [], editMask: "", editResolution: "", editUseSourceSize: false } : {}),
-            loras: [],
-            decodeVae: (nextBackend ? !nextBackend.backend_params.includes("decode_vae") : moss)
-              ? "" : defaults?.params.decode_vae ?? "",
+            ...(sameLoraFamily ? {} : { loras: [] }),
+            decodeVae: nextDecodeVae,
             negativeGuidanceStrength: "0", anatomyReview: false,
             visualRelayMode: "off",
             ...(withoutCfg ? { negativePrompt: "" } : {}),
@@ -1273,70 +1291,6 @@ function CreateViewComponent({
     return preferred?.id ?? generatedVisualRelayModes[0]?.id ?? null;
   };
 
-  const selectVisualGuidanceSource = (
-    source: ActiveVisualGuidanceSource,
-  ) => {
-    if (structureUploadBusy || source === visualGuidanceSource) return;
-    lastVisualGuidanceSourceRef.current = source;
-    setVisualGuidanceSource(source);
-    setStructureUploadError(null);
-    setSubmitError(null);
-    if (source === "generated") {
-      const mode = preferredVisualRelayMode();
-      if (!mode) return;
-      lastVisualRelayModeRef.current = mode;
-      setStructureReference(null);
-      setField("visualRelayMode", mode);
-      return;
-    }
-    if (values.visualRelayMode !== "off") {
-      lastVisualRelayModeRef.current = values.visualRelayMode;
-    }
-    setField("visualRelayMode", "off");
-  };
-
-  const setVisualGuidanceEnabled = (enabled: boolean) => {
-    if (structureUploadBusy) return;
-    if (!enabled) {
-      if (visualGuidanceSource !== "off") {
-        lastVisualGuidanceSourceRef.current = visualGuidanceSource;
-      }
-      if (values.visualRelayMode !== "off") {
-        lastVisualRelayModeRef.current = values.visualRelayMode;
-      }
-      setVisualGuidanceSource("off");
-      setField("visualRelayMode", "off");
-      setStructureUploadError(null);
-      setSubmitError(null);
-      return;
-    }
-
-    const generatedAvailable = generatedVisualRelayModes.length > 0;
-    const referenceAvailable = structureControlSourceAvailable;
-    const preferredSource = lastVisualGuidanceSourceRef.current;
-    const source =
-      preferredSource === "generated" && generatedAvailable
-        ? "generated"
-        : preferredSource === "reference" && referenceAvailable
-          ? "reference"
-          : generatedAvailable
-            ? "generated"
-            : "reference";
-    lastVisualGuidanceSourceRef.current = source;
-    setVisualGuidanceSource(source);
-    if (source === "generated") {
-      const mode = preferredVisualRelayMode();
-      if (mode) {
-        lastVisualRelayModeRef.current = mode;
-        setField("visualRelayMode", mode);
-      }
-    } else {
-      setField("visualRelayMode", "off");
-    }
-    setStructureUploadError(null);
-    setSubmitError(null);
-  };
-
   const selectVisualRelayPreset = (
     stage: "source" | "target",
     presetId: string,
@@ -1833,10 +1787,13 @@ function CreateViewComponent({
     });
     revealInvalidSettings(settingsValidation.errors);
     const firstError = Object.values(settingsValidation.errors).find(Boolean);
+    if (firstError) {
+      setSubmitError(firstError);
+    }
     window.requestAnimationFrame(() => {
-      const invalid = formRef.current?.querySelector<HTMLElement>(
+      const invalid = [...(formRef.current?.querySelectorAll<HTMLElement>(
         '.composer__rail [aria-invalid="true"]',
-      );
+      ) ?? [])].find((el) => !el.closest("[hidden]"));
       if (invalid) {
         invalid.focus();
       } else if (firstError) {
@@ -1859,7 +1816,59 @@ function CreateViewComponent({
     revealSettingsErrors();
   };
 
-  const studioWorkflows = options?.workflows ?? [];
+  const studioWorkflows = useMemo(() => {
+    if (options?.workflows && options.workflows.length > 0) {
+      return options.workflows;
+    }
+    if (!options) return [];
+    const list: NonNullable<ComposerOptions["workflows"]> = [
+      {
+        id: "text-to-image",
+        label: "Text to image",
+        description: "Generate an image from a prompt.",
+        canvas: "prompt",
+        allowed_families: ["krea2", "moss_image", "qwen_image", "z_image"],
+        models: options.models ?? [],
+        sections: ["generation", "style", "character", "human", "image", "negative", "checks", "upscale", "finishing", "delivery"],
+        edit_mode: null,
+        max_references: 0,
+        prompt_optional: false,
+        supports_alpha: false,
+        forces_png: false,
+        supports_refine: true,
+        supports_finishing: true,
+      },
+    ];
+    const guidanceModels = Array.from(
+      new Set([
+        ...(options.structure_control?.compatible_models ?? []),
+        ...(options.visual_relay_modes ?? []).flatMap((m) => m.compatible_models ?? []),
+      ]),
+    );
+    if (
+      options.style_reference?.available ||
+      options.structure_control?.available ||
+      (options.visual_relay_modes ?? []).some((m) => m.id !== "off")
+    ) {
+      list.push({
+        id: "visual-guidance",
+        label: "Visual guidance",
+        description: "Guide composition or style using references or two-stage relay.",
+        canvas: "guidance-references",
+        allowed_families: ["krea2"],
+        models: guidanceModels.length > 0 ? guidanceModels : (options.models ?? []),
+        sections: ["generation", "style", "character", "human", "image", "negative", "checks", "upscale", "finishing", "delivery"],
+        edit_mode: null,
+        max_references: 2,
+        prompt_optional: false,
+        supports_alpha: false,
+        forces_png: false,
+        supports_refine: false,
+        supports_finishing: true,
+      });
+    }
+    return list;
+  }, [options]);
   const activeWorkflowId =
     values.editMode === "remove_background"
       ? "remove-background"
@@ -1883,9 +1892,6 @@ function CreateViewComponent({
 
     if (preferredRecipe) {
       applyRecipe(preferredRecipe.id, false);
-      if (workflowId === "visual-guidance") {
-        setOpenSettings((current) => new Set(current).add("guidance"));
-      }
       return;
     }
 
@@ -1904,17 +1910,13 @@ function CreateViewComponent({
       setField("model", target.models[0]);
     }
     if (workflowId === "text-to-image") {
-      setStyleReferenceEnabled(false);
-      setVisualGuidanceSource("off");
-      setStructureReference(null);
+      applyGuidanceMode("off");
       dispatchForm({
         type: "patch-fields",
-        values: { editMode: "", visualRelayMode: "off" },
+        values: { editMode: "" },
       });
     } else if (workflowId === "image-edit" || workflowId === "remove-background") {
-      setStyleReferenceEnabled(false);
-      setVisualGuidanceSource("off");
-      setStructureReference(null);
+      applyGuidanceMode("off");
       const editMode = workflowId === "remove-background" ? "remove_background" : "instruction";
       dispatchForm({
         type: "patch-fields",
@@ -1936,38 +1938,23 @@ function CreateViewComponent({
         },
       });
     } else if (workflowId === "visual-guidance") {
-      const clearConflictingRedraw = latestValuesRef.current.tiledRedrawEnabled;
       dispatchForm({
         type: "patch-fields",
-        values: {
-          editMode: "",
-          ...(clearConflictingRedraw
-            ? {
-                tiledRedrawEnabled: false,
-                colorMatchEnabled: false,
-                ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
-                  ...latestValuesRef.current,
-                  tiledRedrawEnabled: false,
-                  colorMatchEnabled: false,
-                }),
-              }
-            : {}),
-        },
+        values: { editMode: "" },
       });
-      if (styleReferenceAvailable) {
-        setStyleReferenceEnabled(true);
-        setVisualGuidanceSource("off");
-      } else if (structureControlSourceAvailable) {
-        setStyleReferenceEnabled(false);
-        setVisualGuidanceSource("reference");
-      } else if (generatedVisualRelayModes.length > 0) {
-        setStyleReferenceEnabled(false);
-        setVisualGuidanceSource("generated");
-        dispatchForm({
-          type: "patch-fields",
-          values: { visualRelayMode: generatedVisualRelayModes[0].id },
-        });
-      }
+      const preferred: GuidanceCanvasMode =
+        structureReference && structureControlCapability?.available
+          ? "depth"
+          : lastVisualGuidanceSourceRef.current === "reference" && structureControlCapability?.available
+            ? "depth"
+            : styleReferenceAvailable
+              ? "style"
+              : visualRelayModes.some(isActiveVisualRelayMode)
+                ? "relay"
+                : structureControlCapability?.available
+                  ? "depth"
+                  : "style";
+      applyGuidanceMode(preferred);
     }
     setSubmitError(null);
   };
@@ -1978,44 +1965,102 @@ function CreateViewComponent({
       ? "depth"
       : "relay";
 
-  const selectGuidanceCanvasMode = (nextMode: GuidanceCanvasMode) => {
-    if (nextMode === "style") {
+  // Single state transition for all visual guidance modes (off | style | depth | relay).
+  const applyGuidanceMode = (nextMode: "off" | GuidanceCanvasMode) => {
+    setStructureUploadError(null);
+    setStyleReferenceUploadError(null);
+    setSubmitError(null);
+
+    if (nextMode === "off") {
+      if (visualGuidanceSource !== "off") {
+        lastVisualGuidanceSourceRef.current = visualGuidanceSource;
+      }
+      if (values.visualRelayMode !== "off") {
+        lastVisualRelayModeRef.current = values.visualRelayMode;
+      }
+      if (styleReferenceEnabled) {
+        setStyleReferenceMode(false);
+      }
       setVisualGuidanceSource("off");
-      setStructureReference(null);
       dispatchForm({ type: "patch-fields", values: { visualRelayMode: "off" } });
+      return;
+    }
+
+    const restoreSuspendedLoras: Partial<GenerationFormValues> =
+      styleReferenceEnabled && styleReferenceRestoreRef.current
+        ? { loras: styleReferenceRestoreRef.current.loras }
+        : {};
+    if (nextMode !== "style" && styleReferenceEnabled) {
+      styleReferenceRestoreRef.current = null;
+      styleReferenceGuidanceRestoreRef.current = null;
+    }
+
+    const clearConflicting = latestValuesRef.current.tiledRedrawEnabled ||
+      latestValuesRef.current.anatomyReview ||
+      Number(latestValuesRef.current.negativeGuidanceStrength) > 0;
+    const conflictPatch: Partial<GenerationFormValues> = clearConflicting
+      ? {
+          tiledRedrawEnabled: false,
+          colorMatchEnabled: false,
+          anatomyReview: false,
+          negativeGuidanceStrength: "0",
+          ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
+            ...latestValuesRef.current,
+            tiledRedrawEnabled: false,
+            colorMatchEnabled: false,
+          }),
+        }
+      : {};
+
+    if (nextMode === "style") {
+      if (visualGuidanceSource !== "off") {
+        lastVisualGuidanceSourceRef.current = visualGuidanceSource;
+      }
+      setVisualGuidanceSource("off");
+      dispatchForm({
+        type: "patch-fields",
+        values: { ...conflictPatch, visualRelayMode: "off" },
+      });
       setStyleReferenceMode(true);
     } else if (nextMode === "depth") {
       setStyleReferenceEnabled(false);
-      if (!structureControlSourceAvailable) {
-        const compatibleModel = structureControlCapability?.compatible_models?.[0];
-        if (compatibleModel) {
-          setField("model", compatibleModel);
-        }
+      const compatibleModel = !structureControlSourceAvailable
+        ? structureControlCapability?.compatible_models?.[0]
+        : undefined;
+      if (compatibleModel) {
+        setField("model", compatibleModel);
       }
+      lastVisualGuidanceSourceRef.current = "reference";
       setVisualGuidanceSource("reference");
-      dispatchForm({ type: "patch-fields", values: { visualRelayMode: "off" } });
+      dispatchForm({
+        type: "patch-fields",
+        values: { ...restoreSuspendedLoras, ...conflictPatch, visualRelayMode: "off" },
+      });
     } else {
       setStyleReferenceEnabled(false);
-      setStructureReference(null);
       const activeRelayModes = visualRelayModes.filter(isActiveVisualRelayMode);
-      if (generatedVisualRelayModes.length === 0) {
-        const compatibleModel = activeRelayModes.find((m) => m.compatible_models?.length)?.compatible_models?.[0];
-        if (compatibleModel) {
-          setField("model", compatibleModel);
-        }
+      const compatibleModel = generatedVisualRelayModes.length === 0
+        ? activeRelayModes.find((m) => m.compatible_models?.length)?.compatible_models?.[0]
+        : undefined;
+      if (compatibleModel) {
+        setField("model", compatibleModel);
       }
+      lastVisualGuidanceSourceRef.current = "generated";
       setVisualGuidanceSource("generated");
-      const modeId = generatedVisualRelayModes[0]?.id ?? activeRelayModes[0]?.id ?? "fast";
-      dispatchForm({ type: "patch-fields", values: { visualRelayMode: modeId } });
+      const modeId = preferredVisualRelayMode() ?? activeRelayModes[0]?.id ?? "fast";
+      lastVisualRelayModeRef.current = modeId;
+      dispatchForm({
+        type: "patch-fields",
+        values: { ...restoreSuspendedLoras, ...conflictPatch, visualRelayMode: modeId },
+      });
     }
-    setSubmitError(null);
   };
 
-  const uploadStyleFile = async (file: File) => {
+  const uploadStyleFile = async (file: File, replaceIndex?: number) => {
     const fakeEvent = {
       currentTarget: { files: [file], value: "" },
     } as unknown as ChangeEvent<HTMLInputElement>;
-    await uploadStyleReference(fakeEvent);
+    await uploadStyleReference(fakeEvent, replaceIndex);
   };
 
   const uploadDepthFile = async (file: File) => {
@@ -2835,14 +2880,8 @@ function CreateViewComponent({
             : "{count} controls",
           { count: activeImageControlCount },
         );
-  const styleSummary = styleReferenceEnabled
-    ? c(
-        styleReferences.length === 1
-          ? "{count} style reference"
-          : "{count} style references",
-        { count: styleReferences.length },
-      )
-    : styleStack.length === 0
+  const styleSummary =
+    styleStack.length === 0
       ? c("Base model")
       : c(styleStack.length === 1 ? "{count} style" : "{count} styles", {
           count: styleStack.length,
@@ -2858,8 +2897,7 @@ function CreateViewComponent({
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
-    if (activeWorkflowId === "remove-background" && ["guidance", "style", "character", "human", "image", "negative", "checks"].includes(group)) return false;
-    if (group === "guidance" && (values.tiledRedrawEnabled || styleReferenceEnabled || (!structureControlSourceAvailable && generatedVisualRelayModes.length === 0))) return false;
+    if (activeWorkflowId === "remove-background" && ["style", "character", "human", "image", "negative", "checks"].includes(group)) return false;
     if (!cfgAvailable && group === "negative") return false;
     if (group === "negative" && activeWorkflowId === "image-edit" && (Number(values.cfg) || 1) <= 1 && !values.negativePrompt.trim()) return false;
     if (!loraControlsAvailable && ["style", "character", "human", "image"].includes(group)) return false;
@@ -2873,43 +2911,12 @@ function CreateViewComponent({
     openSettings.has(group),
   );
   const finalSize = expectedOutputSize(values);
-  const selectedStructureMode = structureControlModes.find(
-    (mode) => mode.id === values.structureControlMode,
-  );
-  const selectedRelayMode = visualRelayModes.find(
-    (mode) => mode.id === values.visualRelayMode,
-  );
-  const visualGuidanceSummary =
-    visualGuidanceSource === "reference"
-      ? structureReference
-        ? c("{mode} · Depth · {width} × {height}", {
-            mode: selectedStructureMode?.label ?? c("Fast"),
-            width: structureReference.width ?? c("unknown"),
-            height: structureReference.height ?? c("unknown"),
-          })
-        : c("Reference image · choose an image")
-      : visualGuidanceSource === "generated"
-        ? c("Two-stage · {mode}", {
-            mode: selectedRelayMode?.label ?? c("Fast"),
-          })
-        : c("Off · generate directly");
-  const visualGuidanceSupported =
-    structureControlSourceAvailable ||
-    generatedVisualRelayModes.length > 0;
-  const visualGuidanceEligible =
-    visualGuidanceSupported &&
-    !values.tiledRedrawEnabled &&
-    !styleReferenceEnabled;
   const imagePipelineSummary =
     values.editMode && values.editUseSourceSize
       ? `${c("Match source")} · ${c(selectedEnhancementPreset?.label ?? "Custom")}`
       : `${selectedSize?.ratio ?? c("Custom")} · ${c(
           selectedEnhancementPreset?.label ?? "Custom",
         )}${finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""}`;
-  const structureStrength = Number(values.structureControlStrength);
-  const structureStrengthLabel = Number.isFinite(structureStrength)
-    ? structureStrength.toFixed(2)
-    : "—";
 
   return (
     <div className="view create-view">
@@ -2993,19 +3000,24 @@ function CreateViewComponent({
               styleAvailable={styleReferenceAvailable}
               depthAvailable={structureControlCapability?.available === true}
               relayAvailable={visualRelayModes.some(isActiveVisualRelayMode)}
-              onModeChange={selectGuidanceCanvasMode}
+              onModeChange={applyGuidanceMode}
               styleReferences={styleReferences}
+              unavailableStyleReferenceIds={unavailableStyleReferenceIds}
               styleUploadBusy={styleReferenceUploadBusy}
               styleError={styleReferenceError}
-              onAddStyleReference={(file) => void uploadStyleFile(file)}
+              onAddStyleReference={(file, replaceIndex) => void uploadStyleFile(file, replaceIndex)}
               onRemoveStyleReference={removeStyleReference}
               onSwapStyleReferences={swapStyleReferences}
+              onStylePreviewAvailability={setStyleReferencePreviewAvailable}
               depthReference={structureReference}
               depthUploadBusy={structureUploadBusy}
               depthError={structureError}
               depthMode={values.structureControlMode}
               depthModes={structureControlModes}
               depthStrength={values.structureControlStrength}
+              depthStrengthError={displayedError("structureControlStrength")}
+              depthMinStrength={structureControlCapability?.min_strength}
+              depthMaxStrength={structureControlCapability?.max_strength}
               onUploadDepthReference={(file) => void uploadDepthFile(file)}
               onRemoveDepthReference={removeStructureReference}
               onDepthModeChange={(mode) => setField("structureControlMode", mode)}
@@ -3014,11 +3026,22 @@ function CreateViewComponent({
               relayModes={generatedVisualRelayModes}
               sourcePreset={values.visualRelaySourcePreset}
               targetPreset={values.visualRelayTargetPreset}
+              sourcePrefix={values.visualRelaySourcePrefix}
+              targetPrefix={values.visualRelayTargetPrefix}
+              sourcePrefixError={displayedError("visualRelaySourcePrefix")}
+              targetPrefixError={displayedError("visualRelayTargetPrefix")}
               sourcePresets={visualRelayPresets?.source ?? []}
               targetPresets={visualRelayPresets?.target ?? []}
-              onRelayModeChange={(mode) => setField("visualRelayMode", mode)}
+              onRelayModeChange={(mode) => {
+                lastVisualRelayModeRef.current = mode;
+                setField("visualRelayMode", mode);
+              }}
               onSourcePresetChange={(presetId) => selectVisualRelayPreset("source", presetId)}
               onTargetPresetChange={(presetId) => selectVisualRelayPreset("target", presetId)}
+              onSourcePrefixChange={(val) => customizeVisualRelayPrefix("source", val)}
+              onTargetPrefixChange={(val) => customizeVisualRelayPrefix("target", val)}
+              onBlurSourcePrefix={() => touch("visualRelaySourcePrefix")}
+              onBlurTargetPrefix={() => touch("visualRelayTargetPrefix")}
               text={c}
             />
           )}
@@ -3458,7 +3481,7 @@ function CreateViewComponent({
               {c(allVisibleSettingsOpen ? "Collapse all" : "Expand all")}
             </button>
           </div>
-          {genericEditModes.length > 0 && studioWorkflows.length === 0 && (
+          {genericEditModes.length > 0 && !(options?.workflows && options.workflows.length > 0) && (
             <section className="advanced-grid" aria-label={c("Image editing")}>
               <Field id="edit-mode" label={c("Image editing")} inline error={displayedError("editMode")}>
                 <Select
@@ -3559,466 +3582,6 @@ function CreateViewComponent({
                   text={c}
                 />
               </SettingsSection>
-
-              {visualGuidanceEligible && <SettingsSection
-                id="settings-guidance"
-                title={c("Visual guidance")}
-                summary={visualGuidanceSummary}
-                open={openSettings.has("guidance")}
-                onToggle={() => toggleSettings("guidance")}
-              >
-                <div className="advanced-grid">
-                  {visualGuidanceEligible && (
-                    <section
-                      className="pipeline-subsection field--wide"
-                      aria-labelledby="visual-guidance-heading"
-                    >
-                      <header className="pipeline-subsection__heading">
-                        <h3 id="visual-guidance-heading">
-                          {c("Visual guidance")}
-                        </h3>
-                        <span>{visualGuidanceSummary}</span>
-                      </header>
-                      <div className="advanced-grid">
-                    <Field
-                      id="visual-guidance-enabled"
-                      label={c("Enable visual guidance")}
-                      inline
-                      hint={c(
-                        "Use either a generated intermediate or an uploaded image to guide composition.",
-                      )}
-                      className="field--wide"
-                    >
-                      <label
-                        className="field__switch"
-                        htmlFor="visual-guidance-enabled"
-                      >
-                        <input
-                          id="visual-guidance-enabled"
-                          type="checkbox"
-                          checked={visualGuidanceSource !== "off"}
-                          disabled={structureUploadBusy}
-                          onChange={(event) =>
-                            setVisualGuidanceEnabled(event.target.checked)
-                          }
-                          aria-describedby={controlDescription(
-                            "visual-guidance-enabled",
-                            undefined,
-                            c(
-                              "Use either a generated intermediate or an uploaded image to guide composition.",
-                            ),
-                          )}
-                        />
-                        <span>
-                          {c(
-                            visualGuidanceSource === "off" ? "Off" : "On",
-                          )}
-                        </span>
-                      </label>
-                    </Field>
-                    {visualGuidanceSource !== "off" && (
-                      <>
-                        <Field
-                          id="visual-guidance-source"
-                          label={c("Guidance source")}
-                          groupLabel
-                          hint={c(
-                            visualGuidanceSource === "generated"
-                              ? "Generate an intermediate image, then translate it to the target medium."
-                              : "Use an uploaded image directly for Depth guidance.",
-                          )}
-                          className="field--wide"
-                        >
-                          <div
-                            id="visual-guidance-source"
-                            className="segmented visual-guidance__source"
-                            role="group"
-                            aria-labelledby="visual-guidance-source-label"
-                          >
-                            {generatedVisualRelayModes.length > 0 && (
-                              <button
-                                type="button"
-                                className={`segmented__option ${
-                                  visualGuidanceSource === "generated"
-                                    ? "is-active"
-                                    : ""
-                                }`}
-                                aria-pressed={
-                                  visualGuidanceSource === "generated"
-                                }
-                                disabled={structureUploadBusy}
-                                onClick={() =>
-                                  selectVisualGuidanceSource("generated")
-                                }
-                              >
-                                {c("Two-stage")}
-                              </button>
-                            )}
-                            {structureControlSourceAvailable && (
-                              <button
-                                type="button"
-                                className={`segmented__option ${
-                                  visualGuidanceSource === "reference"
-                                    ? "is-active"
-                                    : ""
-                                }`}
-                                aria-pressed={
-                                  visualGuidanceSource === "reference"
-                                }
-                                disabled={structureUploadBusy}
-                                onClick={() =>
-                                  selectVisualGuidanceSource("reference")
-                                }
-                              >
-                                {c("Reference image")}
-                              </button>
-                            )}
-                          </div>
-                        </Field>
-                        {visualGuidanceSource === "generated" && (
-                          <>
-                            <Field
-                              id="visual-relay-mode"
-                              label={c("Two-stage fidelity")}
-                              inline
-                              error={displayedError("visualRelayMode")}
-                              hint={visualRelayFieldHint}
-                              className="field--wide"
-                            >
-                              <Select
-                                id="visual-relay-mode"
-                                compact
-                                value={values.visualRelayMode}
-                                invalid={Boolean(
-                                  displayedError("visualRelayMode"),
-                                )}
-                                describedBy={controlDescription(
-                                  "visual-relay-mode",
-                                  displayedError("visualRelayMode"),
-                                  visualRelayFieldHint,
-                                )}
-                                onChange={(value) => {
-                                  const mode = value as Exclude<
-                                    VisualRelayMode,
-                                    "off"
-                                  >;
-                                  lastVisualRelayModeRef.current = mode;
-                                  setField("visualRelayMode", mode);
-                                }}
-                                options={generatedVisualRelayModes.map(
-                                  (mode) => ({
-                                    value: mode.id,
-                                    label: mode.label,
-                                    hint: mode.description,
-                                  }),
-                                )}
-                              />
-                            </Field>
-                        <Field
-                          id="visual-relay-source-preset"
-                          label={c("Source medium")}
-                          inline
-                          hint={c("Use an exact built-in source template")}
-                          className="field--wide"
-                        >
-                          <Select
-                            id="visual-relay-source-preset"
-                            compact
-                            value={values.visualRelaySourcePreset}
-                            onChange={(value) =>
-                              selectVisualRelayPreset("source", value)
-                            }
-                            options={[
-                              ...(visualRelayPresets?.source ?? []).map(
-                                (preset) => ({
-                                  value: preset.id,
-                                  label: c(preset.label),
-                                  hint: c(preset.description),
-                                }),
-                              ),
-                              {
-                                value: "custom",
-                                label: c("Custom"),
-                                hint: c(
-                                  "Write custom source-medium instructions",
-                                ),
-                              },
-                            ]}
-                          />
-                        </Field>
-                        <Field
-                          id="visual-relay-source-prefix"
-                          label={c("Source instructions")}
-                          error={displayedError("visualRelaySourcePrefix")}
-                          hint={c(
-                            "The first stage generates this intermediate medium. Editing the instructions switches the preset to Custom.",
-                          )}
-                          className="field--wide"
-                        >
-                          <textarea
-                            id="visual-relay-source-prefix"
-                            rows={3}
-                            maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
-                            value={values.visualRelaySourcePrefix}
-                            onChange={(event) =>
-                              customizeVisualRelayPrefix(
-                                "source",
-                                event.target.value,
-                              )
-                            }
-                            onBlur={() => touch("visualRelaySourcePrefix")}
-                            aria-invalid={Boolean(
-                              displayedError("visualRelaySourcePrefix"),
-                            )}
-                            aria-describedby={controlDescription(
-                              "visual-relay-source-prefix",
-                              displayedError("visualRelaySourcePrefix"),
-                            )}
-                          />
-                        </Field>
-                        <Field
-                          id="visual-relay-target-preset"
-                          label={c("Target medium")}
-                          inline
-                          hint={c("Use an exact built-in target template")}
-                          className="field--wide"
-                        >
-                          <Select
-                            id="visual-relay-target-preset"
-                            compact
-                            value={values.visualRelayTargetPreset}
-                            onChange={(value) =>
-                              selectVisualRelayPreset("target", value)
-                            }
-                            options={[
-                              ...(visualRelayPresets?.target ?? []).map(
-                                (preset) => ({
-                                  value: preset.id,
-                                  label: c(preset.label),
-                                  hint: c(preset.description),
-                                }),
-                              ),
-                              {
-                                value: "custom",
-                                label: c("Custom"),
-                                hint: c(
-                                  "Write custom target-medium instructions",
-                                ),
-                              },
-                            ]}
-                          />
-                        </Field>
-                        <Field
-                          id="visual-relay-target-prefix"
-                          label={c("Target instructions")}
-                          error={displayedError("visualRelayTargetPrefix")}
-                          hint={c(
-                            "The second stage translates the intermediate into this medium. Editing the instructions switches the preset to Custom.",
-                          )}
-                          className="field--wide"
-                        >
-                          <textarea
-                            id="visual-relay-target-prefix"
-                            rows={3}
-                            maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
-                            value={values.visualRelayTargetPrefix}
-                            onChange={(event) =>
-                              customizeVisualRelayPrefix(
-                                "target",
-                                event.target.value,
-                              )
-                            }
-                            onBlur={() => touch("visualRelayTargetPrefix")}
-                            aria-invalid={Boolean(
-                              displayedError("visualRelayTargetPrefix"),
-                            )}
-                            aria-describedby={controlDescription(
-                              "visual-relay-target-prefix",
-                              displayedError("visualRelayTargetPrefix"),
-                            )}
-                          />
-                        </Field>
-                          </>
-                        )}
-                      </>
-                    )}
-                    {visualGuidanceSource === "reference" &&
-                      structureControlSourceAvailable && (
-                      <>
-                    <Field
-                      id="structure-reference"
-                      label={c("Uploaded reference")}
-                      error={structureError}
-                      hint={c(
-                        "Depth keeps the reference layout and pose while your prompt controls the new image. Use one reference at a time.",
-                      )}
-                      className="field--wide"
-                    >
-                      {structureReference && (
-                        <div className="structure-control__card">
-                          <img
-                            src={
-                              structureReference.thumbnail_url ??
-                              structureReference.url
-                            }
-                            alt={c("Structure reference preview")}
-                          />
-                          <div className="structure-control__details">
-                            <strong>{c("Depth reference ready")}</strong>
-                            <span>
-                              {structureReference.width &&
-                              structureReference.height
-                                ? `${structureReference.width} × ${structureReference.height}`
-                                : c("Normalized upload")}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            onClick={removeStructureReference}
-                            aria-label={c("Remove structure reference")}
-                            title={c("Remove structure reference")}
-                          >
-                            <X aria-hidden="true" size={15} />
-                          </button>
-                        </div>
-                      )}
-                      {!structureReference && (
-                        <input
-                          id="structure-reference"
-                          className="structure-control__file"
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          disabled={structureUploadBusy}
-                          aria-invalid={Boolean(structureError)}
-                          aria-describedby={controlDescription(
-                            "structure-reference",
-                            structureError,
-                            c(
-                              "Depth keeps the reference layout and pose while your prompt controls the new image. Use one reference at a time.",
-                            ),
-                          )}
-                          onChange={uploadStructureReference}
-                        />
-                      )}
-                      {structureUploadBusy && (
-                        <span
-                          className="structure-control__uploading"
-                          role="status"
-                        >
-                          <LoaderCircle
-                            aria-hidden="true"
-                            className="spin"
-                            size={14}
-                          />
-                          {c("Uploading reference…")}
-                        </span>
-                      )}
-                    </Field>
-                    {structureReference && (
-                      <>
-                      <Field
-                        id="structure-control-mode"
-                        label={c("Reference fidelity")}
-                        inline
-                        error={displayedError("structureControlMode")}
-                        hint={c(
-                          "Fast preserves structure; High fidelity also retains identity and source details.",
-                        )}
-                        className="field--wide"
-                      >
-                        <Select
-                          id="structure-control-mode"
-                          compact
-                          value={values.structureControlMode}
-                          invalid={Boolean(
-                            displayedError("structureControlMode"),
-                          )}
-                          describedBy={controlDescription(
-                            "structure-control-mode",
-                            displayedError("structureControlMode"),
-                            c(
-                              "Fast preserves structure; High fidelity also retains identity and source details.",
-                            ),
-                          )}
-                          onChange={(value) =>
-                            setField(
-                              "structureControlMode",
-                              value as StructureControlMode,
-                            )
-                          }
-                          options={structureControlModes.map((mode) => ({
-                            value: mode.id,
-                            label: mode.label,
-                            hint: mode.description,
-                          }))}
-                        />
-                      </Field>
-                      <Field
-                        id="structure-control-strength"
-                        label={c("Structure strength")}
-                        inline
-                        error={displayedError(
-                          "structureControlStrength",
-                        )}
-                        hint={c(
-                          "Higher values follow depth more strictly; lower values give the prompt more freedom.",
-                        )}
-                        className="field--wide"
-                      >
-                        <div className="structure-control__strength">
-                          <input
-                            id="structure-control-strength"
-                            className="slider"
-                            type="range"
-                            min={
-                              structureControlCapability?.min_strength
-                            }
-                            max={
-                              structureControlCapability?.max_strength
-                            }
-                            step="0.05"
-                            value={values.structureControlStrength}
-                            onChange={(event) =>
-                              setField(
-                                "structureControlStrength",
-                                event.currentTarget.value,
-                              )
-                            }
-                            aria-invalid={Boolean(
-                              displayedError(
-                                "structureControlStrength",
-                              ),
-                            )}
-                            aria-describedby={controlDescription(
-                              "structure-control-strength",
-                              displayedError(
-                                "structureControlStrength",
-                              ),
-                              c(
-                                "Higher values follow depth more strictly; lower values give the prompt more freedom.",
-                              ),
-                            )}
-                          />
-                          <output htmlFor="structure-control-strength">
-                            {structureStrengthLabel}
-                          </output>
-                        </div>
-                      </Field>
-                      </>
-                    )}
-                    <p className="field__hint field--wide">
-                      {c(
-                        "The uploaded image is used directly as the reference. Requires CFG 1; negative guidance, anatomy review, and tiled redraw must be off.",
-                      )}
-                    </p>
-                      </>
-                    )}
-                      </div>
-                    </section>
-                  )}
-                </div>
-              </SettingsSection>}
 
               {activeWorkflow?.supports_finishing !== false && (
               <SettingsSection
@@ -4200,212 +3763,6 @@ function CreateViewComponent({
                   onToggle={() => toggleSettings("style")}
                 >
                   <div className="advanced-grid">
-                    {(styleReferenceAvailable || styleReferenceEnabled) && (
-                      <>
-                        <Field
-                          id="style-reference-enabled"
-                          label={c("Style reference")}
-                          inline
-                          error={styleReferenceError}
-                          hint={c(
-                            "Use one or two images to carry visual language, texture, palette, and lighting into a new composition.",
-                          )}
-                          className="field--wide"
-                        >
-                          <label
-                            className="field__switch"
-                            htmlFor="style-reference-enabled"
-                          >
-                            <input
-                              id="style-reference-enabled"
-                              type="checkbox"
-                              checked={styleReferenceEnabled}
-                              disabled={
-                                styleReferenceUploadBusy ||
-                                (
-                                  !styleReferenceAvailable &&
-                                  !styleReferenceEnabled
-                                )
-                              }
-                              onChange={(event) =>
-                                setStyleReferenceMode(
-                                  event.currentTarget.checked,
-                                )
-                              }
-                              aria-describedby={controlDescription(
-                                "style-reference-enabled",
-                                styleReferenceError,
-                                c(
-                                  "Use one or two images to carry visual language, texture, palette, and lighting into a new composition.",
-                                ),
-                              )}
-                            />
-                            <span>
-                              {c(styleReferenceEnabled ? "On" : "Off")}
-                            </span>
-                          </label>
-                        </Field>
-                        {styleReferenceEnabled && (
-                          <div className="style-reference field--wide">
-                            <p className="field__hint">
-                              {c(
-                                "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.",
-                              )}
-                            </p>
-                            {styleReferences.length > 0 && (
-                              <div className="style-reference__list">
-                                {styleReferences.map((reference, index) => (
-                                  <div
-                                    className="structure-control__card"
-                                    key={`${reference.id}-${index}`}
-                                  >
-                                    <img
-                                      src={
-                                        reference.thumbnail_url ??
-                                        reference.url
-                                      }
-                                      onLoad={() =>
-                                        setStyleReferencePreviewAvailable(
-                                          reference.id,
-                                          true,
-                                        )
-                                      }
-                                      onError={(event) => {
-                                        if (
-                                          reference.thumbnail_url &&
-                                          event.currentTarget.dataset
-                                            .fallback !== "source"
-                                        ) {
-                                          event.currentTarget.dataset
-                                            .fallback = "source";
-                                          event.currentTarget.src =
-                                            reference.url;
-                                          return;
-                                        }
-                                        setStyleReferencePreviewAvailable(
-                                          reference.id,
-                                          false,
-                                        );
-                                      }}
-                                      alt={c(
-                                        "Style reference {number} preview",
-                                        { number: index + 1 },
-                                      )}
-                                    />
-                                    <div className="structure-control__details">
-                                      <strong>
-                                        {c("Reference {number}", {
-                                          number: index + 1,
-                                        })}
-                                      </strong>
-                                      <span>
-                                        {unavailableStyleReferenceIds.has(
-                                          reference.id,
-                                        )
-                                          ? c(
-                                              "Reference unavailable · replace or remove",
-                                            )
-                                          : reference.width &&
-                                              reference.height
-                                          ? `${reference.width} × ${reference.height}`
-                                          : c("Ready")}
-                                      </span>
-                                    </div>
-                                    <div className="style-reference__actions">
-                                      <label className="button button--secondary button--small">
-                                        {c("Replace")}
-                                        <input
-                                          className="sr-only"
-                                          type="file"
-                                          accept="image/png,image/jpeg,image/webp"
-                                          disabled={styleReferenceUploadBusy}
-                                          onChange={(event) =>
-                                            void uploadStyleReference(
-                                              event,
-                                              index,
-                                            )
-                                          }
-                                        />
-                                      </label>
-                                      <button
-                                        type="button"
-                                        className="icon-button"
-                                        onClick={() =>
-                                          removeStyleReference(index)
-                                        }
-                                        disabled={styleReferenceUploadBusy}
-                                        aria-label={c(
-                                          "Remove style reference {number}",
-                                          { number: index + 1 },
-                                        )}
-                                        title={c(
-                                          "Remove style reference {number}",
-                                          { number: index + 1 },
-                                        )}
-                                      >
-                                        <X aria-hidden="true" size={15} />
-                                      </button>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                            <div className="style-reference__footer">
-                              {styleReferences.length < 2 && (
-                                <label className="button button--secondary button--small">
-                                  <ImagePlus size={14} aria-hidden="true" />
-                                  {c(
-                                    styleReferences.length === 0
-                                      ? "Choose reference"
-                                      : "Add second reference",
-                                  )}
-                                  <input
-                                    id="style-reference-add"
-                                    className="sr-only"
-                                    type="file"
-                                    accept="image/png,image/jpeg,image/webp"
-                                    disabled={styleReferenceUploadBusy}
-                                    aria-invalid={Boolean(
-                                      styleReferenceError,
-                                    )}
-                                    onChange={(event) =>
-                                      void uploadStyleReference(event)
-                                    }
-                                  />
-                                </label>
-                              )}
-                              {styleReferences.length === 2 && (
-                                <button
-                                  type="button"
-                                  className="button button--secondary button--small"
-                                  onClick={swapStyleReferences}
-                                  disabled={styleReferenceUploadBusy}
-                                >
-                                  <ArrowLeftRight
-                                    size={14}
-                                    aria-hidden="true"
-                                  />
-                                  {c("Swap order")}
-                                </button>
-                              )}
-                              {styleReferenceUploadBusy && (
-                                <span
-                                  className="structure-control__uploading"
-                                  role="status"
-                                >
-                                  <LoaderCircle
-                                    aria-hidden="true"
-                                    className="spin"
-                                    size={14}
-                                  />
-                                  {c("Uploading reference…")}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
                     {(
                       !styleReferenceEnabled ||
                       activeStyleItems.length > 0 ||
