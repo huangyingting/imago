@@ -2166,6 +2166,26 @@ comfyui_lora_assets:
     sha256: 7bed3f5debcf2755a035327bd0ae1d4deefc5c858456f37eb7bc162c14c3fb33
     authentication: civitai
 
+  - name: "Mystic XXX MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3422843
+    file_id: 3317169
+    url: https://civitai.com/api/download/models/3422843?fileId=3317169
+    destination: loras/moss_image/styles/moss-mysticxxx__v1.0.0.safetensors
+    size_bytes: 145157240
+    sha256: e53282721e0217804a16be0f3d761138509d0a73614bf907745a8fd23cd35e00
+    authentication: civitai
+
+  - name: "Better Nudes v3.0 MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3453190
+    file_id: 3353880
+    url: https://civitai.com/api/download/models/3453190?fileId=3353880
+    destination: loras/moss_image/styles/moss-better-nudes__v3.0.0.safetensors
+    size_bytes: 594605744
+    sha256: f8ec267052dfe73cedbe32f2d7a1a12c14b0fe85e28f7a5b9164136e54121346
+    authentication: civitai
+
 comfyui_lora_catalog_files:
   - name: Style collection manifest
     source: lora-catalog/krea2/styles/.imago-collection.json
