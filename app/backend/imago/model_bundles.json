@@ -4,52 +4,6 @@
       "backend": "krea2",
       "components": [
         {
-          "asset": "diffusion_models/krea2/krea2-moody-mix__v5.0-bf16.safetensors",
-          "role": "dit",
-          "sha256": "640335b14f693dc35f383d00def60aa9b347539af89a9b87720eb5184ca36dd3",
-          "size_bytes": 26280491456
-        },
-        {
-          "asset": "text_encoders/qwen3-vl-4b__bf16.safetensors",
-          "role": "text_encoder",
-          "sha256": "36f3ff447ef59201722e8f9ce6020c9819fdcfba6aa2608c4e09b1c0ce114e34",
-          "size_bytes": 8875719384
-        },
-        {
-          "asset": "vae/qwen-image-16ch__bf16.safetensors",
-          "role": "vae",
-          "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
-          "size_bytes": 253806246
-        },
-        {
-          "asset": "vae/wan2.1-vae__f16.pth",
-          "optional": true,
-          "role": "decode_vae",
-          "sha256": "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981",
-          "size_bytes": 507609880
-        }
-      ],
-      "family": "krea2",
-      "id": "krea2-moody-v50",
-      "license": {
-        "commercial_use": true,
-        "id": "krea-2-community-license",
-        "terms": "Commercial use is permitted while trailing annual revenue is below USD 1M; above that an Enterprise License from Krea is required.",
-        "url": "https://huggingface.co/krea/Krea-2-Raw"
-      },
-      "model": "krea2/krea2-moody-mix__v5.0-bf16.safetensors",
-      "name": "Moody Krea 2 Mix V5.0",
-      "requirements": {
-        "dtypes": [
-          "bfloat16"
-        ]
-      },
-      "variant": "finetune"
-    },
-    {
-      "backend": "krea2",
-      "components": [
-        {
           "asset": "diffusion_models/krea2/krea2-moody-mix__v7.0-bf16.safetensors",
           "role": "dit",
           "sha256": "6ed09955ed3fb988dc46f22c7227292196cd4612b802809765a88cbf1486b1b7",

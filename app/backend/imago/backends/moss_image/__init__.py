@@ -297,7 +297,7 @@ def apply_adapter(
 def load_flux2_vae(path: Path, device: str) -> Any:
     """Load a single-file FLUX.2 32-channel VAE ``.safetensors`` checkpoint.
 
-    Supports both ComfyUI/LDM full checkpoints (512-ch decoder) and OpenMOSS
+    Supports both LDM full checkpoints (512-ch decoder) and OpenMOSS
     diffusers single-file slim checkpoints (384-ch ``decoder_block_out_channels``).
     """
     from diffusers import AutoencoderKLFlux2

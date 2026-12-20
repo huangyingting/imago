@@ -2860,7 +2860,7 @@ def _recipe_payload(name: str = "Portrait") -> dict:
             "width": 1376,
             "height": 2048,
             "steps": 10,
-            "model": "krea2/krea2-moody-mix__v5.0-bf16.safetensors",
+            "model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
             "negative_prompt": "",
             "negative_guidance_strength": 0,
             "negative_guidance_steps": 5,

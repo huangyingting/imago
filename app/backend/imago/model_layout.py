@@ -30,7 +30,7 @@ FAMILY_ORDER: dict[str, int] = {
 }
 
 # Shared component defaults (canonical names inside shared pools).
-DEFAULT_KREA2_DIT = "krea2/krea2-moody-mix__v5.0-bf16.safetensors"
+DEFAULT_KREA2_DIT = "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
 DEFAULT_KREA2_TEXT_ENCODER = "qwen3-vl-4b__bf16.safetensors"
 DEFAULT_KREA2_VAE = "qwen-image-16ch__bf16.safetensors"
 DEFAULT_KREA2_CONTROL = "krea2/krea2-depth-control-lora__21889413.safetensors"

@@ -4,9 +4,9 @@ model_manifest_version: 1
 # Shared bundle catalog consumed by the runtime and model installer.
 # Regenerate with `cd app && uv run python -m imago.bundles --write`.
 model_bundles:
-  - id: krea2-moody-v50
-    name: Moody Krea 2 Mix V5.0
-    model: krea2/krea2-moody-mix__v5.0-bf16.safetensors
+  - id: krea2-moody-v70
+    name: Moody Krea 2 Mix V7
+    model: krea2/krea2-moody-mix__v7.0-bf16.safetensors
     backend: krea2
     family: krea2
     variant: finetune
@@ -19,20 +19,6 @@ model_bundles:
       url: https://huggingface.co/krea/Krea-2-Raw
     requirements: &krea2_requirements
       dtypes: [bfloat16]
-    components:
-      - {role: dit, asset: diffusion_models/krea2/krea2-moody-mix__v5.0-bf16.safetensors}
-      - {role: text_encoder, asset: text_encoders/qwen3-vl-4b__bf16.safetensors}
-      - {role: vae, asset: vae/qwen-image-16ch__bf16.safetensors}
-      - {role: decode_vae, asset: vae/wan2.1-vae__f16.pth, optional: true}
-
-  - id: krea2-moody-v70
-    name: Moody Krea 2 Mix V7
-    model: krea2/krea2-moody-mix__v7.0-bf16.safetensors
-    backend: krea2
-    family: krea2
-    variant: finetune
-    license: *krea2_community_license
-    requirements: *krea2_requirements
     components:
       - {role: dit, asset: diffusion_models/krea2/krea2-moody-mix__v7.0-bf16.safetensors}
       - {role: text_encoder, asset: text_encoders/qwen3-vl-4b__bf16.safetensors}
@@ -233,16 +219,6 @@ comfyui_model_assets:
     destination: loras/_internal/moss_image/lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors
     size_bytes: 1189176800
     sha256: 4abb14e39c1a59018907581e609f43616ec6810126144ec2b1d2e6f8969628fe
-
-  - name: Moody Krea 2 Mix V5.0 BF16
-    source: civitai
-    model_version_id: 3152227
-    file_id: 3032933
-    url: https://civitai.com/api/download/models/3152227?fileId=3032933
-    destination: diffusion_models/krea2/krea2-moody-mix__v5.0-bf16.safetensors
-    size_bytes: 26280491456
-    sha256: 640335b14f693dc35f383d00def60aa9b347539af89a9b87720eb5184ca36dd3
-    authentication: civitai
 
   - name: Krea 2 Turbo BF16
     source: huggingface
