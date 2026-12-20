@@ -479,7 +479,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Leica M11 Monochrom 50mm APO-Summicron pure black-and-white frame with ten-zone silver-gelatin tones.": "Leica 黑白单色摄影，丰富黑白灰影调与清晰人像微细节，纯黑白单帧。",
   "Textured linen canvas with visible oil brushstrokes, translucent glazes, and tactile painterly depth.": "古典画布油画，清晰可见的油画层次与画布织纹，纯绘画媒介。",
   "UE5 / Octane 3D animated film frame with stylized sculpt, subsurface skin shader, and PBR materials.": "电影级 UE5/Octane 3D CG 动画帧，次表面皮肤与发丝布料物理渲染。",
-  "Theatrical 2D Japanese anime frame with crisp ink linework, cel-and-watercolor shading, and 2D artwork.": "电影级 2D 动漫帧，清晰手绘线条、平涂水彩上色与纯 2D 背景美术。",
+  "Theatrical 2D Japanese anime frame with crisp ink linework, cel-and-watercolor shading, and 2D artwork.": "电影级 2D 动漫帧，清晰手绘线条、水彩明暗上色与纯 2D 背景美术。",
   "Anatomy check on": "人体检查已开启",
   "Anatomy check off": "人体检查已关闭",
   "Artifact cleanup on": "杂纹清理已开启",
