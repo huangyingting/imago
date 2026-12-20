@@ -2178,6 +2178,8 @@ class RuntimeStatus:
         self.output_writer: OutputWriter | None = None
         self._source_paused = False
         self._cancel_job: str | None = None
+        self._finalizing_job: str | None = None
+        self._cancel_job: str | None = None
         self._eta: float | None = None
         self._eta_started = 0.0
 
@@ -2228,6 +2230,7 @@ class RuntimeStatus:
             self._stage = stage
             self._eta = None
             self._cancel_job = None
+            self._finalizing_job = None
             self._current = dict(current)
             self._last_error = None
         self._notify("started")
@@ -2244,11 +2247,25 @@ class RuntimeStatus:
 
     def request_cancel(self, job_id: str) -> bool:
         with self._lock:
-            if not self._current or self._current.get("job_id") != job_id or self._current.get("source") not in {"submitted", "idle"}:
+            if (
+                not self._current
+                or self._current.get("job_id") != job_id
+                or self._current.get("source") not in {"submitted", "idle"}
+                or self._finalizing_job == job_id
+            ):
                 return False
             self._cancel_job = job_id
         self._notify("cancelling")
         return True
+
+    def begin_finalizing(self, job_id: str) -> bool:
+        """Atomically enter the non-cancellable saving phase if no cancel arrived."""
+        with self._lock:
+            if self._cancel_job == job_id:
+                return False
+            if self._current and self._current.get("job_id") == job_id:
+                self._finalizing_job = job_id
+            return True
 
     def cancel_requested(self, job_id: str) -> bool:
         with self._lock:
@@ -2262,6 +2279,7 @@ class RuntimeStatus:
     def cancelled(self) -> None:
         with self._lock:
             self._cancel_job = None
+            self._finalizing_job = None
             self._state = "idle"
             self._stage = None
             self._current = None
@@ -2306,6 +2324,8 @@ class RuntimeStatus:
 
     def complete(self, paths: list[str]) -> None:
         with self._lock:
+            self._cancel_job = None
+            self._finalizing_job = None
             self._state = "idle"
             self._stage = None
             self._current = None

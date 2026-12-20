@@ -225,6 +225,7 @@ def normalize_settings(
         normalized["prompt_style"] = "off"
     if parsed.prompt_prefix is None:
         parsed = replace(parsed, prompt_prefix="")
+        normalized["prompt_prefix"] = ""
     if parsed.final_cleanup is None:
         parsed = replace(parsed, final_cleanup=False)
         normalized["final_cleanup"] = False
