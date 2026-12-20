@@ -1380,6 +1380,14 @@ describe("Composer LoRA stack", () => {
     expect(hairSlider?.min).toBe("-2.5");
     expect(hairSlider?.max).toBe("2.5");
     expect(hairSlider?.step).toBe("0.1");
+    expect(hairSlider?.value).toBe("0");
+    const brightnessSlider = harness.container.querySelector<HTMLInputElement>(
+      'input[aria-label="Brightness strength"]',
+    );
+    expect(brightnessSlider?.value).toBe("0");
+    await harness.act(() => {
+      if (brightnessSlider) setNativeValue(brightnessSlider, "1");
+    });
     const hairRow = hairSlider?.closest(".lora-row");
     expect(hairRow?.textContent).toContain("Shorter");
     expect(hairRow?.textContent).toContain("Longer");
@@ -1621,7 +1629,7 @@ describe("Composer LoRA stack", () => {
     );
     expect(headSlider?.min).toBe("-2");
     expect(headSlider?.max).toBe("2");
-    expect(headSlider?.value).toBe("1");
+    expect(headSlider?.value).toBe("0");
     expect(harness.container.querySelector("#sensitive-style-add")).toBeNull();
     harness.unmount();
   });
