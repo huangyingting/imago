@@ -77,7 +77,7 @@ def test_moss_bundle_catalog_and_preflight_do_not_require_krea_weights(shared_bu
     assert loaders.require_generation_model(MODEL_NAME, root) == str(shared_bundle)
     validate_settings(cfg)
     validate_models(cfg)
-    (shared_bundle.parents[2] / "vae/flux2-vae__moss-slim/diffusion_pytorch_model.safetensors").unlink()
+    (shared_bundle.parents[2] / "vae/flux2-vae__f32.safetensors").unlink()
     assert loaders.available_generation_models(root) == []
     with pytest.raises(FileNotFoundError, match="MOSS model bundle is incomplete"):
         validate_models(cfg)
@@ -131,7 +131,7 @@ def test_moss_plan_and_job_defaults_are_model_specific():
     assert plan.render.denoise.program_id == "moss-image"
     assert plan.render.foundation.model == MODEL_NAME
     assert plan.render.foundation.text_encoder == "qwen3.5-9b__bf16"
-    assert plan.render.foundation.vae == plan.render.foundation.decode_vae == "flux2-vae__moss-slim"
+    assert plan.render.foundation.vae == plan.render.foundation.decode_vae == "flux2-vae__f32.safetensors"
     assert not plan.render.foundation.static_adapters
     assert "decode_vae" not in JobParameters.effective_json(cfg)
     with pytest.raises(InvalidJobRequest, match="sampler=euler"):
@@ -159,7 +159,7 @@ def test_dmd_catalog_requires_adapter_and_complete_official_base(shared_dmd_bund
     adapter.unlink()
     assert loaders.available_generation_models(root) == [MODEL_NAME]
     adapter.write_bytes(b"test adapter")
-    (shared_bundle.parents[2] / "vae/flux2-vae__moss-slim/diffusion_pytorch_model.safetensors").unlink()
+    (shared_bundle.parents[2] / "vae/flux2-vae__f32.safetensors").unlink()
     assert loaders.available_generation_models(root) == []
 
 
@@ -172,7 +172,7 @@ def test_dmd_family_switch_defaults_and_metadata():
     assert plan.render.foundation.text_encoder == "qwen3.5-9b__bf16"
     assert "decode_vae" not in JobParameters.effective_json(dmd)
     manifest = build_generation_manifest(dmd, "a poster", 1024, 1024, execution_plan=plan)
-    assert manifest["models"]["decode_vae"] == "flux2-vae__moss-slim"
+    assert manifest["models"]["decode_vae"] == "flux2-vae__f32.safetensors"
     protocol = manifest["base"]["moss_image"]
     assert protocol["uncond_skip_layers"] == []
     assert protocol["distillation"]["revision"] == "f95df83b5e90ae91ea412434b3f9b7f1c8c6314f"
@@ -239,7 +239,7 @@ def test_moss_metadata_records_actual_components_and_sampling_protocol():
     cfg = moss_config()
     manifest = build_generation_manifest(cfg, "a poster", 1024, 1024)
     assert manifest["models"]["text_encoder"] == "qwen3.5-9b__bf16"
-    assert manifest["models"]["decode_vae"] == "flux2-vae__moss-slim"
+    assert manifest["models"]["decode_vae"] == "flux2-vae__f32.safetensors"
     assert manifest["base"]["moss_image"]["uncond_skip_layers"] == [22]
     assert manifest["base"]["moss_image"]["shift"] == 5
 

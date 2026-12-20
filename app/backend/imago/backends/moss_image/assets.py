@@ -34,6 +34,10 @@ def validate_assets(model_root: str, bundle: ModelBundle) -> None:
                     "or negative-branch block 22"
                 )
             continue
+        if role == "vae" and directory.is_file():
+            if directory.suffix.lower() != ".safetensors" or directory.stat().st_size <= 0:
+                raise ValueError(f"Unsupported MOSS VAE asset: {directory}")
+            continue
         config_path = directory / "config.json"
         config = json.loads(config_path.read_text(encoding="utf-8"))
         if not isinstance(config, dict) or config.get(field) != expected:
