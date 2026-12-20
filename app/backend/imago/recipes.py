@@ -220,6 +220,11 @@ def normalize_settings(
     if parsed.tonal_balance is None:
         parsed = replace(parsed, tonal_balance=False)
         normalized["tonal_balance"] = False
+    if parsed.prompt_style is None:
+        parsed = replace(parsed, prompt_style="off")
+        normalized["prompt_style"] = "off"
+    if parsed.prompt_prefix is None:
+        parsed = replace(parsed, prompt_prefix="")
     if parsed.final_cleanup is None:
         parsed = replace(parsed, final_cleanup=False)
         normalized["final_cleanup"] = False
