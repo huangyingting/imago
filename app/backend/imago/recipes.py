@@ -220,6 +220,13 @@ def normalize_settings(
     if parsed.tonal_balance is None:
         parsed = replace(parsed, tonal_balance=False)
         normalized["tonal_balance"] = False
+    if "vae_degrid" in backend.backend_params:
+        if parsed.vae_degrid is None:
+            parsed = replace(parsed, vae_degrid=True)
+            normalized["vae_degrid"] = True
+    else:
+        parsed = replace(parsed, vae_degrid=None)
+        normalized.pop("vae_degrid", None)
     if parsed.prompt_style is None:
         parsed = replace(parsed, prompt_style="off")
         normalized["prompt_style"] = "off"

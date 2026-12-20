@@ -145,6 +145,7 @@ class WorkflowConfig:
     text_encoder_model_name: str = "qwen3-vl-4b__bf16.safetensors"
     vae_name: str = "qwen-image-16ch__bf16.safetensors"
     decode_vae_name: str | None = None
+    vae_degrid: bool = True
     loras: list[tuple[str, float]] = field(
         default_factory=lambda: [
             (
@@ -1162,6 +1163,7 @@ def _run_nondiffusion_enhancements(
                 image = upscale.upscale_to_resolution(
                     _cached_upscale_model(cfg.model_upscale_name, cfg.device, cfg.model_root),
                     value(), cfg.model_upscale_resolution, device=cfg.device,
+                    degrid=cfg.seedvr2.degrid,
                 )
             stages["model_upscale"] = image
         elif node.stage_id == "seedvr2":
@@ -1183,6 +1185,7 @@ def _run_nondiffusion_enhancements(
                     _cached_upscale_model(cfg.blend_refiner_model_name, cfg.device, cfg.model_root)
                     if cfg.blend_refiner_model_name else None,
                     device=cfg.device,
+                    degrid=cfg.seedvr2.degrid,
                 )
             stages["blend"] = image
         elif node.stage_id == "cleanup":

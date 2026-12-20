@@ -35,7 +35,7 @@ interface Props {
   text: ComposerTranslate;
 }
 
-const ADVANCED_FIELDS = ["sampler", "scheduler", "cfg", "decodeVae"] as const;
+const ADVANCED_FIELDS = ["sampler", "scheduler", "cfg", "decodeVae", "vaeDegrid"] as const;
 
 export function GenerationControls({
   values, options, allowedModels, styleReferenceEnabled, onFieldChange, onPerformanceChange,
@@ -71,6 +71,7 @@ export function GenerationControls({
     : !moss;
   const cfgAvailable = backend ? backend.guidance_modes.includes("cfg") : !dmd;
   const decodeVaeAvailable = backend ? backend.backend_params.includes("decode_vae") : !moss;
+  const vaeDegridAvailable = backend ? backend.backend_params.includes("vae_degrid") : !moss;
   const samplers = workflow?.fixed_steps && workflow.sampler ? [workflow.sampler] : backend?.samplers ?? (moss ? ["er_sde", "euler"] : SAMPLERS);
   const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? (moss ? ["beta", "simple", "moss"] : SCHEDULERS.filter((scheduler) => scheduler !== "moss"));
   const effectiveSampler = samplers.includes(values.sampler) ? values.sampler : (samplers[0] ?? values.sampler);
@@ -394,6 +395,29 @@ export function GenerationControls({
               }))}
             />
           ) : <p className="field__hint">{c("Loading decode VAEs…")}</p>}
+        </Field>}
+        {vaeDegridAvailable && <Field
+          id="vae-degrid"
+          label={c("VAE degrid")}
+          inline
+          error={errorFor("vaeDegrid")}
+          hint={c("Removes the faint 2px Nyquist lattice produced by Qwen/Wan VAEs before upscaling without softening real detail.")}
+        >
+          <label className="field__switch" htmlFor="vae-degrid">
+            <input
+              id="vae-degrid"
+              type="checkbox"
+              checked={values.vaeDegrid}
+              onChange={(event) => onFieldChange("vaeDegrid", event.target.checked)}
+              aria-invalid={Boolean(errorFor("vaeDegrid"))}
+              aria-describedby={description(
+                "vae-degrid",
+                errorFor("vaeDegrid"),
+                c("Removes the faint 2px Nyquist lattice produced by Qwen/Wan VAEs before upscaling without softening real detail."),
+              )}
+            />
+            <span>{c(values.vaeDegrid ? "On" : "Off")}</span>
+          </label>
         </Field>}
       </StudioDisclosure>
     </div>

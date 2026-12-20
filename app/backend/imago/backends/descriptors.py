@@ -26,7 +26,7 @@ KREA2_DESCRIPTOR = BackendDescriptor(
         preset_long_side={"edit": 1_408},
     ),
     backend_params=(
-        "model", "decode_vae", "steps", "cfg", "sampler", "scheduler",
+        "model", "decode_vae", "vae_degrid", "steps", "cfg", "sampler", "scheduler",
         "negative_guidance_strength", "negative_guidance_steps", "loras",
     ),
     samplers=(
@@ -201,7 +201,7 @@ QWEN_IMAGE_DESCRIPTOR = BackendDescriptor(
         max_dimension=4_096,
         max_pixels=16_777_216,
     ),
-    backend_params=("model", "steps", "seed", "cfg", "sampler", "scheduler"),
+    backend_params=("model", "vae_degrid", "steps", "seed", "cfg", "sampler", "scheduler"),
     samplers=("euler", "er_sde", "res_multistep"),
     schedulers=("simple", "beta", "normal"),
     default_sampler="euler",

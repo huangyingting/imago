@@ -30,7 +30,12 @@ _GIB = 1024 ** 3
 
 
 def upscale_to_resolution(
-    model, image: Tensor, resolution: int, *, device: str = "cuda"
+    model,
+    image: Tensor,
+    resolution: int,
+    *,
+    device: str = "cuda",
+    degrid: bool = True,
 ) -> Tensor:
     width, height = longest_side_dimensions(
         image.shape[2], image.shape[1], resolution
@@ -40,6 +45,7 @@ def upscale_to_resolution(
         image,
         device=device,
         output_size=(width, height),
+        degrid=degrid,
     )
 
 
@@ -86,6 +92,8 @@ def upscale_with_model(
     overlap: int = 32,
     device: str = "cuda",
     output_size: tuple[int, int] | None = None,
+    *,
+    degrid: bool = True,
 ) -> Tensor:
     """BHWC [0,1] -> BHWC [0,1] upscaled by ``upscale_model.scale``."""
     architecture = getattr(getattr(upscale_model, "architecture", None), "id", None)
@@ -159,6 +167,6 @@ def upscale_with_model(
             resized = resize_lanczos_bchw(s, target_w, target_h)
             del s
             s = resized
-    if float(upscale_model.scale) > 1.0:
+    if degrid and float(upscale_model.scale) > 1.0:
         s = suppress_vae_nyquist_grid(s, limit=DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT)
     return s.movedim(-3, -1).cpu()

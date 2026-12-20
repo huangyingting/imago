@@ -137,6 +137,7 @@ export interface GenerationFormValues {
   seed: string;
   model: string;
   decodeVae?: string;
+  vaeDegrid: boolean;
   negativePrompt: string;
   cfg: string;
   sampler: "" | Sampler;
@@ -184,6 +185,7 @@ export interface GenerationFormValues {
   seedvr2MaxResolution: string;
   seedvr2ColorCorrection: string;
   seedvr2Seed: string;
+  seedvr2Degrid: boolean;
   blendEnabled: boolean;
   blendUpscaleModel: string;
   blendRefinerModel: string;
@@ -425,6 +427,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   seed: "random",
   model: "",
   decodeVae: "",
+  vaeDegrid: true,
   negativePrompt: "",
   cfg: "",
   sampler: "",
@@ -472,6 +475,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   seedvr2MaxResolution: "4096",
   seedvr2ColorCorrection: "lab",
   seedvr2Seed: "1234567892",
+  seedvr2Degrid: true,
   blendEnabled: true,
   blendUpscaleModel: "4x-UltraSharpV2_Lite.pth",
   blendRefinerModel: "",
@@ -511,6 +515,7 @@ export function generationFormFromEnhancement(
   | "seedvr2MaxResolution"
   | "seedvr2ColorCorrection"
   | "seedvr2Seed"
+  | "seedvr2Degrid"
   | "blendEnabled"
   | "blendUpscaleModel"
   | "blendRefinerModel"
@@ -561,6 +566,7 @@ export function generationFormFromEnhancement(
     seedvr2MaxResolution: String(enhancement.seedvr2.max_resolution),
     seedvr2ColorCorrection: enhancement.seedvr2.color_correction,
     seedvr2Seed: String(enhancement.seedvr2.seed),
+    seedvr2Degrid: enhancement.seedvr2.degrid ?? true,
     blendEnabled: enhancement.blend.enabled,
     blendUpscaleModel: enhancement.blend.upscale_model,
     blendRefinerModel: enhancement.blend.refiner_model ?? "",
@@ -855,6 +861,9 @@ export function generationRemixFromMetadata(
   ) {
     values.decodeVae = decodeVae;
   }
+  if (typeof base?.vae_degrid === "boolean") {
+    values.vaeDegrid = base.vae_degrid;
+  }
   const loras = compatibleLoras(models?.loras);
   if (loras !== null) {
     values.loras = loras;
@@ -1024,6 +1033,7 @@ export function generationRemixFromMetadata(
           max_resolution: seedvr2.max_resolution as number,
           color_correction: seedvr2.color_correction as string,
           seed: seedvr2.seed as number,
+          degrid: typeof seedvr2.degrid === "boolean" ? seedvr2.degrid : true,
         },
         blend: {
           enabled: blended.enabled as boolean,
@@ -1396,6 +1406,10 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     )
   ) {
     values.decodeVae = decodeVae;
+  }
+  const vaeDegrid = requested?.vae_degrid ?? effective?.vae_degrid;
+  if (typeof vaeDegrid === "boolean") {
+    values.vaeDegrid = vaeDegrid;
   }
   const loras = compatibleLoras(requested?.loras ?? effective?.loras);
   if (loras !== null) {
@@ -1878,6 +1892,7 @@ function validateEnhancement(
       max_resolution: seedvr2MaxResolution,
       color_correction: seedvr2Correction,
       seed: Number(seedvr2Seed),
+      degrid: values.seedvr2Degrid,
     },
     blend: {
       enabled: values.blendEnabled,
@@ -2292,6 +2307,12 @@ export function validateGenerationForm(
     } else {
       params.decode_vae = decodeVae;
     }
+  }
+  const vaeDegridSupported = context.backend
+    ? context.backend.backend_params.includes("vae_degrid")
+    : !moss;
+  if (vaeDegridSupported) {
+    params.vae_degrid = values.vaeDegrid;
   }
   if (dmd) {
     const protocol = "MOSS DMD requires 8 steps and CFG 1, without negative prompts.";
@@ -2895,6 +2916,9 @@ export function validateGenerationSettings(
         model: values.model.trim(),
         ...(params.decode_vae
           ? { decode_vae: params.decode_vae }
+          : {}),
+        ...(params.vae_degrid !== undefined
+          ? { vae_degrid: params.vae_degrid }
           : {}),
         negative_prompt: values.negativePrompt.trim(),
         negative_guidance_strength:
