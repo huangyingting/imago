@@ -295,14 +295,8 @@ def apply_adapter(
 
 
 def load_flux2_vae(path: Path, device: str) -> Any:
-    """Load either a Diffusers ``AutoencoderKLFlux2`` directory or a single-file BFL ``flux2-vae.safetensors``."""
+    """Load a single-file FLUX.2 32-channel VAE ``.safetensors`` checkpoint."""
     from diffusers import AutoencoderKLFlux2
-
-    if path.is_dir():
-        return AutoencoderKLFlux2.from_pretrained(
-            path, torch_dtype=torch.float32, local_files_only=True,
-        ).eval().requires_grad_(False).to(device)
-
     from diffusers.loaders.single_file_utils import convert_ldm_vae_checkpoint
     from safetensors.torch import load_file
 
@@ -650,22 +644,14 @@ class MossRuntime:
             else:
                 from ... import sampling
 
-                extra = {}
-                if use_spectrum and sampler == "er_sde":
-                    from .spectrum import ErSdeSpectrumBridge
-
-                    bridge = ErSdeSpectrumBridge(num_steps)
-                    extra["spectrum_bridge"] = bridge
+                # Run full ER-SDE steps without solver-space linear extrapolation:
+                # ER-SDE is a 3rd-order stochastic solver whose 2nd/3rd finite
+                # differences overshoot on extrapolated denoised estimates and
+                # distort fine anatomy (e.g. PornMaster MOSS V2).
                 noise = sampling.sample(
                     velocity, noise, torch.zeros_like(noise), sigmas, sampler,
-                    model_sampling, seed=seed, **extra,
+                    model_sampling, seed=seed,
                 )
-                if "spectrum_bridge" in extra:
-                    s = extra["spectrum_bridge"].schedule
-                    logger.info(
-                        "MOSS Spectrum (er_sde): %d actual / %d forecast steps (total %d)",
-                        s.actual_steps, s.forecast_steps, num_steps,
-                    )
         return noise
 
     @torch.inference_mode()
@@ -745,32 +731,15 @@ class MossRuntime:
                 item.start_step, item.end_step, item.force_full_denoise,
             )
             num_pass_steps = len(sigmas) - 1
-            extra = {}
-            if (
-                self.models.acceleration_mode == "turbo"
-                and not self.models.dmd
-                and item.sampler == "er_sde"
-                and num_pass_steps >= 10
-            ):
-                from .spectrum import ErSdeSpectrumBridge
-
-                extra["spectrum_bridge"] = ErSdeSpectrumBridge(num_pass_steps)
             logger.info(
-                "MOSS two-pass %s: %d steps @ %dx%d, %s/%s, seed=%d%s",
+                "MOSS two-pass %s: %d steps @ %dx%d, %s/%s, seed=%d",
                 item.pass_id, num_pass_steps, item.width, item.height,
                 item.sampler, item.scheduler, pass_seed,
-                " (Spectrum)" if extra else "",
             )
             latent = sampling.sample(
                 velocity, noise, latent, sigmas, item.sampler, model_sampling,
-                seed=pass_seed, **extra,
+                seed=pass_seed,
             )
-            if "spectrum_bridge" in extra:
-                s = extra["spectrum_bridge"].schedule
-                logger.info(
-                    "MOSS Spectrum (%s): %d actual / %d forecast steps (total %d)",
-                    item.pass_id, s.actual_steps, s.forecast_steps, num_pass_steps,
-                )
         if latent is None:
             raise ValueError("MOSS two-pass sampling requires planned denoising passes")
         return latent
