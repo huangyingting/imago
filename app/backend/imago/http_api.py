@@ -511,12 +511,15 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
         }
         if profile is not None:
+            from .moss_profiles import DEFAULT_MOSS_NEGATIVE_PROMPT
+
             model_backend.update(
                 sampling_profile=profile.profile_id,
                 default_steps=profile.steps,
                 default_cfg=profile.cfg,
                 default_sampler=profile.sampler,
                 default_scheduler=profile.scheduler,
+                default_negative_prompt=DEFAULT_MOSS_NEGATIVE_PROMPT,
             )
             model_backend["fixed_steps"] = profile.steps if profile.fixed_steps else None
             model_backend["sizes"] = megapixel_aspect_ratio_presets(

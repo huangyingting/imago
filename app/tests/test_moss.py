@@ -140,6 +140,9 @@ def test_moss_plan_and_job_defaults_are_model_specific():
         )
     krea = JobParameters(model="base.safetensors").apply_recipe(cfg, "portrait")
     assert (krea.steps, krea.cfg, krea.scheduler) == (8, 1, "simple")
+    assert krea.negative_prompt == ""
+    from imago.moss_profiles import DEFAULT_MOSS_NEGATIVE_PROMPT
+    assert cfg.negative_prompt == DEFAULT_MOSS_NEGATIVE_PROMPT
 
 
 def test_dmd_catalog_requires_adapter_and_complete_official_base(shared_dmd_bundle, shared_bundle):

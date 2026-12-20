@@ -800,6 +800,7 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(false);
     expect(harness.container.querySelector("#settings-negative")).not.toBeNull();
+    expect(harness.container.querySelector<HTMLInputElement>("#negative-prompt")?.value).toContain("severed hands");
     harness.unmount();
   });
 
