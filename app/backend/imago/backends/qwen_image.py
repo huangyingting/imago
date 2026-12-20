@@ -26,6 +26,7 @@ from ..models.qwen_image21 import (
     process_latent_out,
 )
 from ..models.text_encoder import Krea2TextEncoder, QWEN3VL_8B_CONFIG
+from ..models.vae import suppress_vae_nyquist_grid
 from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from .base import RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
@@ -370,10 +371,11 @@ class QwenImageRuntime:
         """Decode normalized 64-ch latent -> BHWC float32 [0, 1] (RGBA if transparent or requested, else RGB)."""
         z = process_latent_out(latent.to(self.models.device, dtype=self.models.dtype)).unsqueeze(2)
         decoded = self.vae.decode(z).sample.squeeze(2)  # (B, 4, H, W)
-        rgba = (decoded.float() * 0.5 + 0.5).clamp_(0.0, 1.0).movedim(1, -1)  # (B, H, W, 4)
-        if preserve_alpha or float(rgba[..., 3].min().item()) < _OPAQUE_ALPHA_THRESHOLD:
-            return rgba
-        return rgba[..., :3].contiguous()
+        rgba_bchw = (decoded.float() * 0.5 + 0.5).clamp_(0.0, 1.0)
+        rgb = suppress_vae_nyquist_grid(rgba_bchw[:, :3])
+        if preserve_alpha or float(rgba_bchw[:, 3].min().item()) < _OPAQUE_ALPHA_THRESHOLD:
+            return torch.cat([rgb, rgba_bchw[:, 3:4]], dim=1).movedim(1, -1).contiguous()
+        return rgb.movedim(1, -1).contiguous()
 
     @torch.no_grad()
     def encode_conditioning(

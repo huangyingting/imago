@@ -561,7 +561,8 @@ class Krea2Pipeline:
             z = z.unsqueeze(2)
         pixels = self.decode_vae.decode(z)
         pixels = torch.clamp((pixels.float() + 1.0) / 2.0, min=0.0, max=1.0)
-        return pixels.squeeze(2).movedim(1, -1).cpu()
+        pixels = vae_module.suppress_vae_nyquist_grid(pixels.squeeze(2))
+        return pixels.movedim(1, -1).cpu()
 
     @staticmethod
     def _tensor_version(tensor: Tensor) -> int | None:
