@@ -6,6 +6,7 @@ import gc
 import logging
 import math
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -323,6 +324,7 @@ class ZImageRuntime:
         self._tokenizer = None
         self._vae = None
         self._scheduler = None
+        self._prompt_cache: OrderedDict[str, list[Tensor]] = OrderedDict()
 
     @property
     def scheduler(self):
@@ -503,12 +505,19 @@ class ZImageRuntime:
 
     @torch.inference_mode()
     def encode_prompt(self, prompt: str) -> list[Tensor]:
+        cached = self._prompt_cache.get(prompt)
+        if cached is not None:
+            self._prompt_cache.move_to_end(prompt)
+            return list(cached)
         pipe = self._t2i_pipeline()
         embeds, _ = pipe.encode_prompt(
             prompt=prompt,
             device=self.models.device,
             do_classifier_free_guidance=False,
         )
+        self._prompt_cache[prompt] = list(embeds)
+        if len(self._prompt_cache) > 16:
+            self._prompt_cache.popitem(last=False)
         return embeds
 
     @torch.inference_mode()
@@ -648,6 +657,7 @@ class ZImageRuntime:
 
     def release(self) -> None:
         self._dit = self._text_encoder = self._tokenizer = self._vae = self._scheduler = None
+        self._prompt_cache.clear()
 
     def release_component(self, role: str) -> None:
         if role not in {"dit", "text_encoder", "vae"}:
@@ -655,6 +665,7 @@ class ZImageRuntime:
         setattr(self, f"_{role}", None)
         if role == "text_encoder":
             self._tokenizer = None
+            self._prompt_cache.clear()
 
 
 @dataclass

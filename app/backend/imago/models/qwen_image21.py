@@ -353,7 +353,7 @@ class QwenImage21TransformerBlock(nn.Module):
         self.img_norm2 = nn.LayerNorm(dim, elementwise_affine=False, eps=eps)
         self.img_mlp = SwiGLUFeedForward(dim, dim * mlp_ratio, fused=fused_mlp)
 
-    def forward_cached(
+    def _forward_cached_impl(
         self,
         x: Tensor,
         s1: Tensor,
@@ -372,6 +372,23 @@ class QwenImage21TransformerBlock(nn.Module):
         if x.dtype == torch.float16:
             x = x.clamp(-65504, 65504)
         return x
+
+    def forward_cached(
+        self,
+        x: Tensor,
+        s1: Tensor,
+        g1: Tensor,
+        s2: Tensor,
+        g2: Tensor,
+        cos: Tensor,
+        sin: Tensor,
+        pk: Tensor,
+        pv: Tensor,
+    ) -> Tensor:
+        fn = getattr(self, "_compiled_cached", None)
+        if fn is not None:
+            return fn(x, s1, g1, s2, g2, cos, sin, pk, pv)
+        return self._forward_cached_impl(x, s1, g1, s2, g2, cos, sin, pk, pv)
 
     def forward(
         self,
