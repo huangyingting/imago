@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -12,6 +13,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timezone
@@ -64,6 +66,8 @@ JOB_DISPATCH_LOCK = threading.RLock()
 JOB_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 MAX_PROMPT_CHARS = MAX_PROMPT_LENGTH
 MAX_ERROR_CHARS = 4_000
+FINISHED_JOB_STATES = frozenset({"succeeded", "failed", "cancelled"})
+FINISHED_JOB_JSON_CACHE_SIZE = 512
 MAX_JOB_DIMENSION = 4_096
 MAX_JOB_PIXELS = 16_777_216
 MAX_JOB_STEPS = 100
@@ -2467,6 +2471,10 @@ class SubmittedJobQueue:
             self._DATABASE_NAME,
         )
         self._lock = threading.RLock()
+        # Finished rows never change, but serializing one restores, validates
+        # and re-plans its config snapshot; keep the JSON keyed by the row.
+        self._finished_json: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+        self._finished_json_lock = threading.Lock()
         self._available = threading.Event()
         self._wake_callback: Callable[[], None] | None = None
         self._change_callback: Callable[[str, "SubmittedJob"], None] | None = None
@@ -3141,13 +3149,12 @@ class SubmittedJobQueue:
             raise JobNotFoundError("submitted job not found")
         return self._record(row)
 
-    def list_recent(
+    def _recent_rows(
         self,
         *,
-        limit: int = 50,
-        cursor: str | None = None,
-    ) -> tuple[list[SubmittedJob], str | None]:
-        """Return newest jobs first with a stable opaque cursor."""
+        limit: int,
+        cursor: str | None,
+    ) -> tuple[list[sqlite3.Row], str | None]:
         if not 1 <= limit <= 200:
             raise InvalidJobRequest("limit must be between 1 and 200")
         cursor_sequence: int | None = None
@@ -3182,9 +3189,45 @@ class SubmittedJobQueue:
                     (cursor_sequence, limit + 1),
                 ).fetchall()
         has_more = len(rows) > limit
-        page = [self._record(row) for row in rows[:limit]]
-        next_cursor = page[-1].job_id if has_more and page else None
+        page = rows[:limit]
+        next_cursor = page[-1]["job_id"] if has_more and page else None
         return page, next_cursor
+
+    def list_recent(
+        self,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> tuple[list[SubmittedJob], str | None]:
+        """Return newest jobs first with a stable opaque cursor."""
+        rows, next_cursor = self._recent_rows(limit=limit, cursor=cursor)
+        return [self._record(row) for row in rows], next_cursor
+
+    def list_recent_json(
+        self,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """Like :meth:`list_recent`, serialized, reusing finished-job JSON."""
+        rows, next_cursor = self._recent_rows(limit=limit, cursor=cursor)
+        return [self._row_json(row) for row in rows], next_cursor
+
+    def _row_json(self, row: sqlite3.Row) -> dict[str, Any]:
+        if row["state"] not in FINISHED_JOB_STATES:
+            return self._record(row).as_json()
+        key = tuple(row)
+        with self._finished_json_lock:
+            cached = self._finished_json.get(key)
+            if cached is not None:
+                self._finished_json.move_to_end(key)
+                return copy.deepcopy(cached)
+        payload = self._record(row).as_json()
+        with self._finished_json_lock:
+            self._finished_json[key] = copy.deepcopy(payload)
+            while len(self._finished_json) > FINISHED_JOB_JSON_CACHE_SIZE:
+                self._finished_json.popitem(last=False)
+        return payload
 
     def cancel(self, job_id: str) -> SubmittedJob:
         """Drop a still-queued job from the backlog and return its snapshot.

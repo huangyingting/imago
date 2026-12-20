@@ -13,12 +13,15 @@ Loads supported checkpoints directly from a configurable model directory:
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
 import os
 import pickle
 import re
+import threading
+from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -677,6 +680,48 @@ def _apply_lora_collection_metadata(
             item.setdefault("guidance", collection_guidance)
 
 
+
+_LORA_COLLECTION_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+_LORA_COLLECTION_CACHE_LOCK = threading.Lock()
+_LORA_COLLECTION_CACHE_SIZE = 256
+
+
+def _optional_bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes() if path.is_file() else None
+    except FileNotFoundError:
+        return None
+
+
+def _load_lora_collection(manifest: Path, lora_root: Path) -> dict[str, Any]:
+    """Parse a collection manifest plus metadata, memoized on their inputs.
+
+    Validation depends only on the two JSON files and which LoRA files exist
+    beside them, so those form the key. Callers receive a private copy.
+    """
+    metadata = manifest.with_name(LORA_COLLECTION_METADATA)
+    manifest_bytes = manifest.read_bytes()
+    metadata_bytes = _optional_bytes(metadata)
+    with os.scandir(manifest.parent) as entries:
+        files = frozenset(entry.name for entry in entries if entry.is_file())
+    key = (str(manifest), str(lora_root), manifest_bytes, metadata_bytes, files)
+    with _LORA_COLLECTION_CACHE_LOCK:
+        cached = _LORA_COLLECTION_CACHE.get(key)
+        if cached is not None:
+            _LORA_COLLECTION_CACHE.move_to_end(key)
+            return copy.deepcopy(cached)
+    collection = _parse_lora_collection(manifest, lora_root)
+    if metadata_bytes is not None:
+        _apply_lora_collection_metadata(metadata, collection)
+    with _LORA_COLLECTION_CACHE_LOCK:
+        for stale in [k for k in _LORA_COLLECTION_CACHE if k[:2] == key[:2]]:
+            del _LORA_COLLECTION_CACHE[stale]
+        _LORA_COLLECTION_CACHE[key] = copy.deepcopy(collection)
+        while len(_LORA_COLLECTION_CACHE) > _LORA_COLLECTION_CACHE_SIZE:
+            _LORA_COLLECTION_CACHE.popitem(last=False)
+    return collection
+
+
 def available_lora_collections(
     model_root: str = DEFAULT_MODEL_ROOT,
 ) -> list[dict[str, Any]]:
@@ -709,10 +754,7 @@ def available_lora_collections(
     for manifest in manifests:
         try:
             family_name = manifest.parent.parent.name
-            collection = _parse_lora_collection(manifest, lora_root)
-            metadata = manifest.with_name(LORA_COLLECTION_METADATA)
-            if metadata.is_file():
-                _apply_lora_collection_metadata(metadata, collection)
+            collection = _load_lora_collection(manifest, lora_root)
             collection["family"] = family_name
             for item in collection["items"]:
                 declared = compatibility.lora_declared_families(item)
@@ -766,10 +808,7 @@ def lora_catalog_entries(
     result: dict[str, LoraCatalogEntry] = {}
     for manifest, requested in requested_by_manifest.items():
         try:
-            collection = _parse_lora_collection(manifest, lora_root)
-            metadata = manifest.with_name(LORA_COLLECTION_METADATA)
-            if metadata.is_file():
-                _apply_lora_collection_metadata(metadata, collection)
+            collection = _load_lora_collection(manifest, lora_root)
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             logger.error("invalid LoRA collection manifest %s: %s", manifest, exc)
             continue
@@ -850,10 +889,7 @@ def require_moss_lora(
         and model_path_in_catalog.parent.parent.name == "moss_image"
         and manifest.is_file()
     ):
-        collection = _parse_lora_collection(manifest, lora_root)
-        metadata = manifest.with_name(LORA_COLLECTION_METADATA)
-        if metadata.is_file():
-            _apply_lora_collection_metadata(metadata, collection)
+        collection = _load_lora_collection(manifest, lora_root)
         for item in collection["items"]:
             if lora_root / item["path"] == model_path_in_catalog:
                 compatibility.validate_lora_metadata(item, required_family="moss_image")
@@ -922,10 +958,7 @@ def require_krea2_lora(
         and model_path_in_catalog.parent.parent.name == "krea2"
         and manifest.is_file()
     ):
-        collection = _parse_lora_collection(manifest, lora_root)
-        metadata = manifest.with_name(LORA_COLLECTION_METADATA)
-        if metadata.is_file():
-            _apply_lora_collection_metadata(metadata, collection)
+        collection = _load_lora_collection(manifest, lora_root)
         for item in collection["items"]:
             if lora_root / item["path"] == model_path_in_catalog:
                 compatibility.validate_lora_metadata(item)

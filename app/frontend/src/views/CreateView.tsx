@@ -16,6 +16,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -116,6 +117,7 @@ import type {
   IdentityReference,
   Recipe,
   RecipeDraft,
+  RecipesResponse,
   Job,
   LoraCollectionItem,
   LoraSelection,
@@ -582,45 +584,77 @@ function CreateViewComponent({
     });
   });
 
+  const appliedDefaultsRef = useRef<GenerationDefaults | null>(null);
+  const applyDefaults = useEffectEvent((response: GenerationDefaults) => {
+    if (appliedDefaultsRef.current === response) {
+      return;
+    }
+    appliedDefaultsRef.current = response;
+    const hydratedDefaults = formFromDefaults(
+      INITIAL_GENERATION_FORM,
+      response,
+    );
+    const hydratedValues = {
+      ...hydratedDefaults,
+      ...latestOverridesRef.current,
+    };
+    standardSamplingRef.current = {
+      steps:
+        hydratedValues.performanceMode === "standard" &&
+          hydratedValues.variationMode === "stable"
+          ? hydratedValues.steps
+          : String(DEFAULT_COMPOSER_STEPS),
+      cfg: hydratedValues.cfg,
+      sampler: hydratedValues.sampler,
+      scheduler: hydratedValues.scheduler,
+    };
+    setConfigurationError(null);
+    setDefaults(response);
+    setOptions(response.options);
+    setDefaultRecipeId(response.default_recipe_id);
+    setOriginalRecipeId(response.original_recipe_id);
+    if (!recipeSelectionEstablishedRef.current) {
+      recipeSelectionEstablishedRef.current = true;
+      setSelectedRecipeId(response.default_recipe_id);
+    }
+    dispatchForm({
+      type: "hydrate-defaults",
+      values: hydratedDefaults,
+      visualRelayPresets: response.options.visual_relay_presets,
+      modelBackends: response.options.model_backends,
+    });
+  });
+
+  const appliedRecipesRef = useRef<RecipesResponse | null>(null);
+  const applyRecipes = useEffectEvent((response: RecipesResponse) => {
+    if (appliedRecipesRef.current === response) {
+      return;
+    }
+    appliedRecipesRef.current = response;
+    setRecipes(response.recipes);
+    setRecipesLoaded(true);
+    setDefaultRecipeId(response.default_recipe_id);
+    setOriginalRecipeId(response.original_recipe_id);
+  });
+
+  // Returning to the Studio paints the last configuration before the
+  // revalidating fetches below settle.
+  useLayoutEffect(() => {
+    const cachedDefaults = api.cachedDefaults();
+    if (cachedDefaults) {
+      applyDefaults(cachedDefaults);
+    }
+    const cachedRecipes = api.cachedRecipes();
+    if (cachedRecipes) {
+      applyRecipes(cachedRecipes);
+    }
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     api
       .defaults(controller.signal)
-      .then((response) => {
-        const hydratedDefaults = formFromDefaults(
-          INITIAL_GENERATION_FORM,
-          response,
-        );
-        const hydratedValues = {
-          ...hydratedDefaults,
-          ...latestOverridesRef.current,
-        };
-        standardSamplingRef.current = {
-          steps:
-            hydratedValues.performanceMode === "standard" &&
-              hydratedValues.variationMode === "stable"
-              ? hydratedValues.steps
-              : String(DEFAULT_COMPOSER_STEPS),
-          cfg: hydratedValues.cfg,
-          sampler: hydratedValues.sampler,
-          scheduler: hydratedValues.scheduler,
-        };
-        setConfigurationError(null);
-        setDefaults(response);
-        setOptions(response.options);
-        setDefaultRecipeId(response.default_recipe_id);
-        setOriginalRecipeId(response.original_recipe_id);
-        if (!recipeSelectionEstablishedRef.current) {
-          recipeSelectionEstablishedRef.current = true;
-          setSelectedRecipeId(response.default_recipe_id);
-        }
-        dispatchForm({
-          type: "hydrate-defaults",
-          values: hydratedDefaults,
-          visualRelayPresets: response.options.visual_relay_presets,
-          modelBackends: response.options.model_backends,
-        });
-      })
+      .then(applyDefaults)
       .catch((error) => {
         if (!controller.signal.aborted) {
           reportConfigurationLoadError(error);
@@ -633,12 +667,7 @@ function CreateViewComponent({
     const controller = new AbortController();
     api
       .recipes(controller.signal)
-      .then((response) => {
-        setRecipes(response.recipes);
-        setRecipesLoaded(true);
-        setDefaultRecipeId(response.default_recipe_id);
-        setOriginalRecipeId(response.original_recipe_id);
-      })
+      .then(applyRecipes)
       .catch((error) => {
         if (!controller.signal.aborted) {
           reportRecipeLoadError(error);
