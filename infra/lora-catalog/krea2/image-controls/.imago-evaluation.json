@@ -16,15 +16,6 @@
       "target_axis": "composition.subject-size-difference"
     },
     {
-      "id": "zoom",
-      "profile": "human.framing-composition@1",
-      "target_axis": "composition.zoom",
-      "polarity": {
-        "negative": "wider",
-        "positive": "closer"
-      }
-    },
-    {
       "id": "brightness",
       "profile": "image.exposure-light@1",
       "target_axis": "image.brightness",
@@ -40,15 +31,6 @@
       "polarity": {
         "negative": "cooler",
         "positive": "warmer"
-      }
-    },
-    {
-      "id": "light",
-      "profile": "image.exposure-light@1",
-      "target_axis": "image.shadow-light",
-      "polarity": {
-        "negative": "brighter shadows",
-        "positive": "darker shadows"
       }
     },
     {

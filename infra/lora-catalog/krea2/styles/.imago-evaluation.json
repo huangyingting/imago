@@ -16,45 +16,6 @@
       "target_axis": "style.v0id-cinematic-mood"
     },
     {
-      "id": "frosted-gothic",
-      "profile": "style.cinematic@1",
-      "effect_mode": "style-transfer",
-      "trigger_strategy": "selected-one",
-      "strength_protocol": "off-default",
-      "target_axis": "style.frosted-gothic",
-      "applicability": {
-        "adult_only": true
-      }
-    },
-    {
-      "id": "dunhuang-murals",
-      "profile": "style.art@1",
-      "effect_mode": "style-transfer",
-      "strength_protocol": "off-default",
-      "target_axis": "style.dunhuang-murals"
-    },
-    {
-      "id": "ray-surreal",
-      "profile": "style.art@1",
-      "effect_mode": "style-transfer",
-      "strength_protocol": "off-default",
-      "target_axis": "style.ray-surreal"
-    },
-    {
-      "id": "ray-niji",
-      "profile": "style.art@1",
-      "effect_mode": "style-transfer",
-      "strength_protocol": "off-default",
-      "target_axis": "style.ray-niji"
-    },
-    {
-      "id": "ray-lotus-blossoms",
-      "profile": "style.cinematic@1",
-      "effect_mode": "amplify",
-      "strength_protocol": "off-default",
-      "target_axis": "style.ray-lotus-blossoms"
-    },
-    {
       "id": "ray-cinematic-film",
       "profile": "style.cinematic@1",
       "effect_mode": "style-transfer",
@@ -76,64 +37,12 @@
       "target_axis": "style.krea2-midjourney"
     },
     {
-      "id": "yfg-fwshn",
-      "profile": "style.art@1",
-      "effect_mode": "style-transfer",
-      "trigger_strategy": "selected-one",
-      "strength_protocol": "off-default",
-      "target_axis": "style.yfg-fwshn"
-    },
-    {
-      "id": "cyberpunk-krea2",
-      "profile": "style.cinematic@1",
-      "effect_mode": "style-transfer",
-      "strength_protocol": "off-default",
-      "target_axis": "style.cyberpunk-realism"
-    },
-    {
-      "id": "gemlight-beyond-the-veil",
-      "profile": "style.art@1",
-      "effect_mode": "style-transfer",
-      "trigger_strategy": "selected-one",
-      "strength_protocol": "off-default",
-      "target_axis": "style.gemlight-beyond-the-veil"
-    },
-    {
-      "id": "gemlight-aurelia-mirage",
-      "profile": "style.art@1",
-      "effect_mode": "style-transfer",
-      "trigger_strategy": "selected-one",
-      "strength_protocol": "off-default",
-      "target_axis": "style.gemlight-aurelia-mirage"
-    },
-    {
-      "id": "gemlight-emerald-reverie",
-      "profile": "style.art@1",
-      "effect_mode": "style-transfer",
-      "trigger_strategy": "selected-one",
-      "strength_protocol": "off-default",
-      "target_axis": "style.gemlight-emerald-reverie"
-    },
-    {
-      "id": "gemlight-opaldream",
-      "profile": "style.art@1",
-      "effect_mode": "style-transfer",
-      "strength_protocol": "off-default",
-      "target_axis": "style.gemlight-opaldream"
-    },
-    {
       "id": "kreafactory",
       "profile": "style.art@1",
       "effect_mode": "style-transfer",
       "trigger_strategy": "selected-one",
       "strength_protocol": "off-default",
       "target_axis": "style.kreafactory"
-    },
-    {
-      "id": "commercial-photography",
-      "profile": "style.cinematic@1",
-      "trigger_strategy": "selected-one",
-      "target_axis": "style.commercial-photography"
     },
     {
       "id": "illustrator",
@@ -155,13 +64,6 @@
         "scheduler": "beta",
         "steps": 12
       }
-    },
-    {
-      "id": "voyespy-epoch-16",
-      "profile": "style.trained-concept@1",
-      "effect_mode": "categorical-trigger",
-      "trigger_strategy": "each-separately",
-      "target_axis": "style.trained-concept"
     },
     {
       "id": "snofs-krea",
@@ -189,43 +91,6 @@
       "effect_mode": "bidirectional-control",
       "strength_protocol": "bidirectional-endpoints",
       "target_axis": "material.wetness"
-    },
-    {
-      "id": "candid",
-      "profile": "style.candid-motion@1",
-      "target_axis": "style.candid"
-    },
-    {
-      "id": "kreakult",
-      "profile": "style.art@1",
-      "effect_mode": "style-transfer",
-      "trigger_strategy": "selected-one",
-      "strength_protocol": "off-default",
-      "target_axis": "style.kreakult",
-      "sampling": {
-        "sampler": "er_sde",
-        "scheduler": "simple",
-        "steps": 10
-      },
-      "applicability": {
-        "adult_only": true
-      }
-    },
-    {
-      "id": "kreapinup",
-      "profile": "style.art@1",
-      "effect_mode": "style-transfer",
-      "trigger_strategy": "selected-one",
-      "strength_protocol": "off-default",
-      "target_axis": "style.vintage-pinup",
-      "sampling": {
-        "sampler": "heunpp2",
-        "scheduler": "sgm_uniform",
-        "steps": 10
-      },
-      "applicability": {
-        "adult_only": true
-      }
     }
   ]
 }

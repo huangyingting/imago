@@ -7,8 +7,6 @@ const SECTION_PHASE: Readonly<Record<string, { id: string; num: string; label: s
   "settings-generation": { id: "phase-base", num: "01", label: "Base & composition" },
   "settings-style": { id: "phase-style", num: "02", label: "Style & controls" },
   "settings-character": { id: "phase-style", num: "02", label: "Style & controls" },
-  "settings-human": { id: "phase-style", num: "02", label: "Style & controls" },
-  "settings-image": { id: "phase-style", num: "02", label: "Style & controls" },
   "settings-negative": { id: "phase-style", num: "02", label: "Style & controls" },
   "settings-checks": { id: "phase-style", num: "02", label: "Style & controls" },
   "settings-upscale": { id: "phase-pipeline", num: "03", label: "Refine & upscale" },

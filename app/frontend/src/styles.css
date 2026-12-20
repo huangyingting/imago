@@ -3223,6 +3223,16 @@ textarea:focus-visible {
   gap: 8px;
 }
 
+.lora-row__bounds {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--step--1);
+  line-height: 1.2;
+}
+
 /* --------------------------------------------------- grouped settings */
 
 .control-group {

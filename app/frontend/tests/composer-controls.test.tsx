@@ -1167,17 +1167,16 @@ describe("Composer LoRA stack", () => {
     expect(document.documentElement.lang).toBe("zh-CN");
     expect(harness.container.querySelector(".button--generate")?.textContent)
       .toContain("生成");
-    const chineseControl = harness.container.querySelector(
-      "#human-control-hair-length",
-    )?.closest(".semantic-control");
-    expect(chineseControl?.textContent).toContain("头发长度");
-    expect(chineseControl?.textContent).toContain("-1.5");
-    expect(chineseControl?.textContent).toContain("+1.5");
-    expect(harness.container.textContent).toContain("面部与发型");
-    expect(
-      harness.container.querySelector("#settings-human-heading")?.textContent,
-    ).toContain("人物控制");
-    const chineseInfo = chineseControl?.querySelector<HTMLElement>(
+    expect(harness.container.querySelector("#settings-human")).toBeNull();
+    expect(harness.container.querySelector("#settings-image")).toBeNull();
+    await openMenu(harness, "style-add");
+    expect(menuOptions()).toContain("头发长度面部与发型");
+    await chooseOption(harness, "头发长度");
+    const chineseRow = rows(harness)[0];
+    expect(chineseRow?.textContent).toContain("头发长度");
+    expect(chineseRow?.textContent).toContain("更短");
+    expect(chineseRow?.textContent).toContain("更长");
+    const chineseInfo = chineseRow?.querySelector<HTMLElement>(
       '[aria-label="关于头发长度"]',
     );
     await harness.act(() => {
@@ -1194,14 +1193,11 @@ describe("Composer LoRA stack", () => {
     });
 
     expect(document.documentElement.lang).toBe("en-US");
-    const englishControl = harness.container.querySelector(
-      "#human-control-hair-length",
-    )?.closest(".semantic-control");
-    expect(englishControl?.textContent).toContain("Hair length");
-    expect(englishControl?.textContent).toContain("-1.5");
-    expect(englishControl?.textContent).toContain("+1.5");
-    expect(harness.container.textContent).toContain("Face & hair");
-    const englishInfo = englishControl?.querySelector<HTMLElement>(
+    const englishRow = rows(harness)[0];
+    expect(englishRow?.textContent).toContain("Hair length");
+    expect(englishRow?.textContent).toContain("Shorter");
+    expect(englishRow?.textContent).toContain("Longer");
+    const englishInfo = englishRow?.querySelector<HTMLElement>(
       '[aria-label="About Hair length"]',
     );
     await harness.act(() => {
@@ -1346,15 +1342,15 @@ describe("Composer LoRA stack", () => {
             Number(getComputedStyle(right).order),
         )
         .map((section) => section.getAttribute("aria-labelledby"))
-        .slice(0, 6),
+        .slice(0, 4),
     ).toEqual([
       "settings-generation-heading",
       "settings-style-heading",
       "settings-character-heading",
-      "settings-human-heading",
-      "settings-image-heading",
       "settings-negative-heading",
     ]);
+    expect(harness.container.querySelector("#settings-human")).toBeNull();
+    expect(harness.container.querySelector("#settings-image")).toBeNull();
     await openMenu(harness, "character");
     expect(menuOptions()).toContain("IULeejieun");
     await chooseOption(harness, "IU");
@@ -1370,34 +1366,24 @@ describe("Composer LoRA stack", () => {
     expect(
       harness.container.querySelector('output[for="character-weight"]')?.textContent,
     ).toBe("0.7");
-    const imageSlider = harness.container.querySelector<HTMLInputElement>(
-      "#image-control-brightness",
+
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "Hair length");
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "Brightness");
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "Atmospheric photography");
+
+    const hairSlider = harness.container.querySelector<HTMLInputElement>(
+      'input[aria-label="Hair length strength"]',
     );
-    expect(
-      harness.container.querySelector("#settings-image-heading")?.textContent,
-    ).toContain("Image");
-    await harness.act(() => {
-      if (imageSlider) setNativeValue(imageSlider, "1");
-    });
-    const slider = harness.container.querySelector<HTMLInputElement>(
-      "#human-control-hair-length",
-    );
-    const controlRow = slider?.closest(".semantic-control");
-    expect(slider?.min).toBe("-1");
-    expect(slider?.max).toBe("1");
-    expect(slider?.step).toBe("0.1");
-    expect(controlRow?.textContent).toContain("-1");
-    expect(controlRow?.textContent).toContain("+1");
-    expect(
-      controlRow?.querySelector(".semantic-control__label")?.parentElement,
-    ).toBe(controlRow);
-    expect(slider?.parentElement).toBe(controlRow);
-    expect(
-      controlRow?.querySelector<HTMLOptionElement>(
-        'datalist option[value="0"]',
-      )?.label,
-    ).toBe("Neutral 0");
-    const controlInfo = controlRow?.querySelector<HTMLElement>(
+    expect(hairSlider?.min).toBe("-2.5");
+    expect(hairSlider?.max).toBe("2.5");
+    expect(hairSlider?.step).toBe("0.1");
+    const hairRow = hairSlider?.closest(".lora-row");
+    expect(hairRow?.textContent).toContain("Shorter");
+    expect(hairRow?.textContent).toContain("Longer");
+    const controlInfo = hairRow?.querySelector<HTMLElement>(
       '[aria-label="About Hair length"]',
     );
     expect(controlInfo).not.toBeNull();
@@ -1408,10 +1394,8 @@ describe("Composer LoRA stack", () => {
       "Negative values: Shorter; positive values: Longer; 0: off.",
     );
     await harness.act(() => {
-      if (slider) setNativeValue(slider, "0.6");
+      if (hairSlider) setNativeValue(hairSlider, "0.6");
     });
-    await openMenu(harness, "style-add");
-    await chooseOption(harness, "Atmospheric photography");
     await promptAndSubmit(harness);
 
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
@@ -1425,7 +1409,9 @@ describe("Composer LoRA stack", () => {
       "girlslike-iu__v1.0.0",
     );
     await harness.act(() => {
-      if (slider) setNativeValue(slider, "0");
+      hairRow
+        ?.querySelector<HTMLButtonElement>('[aria-label="Remove Hair length"]')
+        ?.click();
     });
     await promptAndSubmit(harness);
     expect(submit.mock.calls[1]?.[0]?.params?.loras).toEqual([
@@ -1444,8 +1430,6 @@ describe("Composer LoRA stack", () => {
       )?.textContent,
     ).toContain("IU");
     expect(harness.container.querySelector("#style-stack")).not.toBeNull();
-    expect(harness.container.querySelector("#settings-human")).not.toBeNull();
-    expect(harness.container.querySelector("#settings-image")).not.toBeNull();
     expect(harness.container.querySelector<HTMLInputElement>("#character-weight")?.value)
       .toBe("0.7");
     await harness.act(() => setNativeValue(characterWeight, "0"));
@@ -1461,13 +1445,11 @@ describe("Composer LoRA stack", () => {
     await openMenu(harness, "studio-workflow");
     await chooseOption(harness, "Text to image");
     expect(harness.container.querySelector("#style-stack")).not.toBeNull();
-    expect(harness.container.querySelector("#settings-human")).not.toBeNull();
-    expect(harness.container.querySelector("#settings-image")).not.toBeNull();
     expect(harness.container.textContent).toContain("Unapproved style");
     harness.unmount();
   });
 
-  it("shows common controls, reveals the rest per category, and unlocks extreme ranges", async () => {
+  it("unifies styles, human controls, and image controls into one grouped stackable picker", async () => {
     const control = (
       id: string,
       label: string,
@@ -1600,139 +1582,28 @@ describe("Composer LoRA stack", () => {
     };
     const harness = await mount(defaults);
 
-    const categories = [
-      ...harness.container.querySelectorAll(".semantic-controls__category"),
-    ].map((node) => node.textContent?.trim());
-    expect(categories).toEqual([
-      "Global",
-      "Women",
-      "Men",
-      "Global",
-      "Lighting & color",
-      "Detail",
-    ]);
-    expect(harness.container.textContent).not.toContain("Sensitive controls");
-    expect(harness.container.textContent).not.toContain(
-      "Sensitive image controls",
-    );
-    expect(
-      harness.container.querySelector("#human-control-head-size"),
-    ).not.toBeNull();
-    expect(
-      harness.container.querySelector("#human-control-anatomy"),
-    ).toBeNull();
-    expect(
-      harness.container.querySelector("#human-control-penis-size"),
-    ).toBeNull();
-    expect(
-      harness.container.querySelector("#image-control-detail"),
-    ).not.toBeNull();
+    expect(harness.container.querySelector("#settings-human")).toBeNull();
+    expect(harness.container.querySelector("#settings-image")).toBeNull();
     expect(
       harness.container.querySelector<HTMLInputElement>(
-        "#image-control-adult-detail",
+        'input[aria-label="Adult detail strength"]',
       )?.value,
     ).toBe("1");
     expect(
       harness.container.querySelector<HTMLInputElement>(
-        "#image-control-brightness",
+        'input[aria-label="Brightness strength"]',
       )?.value,
     ).toBe("0.5");
-    expect(harness.container.querySelector("#image-control-light")).toBeNull();
-
-    const globalSlider = harness.container.querySelector<HTMLInputElement>(
-      "#human-control-head-size",
-    );
-    expect(globalSlider?.min).toBe("-1");
-    expect(globalSlider?.max).toBe("1");
-    expect(globalSlider?.step).toBe("0.1");
-
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>(
-          '[role="switch"][aria-label="Show all: Women"]',
-        )
-        ?.click();
-    });
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    expect(harness.container.querySelector("#human-control-anatomy")).toBeNull();
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    expect(harness.container.querySelector('[role="switch"][aria-label="Show all: Women"]')?.getAttribute("aria-checked")).toBe("true");
-    const anatomySlider = harness.container.querySelector<HTMLInputElement>(
-      "#human-control-anatomy",
-    );
-    expect(anatomySlider).not.toBeNull();
-    await harness.act(() => {
-      if (anatomySlider) setNativeValue(anatomySlider, "0.5");
-      harness.container
-        .querySelector<HTMLButtonElement>(
-          '[role="switch"][aria-label="Show all: Women"]',
-        )
-        ?.click();
-    });
-    expect(
-      harness.container.querySelector("#human-control-anatomy"),
-    ).not.toBeNull();
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    expect(harness.container.querySelector('[role="switch"][aria-label="Show all: Women"]')?.getAttribute("aria-checked")).toBe("false");
-
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>(
-          '[role="switch"][aria-label="Show all: Men"]',
-        )
-        ?.click();
-    });
-    expect(
-      harness.container.querySelector("#human-control-penis-size"),
-    ).not.toBeNull();
-
-    const extremeSwitch = harness.container.querySelector<HTMLButtonElement>(
-      '[role="switch"][aria-label="Extreme range: Global"]',
-    );
-    expect(extremeSwitch?.getAttribute("aria-checked")).toBe("false");
-    await harness.act(() => {
-      extremeSwitch?.click();
-    });
-    expect(extremeSwitch?.getAttribute("aria-checked")).toBe("true");
-    const reopenedGlobalSlider = harness.container.querySelector<HTMLInputElement>("#human-control-head-size");
-    expect(reopenedGlobalSlider?.min).toBe("-2");
-    expect(reopenedGlobalSlider?.max).toBe("2");
-    expect(reopenedGlobalSlider?.classList).toContain(
-      "semantic-control__slider--extreme",
-    );
-    expect(reopenedGlobalSlider?.style.getPropertyValue("--recommended-start")).toBe(
-      "25%",
-    );
-    expect(reopenedGlobalSlider?.style.getPropertyValue("--recommended-end")).toBe(
-      "75%",
-    );
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    expect(harness.container.querySelector('[role="switch"][aria-label="Extreme range: Global"]')?.getAttribute("aria-checked")).toBe("true");
-    expect(harness.container.querySelector<HTMLInputElement>("#human-control-head-size")?.min).toBe("-2");
-
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>(
-          '[role="switch"][aria-label="Show all: Lighting & color"]',
-        )
-        ?.click();
-    });
-    expect(
-      harness.container.querySelector("#image-control-light"),
-    ).not.toBeNull();
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-image-heading button")?.click());
-    expect(harness.container.querySelector("#image-control-light")).toBeNull();
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-image-heading button")?.click());
-    expect(harness.container.querySelector('[role="switch"][aria-label="Show all: Lighting & color"]')?.getAttribute("aria-checked")).toBe("true");
-    expect(harness.container.querySelector("#image-control-light")).not.toBeNull();
 
     await openMenu(harness, "style-add");
-    expect(menuOptions()).toEqual([
-      "Photoreal detailPhotography",
-      "Adult helperAdult concepts",
-    ]);
+    const opts = menuOptions();
+    expect(opts).toContain("Photoreal detailPhotography");
+    expect(opts).toContain("Adult helperAdult concepts");
+    expect(opts).toContain("Head sizeGlobal");
+    expect(opts).toContain("AnatomyWomen");
+    expect(opts).toContain("Penis sizeMen");
+    expect(opts).toContain("LightLighting & color");
+    expect(opts).toContain("DetailDetail");
     await chooseOption(harness, "Photoreal detail");
     const styleInfo = harness.container.querySelector<HTMLElement>(
       '[aria-label="About Photoreal detail"]',
@@ -1743,16 +1614,16 @@ describe("Composer LoRA stack", () => {
     expect(document.querySelector(".tooltip")?.textContent).toBe(
       "Use strength 1.0.",
     );
-    expect(harness.container.querySelector("#sensitive-style-add")).toBeNull();
-    expect(harness.container.textContent).not.toContain("Sensitive styles");
     await openMenu(harness, "style-add");
-    expect(menuOptions()).toEqual(["Adult helperAdult concepts"]);
+    await chooseOption(harness, "Head size");
+    const headSlider = harness.container.querySelector<HTMLInputElement>(
+      'input[aria-label="Head size strength"]',
+    );
+    expect(headSlider?.min).toBe("-2");
+    expect(headSlider?.max).toBe("2");
+    expect(headSlider?.value).toBe("1");
+    expect(harness.container.querySelector("#sensitive-style-add")).toBeNull();
     harness.unmount();
-    const next = await mount(defaults);
-    expect(next.container.querySelector('[role="switch"][aria-label="Show all: Lighting & color"]')?.getAttribute("aria-checked")).toBe("true");
-    expect(next.container.querySelector("#image-control-light")).not.toBeNull();
-    expect(next.container.querySelector('[role="switch"][aria-label="Show all: Women"]')?.getAttribute("aria-checked")).toBe("false");
-    next.unmount();
   });
 
   it("keeps the selected required concept in its LoRA trigger bucket", async () => {
