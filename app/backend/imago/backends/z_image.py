@@ -30,7 +30,6 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
-    from ..tiled_redraw import TiledRedrawParams
     from ..workflow import WorkflowConfig
 
 BACKEND_ID = "z_image"
@@ -839,7 +838,10 @@ class ZImageBackend:
         prompt_embeds = (
             request.conditioning
             if isinstance(request.conditioning, list)
-            else runtime.encode_prompt(str(request.conditioning or ""))
+            else runtime.encode_prompt(
+                request.prompt
+                or (request.conditioning if isinstance(request.conditioning, str) else "")
+            )
         )
         return runtime.refine_image(
             prepared,

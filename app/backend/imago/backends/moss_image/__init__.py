@@ -48,6 +48,10 @@ class MossModels:
     acceleration_mode: str = "standard"
 
 
+def _environment(cfg: Any) -> RuntimeEnvironment:
+    return cfg if isinstance(cfg, RuntimeEnvironment) else RuntimeEnvironment.from_config(cfg)
+
+
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossModels:
     foundation = plan.render.foundation
     bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
@@ -1138,10 +1142,10 @@ class MossBackend:
         return width * height * request.batch_size * (1280 if plan.render.denoise.passes else 1024)
 
     def memory_reservation(
-        self, environment: RuntimeEnvironment, request: WorkflowConfig, plan: ExecutionPlan,
+        self, environment: RuntimeEnvironment, cfg: WorkflowConfig, plan: ExecutionPlan,
     ) -> MemoryReservation | None:
         models = model_config(environment, plan)
-        assets = self.asset_files(environment, request, plan)
+        assets = self.asset_files(environment, cfg, plan)
         adapter_paths = {path for path, _strength, _managed in models.adapters}
         fp32_files = {
             path for path in assets
@@ -1151,8 +1155,8 @@ class MossBackend:
             self.descriptor.backend_id, environment,
             tuple(("model", path) for path in assets if path not in fp32_files),
             element_bytes=torch.empty((), dtype=models.dtype).element_size(),
-            activation_bytes=2 * GIB + self.image_working_bytes(request, plan) * 4,
-            signature=(models, request.resolve_size(), request.batch_size, plan.render.denoise),
+            activation_bytes=2 * GIB + self.image_working_bytes(cfg, plan) * 4,
+            signature=(models, cfg.resolve_size(), cfg.batch_size, plan.render.denoise),
             keep_foreign=True,
         )
         if regular is None:
@@ -1169,17 +1173,14 @@ class MossBackend:
             assets=tuple((role, getattr(models, role).name) for role in ("dit", "text_encoder", "vae")),
         )
 
-    def runtime(self, cfg_or_env, plan=None):
-        environment = (
-            cfg_or_env
-            if isinstance(cfg_or_env, RuntimeEnvironment)
-            else RuntimeEnvironment.from_config(cfg_or_env)
-        )
+    def runtime(self, cfg, plan=None):
         if plan is None:
+            if isinstance(cfg, RuntimeEnvironment):
+                raise TypeError("MOSS runtime requires an execution plan when given a RuntimeEnvironment")
             from ...planning import resolve_execution_plan
 
-            plan = resolve_execution_plan(cfg_or_env)
-        models = model_config(environment, plan)
+            plan = resolve_execution_plan(cfg)
+        models = model_config(_environment(cfg), plan)
         with self._lock:
             if self._runtime is None or self._models != models:
                 prev_rt, prev_models = self._runtime, self._models
@@ -1275,16 +1276,11 @@ class MossBackend:
                 )
             return runtime
 
-    def conditioning_runtime(self, environment):
-        raise NotImplementedError("MOSS conditioning requires a render plan")
+    def conditioning_runtime(self, cfg):
+        return self.runtime(cfg)
 
-    def isolated_runtime(self, cfg_or_env, plan):
-        environment = (
-            cfg_or_env
-            if isinstance(cfg_or_env, RuntimeEnvironment)
-            else RuntimeEnvironment.from_config(cfg_or_env)
-        )
-        return self.runtime_factory(model_config(environment, plan))
+    def isolated_runtime(self, cfg, plan):
+        return self.runtime_factory(model_config(_environment(cfg), plan))
 
     def prepare_render(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> MossRenderSession:
         denoise = request.plan.render.denoise
