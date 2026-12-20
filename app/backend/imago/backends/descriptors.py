@@ -70,26 +70,40 @@ MOSS_IMAGE_DESCRIPTOR = BackendDescriptor(
     family="moss_image",
     display_name="MOSS-Image SFT",
     variant="sft",
-    tasks=frozenset({"text_to_image"}),
+    tasks=frozenset({"text_to_image", "refine"}),
     guidance_modes=("none", "cfg"),
     latent_channels=128,
     latent_downsample=16,
     latent_arch="flux2_32ch",
     resolution=ResolutionPolicy(multiple=16),
     backend_params=("model", "decode_vae", "steps", "seed", "cfg", "loras", "moss_workflow"),
-    samplers=("euler", "er_sde"),
-    schedulers=("moss", "beta", "simple"),
-    default_sampler="euler",
-    default_scheduler="moss",
-    default_steps=50,
+    samplers=("er_sde", "euler"),
+    schedulers=("beta", "simple", "moss"),
+    default_sampler="er_sde",
+    default_scheduler="beta",
+    default_steps=25,
     default_cfg=3,
     composer=ComposerPolicy(
         workflow_param="moss_workflow", workflow_label="MOSS workflow",
-        workflow_hint="Standard is unchanged. Two-pass is experimental and does not replace existing recipes.",
-        workflows=(WorkflowOption("standard", "Standard"),
-                   WorkflowOption("two-pass", "Two-pass (experimental)", steps=25, sampler="er_sde", scheduler="simple")),
-        steps_hint="MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.",
-        steps_hints={"two-pass": "Experimental V5: 15 coarse steps (18-step schedule), 1.5x latent resize, then 20 refinement steps (25-step schedule). Requested size is the refined image size."},
+        workflow_hint="Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
+        workflows=(
+            WorkflowOption("standard", "Standard (25 steps)", steps=25, sampler="er_sde", scheduler="beta", fixed_steps=False),
+            WorkflowOption("fast", "Fast · 12-step DMD", steps=12, sampler="er_sde", scheduler="simple", fixed_steps=False),
+        ),
+        steps_hint="MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
+        steps_hints={
+            "fast": "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.",
+        },
+    ),
+    refine_defaults=RefineDefaults(
+        steps=25,
+        denoise=0.2,
+        sampler="er_sde",
+        scheduler="beta",
+        upscale_by=1.5,
+        large_canvas_upscale_by=1.5,
+        large_canvas_threshold=1536,
+        color_match=False,
     ),
     minimum_cfg=1,
     required_roles=("dit", "text_encoder", "tokenizer", "vae"),
@@ -108,12 +122,16 @@ MOSS_IMAGE_DMD_DESCRIPTOR = replace(
     backend_id="moss_image_dmd",
     display_name="MOSS-Image SFT (8-step DMD)",
     variant="dmd",
+    tasks=frozenset({"text_to_image"}),
     guidance_modes=("none",),
     backend_params=("model", "decode_vae", "steps", "seed", "cfg"),
     samplers=("euler",),
     schedulers=("moss",),
+    default_sampler="euler",
+    default_scheduler="moss",
     default_steps=8,
     default_cfg=1,
+    refine_defaults=None,
     composer=ComposerPolicy(fixed_steps=8, steps_hint="MOSS DMD: 8 steps, no CFG, Euler, shift 5."),
     required_roles=("dit", "text_encoder", "tokenizer", "vae", "adapter"),
     lora_families=(),
@@ -224,13 +242,30 @@ def composer_for_model(descriptor: BackendDescriptor, model: str) -> dict:
     from ..moss_profiles import standard_moss_profile
 
     profile = standard_moss_profile(model)
-    hints = {"official-v2": "MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.",
-             "moody-v2": "Moody MOSS V2: 25 steps, CFG 3, Euler, beta schedule, 3 MP.",
-             "pornmaster-v2": "PornMaster MOSS V2: 25 steps, CFG 2.5, ER-SDE, simple schedule, 1 MP."}
-    workflows = tuple(replace(option, sampler=profile.sampler, scheduler=profile.scheduler)
-                      if option.id == "standard" else option for option in policy.workflows)
-    return replace(policy, fixed_steps=profile.steps if profile.fixed_steps else None,
-                   workflows=workflows, steps_hint=hints.get(profile.profile_id, policy.steps_hint)).as_json()
+    hints = {
+        "universal": "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
+        "official-v2": "MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.",
+        "moody-v2": "Moody MOSS V2: 25 steps, CFG 3, Euler, beta schedule, 3 MP.",
+        "pornmaster-v2": "PornMaster MOSS V2: 25 steps, CFG 2.5, ER-SDE, simple schedule, 1 MP.",
+    }
+    workflows = tuple(
+        replace(
+            option,
+            steps=profile.steps,
+            sampler=profile.sampler,
+            scheduler=profile.scheduler,
+            fixed_steps=profile.fixed_steps,
+        )
+        if option.id == "standard"
+        else option
+        for option in policy.workflows
+    )
+    return replace(
+        policy,
+        fixed_steps=profile.steps if profile.fixed_steps else None,
+        workflows=workflows,
+        steps_hint=hints.get(profile.profile_id, policy.steps_hint),
+    ).as_json()
 
 
 BUILTIN_DESCRIPTORS = {

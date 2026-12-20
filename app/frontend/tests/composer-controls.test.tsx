@@ -780,7 +780,7 @@ describe("Composer model selection", () => {
     });
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft_dmd");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("8");
@@ -796,14 +796,14 @@ describe("Composer model selection", () => {
 
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(false);
     expect(harness.container.querySelector("#settings-negative")).not.toBeNull();
     harness.unmount();
   });
 
-  it("opts into a separate two-pass workflow and restores the standard program when switched back", async () => {
+  it("switches between Standard (25 steps) and Fast 12-step DMD MOSS workflows", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
       ...DEFAULTS,
@@ -811,19 +811,19 @@ describe("Composer model selection", () => {
     });
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
-    await openMenu(harness, "moss-workflow");
-    await chooseOption(harness, "Two-pass (experimental)");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(true);
+    await openMenu(harness, "moss-workflow");
+    await chooseOption(harness, "Fast · 12-step DMD");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("12");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(false);
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(false);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      moss_workflow: "two-pass", steps: 25, sampler: "er_sde", scheduler: "beta",
+      moss_workflow: "fast", steps: 12, sampler: "er_sde", scheduler: "simple",
     });
     await openMenu(harness, "moss-workflow");
-    await chooseOption(harness, "Standard");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    await chooseOption(harness, "Standard (25 steps)");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft_dmd");
     expect(harness.container.querySelector("#moss-workflow")).toBeNull();
@@ -834,7 +834,7 @@ describe("Composer model selection", () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const model = "moodyMossMixFreeDownload_v1025STEPSCFG3_fp8.safetensors";
     const workflowLabel = locale === "zh-CN" ? "MOSS 工作流" : "MOSS workflow";
-    const twoPassLabel = locale === "zh-CN" ? "两阶段（实验）" : "Two-pass (experimental)";
+    const fastLabel = locale === "zh-CN" ? "快速 · 12 步 DMD" : "Fast · 12-step DMD";
     const harness = await mount({
       ...DEFAULTS,
       options: {
@@ -843,7 +843,11 @@ describe("Composer model selection", () => {
           [model]: {
             ...mossBackend,
             backend_params: [...mossBackend.backend_params, "moss_workflow"],
-            default_steps: 50, default_cfg: 3,
+            samplers: ["er_sde", "euler"],
+            schedulers: ["beta", "simple", "moss"],
+            default_sampler: "er_sde",
+            default_scheduler: "beta",
+            default_steps: 25, default_cfg: 3,
           },
         },
       },
@@ -859,23 +863,23 @@ describe("Composer model selection", () => {
     expect(framingField?.nextElementSibling).toBe(workflowField);
     expect(harness.container.querySelector('label[for="moss-workflow"]')?.textContent).toContain(workflowLabel);
     await openMenu(harness, "moss-workflow");
-    await chooseOption(harness, twoPassLabel);
+    await chooseOption(harness, fastLabel);
     await harness.act(() => {
       harness.container.querySelector<HTMLButtonElement>("#settings-generation .settings-section__toggle")?.click();
     });
     expect(harness.container.querySelector("#moss-workflow")).toBeNull();
-    expect(harness.container.querySelector("#settings-generation-heading")?.textContent).toContain(twoPassLabel);
+    expect(harness.container.querySelector("#settings-generation-heading")?.textContent).toContain(fastLabel);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      model, moss_workflow: "two-pass", steps: 25, cfg: 3, sampler: "er_sde", scheduler: "beta",
+      model, moss_workflow: "fast", steps: 12, cfg: 3, sampler: "er_sde", scheduler: "simple",
     });
     await harness.act(() => {
       harness.container.querySelector<HTMLButtonElement>("#settings-generation .settings-section__toggle")?.click();
     });
-    expect(harness.container.querySelector("#moss-workflow")?.textContent).toContain(twoPassLabel);
+    expect(harness.container.querySelector("#moss-workflow")?.textContent).toContain(fastLabel);
     await openMenu(harness, "moss-workflow");
-    await chooseOption(harness, locale === "zh-CN" ? "标准" : "Standard");
-    expect(harness.container.querySelector("#settings-generation-heading")?.textContent).not.toContain(twoPassLabel);
+    await chooseOption(harness, locale === "zh-CN" ? "标准（25 步推荐）" : "Standard (25 steps)");
+    expect(harness.container.querySelector("#settings-generation-heading")?.textContent).not.toContain(fastLabel);
     harness.unmount();
   });
 
@@ -887,17 +891,17 @@ describe("Composer model selection", () => {
     });
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.max).toBe("100");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
-    expect(harness.container.querySelector<HTMLButtonElement>("#scheduler")?.textContent).toContain("moss");
+    expect(harness.container.querySelector<HTMLButtonElement>("#scheduler")?.textContent).toContain("beta");
     expect(harness.container.querySelector("#decode-vae")).toBeNull();
     expect(harness.container.querySelector("#style-stack")).toBeNull();
     expect(harness.container.querySelector("#settings-checks")).toBeNull();
-    expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(true);
+    expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(false);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      model: "moss_image_sft", steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
+      model: "moss_image_sft", steps: 25, cfg: 3, sampler: "er_sde", scheduler: "beta",
       loras: [], anatomy_review: false,
     });
     expect(submit.mock.calls[0]?.[0]?.params).not.toHaveProperty("decode_vae");

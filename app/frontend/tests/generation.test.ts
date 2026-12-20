@@ -88,20 +88,31 @@ describe("MOSS generation settings", () => {
     const values = {
       ...form, prompt: "A geometric poster", model: "pornmasterMoss_v1.safetensors",
       mossWorkflow: "two-pass" as const, steps: "25",
-      sampler: "er_sde" as const, scheduler: "beta" as const,
+      sampler: "er_sde" as const, scheduler: "simple" as const,
     };
     const result = validateGenerationForm(values);
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
-      moss_workflow: "two-pass", steps: 25, sampler: "er_sde", scheduler: "beta",
+      moss_workflow: "two-pass", steps: 25, sampler: "er_sde", scheduler: "simple",
     });
     expect(validateGenerationForm({ ...values, height: "1040" }).errors.dimensions).toContain("32");
     expect(validateGenerationForm({ ...values, steps: "50" }).errors.steps).toBeTruthy();
     expect(validateGenerationForm({ ...values, model: "moss_image_sft_dmd" }).errors.mossWorkflow).toBeTruthy();
+    // Fast 12-step DMD allows flexible steps and native self-refine
+    const fastResult = validateGenerationForm({
+      ...form, prompt: "A geometric poster", model: "moss_image/moss-pornmaster__v2-int8_convrot.safetensors",
+      mossWorkflow: "fast" as const, steps: "16",
+      sampler: "er_sde" as const, scheduler: "simple" as const,
+      tiledRedrawEnabled: true, tiledRedrawModel: "",
+    });
+    expect(fastResult.errors).toEqual({});
+    expect(fastResult.payload?.params).toMatchObject({
+      moss_workflow: "fast", steps: 16, sampler: "er_sde", scheduler: "simple",
+    });
     const remix = generationRemixFromMetadata({
       prompt: { positive: values.prompt },
       models: { diffusion: values.model, decode_vae: "moss_image_flux2" },
-      base: { steps: 25, sampler: "er_sde", scheduler: "beta", moss_image: { workflow: "two-pass" } },
+      base: { steps: 25, sampler: "er_sde", scheduler: "simple", moss_image: { workflow: "two-pass" } },
     }, "two-pass.png");
     expect(remix?.values).toMatchObject({ mossWorkflow: "two-pass", steps: "25" });
     expect(remix?.values).not.toHaveProperty("decodeVae");
@@ -109,7 +120,7 @@ describe("MOSS generation settings", () => {
       id: "two-pass", state: "succeeded",
       request: { prompt: values.prompt, params: {
         model: values.model, moss_workflow: "two-pass", steps: 25,
-        sampler: "er_sde", scheduler: "beta",
+        sampler: "er_sde", scheduler: "simple",
       } },
       attempts: 1, created_at: "", started_at: null, finished_at: null,
       result: { paths: [] }, error: null, url: "/v1/jobs/two-pass",

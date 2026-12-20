@@ -67,7 +67,7 @@ def test_two_pass_plan_is_explicit_and_does_not_change_standard_or_dmd():
     ({"steps": 50}, "25 steps"), ({"scheduler": "moss"}, "scheduler=simple"),
     ({"sampler_name": "euler"}, "sampler=er_sde"),
     ({"height": 80}, "multiples of 32"),
-    ({"moss_workflow": "unknown"}, "standard or two-pass"),
+    ({"moss_workflow": "unknown"}, "moss-workflow must be one of"),
 ])
 def test_two_pass_rejects_incompatible_settings(updates, message):
     with pytest.raises(ValueError, match=message):
@@ -152,7 +152,13 @@ def test_two_pass_job_switch_and_recipe_snapshot_roundtrip(tmp_path):
     reloaded = RecipeStore(tmp_path, initial_config=base)
     assert next(item for item in reloaded.list() if item.recipe_id == recipe.recipe_id).settings["params"]["moss_workflow"] == "two-pass"
     standard = JobParameters.from_json({"moss_workflow": "standard"}).apply_recipe(selected, "poster")
-    assert (standard.steps, standard.sampler_name, standard.scheduler) == (50, "euler", "moss")
+    assert (standard.steps, standard.sampler_name, standard.scheduler) == (25, "er_sde", "beta")
+    fast = JobParameters.from_json({"moss_workflow": "fast"}).apply_recipe(standard, "poster")
+    assert (fast.steps, fast.cfg, fast.sampler_name, fast.scheduler) == (12, 3.0, "er_sde", "simple")
+    fast_plan = resolve_execution_plan(fast)
+    assert fast_plan.render.denoise.program_id == "moss-image-fast-dmd"
+    assert len(fast_plan.render.foundation.static_adapters) == 1
+    assert fast_plan.render.foundation.static_adapters[0].strength == 0.5
     from imago.recipes import normalize_settings
 
     legacy = JobParameters.effective_json(base)
@@ -404,8 +410,53 @@ def test_moody_profile_matches_v4_v6_and_v7_checkpoints():
         "moss_image/moss-moody-mix__v7.2-fp8.safetensors",
     ):
         assert is_moody_v2_model(name)
-        assert standard_moss_profile(name).profile_id == "moody-v2"
+        assert standard_moss_profile(name).profile_id == "universal"
     assert not is_moody_v2_model("custom_moss.safetensors")
+
+
+def test_moss_backend_native_redraw_whole_frame_and_tiled():
+    from imago.backends.base import RedrawBackend
+    from imago.backends.moss_image import MossBackend, MossRuntime
+    from imago.tiled_redraw import TiledRedrawParams
+
+    cfg = config(steps=25, sampler_name="er_sde", scheduler="beta", run_tiled_redraw=True)
+    plan = resolve_execution_plan(cfg)
+    assert any(stage.stage_id == "tiled-redraw" for stage in plan.finish)
+    backend = MossBackend()
+    assert isinstance(backend, RedrawBackend)
+
+    pipe = runtime(cfg)
+    dit_calls = []
+
+    def dit(latent, timestep, conditioning, *, skip_layers=()):
+        dit_calls.append(tuple(latent.shape))
+        return torch.zeros_like(latent)
+
+    class FakeVAE:
+        bn = SimpleNamespace(running_var=torch.ones(128), running_mean=torch.zeros(128))
+        config = SimpleNamespace(batch_norm_eps=0.0)
+
+        def encode(self, x):
+            b, _c, h, w = x.shape
+            return SimpleNamespace(latent_dist=SimpleNamespace(mode=lambda: torch.zeros(b, 32, h // 8, w // 8)))
+
+        def decode(self, z, return_dict=False):
+            b, _c, h, w = z.shape
+            return (torch.zeros(b, 3, h * 8, w * 8),)
+
+    pipe._dit = dit
+    pipe._vae = FakeVAE()
+    img = torch.full((1, 64, 64, 3), 0.5)
+    pos = neg = torch.zeros(1, 3, 16)
+    params = TiledRedrawParams(
+        upscale_by=1.5, seed=7, steps=25, cfg=1.0,
+        sampler_name="er_sde", scheduler="beta", denoise=0.2,
+    )
+    out = backend.redraw(pipe, img, pos, neg, None, params)
+    assert out.shape == (1, 96, 96, 3)
+    # 5 active denoising steps x 2 (CFG auto-lifted from 1.0 to 2.5 for non-DMD MOSS)
+    assert len(dit_calls) == 10
+    assert all(shape == (1, 128, 6, 6) for shape in dit_calls)
 
 
 def test_moss_forward_features_and_head_match_forward():

@@ -665,8 +665,8 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--steps", type=int, default=d.steps,
                    help="base diffusion steps (Krea 2: 8; MOSS-Image-SFT: 50)")
     g.add_argument("--moss-workflow", default=d.moss_workflow,
-                   choices=("standard", "two-pass"),
-                   help="MOSS SFT workflow: unchanged standard sampling or experimental two-pass ER-SDE")
+                   choices=("standard", "fast", "two-pass"),
+                   help="MOSS SFT workflow: universal 25-step standard, 12-step semi-distilled fast, or experimental two-pass")
     g.add_argument("--cfg", type=float, default=d.cfg,
                    help="base guidance scale; 1 matches Krea 2 and skips standard "
                         "negative-conditioning evaluation")

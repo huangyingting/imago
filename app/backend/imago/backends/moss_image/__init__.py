@@ -598,7 +598,10 @@ class MossRuntime:
         return noise
 
     @torch.inference_mode()
-    def decode(self, noise: Tensor) -> Tensor:
+    def encode_prompt(self, prompt: str) -> Tensor:
+        return self.encode(prompt)
+
+    def _ensure_vae(self) -> Any:
         if self._vae is None:
             with performance.PERFORMANCE.measure("model_load", "moss_image:vae", model=self.models.vae.name):
                 vae = load_flux2_vae(self.models.vae, self.models.device)
@@ -609,14 +612,201 @@ class MossRuntime:
                     if hasattr(vae, "decoder"):
                         vae.decoder = accel.compile_module(vae.decoder)
                 self._vae = vae
-        bn, eps = self._vae.bn, self._vae.config.batch_norm_eps
+        return self._vae
+
+    @torch.inference_mode()
+    def encode_image(self, image: Tensor) -> Tensor:
+        """Encode BHWC [0, 1] RGB tensor to patchified normalized 128-ch MOSS latent."""
+        vae = self._ensure_vae()
+        x = image.detach().float().clamp(0.0, 1.0).movedim(-1, 1).to(
+            device=self.models.device, dtype=torch.float32,
+        ) * 2.0 - 1.0
+        if x.is_cuda:
+            x = x.contiguous(memory_format=torch.channels_last)
+        z = vae.encode(x).latent_dist.mode()
+        b, c, h2, w2 = z.shape
+        h, w = h2 // 2, w2 // 2
+        z = z.reshape(b, c, h, 2, w, 2).permute(0, 1, 3, 5, 2, 4).reshape(b, c * 4, h, w)
+        bn, eps = vae.bn, vae.config.batch_norm_eps
+        return (z - bn.running_mean.view(1, -1, 1, 1)) / (bn.running_var + eps).sqrt().view(1, -1, 1, 1)
+
+    @torch.inference_mode()
+    def decode(self, noise: Tensor) -> Tensor:
+        vae = self._ensure_vae()
+        bn, eps = vae.bn, vae.config.batch_norm_eps
         z = noise * (bn.running_var + eps).sqrt().view(1, -1, 1, 1) + bn.running_mean.view(1, -1, 1, 1)
         b, c, h, w = z.shape
         z = z.reshape(b, c // 4, 2, 2, h, w).permute(0, 1, 4, 2, 5, 3).reshape(b, c // 4, 2 * h, 2 * w)
         if z.is_cuda:
             z = z.contiguous(memory_format=torch.channels_last)
-        image = self._vae.decode(z, return_dict=False)[0]
+        image = vae.decode(z, return_dict=False)[0]
         return ((image.float().clamp(-1, 1) + 1) / 2).movedim(1, -1).cpu()
+
+    @torch.inference_mode()
+    def _refine_single_frame(
+        self,
+        image: Tensor,
+        positive: Tensor,
+        negative: Tensor | None,
+        *,
+        steps: int,
+        denoise: float,
+        cfg: float,
+        seed: int,
+        sampler: str,
+        scheduler: str,
+    ) -> Tensor:
+        from ... import sampling
+        from ...models.moss_image import moss_sigmas
+        from .sampling import MossFlowSampling
+
+        _, height, width, _ = image.shape
+        latent = self.encode_image(image)
+        model_sampling = MossFlowSampling()
+        if scheduler == "moss":
+            full_sigmas = moss_sigmas(steps)
+        else:
+            full_sigmas = sampling.calculate_sigmas(model_sampling, scheduler, steps)
+        start_step = max(0, min(steps - 1, int(round(steps * (1.0 - denoise)))))
+        sigmas = sampling.slice_sigmas(full_sigmas, start_step, steps, force_full_denoise=True).to(self.models.device)
+
+        dit = self.dit
+        prepare = getattr(dit, "prepare_conditioning", None)
+        pos_batch = positive.expand(image.shape[0], -1, -1)
+        neg_batch = negative.expand(image.shape[0], -1, -1) if negative is not None and cfg != 1.0 else None
+        pos_prepared = prepare(pos_batch, height // 16, width // 16) if callable(prepare) else None
+        neg_prepared = prepare(neg_batch, height // 16, width // 16) if callable(prepare) and neg_batch is not None else None
+
+        def velocity(x: Tensor, sigma: Tensor) -> Tensor:
+            pred = (
+                dit(x, sigma * 1000, pos_batch, prepared=pos_prepared).float()
+                if pos_prepared is not None
+                else dit(x, sigma * 1000, pos_batch).float()
+            )
+            if cfg != 1.0 and neg_batch is not None:
+                uncond = (
+                    dit(x, sigma * 1000, neg_batch, prepared=neg_prepared).float()
+                    if neg_prepared is not None
+                    else dit(x, sigma * 1000, neg_batch).float()
+                )
+                pred = uncond + cfg * (pred - uncond)
+            return pred
+
+        noise = torch.randn(
+            latent.shape,
+            generator=torch.Generator("cpu").manual_seed(seed),
+            dtype=torch.float32,
+        ).to(self.models.device)
+        refined = sampling.sample(velocity, noise, latent, sigmas, sampler, model_sampling, seed=seed)
+        return self.decode(refined)
+
+    @torch.inference_mode()
+    def refine_image(
+        self,
+        image: Tensor,
+        positive: Tensor,
+        negative: Tensor | None,
+        *,
+        upscale_model: Any | None = None,
+        upscale_by: float = 1.5,
+        steps: int = 25,
+        denoise: float = 0.2,
+        cfg: float = 2.5,
+        seed: int = 0,
+        sampler: str = "er_sde",
+        scheduler: str = "beta",
+    ) -> Tensor:
+        """Refine BHWC [0, 1] RGB image via whole-frame 2K MOSS img2img (or cosine-feathered tiles above ~4.7 MP)."""
+        from ... import upscale as upscale_mod
+
+        strength = max(0.0, min(1.0, float(denoise)))
+        if image.ndim == 3:
+            image = image.unsqueeze(0)
+        _, h0, w0, _ = image.shape
+        target_w = max(16, round((w0 * float(upscale_by)) / 16.0) * 16)
+        target_h = max(16, round((h0 * float(upscale_by)) / 16.0) * 16)
+        if upscale_model is not None and (target_w != w0 or target_h != h0):
+            scaled = upscale_mod.upscale_with_model(
+                upscale_model,
+                image,
+                device=self.models.device,
+                output_size=(target_w, target_h),
+            )
+        elif target_w != w0 or target_h != h0:
+            scaled = torch.nn.functional.interpolate(
+                image.movedim(-1, 1).float(),
+                size=(target_h, target_w),
+                mode="bicubic",
+                align_corners=False,
+            ).movedim(1, -1).clamp(0.0, 1.0)
+        else:
+            scaled = image.detach().float().cpu()
+
+        if strength <= 0.0:
+            return scaled
+
+        eff_sampler = sampler if sampler in MOSS_IMAGE_DESCRIPTOR.samplers else "er_sde"
+        eff_scheduler = scheduler if scheduler in MOSS_IMAGE_DESCRIPTOR.schedulers else "beta"
+        eff_steps = max(1, int(steps))
+        eff_cfg = 2.5 if (not self.models.dmd and float(cfg) <= 1.0) else float(cfg)
+        if eff_cfg != 1.0 and negative is None:
+            negative = self.encode("")
+
+        # Prefer seamless whole-frame img2img up to ~2176x2176 (4.72 MP);
+        # automatically switch to cosine-feathered overlapping tiles for larger canvases.
+        whole_frame_max_pixels = 4_718_592
+        if target_w * target_h <= whole_frame_max_pixels:
+            return self._refine_single_frame(
+                scaled, positive, negative,
+                steps=eff_steps, denoise=strength, cfg=eff_cfg, seed=seed,
+                sampler=eff_sampler, scheduler=eff_scheduler,
+            )
+
+        overlap = 192
+        tile_w = max(512, min(1536, ((target_w // 2 + overlap // 2 + 15) // 16) * 16))
+        tile_h = max(512, min(1536, ((target_h // 2 + overlap // 2 + 15) // 16) * 16))
+        tile_w = min(tile_w, (target_w // 16) * 16)
+        tile_h = min(tile_h, (target_h // 16) * 16)
+
+        def positions(full: int, size: int) -> list[int]:
+            if full <= size:
+                return [0]
+            step = max(16, size - overlap)
+            coords = list(range(0, full - size, step))
+            if not coords or coords[-1] != full - size:
+                coords.append(full - size)
+            return coords
+
+        xs = positions(target_w, tile_w)
+        ys = positions(target_h, tile_h)
+        acc = torch.zeros_like(scaled, dtype=torch.float32)
+        wsum = torch.zeros((scaled.shape[0], target_h, target_w, 1), dtype=torch.float32)
+        ramp = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, overlap)))
+        tile_idx = 0
+        for yi, y in enumerate(ys):
+            for xi, x in enumerate(xs):
+                tile = scaled[:, y : y + tile_h, x : x + tile_w, :]
+                out_tile = self._refine_single_frame(
+                    tile, positive, negative,
+                    steps=eff_steps, denoise=strength, cfg=eff_cfg,
+                    seed=(seed + tile_idx) % (1 << 64),
+                    sampler=eff_sampler, scheduler=eff_scheduler,
+                )
+                my = torch.ones(tile_h, dtype=torch.float32)
+                mx = torch.ones(tile_w, dtype=torch.float32)
+                if yi > 0:
+                    my[:overlap] = ramp
+                if yi < len(ys) - 1:
+                    my[-overlap:] = ramp.flip(0)
+                if xi > 0:
+                    mx[:overlap] = ramp
+                if xi < len(xs) - 1:
+                    mx[-overlap:] = ramp.flip(0)
+                mask = (my[:, None] * mx[None, :])[None, :, :, None]
+                acc[:, y : y + tile_h, x : x + tile_w, :] += out_tile * mask
+                wsum[:, y : y + tile_h, x : x + tile_w, :] += mask
+                tile_idx += 1
+        return (acc / wsum.clamp_min(1e-6)).clamp(0.0, 1.0)
 
     @torch.inference_mode()
     def _sample_passes(
@@ -795,16 +985,20 @@ class MossBackend:
             denoise = (plan or resolve_execution_plan(cfg)).render.denoise
             protocol["passes"] = [item.as_json() for item in denoise.passes]
             protocol["latent_upscale"] = {"method": "bicubic", "scale": 1.5}
-        if self.descriptor.variant == "dmd":
-            protocol["distillation"] = {
-                "repo": "lodestones/MOSS-Image-SFT-8-steps-dmd",
-                "revision": bundle.requirements["adapter_revision"],
-                "file": "lora.safetensors",
-                "asset": bundle.component("adapter").asset,
-                "strength": 1.0,
-                "dtype": "float32",
-                "merged": False,
-            }
+        if self.descriptor.variant == "dmd" or cfg.moss_workflow == "fast":
+            from ...bundles import template_bundle
+
+            dmd_bundle = bundle if self.descriptor.variant == "dmd" else template_bundle("moss_image_dmd")
+            if dmd_bundle is not None:
+                protocol["distillation"] = {
+                    "repo": "lodestones/MOSS-Image-SFT-8-steps-dmd",
+                    "revision": dmd_bundle.requirements["adapter_revision"],
+                    "file": "lora.safetensors",
+                    "asset": dmd_bundle.component("adapter").asset,
+                    "strength": 1.0 if self.descriptor.variant == "dmd" else 0.5,
+                    "dtype": "float32",
+                    "merged": False,
+                }
         decode_vae_name = (
             plan.render.foundation.decode_vae
             if plan is not None
@@ -984,7 +1178,36 @@ class MossBackend:
         )
 
     def refiner(self, session):
-        raise NotImplementedError("MOSS has no latent refiner")
+        raise NotImplementedError("MOSS uses backend.redraw() for image refinement")
+
+    def redraw(
+        self,
+        runtime,
+        image: Tensor,
+        conditioning: Tensor,
+        negative: Tensor | None,
+        upscale_model,
+        params,
+        *,
+        negative_guidance_strength: float = 0.0,
+        negative_guidance_steps: int = 5,
+    ) -> Tensor:
+        del negative_guidance_strength, negative_guidance_steps
+        if self.descriptor.variant == "dmd":
+            raise ValueError("MOSS DMD does not support tiled redraw")
+        return runtime.refine_image(
+            image,
+            conditioning,
+            negative,
+            upscale_model=upscale_model,
+            upscale_by=params.upscale_by,
+            steps=params.steps,
+            denoise=params.denoise,
+            cfg=params.cfg,
+            seed=params.seed,
+            sampler=params.sampler_name,
+            scheduler=params.scheduler,
+        )
 
     def release(self):
         with self._lock:

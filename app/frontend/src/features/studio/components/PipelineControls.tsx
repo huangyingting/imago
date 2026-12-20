@@ -204,8 +204,12 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   );
   const number = (id: string, key: PipelineField, label: string, min: number, max: number, step: number) => field(id, key, label,
     <input id={id} type="number" min={min} max={max} step={step} value={String(values[key])} onChange={(event) => onChange(key, event.target.value)} onBlur={() => onBlur(key)} aria-invalid={Boolean(errorFor(key))} />);
-  const select = (id: string, key: PipelineField, label: string, items: { value: string; label: string; hint?: string }[], hint?: string) => field(id, key, label,
-    <Select id={id} compact value={String(values[key])} options={items} onChange={(value) => onChange(key, value)} invalid={Boolean(errorFor(key))} />, hint);
+  const select = (id: string, key: PipelineField, label: string, items: { value: string; label: string; hint?: string }[], hint?: string) => {
+    const raw = String(values[key]);
+    const effective = items.some((item) => item.value === raw) ? raw : (items[0]?.value ?? raw);
+    return field(id, key, label,
+      <Select id={id} compact value={effective} options={items} onChange={(value) => onChange(key, value)} invalid={Boolean(errorFor(key))} />, hint);
+  };
   const toggle = (id: string, key: "modelUpscaleEnabled" | "tiledRedrawEnabled" | "seedvr2Enabled" | "blendEnabled" | "colorMatchEnabled", label: string, hint?: string) => field(id, key, label,
     <label className="field__switch" htmlFor={id}><input id={id} type="checkbox" checked={values[key]} onChange={(event) => onStage(key, event.target.checked)} aria-invalid={Boolean(errorFor(key))} /><span>{c(values[key] ? "On" : "Off")}</span></label>, hint);
 
@@ -301,7 +305,11 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
           id="tiled-redraw-refine-model"
           compact
           showHintInTrigger
-          value={values.tiledRedrawModel}
+          value={
+            refinementChoices.some((item) => item.value === values.tiledRedrawModel)
+              ? values.tiledRedrawModel
+              : (refinementChoices[0]?.value ?? values.tiledRedrawModel)
+          }
           options={refinementChoices}
           onChange={selectRefineModel}
           invalid={Boolean(errorFor("tiledRedrawModel"))}
@@ -423,7 +431,12 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         <Select
           id="blend-preset"
           compact
-          value={matchedBlendPreset?.id ?? "__custom__"}
+          value={
+            matchedBlendPreset?.id ??
+            (blendPresetOptions.some((item) => item.value === "__custom__")
+              ? "__custom__"
+              : (blendPresetOptions[0]?.value ?? ""))
+          }
           options={blendPresetOptions}
           onChange={selectBlendPreset}
           invalid={Boolean(errorFor("blendUpscaleModel") || errorFor("blendRefinerModel"))}

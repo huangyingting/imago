@@ -435,7 +435,7 @@ export function jobSubmissionFromGenerationSpec(
       performance_mode: spec.mode.performance,
       acceleration_mode: spec.mode.acceleration ?? "standard",
       variation_mode: spec.mode.variation,
-      ...(spec.render.mossWorkflow === "two-pass" || spec.render.sampling.scheduler === "moss" || isMossModel(spec.render.model)
+      ...(spec.render.mossWorkflow === "two-pass" || spec.render.mossWorkflow === "fast" || spec.render.sampling.scheduler === "moss" || isMossModel(spec.render.model)
         ? { moss_workflow: spec.render.mossWorkflow ?? "standard" } : {}),
       ...(spec.render.workflow && spec.render.workflow !== "standard" ? { workflow: spec.render.workflow } : {}),
       width: Number(spec.canvas.width),
