@@ -74,7 +74,7 @@ def upscale_and_blend(upscale_model, source: Tensor, primary: Tensor,
             source,
             device=device,
             output_size=(target_w, target_h),
-            degrid=degrid,
+            **({} if degrid else {"degrid": False}),
         )
     else:
         hires = upscale_with_model(upscale_model, source)

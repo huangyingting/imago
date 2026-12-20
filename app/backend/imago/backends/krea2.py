@@ -7,20 +7,24 @@ import threading
 import time
 import weakref
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from torch import Tensor
 
-from .. import enhancers, performance
+from .. import enhancers, loaders, memory_admission, performance
 from ..pipeline import (
     Krea2Models,
     Krea2Pipeline,
     RuntimeAdapterWindow,
     SharedModels,
 )
+
+Krea2Runtime = Krea2Pipeline
 from ..planning import resolve_execution_plan
-from ..residency import RESIDENCY, ComponentKey, tensor_bytes
-from .base import RenderRequest, StageTimer, prefetch
+from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
+from .base import RedrawRequest, RenderRequest, StageTimer, prefetch
+from .configuration import RuntimeEnvironment
 from .descriptors import KREA2_DESCRIPTOR
 
 if TYPE_CHECKING:
@@ -80,7 +84,9 @@ class Krea2RenderSession:
     subject_boost_mask: Tensor | None = None
 
     def decode(self, latent: Tensor) -> Tensor:
-        return self.runtime.vae_decode(latent, degrid=self.request.inputs.vae_degrid)
+        if not self.request.inputs.vae_degrid:
+            return self.runtime.vae_decode(latent, degrid=False)
+        return self.runtime.vae_decode(latent)
 
     def sample(self, seed: int) -> Tensor:
         return self.decode(self.sample_latent(seed))
@@ -148,6 +154,45 @@ class Krea2Backend:
         self.residency = residency
         self._runtimes: weakref.WeakSet[Krea2Pipeline] = weakref.WeakSet()
         self._lock = threading.RLock()
+
+    @staticmethod
+    def capabilities() -> dict[str, Any]:
+        from ..planning import KREA2_CAPABILITIES
+
+        return dict(KREA2_CAPABILITIES)
+
+    @staticmethod
+    def compile_render(cfg: Any) -> Any:
+        from .render_planning import compile_krea2_render
+
+        return compile_krea2_render(cfg)
+
+    @staticmethod
+    def validate_assets(model_root: str, bundle: Any) -> None:
+        from .. import compatibility
+
+        dit = bundle.component("dit")
+        dit_path = Path(loaders.require_model(
+            "diffusion_models", dit.name, model_root, "Krea 2 checkpoint",
+        ))
+        compatibility.krea2_checkpoint_shapes(dit_path)
+
+    @staticmethod
+    def validate_lora(
+        name: str,
+        model_root: str,
+        *,
+        model_path: str | Path | None = None,
+    ) -> Path:
+        return Path(loaders.require_krea2_lora(name, model_root, model_path=model_path))
+
+    def memory_reservation(
+        self,
+        environment: RuntimeEnvironment,
+        cfg: Any,
+        plan: ExecutionPlan,
+    ) -> MemoryReservation | None:
+        return memory_admission.render_reservation(environment, cfg, plan)
 
     def _register_runtime(self, pipe: Krea2Pipeline) -> Krea2Pipeline:
         self._runtimes.add(pipe)
@@ -268,14 +313,20 @@ class Krea2Backend:
             self.residency.forget_owner(BACKEND_ID)
 
     # --- rendering ----------------------------------------------------------
-    def redraw(self, runtime, image, conditioning, negative, upscale_model, params, *,
-               negative_guidance_strength, negative_guidance_steps):
+    def redraw(self, runtime, request: RedrawRequest) -> Tensor:
         from .. import tiled_redraw
 
         return tiled_redraw.run_tiled_redraw(
-            runtime, image, conditioning, upscale_model, params, negative_cond=negative,
-            negative_guidance_strength=negative_guidance_strength,
-            negative_guidance_steps=negative_guidance_steps,
+            runtime,
+            request.image,
+            request.conditioning,
+            request.upscale_model,
+            request.params,
+            negative_cond=request.negative,
+            negative_guidance_strength=request.negative_guidance_strength,
+            negative_guidance_steps=request.negative_guidance_steps,
+            vae_degrid=request.vae_degrid,
+            upscale_degrid=request.upscale_degrid,
         )
 
     def prepare_render(

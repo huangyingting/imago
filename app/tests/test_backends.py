@@ -527,6 +527,7 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "large_canvas_upscale_by": 1.5,
         "large_canvas_threshold": 1536,
         "color_match": False,
+        "default_cfg": 2.5,
     }
 
 

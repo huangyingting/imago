@@ -48,7 +48,14 @@ from .anatomy_review import (
 )
 from .image_ops import image_dimensions
 from .backends import RenderRequest, instantiated_backends, resolve_backend
-from .backends.base import ModelBackend, RedrawBackend, RenderInputs, RenderStages, prefetch as _prefetch
+from .backends.base import (
+    ModelBackend,
+    RedrawBackend,
+    RedrawRequest,
+    RenderInputs,
+    RenderStages,
+    prefetch as _prefetch,
+)
 from .backends.configuration import RuntimeEnvironment
 from .memory_admission import admit_render
 from .planning import (
@@ -1163,7 +1170,7 @@ def _run_nondiffusion_enhancements(
                 image = upscale.upscale_to_resolution(
                     _cached_upscale_model(cfg.model_upscale_name, cfg.device, cfg.model_root),
                     value(), cfg.model_upscale_resolution, device=cfg.device,
-                    degrid=cfg.seedvr2.degrid,
+                    **({} if cfg.seedvr2.degrid else {"degrid": False}),
                 )
             stages["model_upscale"] = image
         elif node.stage_id == "seedvr2":
@@ -1185,7 +1192,7 @@ def _run_nondiffusion_enhancements(
                     _cached_upscale_model(cfg.blend_refiner_model_name, cfg.device, cfg.model_root)
                     if cfg.blend_refiner_model_name else None,
                     device=cfg.device,
-                    degrid=cfg.seedvr2.degrid,
+                    **({} if cfg.seedvr2.degrid else {"degrid": False}),
                 )
             stages["blend"] = image
         elif node.stage_id == "cleanup":
@@ -1550,11 +1557,16 @@ def _run_cross_model_redraw(
         if params.scheduler in refine_desc.schedulers
         else (refine_desc.default_scheduler or refine_desc.schedulers[0])
     )
+    refine_default_cfg = (
+        refine_desc.refine_defaults.default_cfg
+        if refine_desc.refine_defaults is not None
+        else None
+    )
     refine_cfg_scale = (
         1.0
         if refine_desc.guidance_modes == ("none",)
-        else 2.5
-        if refine_backend_id == "moss_image" and float(params.cfg) <= 1.0
+        else refine_default_cfg
+        if refine_default_cfg is not None and float(params.cfg) <= 1.0
         else float(params.cfg)
     )
     refine_params = replace(
@@ -1609,26 +1621,27 @@ def _run_cross_model_redraw(
             f"backend {refine_backend.descriptor.backend_id!r} does not implement tiled redraw"
         )
     refine_pipe = _cached_pipeline(refine_cfg, refine_plan)
-    if hasattr(refine_pipe, "encode_prompt"):
-        refine_cond = refine_pipe.encode_prompt(rendered_prompt)
-        refine_neg = (
-            refine_pipe.encode_prompt(cfg.negative_prompt)
-            if refine_desc.guidance_modes != ("none",) and refine_cfg_scale != 1.0
-            else None
-        )
-    else:
-        refine_cond = rendered_prompt
-        refine_neg = None
+    refine_cond = refine_pipe.encode_prompt(rendered_prompt)
+    refine_neg = (
+        refine_pipe.encode_prompt(cfg.negative_prompt)
+        if refine_desc.guidance_modes != ("none",) and refine_cfg_scale != 1.0
+        else None
+    )
     try:
         return refine_backend.redraw(
             refine_pipe,
-            finishing_input,
-            refine_cond,
-            refine_neg,
-            upscale_model,
-            refine_params,
-            negative_guidance_strength=0.0,
-            negative_guidance_steps=max(1, cfg.negative_guidance_steps),
+            RedrawRequest(
+                image=finishing_input,
+                conditioning=refine_cond,
+                negative=refine_neg,
+                upscale_model=upscale_model,
+                params=refine_params,
+                prompt=rendered_prompt,
+                negative_guidance_strength=0.0,
+                negative_guidance_steps=max(1, cfg.negative_guidance_steps),
+                vae_degrid=cfg.vae_degrid,
+                upscale_degrid=cfg.seedvr2.degrid,
+            ),
         )
     finally:
         del refine_pipe, refine_cond, refine_neg
@@ -1961,15 +1974,18 @@ def _run_workflow(config: WorkflowConfig | None = None,
                     raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement tiled redraw")
                 upscaled = backend.redraw(
                     pipe,
-                    finishing_rgb,
-                    cond,
-                    negative_cond,
-                    upscale_model,
-                    params,
-                    negative_guidance_strength=(
-                        cfg.negative_guidance_strength
+                    RedrawRequest(
+                        image=finishing_rgb,
+                        conditioning=cond,
+                        negative=negative_cond,
+                        upscale_model=upscale_model,
+                        params=params,
+                        prompt=rendered_prompt,
+                        negative_guidance_strength=cfg.negative_guidance_strength,
+                        negative_guidance_steps=cfg.negative_guidance_steps,
+                        vae_degrid=cfg.vae_degrid,
+                        upscale_degrid=cfg.seedvr2.degrid,
                     ),
-                    negative_guidance_steps=cfg.negative_guidance_steps,
                 )
             gc.collect()
             torch.cuda.empty_cache()

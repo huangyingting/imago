@@ -104,6 +104,7 @@ MOSS_IMAGE_DESCRIPTOR = BackendDescriptor(
         large_canvas_upscale_by=1.5,
         large_canvas_threshold=1536,
         color_match=False,
+        default_cfg=2.5,
     ),
     minimum_cfg=1,
     required_roles=("dit", "text_encoder", "tokenizer", "vae"),

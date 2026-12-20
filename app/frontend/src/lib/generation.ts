@@ -59,6 +59,61 @@ export function isMossDmdModel(model: string): boolean {
   return model === "moss_image_sft_dmd";
 }
 
+export interface BackendCapabilities {
+  isMoss: boolean;
+  isMossDmd: boolean;
+  supportsRefine: boolean;
+  supportsLoras: boolean;
+  supportsCfg: boolean;
+  supportsNegativeGuidance: boolean;
+  supportsAnatomyReview: boolean;
+  supportsDecodeVae: boolean;
+  supportsVaeDegrid: boolean;
+  supportsFast: boolean;
+  supportsExplore: boolean;
+  usesFullStepRange: boolean;
+}
+
+export function resolveBackendCapabilities(
+  model: string,
+  backend?: ModelBackend,
+): BackendCapabilities {
+  const isMoss = backend ? backend.family === "moss_image" : isMossModel(model);
+  const isMossDmd = backend
+    ? backend.family === "moss_image" && backend.variant === "dmd"
+    : isMossDmdModel(model);
+  return {
+    isMoss,
+    isMossDmd,
+    supportsRefine: backend ? backend.tasks.includes("refine") : !isMoss,
+    supportsLoras: backend ? backend.lora_formats.length > 0 : !isMoss,
+    supportsCfg: backend ? backend.guidance_modes.includes("cfg") : !isMossDmd,
+    supportsNegativeGuidance: backend
+      ? backend.guidance_modes.includes("krea2_negative")
+      : !isMoss,
+    supportsAnatomyReview: backend
+      ? backend.capabilities.includes("review.anatomy")
+      : !isMoss,
+    supportsDecodeVae: backend
+      ? backend.backend_params.includes("decode_vae")
+      : !isMoss,
+    supportsVaeDegrid: backend
+      ? backend.backend_params.includes("vae_degrid")
+      : !isMoss,
+    supportsFast: backend
+      ? backend.capabilities.includes("denoise.fast-4")
+      : !isMoss,
+    supportsExplore: backend
+      ? backend.capabilities.includes("denoise.explore-8")
+      : !isMoss,
+    usesFullStepRange: backend?.composer
+      ? backend.composer.steps_max > MAX_COMPOSER_STEPS
+      : backend
+        ? !backend.capabilities.includes("denoise.fast-4")
+        : isMoss,
+  };
+}
+
 export function clampSteps(value: number, model = "", backend?: ModelBackend, scheduler?: Scheduler, workflow: MossWorkflow = "standard"): number {
   const policy = backend?.composer;
   const option = policy?.workflows.find((item) => item.id === workflow);
@@ -817,14 +872,14 @@ export function generationRemixFromMetadata(
     : typeof metadataFoundation?.backend_id === "string"
       ? metadataFoundation.backend_id
       : null;
-  const nonKreaMetadata = metadataBackend !== null
+  const usesFullStepMetadata = metadataBackend !== null
     ? metadataBackend !== "krea2"
     : isMossModel(model ?? "") || base?.scheduler === "moss" || values.mossWorkflow === "two-pass" || values.mossWorkflow === "fast" || /moss|z_image/i.test(model ?? "");
 
   const steps = compatibleInteger(base?.steps, 1, MAX_STEPS);
   if (steps !== null) {
     values.steps = String(
-      nonKreaMetadata
+      usesFullStepMetadata
         ? steps
         : clampSteps(
             steps, model ?? "", undefined,
@@ -855,7 +910,7 @@ export function generationRemixFromMetadata(
   if (
     decodeVae !== null &&
     (
-      !nonKreaMetadata ||
+      !usesFullStepMetadata ||
       (decodeVae.toLowerCase().startsWith("flux2-vae") && decodeVae.toLowerCase().endsWith(".safetensors"))
     )
   ) {
@@ -1361,7 +1416,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     values.model = model;
   }
   const scheduler = requested?.scheduler ?? effective?.scheduler;
-  const nonKreaJob = job.program?.backend !== undefined
+  const usesFullStepJob = job.program?.backend !== undefined
     ? job.program.backend !== "krea2"
     : isMossModel(model ?? "") || scheduler === "moss" || values.mossWorkflow === "two-pass" || values.mossWorkflow === "fast" || /moss|z_image/i.test(model ?? "");
   const steps = compatibleInteger(
@@ -1371,7 +1426,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   );
   if (steps !== null) {
     values.steps = String(
-      nonKreaJob
+      usesFullStepJob
         ? steps
         : clampSteps(
             steps, model ?? "", undefined,
@@ -1401,7 +1456,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   if (
     decodeVae !== null &&
     (
-      !nonKreaJob ||
+      !usesFullStepJob ||
       (decodeVae.toLowerCase().startsWith("flux2-vae") && decodeVae.toLowerCase().endsWith(".safetensors"))
     )
   ) {

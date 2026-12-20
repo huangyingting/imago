@@ -97,6 +97,7 @@ import {
   clampSteps,
   isMossModel,
   isMossDmdModel,
+  resolveBackendCapabilities,
   expectedOutputSize,
   generationFormFromEnhancement,
   type GenerationErrors,
@@ -313,27 +314,14 @@ function CreateViewComponent({
   );
   const latestValuesRef = useRef(values);
   const selectedBackend = options?.model_backends?.[values.model];
-  const mossFastDmd = values.mossWorkflow === "fast" && (selectedBackend
-    ? selectedBackend.family === "moss_image" && selectedBackend.variant !== "dmd"
-    : isMossModel(values.model) && !isMossDmdModel(values.model));
-  const mossTwoPass = values.mossWorkflow === "two-pass" && (selectedBackend
-    ? selectedBackend.family === "moss_image" && selectedBackend.variant !== "dmd"
-    : isMossModel(values.model) && !isMossDmdModel(values.model));
-  const latentControlsAvailable = selectedBackend
-    ? selectedBackend.tasks.includes("refine")
-    : !isMossModel(values.model);
-  const loraControlsAvailable = selectedBackend
-    ? selectedBackend.lora_formats.length > 0
-    : !isMossModel(values.model);
-  const cfgAvailable = selectedBackend
-    ? selectedBackend.guidance_modes.includes("cfg")
-    : !isMossDmdModel(values.model);
-  const negativeGuidanceAvailable = selectedBackend
-    ? selectedBackend.guidance_modes.includes("krea2_negative")
-    : !isMossModel(values.model);
-  const anatomyReviewAvailable = selectedBackend
-    ? selectedBackend.capabilities.includes("review.anatomy")
-    : !isMossModel(values.model);
+  const backendCaps = resolveBackendCapabilities(values.model, selectedBackend);
+  const mossFastDmd = values.mossWorkflow === "fast" && backendCaps.isMoss && !backendCaps.isMossDmd;
+  const mossTwoPass = values.mossWorkflow === "two-pass" && backendCaps.isMoss && !backendCaps.isMossDmd;
+  const latentControlsAvailable = backendCaps.supportsRefine;
+  const loraControlsAvailable = backendCaps.supportsLoras;
+  const cfgAvailable = backendCaps.supportsCfg;
+  const negativeGuidanceAvailable = backendCaps.supportsNegativeGuidance;
+  const anatomyReviewAvailable = backendCaps.supportsAnatomyReview;
   const genericEditModes = selectedBackend?.edit_modes?.filter((mode) => mode !== "identity") ?? [];
   latestValuesRef.current = values;
   const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
@@ -1398,8 +1386,8 @@ function CreateViewComponent({
       (entry) => entry.id === presetId,
     );
     if (!preset) return;
-    const isNativeKrea = !selectedBackend || selectedBackend.family === "krea2";
-    const targetSizes = isNativeKrea
+    const usesPresetSizes = !selectedBackend?.sizes || selectedBackend.family === "krea2";
+    const targetSizes = usesPresetSizes
       ? (preset.sizes ?? standardSizes)
       : (selectedBackend?.sizes ?? standardSizes);
     let next = remapFraming(

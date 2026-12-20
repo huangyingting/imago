@@ -6,7 +6,7 @@ Loads supported checkpoints directly from a configurable model directory:
 * ``loras/<family>/<collection>/*.safetensors`` -> family-scoped LoRA collections
 * ``controlnet/<family>/*.safetensors`` -> family-scoped ControlNet adapters
 * ``vae/qwen-image-16ch__bf16.safetensors`` -> :class:`WanVAE`
-* ``text_encoders/qwen3-vl-4b__bf16.safetensors`` -> :class:`Krea2TextEncoder`
+* ``text_encoders/qwen3-vl-4b__bf16.safetensors`` -> :class:`Qwen3VLTextEncoder`
 * ``upscale_models/*.pth`` -> a Spandrel image upscaler
 * ``restoration_models/*.pth`` -> a Spandrel same-resolution RGB model
 """
@@ -272,15 +272,12 @@ def available_generation_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[st
 def require_generation_model(name: str, model_root: str = DEFAULT_MODEL_ROOT) -> str:
     from types import SimpleNamespace
 
-    from .backends.assets import BundleValidationBackend
     from .backends.registry import get_backend
-    from .bundles import backend_for_model, bundle_for_model
+    from .bundles import backend_for_model, resolve_bundle
 
     backend_id = backend_for_model(model_root, name)
     backend = get_backend(backend_id)
-    if not isinstance(backend, BundleValidationBackend):
-        return require_krea2_model(name, model_root)
-    bundle = bundle_for_model(SimpleNamespace(model_root=model_root), name, backend_id)
+    bundle = resolve_bundle(SimpleNamespace(model_root=model_root), name, backend_id)
     backend.validate_assets(model_root, bundle)
     return resolve_model("diffusion_models", bundle.component("dit").name, model_root)
 
@@ -1253,11 +1250,11 @@ def load_text_encoder(
     fp8_backend: str = "auto",
     int8_backend: str = "auto",
 ):
-    from .models.text_encoder import Krea2TextEncoder
+    from .models.text_encoder import Qwen3VLTextEncoder
 
     path = require_model("text_encoders", name, model_root, "text encoder")
     logger.info("loading text encoder %s", path)
-    return Krea2TextEncoder(
+    return Qwen3VLTextEncoder(
         path,
         device=device,
         dtype=dtype,
