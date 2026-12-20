@@ -73,28 +73,6 @@
       }
     },
     {
-      "id": "moss-oblivion-cgi",
-      "label": "Oblivion CGI",
-      "path": "moss-oblivion-cgi__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Cinematic game-CGI lighting, layered architecture, and dramatic material response for MOSS-Image.",
-      "category": "Illustration",
-      "default_strength": 0.7,
-      "min_strength": 0,
-      "max_strength": 1.4,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "moss_image"
-        ],
-        "format": "peft_transformer",
-        "targets": [
-          "dit"
-        ]
-      }
-    },
-    {
       "id": "moss-wanimal-style",
       "label": "Wanimal Style",
       "path": "moss-wanimal-style__v1.0.0.safetensors",
