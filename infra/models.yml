@@ -478,56 +478,6 @@ comfyui_lora_assets:
     sha256: 40edae3e5d23bd5a7cca38bfcf6780105b768580dbe3fde8babad9831e032f0e
     authentication: civitai
 
-  - name: Frosted Gothic V1 Krea 2 LoRA
-    source: civitai
-    model_version_id: 3323050
-    file_id: 3228062
-    url: https://civitai.com/api/download/models/3323050?fileId=3228062
-    destination: loras/krea2/styles/frosted-gothic__v1.0.0.safetensors
-    size_bytes: 228588976
-    sha256: e68e00032c0ef9ca888416616e1d6eae15f6ebcbbd51cb6b394d4ed4a0f8714f
-    authentication: civitai
-
-  - name: Dunhuang Murals V1 Krea 2 LoRA
-    source: civitai
-    model_version_id: 3325741
-    file_id: 3211497
-    url: https://civitai.com/api/download/models/3325741?fileId=3211497
-    destination: loras/krea2/styles/dunhuang-murals__v1.0.0.safetensors
-    size_bytes: 228588968
-    sha256: 4c36afa1f03ada0052ca4c6920242c83e36f3b965b86116a941677aca547e3a3
-    authentication: civitai
-
-  - name: Ray Surreal Style Krea 2 LoRA
-    source: civitai
-    model_version_id: 3275031
-    file_id: 3159041
-    url: https://civitai.com/api/download/models/3275031?fileId=3159041
-    destination: loras/krea2/styles/ray-surreal__v1.2.0.safetensors
-    size_bytes: 234702984
-    sha256: 6e5e74983f68c1548c0f9ecffb88ccde552f8073b0a487098e5363cefb6c82bd
-    authentication: civitai
-
-  - name: Ray Niji Style Krea 2 LoRA
-    source: civitai
-    model_version_id: 3262829
-    file_id: 3146277
-    url: https://civitai.com/api/download/models/3262829?fileId=3146277
-    destination: loras/krea2/styles/ray-niji__v1.1.0.safetensors
-    size_bytes: 234702984
-    sha256: df471c8445024269fb4d832228de1e4e0c13cb5d81d599bd0d4ab1a726dd6818
-    authentication: civitai
-
-  - name: Ray Lotus Blossoms Krea 2 LoRA
-    source: civitai
-    model_version_id: 3218117
-    file_id: 3099944
-    url: https://civitai.com/api/download/models/3218117?fileId=3099944
-    destination: loras/krea2/styles/ray-lotus-blossoms__v1.0.0.safetensors
-    size_bytes: 234702984
-    sha256: 4f6073b1fa4a9e714a18367b9729c438754e9ffafec0c637638e38b64b839edb
-    authentication: civitai
-
   - name: Ray Cinematic Film Krea 2 LoRA
     source: civitai
     model_version_id: 3166887
@@ -558,66 +508,6 @@ comfyui_lora_assets:
     sha256: ad4a9f0b4d61ba77c5783b51fe3a2b637f8245144c1ce5e6a3fcd8225fd7df8a
     authentication: civitai
 
-  - name: YFG Fwshn Krea 2 LoRA
-    source: civitai
-    model_version_id: 3102659
-    file_id: 2982477
-    url: https://civitai.com/api/download/models/3102659?fileId=2982477
-    destination: loras/krea2/styles/yfg-fwshn__v1.0.0.safetensors
-    size_bytes: 228587792
-    sha256: a334140de12169adf0101bda3d084c0cf56cabd1e92389f0f746b5c7b984264c
-    authentication: civitai
-
-  - name: Cyberpunk Realism Krea 2 LoRA
-    source: civitai
-    model_version_id: 3082737
-    file_id: 2962113
-    url: https://civitai.com/api/download/models/3082737?fileId=2962113
-    destination: loras/krea2/styles/cyberpunk-krea2__v1.0.0.safetensors
-    size_bytes: 228587728
-    sha256: 140f7d4f37c1f1dde2801fd6e8a483affdfbab5f5f1424b308340f48f96ac03b
-    authentication: civitai
-
-  - name: Gemlight Beyond the Veil Krea 2 LoRA
-    source: civitai
-    model_version_id: 3148897
-    file_id: 3029472
-    url: https://civitai.com/api/download/models/3148897?fileId=3029472
-    destination: loras/krea2/styles/gemlight-beyond-the-veil__v2.0.0.safetensors
-    size_bytes: 703132234
-    sha256: 73a14f6305b3135aee5046dcce6bb7b390ed623de9c3e7d31b1a63c1b0edd1cd
-    authentication: civitai
-
-  - name: Gemlight Aurelia Mirage Krea 2 LoRA
-    source: civitai
-    model_version_id: 3117746
-    file_id: 2998001
-    url: https://civitai.com/api/download/models/3117746?fileId=2998001
-    destination: loras/krea2/styles/gemlight-aurelia-mirage__v1.0.0.safetensors
-    size_bytes: 469313138
-    sha256: a8649c9a42c04765d12440d8df64d5541a81dd781fb25bfdac37ee8ac1ef70fb
-    authentication: civitai
-
-  - name: Gemlight Emerald Reverie Krea 2 LoRA
-    source: civitai
-    model_version_id: 3089657
-    file_id: 2969284
-    url: https://civitai.com/api/download/models/3089657?fileId=2969284
-    destination: loras/krea2/styles/gemlight-emerald-reverie__v1.0.0.safetensors
-    size_bytes: 352007618
-    sha256: 9a13209804bbc4f2eab0047aa32d45f00c72cdd2dd4ad42eca2941f006fe0d86
-    authentication: civitai
-
-  - name: Gemlight Opaldream Krea 2 LoRA
-    source: civitai
-    model_version_id: 3086671
-    file_id: 2966133
-    url: https://civitai.com/api/download/models/3086671?fileId=2966133
-    destination: loras/krea2/styles/gemlight-opaldream__v1.0.0.safetensors
-    size_bytes: 469315776
-    sha256: 903a1eea9181bc765149ecda51f95aba72bf530fd4754ed1ee5ba00e46d6d940
-    authentication: civitai
-
   - name: KreaFactory V2 Krea 2 LoRA
     source: civitai
     model_version_id: 3365684
@@ -628,16 +518,6 @@ comfyui_lora_assets:
     sha256: 94849d52bc0b9868b470c87664815df8c37ca4abbd821d28a90a76b8daae538c
     authentication: civitai
 
-  - name: Cinematic Photography V3 Krea 2 LoRA
-    source: civitai
-    model_version_id: 3226673
-    file_id: 3108840
-    url: https://civitai.com/api/download/models/3226673?fileId=3108840
-    destination: loras/krea2/styles/cinematic-photography__v3.0.0.safetensors
-    size_bytes: 469292920
-    sha256: 690e5c961f30924cb3ef2224259caa9ee7aa6c0b57185141bb7085e53f979158
-    authentication: civitai
-
   - name: RedBook Portrait V2 Krea 2 LoRA
     source: civitai
     model_version_id: 3327891
@@ -646,46 +526,6 @@ comfyui_lora_assets:
     destination: loras/krea2/styles/redbook-portrait__v2.0.0.safetensors
     size_bytes: 228616016
     sha256: cccfba787875ba22abaf9e5bb21d1fcfd2c4fa9b494a120251eb9913a2ac3003
-    authentication: civitai
-
-  - name: KreaKult V2 Krea 2 style LoRA
-    source: civitai
-    model_version_id: 3298760
-    file_id: 3183633
-    url: https://civitai.com/api/download/models/3298760?fileId=3183633
-    destination: loras/krea2/styles/kreakult__v2.0.0.safetensors
-    size_bytes: 228588960
-    sha256: f70af86243ea89911ce3687d5a2ce072f3dab376efcf5d1b52b35b83e0800884
-    authentication: civitai
-
-  - name: KreaPinup V1 Krea 2 style LoRA
-    source: civitai
-    model_version_id: 3274012
-    file_id: 3157953
-    url: https://civitai.com/api/download/models/3274012?fileId=3157953
-    destination: loras/krea2/styles/kreapinup__v1.0.0.safetensors
-    size_bytes: 228588904
-    sha256: c2501e1dfae292d6ffc22520520e9038c5282283f8716648194ac5632ba992ff
-    authentication: civitai
-
-  - name: D2R Cinematic CGI Krea 2 LoRA
-    source: civitai
-    model_version_id: 3346125
-    file_id: 3233056
-    url: https://civitai.com/api/download/models/3346125?fileId=3233056
-    destination: loras/krea2/styles/d2r-cinematic__v1.0.0.safetensors
-    size_bytes: 228653588
-    sha256: c0f3cf914b1c056a9e45179723abf556588e18a4ab4476aac7d6684e8647076d
-    authentication: civitai
-
-  - name: Poppet stylized 3D Krea 2 LoRA
-    source: civitai
-    model_version_id: 3358527
-    file_id: 3246158
-    url: https://civitai.com/api/download/models/3358527?fileId=3246158
-    destination: loras/krea2/styles/poppet__v1.0.0.safetensors
-    size_bytes: 400758416
-    sha256: 5a47f1e5b411eccdbd69dced0cc2e4b2c1fe0ca413484b2a359f9b0275094497
     authentication: civitai
 
   - name: Filament Art Krea 2 LoRA
@@ -1706,16 +1546,6 @@ comfyui_lora_assets:
     sha256: d311f0c556617d45ff29e604794ebe235d5adec7c2a9e2d8fec0119434b13d85
     authentication: civitai
 
-  - name: "Areola size Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3120387
-    file_id: 3000690
-    url: https://civitai.com/api/download/models/3120387?fileId=3000690
-    destination: loras/krea2/human-controls/loraholic-areola-size__v1.0.0.safetensors
-    size_bytes: 14344808
-    sha256: 894ddeb7e2eb2ed13beb848dade508b4dca53854f9e90c59173a9d6a275f4547
-    authentication: civitai
-
   - name: "Asian / Caucasian Krea 2 LoRA"
     source: civitai
     model_version_id: 3068969
@@ -1746,36 +1576,6 @@ comfyui_lora_assets:
     sha256: 24c2acd5d3bf88920a084984099928c85ed17c985d914b8ceb19a1731aafd07f
     authentication: civitai
 
-  - name: "Eyebrow Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3137806
-    file_id: 3017854
-    url: https://civitai.com/api/download/models/3137806?fileId=3017854
-    destination: loras/krea2/human-controls/loraholic-eyebrow__v1.0.0.safetensors
-    size_bytes: 14344752
-    sha256: 891aa525e5e97bcde6a14b121eb26e21ba970cd3e3faa5774267f0aae8471ff4
-    authentication: civitai
-
-  - name: "Gaping anus Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3079720
-    file_id: 2959203
-    url: https://civitai.com/api/download/models/3079720?fileId=2959203
-    destination: loras/krea2/human-controls/loraholic-gaping-anus__v1.0.0.safetensors
-    size_bytes: 7203024
-    sha256: ddc29e8ba0e7c9b51ce7fcfd23da35b56e53689bd1b3c8e141cc00dd616b3a89
-    authentication: civitai
-
-  - name: "Genital color Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3188207
-    file_id: 3068840
-    url: https://civitai.com/api/download/models/3188207?fileId=3068840
-    destination: loras/krea2/human-controls/loraholic-genital-color__v1.0.0.safetensors
-    size_bytes: 28627464
-    sha256: 4c857a0de0a692e42947c742722537e4baca31a102093d6d7336463b39beb9b5
-    authentication: civitai
-
   - name: "Hair length Krea 2 LoRA"
     source: civitai
     model_version_id: 3104273
@@ -1794,16 +1594,6 @@ comfyui_lora_assets:
     destination: loras/krea2/human-controls/loraholic-hair-volume__v1.0.0.safetensors
     size_bytes: 14344776
     sha256: 2ebabb692ad072353f71cabf4b1385efa5fd2a60daecfcd41cb60c87cc6306cb
-    authentication: civitai
-
-  - name: "Head size Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3138325
-    file_id: 3018388
-    url: https://civitai.com/api/download/models/3138325?fileId=3018388
-    destination: loras/krea2/human-controls/loraholic-head-size__v1.0.0.safetensors
-    size_bytes: 14344736
-    sha256: 177e12275c881fec9a4aa3bf6b8592ef0e6e7f201d942db0537a3f176744ffd1
     authentication: civitai
 
   - name: "Height Krea 2 LoRA"
@@ -1826,36 +1616,6 @@ comfyui_lora_assets:
     sha256: 06be93ed343ba85622819f931015c9c6910034cef81208c308fba03590e7ae42
     authentication: civitai
 
-  - name: "Labia minora Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3170393
-    file_id: 3050815
-    url: https://civitai.com/api/download/models/3170393?fileId=3050815
-    destination: loras/krea2/human-controls/loraholic-labia-minora__v1.0.0.safetensors
-    size_bytes: 7203152
-    sha256: 99f04c0c10c4127048206b98e085e47b93de4f62767af164542f650e03fe6733
-    authentication: civitai
-
-  - name: "Monolid Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3068870
-    file_id: 2947592
-    url: https://civitai.com/api/download/models/3068870?fileId=2947592
-    destination: loras/krea2/human-controls/loraholic-monolid__v1.0.0.safetensors
-    size_bytes: 7202984
-    sha256: 07c510f78317291cc08cfa4dff0321edf8e29388ec7ed457bcd51d32655e3d32
-    authentication: civitai
-
-  - name: "Mons pubis Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3168548
-    file_id: 3048973
-    url: https://civitai.com/api/download/models/3168548?fileId=3048973
-    destination: loras/krea2/human-controls/loraholic-mons-pubis__v1.0.0.safetensors
-    size_bytes: 7203272
-    sha256: e9f36e046f8eb44cdff693716a97e098d8814caf5e6330792cbb1613608160a0
-    authentication: civitai
-
   - name: "Natural / augmented breast Krea 2 LoRA"
     source: civitai
     model_version_id: 3192618
@@ -1864,16 +1624,6 @@ comfyui_lora_assets:
     destination: loras/krea2/human-controls/loraholic-real-fake-breast__v1.0.0.safetensors
     size_bytes: 28627832
     sha256: 348108a717193a6846d053cbd26368b5b0d37be6aa72af57ff62a428f37d25fc
-    authentication: civitai
-
-  - name: "Nipple protrusion Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3191856
-    file_id: 3072600
-    url: https://civitai.com/api/download/models/3191856?fileId=3072600
-    destination: loras/krea2/human-controls/loraholic-protruding-nipples__v1.0.0.safetensors
-    size_bytes: 35769184
-    sha256: 395312cd80224462b051df9be2d2c9ba95e9d388d60f6ef7dcd073db9418b10b
     authentication: civitai
 
   - name: "Pubic hair Krea 2 LoRA"
@@ -1886,16 +1636,6 @@ comfyui_lora_assets:
     sha256: 9b3ae35dbe27b5fb2b241fa525594d79c399d078094afd8041e818ef932c3c26
     authentication: civitai
 
-  - name: "Skin detail Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3097834
-    file_id: 2977474
-    url: https://civitai.com/api/download/models/3097834?fileId=2977474
-    destination: loras/krea2/human-controls/loraholic-skin-detail__v1.0.0.safetensors
-    size_bytes: 7203000
-    sha256: 9c8537c435fade7e2251c817d5d66512af0203a1496161a4d9e65af05874148b
-    authentication: civitai
-
   - name: "Skin tone Krea 2 LoRA"
     source: civitai
     model_version_id: 3187970
@@ -1906,16 +1646,6 @@ comfyui_lora_assets:
     sha256: 2b7c6f43bcaeb3ec1c58b72a69d4fa756149cb27469c81f55d0dbfb46342931b
     authentication: civitai
 
-  - name: "Thigh gap Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3147851
-    file_id: 3028397
-    url: https://civitai.com/api/download/models/3147851?fileId=3028397
-    destination: loras/krea2/human-controls/loraholic-thigh-gap__v1.0.0.safetensors
-    size_bytes: 7202968
-    sha256: f2b67aff7583375cacd4f45d23edf9b485d485981241d33bc3287d09925f0b83
-    authentication: civitai
-
   - name: "Flaccid / erection Krea 2 LoRA"
     source: civitai
     model_version_id: 3196123
@@ -1924,26 +1654,6 @@ comfyui_lora_assets:
     destination: loras/krea2/human-controls/loraholic-flaccid-erection__v1.0.0.safetensors
     size_bytes: 7202536
     sha256: a571425892382b32879326f121aa2ee7a0b52116275a17341062f53f3b82a33c
-    authentication: civitai
-
-  - name: "Penis girth Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3142123
-    file_id: 3022358
-    url: https://civitai.com/api/download/models/3142123?fileId=3022358
-    destination: loras/krea2/human-controls/loraholic-penis-girth__v1.0.0.safetensors
-    size_bytes: 14345000
-    sha256: ef5139b749e1a30e2d6869dd26d8287a8f3d7e615c750ad34154c24c8edd6f34
-    authentication: civitai
-
-  - name: "Penis length Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3158148
-    file_id: 3038921
-    url: https://civitai.com/api/download/models/3158148?fileId=3038921
-    destination: loras/krea2/human-controls/loraholic-penis-length__v1.0.0.safetensors
-    size_bytes: 7203000
-    sha256: 9cd30faa5205db5bcde02d81788cc4e08decc0959f5b59d41e242026eb90f9fb
     authentication: civitai
 
   - name: "Penis size Krea 2 LoRA"
@@ -1976,16 +1686,6 @@ comfyui_lora_assets:
     sha256: 9b238c96da977b6f9c44e164d2a57c108858ef3a6e21003742ff59a68e6a11cc
     authentication: civitai
 
-  - name: "Zoom Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3153611
-    file_id: 3034387
-    url: https://civitai.com/api/download/models/3153611?fileId=3034387
-    destination: loras/krea2/image-controls/loraholic-zoom__v1.0.0.safetensors
-    size_bytes: 57193888
-    sha256: 65404882e6c41d23219bac2894a0916d4b02fd61d6a16ff25174258ca1f6f1dc
-    authentication: civitai
-
   - name: "Brightness Krea 2 LoRA"
     source: civitai
     model_version_id: 3111088
@@ -2006,16 +1706,6 @@ comfyui_lora_assets:
     sha256: f3e652386c4bd22ba4f91012854a110c204e8729f34ec0f1dab409a4a78eaf34
     authentication: civitai
 
-  - name: "Light Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3110877
-    file_id: 2990910
-    url: https://civitai.com/api/download/models/3110877?fileId=2990910
-    destination: loras/krea2/image-controls/loraholic-light__v1.0.0.safetensors
-    size_bytes: 14344792
-    sha256: 06b87c2c7d5a42edf76af64e646145a88efd611c262f41220fbbed9a96dc5e97
-    authentication: civitai
-
   - name: "Detail Krea 2 LoRA"
     source: civitai
     model_version_id: 3121642
@@ -2024,16 +1714,6 @@ comfyui_lora_assets:
     destination: loras/krea2/image-controls/loraholic-detail-slider__v1.0.0.safetensors
     size_bytes: 21486992
     sha256: 0a2f68b45d4eba11b47e6381bf44446d561e70510cbdd6454365304c0881aa3b
-    authentication: civitai
-
-  - name: "Commercial Photography Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3092999
-    file_id: 2972502
-    url: https://civitai.com/api/download/models/3092999?fileId=2972502
-    destination: loras/krea2/styles/krea2-commercial-photography__v1.0.0.safetensors
-    size_bytes: 114325376
-    sha256: 6d7cd1f7effa6372cf623a21ad5b1bb229e18ce0ae448135c707a2d21b395dbd
     authentication: civitai
 
   - name: "Illustrator Krea 2 LoRA"
@@ -2054,16 +1734,6 @@ comfyui_lora_assets:
     destination: loras/krea2/styles/krea2-mysticxxx__v4.0.0.safetensors
     size_bytes: 228587656
     sha256: c34c49c20c99f072f8e4d75ac591b982533cdb335950c9b8ca7165d94bd596dc
-    authentication: civitai
-
-  - name: "Voyespy Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3183316
-    file_id: 3066694
-    url: https://civitai.com/api/download/models/3183316?fileId=3066694
-    destination: loras/krea2/styles/krea2-voyespy-epoch-16__v1.0.0.safetensors
-    size_bytes: 114326424
-    sha256: e91061cda3143391c246bb9c67dd5fe79ce52ed0bf76da4b9ada15603800cf7a
     authentication: civitai
 
   - name: "SNOFS v1.6 Krea 2 LoRA"
@@ -2094,16 +1764,6 @@ comfyui_lora_assets:
     destination: loras/krea2/styles/loraholic-wetness__v1.0.0.safetensors
     size_bytes: 7202984
     sha256: 6cde29e21668aa10a60bcc1ed44b3f92ca2c07026b3fa6715200a670bee11880
-    authentication: civitai
-
-  - name: "Candid Krea 2 LoRA"
-    source: civitai
-    model_version_id: 3123867
-    file_id: 3004303
-    url: https://civitai.com/api/download/models/3123867?fileId=3004303
-    destination: loras/krea2/styles/loraholic-candid__v0.1.0.safetensors
-    size_bytes: 14344792
-    sha256: 4537a669dea7d6cb316e453684f1e84e9b5c6e5f19b14f588e8b73086d7c848b
     authentication: civitai
 
   - name: "Atmospheric Photography MOSS-Image LoRA"

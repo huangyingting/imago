@@ -65,106 +65,6 @@
       }
     },
     {
-      "id": "frosted-gothic",
-      "label": "Frosted Gothic",
-      "path": "frosted-gothic__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Cold frost, Gothic architecture, dark fabric, and wintry atmosphere.",
-      "category": "Effects",
-      "default_strength": 0.2,
-      "min_strength": 0,
-      "max_strength": 1,
-      "recommended_min_strength": 0.2,
-      "recommended_max_strength": 0.4,
-      "step": 0.05,
-      "sensitive": true,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "dunhuang-murals",
-      "label": "Dunhuang Murals",
-      "path": "dunhuang-murals__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Dunhuang mural colors, flowing ribbons, cloud forms, and traditional Chinese figure styling.",
-      "category": "Illustration",
-      "default_strength": 0.68,
-      "min_strength": 0,
-      "max_strength": 1.2,
-      "recommended_min_strength": 0.38,
-      "recommended_max_strength": 1,
-      "step": 0.01,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "ray-surreal",
-      "label": "Ray Surreal",
-      "path": "ray-surreal__v1.2.0.safetensors",
-      "version": "1.2.0",
-      "description": "Surreal floating architecture, dream logic, orbiting objects, and luminous glass.",
-      "category": "Illustration",
-      "default_strength": 0.75,
-      "min_strength": 0,
-      "max_strength": 1.2,
-      "recommended_min_strength": 0.5,
-      "recommended_max_strength": 0.75,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "ray-niji",
-      "label": "Ray Niji",
-      "path": "ray-niji__v1.1.0.safetensors",
-      "version": "1.1.0",
-      "description": "Semi-realistic animated illustration with expressive action staging.",
-      "category": "Illustration",
-      "default_strength": 0.75,
-      "min_strength": 0,
-      "max_strength": 1.2,
-      "recommended_min_strength": 0.5,
-      "recommended_max_strength": 0.75,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "ray-lotus-blossoms",
-      "label": "Ray Lotus Blossoms",
-      "path": "ray-lotus-blossoms__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "East Asian portrait styling with stronger pose, clothing, and limb coherence.",
-      "category": "Photography",
-      "default_strength": 0.4,
-      "min_strength": 0,
-      "max_strength": 0.8,
-      "recommended_min_strength": 0.15,
-      "recommended_max_strength": 0.4,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
       "id": "ray-cinematic-film",
       "label": "Ray Cinematic Film",
       "path": "ray-cinematic-film__v1.0.0.safetensors",
@@ -225,126 +125,6 @@
       }
     },
     {
-      "id": "yfg-fwshn",
-      "label": "YFG Fwshn",
-      "path": "yfg-fwshn__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Painterly fantasy atmosphere with luminous color and dreamlike environmental styling.",
-      "category": "Illustration",
-      "default_strength": 0.7,
-      "min_strength": 0,
-      "max_strength": 1,
-      "recommended_min_strength": 0.4,
-      "recommended_max_strength": 0.9,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "cyberpunk-krea2",
-      "label": "Cyberpunk Realism",
-      "path": "cyberpunk-krea2__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Cyberpunk industrial environments with cinematic night lighting and wet-surface detail.",
-      "category": "Photography",
-      "default_strength": 0.7,
-      "min_strength": 0,
-      "max_strength": 1,
-      "recommended_min_strength": 0.4,
-      "recommended_max_strength": 0.8,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "gemlight-beyond-the-veil",
-      "label": "Gemlight Beyond the Veil",
-      "path": "gemlight-beyond-the-veil__v2.0.0.safetensors",
-      "version": "2.0.0",
-      "description": "Organic-surreal architecture, reflective interiors, and cinematic fantasy atmosphere.",
-      "category": "Illustration",
-      "default_strength": 0.7,
-      "min_strength": 0,
-      "max_strength": 1,
-      "recommended_min_strength": 0.5,
-      "recommended_max_strength": 0.9,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "gemlight-aurelia-mirage",
-      "label": "Gemlight Aurelia Mirage",
-      "path": "gemlight-aurelia-mirage__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Luxury cinematic surrealism with monumental glass forms and reflective environments.",
-      "category": "Illustration",
-      "default_strength": 0.8,
-      "min_strength": 0,
-      "max_strength": 1,
-      "recommended_min_strength": 0.5,
-      "recommended_max_strength": 0.9,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "gemlight-emerald-reverie",
-      "label": "Gemlight Emerald Reverie",
-      "path": "gemlight-emerald-reverie__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Restrained cinematic fantasy with circular architecture, rich depth, and refined lighting.",
-      "category": "Illustration",
-      "default_strength": 0.8,
-      "min_strength": 0,
-      "max_strength": 1,
-      "recommended_min_strength": 0.5,
-      "recommended_max_strength": 0.9,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "gemlight-opaldream",
-      "label": "Gemlight Opaldream",
-      "path": "gemlight-opaldream__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Dreamlike teal-and-brass interiors with organic forms, reflective water, and cinematic depth.",
-      "category": "Illustration",
-      "default_strength": 0.8,
-      "min_strength": 0,
-      "max_strength": 1,
-      "recommended_min_strength": 0.5,
-      "recommended_max_strength": 0.9,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
       "id": "kreafactory",
       "label": "KreaFactory",
       "path": "kreafactory__v2.0.0.safetensors",
@@ -365,26 +145,6 @@
       }
     },
     {
-      "id": "cinematic-photography",
-      "label": "Cinematic Photography",
-      "path": "cinematic-photography__v3.0.0.safetensors",
-      "version": "3.0.0",
-      "description": "Natural cinematic photography and lighting for Krea 2.",
-      "category": "Photography",
-      "default_strength": 0.8,
-      "min_strength": 0,
-      "max_strength": 1.5,
-      "recommended_min_strength": 0.6,
-      "recommended_max_strength": 0.8,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
       "id": "redbook-portrait",
       "label": "RedBook Portrait",
       "path": "redbook-portrait__v2.0.0.safetensors",
@@ -396,24 +156,6 @@
       "max_strength": 1.5,
       "recommended_min_strength": 0.5,
       "recommended_max_strength": 0.75,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "commercial-photography",
-      "label": "Commercial Photography",
-      "path": "krea2-commercial-photography__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Commercial Photography visual style.",
-      "category": "Photography",
-      "default_strength": 0.75,
-      "min_strength": 0.6,
-      "max_strength": 0.9,
       "step": 0.05,
       "sensitive": false,
       "compatibility": {
@@ -446,24 +188,6 @@
       "path": "krea2-mysticxxx__v4.0.0.safetensors",
       "version": "4.0.0",
       "description": "Mystic XXX visual style.",
-      "category": "Adult concepts",
-      "default_strength": 1,
-      "min_strength": 0,
-      "max_strength": 1.5,
-      "step": 0.05,
-      "sensitive": true,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "voyespy-epoch-16",
-      "label": "Voyespy",
-      "path": "krea2-voyespy-epoch-16__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Voyespy visual style.",
       "category": "Adult concepts",
       "default_strength": 1,
       "min_strength": 0,
@@ -529,107 +253,6 @@
           "krea2"
         ],
         "style_reference": true
-      }
-    },
-    {
-      "id": "candid",
-      "label": "Candid",
-      "path": "loraholic-candid__v0.1.0.safetensors",
-      "version": "0.1.0",
-      "description": "Loraholic's Krea2 candid beta style.",
-      "category": "Photography",
-      "default_strength": 3,
-      "min_strength": 0,
-      "max_strength": 9,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ],
-        "style_reference": true
-      }
-    },
-    {
-      "id": "kreakult",
-      "label": "KreaKult V2",
-      "path": "kreakult__v2.0.0.safetensors",
-      "version": "2.0.0",
-      "description": "Painterly atmospheric illustration style with a strong adult-clothing bias on people.",
-      "category": "Sensitive illustration",
-      "default_strength": 0.3,
-      "min_strength": 0,
-      "max_strength": 1,
-      "recommended_min_strength": 0.3,
-      "recommended_max_strength": 0.3,
-      "step": 0.05,
-      "default_visible": true,
-      "sensitive": true,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "kreapinup",
-      "label": "KreaPinup V1",
-      "path": "kreapinup__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Vintage pin-up illustration style with a strong adult-content and clothing-removal bias.",
-      "category": "Sensitive illustration",
-      "default_strength": 0.75,
-      "min_strength": 0,
-      "max_strength": 1.5,
-      "recommended_min_strength": 0.75,
-      "recommended_max_strength": 0.75,
-      "step": 0.05,
-      "default_visible": true,
-      "sensitive": true,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "d2r-cinematic",
-      "label": "D2R Cinematic CGI",
-      "path": "d2r-cinematic__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Cinematic game-CGI lighting, layered architecture, and material response.",
-      "category": "Illustration",
-      "default_strength": 0.6,
-      "min_strength": 0,
-      "max_strength": 1.4,
-      "recommended_min_strength": 0.6,
-      "recommended_max_strength": 1,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
-      }
-    },
-    {
-      "id": "poppet",
-      "label": "Poppet stylized 3D",
-      "path": "poppet__v1.0.0.safetensors",
-      "version": "1.0.0",
-      "description": "Stylized 3D characters and nonhuman forms; use clothed human subjects only.",
-      "category": "Illustration",
-      "default_strength": 0.8,
-      "min_strength": 0,
-      "max_strength": 1,
-      "recommended_min_strength": 0.8,
-      "recommended_max_strength": 1,
-      "step": 0.05,
-      "sensitive": false,
-      "compatibility": {
-        "base_models": [
-          "krea2"
-        ]
       }
     },
     {
