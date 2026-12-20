@@ -74,6 +74,7 @@ LORA_COLLECTION_PATHS = tuple(
         "krea2/image-controls",
         "krea2/independent-characters",
         "krea2/styles",
+        "moss_image/human-controls",
         "moss_image/styles",
     )
 )
@@ -85,6 +86,7 @@ LORA_METADATA_PATHS = tuple(
         "krea2/image-controls",
         "krea2/independent-characters",
         "krea2/styles",
+        "moss_image/human-controls",
         "moss_image/styles",
     )
 )
@@ -1076,6 +1078,7 @@ class RaidContractTests(unittest.TestCase):
                 "krea2/image-controls",
                 "krea2/independent-characters",
                 "krea2/styles",
+                "moss_image/human-controls",
                 "moss_image/styles",
             },
         )

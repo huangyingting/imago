@@ -151,6 +151,42 @@
           "guidance": "无需触发词，建议强度 0.6 至 1.0，仅用于明确成人工作流。"
         }
       }
+    },
+    {
+      "id": "moss-amateur-nudes",
+      "trigger_words": [],
+      "guidance": "Use strength 0.6 to 1.0 for authentic candid amateur adult photography texture and micro-detail on MOSS-Image.",
+      "source": {
+        "url": "https://civitai.com/models/764517?modelVersionId=3417654",
+        "sha256": "049455a7db5a6c89c313977a87997ee48dd70838ec9c2c019aed9aaa79bfb632",
+        "original_filename": "Amateur_Nudes_MOSS-Image.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Amateur Nudes 素人写实（MOSS）",
+          "description": "适用于 MOSS-Image 的素人抓拍成人写实风格，细节锐利且肤质自然。",
+          "category": "敏感摄影",
+          "guidance": "无需触发词，建议强度 0.6 至 1.0，仅用于明确成人工作流。"
+        }
+      }
+    },
+    {
+      "id": "moss-bondage-gags-megapack",
+      "trigger_words": [],
+      "guidance": "Use strength 0.7 to 1.0 for bondage poses, restraints, and gag concepts on MOSS-Image; intended only for adult workflows.",
+      "source": {
+        "url": "https://civitai.com/models/3009470?modelVersionId=3415104",
+        "sha256": "22cc7ea6318474af59d34bc6225a3afc66c57006ca80fbe629ba5bb85f90c8ad",
+        "original_filename": "moss-bondageaio-000024.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Bondage & Gags 合集（MOSS）",
+          "description": "适用于 MOSS-Image 的束缚姿势、绳艺与口球概念合集适配器。",
+          "category": "敏感摄影",
+          "guidance": "无需触发词，建议强度 0.7 至 1.0，仅用于明确成人工作流。"
+        }
+      }
     }
   ]
 }

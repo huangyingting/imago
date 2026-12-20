@@ -181,6 +181,50 @@
           "dit"
         ]
       }
+    },
+    {
+      "id": "moss-amateur-nudes",
+      "label": "Amateur Nudes",
+      "path": "moss-amateur-nudes__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Authentic candid amateur adult photography skin texture, sharp detail, and natural framing for MOSS-Image.",
+      "category": "Sensitive photography",
+      "default_strength": 0.75,
+      "min_strength": 0,
+      "max_strength": 1.3,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-bondage-gags-megapack",
+      "label": "Bondage & Gags Megapack",
+      "path": "moss-bondage-gags-megapack__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "All-in-one bondage poses, rope/restraints, and gag adapter for MOSS-Image with minimal bleed on neutral scenes.",
+      "category": "Sensitive photography",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1.3,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "kohya_lora_unet",
+        "targets": [
+          "dit"
+        ]
+      }
     }
   ]
 }
