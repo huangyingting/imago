@@ -803,3 +803,34 @@ def test_config_dtype_choice(tmp_path):
     )
     cfg = config_from_args(parse_args(["--config", str(file)]))
     assert cfg.dtype is torch.float32
+
+
+def test_upscale_with_model_suppresses_2px_nyquist_lattice():
+    from imago import upscale
+
+    class CheckerboardUpscaler:
+        scale = 2
+        architecture = SimpleNamespace(name="RRDBNet")
+
+        def parameters(self):
+            return iter([torch.zeros(1, dtype=torch.float32)])
+
+        def to(self, *_args, **_kwargs):
+            return self
+
+        def __call__(self, x):
+            b, c, h, w = x.shape
+            hh, ww = h * 2, w * 2
+            yy = torch.arange(hh, device=x.device).view(1, 1, hh, 1)
+            xx = torch.arange(ww, device=x.device).view(1, 1, 1, ww)
+            lattice = torch.where(((xx + yy) % 2) == 0, 0.012, -0.012)
+            return torch.full((b, c, hh, ww), 0.5, device=x.device) + lattice
+
+    out = upscale.upscale_with_model(
+        CheckerboardUpscaler(),
+        torch.full((1, 16, 16, 3), 0.5),
+        device="cpu",
+    )
+    assert out.shape == (1, 32, 32, 3)
+    assert (out[:, 4:-4, 4:-4, :] - 0.5).abs().max().item() < 1e-6
+
