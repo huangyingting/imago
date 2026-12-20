@@ -47,10 +47,7 @@ import {
   createLocalizedLoraCatalog,
   loraTriggerBuckets,
 } from "../features/studio/conditioning/catalog";
-import {
-  initialStackStrength,
-  selectCharacterInStack,
-} from "../features/studio/conditioning/stack";
+import { selectCharacterInStack } from "../features/studio/conditioning/stack";
 import {
   initialLoraTriggers,
   loraMetadataHint,
@@ -3891,7 +3888,7 @@ function CreateViewComponent({
                                     ...current,
                                     {
                                       name: selected.path,
-                                      strength: initialStackStrength(selected),
+                                      strength: selected.default_strength,
                                       triggers: initialLoraTriggers(selected),
                                     },
                                   ]);
