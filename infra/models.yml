@@ -2186,6 +2186,96 @@ comfyui_lora_assets:
     sha256: f8ec267052dfe73cedbe32f2d7a1a12c14b0fe85e28f7a5b9164136e54121346
     authentication: civitai
 
+  - name: "Amateur Nudes v1.0 MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3417654
+    file_id: 3310998
+    url: https://civitai.com/api/download/models/3417654?fileId=3310998
+    destination: loras/moss_image/styles/moss-amateur-nudes__v1.0.0.safetensors
+    size_bytes: 129017232
+    sha256: 049455a7db5a6c89c313977a87997ee48dd70838ec9c2c019aed9aaa79bfb632
+    authentication: civitai
+
+  - name: "Bondage & Gags Megapack (AIO) MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3415104
+    file_id: 3307915
+    url: https://civitai.com/api/download/models/3415104?fileId=3307915
+    destination: loras/moss_image/styles/moss-bondage-gags-megapack__v1.0.0.safetensors
+    size_bytes: 148779328
+    sha256: 22cc7ea6318474af59d34bc6225a3afc66c57006ca80fbe629ba5bb85f90c8ad
+    authentication: civitai
+
+  - name: "Breast Size Slider MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3422994
+    file_id: 3317346
+    url: https://civitai.com/api/download/models/3422994?fileId=3317346
+    destination: loras/moss_image/human-controls/moss-breast-size-slider__v1.0.0.safetensors
+    size_bytes: 37269136
+    sha256: 949f3d1ee8fb6911150ec049a6f947911f4d5dab15177f7abf9b846ce7a59cd6
+    authentication: civitai
+
+  - name: "Natural Breasts v5.0 MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3416833
+    file_id: 3309976
+    url: https://civitai.com/api/download/models/3416833?fileId=3309976
+    destination: loras/moss_image/human-controls/moss-natural-breasts__v5.0.0.safetensors
+    size_bytes: 36333680
+    sha256: 0abaf55727cfb0104d7954fa62baaf94bd0a56fe116558c1b5233db5e66bd1c0
+    authentication: civitai
+
+  - name: "Weight Slider v5.0 MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3415231
+    file_id: 3308064
+    url: https://civitai.com/api/download/models/3415231?fileId=3308064
+    destination: loras/moss_image/human-controls/moss-weight-slider__v5.0.0.safetensors
+    size_bytes: 18196304
+    sha256: 2e3ac80379c2f65ff5b3cce2cf8ac1eaf6ddd924a87d4bcddfcd1238378e1421
+    authentication: civitai
+
+  - name: "Age Slider v1.0 MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3414383
+    file_id: 3307029
+    url: https://civitai.com/api/download/models/3414383?fileId=3307029
+    destination: loras/moss_image/human-controls/moss-age-slider__v1.0.0.safetensors
+    size_bytes: 9372000
+    sha256: b993b42d9e759975772d23fd37ccd613bbb5a5045f30171f11e748a46d752469
+    authentication: civitai
+
+  - name: "Penis Aesthetic v1.0 MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3416396
+    file_id: 3309565
+    url: https://civitai.com/api/download/models/3416396?fileId=3309565
+    destination: loras/moss_image/human-controls/moss-penis-aesthetic__v1.0.0.safetensors
+    size_bytes: 83690296
+    sha256: 98086f64d743b509ad51e39795735fbb9092e024deb1c71e6f6a3056afac3eb5
+    authentication: civitai
+
+  - name: "Penetration Control v4.0 MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3437463
+    file_id: 3334696
+    url: https://civitai.com/api/download/models/3437463?fileId=3334696
+    destination: loras/moss_image/human-controls/moss-penetration-control__v4.0.0.safetensors
+    size_bytes: 72608528
+    sha256: 24e312cc47280ef80e2d5cf35a17d57922e6889c9f924111885c3241fc03775d
+    authentication: civitai
+
+  - name: "Anal Assistant v1.0 MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3452026
+    file_id: 3352179
+    url: https://civitai.com/api/download/models/3452026?fileId=3352179
+    destination: loras/moss_image/human-controls/moss-anal-assistant__v1.0.0.safetensors
+    size_bytes: 145158552
+    sha256: 1bc97ed70a554bda222758ead74f4aa71a90ce40f3fb826184a2f10f1c47e0b3
+    authentication: civitai
+
 comfyui_lora_catalog_files:
   - name: Style collection manifest
     source: lora-catalog/krea2/styles/.imago-collection.json
@@ -2253,4 +2343,12 @@ comfyui_lora_catalog_files:
   - name: MOSS styles collection metadata
     source: lora-catalog/moss_image/styles/.imago-metadata.json
     destination: loras/moss_image/styles/.imago-metadata.json
+
+  - name: MOSS human control collection manifest
+    source: lora-catalog/moss_image/human-controls/.imago-collection.json
+    destination: loras/moss_image/human-controls/.imago-collection.json
+
+  - name: MOSS human control collection metadata
+    source: lora-catalog/moss_image/human-controls/.imago-metadata.json
+    destination: loras/moss_image/human-controls/.imago-metadata.json
 ...
