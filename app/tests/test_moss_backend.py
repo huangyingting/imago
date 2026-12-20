@@ -242,13 +242,14 @@ def test_native_adapter_validates_before_mutation_and_preserves_fp32_updates():
     invalid = {**weights, "unknown.weight": torch.ones(1)}
     with pytest.raises(ValueError, match="matching native projection"):
         apply_adapter(model, invalid, complete=True)
-    assert not hasattr(projection, "_moss_adapters")
+    assert not hasattr(model.layers[0]["q"], "adapters")
     original = projection.weight.detach().clone()
     assert apply_adapter(model, weights, complete=True) == 1
-    output = projection(torch.tensor([[1.0, -1.0]], dtype=torch.bfloat16))
+    adapted = model.layers[0]["q"]
+    output = adapted(torch.tensor([[1.0, -1.0]], dtype=torch.bfloat16))
     torch.testing.assert_close(output, torch.full_like(output, 0.0001))
-    torch.testing.assert_close(projection.weight, original)
-    assert projection._moss_adapters[0].down.dtype == torch.float32
+    torch.testing.assert_close(adapted.weight, original)
+    assert adapted.adapters[0].down.dtype == torch.float32
 
 
 @pytest.mark.parametrize("direct", [False, True])
