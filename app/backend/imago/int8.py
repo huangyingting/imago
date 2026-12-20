@@ -30,7 +30,8 @@ _OUTPUT_DTYPE_CODE = {
 @dataclass(frozen=True)
 class ConvRotSpec:
     scale: Tensor
-    group_size: int
+    group_size: int = 256
+    convrot: bool = True
 
 
 def device_supports_int8(
@@ -228,16 +229,9 @@ def extract_int8_convrot(
         params = config.get("params", {})
         if not isinstance(params, dict):
             params = {}
-        if not config.get("convrot", params.get("convrot", False)):
+        convrot = bool(config.get("convrot", params.get("convrot", False)))
+        if not convrot and quant_format != "int8_tensorwise":
             raise ValueError(f"{label} uses unsupported non-ConvRot INT8")
-        group_size = config.get(
-            "convrot_groupsize",
-            params.get("convrot_groupsize", 256),
-        )
-        if not isinstance(group_size, int) or not _valid_group_size(group_size):
-            raise ValueError(
-                f"{label} has invalid ConvRot group size {group_size!r}"
-            )
 
         scale_key = f"{base}.weight_scale"
         scale = state.get(scale_key)
@@ -245,17 +239,38 @@ def extract_int8_convrot(
             raise ValueError(
                 f"{label} requires a 2D INT8 tensor at {weight_key}"
             )
-        if weight.shape[1] % group_size:
-            raise ValueError(
-                f"{weight_key} width {weight.shape[1]} is not divisible by "
-                f"ConvRot group size {group_size}"
+        if convrot:
+            group_size = config.get(
+                "convrot_groupsize",
+                params.get("convrot_groupsize", 256),
             )
-        if scale is None or scale.numel() != weight.shape[0]:
-            raise ValueError(
-                f"{label} requires {weight.shape[0]} row scales at {scale_key}"
+            if not isinstance(group_size, int) or not _valid_group_size(group_size):
+                raise ValueError(
+                    f"{label} has invalid ConvRot group size {group_size!r}"
+                )
+            if weight.shape[1] % group_size:
+                raise ValueError(
+                    f"{weight_key} width {weight.shape[1]} is not divisible by "
+                    f"ConvRot group size {group_size}"
+                )
+            if scale is None or scale.numel() != weight.shape[0]:
+                raise ValueError(
+                    f"{label} requires {weight.shape[0]} row scales at {scale_key}"
+                )
+            row_scale = scale.float()
+        else:
+            group_size = 0
+            if scale is None or scale.numel() not in (1, weight.shape[0]):
+                raise ValueError(
+                    f"{label} requires 1 scalar or {weight.shape[0]} row scales at {scale_key}"
+                )
+            row_scale = (
+                scale.float().reshape(1).expand(weight.shape[0]).clone()
+                if scale.numel() == 1
+                else scale.float()
             )
 
-        specs[weight_key] = ConvRotSpec(scale.float(), group_size)
+        specs[weight_key] = ConvRotSpec(row_scale, group_size, convrot=convrot)
         if marker_key is not None:
             cleaned.pop(marker_key)
         cleaned.pop(scale_key)
@@ -329,6 +344,8 @@ def dequantize_int8_convrot(
     device = torch.device(device)
     weight = weight.to(device)
     scale = spec.scale.to(device=device, dtype=torch.float32).reshape(-1, 1)
+    if not spec.convrot:
+        return (weight.float() * scale).to(dtype)
     if device.type == "cuda" and dtype in COMPUTE_DTYPES:
         import comfy_kitchen as _kernel_library  # noqa: F401
 
@@ -379,6 +396,7 @@ class ConvRotInt8Linear(nn.Module):
         self.in_features = weight.shape[1]
         self.out_features = weight.shape[0]
         self.group_size = spec.group_size
+        self.convrot = spec.convrot
         self.input_dtype = input_dtype
         self._dtype_code = _OUTPUT_DTYPE_CODE[input_dtype]
         self.register_buffer("qweight", weight.detach().contiguous())
@@ -467,7 +485,7 @@ class ConvRotInt8Linear(nn.Module):
             self.weight_scale,
             self.bias,
             self._dtype_code,
-            True,
+            self.convrot,
             self.group_size,
             input_act,
             None,
@@ -576,6 +594,7 @@ def fuse_convrot_int8_linears(
     if any(
         layer.in_features != first.in_features
         or layer.group_size != first.group_size
+        or layer.convrot != first.convrot
         or layer.input_dtype != first.input_dtype
         or layer.qweight.device != first.qweight.device
         for layer in linears[1:]
@@ -643,7 +662,7 @@ def fuse_convrot_int8_linears(
         )
     return ConvRotInt8Linear(
         qweight,
-        ConvRotSpec(weight_scale, first.group_size),
+        ConvRotSpec(weight_scale, first.group_size, convrot=first.convrot),
         first.input_dtype,
         bias,
         adapters=adapters,
