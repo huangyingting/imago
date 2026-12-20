@@ -3,6 +3,9 @@
 __pycache__/
 *.py[cod]
 
+# Agent instructions are local-only, including in subdirectories.
+AGENTS.md
+
 # Runtime and local training data must never enter repository history.
 /dataset/
 /state/
