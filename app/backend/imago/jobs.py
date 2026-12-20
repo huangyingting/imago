@@ -114,6 +114,8 @@ JOB_PARAMETER_NAMES = frozenset(
         "restoration_mode",
         "restoration_strength",
         "tonal_balance",
+        "prompt_style",
+        "prompt_prefix",
         "loras",
     }
 )
@@ -1233,6 +1235,8 @@ class JobParameters:
     restoration_mode: str | None = None
     restoration_strength: float | None = None
     tonal_balance: bool | None = None
+    prompt_style: str | None = None
+    prompt_prefix: str | None = None
     loras: tuple[JobLora, ...] | None = None
 
     @classmethod
@@ -1435,6 +1439,30 @@ class JobParameters:
                 value["tonal_balance"],
                 "params.tonal_balance",
             )
+        if "prompt_style" in value:
+            from .prompt_styles import PROMPT_STYLE_CHOICES
+
+            style_id = _text(value["prompt_style"], "params.prompt_style")
+            if style_id not in PROMPT_STYLE_CHOICES:
+                choices = ", ".join(sorted(PROMPT_STYLE_CHOICES))
+                raise InvalidJobRequest(
+                    f"params.prompt_style must be one of: {choices}"
+                )
+            normalized["prompt_style"] = style_id
+        if "prompt_prefix" in value:
+            from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH
+
+            prefix = _text(
+                value["prompt_prefix"],
+                "params.prompt_prefix",
+                allow_empty=True,
+            )
+            if len(prefix) > MAX_PROMPT_PREFIX_LENGTH:
+                raise InvalidJobRequest(
+                    f"params.prompt_prefix must be at most "
+                    f"{MAX_PROMPT_PREFIX_LENGTH} characters"
+                )
+            normalized["prompt_prefix"] = prefix
         if "loras" in value:
             normalized["loras"] = _loras(value["loras"])
         return cls(**normalized)
@@ -1605,6 +1633,8 @@ class JobParameters:
             "visual_relay_mode",
             "visual_relay_source_prefix",
             "visual_relay_target_prefix",
+            "prompt_style",
+            "prompt_prefix",
         ):
             value = getattr(self, name)
             if value is not None:
@@ -1754,6 +1784,8 @@ class JobParameters:
             "restoration_mode": cfg.restoration_mode,
             "restoration_strength": cfg.restoration_strength,
             "tonal_balance": cfg.run_tonal_balance,
+            "prompt_style": cfg.prompt_style,
+            **({"prompt_prefix": cfg.prompt_prefix} if cfg.prompt_prefix else {}),
             "loras": [
                 {
                     "name": name,

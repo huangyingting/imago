@@ -83,8 +83,11 @@ def _paths_overlap(first: Path, second: Path) -> bool:
 
 def validate_settings(cfg: WorkflowConfig) -> None:
     """Validate values without touching the filesystem or loading models."""
+    from .prompt_styles import validate_prompt_style
+
     if cfg.config_schema != CONFIG_SCHEMA:
         raise ValueError(f"config-schema must be {CONFIG_SCHEMA}")
+    validate_prompt_style(cfg.prompt_style, cfg.prompt_prefix)
     for option, value in (
         ("model-root", cfg.model_root),
         ("dit-model", cfg.dit_model_name),

@@ -82,6 +82,10 @@ def build_generation_manifest(
         "user": cfg.resolve_user_prompt(),
         "negative": cfg.negative_prompt,
     }
+    if cfg.prompt_style != "off":
+        prompt_metadata["style"] = cfg.prompt_style
+    if cfg.prompt_prefix:
+        prompt_metadata["prefix"] = cfg.prompt_prefix
     if rendered_prompt is not None and rendered_prompt != prompt:
         prompt_metadata["rendered_positive"] = rendered_prompt
     if cfg.prompt_theme is not None:

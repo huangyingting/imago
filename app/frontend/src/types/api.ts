@@ -221,6 +221,8 @@ export interface JobSubmitParams {
   restoration_mode?: RestorationMode;
   restoration_strength?: number;
   tonal_balance?: boolean;
+  prompt_style?: string;
+  prompt_prefix?: string;
   visual_relay_mode?: VisualRelayMode;
   visual_relay_source_prefix?: string;
   visual_relay_target_prefix?: string;
@@ -318,6 +320,8 @@ export interface EffectiveJob {
     restoration_mode?: RestorationMode;
     restoration_strength?: number;
     tonal_balance: boolean;
+    prompt_style?: string;
+    prompt_prefix?: string;
     visual_relay_mode: VisualRelayMode;
     visual_relay_source_prefix?: string;
     visual_relay_target_prefix?: string;
@@ -492,11 +496,20 @@ export interface StudioWorkflowDefinition {
 }
 
 /** What this deployment can actually offer, read from its model library. */
+export interface PromptStyleOption {
+  id: string;
+  label: string;
+  group: string;
+  description: string;
+  prefix: string;
+}
+
 export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
   model_backends?: Record<string, ModelBackend>;
   workflows?: StudioWorkflowDefinition[];
+  prompt_styles?: PromptStyleOption[];
   program_preview?: boolean;
   decode_vaes?: string[];
   lora_collections: LoraCollection[];
@@ -612,6 +625,8 @@ export interface GenerationDefaults {
     restoration_mode?: RestorationMode;
     restoration_strength?: number;
     tonal_balance: boolean;
+    prompt_style?: string;
+    prompt_prefix?: string;
     visual_relay_mode: VisualRelayMode;
     visual_relay_source_prefix?: string;
     visual_relay_target_prefix?: string;
@@ -651,6 +666,8 @@ export interface RecipeSettings {
     restoration_mode?: RestorationMode;
     restoration_strength?: number;
     tonal_balance: boolean;
+    prompt_style?: string;
+    prompt_prefix?: string;
     visual_relay_mode: VisualRelayMode;
     visual_relay_source_prefix?: string;
     visual_relay_target_prefix?: string;

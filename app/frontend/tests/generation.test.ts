@@ -840,6 +840,7 @@ describe("validateGenerationForm", () => {
         restoration_mode: "off",
         restoration_strength: 1,
         tonal_balance: false,
+        prompt_style: "off",
         visual_relay_mode: "fast",
         visual_relay_source_prefix:
           INITIAL_GENERATION_FORM.visualRelaySourcePrefix,
@@ -1460,6 +1461,8 @@ describe("generationRemixFromMetadata", () => {
         restorationMode: "off",
         restorationStrength: "1",
         tonalBalance: true,
+        promptStyle: "off",
+        promptPrefix: "",
         visualRelayMode: "fidelity",
         visualRelaySourcePreset: "custom",
         visualRelaySourcePrefix: "A custom line-art source.",
@@ -1570,6 +1573,8 @@ describe("generationRemixFromMetadata", () => {
       restorationMode: "off",
       restorationStrength: "1",
       tonalBalance: false,
+      promptStyle: "off",
+      promptPrefix: "",
       visualRelayMode: "off",
     });
   });
@@ -1871,6 +1876,7 @@ describe("validateGenerationSettings", () => {
         restoration_mode: "off",
         restoration_strength: 1,
         tonal_balance: false,
+        prompt_style: "off",
         visual_relay_mode: "off",
         loras: [],
       },

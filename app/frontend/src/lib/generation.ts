@@ -149,6 +149,8 @@ export interface GenerationFormValues {
   restorationMode: RestorationMode;
   restorationStrength: string;
   tonalBalance: boolean;
+  promptStyle: string;
+  promptPrefix: string;
   visualRelayMode: VisualRelayMode;
   visualRelaySourcePreset: string;
   visualRelaySourcePrefix: string;
@@ -435,6 +437,8 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   restorationMode: "off",
   restorationStrength: "1",
   tonalBalance: false,
+  promptStyle: "off",
+  promptPrefix: "",
   visualRelayMode: "off",
   visualRelaySourcePreset: "editorial-caricature",
   visualRelaySourcePrefix: DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
@@ -753,6 +757,8 @@ export function generationRemixFromMetadata(
     restorationMode: "off",
     restorationStrength: "1",
     tonalBalance: false,
+    promptStyle: isRecord(prompt) && typeof prompt.style === "string" ? prompt.style : "off",
+    promptPrefix: isRecord(prompt) && typeof prompt.prefix === "string" ? prompt.prefix : "",
     visualRelayMode: "off",
   };
   if (
@@ -1229,6 +1235,8 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     restorationMode: "off",
     restorationStrength: "1",
     tonalBalance: false,
+    promptStyle: requested?.prompt_style ?? effective?.prompt_style ?? "off",
+    promptPrefix: requested?.prompt_prefix ?? effective?.prompt_prefix ?? "",
     visualRelayMode: "off",
   };
   const tonalBalance =
@@ -2319,6 +2327,16 @@ export function validateGenerationForm(
   params.final_cleanup = values.finalCleanup;
   params.restoration_mode = values.restorationMode;
   params.tonal_balance = values.tonalBalance;
+  const promptStyle = values.promptStyle || "off";
+  params.prompt_style = promptStyle;
+  if (promptStyle === "custom") {
+    const prefix = values.promptPrefix.trim();
+    if (prefix.length > 2_048) {
+      errors.promptPrefix = "Custom prefix must be at most 2,048 characters.";
+    } else if (prefix) {
+      params.prompt_prefix = prefix;
+    }
+  }
   const visualRelayMode = compatibleVisualRelayMode(
     values.visualRelayMode,
   );
@@ -2894,6 +2912,10 @@ export function validateGenerationSettings(
         restoration_mode: values.restorationMode,
         restoration_strength: Number(values.restorationStrength),
         tonal_balance: values.tonalBalance,
+        prompt_style: values.promptStyle || "off",
+        ...(values.promptStyle === "custom" && values.promptPrefix.trim()
+          ? { prompt_prefix: values.promptPrefix.trim() }
+          : {}),
         visual_relay_mode:
           (params.visual_relay_mode as VisualRelayMode | undefined) ??
           values.visualRelayMode,

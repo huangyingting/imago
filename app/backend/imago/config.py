@@ -82,6 +82,8 @@ _RECIPE_PARAMETER_KEYS = {
     "restoration_mode": "restoration-mode",
     "restoration_strength": "restoration-strength",
     "tonal_balance": "tonal-balance",
+    "prompt_style": "prompt-style",
+    "prompt_prefix": "prompt-prefix",
     "loras": "loras",
 }
 _RECIPE_OWNED_CONFIG_KEYS = frozenset(
