@@ -1,4 +1,4 @@
-/* Krea2 Studio — an image lab in paper, graphite, and deep green.
+/* Imago Studio — an image lab in paper, graphite, and deep green.
    Flat work surfaces and fine rules keep the content in focus. Inter handles
    the interface, Space Mono is reserved for measurements and small indices,
    and a compact CJK subset covers interface text without delaying startup. */
@@ -49,7 +49,7 @@
 }
 
 @font-face {
-  font-family: "Krea2 CJK";
+  font-family: "Imago CJK";
   font-style: normal;
   font-display: swap;
   font-weight: 400 500;
@@ -59,7 +59,7 @@
 }
 
 @font-face {
-  font-family: "Krea2 CJK";
+  font-family: "Imago CJK";
   font-style: normal;
   font-display: swap;
   font-weight: 600 700;
@@ -71,7 +71,7 @@
 /* ------------------------------------------------------------------ tokens */
 
 :root {
-  --font-cjk: "Krea2 CJK", "PingFang SC", "Microsoft YaHei",
+  --font-cjk: "Imago CJK", "PingFang SC", "Microsoft YaHei",
     "Noto Sans CJK SC", "Source Han Sans SC";
   --font-sans: "Inter Variable", var(--font-cjk), ui-sans-serif, system-ui,
     -apple-system, "Segoe UI", sans-serif;

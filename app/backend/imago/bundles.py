@@ -284,13 +284,15 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     if backend_id == "krea2":
         # An undeclared checkpoint makes no completeness promise: only the
         # checkpoint is required here and preflight reports the rest.
+        te_name = getattr(cfg, "text_encoder_model_name", "qwen3-vl-4b__bf16.safetensors")
+        vae_name = getattr(cfg, "vae_name", "qwen-image-16ch__bf16.safetensors")
         components += [
             BundleComponent(
                 "text_encoder",
-                f"text_encoders/{cfg.text_encoder_model_name}",
+                f"text_encoders/{te_name}",
                 optional=True,
             ),
-            BundleComponent("vae", f"vae/{cfg.vae_name}", optional=True),
+            BundleComponent("vae", f"vae/{vae_name}", optional=True),
         ]
     else:
         # Finetunes of other families reuse the conditioning and VAE of the

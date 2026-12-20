@@ -319,6 +319,53 @@ class Krea2Pipeline:
                 self._frequency_cache.clear()
                 self._projected_source_cache.clear()
 
+    def component_bytes(self, role: str) -> int:
+        from .residency import tensor_bytes
+
+        direct = getattr(self, f"_{role}", None)
+        if direct is not None:
+            return tensor_bytes(direct)
+        if self._shared_models is not None and role in ("text_encoder", "vae", "decode_vae"):
+            key = getattr(self.config, f"{role}_key")
+            with self._shared_models._lock:
+                entry = self._shared_models._models.get(role)
+                if entry is not None and entry[0] == key:
+                    return tensor_bytes(entry[1])
+        return 0
+
+    def release_component(self, role: str) -> None:
+        if role == "dit":
+            self.release_dit()
+            return
+        if role == "text_encoder":
+            self.free_text_encoder()
+            return
+        if role in ("vae", "decode_vae"):
+            setattr(self, f"_{role}", None)
+            if self._shared_models is not None:
+                self._shared_models.discard(role, getattr(self.config, f"{role}_key"))
+            if role == "vae":
+                with self._sampler_cache_lock:
+                    self._edit_source_cache.clear()
+                    self._projected_source_cache.clear()
+            return
+        raise ValueError(f"unknown Krea 2 model component: {role}")
+
+    def release(self) -> None:
+        self.release_dit()
+        self.free_text_encoder()
+        self.release_component("vae")
+        self.release_component("decode_vae")
+        with self._sampler_cache_lock:
+            self._schedule_cache.clear()
+            self._prompt_cache.clear()
+            self._weighted_prompt_cache.clear()
+            self._grounded_cache.clear()
+            self._edit_source_cache.clear()
+            self._projected_source_cache.clear()
+            self._prepared_contexts.clear()
+            self._frequency_cache.clear()
+
     def inherit_conditioning(self, previous: Krea2Pipeline) -> None:
         """Carry model-independent inputs across a serialized DiT replacement."""
         with previous._sampler_cache_lock:

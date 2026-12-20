@@ -418,13 +418,30 @@ def unregister_capabilities(backend_id: str) -> None:
 
 
 def capabilities_for(backend_id: str) -> dict[str, CapabilityContract]:
-    try:
-        table = _CAPABILITY_TABLES[backend_id]
-    except KeyError:
+    table = _CAPABILITY_TABLES.get(backend_id)
+    if table is None:
+        from .backends.registry import UnknownBackend, get_backend
+
+        try:
+            backend = get_backend(backend_id)
+        except UnknownBackend:
+            backend = None
+        if backend is not None and hasattr(backend, "capabilities"):
+            table = backend.capabilities()
+    if table is None:
         raise ValueError(
             f"no capability contracts registered for backend {backend_id!r}"
-        ) from None
+        )
     return {**SHARED_FINISH_CAPABILITIES, **table}
+
+
+def _compile_for_backend(backend_id: str, cfg: SupportsPlanning) -> CompiledRender:
+    planner = _RENDER_PLANNERS.get(backend_id)
+    if planner is not None:
+        return planner(cfg)
+    from .backends.registry import get_backend
+
+    return get_backend(backend_id).compile_render(cfg)
 
 
 @dataclass(frozen=True)
@@ -755,7 +772,10 @@ class ExecutionPlan:
 
 
 def _capability_revision(backend_id: str, capability_id: str) -> int | None:
-    contract = _CAPABILITY_TABLES.get(backend_id, {}).get(capability_id) or SHARED_FINISH_CAPABILITIES.get(capability_id)
+    try:
+        contract = capabilities_for(backend_id).get(capability_id)
+    except ValueError:
+        contract = SHARED_FINISH_CAPABILITIES.get(capability_id)
     return contract.revision if contract is not None else None
 
 
@@ -960,7 +980,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     if moss_workflow != "standard" and backend_id != "moss_image":
         raise ValueError(f"MOSS {moss_workflow} workflow requires a MOSS SFT model or finetune")
     capabilities_for(backend_id)
-    compiled = _RENDER_PLANNERS[backend_id](cfg)
+    compiled = _compile_for_backend(backend_id, cfg)
     strategy, conditioning, roles = compiled.strategy, compiled.conditioning, compiled.roles
     denoise = compiled.denoise
     width, height = cfg.resolve_size()

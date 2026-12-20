@@ -826,7 +826,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
 
 def _required_model(cfg: WorkflowConfig, kind: str, name: str, label: str) -> Path:
     if kind == "diffusion_models":
-        return Path(loaders.require_krea2_model(name, cfg.model_root))
+        return Path(loaders.require_generation_model(name, cfg.model_root))
     return Path(loaders.require_model(kind, name, cfg.model_root, label))
 
 
@@ -1121,24 +1121,11 @@ def style_reference_models_available(cfg: WorkflowConfig) -> bool:
 
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
-    from .backends.assets import BundleValidationBackend
     from .backends.registry import resolve_backend
     from .bundles import resolve_bundle
 
     plan = resolve_execution_plan(cfg)
     backend = resolve_backend(plan)
-    if isinstance(backend, BundleValidationBackend):
-        foundation = plan.render.foundation
-        bundle = resolve_bundle(cfg, foundation.model, foundation.backend_id)
-        backend.validate_assets(cfg.model_root, bundle)
-        if cfg.edit_source_image:
-            _required_input_file(cfg.edit_source_image, "edit source image")
-            for idx, ref_path in enumerate(cfg.edit_reference_images, start=2):
-                _required_input_file(ref_path, f"edit reference image {idx}")
-            if cfg.edit_mask_image:
-                _required_input_file(cfg.edit_mask_image, "edit mask image")
-        validate_enhancement_models(cfg)
-        return
     foundation = plan.render.foundation
     adapters = (
         *foundation.static_adapters,
@@ -1161,26 +1148,45 @@ def validate_models(cfg: WorkflowConfig) -> None:
         if not root.is_dir():
             raise FileNotFoundError(f"model-root directory not found: {root}")
 
-    dit = _required_model(
-        cfg, "diffusion_models", foundation.model, "Krea 2 checkpoint",
+    bundle = resolve_bundle(cfg, foundation.model, foundation.backend_id)
+    backend.validate_assets(cfg.model_root, bundle)
+
+    dit_path = Path(
+        loaders.resolve_model("diffusion_models", bundle.component("dit").name, cfg.model_root)
     )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        foundation.text_encoder,
-        "text encoder",
-    )
-    _required_model(cfg, "vae", foundation.vae, "image VAE")
-    _required_model(cfg, "vae", foundation.decode_vae, "decode VAE")
+    text_encoder: Path | None = None
+    if foundation.backend_id == "krea2":
+        text_encoder = _required_model(
+            cfg, "text_encoders", foundation.text_encoder, "text encoder",
+        )
+        _required_model(cfg, "vae", foundation.vae, "image VAE")
+        _required_model(cfg, "vae", foundation.decode_vae, "decode VAE")
+    else:
+        if cfg.edit_enabled:
+            text_encoder = _required_model(
+                cfg, "text_encoders", foundation.text_encoder, "text encoder",
+            )
+        if foundation.decode_vae != foundation.vae:
+            _required_model(cfg, "vae", foundation.decode_vae, "decode VAE")
+
     for adapter in adapters:
-        if adapter.strength:
-            _required_model(
-                cfg, "loras", adapter.model,
-                f"{adapter.role} adapter {adapter.model!r}",
+        if not adapter.strength:
+            continue
+        _required_model(
+            cfg, "loras", adapter.model,
+            f"{adapter.role} adapter {adapter.model!r}",
+        )
+        if adapter.role not in {"protocol", "distillation"} or foundation.backend_id == "krea2":
+            backend.validate_lora(
+                adapter.model, cfg.model_root, model_path=dit_path,
             )
-            loaders.require_krea2_lora(
-                adapter.model, cfg.model_root, model_path=dit,
-            )
+
+    if cfg.edit_source_image:
+        _required_input_file(cfg.edit_source_image, "edit source image")
+        for idx, ref_path in enumerate(cfg.edit_reference_images, start=2):
+            _required_input_file(ref_path, f"edit reference image {idx}")
+        if cfg.edit_mask_image:
+            _required_input_file(cfg.edit_mask_image, "edit mask image")
     if cfg.edit_enabled:
         _required_input_file(cfg.edit_subject_image, "edit subject image")
         if cfg.edit_scene_image is not None:
@@ -1190,7 +1196,8 @@ def validate_models(cfg: WorkflowConfig) -> None:
                 cfg.edit_subject_boost_mask,
                 "edit subject boost mask",
             )
-        _validate_edit_vision_weights(text_encoder)
+        if text_encoder is not None:
+            _validate_edit_vision_weights(text_encoder)
     if cfg.visual_relay_mode != "off":
         validate_visual_relay_models(cfg)
     if cfg.structure_control_enabled:
@@ -1256,7 +1263,7 @@ def validate_enhancement_models(cfg: WorkflowConfig) -> None:
             (name, strength) for name, strength in cfg.tiled_redraw_loras if strength
         ]
         if active_refine_loras:
-            from .backends.registry import descriptor_for
+            from .backends.registry import descriptor_for, get_backend
             from .bundles import backend_for_model
 
             refine_model = cfg.tiled_redraw_model_name or cfg.dit_model_name
@@ -1266,13 +1273,10 @@ def validate_enhancement_models(cfg: WorkflowConfig) -> None:
                 raise ValueError(
                     f"tiled redraw model {refine_model!r} ({refine_backend_id}) does not support LoRAs"
                 )
-            if refine_backend_id == "moss_image":
-                for name, _strength in active_refine_loras:
-                    loaders.require_moss_lora(name, cfg.model_root)
-            else:
-                model_path = loaders.require_krea2_model(refine_model, cfg.model_root)
-                for name, _strength in active_refine_loras:
-                    loaders.require_krea2_lora(name, cfg.model_root, model_path=model_path)
+            refine_backend = get_backend(refine_backend_id)
+            model_path = loaders.require_generation_model(refine_model, cfg.model_root)
+            for name, _strength in active_refine_loras:
+                refine_backend.validate_lora(name, cfg.model_root, model_path=model_path)
     if cfg.run_seedvr2:
         _required_seedvr2_model(
             cfg,
