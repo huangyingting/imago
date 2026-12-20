@@ -1530,6 +1530,19 @@ class JobParameters:
             )
             if "cfg" not in descriptor.guidance_modes:
                 updates["negative_prompt"] = ""
+            elif selected_backend == "moss_image" and not base.negative_prompt.strip():
+                from .moss_profiles import DEFAULT_MOSS_NEGATIVE_PROMPT
+
+                updates["negative_prompt"] = DEFAULT_MOSS_NEGATIVE_PROMPT
+            elif (
+                current_backend == "moss_image"
+                and selected_backend != "moss_image"
+                and base.negative_prompt.strip()
+            ):
+                from .moss_profiles import DEFAULT_MOSS_NEGATIVE_PROMPT
+
+                if base.negative_prompt.strip() == DEFAULT_MOSS_NEGATIVE_PROMPT:
+                    updates["negative_prompt"] = ""
             multiple = descriptor.resolution.multiple
             if (
                 self.width is None
