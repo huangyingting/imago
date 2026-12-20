@@ -308,6 +308,13 @@ export function Select({
         id={id}
         ref={triggerRef}
         className={`select__trigger ${invalid ? "is-invalid" : ""}`}
+        title={
+          selected
+            ? selected.hint
+              ? `${selected.label} (${selected.hint})`
+              : selected.label
+            : undefined
+        }
         role="combobox"
         aria-label={ariaLabel}
         aria-controls={listId}
