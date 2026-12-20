@@ -144,6 +144,10 @@ interface CreateViewProps {
 }
 
 const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";
+const DEFAULT_MOSS_NEGATIVE_PROMPT =
+  "Amputee, severed hands, severed feet, twisted arms, twisted legs, " +
+  "multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, " +
+  "worst quality, bad anatomy, watermark, jpeg artifacts";
 function CreateViewComponent({
   status,
   statusError,
@@ -743,7 +747,30 @@ function CreateViewComponent({
             decodeVae: nextDecodeVae,
             negativeGuidanceStrength: "0", anatomyReview: false,
             visualRelayMode: "off",
-            ...(withoutCfg ? { negativePrompt: "" } : {}),
+            ...(() => {
+              const currentNeg = latestValuesRef.current.negativePrompt.trim();
+              const targetDefaultNeg =
+                nextBackend?.default_negative_prompt ??
+                (moss && !withoutCfg ? DEFAULT_MOSS_NEGATIVE_PROMPT : "");
+              if (withoutCfg) return { negativePrompt: "" };
+              if (targetDefaultNeg) {
+                if (
+                  !currentNeg ||
+                  currentNeg === NEGATIVE_PROMPT_SUGGESTION ||
+                  currentNeg === c(NEGATIVE_PROMPT_SUGGESTION)
+                ) {
+                  return { negativePrompt: targetDefaultNeg };
+                }
+                return {};
+              }
+              if (
+                currentNeg === DEFAULT_MOSS_NEGATIVE_PROMPT ||
+                (prevBackend?.default_negative_prompt && currentNeg === prevBackend.default_negative_prompt)
+              ) {
+                return { negativePrompt: "" };
+              }
+              return {};
+            })(),
             ...(latestValuesRef.current.tiledRedrawEnabled && !latestValuesRef.current.tiledRedrawModel
               && !(nextBackend?.capabilities.includes("finish.tiled-redraw"))
               ? {
@@ -4051,14 +4078,71 @@ function CreateViewComponent({
                   activeWorkflowId === "image-edit" &&
                   (Number(values.cfg) || 1) <= 1 &&
                   !values.negativePrompt.trim()
-                ) && <SettingsSection
+                ) && (() => {
+                  const defaultNegGuard =
+                    selectedBackend?.default_negative_prompt ??
+                    (selectedBackend?.family === "moss_image" && selectedBackend.variant !== "dmd"
+                      ? DEFAULT_MOSS_NEGATIVE_PROMPT
+                      : "");
+                  const negTrimmed = values.negativePrompt.trim();
+                  const guardEnabled = Boolean(
+                    defaultNegGuard &&
+                      (negTrimmed === defaultNegGuard ||
+                        negTrimmed.toLowerCase().includes("severed hands") ||
+                        negTrimmed.toLowerCase().includes("melted limbs")),
+                  );
+                  const toggleNegGuard = (enabled: boolean) => {
+                    if (!defaultNegGuard) return;
+                    if (enabled) {
+                      if (!negTrimmed) {
+                        setField("negativePrompt", defaultNegGuard);
+                      } else if (!guardEnabled) {
+                        setField("negativePrompt", `${defaultNegGuard}, ${negTrimmed}`);
+                      }
+                    } else {
+                      if (negTrimmed === defaultNegGuard) {
+                        setField("negativePrompt", "");
+                      } else {
+                        const stripped = negTrimmed
+                          .replace(defaultNegGuard, "")
+                          .replace(/^[,\s]+|[,\s]+$/g, "");
+                        setField("negativePrompt", stripped);
+                      }
+                    }
+                  };
+                  const negSummary = defaultNegGuard
+                    ? `${c(guardEnabled ? "Built-in filter on" : negTrimmed ? "Prompt set" : "No negative prompt")} · CFG ${values.cfg}`
+                    : `${c(negTrimmed ? "Prompt set" : "No negative prompt")} · ${guidanceSummary}`;
+                  return (
+              <SettingsSection
                 id="settings-negative"
                 title={c("Negative prompt")}
-                summary={`${c(values.negativePrompt.trim() ? "Prompt set" : "No negative prompt")} · ${guidanceSummary}`}
+                summary={negSummary}
                 open={openSettings.has("negative")}
                 onToggle={() => toggleSettings("negative")}
               >
                   <div className="advanced-grid">
+                    {defaultNegGuard && (
+                      <Field
+                        id="moss-negative-guard"
+                        label={c("Built-in anatomy filter")}
+                        inline
+                        className="field--wide"
+                        hint={c(
+                          "Applies tested anti-distortion negative terms automatically on MOSS CFG runs (zero extra render time).",
+                        )}
+                      >
+                        <label className="field__switch" htmlFor="moss-negative-guard">
+                          <input
+                            id="moss-negative-guard"
+                            type="checkbox"
+                            checked={guardEnabled}
+                            onChange={(event) => toggleNegGuard(event.target.checked)}
+                          />
+                          <span>{c(guardEnabled ? "On" : "Off")}</span>
+                        </label>
+                      </Field>
+                    )}
                     <Field
                       id="negative-prompt"
                       label={c("Content to avoid")}
@@ -4076,7 +4160,7 @@ function CreateViewComponent({
                         onFocus={prefillNegativePrompt}
                         onBlur={() => touch("negativePrompt")}
                         onPaste={handleNegativePromptPaste}
-                        placeholder={c(NEGATIVE_PROMPT_SUGGESTION)}
+                        placeholder={defaultNegGuard || c(NEGATIVE_PROMPT_SUGGESTION)}
                         aria-invalid={Boolean(displayedError("negativePrompt"))}
                         aria-describedby={controlDescription(
                           "negative-prompt",
@@ -4085,6 +4169,8 @@ function CreateViewComponent({
                       />
                     </Field>
 
+                    {negativeGuidanceAvailable && (
+                    <>
                     <Field
                       id="negative-guidance-strength"
                       label={c("Negative guidance strength")}
@@ -4159,8 +4245,12 @@ function CreateViewComponent({
                         )}
                       />
                     </Field>
+                    </>
+                    )}
                   </div>
-              </SettingsSection>}
+              </SettingsSection>
+                  );
+                })()}
 
               {anatomyReviewAvailable && <SettingsSection
                 id="settings-checks"

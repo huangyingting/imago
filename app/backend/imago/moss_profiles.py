@@ -24,6 +24,12 @@ class MossSamplingProfile:
 
 MOSS_WORKFLOWS = ("standard", "fast", "two-pass")
 
+DEFAULT_MOSS_NEGATIVE_PROMPT = (
+    "Amputee, severed hands, severed feet, twisted arms, twisted legs, "
+    "multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, "
+    "worst quality, bad anatomy, watermark, jpeg artifacts"
+)
+
 UNIVERSAL_MOSS_PROFILE = MossSamplingProfile(
     profile_id="universal",
     program_id="moss-image",

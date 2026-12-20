@@ -445,6 +445,7 @@ export interface ModelBackend {
   schedulers: Scheduler[];
   default_steps: number;
   default_cfg: number;
+  default_negative_prompt?: string | null;
   refine_defaults?: RefineDefaults | null;
   minimum_cfg?: number | null;
   fixed_steps?: number | null;
