@@ -1218,8 +1218,11 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 8px 10px;
   background: var(--control-surface);
   border: 1px solid var(--line-strong);
@@ -1479,7 +1482,11 @@ textarea:focus-visible {
 }
 
 .select__trigger-hint {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--font-size-mono-ui);
@@ -3286,6 +3293,8 @@ textarea:focus-visible {
 
 .generation-settings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 6px;
 }
 
