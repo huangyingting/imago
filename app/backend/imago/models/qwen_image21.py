@@ -173,6 +173,8 @@ class SwiGLUFeedForward(nn.Module):
             self.fused
             and isinstance(self.out, ConvRotInt8Linear)
             and len(self.out.adapters) == 0
+            and self.out.convrot
+            and self.out.group_size > 0
             and self.out.in_features % self.out.group_size == 0
         )
 
