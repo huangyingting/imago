@@ -16,13 +16,52 @@
 Configuration utility functions
 """
 
+import ast
 import importlib
+import operator
 import os
 from functools import partial
 from typing import Any, Callable, List, Union
 from omegaconf import DictConfig, ListConfig, OmegaConf
 
-OmegaConf.register_new_resolver("eval", eval)
+_EVAL_OPERATORS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.FloorDiv: operator.floordiv,
+}
+
+
+def _evaluate_expression(expression: str) -> Any:
+    """Evaluate the list/integer arithmetic used by bundled model configs.
+
+    The builtin ``eval`` would register arbitrary code execution for every
+    OmegaConf document in the process; only literals and + - * // are needed.
+    """
+
+    def visit(node: ast.AST) -> Any:
+        if isinstance(node, ast.Expression):
+            return visit(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float, str)):
+            return node.value
+        if isinstance(node, (ast.List, ast.Tuple)):
+            items = [visit(item) for item in node.elts]
+            return items if isinstance(node, ast.List) else tuple(items)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return -visit(node.operand)
+        if isinstance(node, ast.BinOp) and type(node.op) in _EVAL_OPERATORS:
+            left, right = visit(node.left), visit(node.right)
+            for value in (left, right):
+                if isinstance(value, int) and abs(value) > 1_000_000:
+                    raise ValueError(f"config expression operand too large: {expression!r}")
+            return _EVAL_OPERATORS[type(node.op)](left, right)
+        raise ValueError(f"unsupported config expression: {expression!r}")
+
+    return visit(ast.parse(str(expression), mode="eval"))
+
+
+_register_resolver = getattr(OmegaConf, "register_resolver", None) or OmegaConf.register_new_resolver
+_register_resolver("eval", _evaluate_expression, replace=True)
 
 
 def load_config(path: str, argv: List[str] = None) -> Union[DictConfig, ListConfig]:

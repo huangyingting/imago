@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import ipaddress
 import json
 import logging
@@ -130,6 +131,8 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 IMAGE_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
+# Smaller JSON bodies fit a TCP window; compressing them only adds latency.
+JSON_GZIP_MIN_BYTES = 1_024
 DEFAULT_THUMBNAIL_SIDE = 512
 MAX_THUMBNAIL_SIDE = 1024
 LABEL_THUMBNAIL_WORKERS = 4
@@ -174,6 +177,7 @@ MAX_BULK_IMAGE_IDS = 500
 MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
 MAX_EVENT_STREAMS = 8
 EVENT_HEARTBEAT_SECONDS = 15.0
+HTTP_SOCKET_TIMEOUT_SECONDS = 120.0
 EVENT_RETRY_MS = 3_000
 
 _UPSCALE_MODEL_PRESENTATION = {
@@ -2605,6 +2609,14 @@ class HttpApiServer:
                     name="thumbnail-backfill",
                     daemon=True,
                 ).start()
+                if self.job_config is not None:
+                    # The first Studio load would otherwise pay for scanning
+                    # and validating the whole model library.
+                    threading.Thread(
+                        target=self._warm_composer_options,
+                        name="composer-options-warm",
+                        daemon=True,
+                    ).start()
         except BaseException:
             self.status.set_observer(None)
             if self.submitted_jobs is not None:
@@ -2794,6 +2806,14 @@ class HttpApiServer:
             "_generation_recipe_uses_random_seed",
             False,
         )
+
+    def _warm_composer_options(self) -> None:
+        try:
+            with self._defaults_lock:
+                snapshot = replace(self.job_config, loras=list(self.job_config.loras))
+            self._composer_options_for(snapshot)
+        except Exception:
+            logger.warning("could not pre-build composer options", exc_info=True)
 
     def _composer_options_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
         signature = _composer_model_signature(cfg.model_root, cfg.seedvr2.model_dir)
@@ -3083,6 +3103,10 @@ class HttpApiServer:
             # Keep-alive matters here: a gallery page pulls dozens of
             # thumbnails, and HTTP/1.0 forced a fresh connection for each one.
             protocol_version = "HTTP/1.1"
+            # Without a socket timeout, every idle keep-alive connection or
+            # stalled request body pins a server thread forever. Event streams
+            # write a heartbeat well inside this window.
+            timeout = HTTP_SOCKET_TIMEOUT_SECONDS
 
             def parse_request(self) -> bool:
                 if not super().parse_request():
@@ -3183,6 +3207,24 @@ class HttpApiServer:
                     self.send_header("Content-Disposition", disposition)
                 self.end_headers()
 
+            def _accepted_encodings(self) -> dict[str, float]:
+                encodings: dict[str, float] = {}
+                for item in self.headers.get("Accept-Encoding", "").split(","):
+                    coding, *parameters = item.strip().lower().split(";")
+                    coding = coding.strip()
+                    if not coding:
+                        continue
+                    quality = 1.0
+                    for parameter in parameters:
+                        name, separator, value = parameter.strip().partition("=")
+                        if name.strip() == "q" and separator:
+                            try:
+                                quality = float(value)
+                            except ValueError:
+                                quality = 0.0
+                    encodings[coding] = quality if 0 <= quality <= 1 else 0.0
+                return encodings
+
             def _json(
                 self,
                 status: HTTPStatus,
@@ -3190,7 +3232,13 @@ class HttpApiServer:
                 *,
                 cache_control: str = "no-store",
                 etag: str | None = None,
+                revalidate: bool = False,
             ) -> None:
+                """Send JSON, gzip-compressed when large and accepted.
+
+                ``revalidate`` derives an ETag from the body so unchanged
+                configuration answers a conditional request with 304.
+                """
                 if etag is not None and self._matches_etag(etag):
                     self._not_modified(etag, cache_control)
                     return
@@ -3200,9 +3248,27 @@ class HttpApiServer:
                     ensure_ascii=False,
                     separators=(",", ":"),
                 ).encode()
+                compress = len(raw) >= JSON_GZIP_MIN_BYTES
+                vary = "Accept-Encoding" if compress else None
+                encodings = self._accepted_encodings() if compress else {}
+                coding = (
+                    "gzip"
+                    if encodings.get("gzip", encodings.get("*", 0.0)) > 0
+                    else None
+                )
+                if revalidate and etag is None:
+                    digest = blake2b(raw, digest_size=16).hexdigest()
+                    etag = f'"{digest}-{coding or "identity"}"'
+                    cache_control = "private, no-cache"
+                    if self._matches_etag(etag):
+                        self._not_modified(etag, cache_control, vary)
+                        return
+                if coding is not None:
+                    raw = gzip.compress(raw, compresslevel=5, mtime=0)
                 self._headers(
                     status, "application/json; charset=utf-8", len(raw),
                     cache_control=cache_control, etag=etag,
+                    content_encoding=coding, vary=vary,
                 )
                 self.wfile.write(raw)
 
@@ -3389,21 +3455,7 @@ class HttpApiServer:
                 if content_type is None:
                     return False
                 original_stat = candidate.stat()
-                encodings: dict[str, float] = {}
-                for item in self.headers.get("Accept-Encoding", "").split(","):
-                    coding, *parameters = item.strip().lower().split(";")
-                    coding = coding.strip()
-                    if not coding:
-                        continue
-                    quality = 1.0
-                    for parameter in parameters:
-                        name, separator, value = parameter.strip().partition("=")
-                        if name.strip() == "q" and separator:
-                            try:
-                                quality = float(value)
-                            except ValueError:
-                                quality = 0.0
-                    encodings[coding] = quality if 0 <= quality <= 1 else 0.0
+                encodings = self._accepted_encodings()
                 identity_quality = encodings.get(
                     "identity", 0.0 if encodings.get("*") == 0 else 0.001,
                 )
@@ -3540,7 +3592,7 @@ class HttpApiServer:
                             payload = api._generation_defaults_payload(include_options=False)
                             snapshot = replace(job_config, loras=list(job_config.loras))
                         payload["options"] = api._composer_options_for(snapshot)
-                        self._json(HTTPStatus.OK, payload)
+                        self._json(HTTPStatus.OK, payload, revalidate=True)
                         return
                     if target.path == "/v1/models":
                         if target.query or job_config is None:
@@ -3561,7 +3613,7 @@ class HttpApiServer:
                             models.append({**bundle.as_json(job_config.model_root), "selectable": model in installed,
                                            "tasks": sorted(descriptor.tasks), "edit_modes": list(descriptor.edit_modes),
                                            "render_stages": list(descriptor.render_stages)})
-                        self._json(HTTPStatus.OK, {"root": job_config.model_root, "models": models})
+                        self._json(HTTPStatus.OK, {"root": job_config.model_root, "models": models}, revalidate=True)
                         return
                     if target.path == "/v1/capabilities":
                         if target.query or job_config is None:
@@ -3575,14 +3627,14 @@ class HttpApiServer:
                             "stages": {key: {"id": spec.stage_id, "revision": spec.revision,
                                 "inputs": [{"name": p.name, "kind": p.kind, "required": p.required} for p in spec.inputs],
                                 "outputs": [{"name": p.name, "kind": p.kind} for p in spec.outputs]}
-                                for key, spec in {**RENDER_SPECS, **FINISH_SPECS, **PRODUCT_SPECS}.items()}})
+                                for key, spec in {**RENDER_SPECS, **FINISH_SPECS, **PRODUCT_SPECS}.items()}}, revalidate=True)
                         return
                     if target.path == "/v1/recipes":
                         if target.query:
                             raise InvalidImageRequest(
                                 "recipes does not accept query parameters"
                             )
-                        self._json(HTTPStatus.OK, recipes.as_json())
+                        self._json(HTTPStatus.OK, recipes.as_json(), revalidate=True)
                         return
                     if target.path == "/v1/comparisons":
                         if submitted_jobs is None or job_config is None:
@@ -3852,7 +3904,7 @@ class HttpApiServer:
                                 "limit must be an integer"
                             ) from exc
                         try:
-                            jobs, next_cursor = submitted_jobs.list_recent(
+                            jobs, next_cursor = submitted_jobs.list_recent_json(
                                 limit=limit,
                                 cursor=query.get("cursor"),
                             )
@@ -3861,7 +3913,7 @@ class HttpApiServer:
                         self._json(
                             HTTPStatus.OK,
                             {
-                                "jobs": [job.as_json() for job in jobs],
+                                "jobs": jobs,
                                 "counts": submitted_jobs.counts(),
                                 "next_cursor": next_cursor,
                             },

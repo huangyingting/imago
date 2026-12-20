@@ -4862,3 +4862,50 @@ def test_recipe_normalization_persists_empty_prompt_prefix_over_inherited_custom
     assert normalized2["params"]["prompt_prefix"] == ""
     assert parsed2.apply_recipe(inherited, "test prompt").prompt_prefix == ""
 
+
+
+def test_http_api_compresses_and_revalidates_configuration_json(tmp_path):
+    import gzip
+
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer("127.0.0.1", 0, catalog, runtime, jobs, config) as server,
+    ):
+        host, port = server.address
+
+        def get(headers: dict[str, str]):
+            connection = HTTPConnection(host, port, timeout=5)
+            connection.request("GET", "/v1/defaults", headers=headers)
+            response = connection.getresponse()
+            body = response.read()
+            connection.close()
+            return response, body
+
+        plain, plain_body = get({})
+        assert plain.status == HTTPStatus.OK
+        assert plain.getheader("Content-Encoding") is None
+        assert plain.getheader("Vary") == "Accept-Encoding"
+        assert plain.getheader("Cache-Control") == "private, no-cache"
+        expected = json.loads(plain_body)
+
+        zipped, zipped_body = get({"Accept-Encoding": "gzip, deflate, br"})
+        assert zipped.status == HTTPStatus.OK
+        assert zipped.getheader("Content-Encoding") == "gzip"
+        assert json.loads(gzip.decompress(zipped_body)) == expected
+        assert zipped.getheader("ETag") != plain.getheader("ETag")
+
+        refused, _ = get({"Accept-Encoding": "gzip;q=0"})
+        assert refused.getheader("Content-Encoding") is None
+
+        unchanged, unchanged_body = get({
+            "Accept-Encoding": "gzip",
+            "If-None-Match": zipped.getheader("ETag"),
+        })
+        assert unchanged.status == HTTPStatus.NOT_MODIFIED
+        assert unchanged_body == b""
