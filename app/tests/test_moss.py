@@ -1093,6 +1093,20 @@ def test_native_moss_rope_preserves_fp32_and_checkpoint_keys(tmp_path):
     assert model.state_dict().keys() == loaded.state_dict().keys()
 
 
+def test_moss_checkpoint_ignores_advisory_attention_config_markers(tmp_path):
+    from safetensors.torch import save_file
+    from imago.backends.moss_image.checkpoint import validate_checkpoint
+
+    model = tiny_dit().to(dtype=torch.bfloat16)
+    state = {f"model.diffusion_model.{k}": v for k, v in model.state_dict().items()}
+    marker = torch.tensor(list(b'{"attention": "int8"}'), dtype=torch.uint8)
+    state["model.diffusion_model.layers.0.comfy_attention.config"] = marker
+    path = tmp_path / "moss-advisory-marker.safetensors"
+    save_file(state, str(path))
+    assert validate_checkpoint(path) == (8, 16, 2)
+
+
+
 def test_moss_schedule_matches_official_v2_grid():
     sigmas = moss_sigmas(50)
     assert sigmas[0] == 1 and sigmas[-1] == 0
