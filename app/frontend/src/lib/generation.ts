@@ -52,7 +52,7 @@ export const MAX_LORAS = 16;
 export const MAX_LORA_STRENGTH = 10;
 
 export function isMossModel(model: string): boolean {
-  return model === "moss_image_sft" || isMossDmdModel(model);
+  return model === "moss_image_sft" || model.startsWith("moss_image/") || isMossDmdModel(model);
 }
 
 export function isMossDmdModel(model: string): boolean {
@@ -2656,13 +2656,22 @@ export function validateGenerationForm(
   const enhancement = validateEnhancement(values, errors);
   if (moss) {
     const unsupported = "MOSS-Image-SFT does not support Krea-only features.";
+    const mossSupportsLoras = context.backend
+      ? context.backend.lora_formats.length > 0
+      : !isMossDmdModel(values.model);
     const expectedSampler = twoPass ? "er_sde" : context.backend?.default_sampler ?? "euler";
     const expectedScheduler = twoPass ? "beta" : context.backend?.default_scheduler ?? "moss";
+    const allowedSamplers = !twoPass && context.backend?.samplers.length
+      ? context.backend.samplers
+      : [expectedSampler];
+    const allowedSchedulers = !twoPass && context.backend?.schedulers.length
+      ? context.backend.schedulers
+      : [expectedScheduler];
     if (values.performanceMode !== "standard") errors.performanceMode = unsupported;
     if (values.variationMode !== "stable") errors.variationMode = unsupported;
-    if (values.sampler !== expectedSampler) errors.sampler = unsupported;
-    if (values.scheduler !== expectedScheduler) errors.scheduler = unsupported;
-    if (values.loras.some((entry) => entry.strength !== 0)) errors.loras = unsupported;
+    if (!allowedSamplers.includes(values.sampler)) errors.sampler = unsupported;
+    if (!allowedSchedulers.includes(values.scheduler)) errors.scheduler = unsupported;
+    if (!mossSupportsLoras && values.loras.some((entry) => entry.strength !== 0)) errors.loras = unsupported;
     if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim()) errors.tiledRedrawEnabled = unsupported;
     if (values.anatomyReview) errors.anatomyReview = unsupported;
     if (Number(values.negativeGuidanceStrength) !== 0) errors.negativeGuidanceStrength = unsupported;

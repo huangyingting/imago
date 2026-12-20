@@ -351,6 +351,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Two-stage": "二阶段",
   "Source style": "源图风格",
   "Target style": "目标风格",
+  "Stage instructions": "阶段指令",
   "Two-stage fidelity": "二阶段保真度",
   "Generated reference": "系统生成参考图",
   "Uploaded reference": "上传参考图",

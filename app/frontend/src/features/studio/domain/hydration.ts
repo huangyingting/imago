@@ -45,6 +45,35 @@ export function restoreVisualRelayPresetSelections(
   return restored;
 }
 
+function resolveHydratedDecodeVae(
+  params: { model: string; scheduler?: string; moss_workflow?: string; decode_vae?: string },
+  backend: ModelBackend | undefined,
+  fallback: string | undefined,
+): string {
+  if (backend && !backend.backend_params.includes("decode_vae")) {
+    return "";
+  }
+  const allowed = backend?.decode_vaes ?? [];
+  if (params.decode_vae) {
+    if (allowed.length > 0 && !allowed.includes(params.decode_vae)) {
+      return "";
+    }
+    return params.decode_vae;
+  }
+  if (!fallback) return "";
+  if (allowed.length > 0) {
+    return allowed.includes(fallback) ? fallback : "";
+  }
+  if (
+    isMossModel(params.model) ||
+    params.scheduler === "moss" ||
+    params.moss_workflow === "two-pass"
+  ) {
+    return fallback.toLowerCase().includes("flux2") ? fallback : "";
+  }
+  return fallback;
+}
+
 export function formFromDefaults(
   current: GenerationFormValues,
   defaults: GenerationDefaults,
@@ -74,7 +103,7 @@ export function formFromDefaults(
       ),
     ),
     model: params.model,
-    decodeVae: (backend ? !backend.backend_params.includes("decode_vae") : isMossModel(params.model) || params.scheduler === "moss") || params.moss_workflow === "two-pass" ? "" : params.decode_vae ?? current.decodeVae,
+    decodeVae: resolveHydratedDecodeVae(params, backend, current.decodeVae),
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,
@@ -144,7 +173,7 @@ export function formFromRecipe(
     ),
     seed: String(params.seed),
     model: params.model,
-    decodeVae: (backend ? !backend.backend_params.includes("decode_vae") : isMossModel(params.model) || params.scheduler === "moss") || params.moss_workflow === "two-pass" ? "" : params.decode_vae ?? defaultDecodeVae ?? current.decodeVae,
+    decodeVae: resolveHydratedDecodeVae(params, backend, defaultDecodeVae ?? current.decodeVae),
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,

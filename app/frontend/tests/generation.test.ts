@@ -1934,4 +1934,50 @@ describe("validateGenerationSettings", () => {
     expect(moss.errors).toEqual({});
     expect(moss.payload?.params?.acceleration_mode).toBe("turbo");
   });
+
+  it("allows MOSS LoRAs on MOSS-Image-SFT and rejects them on MOSS DMD", () => {
+    const sft = validateGenerationSettings({
+      ...COMPLETE_FORM,
+      model: "moss_image/moss-moody-mix__v7.2-fp8.safetensors",
+      decodeVae: "flux2-vae__f32.safetensors",
+      steps: "25",
+      cfg: "3",
+      sampler: "euler",
+      scheduler: "moss",
+      width: "1024",
+      height: "1024",
+      loras: [{
+        name: "moss_image/styles/moss-cinematic-photography__v1.0.0.safetensors",
+        strength: 0.8,
+        triggers: [],
+      }],
+    });
+    expect(sft.errors).toEqual({});
+    expect(sft.settings?.params.loras).toEqual([
+      {
+        name: "moss_image/styles/moss-cinematic-photography__v1.0.0.safetensors",
+        strength: 0.8,
+        triggers: [],
+      },
+    ]);
+
+    const dmd = validateGenerationSettings({
+      ...COMPLETE_FORM,
+      model: "moss_image_sft_dmd",
+      decodeVae: "",
+      steps: "8",
+      cfg: "1",
+      sampler: "euler",
+      scheduler: "moss",
+      width: "1024",
+      height: "1024",
+      negativePrompt: "",
+      loras: [{
+        name: "moss_image/styles/moss-cinematic-photography__v1.0.0.safetensors",
+        strength: 0.8,
+        triggers: [],
+      }],
+    });
+    expect(dmd.errors.loras).toContain("MOSS-Image-SFT");
+  });
 });
