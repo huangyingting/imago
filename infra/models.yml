@@ -221,6 +221,12 @@ comfyui_model_assets:
     destination: vae/flux2-vae__f32.safetensors
     size_bytes: 336211292
     sha256: 868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3
+  - name: MOSS FLUX.2 Slim VAE (single-file F32)
+    source: huggingface
+    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/vae/diffusion_pytorch_model.safetensors
+    destination: vae/flux2-vae__moss-slim-f32.safetensors
+    size_bytes: 249521372
+    sha256: c3bdf94dc67ec69b30ea9fe1fa8340085679cae64d019f7c7e4a9921f1a7f17a
   - name: MOSS eight-step DMD adapter
     source: huggingface
     url: https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd/resolve/f95df83b5e90ae91ea412434b3f9b7f1c8c6314f/lora.safetensors

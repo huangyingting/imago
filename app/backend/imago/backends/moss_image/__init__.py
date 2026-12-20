@@ -295,13 +295,23 @@ def apply_adapter(
 
 
 def load_flux2_vae(path: Path, device: str) -> Any:
-    """Load a single-file FLUX.2 32-channel VAE ``.safetensors`` checkpoint."""
+    """Load a single-file FLUX.2 32-channel VAE ``.safetensors`` checkpoint.
+
+    Supports both ComfyUI/LDM full checkpoints (512-ch decoder) and OpenMOSS
+    diffusers single-file slim checkpoints (384-ch ``decoder_block_out_channels``).
+    """
     from diffusers import AutoencoderKLFlux2
     from diffusers.loaders.single_file_utils import convert_ldm_vae_checkpoint
     from safetensors.torch import load_file
 
     raw = load_file(str(path))
-    vae = AutoencoderKLFlux2(
+    is_diffusers = any(key.startswith("decoder.up_blocks.") for key in raw)
+    conv_in = raw.get("decoder.conv_in.weight")
+    decoder_ch = int(conv_in.shape[0]) if conv_in is not None else 512
+    decoder_block_out_channels = (
+        (96, 192, 384, 384) if decoder_ch == 384 else None
+    )
+    vae_kwargs: dict[str, Any] = dict(
         in_channels=3,
         out_channels=3,
         down_block_types=("DownEncoderBlock2D",) * 4,
@@ -319,18 +329,24 @@ def load_flux2_vae(path: Path, device: str) -> Any:
         batch_norm_momentum=0.1,
         patch_size=(2, 2),
     )
-    converted = convert_ldm_vae_checkpoint(raw, vae.config)
-    for key, tensor in raw.items():
-        if key.startswith("bn."):
-            converted[key] = tensor
-        elif key.startswith("encoder.quant_conv."):
-            converted[key.removeprefix("encoder.")] = tensor
-        elif key.startswith("decoder.post_quant_conv."):
-            converted[key.removeprefix("decoder.")] = tensor
-    target_sd = vae.state_dict()
-    for key in list(converted):
-        if key in target_sd and converted[key].ndim == 4 and target_sd[key].ndim == 2:
-            converted[key] = converted[key].squeeze(-1).squeeze(-1)
+    if decoder_block_out_channels is not None:
+        vae_kwargs["decoder_block_out_channels"] = decoder_block_out_channels
+    vae = AutoencoderKLFlux2(**vae_kwargs)
+    if is_diffusers:
+        converted = dict(raw)
+    else:
+        converted = convert_ldm_vae_checkpoint(raw, vae.config)
+        for key, tensor in raw.items():
+            if key.startswith("bn."):
+                converted[key] = tensor
+            elif key.startswith("encoder.quant_conv."):
+                converted[key.removeprefix("encoder.")] = tensor
+            elif key.startswith("decoder.post_quant_conv."):
+                converted[key.removeprefix("decoder.")] = tensor
+        target_sd = vae.state_dict()
+        for key in list(converted):
+            if key in target_sd and converted[key].ndim == 4 and target_sd[key].ndim == 2:
+                converted[key] = converted[key].squeeze(-1).squeeze(-1)
     vae.load_state_dict(converted, strict=True)
     return vae.to(device=device, dtype=torch.float32).eval().requires_grad_(False)
 
