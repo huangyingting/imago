@@ -319,7 +319,7 @@ export function GenerationControls({
                 label: name === "qwen-image-16ch__bf16.safetensors"
                   ? c("Qwen Image VAE (recommended)")
                   : name === "flux2-vae__f32.safetensors"
-                    ? "FLUX.2 VAE (full)"
+                    ? "FLUX.2 VAE"
                     : name.replace(/\.[^.]+$/, ""),
                 hint: /\.[^.]+$/.exec(name)?.[0],
               }))}

@@ -70,7 +70,7 @@ model_bundles:
       - {role: dit, asset: diffusion_models/moss_image/moss-image-sft}
       - {role: text_encoder, asset: text_encoders/qwen3.5-9b__bf16}
       - {role: tokenizer, asset: text_encoders/qwen3.5-9b.tokenizer}
-      - {role: vae, asset: vae/flux2-vae__moss-slim}
+      - {role: vae, asset: vae/flux2-vae__f32.safetensors}
 
   - id: moss-image-sft-dmd
     name: MOSS-Image SFT 8-step DMD
@@ -87,7 +87,7 @@ model_bundles:
       - {role: dit, asset: diffusion_models/moss_image/moss-image-sft}
       - {role: text_encoder, asset: text_encoders/qwen3.5-9b__bf16}
       - {role: tokenizer, asset: text_encoders/qwen3.5-9b.tokenizer}
-      - {role: vae, asset: vae/flux2-vae__moss-slim}
+      - {role: vae, asset: vae/flux2-vae__f32.safetensors}
       - {role: adapter, asset: loras/_internal/moss_image/lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors}
 
   - id: z-image-turbo
@@ -215,18 +215,12 @@ comfyui_model_assets:
     destination: text_encoders/qwen3.5-9b.tokenizer/chat_template.jinja
     size_bytes: 7756
     sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715
-  - name: MOSS FLUX.2 VAE config
+  - name: FLUX.2 32ch VAE (FP32)
     source: huggingface
-    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/vae/config.json
-    destination: vae/flux2-vae__moss-slim/config.json
-    size_bytes: 838
-    sha256: cc77f3f0ce0357039c71018dc19edaa4fcceb0c2f7488fdc2b9c0580d6baafa1
-  - name: MOSS FLUX.2 VAE weights
-    source: huggingface
-    url: https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/resolve/fc5de0d56fc910cbca6f6625a70f5f582b26deb1/vae/diffusion_pytorch_model.safetensors
-    destination: vae/flux2-vae__moss-slim/diffusion_pytorch_model.safetensors
-    size_bytes: 249521372
-    sha256: c3bdf94dc67ec69b30ea9fe1fa8340085679cae64d019f7c7e4a9921f1a7f17a
+    url: https://huggingface.co/Comfy-Org/flux2-klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae/flux2-vae.safetensors
+    destination: vae/flux2-vae__f32.safetensors
+    size_bytes: 336211292
+    sha256: 868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3
   - name: MOSS eight-step DMD adapter
     source: huggingface
     url: https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd/resolve/f95df83b5e90ae91ea412434b3f9b7f1c8c6314f/lora.safetensors

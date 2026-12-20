@@ -180,14 +180,10 @@
           "size_bytes": 19998204
         },
         {
-          "asset": "vae/flux2-vae__moss-slim",
-          "files": [
-            "config.json",
-            "diffusion_pytorch_model.safetensors"
-          ],
+          "asset": "vae/flux2-vae__f32.safetensors",
           "role": "vae",
-          "sha256": null,
-          "size_bytes": 249522210
+          "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+          "size_bytes": 336211292
         }
       ],
       "family": "moss_image",
@@ -252,14 +248,10 @@
           "size_bytes": 19998204
         },
         {
-          "asset": "vae/flux2-vae__moss-slim",
-          "files": [
-            "config.json",
-            "diffusion_pytorch_model.safetensors"
-          ],
+          "asset": "vae/flux2-vae__f32.safetensors",
           "role": "vae",
-          "sha256": null,
-          "size_bytes": 249522210
+          "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+          "size_bytes": 336211292
         },
         {
           "asset": "loras/_internal/moss_image/lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors",

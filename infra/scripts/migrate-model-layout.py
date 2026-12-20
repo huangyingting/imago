@@ -66,7 +66,6 @@ VAE_RENAMES: dict[str, str] = {
     "qwen_image_vae.safetensors": "qwen-image-16ch__bf16.safetensors",
     "Wan2.1_VAE.pth": "wan2.1-vae__f16.pth",
     "flux2-vae.safetensors": "flux2-vae__f32.safetensors",
-    "moss_image_flux2": "flux2-vae__moss-slim",
     "ae.safetensors": "flux1-ae__f32.safetensors",
     "qwen_image_2.1_vae.safetensors": "qwen-image-64ch-rgba__f32.safetensors",
     "qwen_image_2.1_vae_bf16.safetensors": "qwen-image-64ch-rgba__bf16.safetensors",
