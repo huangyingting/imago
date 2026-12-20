@@ -1395,6 +1395,7 @@ textarea:focus-visible {
   max-height: var(--menu-max, 244px);
   margin: 0;
   padding: 5px;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
@@ -1458,8 +1459,17 @@ textarea:focus-visible {
   flex: 1;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+}
+
+.select__menu[data-multiline-hints] .select__option {
+  align-items: flex-start;
+}
+
+.select__menu[data-multiline-hints] .select__option > span:not(.ratio-glyph) {
+  display: grid;
+  gap: 2px;
 }
 
 .select__menu[data-compact] .select__label {
@@ -1483,12 +1493,21 @@ textarea:focus-visible {
 }
 
 .select__option small {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--font-size-mono-ui);
   font-weight: var(--weight-regular);
   white-space: nowrap;
+}
+
+.select__menu[data-multiline-hints] .select__option small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 .select__option svg {
