@@ -1101,7 +1101,7 @@ def test_int8_embedded_marker_takes_precedence_over_header_metadata():
         ({"format": "int8_convrot"}, "layers must be an object"),
         ({"layers": []}, "layers must be an object"),
         ({"layers": {"layer": None}}, "must contain a JSON object"),
-        ({"layers": {"layer": {"format": "int8_tensorwise", "convrot": False}}},
+        ({"layers": {"layer": {"format": "int8_convrot", "convrot": False}}},
          "unsupported non-ConvRot INT8"),
         ({"layers": {"layer": {"format": "int8_unknown", "convrot": True}}},
          "unsupported INT8 format"),
@@ -1124,6 +1124,30 @@ def test_int8_header_metadata_rejects_invalid_or_missing_layer_config(payload, e
     }
     with pytest.raises(ValueError, match=error):
         extract_int8_convrot(state, metadata)
+
+
+def test_int8_tensorwise_scalar_scale_extracts_and_dequantizes_without_convrot():
+    from imago.int8 import dequantize_int8_convrot, extract_int8_convrot
+
+    raw_weight = torch.tensor([[10, -20, 30, -40], [5, -15, 25, -35]], dtype=torch.int8)
+    marker = torch.tensor(
+        list(json.dumps({"format": "int8_tensorwise"}).encode()),
+        dtype=torch.uint8,
+    )
+    cleaned, specs = extract_int8_convrot({
+        "layer.weight": raw_weight,
+        "layer.weight_scale": torch.tensor(0.25, dtype=torch.float32),
+        "layer.comfy_quant": marker,
+    })
+    assert set(cleaned) == {"layer.weight"}
+    spec = specs["layer.weight"]
+    assert spec.convrot is False
+    assert spec.group_size == 0
+    assert spec.scale.shape == (2,)
+    assert torch.allclose(spec.scale, torch.full((2,), 0.25))
+
+    dequantized = dequantize_int8_convrot(raw_weight, spec, torch.float32, "cpu")
+    assert torch.allclose(dequantized, raw_weight.float() * 0.25)
 
 
 @pytest.mark.parametrize("backend", ["convert", "kernel"])
