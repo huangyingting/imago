@@ -2106,16 +2106,6 @@ comfyui_lora_assets:
     sha256: 4537a669dea7d6cb316e453684f1e84e9b5c6e5f19b14f588e8b73086d7c848b
     authentication: civitai
 
-  - name: "Cinematic Photography MOSS-Image SFT LoRA"
-    source: civitai
-    model_version_id: 3421780
-    file_id: 3315939
-    url: https://civitai.com/api/download/models/3421780?fileId=3315939
-    destination: loras/moss_image/styles/moss-cinematic-photography__v1.0.0.safetensors
-    size_bytes: 257992384
-    sha256: 2370a3a38b61d93c6b4b9fa0ada8c91d7c9f22581b38d0a640f133913470b62e
-    authentication: civitai
-
   - name: "Atmospheric Photography MOSS-Image LoRA"
     source: civitai
     model_version_id: 3418379

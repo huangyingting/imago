@@ -3,24 +3,6 @@
   "collection": "moss-styles",
   "items": [
     {
-      "id": "moss-cinematic-photography",
-      "trigger_words": [],
-      "guidance": "Use strength 0.6 to 1.0 for cinematic lighting, filmic depth, and natural contrast on MOSS-Image-SFT checkpoints.",
-      "source": {
-        "url": "https://civitai.com/model-versions/3421780",
-        "sha256": "2370a3a38b61d93c6b4b9fa0ada8c91d7c9f22581b38d0a640f133913470b62e",
-        "original_filename": "cinematic-photography-moss-image-sft-epoch-10.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "电影感摄影（MOSS）",
-          "description": "适用于 MOSS-Image-SFT 的电影感布光、景深与胶片调色风格。",
-          "category": "摄影",
-          "guidance": "建议强度 0.6 至 1.0，增强电影感布光、景深层次与自然胶片对比度。"
-        }
-      }
-    },
-    {
       "id": "moss-atmospheric-photography",
       "trigger_words": [
         "atmospheric photography"
