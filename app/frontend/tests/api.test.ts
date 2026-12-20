@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   api,
+  invalidateStudioConfiguration,
   parseApiError,
   parseApiJson,
 } from "../src/lib/api";
@@ -409,5 +410,44 @@ describe("parseApiJson", () => {
       );
       expect(await blob.text()).toBe("# Comparison");
     });
+  });
+});
+
+describe("studio configuration cache", () => {
+  const stubJson = (bodies: unknown[]) => {
+    const fetchMock = vi.fn(async () => {
+      const body = bodies.shift();
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  };
+
+  it("keeps the previous object for unchanged responses and exposes it", async () => {
+    invalidateStudioConfiguration();
+    const body = { recipes: [], default_recipe_id: "a", original_recipe_id: "a" };
+    stubJson([body, structuredClone(body), { ...body, default_recipe_id: "b" }]);
+
+    const first = await api.recipes();
+    expect(api.cachedRecipes()).toBe(first);
+    expect(await api.recipes()).toBe(first);
+    const changed = await api.recipes();
+    expect(changed).not.toBe(first);
+    expect(changed.default_recipe_id).toBe("b");
+    expect(api.cachedRecipes()).toBe(changed);
+  });
+
+  it("drops cached configuration before recipe mutations", async () => {
+    invalidateStudioConfiguration();
+    stubJson([
+      { recipes: [], default_recipe_id: "a", original_recipe_id: "a" },
+      undefined,
+    ]);
+    await api.recipes();
+    expect(api.cachedRecipes()).not.toBeNull();
+
+    await api.deleteRecipe("a");
+    expect(api.cachedRecipes()).toBeNull();
+    expect(api.cachedDefaults()).toBeNull();
   });
 });

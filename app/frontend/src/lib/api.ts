@@ -238,6 +238,29 @@ async function requestJson<T>(
   return payload as T;
 }
 
+interface CachedResponse<T> {
+  value: T;
+  key: string;
+}
+
+// The Studio remounts on every navigation; remembering the last
+// configuration lets it render immediately while a refetch revalidates.
+let cachedDefaults: CachedResponse<GenerationDefaults> | null = null;
+let cachedRecipes: CachedResponse<RecipesResponse> | null = null;
+
+function remember<T>(
+  previous: CachedResponse<T> | null,
+  value: T,
+): CachedResponse<T> {
+  const key = serializeExactJson(value);
+  return previous?.key === key ? previous : { value, key };
+}
+
+export function invalidateStudioConfiguration(): void {
+  cachedDefaults = null;
+  cachedRecipes = null;
+}
+
 function paginatedPath(
   path: string,
   limit: number,
@@ -370,14 +393,22 @@ export const api = {
     return response.blob();
   },
 
-  defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
-    return requestJson("/v1/defaults", { signal });
+  /** Unchanged responses keep the previously returned object identity. */
+  async defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
+    const response = await requestJson<GenerationDefaults>("/v1/defaults", { signal });
+    cachedDefaults = remember(cachedDefaults, response);
+    return cachedDefaults.value;
+  },
+
+  cachedDefaults(): GenerationDefaults | null {
+    return cachedDefaults?.value ?? null;
   },
 
   setDefaultRecipe(
     recipeId: string,
     signal?: AbortSignal,
   ): Promise<AppliedGenerationDefaults> {
+    invalidateStudioConfiguration();
     return requestJson("/v1/defaults", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -386,14 +417,21 @@ export const api = {
     });
   },
 
-  recipes(signal?: AbortSignal): Promise<RecipesResponse> {
-    return requestJson("/v1/recipes", { signal });
+  async recipes(signal?: AbortSignal): Promise<RecipesResponse> {
+    const response = await requestJson<RecipesResponse>("/v1/recipes", { signal });
+    cachedRecipes = remember(cachedRecipes, response);
+    return cachedRecipes.value;
+  },
+
+  cachedRecipes(): RecipesResponse | null {
+    return cachedRecipes?.value ?? null;
   },
 
   createRecipe(
     recipe: RecipeDraft,
     signal?: AbortSignal,
   ): Promise<RecipeResponse> {
+    invalidateStudioConfiguration();
     return requestJson("/v1/recipes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -407,6 +445,7 @@ export const api = {
     recipe: RecipeDraft,
     signal?: AbortSignal,
   ): Promise<RecipeResponse> {
+    invalidateStudioConfiguration();
     return requestJson(`/v1/recipes/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -416,6 +455,7 @@ export const api = {
   },
 
   async deleteRecipe(id: string, signal?: AbortSignal): Promise<void> {
+    invalidateStudioConfiguration();
     await requestJson<undefined>(
       `/v1/recipes/${encodeURIComponent(id)}`,
       { method: "DELETE", signal },

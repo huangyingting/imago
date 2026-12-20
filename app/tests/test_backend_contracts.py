@@ -347,3 +347,64 @@ def test_z_image_redraw_encodes_text_prompt_for_foreign_conditioning():
     )
     assert out is image
     assert runtime.prompts == ["a lighthouse"]
+
+
+def test_lora_collection_cache_tracks_manifest_and_file_changes(tmp_path):
+    import json as _json
+
+    from imago import loaders
+
+    collection_dir = tmp_path / "loras" / "krea2" / "styles"
+    collection_dir.mkdir(parents=True)
+    lora = collection_dir / "style-a__v1.0.0.safetensors"
+    lora.write_bytes(b"")
+    manifest = collection_dir / loaders.LORA_COLLECTION_MANIFEST
+    item = {
+        "id": "style-a", "label": "Style A", "path": lora.name, "version": "1.0.0",
+        "description": "A style.", "default_strength": 0.5,
+    }
+    body = {
+        "schema": 1, "id": "styles", "label": "Styles", "kind": "style",
+        "selection": "multiple", "description": "Styles.", "items": [item],
+    }
+    manifest.write_text(_json.dumps(body))
+    lora_root = tmp_path / "loras"
+
+    first = loaders._load_lora_collection(manifest, lora_root)
+    first["items"].clear()
+    assert loaders._load_lora_collection(manifest, lora_root)["items"][0]["label"] == "Style A"
+
+    manifest.write_text(_json.dumps({**body, "items": [{**item, "label": "Renamed"}]}))
+    assert loaders._load_lora_collection(manifest, lora_root)["items"][0]["label"] == "Renamed"
+
+    lora.unlink()
+    with pytest.raises(ValueError, match="does not exist"):
+        loaders._load_lora_collection(manifest, lora_root)
+
+
+def test_finished_job_json_is_cached_per_row(tmp_path, monkeypatch):
+    from imago.jobs import SubmittedJobQueue
+    from imago.workflow import WorkflowConfig
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        queue.submit({"prompt": "a lighthouse"}, WorkflowConfig())
+        listed, _ = queue.list_recent_json(limit=10)
+        assert listed[0]["state"] == "queued"
+
+        claimed = queue.claim_next()
+        queue.complete(claimed.job_id, ["out.png"])
+        calls = []
+        original = SubmittedJobQueue._record
+
+        def counting(row):
+            calls.append(row["job_id"])
+            return original(row)
+
+        monkeypatch.setattr(SubmittedJobQueue, "_record", staticmethod(counting))
+        first, _ = queue.list_recent_json(limit=10)
+        first[0]["state"] = "mutated"
+        second, _ = queue.list_recent_json(limit=10)
+        assert second[0]["state"] == "succeeded"
+        assert second[0]["result"]["paths"] == ["out.png"]
+        assert calls == [claimed.job_id]
+        assert second == [job.as_json() for job in queue.list_recent(limit=10)[0]]

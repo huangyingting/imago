@@ -137,7 +137,7 @@ def load_checkpoint_state(path: str, dtype=None, device="cpu", preserve_float8=F
 
         state = load_file(str(path), device=device)
     else:
-        state = torch.load(path, map_location=device, mmap=True)
+        state = torch.load(path, map_location=device, mmap=True, weights_only=True)
     native_float8 = preserve_float8 and state_uses_float8(state)
     if dtype is not None and not native_float8:
         state = {
