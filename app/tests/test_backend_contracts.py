@@ -1,0 +1,262 @@
+"""Uniform interface contract tests enforced across every registered model backend."""
+
+from __future__ import annotations
+
+import inspect
+import pytest
+
+from imago import planning
+from imago.backends.base import (
+    MemoryPlanningBackend,
+    ModelBackend,
+    ModelRuntime,
+    RedrawBackend,
+    RedrawRequest,
+)
+from imago.backends.krea2 import Krea2Runtime
+from imago.backends.moss_image import MossRuntime
+from imago.backends.qwen_image import QwenImageRuntime
+from imago.backends.registry import get_backend, registered_backends
+from imago.backends.z_image import ZImageRuntime
+from imago.models.text_encoder import Qwen3VLTextEncoder
+
+
+@pytest.mark.parametrize("backend_id", registered_backends())
+def test_registered_backend_satisfies_uniform_protocols(backend_id: str):
+    backend = get_backend(backend_id)
+
+    assert isinstance(backend, ModelBackend)
+    assert isinstance(backend, RedrawBackend)
+    assert isinstance(backend, MemoryPlanningBackend)
+    assert backend.descriptor.backend_id == backend_id
+
+    caps = backend.capabilities()
+    assert isinstance(caps, dict) and caps
+    planned_caps = planning.capabilities_for(backend_id)
+    for cap_id in caps:
+        assert cap_id in planned_caps
+
+    redraw_sig = inspect.signature(backend.redraw)
+    params = list(redraw_sig.parameters.values())
+    assert len(params) == 2, f"{backend_id}.redraw must accept (runtime, request: RedrawRequest)"
+    assert params[1].name == "request"
+
+
+@pytest.mark.parametrize("backend_id", registered_backends())
+def test_backend_validate_lora_rejects_unsupported_families(backend_id: str, tmp_path):
+    backend = get_backend(backend_id)
+    if backend.descriptor.lora_formats:
+        with pytest.raises(FileNotFoundError):
+            backend.validate_lora("nonexistent.safetensors", str(tmp_path))
+    else:
+        with pytest.raises(ValueError, match="does not support LoRAs"):
+            backend.validate_lora("any.safetensors", str(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "runtime_cls",
+    [Krea2Runtime, MossRuntime, QwenImageRuntime, ZImageRuntime],
+)
+def test_model_runtimes_expose_uniform_protocol_methods(runtime_cls):
+    for method_name in (
+        "encode_prompt",
+        "component_bytes",
+        "release_component",
+        "release",
+    ):
+        assert callable(getattr(runtime_cls, method_name, None)), (
+            f"{runtime_cls.__name__} missing ModelRuntime.{method_name}"
+        )
+    # Protocol conformance check on an uninitialized shell instance
+    shell = runtime_cls.__new__(runtime_cls)
+    assert isinstance(shell, ModelRuntime)
+
+
+def test_shared_text_encoder_uses_family_neutral_name():
+    assert Qwen3VLTextEncoder.__name__ == "Qwen3VLTextEncoder"
+
+
+def test_redraw_request_defaults_keep_non_krea2_backends_clean():
+    import torch
+    from imago.tiled_redraw import TiledRedrawParams
+
+    req = RedrawRequest(
+        image=torch.zeros(1, 16, 16, 3),
+        conditioning=None,
+        negative=None,
+        upscale_model=None,
+        params=TiledRedrawParams(),
+    )
+    assert req.negative_guidance_strength == 0.0
+    assert req.negative_guidance_steps == 5
+    assert req.vae_degrid is True
+    assert req.upscale_degrid is True
+
+
+def test_krea2_memory_reservation_matches_geometry_aware_render_reservation(tmp_path):
+    import torch
+    from safetensors.torch import save_file
+    from imago import memory_admission
+    from imago.backends.configuration import RuntimeEnvironment
+    from imago.workflow import WorkflowConfig
+
+    for rel in (
+        "diffusion_models/krea2/krea2-moody-mix__v7.0-bf16.safetensors",
+        "text_encoders/qwen3-vl-4b__bf16.safetensors",
+        "vae/qwen-image-16ch__bf16.safetensors",
+        "loras/krea2/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
+    ):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        save_file({"w": torch.zeros(4, 4, dtype=torch.bfloat16)}, str(p))
+
+    cfg = WorkflowConfig(
+        model_root=str(tmp_path),
+        width=2048,
+        height=2048,
+        batch_size=2,
+        device="cuda",
+    )
+    plan = planning.resolve_execution_plan(cfg)
+    env = RuntimeEnvironment.from_config(cfg)
+    backend = get_backend("krea2")
+
+    res = backend.memory_reservation(env, cfg, plan)
+    expected = memory_admission.render_reservation(env, cfg, plan)
+    assert res == expected
+    assert res is not None and res.keep_foreign is True
+
+
+def test_moss_backend_prepare_render_works_with_encode_prompt_only_runtime():
+    import contextlib
+    import torch
+    from imago.backends.base import RenderInputs, RenderRequest
+    from imago.workflow import WorkflowConfig
+
+    class ProtocolOnlyRuntime:
+        def __init__(self):
+            self.prompts = []
+
+        def encode_prompt(self, prompt: str):
+            self.prompts.append(prompt)
+            return torch.zeros(1, 4, 8)
+
+    cfg = WorkflowConfig(
+        dit_model_name="moss_image_sft",
+        loras=(),
+        width=1024,
+        height=1024,
+        steps=25,
+        cfg=3.0,
+        sampler_name="er_sde",
+        scheduler="beta",
+    )
+    plan = planning.resolve_execution_plan(cfg)
+    backend = get_backend("moss_image")
+    rt = ProtocolOnlyRuntime()
+    session = backend.prepare_render(
+        rt,
+        RenderRequest(
+            cfg=cfg,
+            plan=plan,
+            prompt="a studio portrait",
+            width=1024,
+            height=1024,
+            inputs=RenderInputs.from_config(cfg),
+        ),
+        stage=lambda _name: contextlib.nullcontext(),
+        say=lambda _msg: None,
+    )
+    assert rt.prompts == ["a studio portrait", ""]
+    assert session.rendered_prompt == "a studio portrait"
+
+
+def test_krea2_runtime_release_clears_all_caches():
+    import torch
+    from imago.pipeline import Krea2Models
+
+    rt = Krea2Runtime(Krea2Models(device="cpu", dtype=torch.float32))
+    rt._schedule_cache[("k",)] = torch.zeros(1)
+    rt._edit_source_cache[("e",)] = (torch.zeros(1),)
+    rt._prompt_cache["p"] = (1, torch.zeros(1))
+    rt.release()
+    assert not rt._schedule_cache
+    assert not rt._edit_source_cache
+    assert not rt._prompt_cache
+
+
+def test_capability_revision_resolves_for_backend_fallback(monkeypatch):
+    from imago.backends.base import BackendDescriptor
+    from imago.backends.registry import register_backend, unregister_backend
+    from imago.backends.render_planning import compile_standard_render
+
+    contract = planning.CapabilityContract(
+        "conditioning.text", 7, "conditioning", "Fallback text contract"
+    )
+
+    class FallbackBackend:
+        descriptor = BackendDescriptor(
+            backend_id="fallback_test",
+            family="fallback_test",
+            display_name="Fallback Test",
+            tasks=frozenset({"text_to_image"}),
+            guidance_modes=("none",),
+            latent_channels=16,
+            latent_downsample=8,
+        )
+
+        @staticmethod
+        def capabilities():
+            return {"conditioning.text": contract}
+
+        @staticmethod
+        def compile_render(cfg):
+            return compile_standard_render(cfg)
+
+    register_backend(
+        "fallback_test",
+        FallbackBackend,
+        replace=True,
+        descriptor=FallbackBackend.descriptor,
+    )
+    try:
+        assert planning._capability_revision("fallback_test", "conditioning.text") == 7
+    finally:
+        unregister_backend("fallback_test")
+
+
+def test_validate_models_accepts_complete_moss_dmd_bundle(tmp_path, monkeypatch):
+    from imago import validation
+    from imago.bundles import resolve_bundle
+    from imago.workflow import WorkflowConfig
+
+    cfg = WorkflowConfig(
+        model_root=str(tmp_path),
+        dit_model_name="moss_image_sft_dmd",
+        loras=(),
+        width=1024,
+        height=1024,
+        steps=8,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="moss",
+        run_tiled_redraw=False,
+        run_color_match=False,
+        run_seedvr2=False,
+        run_blend=False,
+        device="cpu",
+    )
+    bundle = resolve_bundle(cfg, cfg.dit_model_name, "moss_image_dmd")
+    for comp in bundle.components:
+        for path in comp.paths(str(tmp_path)):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"{}")
+
+    # Bypass deep JSON config parsing for stub files while exercising full validate_models flow
+    monkeypatch.setattr(
+        get_backend("moss_image_dmd"),
+        "validate_assets",
+        lambda _root, _bundle: None,
+    )
+    validation.validate_models(cfg)
+

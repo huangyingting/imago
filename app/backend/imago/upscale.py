@@ -45,7 +45,7 @@ def upscale_to_resolution(
         image,
         device=device,
         output_size=(width, height),
-        degrid=degrid,
+        **({} if degrid else {"degrid": False}),
     )
 
 

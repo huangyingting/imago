@@ -453,7 +453,18 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
         upscale_by=1.5, seed=7, steps=25, cfg=1.0,
         sampler_name="er_sde", scheduler="beta", denoise=0.2,
     )
-    out = backend.redraw(pipe, img, pos, neg, None, params)
+    from imago.backends.base import RedrawRequest
+
+    out = backend.redraw(
+        pipe,
+        RedrawRequest(
+            image=img,
+            conditioning=pos,
+            negative=neg,
+            upscale_model=None,
+            params=params,
+        ),
+    )
     assert out.shape == (1, 96, 96, 3)
     # 5 active denoising steps x 2 (CFG auto-lifted from 1.0 to 2.5 for non-DMD MOSS)
     assert len(dit_calls) == 10

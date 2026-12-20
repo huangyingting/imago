@@ -147,6 +147,9 @@ class TiledRedraw:
         negative_cond: Tensor | None = None,
         negative_guidance_strength: float = 0.0,
         negative_guidance_steps: int = 5,
+        *,
+        vae_degrid: bool = True,
+        upscale_degrid: bool = True,
     ):
         self.pipe = pipeline
         self.cond = cond
@@ -155,6 +158,8 @@ class TiledRedraw:
         self.negative_cond = negative_cond
         self.negative_guidance_strength = negative_guidance_strength
         self.negative_guidance_steps = negative_guidance_steps
+        self.vae_degrid = vae_degrid
+        self.upscale_degrid = upscale_degrid
 
     # --- step 1: whole-image upscale ------------------------------------------
     def _upscale(self, images: list[Image.Image],
@@ -175,6 +180,7 @@ class TiledRedraw:
                 tensor,
                 tile=MODEL_UPSCALE_TILE,
                 device=self.pipe.device,
+                **({} if self.upscale_degrid else {"degrid": False}),
             )
         return _parallel_map(
             lambda index: tensor_to_pil(tensor, index).resize(
@@ -233,7 +239,11 @@ class TiledRedraw:
             negative_guidance_strength=self.negative_guidance_strength,
             negative_guidance_steps=self.negative_guidance_steps,
         )
-        decoded = self.pipe.vae_decode(samples)
+        decoded = (
+            self.pipe.vae_decode(samples)
+            if self.vae_degrid
+            else self.pipe.vae_decode(samples, degrid=False)
+        )
         def composite(item):
             i, image = item
             tile_sampled = tensor_to_pil(decoded, i)
@@ -325,6 +335,8 @@ def run_tiled_redraw(
     negative_cond: Tensor | None = None,
     negative_guidance_strength: float = 0.0,
     negative_guidance_steps: int = 5,
+    vae_degrid: bool = True,
+    upscale_degrid: bool = True,
 ) -> Tensor:
     return TiledRedraw(
         pipeline,
@@ -334,4 +346,6 @@ def run_tiled_redraw(
         negative_cond,
         negative_guidance_strength,
         negative_guidance_steps,
+        vae_degrid=vae_degrid,
+        upscale_degrid=upscale_degrid,
     ).run(image)

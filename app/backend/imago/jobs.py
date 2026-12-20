@@ -1701,17 +1701,16 @@ class JobParameters:
             try:
                 active = [entry for entry in self.loras if entry.strength]
                 if active:
-                    if selected_backend == "moss_image":
-                        for entry in active:
-                            loaders.require_moss_lora(entry.name, cfg.model_root)
-                    else:
-                        model_path = loaders.require_krea2_model(
-                            cfg.dit_model_name, cfg.model_root
+                    from .backends.registry import get_backend
+
+                    backend = get_backend(selected_backend)
+                    model_path = loaders.require_generation_model(
+                        cfg.dit_model_name, cfg.model_root
+                    )
+                    for entry in active:
+                        backend.validate_lora(
+                            entry.name, cfg.model_root, model_path=model_path,
                         )
-                        for entry in active:
-                            loaders.require_krea2_lora(
-                                entry.name, cfg.model_root, model_path=model_path,
-                            )
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
         if validate_model and self.decode_vae is not None:

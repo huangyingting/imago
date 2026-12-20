@@ -21,7 +21,7 @@ from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..memory_admission import GIB, weights_reservation
 from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
-from .base import RenderRequest, StageTimer
+from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .descriptors import Z_IMAGE_DESCRIPTOR
 from .render_planning import CompiledRender
@@ -717,6 +717,16 @@ class ZImageBackend:
             )
         return runtime
 
+    @staticmethod
+    def capabilities() -> dict[str, Any]:
+        from ..planning import Z_IMAGE_CAPABILITIES
+
+        return dict(Z_IMAGE_CAPABILITIES)
+
+    @staticmethod
+    def compile_render(cfg: Any) -> CompiledRender:
+        return compile_render(cfg)
+
     def validate_assets(self, model_root: str, bundle) -> None:
         missing = bundle.missing(model_root)
         if missing:
@@ -724,6 +734,16 @@ class ZImageBackend:
             raise FileNotFoundError(
                 f"Z-Image bundle {bundle.bundle_id!r} is incomplete: missing {detail}"
             )
+
+    def validate_lora(
+        self,
+        name: str,
+        model_root: str,
+        *,
+        model_path: str | Path | None = None,
+    ) -> Path:
+        del name, model_root, model_path
+        raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
 
     def memory_reservation(
         self,
@@ -798,37 +818,28 @@ class ZImageBackend:
             batch_size=request.plan.intent.batch_size,
         )
 
-    def redraw(
-        self,
-        runtime: ZImageRuntime,
-        image: Tensor,
-        conditioning: Any,
-        negative: Any,
-        upscale_model: Any,
-        params: TiledRedrawParams,
-        *,
-        negative_guidance_strength: float,
-        negative_guidance_steps: int,
-    ) -> Tensor:
-        del negative, negative_guidance_strength, negative_guidance_steps
+    def redraw(self, runtime: ZImageRuntime, request: RedrawRequest) -> Tensor:
+        image = request.image
+        params = request.params
         _, src_h, src_w, _ = image.shape
         target_w = max(16, int(round((src_w * float(params.upscale_by)) / 16.0)) * 16)
         target_h = max(16, int(round((src_h * float(params.upscale_by)) / 16.0)) * 16)
         prepared = image
         if target_w != src_w or target_h != src_h:
-            if upscale_model is not None:
+            if request.upscale_model is not None:
                 prepared = upscale.upscale_with_model(
-                    upscale_model,
+                    request.upscale_model,
                     prepared,
                     device=runtime.models.device,
                     output_size=(target_w, target_h),
+                    **({} if request.upscale_degrid else {"degrid": False}),
                 )
             else:
                 prepared = image_ops.resize_bhwc(prepared, "lanczos", target_w, target_h)
         prompt_embeds = (
-            conditioning
-            if isinstance(conditioning, list)
-            else runtime.encode_prompt(str(conditioning or ""))
+            request.conditioning
+            if isinstance(request.conditioning, list)
+            else runtime.encode_prompt(str(request.conditioning or ""))
         )
         return runtime.refine_image(
             prepared,

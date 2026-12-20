@@ -463,7 +463,7 @@ def multimodal_position_ids(
     return positions.unsqueeze(1)
 
 
-class Krea2TextEncoder(torch.nn.Module):
+class Qwen3VLTextEncoder(torch.nn.Module):
     def __init__(self, checkpoint: str, device="cuda", dtype=torch.bfloat16,
                  tap_layers=KREA2_TAP_LAYERS, keep_loaded: bool = True,
                  fp8_backend: str = "auto", int8_backend: str = "auto",
@@ -1560,3 +1560,6 @@ class Krea2TextEncoder(torch.nn.Module):
         if not text:
             raise RuntimeError("Qwen returned an empty expanded prompt")
         return text
+
+
+Krea2TextEncoder = Qwen3VLTextEncoder

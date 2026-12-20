@@ -10,8 +10,7 @@ import {
   SAMPLERS,
   SCHEDULERS,
   clampSteps,
-  isMossModel,
-  isMossDmdModel,
+  resolveBackendCapabilities,
   type GenerationField,
   type GenerationFormValues,
 } from "../../../lib/generation";
@@ -42,8 +41,9 @@ export function GenerationControls({
   onVariationChange, onRandomizeSeed, onBlur, errorFor, framing, text: c,
 }: Props) {
   const backend = options?.model_backends?.[values.model];
-  const moss = backend ? backend.family === "moss_image" : isMossModel(values.model);
-  const dmd = backend ? backend.variant === "dmd" : isMossDmdModel(values.model);
+  const caps = resolveBackendCapabilities(values.model, backend);
+  const moss = caps.isMoss;
+  const dmd = caps.isMossDmd;
   const policy = backend?.composer;
   const workflowOptions = policy?.workflows ?? (moss && !dmd ? [
     { id: "standard", label: "Standard (25 steps)", description: "", steps: 25, sampler: "er_sde" as const, scheduler: "beta" as const, fixed_steps: false },
@@ -61,17 +61,12 @@ export function GenerationControls({
   const fixedSteps = workflow?.fixed_steps
     ? workflow.steps
     : (policy ? policy.fixed_steps : backend ? backend.fixed_steps : dmd ? 8 : undefined);
-  const fullStepRange = policy ? policy.steps_max > MAX_COMPOSER_STEPS : backend
-    ? !backend.capabilities.includes("denoise.fast-4") : moss;
-  const fastAvailable = backend
-    ? backend.capabilities.includes("denoise.fast-4")
-    : !moss;
-  const exploreAvailable = backend
-    ? backend.capabilities.includes("denoise.explore-8")
-    : !moss;
-  const cfgAvailable = backend ? backend.guidance_modes.includes("cfg") : !dmd;
-  const decodeVaeAvailable = backend ? backend.backend_params.includes("decode_vae") : !moss;
-  const vaeDegridAvailable = backend ? backend.backend_params.includes("vae_degrid") : !moss;
+  const fullStepRange = caps.usesFullStepRange;
+  const fastAvailable = caps.supportsFast;
+  const exploreAvailable = caps.supportsExplore;
+  const cfgAvailable = caps.supportsCfg;
+  const decodeVaeAvailable = caps.supportsDecodeVae;
+  const vaeDegridAvailable = caps.supportsVaeDegrid;
   const samplers = workflow?.fixed_steps && workflow.sampler ? [workflow.sampler] : backend?.samplers ?? (moss ? ["er_sde", "euler"] : SAMPLERS);
   const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? (moss ? ["beta", "simple", "moss"] : SCHEDULERS.filter((scheduler) => scheduler !== "moss"));
   const effectiveSampler = samplers.includes(values.sampler) ? values.sampler : (samplers[0] ?? values.sampler);

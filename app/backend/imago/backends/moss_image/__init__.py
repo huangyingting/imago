@@ -15,13 +15,13 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import Tensor, nn
 
-from ... import accel, performance
+from ... import accel, loaders, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
 from ...memory_admission import GIB, weights_reservation
 from ...moss_profiles import moss_profile
 from ...residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
-from ..base import RenderRequest, StageTimer
+from ..base import RedrawRequest, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
 from ..descriptors import MOSS_IMAGE_DESCRIPTOR, MOSS_IMAGE_DMD_DESCRIPTOR
 
@@ -787,6 +787,7 @@ class MossRuntime:
         seed: int = 0,
         sampler: str = "er_sde",
         scheduler: str = "beta",
+        upscale_degrid: bool = True,
     ) -> Tensor:
         """Refine BHWC [0, 1] RGB image via whole-frame 2K MOSS img2img (or cosine-feathered tiles above ~4.7 MP)."""
         from ... import upscale as upscale_mod
@@ -803,6 +804,7 @@ class MossRuntime:
                 image,
                 device=self.models.device,
                 output_size=(target_w, target_h),
+                **({} if upscale_degrid else {"degrid": False}),
             )
         elif target_w != w0 or target_h != h0:
             scaled = torch.nn.functional.interpolate(
@@ -1021,10 +1023,34 @@ class MossBackend:
         self._lock = threading.RLock()
 
     @staticmethod
+    def capabilities() -> dict[str, Any]:
+        from ...planning import MOSS_IMAGE_CAPABILITIES
+
+        return dict(MOSS_IMAGE_CAPABILITIES)
+
+    @staticmethod
+    def compile_render(cfg: Any) -> Any:
+        from .planning import compile_render
+
+        return compile_render(cfg)
+
+    @staticmethod
     def validate_assets(model_root, bundle):
         from .assets import validate_assets
 
         validate_assets(model_root, bundle)
+
+    def validate_lora(
+        self,
+        name: str,
+        model_root: str,
+        *,
+        model_path: str | Path | None = None,
+    ) -> Path:
+        del model_path
+        if self.descriptor.variant == "dmd":
+            raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
+        return Path(loaders.require_moss_lora(name, model_root))
 
     def generation_metadata(self, cfg, plan=None):
         model = plan.render.foundation.model if plan is not None else cfg.dit_model_name
@@ -1143,7 +1169,16 @@ class MossBackend:
             assets=tuple((role, getattr(models, role).name) for role in ("dit", "text_encoder", "vae")),
         )
 
-    def runtime(self, environment, plan):
+    def runtime(self, cfg_or_env, plan=None):
+        environment = (
+            cfg_or_env
+            if isinstance(cfg_or_env, RuntimeEnvironment)
+            else RuntimeEnvironment.from_config(cfg_or_env)
+        )
+        if plan is None:
+            from ...planning import resolve_execution_plan
+
+            plan = resolve_execution_plan(cfg_or_env)
         models = model_config(environment, plan)
         with self._lock:
             if self._runtime is None or self._models != models:
@@ -1243,7 +1278,12 @@ class MossBackend:
     def conditioning_runtime(self, environment):
         raise NotImplementedError("MOSS conditioning requires a render plan")
 
-    def isolated_runtime(self, environment, plan):
+    def isolated_runtime(self, cfg_or_env, plan):
+        environment = (
+            cfg_or_env
+            if isinstance(cfg_or_env, RuntimeEnvironment)
+            else RuntimeEnvironment.from_config(cfg_or_env)
+        )
         return self.runtime_factory(model_config(environment, plan))
 
     def prepare_render(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> MossRenderSession:
@@ -1255,8 +1295,9 @@ class MossBackend:
         say(f"[1/8] encoding prompt with Qwen3.5 ({self.descriptor.display_name})")
         # Accelerate's meta-initialization hooks are process-global: never prefetch DiT here.
         with stage("text_encode"):
-            positive = runtime.encode(request.prompt)
-            negative = runtime.encode(request.inputs.negative_prompt) if denoise.cfg != 1 else None
+            encode_fn = getattr(runtime, "encode_prompt", None) or runtime.encode
+            positive = encode_fn(request.prompt)
+            negative = encode_fn(request.inputs.negative_prompt) if denoise.cfg != 1 else None
         return MossRenderSession(
             runtime=runtime,
             conditioning=positive,
@@ -1276,29 +1317,15 @@ class MossBackend:
             split_stages=getattr(type(runtime), "sample", None) is MossRuntime.sample,
         )
 
-    def refiner(self, session):
-        raise NotImplementedError("MOSS uses backend.redraw() for image refinement")
-
-    def redraw(
-        self,
-        runtime,
-        image: Tensor,
-        conditioning: Tensor,
-        negative: Tensor | None,
-        upscale_model,
-        params,
-        *,
-        negative_guidance_strength: float = 0.0,
-        negative_guidance_steps: int = 5,
-    ) -> Tensor:
-        del negative_guidance_strength, negative_guidance_steps
+    def redraw(self, runtime, request: RedrawRequest) -> Tensor:
         if self.descriptor.variant == "dmd":
             raise ValueError("MOSS DMD does not support tiled redraw")
+        params = request.params
         return runtime.refine_image(
-            image,
-            conditioning,
-            negative,
-            upscale_model=upscale_model,
+            request.image,
+            request.conditioning,
+            request.negative,
+            upscale_model=request.upscale_model,
             upscale_by=params.upscale_by,
             steps=params.steps,
             denoise=params.denoise,
@@ -1306,6 +1333,7 @@ class MossBackend:
             seed=params.seed,
             sampler=params.sampler_name,
             scheduler=params.scheduler,
+            **({} if request.upscale_degrid else {"upscale_degrid": False}),
         )
 
     def release(self):
@@ -1321,3 +1349,15 @@ class MossBackend:
 
 class MossDmdBackend(MossBackend):
     descriptor = MOSS_IMAGE_DMD_DESCRIPTOR
+
+    @staticmethod
+    def capabilities() -> dict[str, Any]:
+        from ...planning import MOSS_IMAGE_DMD_CAPABILITIES
+
+        return dict(MOSS_IMAGE_DMD_CAPABILITIES)
+
+    @staticmethod
+    def compile_render(cfg: Any) -> Any:
+        from .planning import compile_dmd_render
+
+        return compile_dmd_render(cfg)

@@ -25,10 +25,10 @@ from ..models.qwen_image21 import (
     process_latent_in,
     process_latent_out,
 )
-from ..models.text_encoder import Krea2TextEncoder, QWEN3VL_8B_CONFIG
+from ..models.text_encoder import QWEN3VL_8B_CONFIG, Qwen3VLTextEncoder
 from ..models.vae import suppress_vae_nyquist_grid
 from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
-from .base import RenderRequest, StageTimer
+from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .descriptors import QWEN_IMAGE_DESCRIPTOR
 from .render_planning import CompiledRender
@@ -278,7 +278,7 @@ class QwenImageRuntime:
     def __init__(self, models: QwenImageModels):
         self.models = models
         self._dit: QwenImage21Transformer2DModel | None = None
-        self._text_encoder: Krea2TextEncoder | None = None
+        self._text_encoder: Qwen3VLTextEncoder | None = None
         self._vae = None
         self._model_sampling = sampling.FlowModelSampling(shift=QWEN_IMAGE21_SHIFT)
         self._prompt_cache: OrderedDict[str, tuple[Tensor, list[int]]] = OrderedDict()
@@ -325,12 +325,12 @@ class QwenImageRuntime:
         return self._dit
 
     @property
-    def text_encoder(self) -> Krea2TextEncoder:
+    def text_encoder(self) -> Qwen3VLTextEncoder:
         if self._text_encoder is None:
             with performance.PERFORMANCE.measure(
                 "model_load", "qwen_image:text_encoder", model=self.models.text_encoder.name
             ):
-                self._text_encoder = Krea2TextEncoder(
+                self._text_encoder = Qwen3VLTextEncoder(
                     str(self.models.text_encoder),
                     device=self.models.device,
                     dtype=self.models.dtype,
@@ -382,6 +382,11 @@ class QwenImageRuntime:
         if preserve_alpha or float(rgba_bchw[:, 3].min().item()) < _OPAQUE_ALPHA_THRESHOLD:
             return torch.cat([rgb, rgba_bchw[:, 3:4]], dim=1).movedim(1, -1).contiguous()
         return rgb.movedim(1, -1).contiguous()
+
+    @torch.no_grad()
+    def encode_prompt(self, prompt: str) -> Tensor:
+        cond, _ = self.encode_conditioning(prompt)
+        return cond
 
     @torch.no_grad()
     def encode_conditioning(
@@ -497,16 +502,21 @@ class QwenImageRuntime:
     def refine_image(
         self,
         image: Tensor,
-        prompt: str,
+        prompt: str | Tensor,
         *,
         steps: int,
         denoise: float,
         seed: int,
         sampler_name: str = "euler",
         scheduler: str = "simple",
+        degrid: bool = True,
     ) -> Tensor:
         _, full_h, full_w, channels = image.shape
-        positive, _ = self.encode_conditioning(prompt)
+        positive = (
+            prompt
+            if isinstance(prompt, Tensor)
+            else self.encode_conditioning(prompt)[0]
+        )
 
         if full_h * full_w <= _FULL_FRAME_MAX_PIXELS:
             init_latent = self.encode_vae(image)
@@ -526,7 +536,9 @@ class QwenImageRuntime:
                 init_latent=init_latent,
                 denoise=denoise,
             )
-            return self.decode_vae(samples, preserve_alpha=(channels == 4)).cpu()
+            return self.decode_vae(
+                samples, preserve_alpha=(channels == 4), degrid=degrid
+            ).cpu()
 
         tile_h = min(full_h, (_REFINE_TILE_SIZE // 32) * 32)
         tile_w = min(full_w, (_REFINE_TILE_SIZE // 32) * 32)
@@ -568,7 +580,9 @@ class QwenImageRuntime:
                     init_latent=init_latent,
                     denoise=denoise,
                 )
-                decoded = self.decode_vae(samples, preserve_alpha=(out_ch == 4))[0].to(accum_device)
+                decoded = self.decode_vae(
+                    samples, preserve_alpha=(out_ch == 4), degrid=degrid
+                )[0].to(accum_device)
                 mask = _feather_mask(
                     tile_h, tile_w, top, left, full_h, full_w, _REFINE_TILE_OVERLAP
                 ).to(accum_device)
@@ -667,6 +681,16 @@ class QwenImageBackend:
             )
         return runtime
 
+    @staticmethod
+    def capabilities() -> dict[str, Any]:
+        from ..planning import QWEN_IMAGE_CAPABILITIES
+
+        return dict(QWEN_IMAGE_CAPABILITIES)
+
+    @staticmethod
+    def compile_render(cfg: Any) -> CompiledRender:
+        return compile_render(cfg)
+
     def validate_assets(self, model_root: str, bundle) -> None:
         missing = bundle.missing(model_root)
         if missing:
@@ -674,6 +698,16 @@ class QwenImageBackend:
             raise FileNotFoundError(
                 f"Qwen Image 2.1 bundle {bundle.bundle_id!r} is incomplete: missing {detail}"
             )
+
+    def validate_lora(
+        self,
+        name: str,
+        model_root: str,
+        *,
+        model_path: str | Path | None = None,
+    ) -> Path:
+        del name, model_root, model_path
+        raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
 
     def memory_reservation(
         self,
@@ -802,42 +836,40 @@ class QwenImageBackend:
             vae_degrid=inputs.vae_degrid,
         )
 
-    def redraw(
-        self,
-        runtime: QwenImageRuntime,
-        image: Tensor,
-        conditioning: Any,
-        negative: Any,
-        upscale_model: Any,
-        params: TiledRedrawParams,
-        *,
-        negative_guidance_strength: float,
-        negative_guidance_steps: int,
-    ) -> Tensor:
-        del negative, negative_guidance_strength, negative_guidance_steps
+    def redraw(self, runtime: QwenImageRuntime, request: RedrawRequest) -> Tensor:
+        image = request.image
+        params = request.params
         _, src_h, src_w, _ = image.shape
         target_w = max(32, int(round((src_w * float(params.upscale_by)) / 32.0)) * 32)
         target_h = max(32, int(round((src_h * float(params.upscale_by)) / 32.0)) * 32)
         prepared = image
         if target_w != src_w or target_h != src_h:
-            if upscale_model is not None and prepared.shape[-1] == 3:
+            if request.upscale_model is not None and prepared.shape[-1] == 3:
                 prepared = upscale.upscale_with_model(
-                    upscale_model,
+                    request.upscale_model,
                     prepared,
                     device=runtime.models.device,
                     output_size=(target_w, target_h),
+                    **({} if request.upscale_degrid else {"degrid": False}),
                 )
             else:
                 prepared = image_ops.resize_bhwc(prepared, "lanczos", target_w, target_h)
-        prompt_text = str(conditioning or "") if not isinstance(conditioning, Tensor) else ""
+        conditioning: str | Tensor = (
+            request.prompt
+            if request.prompt
+            else request.conditioning
+            if isinstance(request.conditioning, Tensor)
+            else str(request.conditioning or "")
+        )
         return runtime.refine_image(
             prepared,
-            prompt_text,
+            conditioning,
             steps=params.steps,
             denoise=params.denoise,
             seed=params.seed,
             sampler_name=params.sampler_name if params.sampler_name in QWEN_IMAGE_DESCRIPTOR.samplers else "euler",
             scheduler=params.scheduler if params.scheduler in QWEN_IMAGE_DESCRIPTOR.schedulers else "simple",
+            degrid=request.vae_degrid,
         )
 
     def release(self) -> None:

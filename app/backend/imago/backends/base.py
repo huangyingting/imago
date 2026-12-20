@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol, runtime_checkable
 
 from torch import Tensor
@@ -120,9 +121,10 @@ class RefineDefaults:
     large_canvas_upscale_by: float = 1.0
     large_canvas_threshold: int = 1536
     color_match: bool = True
+    default_cfg: float | None = None
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        payload = {
             "steps": self.steps,
             "denoise": self.denoise,
             "sampler": self.sampler,
@@ -132,6 +134,9 @@ class RefineDefaults:
             "large_canvas_threshold": self.large_canvas_threshold,
             "color_match": self.color_match,
         }
+        if self.default_cfg is not None:
+            payload["default_cfg"] = self.default_cfg
+        return payload
 
 
 @dataclass(frozen=True)
@@ -290,6 +295,39 @@ class RenderRequest:
     inputs: RenderInputs = field(default_factory=RenderInputs)
 
 
+@dataclass(frozen=True)
+class RedrawRequest:
+    """Typed refinement/redraw input shared across every model backend."""
+
+    image: Tensor
+    conditioning: Any
+    negative: Any
+    upscale_model: Any
+    params: TiledRedrawParams
+    prompt: str = ""
+    negative_guidance_strength: float = 0.0
+    negative_guidance_steps: int = 5
+    vae_degrid: bool = True
+    upscale_degrid: bool = True
+
+
+@runtime_checkable
+class ModelRuntime(Protocol):
+    """Uniform runtime contract shared by every model family."""
+
+    def encode_prompt(self, prompt: str) -> Any:
+        """Encode a literal text prompt into backend-specific conditioning."""
+
+    def component_bytes(self, role: str) -> int:
+        """Return currently resident byte footprint of ``role``."""
+
+    def release_component(self, role: str) -> None:
+        """Evict a single resident component (``dit``, ``text_encoder``, ``vae``)."""
+
+    def release(self) -> None:
+        """Release all weights and caches held by this runtime."""
+
+
 @runtime_checkable
 class RenderSession(Protocol):
     """Encoded conditioning that can render several seeds without re-encoding."""
@@ -305,9 +343,27 @@ class RenderSession(Protocol):
 
 @runtime_checkable
 class ModelBackend(Protocol):
-    """One model family's runtime adapter."""
+    """One model family's unified runtime and planning adapter."""
 
     descriptor: BackendDescriptor
+
+    def capabilities(self) -> dict[str, Any]:
+        """Return capability contracts owned by this backend."""
+
+    def compile_render(self, cfg: Any) -> Any:
+        """Compile ``cfg`` into a backend-owned ``CompiledRender``."""
+
+    def validate_assets(self, model_root: str, bundle: Any) -> None:
+        """Verify that every required file for ``bundle`` is installed."""
+
+    def validate_lora(
+        self,
+        name: str,
+        model_root: str,
+        *,
+        model_path: str | Path | None = None,
+    ) -> Path:
+        """Validate a LoRA reference against this backend's compatibility rules."""
 
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Any:
         """Return the cached resident runtime for ``plan``'s foundation."""
@@ -340,9 +396,7 @@ class RenderStages(Protocol):
 
 @runtime_checkable
 class RedrawBackend(Protocol):
-    def redraw(self, runtime: Any, image: Tensor, conditioning: Any, negative: Any,
-               upscale_model: Any, params: TiledRedrawParams, *, negative_guidance_strength: float,
-               negative_guidance_steps: int) -> Tensor: ...
+    def redraw(self, runtime: Any, request: RedrawRequest) -> Tensor: ...
 
 
 @runtime_checkable
