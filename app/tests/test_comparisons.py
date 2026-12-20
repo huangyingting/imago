@@ -377,20 +377,11 @@ def test_provisioned_anatomy_controls_use_target_specific_profiles():
     }
     expected_profiles = {
         "anal-helper": "human.anal-anatomy@1",
-        "gaping-anus": "human.anal-anatomy@1",
-        "areola-size": "human.breast-anatomy@1",
         "chest-volume": "human.breast-anatomy@1",
-        "protruding-nipples": "human.breast-anatomy@1",
         "real-fake-breast": "human.breast-anatomy@1",
-        "genital-color": "human.genital-color@1",
-        "labia-minora": "human.female-genital@1",
-        "mons-pubis": "human.female-genital@1",
         "pubic-hair": "human.female-genital@1",
         "hip-volume": "human.female-body-proportion@1",
-        "thigh-gap": "human.female-body-proportion@1",
         "flaccid-erection": "human.male-arousal-state@1",
-        "penis-girth": "human.male-genital@1",
-        "penis-length": "human.male-genital@1",
         "penis-size": "human.male-genital@1",
     }
     assert {

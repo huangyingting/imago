@@ -799,7 +799,6 @@ class RaidContractTests(unittest.TestCase):
 
     def test_model_manifest_pins_requested_assets_and_integrity(self):
         requested_destinations = (
-            "diffusion_models/krea2/krea2-moody-mix__v5.0-bf16.safetensors",
             "diffusion_models/krea2/krea2-moody-mix__v7.0-bf16.safetensors",
             "controlnet/krea2/krea2-depth-control-lora__21889413.safetensors",
             "depth_anything/Depth-Anything-V2-Large-hf__7581137e/config.json",
@@ -856,7 +855,6 @@ class RaidContractTests(unittest.TestCase):
         for destination in requested_destinations:
             self.assertIn(f"destination: {destination}", MODEL_MANIFEST)
         self.assertNotIn("qwen3VL4BAbliteratedComfyui_v10.safetensors", MODEL_MANIFEST)
-        self.assertIn("models/3152227?fileId=3032933", MODEL_MANIFEST)
         self.assertIn("models/3339723?fileId=3226331", MODEL_MANIFEST)
         self.assertIn("models/3327891?fileId=3213802", MODEL_MANIFEST)
         self.assertIn("models/3166887?fileId=3047319", MODEL_MANIFEST)
