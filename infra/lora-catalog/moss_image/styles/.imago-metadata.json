@@ -115,6 +115,42 @@
           "guidance": "建议强度 0.5 至 0.8，营造柔和自然光影与细腻肖像氛围。"
         }
       }
+    },
+    {
+      "id": "moss-mysticxxx",
+      "trigger_words": [],
+      "guidance": "Use strength 0.7 to 1.0 for adult anatomy and pose fidelity on MOSS-Image with near-zero face or color drift.",
+      "source": {
+        "url": "https://civitai.com/models/3015391?modelVersionId=3422843",
+        "sha256": "e53282721e0217804a16be0f3d761138509d0a73614bf907745a8fd23cd35e00",
+        "original_filename": "MysticXXX-Moss-V1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Mystic XXX（MOSS）",
+          "description": "适用于 MOSS-Image 的成人人体细节与姿势增强风格，几乎无偏色与脸型变化。",
+          "category": "敏感摄影",
+          "guidance": "无需触发词，建议强度 0.7 至 1.0，仅用于明确成人工作流。"
+        }
+      }
+    },
+    {
+      "id": "moss-better-nudes",
+      "trigger_words": [],
+      "guidance": "Use strength 0.6 to 1.0 for face-masked body detail enhancement on MOSS-Image without altering facial identity.",
+      "source": {
+        "url": "https://civitai.com/models/3008073?modelVersionId=3453190",
+        "sha256": "f8ec267052dfe73cedbe32f2d7a1a12c14b0fe85e28f7a5b9164136e54121346",
+        "original_filename": "moss_pussy_lora_v3.0.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Better Nudes v3（MOSS）",
+          "description": "适用于 MOSS-Image 的去脸化人体细节增强适配器，保留底模面部特征。",
+          "category": "敏感摄影",
+          "guidance": "无需触发词，建议强度 0.6 至 1.0，仅用于明确成人工作流。"
+        }
+      }
     }
   ]
 }
