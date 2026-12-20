@@ -43,26 +43,6 @@
       }
     },
     {
-      "id": "areola-size",
-      "trigger_words": [],
-      "guidance": "Negative values: Smaller; positive values: Larger; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2554618?modelVersionId=3120387",
-        "sha256": "894ddeb7e2eb2ed13beb848dade508b4dca53854f9e90c59173a9d6a275f4547",
-        "original_filename": "areola_size_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "乳晕大小",
-          "description": "乳晕大小控制。",
-          "category": "女性",
-          "guidance": "负值：更小；正值：更大；0：关闭。",
-          "low_label": "更小",
-          "high_label": "更大"
-        }
-      }
-    },
-    {
       "id": "ethnicity",
       "trigger_words": [],
       "guidance": "Negative values: Asian; positive values: Caucasian; 0: off.",
@@ -123,73 +103,6 @@
       }
     },
     {
-      "id": "eyebrow",
-      "trigger_words": [
-        "eyebrow"
-      ],
-      "guidance": "Negative values: Thinner; positive values: Fuller; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2785065?modelVersionId=3137806",
-        "sha256": "891aa525e5e97bcde6a14b121eb26e21ba970cd3e3faa5774267f0aae8471ff4",
-        "original_filename": "eyebrow_krea2_loraholic.safetensors"
-      },
-      "trigger_policy": "optional",
-      "translations": {
-        "zh-CN": {
-          "label": "眉毛",
-          "description": "眉毛控制。",
-          "category": "女性",
-          "guidance": "负值：更细；正值：更浓密；0：关闭。",
-          "low_label": "更细",
-          "high_label": "更浓密"
-        }
-      }
-    },
-    {
-      "id": "gaping-anus",
-      "trigger_words": [
-        "gaping anus",
-        "g4pe"
-      ],
-      "guidance": "Positive values: Stronger; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2738669?modelVersionId=3079720",
-        "sha256": "ddc29e8ba0e7c9b51ce7fcfd23da35b56e53689bd1b3c8e141cc00dd616b3a89",
-        "original_filename": "gape_kear2_loraholic.safetensors"
-      },
-      "trigger_policy": "required_one",
-      "translations": {
-        "zh-CN": {
-          "label": "肛门扩张",
-          "description": "肛门扩张控制。",
-          "category": "女性",
-          "guidance": "正值：更强；0：关闭。",
-          "low_label": "关闭",
-          "high_label": "更强"
-        }
-      }
-    },
-    {
-      "id": "genital-color",
-      "trigger_words": [],
-      "guidance": "Negative values: Less color; positive values: More color; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2825933?modelVersionId=3188207",
-        "sha256": "4c857a0de0a692e42947c742722537e4baca31a102093d6d7336463b39beb9b5",
-        "original_filename": "genital_color_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "生殖器颜色",
-          "description": "生殖器颜色控制。",
-          "category": "全局",
-          "guidance": "负值：颜色更淡；正值：颜色更浓；0：关闭。",
-          "low_label": "颜色更淡",
-          "high_label": "颜色更浓"
-        }
-      }
-    },
-    {
       "id": "hair-length",
       "trigger_words": [],
       "guidance": "Negative values: Shorter; positive values: Longer; 0: off.",
@@ -226,26 +139,6 @@
           "guidance": "负值：更贴；正值：更浓密；0：关闭。",
           "low_label": "更贴",
           "high_label": "更浓密"
-        }
-      }
-    },
-    {
-      "id": "head-size",
-      "trigger_words": [],
-      "guidance": "Negative values: Smaller; positive values: Larger; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2785479?modelVersionId=3138325",
-        "sha256": "177e12275c881fec9a4aa3bf6b8592ef0e6e7f201d942db0537a3f176744ffd1",
-        "original_filename": "head_size_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "头部大小",
-          "description": "头部大小控制。",
-          "category": "全局",
-          "guidance": "负值：更小；正值：更大；0：关闭。",
-          "low_label": "更小",
-          "high_label": "更大"
         }
       }
     },
@@ -290,66 +183,6 @@
       }
     },
     {
-      "id": "labia-minora",
-      "trigger_words": [],
-      "guidance": "Negative values: Less; positive values: More; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2811308?modelVersionId=3170393",
-        "sha256": "99f04c0c10c4127048206b98e085e47b93de4f62767af164542f650e03fe6733",
-        "original_filename": "labia_minora_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "小阴唇",
-          "description": "小阴唇控制。",
-          "category": "女性",
-          "guidance": "负值：更少；正值：更多；0：关闭。",
-          "low_label": "更少",
-          "high_label": "更多"
-        }
-      }
-    },
-    {
-      "id": "monolid",
-      "trigger_words": [],
-      "guidance": "Negative values: Less; positive values: More; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2729907?modelVersionId=3068870",
-        "sha256": "07c510f78317291cc08cfa4dff0321edf8e29388ec7ed457bcd51d32655e3d32",
-        "original_filename": "monolid_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "单眼皮",
-          "description": "单眼皮控制。",
-          "category": "全局",
-          "guidance": "负值：更少；正值：更多；0：关闭。",
-          "low_label": "更少",
-          "high_label": "更多"
-        }
-      }
-    },
-    {
-      "id": "mons-pubis",
-      "trigger_words": [],
-      "guidance": "Negative values: Less; positive values: More; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2809785?modelVersionId=3168548",
-        "sha256": "e9f36e046f8eb44cdff693716a97e098d8814caf5e6330792cbb1613608160a0",
-        "original_filename": "mons_pubis_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "阴阜",
-          "description": "阴阜控制。",
-          "category": "女性",
-          "guidance": "负值：更少；正值：更多；0：关闭。",
-          "low_label": "更少",
-          "high_label": "更多"
-        }
-      }
-    },
-    {
       "id": "real-fake-breast",
       "trigger_words": [],
       "guidance": "Negative values: Natural; positive values: Augmented; 0: off.",
@@ -366,26 +199,6 @@
           "guidance": "负值：自然；正值：隆胸；0：关闭。",
           "low_label": "自然",
           "high_label": "隆胸"
-        }
-      }
-    },
-    {
-      "id": "protruding-nipples",
-      "trigger_words": [],
-      "guidance": "Negative values: Less; positive values: More; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2554559?modelVersionId=3191856",
-        "sha256": "395312cd80224462b051df9be2d2c9ba95e9d388d60f6ef7dcd073db9418b10b",
-        "original_filename": "nipples_protruding_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "乳头突出",
-          "description": "乳头突出控制。",
-          "category": "女性",
-          "guidance": "负值：更少；正值：更多；0：关闭。",
-          "low_label": "更少",
-          "high_label": "更多"
         }
       }
     },
@@ -410,26 +223,6 @@
       }
     },
     {
-      "id": "skin-detail",
-      "trigger_words": [],
-      "guidance": "Positive values: More detail; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2682644?modelVersionId=3097834",
-        "sha256": "9c8537c435fade7e2251c817d5d66512af0203a1496161a4d9e65af05874148b",
-        "original_filename": "skindetails_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "皮肤细节",
-          "description": "皮肤细节控制。",
-          "category": "全局",
-          "guidance": "正值：更多细节；0：关闭。",
-          "low_label": "关闭",
-          "high_label": "更多细节"
-        }
-      }
-    },
-    {
       "id": "skin-tone",
       "trigger_words": [],
       "guidance": "Negative values: Lighter; positive values: Darker; 0: off.",
@@ -450,26 +243,6 @@
       }
     },
     {
-      "id": "thigh-gap",
-      "trigger_words": [],
-      "guidance": "Negative values: Smaller; positive values: Larger; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2793083?modelVersionId=3147851",
-        "sha256": "f2b67aff7583375cacd4f45d23edf9b485d485981241d33bc3287d09925f0b83",
-        "original_filename": "thigh_gap_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "大腿间距",
-          "description": "大腿间距控制。",
-          "category": "女性",
-          "guidance": "负值：更小；正值：更大；0：关闭。",
-          "low_label": "更小",
-          "high_label": "更大"
-        }
-      }
-    },
-    {
       "id": "flaccid-erection",
       "trigger_words": [],
       "guidance": "Negative values: Flaccid; positive values: Erect; 0: off.",
@@ -486,46 +259,6 @@
           "guidance": "负值：疲软；正值：勃起；0：关闭。",
           "low_label": "疲软",
           "high_label": "勃起"
-        }
-      }
-    },
-    {
-      "id": "penis-girth",
-      "trigger_words": [],
-      "guidance": "Negative values: Thinner; positive values: Thicker; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2788500?modelVersionId=3142123",
-        "sha256": "ef5139b749e1a30e2d6869dd26d8287a8f3d7e615c750ad34154c24c8edd6f34",
-        "original_filename": "penis_girth_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "阴茎粗细",
-          "description": "阴茎粗细控制。",
-          "category": "男性",
-          "guidance": "负值：更细；正值：更粗；0：关闭。",
-          "low_label": "更细",
-          "high_label": "更粗"
-        }
-      }
-    },
-    {
-      "id": "penis-length",
-      "trigger_words": [],
-      "guidance": "Negative values: Shorter; positive values: Longer; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2801352?modelVersionId=3158148",
-        "sha256": "9cd30faa5205db5bcde02d81788cc4e08decc0959f5b59d41e242026eb90f9fb",
-        "original_filename": "penis_length_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "阴茎长度",
-          "description": "阴茎长度控制。",
-          "category": "男性",
-          "guidance": "负值：更短；正值：更长；0：关闭。",
-          "low_label": "更短",
-          "high_label": "更长"
         }
       }
     },

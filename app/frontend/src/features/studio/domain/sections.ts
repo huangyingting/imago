@@ -12,8 +12,6 @@ export const STUDIO_SETTINGS_SECTIONS = [
   },
   { group: "style", id: "settings-style", fields: ["loras"] },
   { group: "character", id: "settings-character", fields: ["loras"] },
-  { group: "human", id: "settings-human", fields: ["loras"] },
-  { group: "image", id: "settings-image", fields: ["loras"] },
   { group: "negative", id: "settings-negative", fields: ["negativePrompt", "negativeGuidanceStrength", "negativeGuidanceSteps"] },
   { group: "checks", id: "settings-checks", fields: ["anatomyReview", "identity"] },
   {

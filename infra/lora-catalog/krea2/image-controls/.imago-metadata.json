@@ -43,26 +43,6 @@
       }
     },
     {
-      "id": "zoom",
-      "trigger_words": [],
-      "guidance": "Negative values: Wider; positive values: Closer; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2717832?modelVersionId=3153611",
-        "sha256": "65404882e6c41d23219bac2894a0916d4b02fd61d6a16ff25174258ca1f6f1dc",
-        "original_filename": "zoom_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "镜头远近",
-          "description": "镜头远近控制。",
-          "category": "取景与构图",
-          "guidance": "负值：更远；正值：更近；0：关闭。",
-          "low_label": "更远",
-          "high_label": "更近"
-        }
-      }
-    },
-    {
       "id": "brightness",
       "trigger_words": [],
       "guidance": "Negative values: Brighter; positive values: Darker; 0: off.",
@@ -99,26 +79,6 @@
           "guidance": "负值：更冷；正值：更暖；0：关闭。",
           "low_label": "更冷",
           "high_label": "更暖"
-        }
-      }
-    },
-    {
-      "id": "light",
-      "trigger_words": [],
-      "guidance": "Negative values: Brighter; positive values: Darker; 0: off.",
-      "source": {
-        "url": "https://civitai.com/models/2764018?modelVersionId=3110877",
-        "sha256": "06b87c2c7d5a42edf76af64e646145a88efd611c262f41220fbbed9a96dc5e97",
-        "original_filename": "light_krea2_loraholic.safetensors"
-      },
-      "translations": {
-        "zh-CN": {
-          "label": "光线",
-          "description": "光线控制。",
-          "category": "光线与色彩",
-          "guidance": "负值：更亮；正值：更暗；0：关闭。",
-          "low_label": "更亮",
-          "high_label": "更暗"
         }
       }
     },

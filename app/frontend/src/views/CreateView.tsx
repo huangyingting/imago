@@ -47,10 +47,9 @@ import {
   createLocalizedLoraCatalog,
   loraTriggerBuckets,
 } from "../features/studio/conditioning/catalog";
-import { SemanticControlGroupList } from "../features/studio/conditioning/SemanticControlGroupList";
 import {
+  initialStackStrength,
   selectCharacterInStack,
-  setSemanticStrengthInStack,
 } from "../features/studio/conditioning/stack";
 import {
   initialLoraTriggers,
@@ -1677,49 +1676,19 @@ function CreateViewComponent({
   const {
     itemsByPath: semanticItemsByPath,
     characterItems,
-    controlItems,
-    imageControlItems,
-    styleItems,
+    stackableItems,
     characterPaths,
-    imageControlPaths,
-    humanControlPaths,
-    controlPaths,
-    stylePaths,
-    controlGroups,
-    imageControlGroups,
   } = loraCatalog;
   const selectedCharacter =
     stack.find((entry) => characterPaths.has(entry.name)) ?? null;
   const styleStack = stack.filter(
-    (entry) =>
-      stylePaths.has(entry.name) ||
-      (!characterPaths.has(entry.name) && !controlPaths.has(entry.name)),
+    (entry) => !characterPaths.has(entry.name),
   );
   const activeStyleItems = styleReferenceEnabled
-    ? styleItems.filter((item) =>
+    ? stackableItems.filter((item) =>
       styleReferenceCompatiblePaths.has(item.path)
     )
-    : styleItems;
-  const activeControlGroups = styleReferenceEnabled
-    ? controlGroups
-      .map((group) => ({
-        ...group,
-        items: group.items.filter((item) =>
-          styleReferenceCompatiblePaths.has(item.path)
-        ),
-      }))
-      .filter((group) => group.items.length > 0)
-    : controlGroups;
-  const activeImageControlGroups = styleReferenceEnabled
-    ? imageControlGroups
-      .map((group) => ({
-        ...group,
-        items: group.items.filter((item) =>
-          styleReferenceCompatiblePaths.has(item.path)
-        ),
-      }))
-      .filter((group) => group.items.length > 0)
-    : imageControlGroups;
+    : stackableItems;
   const unusedStyles = activeStyleItems.filter(
     (item) => !stack.some((entry) => entry.name === item.path),
   );
@@ -1749,16 +1718,6 @@ function CreateViewComponent({
     const selected = characterItems.find((item) => item.path === path);
     setLoras((current) =>
       selectCharacterInStack(current, selected, characterPaths),
-    );
-  };
-
-  const setSemanticStrength = (item: LoraCollectionItem, strength: number) => {
-    setLoras((current) =>
-      setSemanticStrengthInStack(current, item, strength, {
-        characterPaths,
-        humanControlPaths,
-        imageControlPaths,
-      }),
     );
   };
 
@@ -1873,7 +1832,7 @@ function CreateViewComponent({
         canvas: "prompt",
         allowed_families: ["krea2", "moss_image", "qwen_image", "z_image"],
         models: options.models ?? [],
-        sections: ["generation", "style", "character", "human", "image", "negative", "checks", "upscale", "finishing", "delivery"],
+        sections: ["generation", "style", "character", "negative", "checks", "upscale", "finishing", "delivery"],
         edit_mode: null,
         max_references: 0,
         prompt_optional: false,
@@ -1901,7 +1860,7 @@ function CreateViewComponent({
         canvas: "guidance-references",
         allowed_families: ["krea2"],
         models: guidanceModels.length > 0 ? guidanceModels : (options.models ?? []),
-        sections: ["generation", "style", "character", "human", "image", "negative", "checks", "upscale", "finishing", "delivery"],
+        sections: ["generation", "style", "character", "negative", "checks", "upscale", "finishing", "delivery"],
         edit_mode: null,
         max_references: 2,
         prompt_optional: false,
@@ -2900,30 +2859,6 @@ function CreateViewComponent({
   const characterHint =
     loraMetadataHint(selectedCharacterItem, locale) ??
     c("Select one named character and adjust its weight.");
-  const activeHumanControlCount = controlItems.filter((item) =>
-    stack.some((entry) => entry.name === item.path),
-  ).length;
-  const humanSummary =
-    activeHumanControlCount === 0
-      ? c("No controls")
-      : c(
-          activeHumanControlCount === 1
-            ? "{count} control"
-            : "{count} controls",
-          { count: activeHumanControlCount },
-        );
-  const activeImageControlCount = imageControlItems.filter((item) =>
-    stack.some((entry) => entry.name === item.path),
-  ).length;
-  const imageSummary =
-    activeImageControlCount === 0
-      ? c("Base image")
-      : c(
-          activeImageControlCount === 1
-            ? "{count} control"
-            : "{count} controls",
-          { count: activeImageControlCount },
-        );
   const styleSummary =
     styleStack.length === 0
       ? c("Base model")
@@ -2941,14 +2876,12 @@ function CreateViewComponent({
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
-    if (activeWorkflowId === "remove-background" && ["style", "character", "human", "image", "negative", "checks"].includes(group)) return false;
+    if (activeWorkflowId === "remove-background" && ["style", "character", "negative", "checks"].includes(group)) return false;
     if (!cfgAvailable && group === "negative") return false;
     if (group === "negative" && activeWorkflowId === "image-edit" && (Number(values.cfg) || 1) <= 1 && !values.negativePrompt.trim()) return false;
-    if (!loraControlsAvailable && ["style", "character", "human", "image"].includes(group)) return false;
+    if (!loraControlsAvailable && ["style", "character"].includes(group)) return false;
     if (!anatomyReviewAvailable && group === "checks") return false;
     if (group === "character") return characterItems.length > 0;
-    if (group === "human") return activeControlGroups.length > 0;
-    if (group === "image") return activeImageControlGroups.length > 0;
     return true;
   });
   const allVisibleSettingsOpen = visibleSettingsGroups.every((group) =>
@@ -3932,6 +3865,12 @@ function CreateViewComponent({
                                   );
                                 }}
                               />
+                              {item?.low_label && item?.high_label && (
+                                <div className="lora-row__bounds">
+                                  <span>{item.low_label}</span>
+                                  <span>{item.high_label}</span>
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -3952,7 +3891,7 @@ function CreateViewComponent({
                                     ...current,
                                     {
                                       name: selected.path,
-                                      strength: selected.default_strength,
+                                      strength: initialStackStrength(selected),
                                       triggers: initialLoraTriggers(selected),
                                     },
                                   ]);
@@ -3961,6 +3900,7 @@ function CreateViewComponent({
                               options={unusedStyles.map((item) => ({
                                 value: item.path,
                                 label: item.label,
+                                group: item.groupLabel,
                                 hint: styleOptionHint(item, locale),
                               }))}
                             />
@@ -4031,44 +3971,6 @@ function CreateViewComponent({
                         </div>
                       </Field>
                     )}
-                  </div>
-                </SettingsSection>
-              )}
-
-              {activeControlGroups.length > 0 && (
-                <SettingsSection
-                  id="settings-human"
-                  title={c("Human controls")}
-                  summary={humanSummary}
-                  open={openSettings.has("human")}
-                  onToggle={() => toggleSettings("human")}
-                >
-                  <div className="semantic-controls">
-                    <SemanticControlGroupList
-                      groups={activeControlGroups}
-                      idPrefix="human-control"
-                      stack={stack}
-                      onStrengthChange={setSemanticStrength}
-                    />
-                  </div>
-                </SettingsSection>
-              )}
-
-              {activeImageControlGroups.length > 0 && (
-                <SettingsSection
-                  id="settings-image"
-                  title={c("Image")}
-                  summary={imageSummary}
-                  open={openSettings.has("image")}
-                  onToggle={() => toggleSettings("image")}
-                >
-                  <div className="semantic-controls">
-                    <SemanticControlGroupList
-                      groups={activeImageControlGroups}
-                      idPrefix="image-control"
-                      stack={stack}
-                      onStrengthChange={setSemanticStrength}
-                    />
                   </div>
                 </SettingsSection>
               )}
