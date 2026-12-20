@@ -2333,7 +2333,7 @@ export function validateGenerationForm(
     const prefix = values.promptPrefix.trim();
     if (prefix.length > 2_048) {
       errors.promptPrefix = "Custom prefix must be at most 2,048 characters.";
-    } else if (prefix) {
+    } else {
       params.prompt_prefix = prefix;
     }
   }
@@ -2913,7 +2913,7 @@ export function validateGenerationSettings(
         restoration_strength: Number(values.restorationStrength),
         tonal_balance: values.tonalBalance,
         prompt_style: values.promptStyle || "off",
-        ...(values.promptStyle === "custom" && values.promptPrefix.trim()
+        ...(values.promptStyle === "custom"
           ? { prompt_prefix: values.promptPrefix.trim() }
           : {}),
         visual_relay_mode:

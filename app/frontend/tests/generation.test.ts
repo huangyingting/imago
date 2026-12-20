@@ -2007,4 +2007,15 @@ describe("validateGenerationSettings", () => {
     });
     expect(dmd.errors.loras).toContain("MOSS-Image-SFT");
   });
+
+  it("serializes empty custom prompt_prefix explicitly so it overrides inherited prefixes", () => {
+    const result = validateGenerationSettings({
+      ...COMPLETE_FORM,
+      promptStyle: "custom",
+      promptPrefix: "   ",
+    });
+    expect(result.errors.promptPrefix).toBeUndefined();
+    expect(result.settings?.params?.prompt_style).toBe("custom");
+    expect(result.settings?.params?.prompt_prefix).toBe("");
+  });
 });

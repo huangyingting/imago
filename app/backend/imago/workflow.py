@@ -1455,7 +1455,8 @@ def _run_structure_control_workflow(
 def run_workflow(config: WorkflowConfig | None = None,
                  progress: Callable[[str], None] | None = None, *,
                  output_writer: OutputWriter | None = None,
-                 cancel_requested: Callable[[], bool] | None = None) -> WorkflowResult:
+                 cancel_requested: Callable[[], bool] | None = None,
+                 begin_finalizing: Callable[[], bool] | None = None) -> WorkflowResult:
     """Execute one GPU workflow without racing other resident-model tasks."""
     cfg = config or WorkflowConfig()
     if cfg.edit_enabled:
@@ -1502,6 +1503,8 @@ def run_workflow(config: WorkflowConfig | None = None,
                 _release_cached_models()
                 raise
         _check_cancelled()
+        if begin_finalizing is not None and not begin_finalizing():
+            raise WorkflowCancelled("job cancelled")
     finally:
         _CANCEL_REQUESTED.reset(token)
     result = output.result
