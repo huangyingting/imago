@@ -477,6 +477,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         if profile is not None:
             selected_denoise = {
                 f"denoise.{profile.program_id}",
+                "denoise.moss-image-fast-dmd",
                 "denoise.moss-image-two-pass",
             }
             contracts = {
@@ -517,15 +518,10 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 default_sampler=profile.sampler,
                 default_scheduler=profile.scheduler,
             )
-            if profile.profile_id != "official-v2":
-                model_backend["fixed_steps"] = profile.steps
-                model_backend["resolution"] = {
-                    **model_backend["resolution"],
-                    "multiple": profile.multiple,
-                }
-                model_backend["sizes"] = megapixel_aspect_ratio_presets(
-                    profile.megapixels, profile.multiple,
-                )
+            model_backend["fixed_steps"] = profile.steps if profile.fixed_steps else None
+            model_backend["sizes"] = megapixel_aspect_ratio_presets(
+                profile.megapixels, profile.multiple,
+            )
         model_backends[model] = model_backend
     diffusion_models = sorted(
         diffusion_models,

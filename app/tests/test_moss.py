@@ -107,12 +107,11 @@ def test_moss_rejects_undeclared_shards(shared_bundle, shard):
         ({"visual_relay_mode": "fast"}, "visual relay"),
         ({"performance_mode": "fast"}, "Fast performance"),
         ({"variation_mode": "explore"}, "Explore variation"),
-        ({"run_tiled_redraw": True}, "tiled redraw"),
         ({"anatomy_review": True}, "anatomy review"),
         ({"negative_guidance_strength": 0.5}, "negative-conditioning guidance"),
         ({"decode_vae_name": "qwen.safetensors"}, "separate decode VAE"),
-        ({"sampler_name": "er_sde"}, "sampler=euler"),
-        ({"scheduler": "simple"}, "scheduler=moss"),
+        ({"sampler_name": "heun"}, "sampler must be one of"),
+        ({"scheduler": "normal"}, "scheduler must be one of"),
         ({"width": 1016}, "multiples of 16"),
     ],
 )
@@ -127,14 +126,15 @@ def test_moss_plan_and_job_defaults_are_model_specific():
     )
     validate_settings(cfg)
     plan = resolve_execution_plan(cfg)
-    assert (plan.render.denoise.steps, plan.render.denoise.cfg) == (50, 3)
+    assert (plan.render.denoise.steps, plan.render.denoise.cfg) == (25, 3)
+    assert (plan.render.denoise.sampler, plan.render.denoise.scheduler) == ("er_sde", "beta")
     assert plan.render.denoise.program_id == "moss-image"
     assert plan.render.foundation.model == MODEL_NAME
     assert plan.render.foundation.text_encoder == "qwen3.5-9b__bf16"
     assert plan.render.foundation.vae == plan.render.foundation.decode_vae == "flux2-vae__f32.safetensors"
     assert not plan.render.foundation.static_adapters
     assert "decode_vae" not in JobParameters.effective_json(cfg)
-    with pytest.raises(InvalidJobRequest, match="sampler=euler"):
+    with pytest.raises(InvalidJobRequest, match="sampler must be one of"):
         JobParameters(model=MODEL_NAME, sampler="heun").apply_recipe(
             workflow.WorkflowConfig(), "a poster",
         )
@@ -178,7 +178,7 @@ def test_dmd_family_switch_defaults_and_metadata():
     assert protocol["distillation"]["revision"] == "f95df83b5e90ae91ea412434b3f9b7f1c8c6314f"
     assert protocol["distillation"]["merged"] is False
     restored = JobParameters(model=MODEL_NAME).apply_recipe(dmd, "a poster")
-    assert (restored.steps, restored.cfg) == (50, 3)
+    assert (restored.steps, restored.cfg) == (25, 3)
     normalized, runtime, _ = normalize_settings({"params": JobParameters.effective_json(dmd)})
     assert runtime.steps == 8 and runtime.cfg == 1
     assert "decode_vae" not in normalized["params"]
@@ -240,7 +240,8 @@ def test_moss_metadata_records_actual_components_and_sampling_protocol():
     manifest = build_generation_manifest(cfg, "a poster", 1024, 1024)
     assert manifest["models"]["text_encoder"] == "qwen3.5-9b__bf16"
     assert manifest["models"]["decode_vae"] == "flux2-vae__f32.safetensors"
-    assert manifest["base"]["moss_image"]["uncond_skip_layers"] == [22]
+    assert manifest["base"]["moss_image"]["uncond_skip_layers"] == []
+    assert manifest["base"]["moss_image"]["sampling_profile"] == "universal"
     assert manifest["base"]["moss_image"]["shift"] == 5
 
 
@@ -521,22 +522,22 @@ def test_moody_v2_profile_is_filename_specific_and_keeps_other_finetunes_officia
         model_root=str(shared_bundle.parents[2]),
         dit_model_name=MOODY_V2_NAME,
         steps=25,
-        sampler_name="euler",
+        sampler_name="er_sde",
         scheduler="beta",
-        width=1_344,
-        height=2_368,
+        width=1_440,
+        height=1_440,
     )
     plan = resolve_execution_plan(cfg)
-    assert plan.render.denoise.program_id == "moss-image-moody-v2"
+    assert plan.render.denoise.program_id == "moss-image"
     assert (
         plan.render.denoise.steps,
         plan.render.denoise.sampler,
         plan.render.denoise.scheduler,
-    ) == (25, "euler", "beta")
+    ) == (25, "er_sde", "beta")
     manifest = build_generation_manifest(
-        cfg, cfg.prompt, 1_344, 2_368, execution_plan=plan,
+        cfg, cfg.prompt, 1_440, 1_440, execution_plan=plan,
     )
-    assert manifest["base"]["moss_image"]["sampling_profile"] == "moody-v2"
+    assert manifest["base"]["moss_image"]["sampling_profile"] == "universal"
     assert manifest["base"]["moss_image"]["uncond_skip_layers"] == []
 
     options = http_api._composer_options(cfg)
@@ -544,21 +545,21 @@ def test_moody_v2_profile_is_filename_specific_and_keeps_other_finetunes_officia
     assert (
         backend["sampling_profile"],
         backend["default_steps"],
+        backend["default_sampler"],
         backend["default_scheduler"],
         backend["fixed_steps"],
         backend["resolution"]["multiple"],
-    ) == ("moody-v2", 25, "beta", 25, 32)
-    portrait = next(item for item in backend["sizes"] if item["ratio"] == "9:16")
-    assert (portrait["width"], portrait["height"]) == (1_344, 2_368)
+    ) == ("universal", 25, "er_sde", "beta", None, 16)
+    square = next(item for item in backend["sizes"] if item["ratio"] == "1:1")
+    assert (square["width"], square["height"]) == (1_440, 1_440)
 
 
 @pytest.mark.parametrize(
     ("updates", "message"),
     [
-        ({"steps": 24}, "25 steps"),
-        ({"scheduler": "moss"}, "scheduler=beta"),
-        ({"sampler_name": "er_sde"}, "sampler=euler"),
-        ({"width": 1_328}, "multiples of 32"),
+        ({"scheduler": "normal"}, "scheduler must be one of"),
+        ({"sampler_name": "heun"}, "sampler must be one of"),
+        ({"width": 1_320}, "multiples of 16"),
     ],
 )
 def test_moody_v2_rejects_settings_from_the_official_moss_profile(
@@ -570,9 +571,10 @@ def test_moody_v2_rejects_settings_from_the_official_moss_profile(
         model_root=str(shared_bundle.parents[2]),
         dit_model_name=MOODY_V2_NAME,
         steps=25,
+        sampler_name="er_sde",
         scheduler="beta",
-        width=1_344,
-        height=2_368,
+        width=1_440,
+        height=1_440,
     )
     with pytest.raises(ValueError, match=message):
         resolve_execution_plan(replace(cfg, **updates))
@@ -581,14 +583,14 @@ def test_moody_v2_rejects_settings_from_the_official_moss_profile(
 def test_selecting_moody_v2_applies_its_defaults_and_restores_them_after_two_pass(shared_bundle):
     path = shared_bundle.parents[1] / MOODY_V2_NAME
     single_file_checkpoint(path, shared=True)
-    base = moss_config(model_root=str(shared_bundle.parents[2]))
+    base = moss_config(model_root=str(shared_bundle.parents[2]), steps=50, sampler_name="euler", scheduler="moss")
     selected = JobParameters(model=MOODY_V2_NAME).apply_recipe(base, "portrait")
     assert (
         selected.steps,
         selected.cfg,
         selected.sampler_name,
         selected.scheduler,
-    ) == (25, 3, "euler", "beta")
+    ) == (50, 3, "euler", "moss")
     two_pass = JobParameters(moss_workflow="two-pass").apply_recipe(
         selected, "portrait",
     )
@@ -597,14 +599,23 @@ def test_selecting_moody_v2_applies_its_defaults_and_restores_them_after_two_pas
         two_pass.sampler_name,
         two_pass.scheduler,
     ) == (25, "er_sde", "simple")
+    fast = JobParameters(moss_workflow="fast").apply_recipe(
+        selected, "portrait",
+    )
+    assert (
+        fast.steps,
+        fast.cfg,
+        fast.sampler_name,
+        fast.scheduler,
+    ) == (12, 3.0, "er_sde", "simple")
     restored = JobParameters(moss_workflow="standard").apply_recipe(
-        two_pass, "portrait",
+        fast, "portrait",
     )
     assert (
         restored.steps,
         restored.sampler_name,
         restored.scheduler,
-    ) == (25, "euler", "beta")
+    ) == (25, "er_sde", "beta")
 
 
 def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle):
@@ -668,7 +679,7 @@ def test_pornmaster_v2_profile_matches_easy_t2i_workflow(shared_bundle):
         height=1_248,
     )
     plan = resolve_execution_plan(cfg)
-    assert plan.render.denoise.program_id == "moss-image-pornmaster-v2"
+    assert plan.render.denoise.program_id == "moss-image"
     assert (
         plan.render.denoise.steps,
         plan.render.denoise.cfg,
@@ -679,9 +690,8 @@ def test_pornmaster_v2_profile_matches_easy_t2i_workflow(shared_bundle):
         cfg, cfg.prompt, 832, 1_248, execution_plan=plan,
     )
     protocol = manifest["base"]["moss_image"]
-    assert protocol["sampling_profile"] == "pornmaster-v2"
-    assert protocol["uncond_skip_layers"] == [22]
-    assert protocol["uncond_skip_percent_range"] == [0.0, 0.5]
+    assert protocol["sampling_profile"] == "universal"
+    assert protocol["uncond_skip_layers"] == []
 
     backend = http_api._composer_options(cfg)["model_backends"][PORNMASTER_V2_NAME]
     assert (
@@ -692,17 +702,18 @@ def test_pornmaster_v2_profile_matches_easy_t2i_workflow(shared_bundle):
         backend["default_scheduler"],
         backend["fixed_steps"],
         backend["resolution"]["multiple"],
-    ) == ("pornmaster-v2", 25, 2.5, "er_sde", "simple", 25, 16)
+    ) == ("universal", 25, 3.0, "er_sde", "beta", None, 16)
+    assert "finish.tiled-redraw" in backend["capabilities"]
+    assert "refine" in backend["tasks"]
     portrait = next(item for item in backend["sizes"] if item["ratio"] == "2:3")
-    assert (portrait["width"], portrait["height"]) == (832, 1_248)
+    assert (portrait["width"], portrait["height"]) == (1_184, 1_760)
 
 
 @pytest.mark.parametrize(
     ("updates", "message"),
     [
-        ({"steps": 24}, "25 steps"),
-        ({"scheduler": "moss"}, "scheduler=simple"),
-        ({"sampler_name": "euler"}, "sampler=er_sde"),
+        ({"scheduler": "normal"}, "scheduler must be one of"),
+        ({"sampler_name": "heun"}, "sampler must be one of"),
         ({"width": 824}, "multiples of 16"),
     ],
 )

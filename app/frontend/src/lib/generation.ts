@@ -62,7 +62,7 @@ export function isMossDmdModel(model: string): boolean {
 export function clampSteps(value: number, model = "", backend?: ModelBackend, scheduler?: Scheduler, workflow: MossWorkflow = "standard"): number {
   const policy = backend?.composer;
   const option = policy?.workflows.find((item) => item.id === workflow);
-  if (option?.steps != null) return option.steps;
+  if (option?.fixed_steps && option.steps != null) return option.steps;
   if (!backend && workflow === "two-pass") return 25;
   const fixed = policy ? policy.fixed_steps : backend ? backend.fixed_steps : isMossDmdModel(model) ? 8 : undefined;
   if (fixed != null) return fixed;
@@ -70,7 +70,7 @@ export function clampSteps(value: number, model = "", backend?: ModelBackend, sc
     ? !backend.capabilities.includes("denoise.fast-4")
     : isMossModel(model) || scheduler === "moss";
   if (!Number.isFinite(value)) {
-    return backend?.default_steps ?? (fullRange ? 50 : DEFAULT_COMPOSER_STEPS);
+    return option?.steps ?? backend?.default_steps ?? (fullRange ? 25 : DEFAULT_COMPOSER_STEPS);
   }
   return Math.min(
     policy?.steps_max ?? (fullRange ? MAX_STEPS : MAX_COMPOSER_STEPS),
@@ -739,7 +739,9 @@ export function generationRemixFromMetadata(
 
   const values: Partial<GenerationFormValues> = {
     prompt: positive,
-    mossWorkflow: isRecord(base?.moss_image) && base.moss_image.workflow === "two-pass" ? "two-pass" : "standard",
+    mossWorkflow: isRecord(base?.moss_image) && (base.moss_image.workflow === "two-pass" || base.moss_image.workflow === "fast")
+      ? (base.moss_image.workflow as MossWorkflow)
+      : "standard",
     modelUpscaleEnabled: false,
     dlss5Enabled: false,
     dlss5Position: "final",
@@ -2113,7 +2115,7 @@ export function validateGenerationForm(
 ): GenerationValidation {
   const moss = context.backend
     ? context.backend.family === "moss_image"
-    : isMossModel(values.model) || values.mossWorkflow === "two-pass";
+    : isMossModel(values.model) || values.mossWorkflow === "two-pass" || values.mossWorkflow === "fast";
   const dmd = context.backend
     ? context.backend.family === "moss_image" && context.backend.variant === "dmd"
     : isMossDmdModel(values.model);
@@ -2132,11 +2134,12 @@ export function validateGenerationForm(
   params.acceleration_mode = values.accelerationMode;
   params.variation_mode = values.variationMode;
   const twoPass = values.mossWorkflow === "two-pass";
+  const fastMoss = values.mossWorkflow === "fast";
   const policy = context.backend?.composer;
   const workflowOption = policy?.workflows.find((item) => item.id === (values.workflow ?? values.mossWorkflow));
   if (policy?.workflow_param === "workflow" && values.workflow) params.workflow = values.workflow;
   else if (moss && !dmd) params.moss_workflow = values.mossWorkflow;
-  if (twoPass && (!moss || dmd)) errors.mossWorkflow = "MOSS two-pass requires a MOSS SFT model.";
+  if ((twoPass || fastMoss) && (!moss || dmd)) errors.mossWorkflow = "MOSS two-pass requires a MOSS SFT model.";
   if (policy?.workflow_param === "workflow" && values.workflow && !workflowOption) errors.mossWorkflow = "Choose a supported workflow.";
   if (
     values.performanceMode === "fast" &&
@@ -2190,9 +2193,10 @@ export function validateGenerationForm(
       errors,
     );
     if (steps !== null) {
-      const minimumSteps = workflowOption?.steps ?? (policy ? policy.fixed_steps ?? (values.performanceMode === "fast" ? 4 : policy.steps_min) :
+      const fixedWorkflowSteps = workflowOption?.fixed_steps ? workflowOption.steps : undefined;
+      const minimumSteps = fixedWorkflowSteps ?? (policy ? policy.fixed_steps ?? (values.performanceMode === "fast" ? 4 : policy.steps_min) :
         twoPass ? 25 : context.backend?.fixed_steps ?? (dmd ? 8 : moss ? 1 : values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS));
-      const maximumSteps = workflowOption?.steps ?? (policy ? policy.fixed_steps ?? policy.steps_max :
+      const maximumSteps = fixedWorkflowSteps ?? (policy ? policy.fixed_steps ?? policy.steps_max :
         twoPass ? 25 : context.backend?.fixed_steps ?? (dmd ? 8 : moss ? MAX_STEPS : MAX_COMPOSER_STEPS));
       if (steps < minimumSteps || steps > maximumSteps) {
         errors.steps =
@@ -2659,20 +2663,23 @@ export function validateGenerationForm(
     const mossSupportsLoras = context.backend
       ? context.backend.lora_formats.length > 0
       : !isMossDmdModel(values.model);
-    const expectedSampler = twoPass ? "er_sde" : context.backend?.default_sampler ?? "euler";
-    const expectedScheduler = twoPass ? "beta" : context.backend?.default_scheduler ?? "moss";
+    const mossSupportsRedraw = context.backend
+      ? context.backend.capabilities.includes("finish.tiled-redraw")
+      : !dmd;
+    const expectedSampler = twoPass ? "er_sde" : context.backend?.default_sampler ?? (dmd ? "euler" : "er_sde");
+    const expectedScheduler = twoPass ? "simple" : context.backend?.default_scheduler ?? (dmd ? "moss" : "beta");
     const allowedSamplers = !twoPass && context.backend?.samplers.length
       ? context.backend.samplers
-      : [expectedSampler];
+      : dmd ? ["euler"] : twoPass ? ["er_sde"] : ["er_sde", "euler"];
     const allowedSchedulers = !twoPass && context.backend?.schedulers.length
       ? context.backend.schedulers
-      : [expectedScheduler];
+      : dmd ? ["moss"] : twoPass ? ["simple"] : ["beta", "simple", "moss"];
     if (values.performanceMode !== "standard") errors.performanceMode = unsupported;
     if (values.variationMode !== "stable") errors.variationMode = unsupported;
     if (!allowedSamplers.includes(values.sampler)) errors.sampler = unsupported;
     if (!allowedSchedulers.includes(values.scheduler)) errors.scheduler = unsupported;
     if (!mossSupportsLoras && values.loras.some((entry) => entry.strength !== 0)) errors.loras = unsupported;
-    if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim()) errors.tiledRedrawEnabled = unsupported;
+    if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim() && !mossSupportsRedraw) errors.tiledRedrawEnabled = unsupported;
     if (values.anatomyReview) errors.anatomyReview = unsupported;
     if (Number(values.negativeGuidanceStrength) !== 0) errors.negativeGuidanceStrength = unsupported;
     if (values.visualRelayMode !== "off") errors.visualRelayMode = unsupported;

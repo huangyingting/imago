@@ -203,7 +203,7 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
               <Select
                 id="dlss5-position"
                 compact
-                value={values.dlss5Position}
+                value={values.dlss5Position === "before-upscale" ? "before-upscale" : "final"}
                 onChange={(value) => onChange({ dlss5Position: value })}
                 invalid={Boolean(errorFor("dlss5Position"))}
                 describedBy={description(
@@ -229,7 +229,7 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
                 <Select
                   id="dlss5-style"
                   compact
-                  value={values.dlss5Style}
+                  value={["0", "1", "2"].includes(values.dlss5Style) ? values.dlss5Style : "0"}
                   onChange={(value) => onChange({ dlss5Style: value })}
                   invalid={Boolean(errorFor("dlss5Style"))}
                   describedBy={description("dlss5-style", errorFor("dlss5Style"))}

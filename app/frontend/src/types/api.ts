@@ -381,6 +381,7 @@ export interface WorkflowOption {
   steps?: number | null;
   sampler?: string | null;
   scheduler?: string | null;
+  fixed_steps?: boolean;
 }
 
 export interface ModelComposerPolicy {

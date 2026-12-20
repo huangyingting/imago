@@ -67,7 +67,8 @@ function resolveHydratedDecodeVae(
   if (
     isMossModel(params.model) ||
     params.scheduler === "moss" ||
-    params.moss_workflow === "two-pass"
+    params.moss_workflow === "two-pass" ||
+    params.moss_workflow === "fast"
   ) {
     return fallback.toLowerCase().includes("flux2") ? fallback : "";
   }

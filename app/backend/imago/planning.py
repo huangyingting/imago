@@ -248,9 +248,14 @@ MOSS_IMAGE_CAPABILITIES = {
     ),
     "denoise.moss-image": CapabilityContract(
         "denoise.moss-image", 1, "denoise",
-        "MOSS Euler/shift-5 with negative block 22 skipping",
+        "MOSS universal FlowMatch sampling with full-model CFG",
         allowed_conditioning=("text",),
-        exact_sampler="euler", exact_scheduler="moss",
+        allows_creative_adapters=True,
+    ),
+    "denoise.moss-image-fast-dmd": CapabilityContract(
+        "denoise.moss-image-fast-dmd", 1, "denoise",
+        "MOSS 12-step semi-distilled sampling with built-in DMD LoRA at 0.5 strength",
+        allowed_conditioning=("text",),
         allows_creative_adapters=True,
     ),
     "denoise.moss-image-moody-v2": CapabilityContract(
@@ -274,6 +279,8 @@ MOSS_IMAGE_CAPABILITIES = {
         exact_sampler="er_sde", exact_scheduler="simple", exact_steps=25,
         allows_creative_adapters=True,
     ),
+    "finish.tiled-redraw": KREA2_CAPABILITIES["finish.tiled-redraw"],
+    "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
     **SHARED_FINISH_CAPABILITIES,
     **{
         key: KREA2_CAPABILITIES[key]
@@ -285,7 +292,10 @@ MOSS_IMAGE_DMD_CAPABILITIES = {
         key: contract for key, contract in MOSS_IMAGE_CAPABILITIES.items()
         if key not in {
             "guidance.cfg",
+            "finish.tiled-redraw",
+            "finish.color-match",
             "denoise.moss-image",
+            "denoise.moss-image-fast-dmd",
             "denoise.moss-image-moody-v2",
             "denoise.moss-image-pornmaster-v2",
             "denoise.moss-image-two-pass",
@@ -941,11 +951,14 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     backend_id = getattr(cfg, "backend_id", None) or backend_for_model(
         cfg.model_root, cfg.dit_model_name,
     )
+    from .moss_profiles import MOSS_WORKFLOWS
+
     moss_workflow = getattr(cfg, "moss_workflow", "standard")
-    if moss_workflow not in {"standard", "two-pass"}:
-        raise ValueError("moss-workflow must be standard or two-pass")
+    if moss_workflow not in MOSS_WORKFLOWS:
+        choices = ", ".join(MOSS_WORKFLOWS)
+        raise ValueError(f"moss-workflow must be one of: {choices}")
     if moss_workflow != "standard" and backend_id != "moss_image":
-        raise ValueError("MOSS two-pass workflow requires a MOSS SFT model or finetune")
+        raise ValueError(f"MOSS {moss_workflow} workflow requires a MOSS SFT model or finetune")
     capabilities_for(backend_id)
     compiled = _RENDER_PLANNERS[backend_id](cfg)
     strategy, conditioning, roles = compiled.strategy, compiled.conditioning, compiled.roles

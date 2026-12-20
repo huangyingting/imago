@@ -175,7 +175,7 @@ def test_descriptor_discovery_does_not_instantiate_runtimes(isolated_registry):
     ("backend_id", "sampler", "scheduler"),
     [
         ("krea2", "er_sde", "simple"),
-        ("moss_image", "euler", "moss"),
+        ("moss_image", "er_sde", "beta"),
         ("moss_image_dmd", "euler", "moss"),
     ],
 )
@@ -444,16 +444,31 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
     moss_redraw = next(s for s in moss_plan.finish if s.stage_id == "tiled-redraw")
     assert moss_redraw.backend_id == "z_image"
 
-    # MOSS base without external refiner remains rejected
+    # MOSS SFT now supports native self-refine; MOSS DMD still rejects tiled redraw
+    native_moss_plan = planning.resolve_execution_plan(
+        workflow.WorkflowConfig(
+            dit_model_name="moss_image_sft",
+            loras=(),
+            width=1024,
+            height=1024,
+            steps=25,
+            cfg=3.0,
+            sampler_name="er_sde",
+            scheduler="beta",
+            run_tiled_redraw=True,
+            tiled_redraw_model_name=None,
+        )
+    )
+    assert any(s.stage_id == "tiled-redraw" for s in native_moss_plan.finish)
     with pytest.raises(ValueError, match="tiled redraw"):
         planning.resolve_execution_plan(
             workflow.WorkflowConfig(
-                dit_model_name="moss_image_sft",
+                dit_model_name="moss_image_sft_dmd",
                 loras=(),
                 width=1024,
                 height=1024,
-                steps=50,
-                cfg=3.0,
+                steps=8,
+                cfg=1.0,
                 sampler_name="euler",
                 scheduler="moss",
                 run_tiled_redraw=True,
@@ -503,7 +518,16 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "large_canvas_threshold": 1536,
         "color_match": True,
     }
-    assert moss_rd is None
+    assert moss_rd == {
+        "steps": 25,
+        "denoise": 0.2,
+        "sampler": "er_sde",
+        "scheduler": "beta",
+        "upscale_by": 1.5,
+        "large_canvas_upscale_by": 1.5,
+        "large_canvas_threshold": 1536,
+        "color_match": False,
+    }
 
 
 def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):

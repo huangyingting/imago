@@ -213,7 +213,7 @@ export function WorkflowCanvas({
                 id="edit-resolution"
                 compact
                 invalid={Boolean(resolutionError)}
-                value={resolution}
+                value={resolution === "1024" || resolution === "2048" || resolution === "0" ? resolution : "1024"}
                 onChange={onResolutionChange}
                 options={[
                   { value: "1024", label: "1024 px" },

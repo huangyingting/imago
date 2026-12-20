@@ -1260,11 +1260,13 @@ class JobParameters:
                         "or 'random'"
                     )
                 normalized["seed"] = seed
+        from .moss_profiles import MOSS_WORKFLOWS
+
         for name, choices in (
             ("performance_mode", PERFORMANCE_MODES),
             ("acceleration_mode", ACCELERATION_MODES),
             ("variation_mode", VARIATION_MODES),
-            ("moss_workflow", {"standard", "two-pass"}),
+            ("moss_workflow", set(MOSS_WORKFLOWS)),
         ):
             if name not in value:
                 continue
@@ -1662,6 +1664,7 @@ class JobParameters:
         if validate_model and (
             cfg.performance_mode == "fast"
             or cfg.variation_mode == "explore"
+            or cfg.moss_workflow == "fast"
         ):
             try:
                 foundation = resolve_execution_plan(cfg).render.foundation

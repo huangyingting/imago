@@ -27,6 +27,8 @@ def _two_pass_coarse_size(width: int, height: int) -> tuple[int, int]:
 
 
 def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
+    from ..descriptors import MOSS_IMAGE_DESCRIPTOR
+
     external_refiner = bool(getattr(cfg, "tiled_redraw_model_name", None))
     unsupported = {
         "LoRAs": dmd and any(strength for _, strength in cfg.loras),
@@ -36,7 +38,7 @@ def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
         "visual relay": cfg.visual_relay_mode != "off",
         "Fast performance": cfg.performance_mode != "standard",
         "Explore variation": cfg.variation_mode != "stable",
-        "tiled redraw": cfg.run_tiled_redraw and not external_refiner,
+        "tiled redraw": dmd and cfg.run_tiled_redraw and not external_refiner,
         "anatomy review": cfg.anatomy_review,
         "seed variance": bool(cfg.seed_variance_strength),
         "prompt adherence": bool(cfg.prompt_adherence_strength) or cfg.prompt_adherence_text_scale != 1,
@@ -48,25 +50,35 @@ def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
         if enabled:
             raise ValueError(f"MOSS-Image-SFT does not support {feature}")
     profile = moss_profile(cfg.dit_model_name, cfg.moss_workflow)
-    if (
-        cfg.sampler_name != profile.sampler
-        or cfg.scheduler != profile.scheduler
-        or profile.fixed_steps and cfg.steps != profile.steps
-    ):
-        steps = f"{profile.steps} steps, " if profile.fixed_steps else ""
-        raise ValueError(
-            f"{profile.label} requires {steps}sampler={profile.sampler} "
-            f"and scheduler={profile.scheduler}"
-        )
     if dmd:
+        if cfg.sampler_name != "euler" or cfg.scheduler != "moss":
+            raise ValueError("MOSS DMD requires sampler=euler and scheduler=moss")
         if cfg.steps != 8 or cfg.cfg != 1:
             raise ValueError("MOSS DMD requires 8 steps and CFG 1 (no CFG)")
         if cfg.negative_prompt:
             raise ValueError("MOSS DMD does not support negative prompts")
+    elif cfg.moss_workflow == "two-pass":
+        if (
+            cfg.sampler_name != profile.sampler
+            or cfg.scheduler != profile.scheduler
+            or cfg.steps != profile.steps
+        ):
+            raise ValueError(
+                f"{profile.label} requires {profile.steps} steps, "
+                f"sampler={profile.sampler} and scheduler={profile.scheduler}"
+            )
+    else:
+        if cfg.sampler_name not in MOSS_IMAGE_DESCRIPTOR.samplers:
+            allowed = ", ".join(MOSS_IMAGE_DESCRIPTOR.samplers)
+            raise ValueError(f"MOSS-Image-SFT sampler must be one of: {allowed}")
+        if cfg.scheduler not in MOSS_IMAGE_DESCRIPTOR.schedulers:
+            allowed = ", ".join(MOSS_IMAGE_DESCRIPTOR.schedulers)
+            raise ValueError(f"MOSS-Image-SFT scheduler must be one of: {allowed}")
     width, height = cfg.resolve_size()
-    if width % profile.multiple or height % profile.multiple:
+    multiple = 32 if cfg.moss_workflow == "two-pass" else 16
+    if width % multiple or height % multiple:
         raise ValueError(
-            f"{profile.label} dimensions must be multiples of {profile.multiple}"
+            f"{profile.label} dimensions must be multiples of {multiple}"
         )
 
 
@@ -77,6 +89,7 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
     adapters: list[AdapterPlan] = []
     passes = ()
     two_pass = cfg.moss_workflow == "two-pass"
+    fast_dmd = cfg.moss_workflow == "fast" and not dmd
     profile = moss_profile(cfg.dit_model_name, cfg.moss_workflow)
     if two_pass:
         width, height = cfg.resolve_size()
@@ -90,7 +103,7 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
                 "refine", width, height, "er_sde", "simple", 25, 5, 25, seed_offset=0,
             ),
         )
-    if dmd:
+    if dmd or fast_dmd:
         bundle = template_bundle("moss_image_dmd")
         if bundle is None:
             raise ValueError("MOSS DMD requires a declared component bundle")
@@ -98,12 +111,12 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
             AdapterPlan(
                 adapter_id="distillation.moss-image-dmd",
                 model=bundle.component("adapter").name,
-                strength=1.0,
+                strength=1.0 if dmd else 0.5,
                 role="distillation",
                 lifecycle="runtime-unmerged",
             )
         )
-    else:
+    if not dmd:
         for index, (name, strength) in enumerate(cfg.resolve_loras(), start=1):
             if strength:
                 adapters.append(
@@ -115,6 +128,8 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
                         lifecycle="runtime-unmerged",
                     )
                 )
+    sampler = "euler" if dmd else (profile.sampler if two_pass else cfg.sampler_name)
+    scheduler = "moss" if dmd else (profile.scheduler if two_pass else cfg.scheduler)
     return CompiledRender(
         strategy="moss-two-pass" if two_pass else "single-pass",
         conditioning="text",
@@ -122,8 +137,8 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
         denoise=DenoiseProgram(
             "moss-image-dmd-8" if dmd else profile.program_id,
             1,
-            profile.sampler,
-            profile.scheduler,
+            sampler,
+            scheduler,
             cfg.steps,
             cfg.cfg,
             (DenoisePhase(0, cfg.steps),),
