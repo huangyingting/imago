@@ -227,6 +227,9 @@ def test_moss_tables_include_all_main_pixel_finishes_but_no_krea_latent_controls
     assert all(f"finish.{name}" in table for name in (
         "model-upscale", "seedvr2", "blend", "cleanup", "restoration", "tonal-balance", "dlss5",
     ))
-    assert "finish.tiled-redraw" not in table
+    if backend_id == "moss_image":
+        assert "finish.tiled-redraw" in table
+    else:
+        assert "finish.tiled-redraw" not in table
     assert "conditioning.identity" not in table
     assert "render.visual-relay" not in table

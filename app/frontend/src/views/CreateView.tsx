@@ -313,6 +313,9 @@ function CreateViewComponent({
   );
   const latestValuesRef = useRef(values);
   const selectedBackend = options?.model_backends?.[values.model];
+  const mossFastDmd = values.mossWorkflow === "fast" && (selectedBackend
+    ? selectedBackend.family === "moss_image" && selectedBackend.variant !== "dmd"
+    : isMossModel(values.model) && !isMossDmdModel(values.model));
   const mossTwoPass = values.mossWorkflow === "two-pass" && (selectedBackend
     ? selectedBackend.family === "moss_image" && selectedBackend.variant !== "dmd"
     : isMossModel(values.model) && !isMossDmdModel(values.model));
@@ -717,7 +720,7 @@ function CreateViewComponent({
             if (defaults?.params.decode_vae && allowed.includes(defaults.params.decode_vae)) {
               return defaults.params.decode_vae;
             }
-            return "";
+            return allowed[0];
           }
           return moss ? "" : defaults?.params.decode_vae ?? "";
         })();
@@ -727,10 +730,10 @@ function CreateViewComponent({
             model: value,
             width: snap(remapped.width),
             height: snap(remapped.height),
-            steps: String(nextBackend?.default_steps ?? (moss && !withoutCfg ? 50 : 8)),
+            steps: String(nextBackend?.default_steps ?? (moss && !withoutCfg ? 25 : 8)),
             cfg: String(nextBackend?.default_cfg ?? (moss && !withoutCfg ? 3 : 1)),
-            sampler: nextBackend?.default_sampler ?? (moss ? "euler" : "er_sde"),
-            scheduler: nextBackend?.default_scheduler ?? (moss ? "moss" : "simple"),
+            sampler: nextBackend?.default_sampler ?? (moss && !withoutCfg ? "er_sde" : moss ? "euler" : "er_sde"),
+            scheduler: nextBackend?.default_scheduler ?? (moss && !withoutCfg ? "beta" : moss ? "moss" : "simple"),
             performanceMode: "standard", variationMode: "stable",
             mossWorkflow: "standard",
             workflow: "standard",
@@ -742,13 +745,24 @@ function CreateViewComponent({
             visualRelayMode: "off",
             ...(withoutCfg ? { negativePrompt: "" } : {}),
             ...(latestValuesRef.current.tiledRedrawEnabled && !latestValuesRef.current.tiledRedrawModel
+              && !(nextBackend?.capabilities.includes("finish.tiled-redraw"))
               ? {
                   tiledRedrawEnabled: false, colorMatchEnabled: false,
                   ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
                     ...latestValuesRef.current, tiledRedrawEnabled: false, colorMatchEnabled: false,
                   }),
                 }
-              : {}),
+              : latestValuesRef.current.tiledRedrawEnabled && !latestValuesRef.current.tiledRedrawModel
+                && nextBackend?.refine_defaults
+                ? {
+                    tiledRedrawSteps: String(nextBackend.refine_defaults.steps),
+                    tiledRedrawDenoise: String(nextBackend.refine_defaults.denoise),
+                    tiledRedrawSampler: nextBackend.refine_defaults.sampler,
+                    tiledRedrawScheduler: nextBackend.refine_defaults.scheduler,
+                    tiledRedrawUpscaleBy: String(nextBackend.refine_defaults.upscale_by),
+                    colorMatchEnabled: nextBackend.refine_defaults.color_match,
+                  }
+                : {}),
           },
         });
         setStyleReferenceEnabled(false);
@@ -762,11 +776,12 @@ function CreateViewComponent({
             [field]: value,
             ...(field === "mossWorkflow" ? { workflow: value } : {}),
             ...(workflow ? {
-              steps: String(workflow.steps ?? selectedBackend?.default_steps ?? 50),
-              sampler: workflow.sampler ?? selectedBackend?.default_sampler ?? "euler",
-              scheduler: workflow.scheduler ?? selectedBackend?.default_scheduler ?? "moss",
-            } : value === "two-pass" ? { steps: "25", sampler: "er_sde", scheduler: "beta" }
-              : field === "mossWorkflow" && value === "standard" ? { steps: "50", sampler: "euler", scheduler: "moss" } : {}),
+              steps: String(workflow.steps ?? selectedBackend?.default_steps ?? 25),
+              sampler: workflow.sampler ?? selectedBackend?.default_sampler ?? "er_sde",
+              scheduler: workflow.scheduler ?? selectedBackend?.default_scheduler ?? "beta",
+            } : value === "two-pass" ? { steps: "25", sampler: "er_sde", scheduler: "simple" }
+              : value === "fast" ? { steps: "12", sampler: "er_sde", scheduler: "simple" }
+              : field === "mossWorkflow" && value === "standard" ? { steps: "25", sampler: "er_sde", scheduler: "beta" } : {}),
           },
         });
       } else {
@@ -3512,8 +3527,10 @@ function CreateViewComponent({
                 id="settings-generation"
                 title={c("Base generation")}
                 summary={[
-                  mossTwoPass
-                    ? c("Two-pass (experimental)")
+                  mossFastDmd
+                    ? c("Fast · 12-step DMD")
+                    : mossTwoPass
+                      ? c("Two-pass (experimental)")
                     : selectedBackend?.capabilities.includes("denoise.fast-4")
                       ? c(values.performanceMode === "fast" ? "Fast" : "Standard")
                       : null,
@@ -3648,14 +3665,8 @@ function CreateViewComponent({
                         error={displayedError("modelUpscaleModel")}
                         className="field--wide"
                       >
-                        <Select
-                          id="model-upscale-model"
-                          compact
-                          value={values.modelUpscaleModel}
-                          onChange={(value) =>
-                            setEnhancementField("modelUpscaleModel", value)
-                          }
-                          options={
+                        {(() => {
+                          const upscaleModelChoices =
                             options?.enhancement?.upscale_model_options?.map(
                               (model) => ({
                                 value: model.id,
@@ -3667,16 +3678,31 @@ function CreateViewComponent({
                             ) ??
                             (options?.enhancement?.upscale_models ?? []).map(
                               (model) => ({ value: model, label: model }),
-                            )
-                          }
-                          invalid={Boolean(
-                            displayedError("modelUpscaleModel"),
-                          )}
-                          describedBy={controlDescription(
-                            "model-upscale-model",
-                            displayedError("modelUpscaleModel"),
-                          )}
-                        />
+                            );
+                          const effectiveUpscaleModel = upscaleModelChoices.some(
+                            (item) => item.value === values.modelUpscaleModel,
+                          )
+                            ? values.modelUpscaleModel
+                            : (upscaleModelChoices[0]?.value ?? values.modelUpscaleModel);
+                          return (
+                            <Select
+                              id="model-upscale-model"
+                              compact
+                              value={effectiveUpscaleModel}
+                              onChange={(value) =>
+                                setEnhancementField("modelUpscaleModel", value)
+                              }
+                              options={upscaleModelChoices}
+                              invalid={Boolean(
+                                displayedError("modelUpscaleModel"),
+                              )}
+                              describedBy={controlDescription(
+                                "model-upscale-model",
+                                displayedError("modelUpscaleModel"),
+                              )}
+                            />
+                          );
+                        })()}
                       </Field>
                       <Field
                         id="model-upscale-resolution"

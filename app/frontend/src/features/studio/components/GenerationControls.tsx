@@ -46,12 +46,21 @@ export function GenerationControls({
   const dmd = backend ? backend.variant === "dmd" : isMossDmdModel(values.model);
   const policy = backend?.composer;
   const workflowOptions = policy?.workflows ?? (moss && !dmd ? [
-    { id: "standard", label: "Standard", description: "" },
-    { id: "two-pass", label: "Two-pass (experimental)", description: "", steps: 25, sampler: "er_sde", scheduler: "beta" },
+    { id: "standard", label: "Standard (25 steps)", description: "", steps: 25, sampler: "er_sde" as const, scheduler: "beta" as const, fixed_steps: false },
+    { id: "fast", label: "Fast · 12-step DMD", description: "", steps: 12, sampler: "er_sde" as const, scheduler: "simple" as const, fixed_steps: false },
   ] : []);
-  const workflow = workflowOptions.find((item) => item.id === (values.workflow ?? values.mossWorkflow));
+  const activeWorkflowId =
+    values.workflow && workflowOptions.some((item) => item.id === values.workflow)
+      ? values.workflow
+      : values.mossWorkflow && workflowOptions.some((item) => item.id === values.mossWorkflow)
+        ? values.mossWorkflow
+        : (workflowOptions[0]?.id ?? "standard");
+  const workflow = workflowOptions.find((item) => item.id === activeWorkflowId);
   const twoPass = moss && !dmd && values.mossWorkflow === "two-pass";
-  const fixedSteps = workflow?.steps ?? (policy ? policy.fixed_steps : backend ? backend.fixed_steps : dmd ? 8 : undefined);
+  const fastMoss = moss && !dmd && activeWorkflowId === "fast";
+  const fixedSteps = workflow?.fixed_steps
+    ? workflow.steps
+    : (policy ? policy.fixed_steps : backend ? backend.fixed_steps : dmd ? 8 : undefined);
   const fullStepRange = policy ? policy.steps_max > MAX_COMPOSER_STEPS : backend
     ? !backend.capabilities.includes("denoise.fast-4") : moss;
   const fastAvailable = backend
@@ -61,21 +70,22 @@ export function GenerationControls({
     ? backend.capabilities.includes("denoise.explore-8")
     : !moss;
   const cfgAvailable = backend ? backend.guidance_modes.includes("cfg") : !dmd;
-  const moodyV2 = backend?.sampling_profile === "moody-v2";
-  const pornmasterV2 = backend?.sampling_profile === "pornmaster-v2";
   const decodeVaeAvailable = backend ? backend.backend_params.includes("decode_vae") : !moss;
-  const samplers = workflow?.sampler ? [workflow.sampler] : backend?.samplers ?? (moss ? ["euler"] : SAMPLERS);
-  const schedulers = workflow?.scheduler ? [workflow.scheduler] : backend?.schedulers ?? (moss ? ["moss"] : SCHEDULERS.filter((scheduler) => scheduler !== "moss"));
+  const samplers = workflow?.fixed_steps && workflow.sampler ? [workflow.sampler] : backend?.samplers ?? (moss ? ["er_sde", "euler"] : SAMPLERS);
+  const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? (moss ? ["beta", "simple", "moss"] : SCHEDULERS.filter((scheduler) => scheduler !== "moss"));
+  const effectiveSampler = samplers.includes(values.sampler) ? values.sampler : (samplers[0] ?? values.sampler);
+  const effectiveScheduler = schedulers.includes(values.scheduler) ? values.scheduler : (schedulers[0] ?? values.scheduler);
   const fixedMode = values.performanceMode === "fast" ? "Fast"
     : values.variationMode === "explore" ? "Explore" : null;
   const steps = fixedMode === "Fast" ? 4 : fixedMode === "Explore" ? 8
-    : clampSteps(Number(values.steps) || (backend?.default_steps ?? (moss ? 50 : DEFAULT_COMPOSER_STEPS)), values.model, backend, undefined, values.mossWorkflow);
+    : clampSteps(Number(values.steps) || (backend?.default_steps ?? (moss ? 25 : DEFAULT_COMPOSER_STEPS)), values.model, backend, undefined, activeWorkflowId);
   const minimumSteps = fixedSteps ?? (fixedMode === "Fast" ? 4 : policy?.steps_min ?? (fullStepRange ? 1 : MIN_COMPOSER_STEPS));
   const maximumSteps = fixedSteps ?? (policy?.steps_max ?? (fullStepRange ? MAX_STEPS : MAX_COMPOSER_STEPS));
   const samplingLocked = fixedMode !== null || fixedSteps != null;
   const modelChoices = allowedModels && allowedModels.length > 0
     ? allowedModels
     : (options?.models ?? []);
+  const effectiveModel = modelChoices.includes(values.model) ? values.model : (modelChoices[0] ?? values.model);
   const rawDecodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
   const decodeVaeChoices =
     backend?.decode_vaes && backend.decode_vaes.length > 0
@@ -83,6 +93,10 @@ export function GenerationControls({
       : backend?.family === "moss_image"
         ? rawDecodeVaeChoices.filter((name) => name.toLowerCase().includes("flux2"))
         : rawDecodeVaeChoices;
+  const effectiveDecodeVae =
+    values.decodeVae && decodeVaeChoices.includes(values.decodeVae)
+      ? values.decodeVae
+      : (decodeVaeChoices[0] ?? values.decodeVae ?? "");
   const modelHint = options
     ? c(modelChoices.length === 1
       ? "{count} base model is available on this machine."
@@ -90,11 +104,9 @@ export function GenerationControls({
     : c("Filename or model ID only; paths are not accepted.");
   const stepsHint = policy && (policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
     ? c(policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
-    : twoPass ? c("Experimental: 12 coarse steps, 2x latent resize, then 16 refinement steps. Requested size is the refined image size.")
+    : fastMoss ? c("Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.")
     : dmd ? c("MOSS DMD: 8 steps, no CFG, Euler, shift 5.")
-    : moodyV2 ? c("Moody MOSS V2: 25 steps, CFG 3, Euler, beta schedule, 3 MP.")
-    : pornmasterV2 ? c("PornMaster MOSS V2: 25 steps, CFG 2.5, ER-SDE, simple schedule, 1 MP.")
-    : moss ? c("MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.")
+    : moss ? c("MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).")
     : fixedMode
     ? c("{mode} uses a fixed sampling program.", { mode: c(fixedMode) })
     : styleReferenceEnabled
@@ -144,7 +156,7 @@ export function GenerationControls({
             id="model" compact showHintInTrigger
             invalid={Boolean(errorFor("model"))}
             describedBy={description("model", errorFor("model"), modelHint)}
-            value={values.model}
+            value={effectiveModel}
             onChange={(value) => onFieldChange("model", value)}
             options={modelChoices.map((name) => {
               const meta = options.model_backends?.[name];
@@ -192,7 +204,7 @@ export function GenerationControls({
         hint={c(policy?.workflow_hint ?? "Standard is unchanged. Two-pass is experimental and does not replace existing recipes.")}
       >
         <Select
-          id="moss-workflow" compact value={values.workflow ?? values.mossWorkflow}
+          id="moss-workflow" compact value={activeWorkflowId}
           invalid={Boolean(errorFor("mossWorkflow"))}
           describedBy={description("moss-workflow", errorFor("mossWorkflow"),
             c(policy?.workflow_hint ?? "Standard is unchanged. Two-pass is experimental and does not replace existing recipes."))}
@@ -270,7 +282,7 @@ export function GenerationControls({
         <Field id="sampler" label={c("Sampler")} inline error={errorFor("sampler")}>
           <Select
             id="sampler" compact disabled={samplingLocked || samplers.length === 1}
-            value={values.sampler}
+            value={effectiveSampler}
             invalid={Boolean(errorFor("sampler"))}
             describedBy={description("sampler", errorFor("sampler"))}
             onChange={(value) => onFieldChange("sampler", value as GenerationFormValues["sampler"])}
@@ -280,7 +292,7 @@ export function GenerationControls({
         <Field id="scheduler" label={c("Scheduler")} inline error={errorFor("scheduler")}>
           <Select
             id="scheduler" compact disabled={samplingLocked || schedulers.length === 1}
-            value={values.scheduler}
+            value={effectiveScheduler}
             invalid={Boolean(errorFor("scheduler"))}
             describedBy={description("scheduler", errorFor("scheduler"))}
             onChange={(value) => onFieldChange("scheduler", value as GenerationFormValues["scheduler"])}
@@ -312,7 +324,7 @@ export function GenerationControls({
               invalid={Boolean(errorFor("decodeVae"))}
               describedBy={description("decode-vae", errorFor("decodeVae"),
                 c("Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding."))}
-              value={values.decodeVae ?? ""}
+              value={effectiveDecodeVae}
               onChange={(value) => onFieldChange("decodeVae", value)}
               options={decodeVaeChoices.map((name) => ({
                 value: name,

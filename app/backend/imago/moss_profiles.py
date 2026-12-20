@@ -22,21 +22,39 @@ class MossSamplingProfile:
     uncond_skip_end_percent: float
 
 
-OFFICIAL_MOSS_PROFILE = MossSamplingProfile(
-    profile_id="official-v2",
+MOSS_WORKFLOWS = ("standard", "fast", "two-pass")
+
+UNIVERSAL_MOSS_PROFILE = MossSamplingProfile(
+    profile_id="universal",
     program_id="moss-image",
-    label="MOSS-Image-SFT",
-    steps=50,
+    label="MOSS Universal",
+    steps=25,
     fixed_steps=False,
     cfg=3.0,
-    sampler="euler",
-    scheduler="moss",
-    megapixels=1.0,
-    multiple=16,
+    sampler="er_sde",
+    scheduler="beta",
+    megapixels=2.0,
+    multiple=32,
+    uncond_skip_layers=(),
+    uncond_skip_start_percent=0.0,
+    uncond_skip_end_percent=0.0,
+)
+FAST_DMD_MOSS_PROFILE = MossSamplingProfile(
+    profile_id="fast-dmd",
+    program_id="moss-image-fast-dmd",
+    label="MOSS Fast (12-step DMD)",
+    steps=12,
+    fixed_steps=False,
+    cfg=3.0,
+    sampler="er_sde",
+    scheduler="simple",
+    megapixels=1.5,
+    multiple=32,
     uncond_skip_layers=(22,),
     uncond_skip_start_percent=0.0,
-    uncond_skip_end_percent=1.0,
+    uncond_skip_end_percent=0.5,
 )
+OFFICIAL_MOSS_PROFILE = UNIVERSAL_MOSS_PROFILE
 MOODY_V2_PROFILE = MossSamplingProfile(
     profile_id="moody-v2",
     program_id="moss-image-moody-v2",
@@ -106,12 +124,13 @@ def is_pornmaster_v2_model(model: str | None) -> bool:
 
 
 def standard_moss_profile(model: str | None) -> MossSamplingProfile:
-    if is_moody_v2_model(model):
-        return MOODY_V2_PROFILE
-    if is_pornmaster_v2_model(model):
-        return PORNMASTER_V2_PROFILE
-    return OFFICIAL_MOSS_PROFILE
+    del model
+    return UNIVERSAL_MOSS_PROFILE
 
 
 def moss_profile(model: str | None, workflow: str) -> MossSamplingProfile:
-    return TWO_PASS_MOSS_PROFILE if workflow == "two-pass" else standard_moss_profile(model)
+    if workflow == "fast":
+        return FAST_DMD_MOSS_PROFILE
+    if workflow == "two-pass":
+        return TWO_PASS_MOSS_PROFILE
+    return standard_moss_profile(model)

@@ -119,7 +119,7 @@ function isDraft(value: unknown): value is GenerationDraft {
       return entry === "stable" || entry === "explore";
     }
     if (field === "mossWorkflow") {
-      return entry === "standard" || entry === "two-pass";
+      return entry === "standard" || entry === "fast" || entry === "two-pass";
     }
     if (
       field === "workflow" ||
