@@ -9,6 +9,7 @@ from torch import Tensor
 from tqdm.auto import tqdm
 
 from .image_ops import count_upscale_tiles, resize_lanczos_bchw, tiled_upscale
+from .models.vae import DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT, suppress_vae_nyquist_grid
 from .resolution import longest_side_dimensions
 
 logger = logging.getLogger(__name__)
@@ -158,4 +159,6 @@ def upscale_with_model(
             resized = resize_lanczos_bchw(s, target_w, target_h)
             del s
             s = resized
+    if float(upscale_model.scale) > 1.0:
+        s = suppress_vae_nyquist_grid(s, limit=DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT)
     return s.movedim(-3, -1).cpu()

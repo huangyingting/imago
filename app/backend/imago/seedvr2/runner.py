@@ -20,6 +20,7 @@ from omegaconf import OmegaConf
 from torch import Tensor
 from torchvision.transforms import Compose, Lambda, Normalize
 
+from ..models.vae import DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT, suppress_vae_nyquist_grid
 from .color_fix import apply_color_correction
 from .config import load_config
 from .infer import FP8_BACKENDS, VideoDiffusionInfer
@@ -397,6 +398,9 @@ class SeedVR2Upscaler:
                 fast=cfg.acceleration_mode == "turbo",
             )
             sample = sample.clamp(-1, 1).mul_(0.5).add_(0.5)
+            sample = suppress_vae_nyquist_grid(
+                sample, limit=DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT
+            )
             outputs.append(
                 sample.permute(0, 2, 3, 1).contiguous().cpu().float()
             )
