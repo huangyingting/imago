@@ -2711,6 +2711,8 @@ class HttpApiServer:
             "decode_vae_name",
             "extension",
             "negative_prompt",
+            "prompt_style",
+            "prompt_prefix",
             "negative_guidance_strength",
             "negative_guidance_steps",
             "cfg",

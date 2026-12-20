@@ -2396,6 +2396,8 @@ class SubmittedJob:
                 base,
                 run_final_cleanup=False,
                 run_tonal_balance=False,
+                prompt_style="off",
+                prompt_prefix="",
             )
             if _uses_legacy_snapshot_semantics(
                 self.request_schema_version
