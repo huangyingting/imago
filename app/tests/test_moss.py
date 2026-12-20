@@ -215,12 +215,13 @@ def test_dmd_preserves_small_fp32_updates_without_merging():
     weights["diffusion_model.layers.0.proj.q.lora_down.weight"][0, 0] = 1
     weights["diffusion_model.layers.0.proj.q.lora_up.weight"][:, 0] = 0.0001
     assert apply_adapter(model, weights, complete=True) == 12
+    adapted = model.layers[0].proj["q"]
     inputs = torch.zeros(1, 32, dtype=torch.bfloat16)
     inputs[0, :2] = torch.tensor([1, -1])
     with torch.inference_mode():
-        output = linear(inputs)
-    torch.testing.assert_close(linear.weight, original)
-    assert linear._moss_adapters[0].down.dtype == torch.float32
+        output = adapted(inputs)
+    torch.testing.assert_close(adapted.weight, original)
+    assert adapted.adapters[0].down.dtype == torch.float32
     torch.testing.assert_close(output, torch.full_like(output, 0.0001))
     assert torch.count_nonzero(output) == output.numel()
 
@@ -1104,6 +1105,42 @@ def test_moss_checkpoint_ignores_advisory_attention_config_markers(tmp_path):
     path = tmp_path / "moss-advisory-marker.safetensors"
     save_file(state, str(path))
     assert validate_checkpoint(path) == (8, 16, 2)
+
+
+def test_moss_bf16_partial_layer_lora_uses_hook_free_adapted_linear():
+    from imago.backends.moss_image import _AdaptedLinear, apply_adapter
+
+    torch.manual_seed(7)
+    model = tiny_dit().to(dtype=torch.float32).eval()
+    model.optimize_for_inference(int8_turbo=False)
+    x = torch.randn(1, 8, 2, 2)
+    t = torch.tensor([500.0])
+    cond = torch.randn(1, 4, 16)
+    with torch.inference_mode():
+        base = model(x, t, cond)
+
+    # Partial-layer fused-QKV LoRA (targets layer 0 only, skips layer 1)
+    dim = model.config.dim
+    w1 = {
+        "layers.0.proj.qkv.lora_A.weight": torch.randn(2, dim) * 0.2,
+        "layers.0.proj.qkv.lora_B.weight": torch.randn(3 * dim, 2) * 0.2,
+    }
+    w2 = {
+        "layers.0.proj.qkv.lora_A.weight": torch.randn(2, dim) * 0.15,
+        "layers.0.proj.qkv.lora_B.weight": torch.randn(3 * dim, 2) * 0.15,
+    }
+    assert apply_adapter(model, w1, strength=1.0) == 1
+    assert apply_adapter(model, w2, strength=0.5) == 1
+    fused0 = model.layers[0]._qkv_fused
+    assert isinstance(fused0, _AdaptedLinear)
+    assert len(fused0.adapters) == 2
+    assert not fused0._forward_hooks
+    assert not fused0.linear._forward_hooks
+    assert type(model.layers[1]._qkv_fused) is torch.nn.Linear
+    with torch.inference_mode():
+        adapted = model(x, t, cond)
+    assert float((adapted - base).norm() / base.norm()) > 0.01
+
 
 
 

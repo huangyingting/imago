@@ -11,6 +11,7 @@ from intent to implementation without reconstructing the system from code.
 | [Studio design system](studio-design.md) | How do Studio layout, controls, state and capabilities stay consistent? | UI and product contributors |
 | [Core flow](core-flow.md) | What happens from input to saved image? | Maintainers, operators, and integrators |
 | [Algorithms](algorithms.md) | How are the numerical stages implemented? | Model and performance engineers |
+| [Performance engineering](performance.md) | Which GPU optimizations, quantization paths, and compilation rules actually speed up inference without hurting image quality? | Model, runtime, and performance engineers |
 | [Eric Image Processing Nodes evaluation](evaluations/eric-image-processing-nodes.md) | Which restoration ideas and checkpoints are safe and useful to adopt? | Maintainers and model evaluators |
 | [LoRA metadata](lora-metadata.md) | How are trigger words, guidance, and source identity represented? | Maintainers and model-library operators |
 | [Loraholic controls](loraholic-controls.md) | Which logically grouped control files are installed, and what ranges did their authors document? | Operators and prompt authors |

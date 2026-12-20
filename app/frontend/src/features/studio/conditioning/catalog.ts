@@ -7,6 +7,12 @@ import type {
 import { composerText } from "../text";
 
 const LORA_CATEGORY_ORDER = [
+  "Photography",
+  "Illustration",
+  "Effects",
+  "Sensitive photography",
+  "Sensitive illustration",
+  "Adult concepts",
   "Global",
   "Women",
   "Men",
@@ -143,7 +149,7 @@ export function createLocalizedLoraCatalog(
     (item) => item.kind !== "character" && item.kind !== "style" && item.kind !== "control",
   );
   const stackableItems = [
-    ...styleItems,
+    ...groupLoraItems(styleItems, locale).flatMap((group) => group.items),
     ...groupLoraItems(controlItems, locale).flatMap((group) => group.items),
     ...groupLoraItems(imageControlItems, locale).flatMap((group) => group.items),
     ...otherStackableItems,

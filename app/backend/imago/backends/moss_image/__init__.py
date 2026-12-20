@@ -156,6 +156,36 @@ def _normalize_moss_adapter_key(key: str) -> tuple[str, str] | None:
     return f"layers.{layer_idx}.{proj}", slot
 
 
+class _AdaptedLinear(nn.Module):
+    """Hook-free compute-dtype linear with unmerged FP32 LoRA adapters (torch.compile safe)."""
+
+    def __init__(self, linear: nn.Linear):
+        super().__init__()
+        self.linear = linear
+        self.in_features = linear.in_features
+        self.out_features = linear.out_features
+        self.input_dtype = torch.float32
+        self.adapters = nn.ModuleList()
+
+    @property
+    def weight(self) -> Tensor:
+        return self.linear.weight
+
+    @property
+    def bias(self) -> Tensor | None:
+        return self.linear.bias
+
+    def add_adapter(self, adapter: nn.Module) -> None:
+        self.adapters.append(adapter)
+
+    def forward(self, inputs: Tensor) -> Tensor:
+        result = self.linear(inputs).float()
+        x_f32 = inputs.float()
+        for adapter in self.adapters:
+            result = result + adapter(x_f32)
+        return result.to(inputs.dtype)
+
+
 def apply_adapter(
     model: nn.Module,
     weights: dict[str, Tensor],
@@ -176,7 +206,7 @@ def apply_adapter(
     if not math.isfinite(strength):
         raise ValueError("MOSS adapter strength must be finite")
 
-    targets: dict[str, nn.Module] = {}
+    targets: dict[str, tuple[nn.Module, str, nn.Module]] = {}
     layer_blocks: dict[str, nn.Module] = {}
     for name, module in model.named_modules():
         if name.startswith("layers.") and name.count(".") == 1:
@@ -187,9 +217,11 @@ def apply_adapter(
         ):
             parts = name.split(".")
             if len(parts) == 3 and parts[1].isdigit() and parts[2] in {"q", "k", "v", "o", "ffn_up_gate", "ffn_down"}:
-                targets[f"layers.{parts[1]}.{parts[2]}"] = module
+                parent = layer_blocks.get(f"layers.{parts[1]}") or model.get_submodule(f"layers.{parts[1]}")
+                targets[f"layers.{parts[1]}.{parts[2]}"] = (parent, parts[2], module)
             elif len(parts) == 4 and parts[1].isdigit() and parts[2] == "proj" and parts[3] in {"q", "k", "v", "o", "ffn_up_gate", "ffn_down"}:
-                targets[f"layers.{parts[1]}.{parts[3]}"] = module
+                parent = model.get_submodule(f"layers.{parts[1]}.proj")
+                targets[f"layers.{parts[1]}.{parts[3]}"] = (parent, parts[3], module)
 
     grouped: dict[str, dict[str, Tensor]] = {}
     for key, tensor in weights.items():
@@ -209,7 +241,7 @@ def apply_adapter(
         if set(grouped.keys()) != expected_complete:
             raise ValueError("MOSS adapter must contain matching native projection LoRA pairs")
 
-    prepared: list[tuple[nn.Module, Tensor, Tensor, float]] = []
+    prepared: list[tuple[nn.Module, str, nn.Module, Tensor, Tensor, float]] = []
     for target_key in sorted(grouped):
         pair = grouped[target_key]
         if "down" not in pair or "up" not in pair:
@@ -243,55 +275,66 @@ def apply_adapter(
                 in_f = getattr(fused, "in_features", fused.weight.shape[1] if hasattr(fused, "weight") else 0)
                 if (up.shape[0], down.shape[1]) != (out_f, in_f):
                     raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
-                prepared.append((fused, down, up, scale))
+                prepared.append((block, "_qkv_fused", fused, down, up, scale))
             else:
-                q_mod = targets.get(f"{layer_prefix}.q")
-                k_mod = targets.get(f"{layer_prefix}.k")
-                v_mod = targets.get(f"{layer_prefix}.v")
-                if q_mod is None or k_mod is None or v_mod is None:
+                q_entry = targets.get(f"{layer_prefix}.q")
+                k_entry = targets.get(f"{layer_prefix}.k")
+                v_entry = targets.get(f"{layer_prefix}.v")
+                if q_entry is None or k_entry is None or v_entry is None:
                     raise ValueError(f"MOSS adapter targets missing q/k/v in {layer_prefix}")
+                q_mod = q_entry[2]
                 dim = q_mod.weight.shape[0] if hasattr(q_mod, "weight") else getattr(q_mod, "out_features", 0)
                 in_f = q_mod.weight.shape[1] if hasattr(q_mod, "weight") else getattr(q_mod, "in_features", 0)
                 if up.shape[0] != 3 * dim or down.shape[1] != in_f:
                     raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
-                for idx, mod in enumerate((q_mod, k_mod, v_mod)):
-                    prepared.append((mod, down, up[idx * dim : (idx + 1) * dim].contiguous(), scale))
+                for idx, (parent, attr, mod) in enumerate((q_entry, k_entry, v_entry)):
+                    prepared.append((parent, attr, mod, down, up[idx * dim : (idx + 1) * dim].contiguous(), scale))
         else:
-            module = targets.get(target_key)
-            if module is None:
+            entry = targets.get(target_key)
+            if entry is None:
                 raise ValueError(f"MOSS adapter targets unknown projection: {target_key}")
+            parent, attr, module = entry
             out_f = getattr(module, "out_features", module.weight.shape[0] if hasattr(module, "weight") else 0)
             in_f = getattr(module, "in_features", module.weight.shape[1] if hasattr(module, "weight") else 0)
             if (up.shape[0], down.shape[1]) != (out_f, in_f):
                 raise ValueError(f"Invalid MOSS adapter tensors for {target_key}")
-            prepared.append((module, down, up, scale))
+            prepared.append((parent, attr, module, down, up, scale))
 
-    def forward(module, inputs, output):
-        result = output.float()
-        for adapter in module._moss_adapters:
-            result = result + adapter(inputs[0].float())
-        return result.to(output.dtype)
-
-    for module, down, up, scale in prepared:
+    for parent, attr, module, down, up, scale in prepared:
         dev = next(
-            (t.device for t in (*module.parameters(recurse=False), *module.buffers(recurse=False))),
+            (t.device for t in (*module.parameters(), *module.buffers())),
             torch.device("cpu"),
         )
         native_adapters = getattr(module, "adapters", None)
-        if isinstance(native_adapters, nn.ModuleList):
-            # NativeFP8Linear / ConvRotInt8Linear execute self.adapters directly inside forward()
-            # so torch.compile traces them without dropping Python forward hooks.
-            adapter_dtype = getattr(module, "input_dtype", torch.float32)
-            adapter = LowRankAdapter(down, up, scale, adapter_dtype, dev)
-            if hasattr(module, "add_adapter"):
-                module.add_adapter(adapter)
+        if not isinstance(native_adapters, nn.ModuleList):
+            if isinstance(module, nn.Linear):
+                wrapped = _AdaptedLinear(module)
+                if isinstance(parent, nn.ModuleDict):
+                    parent[attr] = wrapped
+                else:
+                    setattr(parent, attr, wrapped)
+                module = wrapped
+                native_adapters = module.adapters
             else:
-                native_adapters.append(adapter)
+                def _hook(mod, inputs, output):
+                    result = output.float()
+                    for adapter in mod._moss_adapters:
+                        result = result + adapter(inputs[0].float())
+                    return result.to(output.dtype)
+
+                if not hasattr(module, "_moss_adapters"):
+                    module.add_module("_moss_adapters", nn.ModuleList())
+                    module.register_forward_hook(_hook)
+                module._moss_adapters.append(LowRankAdapter(down, up, scale, torch.float32, dev))
+                continue
+        # NativeFP8Linear / ConvRotInt8Linear / _AdaptedLinear execute self.adapters
+        # directly inside forward() so torch.compile traces every layer cleanly.
+        adapter_dtype = getattr(module, "input_dtype", torch.float32)
+        adapter = LowRankAdapter(down, up, scale, adapter_dtype, dev)
+        if hasattr(module, "add_adapter"):
+            module.add_adapter(adapter)
         else:
-            if not hasattr(module, "_moss_adapters"):
-                module.add_module("_moss_adapters", nn.ModuleList())
-                module.register_forward_hook(forward)
-            module._moss_adapters.append(LowRankAdapter(down, up, scale, torch.float32, dev))
+            native_adapters.append(adapter)
     return len(prepared)
 
 
@@ -1147,6 +1190,11 @@ class MossBackend:
                     )
                 )
                 saved_te = (prev_rt._text_encoder, prev_rt._tokenizer) if reused_te else (None, None)
+                saved_prompt_cache = (
+                    prev_rt._prompt_cache.copy()
+                    if reused_te and hasattr(prev_rt, "_prompt_cache")
+                    else None
+                )
                 saved_vae = prev_rt._vae if reused_vae else None
                 saved_dit = prev_rt._dit if reused_dit else None
                 if prev_rt is not None:
@@ -1163,6 +1211,8 @@ class MossBackend:
                     torch.cuda.empty_cache()
                 new_rt = self.runtime_factory(models)
                 new_rt._text_encoder, new_rt._tokenizer = saved_te
+                if saved_prompt_cache is not None and hasattr(new_rt, "_prompt_cache"):
+                    new_rt._prompt_cache = saved_prompt_cache
                 new_rt._vae = saved_vae
                 new_rt._dit = saved_dit
                 self._runtime = new_rt
