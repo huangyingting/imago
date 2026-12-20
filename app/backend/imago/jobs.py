@@ -68,6 +68,7 @@ MAX_PROMPT_CHARS = MAX_PROMPT_LENGTH
 MAX_ERROR_CHARS = 4_000
 FINISHED_JOB_STATES = frozenset({"succeeded", "failed", "cancelled"})
 FINISHED_JOB_JSON_CACHE_SIZE = 512
+MAX_JOB_ATTEMPTS = 3
 MAX_JOB_DIMENSION = 4_096
 MAX_JOB_PIXELS = 16_777_216
 MAX_JOB_STEPS = 100
@@ -3572,13 +3573,40 @@ class SubmittedJobQueue:
         return finished
 
     def recover_running(self) -> int:
-        """Requeue interrupted work except durable cancellation requests."""
+        """Requeue interrupted work except durable cancellation requests.
+
+        A job interrupted on each of ``MAX_JOB_ATTEMPTS`` claims most likely
+        takes the process down itself; failing it breaks the restart loop.
+        """
         cancelled = []
         with self._lock, self._db:
             for row in self._db.execute("SELECT * FROM submitted_jobs WHERE state='running'").fetchall():
                 if json.loads(row["request_json"]).get("_cancel_requested"):
                     cancelled.append(self._record(row))
                     self._db.execute("DELETE FROM submitted_jobs WHERE job_id=?", (row["job_id"],))
+            exhausted = [
+                str(row["job_id"])
+                for row in self._db.execute(
+                    "SELECT job_id FROM submitted_jobs WHERE state='running' AND attempts >= ?",
+                    (MAX_JOB_ATTEMPTS,),
+                ).fetchall()
+            ]
+            if exhausted:
+                self._db.execute(
+                    """
+                    UPDATE submitted_jobs
+                    SET state = 'failed',
+                        finished_at = ?,
+                        result_json = NULL,
+                        error = ?
+                    WHERE state = 'running' AND attempts >= ?
+                    """,
+                    (
+                        self._now(),
+                        f"interrupted on {MAX_JOB_ATTEMPTS} attempts; not retried",
+                        MAX_JOB_ATTEMPTS,
+                    ),
+                )
             cursor = self._db.execute(
                 """
                 UPDATE submitted_jobs
@@ -3592,9 +3620,15 @@ class SubmittedJobQueue:
             )
             queued = self._sync_available_locked()
             recovered = max(cursor.rowcount, 0)
-        self._counts_changed(recovered + len(cancelled), running=-(recovered + len(cancelled)), queued=recovered)
+        interrupted = recovered + len(cancelled) + len(exhausted)
+        self._counts_changed(
+            interrupted, running=-interrupted, queued=recovered, failed=len(exhausted),
+        )
         for job in cancelled:
             self._notify_change("cancelled", replace(job, state="cancelled"))
+        for job_id in exhausted:
+            logger.error("submitted job %s failed after repeated interruptions", job_id)
+            self._notify_change("failed", self.get(job_id))
         if queued:
             self._notify_worker()
         return recovered
