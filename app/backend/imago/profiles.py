@@ -94,7 +94,7 @@ _BASE_VALUES = {
     "prompt-adherence-text-scale": 1.0,
     "negative-guidance-strength": 0.0,
     "negative-guidance-steps": 5,
-    "dit-model": "krea2/krea2-moody-mix__v5.0-bf16.safetensors",
+    "dit-model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
     "text-encoder-model": "qwen3-vl-4b__bf16.safetensors",
     "vae": "qwen-image-16ch__bf16.safetensors",
     "fp8-backend": "auto",

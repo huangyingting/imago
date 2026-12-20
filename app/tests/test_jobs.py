@@ -647,7 +647,7 @@ def test_submitted_job_snapshots_style_references(
         reference.reference_id for reference in references
     )
     assert render.style_reference_enabled is True
-    assert render.dit_model_name == "krea2/krea2-moody-mix__v5.0-bf16.safetensors"
+    assert render.dit_model_name == "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
     assert render.loras == []
     assert render.sampler_name == "er_sde"
     assert render.scheduler == "beta"
