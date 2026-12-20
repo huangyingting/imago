@@ -7,6 +7,7 @@ import logging
 import math
 import re
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -395,6 +396,7 @@ class MossRuntime:
     def __init__(self, models: MossModels):
         self.models = models
         self._dit = self._text_encoder = self._tokenizer = self._vae = None
+        self._prompt_cache: OrderedDict[str, Tensor] = OrderedDict()
 
     @property
     def dit(self):
@@ -468,6 +470,10 @@ class MossRuntime:
 
     @torch.inference_mode()
     def encode(self, prompt: str) -> Tensor:
+        cached = self._prompt_cache.get(prompt)
+        if cached is not None:
+            self._prompt_cache.move_to_end(prompt)
+            return cached
         if self._text_encoder is None:
             from transformers import AutoModel, AutoTokenizer
 
@@ -502,9 +508,13 @@ class MossRuntime:
             if getattr(self._text_encoder, "visual", True) is None and hasattr(self._text_encoder, "language_model")
             else self._text_encoder
         )
-        return runner(
+        hidden = runner(
             **inputs.to(self.models.device), use_cache=False, return_dict=True,
         ).last_hidden_state
+        self._prompt_cache[prompt] = hidden
+        if len(self._prompt_cache) > 16:
+            self._prompt_cache.popitem(last=False)
+        return hidden
 
     @torch.inference_mode()
     def sample(self, positive: Tensor, negative: Tensor | None, **kwargs) -> Tensor:
@@ -900,6 +910,7 @@ class MossRuntime:
 
     def release(self) -> None:
         self._dit = self._text_encoder = self._tokenizer = self._vae = None
+        self._prompt_cache.clear()
 
     def release_component(self, role: str) -> None:
         if role not in {"dit", "text_encoder", "vae"}:
@@ -907,6 +918,7 @@ class MossRuntime:
         setattr(self, f"_{role}", None)
         if role == "text_encoder":
             self._tokenizer = None
+            self._prompt_cache.clear()
 
 
 @dataclass

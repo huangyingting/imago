@@ -7,6 +7,7 @@ import logging
 import math
 import re
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Sequence
@@ -279,6 +280,7 @@ class QwenImageRuntime:
         self._text_encoder: Krea2TextEncoder | None = None
         self._vae = None
         self._model_sampling = sampling.FlowModelSampling(shift=QWEN_IMAGE21_SHIFT)
+        self._prompt_cache: OrderedDict[str, tuple[Tensor, list[int]]] = OrderedDict()
 
     @property
     def dit(self) -> QwenImage21Transformer2DModel:
@@ -312,6 +314,12 @@ class QwenImageRuntime:
                         "Qwen-Image-2.1: quantized %d transformer linears to ConvRot INT8 (turbo)",
                         converted,
                     )
+                if torch.device(self.models.device).type == "cuda" and hasattr(model, "transformer_blocks"):
+                    for block in model.transformer_blocks:
+                        block._compiled_cached = accel.compile_module(
+                            block._forward_cached_impl, dynamic=True
+                        )
+                    accel.compile_repeated_blocks(model.transformer_blocks)
                 self._dit = model
         return self._dit
 
@@ -375,12 +383,22 @@ class QwenImageRuntime:
         *,
         reference_keys: tuple[str, ...] | None = None,
     ) -> tuple[Tensor, list[int]]:
-        return self.text_encoder.encode_qwen_image21(
+        if not vlm_images:
+            cached = self._prompt_cache.get(prompt)
+            if cached is not None:
+                self._prompt_cache.move_to_end(prompt)
+                return cached[0], list(cached[1])
+        cond, slots = self.text_encoder.encode_qwen_image21(
             prompt,
             vlm_images,
             keep_vision=False,
             reference_keys=reference_keys,
         )
+        if not vlm_images:
+            self._prompt_cache[prompt] = (cond, list(slots))
+            if len(self._prompt_cache) > 16:
+                self._prompt_cache.popitem(last=False)
+        return cond, slots
 
     @torch.no_grad()
     def sample_latent(
@@ -557,11 +575,14 @@ class QwenImageRuntime:
 
     def release(self) -> None:
         self._dit = self._text_encoder = self._vae = None
+        self._prompt_cache.clear()
 
     def release_component(self, role: str) -> None:
         if role not in {"dit", "text_encoder", "vae"}:
             raise ValueError(f"unknown Qwen-Image-2.1 component: {role}")
         setattr(self, f"_{role}", None)
+        if role == "text_encoder":
+            self._prompt_cache.clear()
 
 
 @dataclass

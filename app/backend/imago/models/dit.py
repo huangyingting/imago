@@ -488,38 +488,32 @@ class SingleStreamDiT(nn.Module):
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
         """Fuse parallel block projections and optionally enable INT8 Turbo."""
+        if int8_turbo:
+            param = next(self.parameters(), None)
+            if param is None:
+                param = next(self.buffers(), None)
+            if param is not None and param.is_cuda:
+                compute_dtype = self.first.weight.dtype
+                already_quantized = bool(
+                    getattr(self, "_uses_int8", False)
+                    or getattr(self, "_uses_native_fp8", False)
+                    or getattr(self, "_uses_marlin", False)
+                )
+                if not already_quantized and device_supports_int8(
+                    param.device, compute_dtype
+                ):
+                    converted = quantize_blocks_to_int8_convrot(self.blocks)
+                    if converted > 0:
+                        self._uses_int8 = True
+                        torch.cuda.empty_cache()
+
+                if device_supports_int8_attention(param.device, compute_dtype):
+                    for block in self.blocks:
+                        block.attn._use_int8_attention = True
+
         for block in self.blocks:
             block.attn.fuse_projections()
             block.mlp.fuse_projections()
-
-        if not int8_turbo:
-            return
-
-        param = next(self.parameters(), None)
-        if param is None:
-            param = next(self.buffers(), None)
-        if param is None or not param.is_cuda:
-            return
-
-        compute_dtype = self.first.weight.dtype
-        already_quantized = bool(
-            getattr(self, "_uses_int8", False)
-            or getattr(self, "_uses_native_fp8", False)
-            or getattr(self, "_uses_marlin", False)
-        )
-        if not already_quantized and device_supports_int8(
-            param.device, compute_dtype
-        ):
-            converted = quantize_blocks_to_int8_convrot(self.blocks)
-            if converted > 0:
-                self._uses_int8 = True
-                for block in self.blocks:
-                    block.mlp.fuse_projections()
-                torch.cuda.empty_cache()
-
-        if device_supports_int8_attention(param.device, compute_dtype):
-            for block in self.blocks:
-                block.attn._use_int8_attention = True
 
     def process_img(
         self,

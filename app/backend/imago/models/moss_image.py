@@ -258,8 +258,6 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
         """Fuse QKV projections, optionally quantize BF16 blocks to ConvRot INT8, and enable INT8 attention."""
-        for layer in self.layers:
-            layer.fuse_projections()
         prequantized = bool(
             getattr(self, "_uses_int8", False)
             or getattr(self, "_uses_native_fp8", False)
@@ -274,6 +272,8 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
                 if converted > 0:
                     self._uses_int8 = True
                     torch.cuda.empty_cache()
+        for layer in self.layers:
+            layer.fuse_projections()
         if not (int8_turbo or prequantized):
             return
         if device_supports_int8_attention(param.device, param.dtype):
