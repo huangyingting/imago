@@ -581,66 +581,9 @@ class MossRuntime:
             else:
                 raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
             sigmas = sigmas.to(self.models.device)
-            num_steps = len(sigmas) - 1
-            use_spectrum = (
-                self.models.acceleration_mode == "turbo"
-                and not self.models.dmd
-                and num_steps >= 10
-            )
             if sampler == "euler":
-                dit = self.dit
-                if use_spectrum and hasattr(dit, "forward_features") and hasattr(dit, "forward_head"):
-                    from .spectrum import AdaptiveSpectrumSchedule, ChebyshevFeatureForecaster, SpectrumConfig
-
-                    spec_cfg = SpectrumConfig()
-                    sched = AdaptiveSpectrumSchedule(num_steps, spec_cfg, er_sde=False)
-                    pos_fc = ChebyshevFeatureForecaster(spec_cfg)
-                    neg_fc = ChebyshevFeatureForecaster(spec_cfg) if cfg != 1 else None
-                    pending_pos: Tensor | None = None
-                    prepare = getattr(dit, "prepare_conditioning", None)
-                    pos_prep = prepare(positive, height // 16, width // 16) if callable(prepare) else None
-                    neg_prep = (
-                        prepare(negative, height // 16, width // 16)
-                        if callable(prepare) and cfg != 1 and negative is not None else None
-                    )
-                    for step_idx, (sigma, next_sigma) in enumerate(zip(sigmas[:-1], sigmas[1:])):
-                        t = sigma * 1000
-                        if sched.is_forecast(step_idx, anchors_ready=pos_fc.can_forecast()):
-                            sched.mark_forecast()
-                            pred_pos_h = pos_fc.predict(step_idx)
-                            pending_pos = pred_pos_h
-                            pred = dit.forward_head(pred_pos_h, t, height // 16, width // 16).float()
-                            if cfg != 1 and neg_fc is not None:
-                                pred_neg_h = neg_fc.predict(step_idx)
-                                uncond = dit.forward_head(pred_neg_h, t, height // 16, width // 16).float()
-                                pred = uncond + cfg * (pred - uncond)
-                        else:
-                            sched.mark_actual()
-                            pred, pos_h = dit.forward_features(
-                                noise, t, positive, prepared=pos_prep,
-                            )
-                            pred = pred.float()
-                            if pending_pos is not None and pos_fc.can_forecast():
-                                sched.observe_drift(pos_fc.predict(step_idx), pos_h)
-                                pending_pos = None
-                            pos_fc.record(step_idx, pos_h)
-                            if cfg != 1 and neg_fc is not None:
-                                uncond, neg_h = dit.forward_features(
-                                    noise, t, negative,
-                                    skip_layers=skip_layers_for(sigma),
-                                    prepared=neg_prep,
-                                )
-                                uncond = uncond.float()
-                                neg_fc.record(step_idx, neg_h)
-                                pred = uncond + cfg * (pred - uncond)
-                        noise = noise + (next_sigma - sigma) * pred
-                    logger.info(
-                        "MOSS Spectrum (euler): %d actual / %d forecast steps (total %d)",
-                        sched.actual_steps, sched.forecast_steps, num_steps,
-                    )
-                else:
-                    for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
-                        noise = noise + (next_sigma - sigma) * velocity(noise, sigma)
+                for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
+                    noise = noise + (next_sigma - sigma) * velocity(noise, sigma)
             else:
                 from ... import sampling
 
