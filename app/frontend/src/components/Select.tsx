@@ -111,7 +111,8 @@ export function Select({
     menu.style.setProperty("--menu-control-padding-block", style.paddingBlock);
     const rect = trigger.getBoundingClientRect();
     const hasGroups = options.some((option) => Boolean(option.group));
-    const maxHeight = hasGroups ? 340 : MENU_MAX_HEIGHT;
+    const hasLongHints = options.some((option) => (option.hint?.length ?? 0) > 14);
+    const maxHeight = hasGroups || hasLongHints ? 340 : MENU_MAX_HEIGHT;
     const below = window.innerHeight - rect.bottom - 12;
     const above = rect.top - 12;
     const content =
@@ -137,6 +138,11 @@ export function Select({
       `${Math.round(Math.max(132, Math.min(maxHeight, up ? above : below)))}px`,
     );
     menu.dataset.placement = up ? "up" : "down";
+    if (hasLongHints) {
+      menu.dataset.multilineHints = "true";
+    } else {
+      delete menu.dataset.multilineHints;
+    }
   }, [options]);
 
   useEffect(() => {
