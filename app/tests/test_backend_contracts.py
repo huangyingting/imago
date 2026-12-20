@@ -260,3 +260,90 @@ def test_validate_models_accepts_complete_moss_dmd_bundle(tmp_path, monkeypatch)
     )
     validation.validate_models(cfg)
 
+
+
+def _protocol_methods(protocol) -> list[str]:
+    return [
+        name for name, value in vars(protocol).items()
+        if callable(value) and not name.startswith("_")
+    ]
+
+
+def _parameter_names(fn) -> list[str]:
+    return [name for name in inspect.signature(fn).parameters if name != "self"]
+
+
+@pytest.mark.parametrize("backend_id", registered_backends())
+@pytest.mark.parametrize("protocol", [ModelBackend, RedrawBackend, MemoryPlanningBackend])
+def test_backend_method_signatures_match_protocol(backend_id: str, protocol):
+    backend_cls = type(get_backend(backend_id))
+    for name in _protocol_methods(protocol):
+        assert _parameter_names(getattr(backend_cls, name)) == _parameter_names(
+            getattr(protocol, name)
+        ), f"{backend_cls.__name__}.{name} drifts from {protocol.__name__}.{name}"
+
+
+@pytest.mark.parametrize(
+    "runtime_cls",
+    [Krea2Runtime, MossRuntime, QwenImageRuntime, ZImageRuntime],
+)
+def test_runtime_method_signatures_match_protocol(runtime_cls):
+    for name in _protocol_methods(ModelRuntime):
+        assert _parameter_names(getattr(runtime_cls, name)) == _parameter_names(
+            getattr(ModelRuntime, name)
+        ), f"{runtime_cls.__name__}.{name} drifts from ModelRuntime.{name}"
+
+
+def test_moss_conditioning_runtime_follows_shared_contract(monkeypatch):
+    from imago.workflow import WorkflowConfig
+
+    backend = get_backend("moss_image")
+    sentinel = object()
+    seen = []
+    monkeypatch.setattr(
+        backend, "runtime", lambda cfg, plan=None: seen.append((cfg, plan)) or sentinel,
+    )
+    cfg = WorkflowConfig(dit_model_name="moss_image_sft", loras=())
+    assert backend.conditioning_runtime(cfg) is sentinel
+    assert seen == [(cfg, None)]
+
+
+def test_moss_runtime_requires_plan_for_environment():
+    from imago.backends.configuration import RuntimeEnvironment
+    from imago.workflow import WorkflowConfig
+
+    env = RuntimeEnvironment.from_config(WorkflowConfig(dit_model_name="moss_image_sft", loras=()))
+    with pytest.raises(TypeError, match="requires an execution plan"):
+        get_backend("moss_image").runtime(env)
+
+
+def test_z_image_redraw_encodes_text_prompt_for_foreign_conditioning():
+    import torch
+    from imago.tiled_redraw import TiledRedrawParams
+
+    class Runtime:
+        def __init__(self):
+            self.prompts = []
+
+        def encode_prompt(self, prompt):
+            self.prompts.append(prompt)
+            return [torch.zeros(1, 4)]
+
+        def refine_image(self, image, prompt_embeds, **_kwargs):
+            return image
+
+    runtime = Runtime()
+    image = torch.zeros(1, 16, 16, 3)
+    out = get_backend("z_image").redraw(
+        runtime,
+        RedrawRequest(
+            image=image,
+            conditioning=torch.zeros(1, 4, 8),
+            negative=None,
+            upscale_model=None,
+            params=TiledRedrawParams(upscale_by=1.0),
+            prompt="a lighthouse",
+        ),
+    )
+    assert out is image
+    assert runtime.prompts == ["a lighthouse"]

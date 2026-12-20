@@ -19,8 +19,6 @@ from ..pipeline import (
     RuntimeAdapterWindow,
     SharedModels,
 )
-
-Krea2Runtime = Krea2Pipeline
 from ..planning import resolve_execution_plan
 from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from .base import RedrawRequest, RenderRequest, StageTimer, prefetch
@@ -31,6 +29,9 @@ if TYPE_CHECKING:
     from ..planning import ExecutionPlan
 
 BACKEND_ID = "krea2"
+
+# The Krea 2 pipeline is this backend's ModelRuntime.
+Krea2Runtime = Krea2Pipeline
 
 DESCRIPTOR = KREA2_DESCRIPTOR
 
@@ -169,13 +170,7 @@ class Krea2Backend:
 
     @staticmethod
     def validate_assets(model_root: str, bundle: Any) -> None:
-        from .. import compatibility
-
-        dit = bundle.component("dit")
-        dit_path = Path(loaders.require_model(
-            "diffusion_models", dit.name, model_root, "Krea 2 checkpoint",
-        ))
-        compatibility.krea2_checkpoint_shapes(dit_path)
+        loaders.require_krea2_model(bundle.component("dit").name, model_root)
 
     @staticmethod
     def validate_lora(
