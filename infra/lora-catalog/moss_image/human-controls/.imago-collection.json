@@ -1,0 +1,207 @@
+{
+  "schema": 1,
+  "id": "moss-human-controls",
+  "label": "MOSS Human controls",
+  "kind": "control",
+  "selection": "sliders",
+  "category": "Human controls",
+  "description": "Body proportion, age, and adult anatomy sliders for MOSS-Image-SFT models; zero removes an adapter from the render stack.",
+  "items": [
+    {
+      "id": "moss-breast-size",
+      "label": "Breast size",
+      "path": "moss-breast-size-slider__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Bidirectional breast-size slider for MOSS-Image preserving facial identity and scene lighting.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": -10,
+      "max_strength": 10,
+      "recommended_min_strength": -5.0,
+      "recommended_max_strength": 6.0,
+      "step": 0.5,
+      "default_visible": true,
+      "low_label": "Smaller",
+      "high_label": "Larger",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "kohya_lora_unet",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-natural-breasts",
+      "label": "Natural breasts",
+      "path": "moss-natural-breasts__v5.0.0.safetensors",
+      "version": "5.0.0",
+      "description": "Natural breast weight, gentle sag, and subtle asymmetry adapter for MOSS-Image.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": 0,
+      "max_strength": 1.2,
+      "recommended_min_strength": 0,
+      "recommended_max_strength": 0.7,
+      "step": 0.05,
+      "default_visible": false,
+      "low_label": "Off",
+      "high_label": "More natural",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-weight",
+      "label": "Body weight",
+      "path": "moss-weight-slider__v5.0.0.safetensors",
+      "version": "5.0.0",
+      "description": "Color-neutral bidirectional body-mass slider for MOSS-Image (negative leaner, positive fuller).",
+      "category": "Global",
+      "default_strength": 0,
+      "min_strength": -2.0,
+      "max_strength": 2.0,
+      "recommended_min_strength": -1.5,
+      "recommended_max_strength": 1.5,
+      "step": 0.1,
+      "default_visible": true,
+      "low_label": "Slimmer",
+      "high_label": "Fuller",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-age",
+      "label": "Age",
+      "path": "moss-age-slider__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Bidirectional perceived-age slider for MOSS-Image maintaining subject composition.",
+      "category": "Global",
+      "default_strength": 0,
+      "min_strength": -1.5,
+      "max_strength": 1.5,
+      "recommended_min_strength": -1.0,
+      "recommended_max_strength": 1.0,
+      "step": 0.1,
+      "default_visible": true,
+      "low_label": "Younger",
+      "high_label": "Older",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "kohya_lora_unet",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-penis-aesthetic",
+      "label": "Penis aesthetic",
+      "path": "moss-penis-aesthetic__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Male genital anatomy aesthetic enhancement control for MOSS-Image.",
+      "category": "Men",
+      "default_strength": 0,
+      "min_strength": 0,
+      "max_strength": 1.2,
+      "recommended_min_strength": 0,
+      "recommended_max_strength": 0.8,
+      "step": 0.05,
+      "default_visible": false,
+      "low_label": "Off",
+      "high_label": "Stronger",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "kohya_lora_unet",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-penetration-control",
+      "label": "Penetration control",
+      "path": "moss-penetration-control__v4.0.0.safetensors",
+      "version": "4.0.0",
+      "description": "Intimate pose and penetration alignment control for MOSS-Image with minimal color drift.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": 0,
+      "max_strength": 1.2,
+      "recommended_min_strength": 0,
+      "recommended_max_strength": 0.9,
+      "step": 0.05,
+      "default_visible": false,
+      "low_label": "Off",
+      "high_label": "Stronger",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-anal-assistant",
+      "label": "Anal assistant",
+      "path": "moss-anal-assistant__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Anal pose and anatomy alignment assistant for MOSS-Image with sharp texture retention.",
+      "category": "Women",
+      "default_strength": 0,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "recommended_min_strength": 0,
+      "recommended_max_strength": 1.0,
+      "step": 0.05,
+      "default_visible": false,
+      "low_label": "Off",
+      "high_label": "Stronger",
+      "sensitive": true,
+      "enabled": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    }
+  ]
+}
