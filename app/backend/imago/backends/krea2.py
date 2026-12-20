@@ -80,7 +80,7 @@ class Krea2RenderSession:
     subject_boost_mask: Tensor | None = None
 
     def decode(self, latent: Tensor) -> Tensor:
-        return self.runtime.vae_decode(latent)
+        return self.runtime.vae_decode(latent, degrid=self.request.inputs.vae_degrid)
 
     def sample(self, seed: int) -> Tensor:
         return self.decode(self.sample_latent(seed))

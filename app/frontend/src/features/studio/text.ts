@@ -593,6 +593,12 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Finishing & safety checks": "后期处理与自动检查",
   "Check anatomy and retry": "自动检查人体畸形并重试",
   "Artifact cleanup": "背景杂纹清理",
+  "VAE degrid": "VAE 去网格",
+  "Removes the faint 2px Nyquist lattice produced by Qwen/Wan VAEs before upscaling without softening real detail.":
+    "在放大前消除 Qwen/Wan VAE 解码产生的 2px 细微网格，不软化真实细节。",
+  "SeedVR2 degrid": "SeedVR2 去网格",
+  "Suppresses the subtle 2px micro-grid on 4K SeedVR2 and spatial upscaler outputs.":
+    "消除 4K SeedVR2 与超分放大输出中的 2px 细微网格。",
   "Automatic tonal correction": "自动明暗与白平衡",
   "Collapse all": "全部收起",
   "Expand all": "全部展开",

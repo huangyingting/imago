@@ -554,14 +554,16 @@ class Krea2Pipeline:
         return latent.squeeze(2).float()
 
     @torch.no_grad()
-    def vae_decode(self, latent: Tensor) -> Tensor:
+    def vae_decode(self, latent: Tensor, *, degrid: bool = True) -> Tensor:
         """Decode ``(B, 16, h, w)`` latents to BHWC pixels in ``[0, 1]``."""
         z = latent.to(self.device, self.dtype)
         if z.ndim == 4:
             z = z.unsqueeze(2)
         pixels = self.decode_vae.decode(z)
         pixels = torch.clamp((pixels.float() + 1.0) / 2.0, min=0.0, max=1.0)
-        pixels = vae_module.suppress_vae_nyquist_grid(pixels.squeeze(2))
+        pixels = pixels.squeeze(2)
+        if degrid:
+            pixels = vae_module.suppress_vae_nyquist_grid(pixels)
         return pixels.movedim(1, -1).cpu()
 
     @staticmethod

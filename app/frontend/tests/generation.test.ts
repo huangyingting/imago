@@ -67,6 +67,7 @@ const EXPECTED_ENHANCEMENT = {
     max_resolution: 4096,
     color_correction: "lab",
     seed: 1234567892,
+    degrid: true,
   },
   blend: {
     enabled: true,
@@ -828,6 +829,7 @@ describe("validateGenerationForm", () => {
         steps: 12,
         seed: MAX_UINT64,
         model: "moodyKrea2Mix_v50BF16.safetensors",
+        vae_degrid: true,
         negative_prompt: "text, watermark",
         cfg: 1,
         sampler: "er_sde",
@@ -1864,6 +1866,7 @@ describe("validateGenerationSettings", () => {
         height: 2048,
         steps: 8,
         model: "base.safetensors",
+        vae_degrid: true,
         negative_prompt: "",
         negative_guidance_strength: 0,
         negative_guidance_steps: 5,
@@ -1886,6 +1889,37 @@ describe("validateGenerationSettings", () => {
         format: "jpg",
       },
     });
+  });
+
+  it("submits independent vae_degrid and seedvr2.degrid toggles and omits vae_degrid for MOSS", () => {
+    const kreaResult = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet studio portrait",
+      vaeDegrid: false,
+      seedvr2Degrid: false,
+    });
+    expect(kreaResult.errors).toEqual({});
+    expect(kreaResult.payload?.params?.vae_degrid).toBe(false);
+    expect(kreaResult.payload?.enhancement?.seedvr2.degrid).toBe(false);
+
+    const mossResult = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet studio portrait",
+      model: "moss_image_sft",
+      decodeVae: "",
+      steps: "50",
+      cfg: "3",
+      sampler: "euler",
+      scheduler: "moss",
+      width: "1024",
+      height: "1024",
+      loras: [],
+      vaeDegrid: false,
+      seedvr2Degrid: false,
+    });
+    expect(mossResult.errors).toEqual({});
+    expect(mossResult.payload?.params).not.toHaveProperty("vae_degrid");
+    expect(mossResult.payload?.enhancement?.seedvr2.degrid).toBe(false);
   });
 
   it("ignores positive prompt length because recipes do not store prompts", () => {

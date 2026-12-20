@@ -848,6 +848,12 @@ def build_config_parser() -> argparse.ArgumentParser:
         default=d.decode_vae_name,
         help="VAE used for final image decoding under model-root/vae",
     )
+    g.add_argument(
+        "--vae-degrid",
+        action=argparse.BooleanOptionalAction,
+        default=d.vae_degrid,
+        help="suppress the faint 2px Nyquist grid left by Wan/Qwen-Image VAE decodes",
+    )
     g.add_argument("--fp8-backend", default=d.fp8_backend,
                    choices=WEIGHT_ONLY_FP8_BACKENDS,
                    help="Krea2 DiT/Qwen weight-only FP8 execution: auto uses "
@@ -916,6 +922,9 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--seedvr2-color-correction", default=d.seedvr2.color_correction,
                    choices=["none", "wavelet", "adain", "lab"],
                    help="SeedVR2-internal correction: none, wavelet, adain, or lab")
+    g.add_argument("--seedvr2-degrid", action=argparse.BooleanOptionalAction,
+                   default=d.seedvr2.degrid,
+                   help="suppress residual 2px Nyquist micro-grid on SeedVR2 / spatial upscaler outputs")
 
     g = p.add_argument_group("Upscale blend")
     g.add_argument("--no-blend", dest="run_blend", action="store_false",
@@ -1275,6 +1284,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         resolution=args.seedvr2_resolution,
         max_resolution=args.seedvr2_max_resolution,
         color_correction=args.seedvr2_color_correction,
+        degrid=args.seedvr2_degrid,
         device=args.device,
         dtype=dtype_name,
     )
@@ -1295,6 +1305,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         text_encoder_model_name=args.text_encoder_model_name,
         vae_name=args.vae_name,
         decode_vae_name=args.decode_vae_name,
+        vae_degrid=args.vae_degrid,
         fp8_backend=args.fp8_backend,
         int8_backend=args.int8_backend,
         loras=loras,
