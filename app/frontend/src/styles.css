@@ -5189,10 +5189,17 @@ textarea:focus-visible {
 .image-detail__head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--panel-surface);
+}
+
+.image-detail__head > .icon-button {
+  flex: none;
+  width: 30px;
+  height: 30px;
 }
 
 .image-detail__headline {
@@ -5400,22 +5407,24 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 3px;
   min-width: 0;
   flex: 1;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .image-detail__tools .icon-button {
-  width: 34px;
-  height: 34px;
+  flex: none;
+  width: 30px;
+  height: 30px;
 }
 
 .image-detail__remix {
   width: auto;
-  min-width: 72px;
-  min-height: 34px;
-  padding-inline: 11px;
+  min-width: 0;
+  min-height: 30px;
+  padding-inline: 9px;
+  white-space: nowrap;
 }
 
 .image-detail__remix span {
@@ -5516,6 +5525,7 @@ textarea:focus-visible {
   grid-area: info;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--line);
   overflow: hidden;
