@@ -242,6 +242,8 @@ class SwiGLU(nn.Module):
             self._fused_gate_up is not None
             and isinstance(self.down, ConvRotInt8Linear)
             and len(self.down.adapters) == 0
+            and self.down.convrot
+            and self.down.group_size > 0
             and self.down.in_features % self.down.group_size == 0
         )
         return self._fused_gate_up is not None

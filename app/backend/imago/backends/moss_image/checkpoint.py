@@ -92,7 +92,11 @@ def _read(path: Path, *, header_only: bool = False) -> QuantizedCheckpoint:
                 raise ValueError(f"Conflicting fused and separate MOSS QKV tensors: {target}")
             state[target] = part
             if spec is not None:
-                specs[target] = ConvRotSpec(spec.scale.reshape(-1, 1).chunk(3)[index], spec.group_size)
+                specs[target] = ConvRotSpec(
+                    spec.scale.reshape(-1, 1).chunk(3)[index],
+                    spec.group_size,
+                    convrot=spec.convrot,
+                )
             if scales[index] is not None:
                 fp8_scales[target] = scales[index]
     return replace(checkpoint, state=state, int8_specs=specs, fp8_scales=fp8_scales)
