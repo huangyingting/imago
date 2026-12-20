@@ -975,3 +975,79 @@ def test_txt2img_forwards_prompt_adherence_and_decodes(monkeypatch):
     assert calls[0][1]["latent_is_empty"] is True
     assert calls[0][1]["prompt_adherence_strength"] == 0.4
     assert calls[0][1]["prompt_adherence_text_scale"] == 1.2
+
+
+def test_suppress_vae_nyquist_grid_eliminates_2px_lattice_and_preserves_edges():
+    from imago.models.vae import suppress_vae_nyquist_grid
+
+    h, w = 32, 32
+    y = torch.arange(h).view(1, 1, h, 1)
+    x = torch.arange(w).view(1, 1, 1, w)
+    base = torch.full((1, 3, h, w), 0.5)
+
+    # Pure 2px horizontal stripes, vertical stripes, and checkerboard at +/-0.015
+    for pattern in (
+        torch.where((x % 2) == 0, 0.015, -0.015),
+        torch.where((y % 2) == 0, 0.015, -0.015),
+        torch.where(((x + y) % 2) == 0, 0.015, -0.015),
+    ):
+        cleaned = suppress_vae_nyquist_grid(base + pattern)
+        # Interior pixels (away from reflect-padded 4px border) are completely flat
+        assert (cleaned[:, :, 4:-4, 4:-4] - 0.5).abs().max().item() < 1e-6
+
+    # Smooth linear gradient has near-zero response (exact DC preservation)
+    grad = torch.linspace(0.1, 0.9, w).view(1, 1, 1, w).expand(1, 3, h, w).clone()
+    assert (suppress_vae_nyquist_grid(grad)[:, :, 4:-4, 4:-4] - grad[:, :, 4:-4, 4:-4]).abs().max().item() < 1e-6
+
+    # High-contrast 2px pattern is clamped to +/-limit so real detail survives
+    strong = (base + torch.where((x % 2) == 0, 0.4, -0.4)).clamp(0.0, 1.0)
+    cleaned_strong = suppress_vae_nyquist_grid(strong, limit=0.02)
+    assert (cleaned_strong - strong).abs().max().item() <= 0.02 + 1e-6
+
+    # Small tensors (< 5px) return safely without reflect-padding errors
+    tiny = torch.rand(1, 3, 4, 4)
+    assert torch.equal(suppress_vae_nyquist_grid(tiny), tiny)
+
+
+def test_krea2_vae_decode_suppresses_2px_checkerboard():
+    class CheckerboardVAE:
+        def decode(self, z):
+            b, _, t, h, w = z.shape
+            hh, ww = h * 8, w * 8
+            yy = torch.arange(hh).view(1, 1, 1, hh, 1)
+            xx = torch.arange(ww).view(1, 1, 1, 1, ww)
+            # +/-0.03 in [-1, 1] -> +/-0.015 in [0, 1]
+            return torch.where(((xx + yy) % 2) == 0, 0.03, -0.03).expand(b, 3, t, hh, ww).clone()
+
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    pipe._vae = CheckerboardVAE()
+    decoded = pipe.vae_decode(torch.zeros(1, 16, 4, 4))
+
+    assert decoded.shape == (1, 32, 32, 3)
+    assert (decoded[:, 4:-4, 4:-4, :] - 0.5).abs().max().item() < 1e-6
+
+
+def test_qwen_image_decode_vae_degrids_rgb_only_without_touching_alpha():
+    from types import SimpleNamespace
+    from imago.backends.qwen_image import QwenImageRuntime
+
+    class CheckerboardRgbaVAE:
+        def decode(self, z):
+            b, _, t, h, w = z.shape
+            hh, ww = h * 16, w * 16
+            yy = torch.arange(hh).view(1, 1, 1, hh, 1)
+            xx = torch.arange(ww).view(1, 1, 1, 1, ww)
+            grid = torch.where(((xx + yy) % 2) == 0, 0.03, -0.03).expand(b, 3, t, hh, ww)
+            alpha = torch.where(((xx + yy) % 2) == 0, 0.03, -0.03).expand(b, 1, t, hh, ww)
+            return SimpleNamespace(sample=torch.cat([grid, alpha], dim=1))
+
+    runtime = QwenImageRuntime(SimpleNamespace(device="cpu", dtype=torch.float32))
+    runtime._vae = CheckerboardRgbaVAE()
+    decoded = runtime.decode_vae(torch.zeros(1, 64, 2, 2), preserve_alpha=True)
+
+    assert decoded.shape == (1, 32, 32, 4)
+    # RGB checkerboard eliminated
+    assert (decoded[:, 4:-4, 4:-4, :3] - 0.5).abs().max().item() < 1e-6
+    # Alpha channel untouched (still +/-0.015 around 0.5)
+    assert (decoded[:, 4:-4, 4:-4, 3] - 0.5).abs().min().item() > 0.014
+

@@ -261,6 +261,39 @@ class WanVAE(nn.Module):
         return self.decoder(self.conv2(z))
 
 
+DEFAULT_NYQUIST_DEGRID_LIMIT = 0.02
+_NYQUIST_KERNEL_9 = (1.0, -8.0, 28.0, -56.0, 70.0, -56.0, 28.0, -8.0, 1.0)
+
+
+def suppress_vae_nyquist_grid(
+    pixels_bchw: Tensor,
+    *,
+    limit: float = DEFAULT_NYQUIST_DEGRID_LIMIT,
+) -> Tensor:
+    """Suppress the faint 2px Nyquist lattice produced by Wan/Qwen-Image VAEs.
+
+    Uses a separable 9-tap alternating binomial notch with 2D response
+    ``(1 - sin^8(wx/2))(1 - sin^8(wy/2))`` — an exact zero at 2px horizontal,
+    vertical, and checkerboard frequencies and flat 8th-order unity at DC and
+    lower frequencies. Clamping the removed component to ``[-limit, limit]``
+    eliminates the 1-5/255 VAE lattice before upscaling while leaving real
+    high-contrast edges untouched.
+    """
+    if limit <= 0.0 or pixels_bchw.shape[-1] < 5 or pixels_bchw.shape[-2] < 5:
+        return pixels_bchw
+    x = pixels_bchw.float()
+    channels = x.shape[1]
+    k1d = torch.tensor(_NYQUIST_KERNEL_9, device=x.device, dtype=torch.float32) / 256.0
+    kx = k1d.view(1, 1, 1, 9).expand(channels, 1, 1, 9)
+    ky = k1d.view(1, 1, 9, 1).expand(channels, 1, 9, 1)
+    bx = F.conv2d(F.pad(x, (4, 4, 0, 0), mode="reflect"), kx, groups=channels)
+    by = F.conv2d(F.pad(x, (0, 0, 4, 4), mode="reflect"), ky, groups=channels)
+    bxy = F.conv2d(F.pad(bx, (0, 0, 4, 4), mode="reflect"), ky, groups=channels)
+    grid = (bx + by - bxy).clamp_(-limit, limit)
+    out = (x - grid).clamp_(0.0, 1.0)
+    return out.to(pixels_bchw.dtype)
+
+
 # --- Wan2.1 latent format --------------------------------------------------------------
 
 LATENTS_MEAN = [
