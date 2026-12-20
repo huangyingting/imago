@@ -408,3 +408,23 @@ def test_finished_job_json_is_cached_per_row(tmp_path, monkeypatch):
         assert second[0]["result"]["paths"] == ["out.png"]
         assert calls == [claimed.job_id]
         assert second == [job.as_json() for job in queue.list_recent(limit=10)[0]]
+
+
+def test_recover_running_fails_jobs_that_keep_interrupting(tmp_path):
+    from imago.jobs import MAX_JOB_ATTEMPTS, SubmittedJobQueue
+    from imago.workflow import WorkflowConfig
+
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        job = queue.submit({"prompt": "a lighthouse"}, WorkflowConfig())
+        for attempt in range(1, MAX_JOB_ATTEMPTS):
+            assert queue.claim_next().attempts == attempt
+            assert queue.recover_running() == 1
+            assert queue.get(job.job_id).state == "queued"
+
+        assert queue.claim_next().attempts == MAX_JOB_ATTEMPTS
+        assert queue.recover_running() == 0
+        failed = queue.get(job.job_id)
+        assert failed.state == "failed"
+        assert "not retried" in failed.error
+        assert queue.counts()["failed"] == 1
+        assert queue.counts()["running"] == 0

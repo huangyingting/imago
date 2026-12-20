@@ -94,7 +94,10 @@ from .labels import (
     MAX_BATCH_SIZE,
     select_batch,
 )
+from .evaluations import EVALUATION_SIDECAR
 from .loaders import (
+    LORA_COLLECTION_MANIFEST,
+    LORA_COLLECTION_METADATA,
     available_supported_lora_collections,
     available_generation_models,
     available_models,
@@ -367,6 +370,11 @@ def _refiner_models(names: list[str], model_root: str) -> list[str]:
     return refiners
 
 
+_SIGNATURE_SIDECARS = frozenset({
+    LORA_COLLECTION_MANIFEST, LORA_COLLECTION_METADATA, EVALUATION_SIDECAR,
+})
+
+
 def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple:
     """Track published model inputs without revalidating every tensor per request."""
     root = Path(model_root)
@@ -393,9 +401,7 @@ def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple
             with os.scandir(path) as entries:
                 pending.extend(
                     (Path(entry.path), depth + 1) for entry in entries
-                    if not entry.name.startswith(".") or entry.name in {
-                        ".imago-collection.json", ".imago-metadata.json",
-                    }
+                    if not entry.name.startswith(".") or entry.name in _SIGNATURE_SIDECARS
                 )
         except OSError:
             continue
@@ -2526,6 +2532,9 @@ class HttpApiServer:
         self._composer_lock = threading.Lock()
         self._composer_key: tuple | None = None
         self._composer_cached: dict[str, Any] | None = None
+        self._comparison_options_lock = threading.Lock()
+        self._comparison_options_key: tuple | None = None
+        self._comparison_options_cached: dict[str, Any] | None = None
         self._comparison_delete_lock = threading.Lock()
         if self.job_config is not None:
             self.job_config._generation_defaults_lock = self._defaults_lock
@@ -2806,6 +2815,15 @@ class HttpApiServer:
             "_generation_recipe_uses_random_seed",
             False,
         )
+
+    def _comparison_options_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
+        """Comparison targets validate every checkpoint and LoRA header."""
+        key = (repr(cfg), _composer_model_signature(cfg.model_root, cfg.seedvr2.model_dir))
+        with self._comparison_options_lock:
+            if key != self._comparison_options_key or self._comparison_options_cached is None:
+                self._comparison_options_cached = comparison_options(cfg)
+                self._comparison_options_key = key
+            return deepcopy(self._comparison_options_cached)
 
     def _warm_composer_options(self) -> None:
         try:
@@ -3648,7 +3666,7 @@ class HttpApiServer:
                         try:
                             limit = int(query.get("limit", 20))
                             runs = comparisons.list_recent(limit)
-                            options = comparison_options(job_config)
+                            options = api._comparison_options_for(job_config)
                         except (InvalidComparisonRequest, ValueError) as exc:
                             raise InvalidImageRequest(str(exc)) from exc
                         except (OSError, sqlite3.DatabaseError):
