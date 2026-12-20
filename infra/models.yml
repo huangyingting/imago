@@ -2116,14 +2116,34 @@ comfyui_lora_assets:
     sha256: 89e72cd1de6a5b01acefbeefe1f069ab0d7c0efb9e740d71858d272cda14026b
     authentication: civitai
 
-  - name: "Cyberpunk Realism MOSS-Image LoRA"
+  - name: "Afterlight MOSS-Image LoRA"
     source: civitai
-    model_version_id: 3430753
-    file_id: 3326622
-    url: https://civitai.com/api/download/models/3430753?fileId=3326622
-    destination: loras/moss_image/styles/moss-cyberpunk-realism__v1.0.0.safetensors
-    size_bytes: 72708640
-    sha256: 007d2aaf09ff44a5cb362aeb6cfd80c8e4d1af629dc0a85c3ab3908408326bcf
+    model_version_id: 3424873
+    file_id: 3319574
+    url: https://civitai.com/api/download/models/3424873?fileId=3319574
+    destination: loras/moss_image/styles/moss-afterlight__v1.0.0.safetensors
+    size_bytes: 72608488
+    sha256: 57d2a400af32a0afd9cd065c43ebeb6a0e44b153abaef0171ce6891b6b057d13
+    authentication: civitai
+
+  - name: "Candid Amateur iPhone MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3418446
+    file_id: 3311919
+    url: https://civitai.com/api/download/models/3418446?fileId=3311919
+    destination: loras/moss_image/styles/moss-candid-iphone__v1.0.0.safetensors
+    size_bytes: 145157296
+    sha256: d2161fcfd335d813e3d56ddfb2c9ef93e162ef32052a7fac96615c241065eefa
+    authentication: civitai
+
+  - name: "NiceGirls UltraReal v2 MOSS-Image LoRA"
+    source: civitai
+    model_version_id: 3410486
+    file_id: 3302540
+    url: https://civitai.com/api/download/models/3410486?fileId=3302540
+    destination: loras/moss_image/styles/moss-nicegirls-ultrareal__v2.0.0.safetensors
+    size_bytes: 64527976
+    sha256: 544264014d2712bc812c78920ae8480c8bfa0826736309d6b428ecce55783b5c
     authentication: civitai
 
   - name: "Wanimal Style MOSS-Image LoRA"

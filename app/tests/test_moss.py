@@ -239,8 +239,12 @@ def test_dmd_rejects_incomplete_or_mismatched_adapters_before_mutation():
 
 
 def test_moss_metadata_records_actual_components_and_sampling_protocol():
-    cfg = moss_config()
-    manifest = build_generation_manifest(cfg, "a poster", 1024, 1024)
+    cfg = moss_config(prompt="a poster", prompt_style="period-cinema")
+    effective = cfg.resolve_effective_prompt()
+    assert effective.startswith("Epic Chinese period drama 35mm film still")
+    assert effective.endswith("a poster")
+    manifest = build_generation_manifest(cfg, effective, 1024, 1024)
+    assert manifest["prompt"]["style"] == "period-cinema"
     assert manifest["models"]["text_encoder"] == "qwen3.5-9b__bf16"
     assert manifest["models"]["decode_vae"] == "flux2-vae__f32.safetensors"
     assert manifest["base"]["moss_image"]["uncond_skip_layers"] == []

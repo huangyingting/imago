@@ -24,20 +24,59 @@
       }
     },
     {
-      "id": "moss-cyberpunk-realism",
+      "id": "moss-afterlight",
       "trigger_words": [],
-      "guidance": "Use strength 0.6 to 1.0 for realistic neon-lit cyberpunk scenes, wet reflections, and nocturnal color contrast on MOSS-Image.",
+      "guidance": "Use strength 0.6 to 0.9 for soft golden rim light and atmospheric cinema glow on MOSS-Image.",
       "source": {
-        "url": "https://civitai.com/models/2628831?modelVersionId=3430753",
-        "sha256": "007d2aaf09ff44a5cb362aeb6cfd80c8e4d1af629dc0a85c3ab3908408326bcf",
-        "original_filename": "CyperPunk_Moss-Image-000050.safetensors"
+        "url": "https://civitai.com/models/3016917?modelVersionId=3424873",
+        "sha256": "57d2a400af32a0afd9cd065c43ebeb6a0e44b153abaef0171ce6891b6b057d13",
+        "original_filename": "Moss-Afterlight-V1.safetensors"
       },
       "translations": {
         "zh-CN": {
-          "label": "赛博写实（MOSS）",
-          "description": "适用于 MOSS-Image 的霓虹夜景与写实赛博朋克氛围。",
+          "label": "Afterlight 黄金光影（MOSS）",
+          "description": "适用于 MOSS-Image 的柔和日落逆光与电影空气感风格。",
           "category": "摄影",
-          "guidance": "建议强度 0.6 至 1.0，突出夜景霓虹反射与写实赛博质感。"
+          "guidance": "建议强度 0.6 至 0.9，与电影前置词叠加效果极佳。"
+        }
+      }
+    },
+    {
+      "id": "moss-candid-iphone",
+      "trigger_words": [
+        "cndamiph"
+      ],
+      "trigger_policy": "optional",
+      "guidance": "Use strength 0.6 to 1.0 with optional trigger cndamiph for crisp authentic smartphone skin and texture realism.",
+      "source": {
+        "url": "https://civitai.com/models/3012015?modelVersionId=3418446",
+        "sha256": "d2161fcfd335d813e3d56ddfb2c9ef93e162ef32052a7fac96615c241065eefa",
+        "original_filename": "cndamiph_Candid_Amateur_iPhone_MOSS_v1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Candid iPhone 纪实（MOSS）",
+          "description": "适用于 MOSS-Image 的手机真实抓拍锐度与自然皮肤质感风格。",
+          "category": "摄影",
+          "guidance": "建议强度 0.6 至 1.0，可选触发词 cndamiph，突出真实细节与纪实光感。"
+        }
+      }
+    },
+    {
+      "id": "moss-nicegirls-ultrareal",
+      "trigger_words": [],
+      "guidance": "Use strength 0.6 to 0.9 for natural photorealistic portrait skin detail and facial clarity on MOSS-Image.",
+      "source": {
+        "url": "https://civitai.com/models/1862761?modelVersionId=3410486",
+        "sha256": "544264014d2712bc812c78920ae8480c8bfa0826736309d6b428ecce55783b5c",
+        "original_filename": "nicegirls_v2_moss.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "NiceGirls 超写实人像（MOSS）",
+          "description": "适用于 MOSS-Image 的自然写实人像与细腻肤质增强风格。",
+          "category": "摄影",
+          "guidance": "无需触发词，建议强度 0.6 至 0.9，自然提升五官与肤质还原度。"
         }
       }
     },
