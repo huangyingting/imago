@@ -18,9 +18,8 @@ from imago.comparisons import (
     comparison_export_json,
     comparison_export_markdown,
     comparison_options,
-    plan_comparison,
-    preview_comparison,
 )
+from imago import comparisons
 from imago.evaluations import (
     ADULT_SCENARIOS,
     EVALUATION_CATALOG_VERSION,
@@ -38,6 +37,36 @@ from imago.workflow import (
     WorkflowConfig,
     assemble_effective_prompt,
 )
+
+
+_PAIR_FIELDS = ("base_model", "base_loras", "target_model", "target_loras")
+
+
+def _with_configurations(value, cfg):
+    """Tests describe a two-configuration suite as configuration A (``base_*``)
+    and B (``target_*``); the service takes an ordered ``configurations`` list."""
+    if (
+        not isinstance(value, dict)
+        or value.get("kind") != "suite"
+        or "configurations" in value
+        or not any(field in value for field in _PAIR_FIELDS)
+    ):
+        return value
+    value = dict(value)
+    base = {"model": value.pop("base_model", cfg.dit_model_name)}
+    target = {"model": value.pop("target_model", base["model"])}
+    for configuration, field in ((base, "base_loras"), (target, "target_loras")):
+        if field in value:
+            configuration["loras"] = value.pop(field)
+    return {**value, "configurations": [base, target]}
+
+
+def plan_comparison(value, cfg):
+    return comparisons.plan_comparison(_with_configurations(value, cfg), cfg)
+
+
+def preview_comparison(value, cfg):
+    return comparisons.preview_comparison(_with_configurations(value, cfg), cfg)
 
 
 def _config(tmp_path):
@@ -778,7 +807,7 @@ def test_suite_supports_one_to_n_configurations(tmp_path):
         )
     with pytest.raises(
         InvalidComparisonRequest,
-        match="cannot be combined with legacy field",
+        match="unknown comparison field: base_model",
     ):
         plan_comparison(
             {
@@ -1586,7 +1615,7 @@ def test_unified_comparisons_enforce_isolation_and_resource_limits(tmp_path):
 
     with pytest.raises(
         InvalidComparisonRequest,
-        match="configurations must differ",
+        match="duplicate configurations",
     ):
         plan_comparison(
             {
@@ -2008,70 +2037,6 @@ def test_comparison_store_preserves_active_runs_during_retention(tmp_path):
     )
 
 
-def test_comparison_store_reads_schema_one_and_normalizes_sweep_mode(tmp_path):
-    store = ComparisonStore(tmp_path / "state")
-    legacy = {
-        "schema": 1,
-        "id": "b" * 32,
-        "name": "Legacy sweep",
-        "kind": "sweep",
-        "created_at": "2026-01-01T00:00:00Z",
-        "sweep": {"lora_id": "legacy.safetensors"},
-        "cases": [],
-    }
-    legacy_suite = {
-        "schema": 1,
-        "id": "c" * 32,
-        "name": "Legacy suite",
-        "kind": "suite",
-        "created_at": "2026-01-01T00:00:01Z",
-        "base_model": "krea2/base.safetensors",
-        "base_loras": [],
-        "target_model": "krea2/target.safetensors",
-        "target_loras": [],
-        "difference": {
-            "status": "single",
-            "count": 1,
-            "variables": [{"kind": "model", "label": "Checkpoint"}],
-        },
-        "cases": [],
-    }
-    with sqlite3.connect(store.path) as connection:
-        connection.executemany(
-            """
-            INSERT INTO comparison_runs(run_id, created_at, run_json)
-            VALUES (?, ?, ?)
-            """,
-            [
-                (
-                    run["id"],
-                    run["created_at"],
-                    json.dumps(run),
-                )
-                for run in (legacy, legacy_suite)
-            ],
-        )
-
-    loaded = store.get(legacy["id"])
-    loaded_suite = store.get(legacy_suite["id"])
-
-    assert loaded["schema"] == 1
-    assert loaded["sweep"]["mode"] == "strength"
-    assert loaded["warnings"] == []
-    assert loaded_suite["strict_attribution"] is False
-    assert [item["id"] for item in loaded_suite["configurations"]] == [
-        "baseline",
-        "candidate",
-    ]
-    assert loaded_suite["differences"] == [
-        {
-            "configuration_id": "candidate",
-            "configuration_label": "target.safetensors",
-            **legacy_suite["difference"],
-        }
-    ]
-
-
 def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
     cfg = _config(tmp_path)
     plan, _requests = plan_comparison(
@@ -2096,20 +2061,20 @@ def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
                 case["id"]: {
                     "decision": "a",
                     "defects": {
-                        "candidate": ["anatomy", "texture"],
+                        "configuration-b": ["anatomy", "texture"],
                     },
                     "notes": "Candidate has a visible hand defect.",
                 },
                 second_case["id"]: {
                     "decision": "b",
                     "defects": {
-                        "baseline": ["content-loss"],
+                        "configuration-a": ["content-loss"],
                     },
                 },
                 third_case["id"]: {
                     "decision": "same",
                     "defects": {
-                        "candidate": ["style"],
+                        "configuration-b": ["style"],
                     },
                 },
             },
@@ -2138,7 +2103,7 @@ def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
                 "cases": {
                     case["id"]: {
                         "decision": "a",
-                        "preferred_variant_id": "candidate",
+                        "preferred_variant_id": "configuration-b",
                     }
                 },
             },
@@ -2150,7 +2115,7 @@ def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
                 "expected_revision": 1,
                 "cases": {
                     case["id"]: {
-                        "defects": {"candidate": ["unknown-defect"]}
+                        "defects": {"configuration-b": ["unknown-defect"]}
                     }
                 },
             },
@@ -2159,8 +2124,8 @@ def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
     exported = comparison_export_json(plan, review)
     assert exported["outcomes"][case["id"]]["decision"] == "a"
     assert exported["outcomes"][case["id"]]["resolved_variant_id"] in {
-        "baseline",
-        "candidate",
+        "configuration-a",
+        "configuration-b",
     }
     assert exported["review"] == review
     assert exported["review_summary"] == {

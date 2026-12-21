@@ -44,10 +44,10 @@ class Krea2Models:
     def __post_init__(self) -> None:
         object.__setattr__(self, "model_root", loaders.normalize_model_root(self.model_root))
         object.__setattr__(self, "loras", tuple(
-            (loaders.canonical_lora_name(name), strength) for name, strength in self.loras
+            (name, strength) for name, strength in self.loras
         ))
         object.__setattr__(self, "runtime_loras", tuple(
-            (adapter, loaders.canonical_lora_name(name), strength)
+            (adapter, name, strength)
             for adapter, name, strength in self.runtime_loras
         ))
 

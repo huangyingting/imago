@@ -160,7 +160,6 @@ def test_moss_backend_prepare_render_works_with_encode_prompt_only_runtime():
     session = backend.prepare_render(
         rt,
         RenderRequest(
-            cfg=cfg,
             plan=plan,
             prompt="a studio portrait",
             width=1024,
@@ -468,7 +467,7 @@ def test_moss_descriptor_owns_profiles_and_negative_prompt():
         MOSS_IMAGE_DESCRIPTOR.sampling_profile("moss_image_sft", workflow).program_id
         for workflow in MOSS_IMAGE_DESCRIPTOR.sampling_workflows
     }
-    assert programs == {"moss-image", "moss-image-fast-dmd", "moss-image-two-pass"}
+    assert programs == {"moss-image", "moss-image-fast-dmd"}
     # The 8-step DMD variant never takes local finetunes or the SFT prompt.
     assert not MOSS_IMAGE_DMD_DESCRIPTOR.local_finetunes
     assert MOSS_IMAGE_DMD_DESCRIPTOR.sampling_profile is None

@@ -94,55 +94,6 @@ describe("MOSS generation settings", () => {
     width: "1024", height: "1024", loras: [],
   };
 
-  it("validates the hidden two-pass preset the service publishes and restores it verbatim", () => {
-    const values = {
-      ...form, prompt: "A geometric poster", model: "pornmasterMoss_v1.safetensors",
-      mossWorkflow: "two-pass" as const, steps: "25",
-      sampler: "er_sde" as const, scheduler: "simple" as const,
-    };
-    const context = { backend: moss };
-    const result = validateGenerationForm(values, "en-US", context);
-    expect(result.errors).toEqual({});
-    expect(result.payload?.params).toMatchObject({
-      moss_workflow: "two-pass", steps: 25, sampler: "er_sde", scheduler: "simple",
-    });
-    expect(validateGenerationForm({ ...values, height: "1040" }, "en-US", context).errors.dimensions).toContain("32");
-    expect(validateGenerationForm({ ...values, steps: "50" }, "en-US", context).errors.steps).toBeTruthy();
-    expect(validateGenerationForm({ ...values, sampler: "euler" }, "en-US", context).errors.sampler).toBeTruthy();
-    expect(validateGenerationForm(
-      { ...values, model: MOSS_DMD_MODEL }, "en-US", { backend: dmdBackend },
-    ).errors.mossWorkflow).toBeTruthy();
-    // Fast 12-step DMD allows flexible steps and native self-refine
-    const fastResult = validateGenerationForm({
-      ...form, prompt: "A geometric poster", model: "moss_image/moss-pornmaster__v2-int8_convrot.safetensors",
-      mossWorkflow: "fast" as const, steps: "16",
-      sampler: "er_sde" as const, scheduler: "simple" as const,
-      tiledRedrawEnabled: true, tiledRedrawModel: "",
-    }, "en-US", context);
-    expect(fastResult.errors).toEqual({});
-    expect(fastResult.payload?.params).toMatchObject({
-      moss_workflow: "fast", steps: 16, sampler: "er_sde", scheduler: "simple",
-    });
-    const remix = generationRemixFromMetadata({
-      prompt: { positive: values.prompt },
-      models: { diffusion: values.model, decode_vae: "flux2-vae__moss-slim-f32.safetensors" },
-      base: { steps: 25, sampler: "er_sde", scheduler: "simple", moss_image: { workflow: "two-pass" } },
-    }, "two-pass.png");
-    expect(remix?.values).toMatchObject({
-      mossWorkflow: "two-pass", steps: "25", decodeVae: "flux2-vae__moss-slim-f32.safetensors",
-    });
-    const job: Job = {
-      id: "two-pass", state: "succeeded",
-      request: { prompt: values.prompt, params: {
-        model: values.model, moss_workflow: "two-pass", steps: 25,
-        sampler: "er_sde", scheduler: "simple",
-      } },
-      attempts: 1, created_at: "", started_at: null, finished_at: null,
-      result: { paths: [] }, error: null, url: "/v1/jobs/two-pass",
-    };
-    expect(generationRemixFromJob(job)?.values).toMatchObject({ mossWorkflow: "two-pass", steps: "25" });
-  });
-
   it("clamps steps to each model's published range", () => {
     expect(clampSteps(50, backendFor(KREA2_MODEL))).toBe(12);
     expect(clampSteps(50, moss)).toBe(50);
@@ -1418,7 +1369,7 @@ describe("generationRemixFromMetadata", () => {
           sampler: "er_sde",
           scheduler: "simple",
           negative_guidance: {
-            strength: 0.35,
+            strength: 0,
             steps: 5,
           },
           anatomy_review: { enabled: true },
@@ -1479,70 +1430,6 @@ describe("generationRemixFromMetadata", () => {
         ...remix?.values,
       }).errors,
     ).toEqual({});
-  });
-
-  it("normalizes imported Visual Relay settings that the runtime rejects", () => {
-    const remix = generationRemixFromMetadata(
-      {
-        prompt: { positive: "A quiet street" },
-        base: {
-          width: 4096,
-          height: 4096,
-          cfg: 1.5,
-          negative_guidance: { strength: 0.3, steps: 5 },
-          visual_relay: { mode: "fast" },
-        },
-        stages: {
-          tiled_redraw: {
-            enabled: true,
-            upscale_by: 2,
-            steps: 2,
-            denoise: 0.1,
-            sampler: "euler",
-            scheduler: "simple",
-            traversal: "checkerboard",
-            seed: 1,
-          },
-          color_match: {
-            enabled: true,
-            method: "hm-mkl-hm",
-            strength: 0.22,
-          },
-          seedvr2: {
-            enabled: false,
-            resolution: 4096,
-            max_resolution: 4096,
-            color_correction: "lab",
-            seed: 1,
-          },
-          blend: {
-            enabled: false,
-            factor: 0.4,
-            mode: "normal",
-          },
-        },
-        models: {
-          tiled_redraw_upscaler: "upscale.pth",
-          seedvr2_dit: "seedvr2.safetensors",
-          blend_upscaler: "upscale.pth",
-          blend_refiner: null,
-        },
-      },
-      "source.png",
-    );
-
-    expect(remix?.values).toMatchObject({
-      cfg: "1",
-      negativeGuidanceStrength: "0",
-      anatomyReview: false,
-      enhancementPreset: "custom",
-      enhancementRevision: "",
-      tiledRedrawEnabled: false,
-      colorMatchEnabled: false,
-      visualRelayMode: "fast",
-    });
-    expect(remix?.values).not.toHaveProperty("width");
-    expect(remix?.values).not.toHaveProperty("height");
   });
 
   it("omits invalid metadata values instead of creating an invalid form", () => {

@@ -58,7 +58,7 @@ afterEach(() => {
 
 describe("Gallery search", () => {
   it("keeps density in a compact picker beside search without a decorative heading", async () => {
-    vi.spyOn(api, "images").mockResolvedValue({ images: [image("density", "job")], next_cursor: null });
+    vi.spyOn(api, "images").mockResolvedValue({ images: [image("density", "job")], next_cursor: null, total: 0, favorites: 0 });
     const harness = render(view());
     await harness.act(() => Promise.resolve());
     expect(harness.container.querySelector(".gallery-header h1")).toBeNull();
@@ -83,16 +83,19 @@ describe("Gallery search", () => {
         images: [unfiltered],
         next_cursor: "newest",
         total: 973,
+        favorites: 0,
       })
       .mockResolvedValueOnce({
         images: [matched],
         next_cursor: null,
         total: 1,
+        favorites: 0,
       })
       .mockResolvedValueOnce({
         images: [matched],
         next_cursor: null,
         total: 1,
+        favorites: 0,
       });
     const harness = render(view());
     await harness.act(async () => {
@@ -162,16 +165,19 @@ describe("Gallery search", () => {
         images: [restored],
         next_cursor: null,
         total: 1,
+        favorites: 0,
       })
       .mockResolvedValueOnce({
         images: [],
         next_cursor: null,
         total: 0,
+        favorites: 0,
       })
       .mockResolvedValueOnce({
         images: [restored],
         next_cursor: null,
         total: 1,
+        favorites: 0,
       });
     const harness = render(view());
     await harness.act(async () => {

@@ -23,9 +23,6 @@ if TYPE_CHECKING:
 
 SCHEMA = "imago.generation"
 SCHEMA_VERSION = 16
-READABLE_SCHEMA_VERSIONS = frozenset(
-    {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SCHEMA_VERSION}
-)
 PNG_KEY = "imago"
 
 
@@ -672,7 +669,7 @@ def manifest_from_image(image: Image.Image) -> dict[str, Any] | None:
     if (
         not isinstance(manifest, dict)
         or manifest.get("schema") != SCHEMA
-        or manifest.get("schema_version") not in READABLE_SCHEMA_VERSIONS
+        or manifest.get("schema_version") != SCHEMA_VERSION
     ):
         raise ValueError(f"unsupported {PNG_KEY} metadata")
     return manifest

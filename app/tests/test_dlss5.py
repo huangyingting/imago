@@ -476,7 +476,9 @@ def test_dlss_placement_runs_once_at_actual_resolution(
 
 def test_preset_and_explicit_final_dlss_round_trip():
     base = config()
-    preset = JobEnhancement.from_json({"preset": "model-upscale-dlss5"}, base)
+    preset = JobEnhancement.from_json(
+        {"preset": "model-upscale", "dlss5": {"enabled": True}}, base,
+    )
     cfg = preset.apply(base, validate_resources=False)
     assert cfg.run_model_upscale and cfg.run_dlss5
     assert preset.preset == "model-upscale"
@@ -497,24 +499,9 @@ def test_preset_and_explicit_final_dlss_round_trip():
     assert final.dlss5_intensity == 0.5
 
 
-def test_revision_one_keeps_the_original_natural_preset():
-    for revision, intensity, tone, seed in [(1, 1, 1, "generation"), (2, 0.5, 1.5, 0)]:
-        preset = JobEnhancement.from_json(
-            {"preset": "model-upscale-dlss5", "revision": revision}, config(),
-        )
-        assert (preset.dlss5.intensity, preset.dlss5.tone, preset.dlss5.seed) == (
-            intensity, tone, seed,
-        )
-        profile = resolve_profile("model-upscale-dlss5", revision)
-        assert profile["dlss5-intensity"] == intensity
-        assert profile["dlss5-tone"] == tone
-        assert profile["dlss5-seed"] == seed
-
-
 def test_visible_processing_presets_do_not_bundle_dlss():
     options = enhancement_preset_options()
     assert "model-upscale" in {item["id"] for item in options}
-    assert "model-upscale-dlss5" not in {item["id"] for item in options}
     for option in options:
         plain = JobEnhancement.from_json({"preset": option["id"]}, config())
         assert not plain.dlss5.enabled
@@ -590,7 +577,8 @@ def test_named_recipe_and_queue_keep_dlss_settings_after_restart(tmp_path, monke
     monkeypatch.setattr(jobs, "validate_enhancement_models", lambda _cfg: None)
     base = config(job_output_dir=str(tmp_path / "output"))
     enhancement = JobEnhancement.from_json(
-        {"preset": "model-upscale-dlss5", "dlss5": {
+        {"preset": "model-upscale", "dlss5": {
+            "enabled": True,
             "position": position,
             "intensity": 0.7, "style": 2, "tone": 1.8, "structure": 0.3,
             "skin": 0.4, "auto_mask": False, "seed": 42,
@@ -652,116 +640,6 @@ def test_metadata_records_dlss_placement_and_direct_model_settings(seed, positio
     }
     index = 0 if position == "before-upscale" else -1
     assert manifest["execution_plan"]["finish"][index] == {"id": "dlss5", "revision": 1}
-
-
-def test_schema12_queue_does_not_inherit_new_stages(tmp_path):
-    base = config(job_output_dir=str(tmp_path / "output"))
-    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
-        submitted = queue.submit({"prompt": "old job"}, base)
-        request = json.loads(queue._db.execute(
-            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
-            (submitted.job_id,),
-        ).fetchone()["request_json"])
-        request["schema_version"] = 12
-        for key in (
-            "run_dlss5", "dlss5_intensity", "run_model_upscale",
-            "model_upscale_name", "model_upscale_resolution",
-        ):
-            request["config"].pop(key)
-        request["enhancement"].pop("dlss5")
-        request["enhancement"].pop("model_upscale")
-        queue._db.execute(
-            "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
-            (json.dumps(request), submitted.job_id),
-        )
-        queue._db.commit()
-    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
-        recovered = queue.get(submitted.job_id)
-        rendered = recovered.render_config(replace(
-            base, run_dlss5=True, run_model_upscale=True,
-        ))
-        assert not rendered.run_dlss5 and not rendered.run_model_upscale
-        assert recovered.request_schema_version == 12
-
-
-def test_schema14_queue_and_recipe_keep_final_placement(tmp_path, monkeypatch):
-    from imago.recipes import normalize_settings
-
-    monkeypatch.setattr(jobs, "validate_enhancement_models", lambda _cfg: None)
-    base = config(run_dlss5=True, job_output_dir=str(tmp_path / "output"))
-    settings = RecipeStore(tmp_path / "recipes", initial_config=base).get_default().settings
-    settings["enhancement"]["dlss5"].pop("position")
-    _, _, recipe = normalize_settings(
-        settings, replace(base, dlss5_position="before-upscale"),
-    )
-    assert recipe.dlss5.position == "final"
-    assert recipe.dlss5.tone == base.dlss5_tone
-    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
-        submitted = queue.submit({"prompt": "old DLSS job"}, base)
-        request = json.loads(queue._db.execute(
-            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
-            (submitted.job_id,),
-        ).fetchone()["request_json"])
-        request["schema_version"] = 14
-        request["config"].pop("dlss5_position")
-        request["enhancement"]["dlss5"].pop("position")
-        queue._db.execute(
-            "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
-            (json.dumps(request), submitted.job_id),
-        )
-        queue._db.commit()
-    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
-        recovered = queue.get(submitted.job_id)
-        rendered = recovered.render_config(replace(base, dlss5_position="before-upscale"))
-        assert recovered.request_schema_version == 14
-        assert recovered.enhancement.dlss5.position == "final"
-        assert rendered.dlss5_position == "final"
-        assert rendered.dlss5_tone == base.dlss5_tone
-        assert rendered.dlss5_seed == base.dlss5_seed
-
-
-def test_schema13_queue_and_saved_recipe_keep_legacy_controls(tmp_path, monkeypatch):
-    monkeypatch.setattr(jobs, "validate_enhancement_models", lambda _cfg: None)
-    base = config(job_output_dir=str(tmp_path / "output"), seed=12345)
-    legacy = JobEnhancement.from_json(
-        {"preset": "model-upscale-dlss5", "revision": 1}, base,
-    ).as_json()
-    legacy["dlss5"] = {"enabled": True, "intensity": 0.7}
-    legacy["preset"] = "custom"
-    legacy.pop("revision", None)
-    from imago.recipes import normalize_settings
-
-    params = RecipeStore(tmp_path / "recipes", initial_config=base).get_default().settings["params"]
-    _, _, restored_recipe = normalize_settings({
-        "params": {**params, "seed": "random"}, "enhancement": legacy,
-    }, base)
-    assert restored_recipe.dlss5.as_json() == {
-        "enabled": True, **dlss5.LEGACY_CONTROLS, "intensity": 0.7,
-    }
-    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
-        submitted = queue.submit({"prompt": "old DLSS job", "enhancement": legacy}, base)
-        request = json.loads(queue._db.execute(
-            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
-            (submitted.job_id,),
-        ).fetchone()["request_json"])
-        request["schema_version"] = 13
-        request["enhancement"]["dlss5"] = legacy["dlss5"]
-        for field in dlss5.LEGACY_CONTROLS:
-            if field != "intensity":
-                request["config"].pop(f"dlss5_{field}")
-        queue._db.execute(
-            "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
-            (json.dumps(request), submitted.job_id),
-        )
-        queue._db.commit()
-    with jobs.SubmittedJobQueue(tmp_path / "queue") as queue:
-        recovered = queue.get(submitted.job_id)
-        rendered = recovered.render_config(base)
-        assert recovered.request_schema_version == 13
-        assert rendered.dlss5_intensity == 0.7
-        assert rendered.dlss5_tone == 1
-        assert rendered.dlss5_seed == "generation"
-        assert rendered.resolve_dlss5_seed() == 12345
 
 
 @pytest.mark.skipif(

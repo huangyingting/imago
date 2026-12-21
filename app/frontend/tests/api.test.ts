@@ -294,15 +294,13 @@ describe("parseApiJson", () => {
       await api.comparisons();
       await api.previewComparison({
         kind: "suite",
-        base_model: "base.safetensors",
-        target_model: "target.safetensors",
+        configurations: [{ model: "base.safetensors" }, { model: "target.safetensors" }],
         template_id: "template.visual-content@1",
         protocol: "quick",
       });
       await api.createComparison({
         kind: "suite",
-        base_model: "base.safetensors",
-        target_model: "target.safetensors",
+        configurations: [{ model: "base.safetensors" }, { model: "target.safetensors" }],
         template_id: "template.visual-content@1",
         protocol: "quick",
       });
@@ -318,8 +316,7 @@ describe("parseApiJson", () => {
       expect(init.method).toBe("POST");
       expect(JSON.parse(String(init.body))).toEqual({
         kind: "suite",
-        base_model: "base.safetensors",
-        target_model: "target.safetensors",
+        configurations: [{ model: "base.safetensors" }, { model: "target.safetensors" }],
         template_id: "template.visual-content@1",
         protocol: "quick",
       });

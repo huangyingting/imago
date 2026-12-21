@@ -233,123 +233,6 @@ def test_source_queue_rejects_an_older_version(tmp_path):
         batch.SourceQueue(source, state)
 
 
-def test_source_queue_migrates_legacy_database_and_v2_tables(tmp_path):
-    source = tmp_path / "prompts.txt"
-    source.write_text("one\ntwo\n")
-    state = tmp_path / "state"
-
-    with batch.SourceQueue(source, state) as queue:
-        queue.reconcile()
-        queue.mark(queue.next_pending())
-
-    current = state / batch.SOURCE_QUEUE_DATABASE_NAME
-    legacy = _legacy_v2_source_database(state)
-
-    with batch.SourceQueue(source, state) as queue:
-        assert queue.path == current
-        assert queue.counts() == (2, 1, 1)
-        assert queue.next_pending().text == "two"
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == batch.SourceQueue._SCHEMA_VERSION
-        tables = {
-            row["name"]
-            for row in queue._db.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            )
-        }
-        assert {"source_prompts", "source_prompt_completions"} <= tables
-        assert not {"queue_prompts", "completed_prompts"} & tables
-
-    assert current.exists()
-    assert legacy == current
-
-
-def test_source_queue_migration_preserves_uncheckpointed_wal(tmp_path):
-    source = tmp_path / "prompts.txt"
-    source.write_text("one\ntwo\n")
-    origin = tmp_path / "origin"
-    snapshot = tmp_path / "snapshot"
-
-    with batch.SourceQueue(source, origin) as queue:
-        queue.reconcile()
-    legacy = _legacy_v2_source_database(origin)
-    writer = sqlite3.connect(legacy)
-    try:
-        writer.execute("PRAGMA journal_mode=WAL")
-        prompt_id = writer.execute(
-            """
-            SELECT prompt_id FROM queue_prompts
-            ORDER BY line_number LIMIT 1
-            """
-        ).fetchone()[0]
-        writer.execute(
-            """
-            INSERT INTO completed_prompts(prompt_id, completed_at)
-            VALUES (?, 1)
-            """,
-            (prompt_id,),
-        )
-        writer.commit()
-        wal = origin / f"{legacy.name}-wal"
-        assert wal.stat().st_size > 0
-        snapshot.mkdir()
-        shutil.copy2(legacy, snapshot / legacy.name)
-        shutil.copy2(wal, snapshot / wal.name)
-        shm = origin / f"{legacy.name}-shm"
-        if shm.exists():
-            shutil.copy2(shm, snapshot / shm.name)
-    finally:
-        writer.close()
-
-    with batch.SourceQueue(source, snapshot) as queue:
-        assert queue.counts() == (2, 1, 1)
-        assert queue.next_pending().text == "two"
-
-    assert (snapshot / batch.SOURCE_QUEUE_DATABASE_NAME).exists()
-    assert (snapshot / legacy.name).exists()
-
-
-def test_source_queue_v2_migration_is_atomic(tmp_path, monkeypatch):
-    source = tmp_path / "prompts.txt"
-    source.write_text("one\n")
-    state = tmp_path / "state"
-    with batch.SourceQueue(source, state) as queue:
-        queue.reconcile()
-    _legacy_v2_source_database(state)
-    original_migrate = batch.SourceQueue._migrate_v2
-
-    def interrupt_after_renames(queue):
-        original_migrate(queue)
-        raise KeyboardInterrupt
-
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            batch.SourceQueue,
-            "_migrate_v2",
-            interrupt_after_renames,
-        )
-        with pytest.raises(KeyboardInterrupt):
-            batch.SourceQueue(source, state)
-
-    current = state / batch.SOURCE_QUEUE_DATABASE_NAME
-    with sqlite3.connect(current) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
-        tables = {
-            row[0]
-            for row in db.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            )
-        }
-        assert {"queue_prompts", "completed_prompts"} <= tables
-        assert not {
-            "source_prompts",
-            "source_prompt_completions",
-        } & tables
-
-    with batch.SourceQueue(source, state) as queue:
-        assert queue.counts() == (1, 0, 1)
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == batch.SourceQueue._SCHEMA_VERSION
-
-
 def test_source_queue_initializes_schema_atomically(tmp_path, monkeypatch):
     source = tmp_path / "prompts.txt"
     source.write_text("one\n")
@@ -450,84 +333,10 @@ def test_source_queue_reads_a_bom_prefixed_first_prompt(tmp_path):
         assert queue.next_pending().text == "first prompt"
 
 
-def test_source_queue_migrates_v3_pending_state_atomically(tmp_path, monkeypatch):
-    source = tmp_path / "prompts.txt"
-    source.write_text("one\ntwo\n")
-    state = tmp_path / "state"
-    with batch.SourceQueue(source, state) as queue:
-        queue.reconcile()
-        queue.mark(queue.next_pending())
-    with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
-        _remove_v4_indexes(db)
-        db.execute("PRAGMA user_version=3")
-    original = batch.SourceQueue._create_schema
-    with monkeypatch.context() as patch:
-        def interrupted(queue):
-            original(queue)
-            raise KeyboardInterrupt
-        patch.setattr(batch.SourceQueue, "_create_schema", interrupted)
-        with pytest.raises(KeyboardInterrupt):
-            batch.SourceQueue(source, state)
-    with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
-        assert "pending" not in {
-            row[1] for row in db.execute("PRAGMA table_info(source_prompts)")
-        }
-    with batch.SourceQueue(source, state) as queue:
-        assert queue.next_pending().text == "two"
-        assert queue.counts() == (2, 1, 1)
-        assert queue.reset() == 1
-        assert queue.next_pending().text == "one"
-
-
-def test_source_queue_migrates_v4_profile_columns_without_requeueing(tmp_path):
-    source = tmp_path / "prompts.txt"
-    source.write_text("one\ntwo\n")
-    state = tmp_path / "state"
-    with batch.SourceQueue(source, state) as queue:
-        queue.reconcile()
-        queue.mark(queue.next_pending())
-    with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
-        db.execute("ALTER TABLE source_files DROP COLUMN profile_name")
-        db.execute("ALTER TABLE source_files DROP COLUMN profile_revision")
-        db.execute("PRAGMA user_version=4")
-
-    with batch.SourceQueue(source, state) as queue:
-        assert queue.counts() == (2, 1, 1)
-        assert queue.next_pending().text == "two"
-        assert queue.reconcile() == 0
-        assert queue.counts() == (2, 1, 1)
-        columns = {
-            row["name"]
-            for row in queue._db.execute("PRAGMA table_info(source_files)")
-        }
-        assert {"profile_name", "profile_revision"} <= columns
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == batch.SourceQueue._SCHEMA_VERSION
-
-
-def test_source_queue_migration_reindexes_existing_profile_directives(tmp_path):
-    source = tmp_path / "prompts.txt"
-    source.write_text("# legacy comment\none\n")
-    state = tmp_path / "state"
-    with batch.SourceQueue(source, state) as queue:
-        queue.reconcile()
-        queue.mark(queue.next_pending())
-    with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
-        db.execute("ALTER TABLE source_files DROP COLUMN profile_name")
-        db.execute("ALTER TABLE source_files DROP COLUMN profile_revision")
-        db.execute("PRAGMA user_version=4")
-    source.write_text("# imago-profile: visual-relay@1\none\n")
-
-    with batch.SourceQueue(source, state) as queue:
-        assert queue.reconcile() == 1
-        assert queue.counts() == (1, 0, 1)
-        assert queue.next_pending().profile_reference == "visual-relay@1"
-
-
 def test_pending_lookup_reindexes_a_changed_file_profile(tmp_path):
     source = tmp_path / "prompts.txt"
     source.write_text(
-        "# imago-profile: maximum-detail@1\n"
+        "# imago-profile: fast@1\n"
         "one\n"
         "two\n"
     )
@@ -535,12 +344,12 @@ def test_pending_lookup_reindexes_a_changed_file_profile(tmp_path):
     with batch.SourceQueue(source, tmp_path / "state") as queue:
         queue.reconcile()
         first = queue.next_pending()
-        assert first.profile_reference == "maximum-detail@1"
+        assert first.profile_reference == "fast@1"
         queue.mark(first)
 
         previous = source.stat()
         source.write_text(
-            "# imago-profile: maximum-detail@2\n"
+            "# imago-profile: balanced@1\n"
             "one\n"
             "two\n"
         )
@@ -551,7 +360,7 @@ def test_pending_lookup_reindexes_a_changed_file_profile(tmp_path):
 
         pending = queue.next_pending()
         assert pending.text == "one"
-        assert pending.profile_reference == "maximum-detail@2"
+        assert pending.profile_reference == "balanced@1"
         assert pending.identifier != first.identifier
         assert queue.counts() == (2, 0, 2)
 
@@ -731,14 +540,15 @@ def test_source_queue_detects_profile_change_with_preserved_file_metadata(
     tmp_path,
 ):
     source = tmp_path / "prompts.txt"
-    source.write_text("# imago-profile: maximum-detail@1\nsame prompt\n")
+    # Padded so both directives have the same size, as with a same-size edit.
+    source.write_text("# imago-profile:     fast@1\nsame prompt\n")
 
     with batch.SourceQueue(source, tmp_path / "state") as queue:
         queue.reconcile()
         first = queue.next_pending()
         original = source.stat()
         source.write_text(
-            "# imago-profile: maximum-detail@2\nsame prompt\n"
+            "# imago-profile: balanced@1\nsame prompt\n"
         )
         os.utime(
             source,
@@ -748,7 +558,7 @@ def test_source_queue_detects_profile_change_with_preserved_file_metadata(
         assert queue._snapshot(current) == queue._snapshot(original)
 
         changed = queue.next_pending()
-        assert changed.profile_reference == "maximum-detail@2"
+        assert changed.profile_reference == "balanced@1"
         assert changed.identifier != first.identifier
 
 
@@ -993,23 +803,6 @@ def test_source_oom_retries_are_durable_bounded_and_do_not_block_later_files(tmp
         assert queue.next_pending(now=520).text == "first"
 
 
-def test_source_schema_six_migrates_before_first_oom(tmp_path):
-    source = tmp_path / "prompts.txt"
-    source.write_text("one\n")
-    state = tmp_path / "state"
-    with batch.SourceQueue(source, state) as queue:
-        queue.reconcile()
-    with sqlite3.connect(state / batch.SOURCE_QUEUE_DATABASE_NAME) as db:
-        db.execute("PRAGMA user_version=6")
-    with batch.SourceQueue(source, state) as queue:
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == batch.SourceQueue._SCHEMA_VERSION
-        prompt = queue.next_pending(now=0)
-        assert queue.retry_oom(prompt, "OOM", now=0)
-    with batch.SourceQueue(source, state) as queue:
-        assert queue.next_retry_delay(now=0) == 60
-        assert queue.next_pending(now=0) is None
-
-
 def test_source_oom_success_or_anatomy_rejection_clears_retry_state(tmp_path):
     source = tmp_path / "prompts.txt"
     source.write_text("one\ntwo\n")
@@ -1180,23 +973,6 @@ def test_theme_progress_tracks_recipe_revisions_independently(tmp_path):
     ).next_index == 1
 
 
-def test_theme_progress_migrates_a_matching_revisionless_entry(tmp_path):
-    seeds = {"base": 1, "tiled_redraw": 2, "seedvr2": 3}
-    legacy = batch.ThemeProgress(tmp_path, "ocean", seeds)
-    legacy.mark_completed(0)
-    legacy.mark_completed(1)
-
-    migrated = batch.ThemeProgress(
-        tmp_path,
-        "ocean",
-        seeds,
-        generation_revision="recipe-a\0revision-1",
-    )
-
-    assert migrated.next_index == 2
-    assert legacy.key not in migrated.state["themes"]
-
-
 def test_theme_progress_does_not_migrate_mismatched_legacy_seeds(tmp_path):
     legacy = batch.ThemeProgress(
         tmp_path,
@@ -1214,29 +990,6 @@ def test_theme_progress_does_not_migrate_mismatched_legacy_seeds(tmp_path):
 
     assert current.next_index == 0
     assert legacy.key in current.state["themes"]
-
-
-def test_theme_progress_migrates_random_seed_progress_without_a_seed_match(
-    tmp_path,
-):
-    legacy = batch.ThemeProgress(
-        tmp_path,
-        "ocean",
-        {"base": 1, "tiled_redraw": 2, "seedvr2": 3},
-    )
-    legacy.mark_completed(0)
-
-    current = batch.ThemeProgress(
-        tmp_path,
-        "ocean",
-        {"base": 4, "tiled_redraw": 5, "seedvr2": 6},
-        generation_revision="recipe-a\0revision-1",
-        migrate_revisionless=True,
-    )
-
-    assert current.next_index == 1
-    assert current.seeds == {"base": 1, "tiled_redraw": 2, "seedvr2": 3}
-    assert legacy.key not in current.state["themes"]
 
 
 def test_theme_progress_rejects_out_of_order_completion(tmp_path):

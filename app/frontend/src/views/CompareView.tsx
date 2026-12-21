@@ -741,23 +741,13 @@ function CompareViewComponent({
         ...(strictAttribution ? { strict_attribution: true } : {}),
         template_id: templateId,
       };
-      return suiteConfigurations.length === 2
-        ? {
-            ...suiteSettings,
-            base_model: suiteConfigurations[0]!.model,
-            base_loras: suiteConfigurations[0]!.loras,
-            target_model: suiteConfigurations[1]!.model,
-            target_loras: suiteConfigurations[1]!.loras,
-          }
-        : {
-            ...suiteSettings,
-            configurations: suiteConfigurations.map(
-              (configuration) => ({
-                model: configuration.model,
-                loras: configuration.loras,
-              }),
-            ),
-          };
+      return {
+        ...suiteSettings,
+        configurations: suiteConfigurations.map((configuration) => ({
+          model: configuration.model,
+          loras: configuration.loras,
+        })),
+      };
     }
     if (
       !sweepTarget

@@ -84,14 +84,16 @@ def test_toml_config_supplies_service_options(tmp_path):
     assert args.steps == 6
 
 
-def test_dlss_service_profile_and_toml_overrides(tmp_path):
+def test_dlss_toml_overrides(tmp_path):
     file = tmp_path / "dlss.toml"
     file.write_text(
         'config-schema = 3\n'
-        'pipeline-profile = "model-upscale-dlss5"\n'
+        'pipeline-profile = "fast"\n'
         'profile-revision = 1\n'
         'identity-edit = false\n'
         '[pipeline-overrides]\n'
+        'run-dlss5 = true\n'
+        'run-model-upscale = true\n'
         'dlss5-position = "before-upscale"\n'
         'dlss5-intensity = 0.6\n'
         'dlss5-style = 2\n'
@@ -853,24 +855,6 @@ def test_toml_configures_loopback_http_service(tmp_path):
     assert cfg.api_port == 9876
 
 
-def test_toml_accepts_legacy_unused_mcp_public_base_url(tmp_path):
-    file = tmp_path / "imago.toml"
-    _write_config(
-        file,
-        "service-mode = true\n"
-        'mcp-host = "127.0.0.2"\n'
-        "mcp-port = 9877\n"
-        'mcp-public-base-url = "http://legacy.example.com"\n',
-    )
-
-    cfg = config_from_args(parse_args(["--config", str(file)]))
-
-    assert cfg.mcp_enabled is True
-    assert cfg.mcp_host == "127.0.0.2"
-    assert cfg.mcp_port == 9877
-    assert not hasattr(cfg, "mcp_public_base_url")
-
-
 @pytest.mark.parametrize(
     ("settings", "message"),
     [
@@ -1390,7 +1374,7 @@ def test_deployment_marker_drains_only_the_old_worker(tmp_path, monkeypatch):
     assert not cli._shutdown_requested(None)
 
     marker.write_text(str(os.getpid()))
-    assert not cli._shutdown_requested(None)
+    assert cli._shutdown_requested(None)
 
     marker.write_text("malformed marker contents")
     assert cli._shutdown_requested(None)
@@ -1910,7 +1894,6 @@ def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
     assert resolved._generation_recipe_revision == (
         f"{selected.recipe_id}\0{selected.updated_at}"
     )
-    assert resolved._generation_recipe_uses_random_seed is False
     rendered = []
     monkeypatch.setattr(
         cli,

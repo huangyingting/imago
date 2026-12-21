@@ -260,9 +260,6 @@ def composer_for_model(descriptor: BackendDescriptor, model: str) -> dict:
     profile = descriptor.sampling_profile(model, "standard")
     hints = {
         "universal": "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
-        "official-v2": "MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.",
-        "moody-v2": "Moody MOSS V2: 25 steps, CFG 3, Euler, beta schedule, 3 MP.",
-        "pornmaster-v2": "PornMaster MOSS V2: 25 steps, CFG 2.5, ER-SDE, simple schedule, 1 MP.",
     }
     # Every workflow preset comes from the model's sampling profile, so the
     # composer never restates steps, samplers, or schedulers per model.
@@ -270,21 +267,12 @@ def composer_for_model(descriptor: BackendDescriptor, model: str) -> dict:
     workflows = []
     for workflow_id in descriptor.sampling_workflows:
         workflow_profile = descriptor.sampling_profile(model, workflow_id)
-        option = listed.get(workflow_id) or WorkflowOption(
-            workflow_id, workflow_profile.label, hidden=True,
-        )
-        canvas_multiple = getattr(workflow_profile, "canvas_multiple", None)
         workflows.append(replace(
-            option,
+            listed[workflow_id],
             steps=workflow_profile.steps,
             sampler=workflow_profile.sampler,
             scheduler=workflow_profile.scheduler,
             fixed_steps=workflow_profile.fixed_steps,
-            multiple=(
-                canvas_multiple
-                if canvas_multiple and canvas_multiple != descriptor.resolution.multiple
-                else None
-            ),
         ))
     workflows = tuple(workflows)
     return replace(

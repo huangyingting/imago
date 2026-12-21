@@ -81,7 +81,6 @@ import {
   DEFAULT_COMPOSER_STEPS,
   INITIAL_GENERATION_FORM,
   dlss5FormValues,
-  restoreLegacyDlss5Draft,
   MAX_LORAS,
   OUTPUT_FORMATS,
   clampSteps,
@@ -158,7 +157,7 @@ function CreateViewComponent({
   const initialDraftRef = useRef(draft);
   const initialDraft = initialDraftRef.current;
   const initialOverrides =
-    initialRemix?.values ?? restoreLegacyDlss5Draft(initialDraft?.values ?? {});
+    initialRemix?.values ?? initialDraft?.values ?? {};
   const restoredSeedRef = useRef(
     initialOverrides.seed && initialOverrides.seed !== "random"
       ? initialOverrides.seed
@@ -795,7 +794,7 @@ function CreateViewComponent({
           values: {
             [field]: value,
             ...(field === "mossWorkflow" ? { workflow: value } : {}),
-            // Workflow presets (including hidden legacy ones) come from the service.
+            // Workflow presets come from the service.
             ...(workflow ? {
               ...(workflow.steps != null ? { steps: String(workflow.steps) } : {}),
               ...(workflow.sampler ? { sampler: workflow.sampler as GenerationFormValues["sampler"] } : {}),

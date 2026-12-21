@@ -648,10 +648,7 @@ describe("CompareView", () => {
     expect(previewComparison).toHaveBeenCalledWith(
       {
         kind: "suite",
-        base_model: "base.safetensors",
-        base_loras: [],
-        target_model: "target.safetensors",
-        target_loras: [],
+        configurations: [{ model: "base.safetensors", loras: [] }, { model: "target.safetensors", loras: [] }],
         template_id: "template.visual-content@1",
         protocol: "quick",
         seed_batches: 1,
@@ -729,7 +726,7 @@ describe("CompareView", () => {
     harness.unmount();
   });
 
-  it("builds one-to-N configuration matrices without changing A/B payloads", async () => {
+  it("builds one-to-N configuration matrices", async () => {
     vi.spyOn(api, "comparisons").mockResolvedValue({
       options,
       runs: [],
@@ -794,12 +791,11 @@ describe("CompareView", () => {
     });
     expect(previewComparison.mock.calls.at(-1)?.[0]).toEqual(
       expect.objectContaining({
-        base_model: "base.safetensors",
-        target_model: "target.safetensors",
+        configurations: [
+          { model: "base.safetensors", loras: [] },
+          { model: "target.safetensors", loras: [] },
+        ],
       }),
-    );
-    expect(previewComparison.mock.calls.at(-1)?.[0]).not.toHaveProperty(
-      "configurations",
     );
 
     await harness.act(async () => {
@@ -987,10 +983,7 @@ describe("CompareView", () => {
 
     expect(create).toHaveBeenCalledWith({
       kind: "suite",
-      base_model: "base.safetensors",
-      base_loras: [],
-      target_model: "target.safetensors",
-      target_loras: [],
+      configurations: [{ model: "base.safetensors", loras: [] }, { model: "target.safetensors", loras: [] }],
       template_id: "template.visual-content@1",
       protocol: "quick",
       seed_batches: 1,
@@ -1035,10 +1028,7 @@ describe("CompareView", () => {
       .toContain("target.safetensors");
     expect(previewComparison.mock.calls.at(-1)?.[0]).toEqual({
       kind: "suite",
-      base_model: "base.safetensors",
-      base_loras: [],
-      target_model: "target.safetensors",
-      target_loras: [],
+      configurations: [{ model: "base.safetensors", loras: [] }, { model: "target.safetensors", loras: [] }],
       template_id: "template.visual-content@1",
       protocol: "quick",
       seed_batches: 1,
@@ -1055,10 +1045,7 @@ describe("CompareView", () => {
     });
     expect(create).toHaveBeenCalledWith({
       kind: "suite",
-      base_model: "base.safetensors",
-      base_loras: [],
-      target_model: "target.safetensors",
-      target_loras: [],
+      configurations: [{ model: "base.safetensors", loras: [] }, { model: "target.safetensors", loras: [] }],
       template_id: "template.visual-content@1",
       protocol: "quick",
       seed_batches: 1,
@@ -1156,10 +1143,7 @@ describe("CompareView", () => {
     expect(previewComparison).toHaveBeenLastCalledWith(
       {
         kind: "suite",
-        base_model: "base.safetensors",
-        base_loras: [],
-        target_model: "target.safetensors",
-        target_loras: [],
+        configurations: [{ model: "base.safetensors", loras: [] }, { model: "target.safetensors", loras: [] }],
         template_id: poseTemplate.id,
         protocol: "deep",
         seed_batches: 1,
@@ -1181,10 +1165,7 @@ describe("CompareView", () => {
     });
     expect(create).toHaveBeenCalledWith({
       kind: "suite",
-      base_model: "base.safetensors",
-      base_loras: [],
-      target_model: "target.safetensors",
-      target_loras: [],
+      configurations: [{ model: "base.safetensors", loras: [] }, { model: "target.safetensors", loras: [] }],
       template_id: poseTemplate.id,
       protocol: "deep",
       seed_batches: 1,
@@ -1389,12 +1370,15 @@ describe("CompareView", () => {
 
     expect(create).toHaveBeenCalledWith({
       kind: "suite",
-      base_model: "base.safetensors",
-      base_loras: [],
-      target_model: "target.safetensors",
-      target_loras: [
-        { id: target.id, strength: 1 },
-        { id: detailTarget.id, strength: 0.8 },
+      configurations: [
+        { model: "base.safetensors", loras: [] },
+        {
+          model: "target.safetensors",
+          loras: [
+            { id: target.id, strength: 1 },
+            { id: detailTarget.id, strength: 0.8 },
+          ],
+        },
       ],
       template_id: "template.visual-content@1",
       protocol: "quick",

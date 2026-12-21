@@ -31,7 +31,6 @@ export {
 } from "./capabilities";
 export {
   DLSS5_BRIGHT_NATURAL_FORM,
-  restoreLegacyDlss5Draft,
   dlss5FormValues,
   expectedOutputSize,
   INITIAL_GENERATION_FORM,

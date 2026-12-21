@@ -347,7 +347,7 @@ def test_draft_promotion_strips_default_tiled_redraw_and_uses_default_format(tmp
                     "prompt": "same",
                     "promote": draft.job_id,
                     "params": {"seed": 123},
-                    "enhancement": {"preset": "tiled-redraw-seedvr2-blend", "revision": 1},
+                    "enhancement": {"preset": "tiled-redraw-seedvr2-blend", "revision": 2},
                 },
                 cfg,
             )

@@ -389,10 +389,6 @@ export interface WorkflowOption {
   sampler?: string | null;
   scheduler?: string | null;
   fixed_steps?: boolean;
-  /** Accepted but not offered in the composer (legacy workflows). */
-  hidden?: boolean;
-  /** Canvas alignment this workflow requires, when stricter than the model's. */
-  multiple?: number | null;
 }
 
 export interface ModelComposerPolicy {
@@ -766,10 +762,9 @@ export interface ImageRecord {
 export interface ImagesResponse {
   images: ImageRecord[];
   next_cursor: string | null;
-  /** Omitted by older servers. */
-  total?: number;
-  /** Marked images across the whole catalog; omitted by older servers. */
-  favorites?: number;
+  total: number;
+  /** Marked images across the whole catalog. */
+  favorites: number;
 }
 
 export interface ImageFilters {
@@ -1247,28 +1242,8 @@ export type ComparisonSubmission = ComparisonSubmissionBase & (
       seed_batches?: 1 | 2 | 3 | 4;
       strict_attribution?: boolean;
       template_id: string;
-    } & (
-      | {
-          configurations: ComparisonConfigurationSubmission[];
-          base_model?: never;
-          base_loras?: never;
-          target_model?: never;
-          target_loras?: never;
-        }
-      | {
-          configurations?: never;
-          base_model: string;
-          base_loras?: Array<{
-            id: string;
-            strength: number;
-          }>;
-          target_model?: string;
-          target_loras?: Array<{
-            id: string;
-            strength: number;
-          }>;
-        }
-    )
+      configurations: ComparisonConfigurationSubmission[];
+    }
   | {
       kind: "sweep";
       base_model: string;
@@ -1276,9 +1251,6 @@ export type ComparisonSubmission = ComparisonSubmissionBase & (
         id: string;
         strength: number;
       }>;
-      target_model?: never;
-      target_loras?: never;
-      configurations?: never;
       sweep_lora: string;
       prompt?: string;
       seed_batches: number;

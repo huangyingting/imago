@@ -181,7 +181,7 @@ def validate_moss_lora(path: str | Path) -> None:
 
 def validate_krea2_lora(path: str | Path, targets: Shapes | None = None) -> None:
     targets = _standard_lora_targets() if targets is None else targets
-    legacy = {
+    kohya = {
         f"lora_unet_{name.removesuffix('.weight').replace('.', '_')}":
         name.removesuffix(".weight")
         for name in targets if name.endswith(".weight")
@@ -191,7 +191,7 @@ def validate_krea2_lora(path: str | Path, targets: Shapes | None = None) -> None
         for suffix, slot in ADAPTER_SUFFIXES:
             if key.endswith(suffix):
                 source = key[:-len(suffix)]
-                target = legacy.get(source, _normalize_target(source, "diffusion_model."))
+                target = kohya.get(source, _normalize_target(source, "diffusion_model."))
                 pair = pairs.setdefault(target, {})
                 if slot in pair:
                     raise ValueError(f"duplicate Krea2 LoRA tensor: {key}")

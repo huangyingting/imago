@@ -62,7 +62,6 @@ from .int8 import INT8_BACKENDS
 from .labels import LabelStore
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .mcp_server import McpHttpServer, loopback_http_url
-from .output_paths import IDLE_OUTPUT_DIRECTORY
 from .planning import ACCELERATION_MODES, PERFORMANCE_MODES, VARIATION_MODES
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .profiles import (
@@ -220,7 +219,6 @@ class IdleJobScheduler:
         self._consecutive_failures = 0
         self._next_eligible_at = 0.0
         self._adopted_existing = False
-        self._legacy_queue_state = False
         self._load_state()
 
     @property
@@ -240,17 +238,15 @@ class IdleJobScheduler:
             raise ValueError(
                 f"invalid idle generation state in {self._state_path}"
             )
-        schema = raw.get("schema")
         expected = {
             "schema",
+            "queue_database",
             "last_job_id",
             "last_job_sequence",
             "terminal_job_id",
             "consecutive_failures",
             "next_eligible_at",
         }
-        if schema == 2:
-            expected.add("queue_database")
         if set(raw) != expected:
             raise ValueError(
                 f"invalid idle generation state in {self._state_path}"
@@ -261,12 +257,8 @@ class IdleJobScheduler:
         failures = raw["consecutive_failures"]
         next_eligible_at = raw["next_eligible_at"]
         if (
-            schema not in {1, 2}
-            or (
-                schema == 2
-                and raw["queue_database"]
-                != jobs.IDLE_JOB_QUEUE_DATABASE_NAME
-            )
+            raw["schema"] != 2
+            or raw["queue_database"] != jobs.IDLE_JOB_QUEUE_DATABASE_NAME
             or (
                 last_job_id is not None
                 and (
@@ -306,7 +298,6 @@ class IdleJobScheduler:
         self._terminal_job_id = terminal_job_id
         self._consecutive_failures = failures
         self._next_eligible_at = float(next_eligible_at)
-        self._legacy_queue_state = schema == 1
 
     def _save_state(self) -> None:
         atomic_write_text(
@@ -338,19 +329,6 @@ class IdleJobScheduler:
             return
         self._adopted_existing = True
         latest = idle_queue.latest_with_output_subdir("")
-        if self._legacy_queue_state:
-            self._legacy_queue_state = False
-            if latest is None:
-                self._last_job_id = None
-                self._last_job_sequence = None
-                self._terminal_job_id = None
-                self._save_state()
-                return
-            self._last_job_id = latest.job_id
-            self._last_job_sequence = latest.sequence
-            self._terminal_job_id = None
-            self._save_state()
-            return
         if latest is None:
             return
         if (
@@ -451,30 +429,6 @@ class IdleJobScheduler:
             image_seed,
         )
         return True
-
-
-def _migrate_legacy_idle_jobs(
-    submitted_jobs: jobs.SubmittedJobQueue,
-    idle_queue: jobs.IdleJobQueue,
-) -> int:
-    """Move queued jobs from the former reserved submitted-job subdirectory."""
-
-    migrated = 0
-    for legacy in submitted_jobs.queued_with_output_subdir(
-        IDLE_OUTPUT_DIRECTORY
-    ):
-        if submitted_jobs.transfer_queued_to(
-            idle_queue,
-            legacy.job_id,
-            output_subdir="",
-        ) is not None:
-            migrated += 1
-    if migrated:
-        logger.info(
-            "migrated %d legacy idle job(s) into the dedicated queue",
-            migrated,
-        )
-    return migrated
 
 
 def _parse_lora_config(
@@ -660,8 +614,8 @@ def _add_sampling_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None
     g.add_argument("--steps", type=int, default=d.steps,
                    help="base diffusion steps (Krea 2: 8; MOSS-Image-SFT: 50)")
     g.add_argument("--moss-workflow", default=d.moss_workflow,
-                   choices=("standard", "fast", "two-pass"),
-                   help="MOSS SFT workflow: universal 25-step standard, 12-step semi-distilled fast, or experimental two-pass")
+                   choices=("standard", "fast"),
+                   help="MOSS SFT workflow: universal 25-step standard or 12-step semi-distilled fast")
     g.add_argument("--prompt-style", default=d.prompt_style,
                    help="optional style prefix preset (off, custom, or a curated preset id)")
     g.add_argument("--prompt-prefix", default=d.prompt_prefix,
@@ -1070,12 +1024,6 @@ def _add_http_service_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
         type=int,
         default=d.mcp_port,
         help="TCP port used by the Streamable HTTP MCP endpoint",
-    )
-    g.add_argument(
-        # Compatibility tombstone for the pre-inline-image MCP prototype.
-        "--mcp-public-base-url",
-        default=None,
-        help=argparse.SUPPRESS,
     )
 
 
@@ -1752,11 +1700,6 @@ def _generation_config_snapshot(cfg: WorkflowConfig) -> WorkflowConfig:
         revision = getattr(cfg, "_generation_recipe_revision", None)
         if revision is not None:
             snapshot._generation_recipe_revision = revision
-        snapshot._generation_recipe_uses_random_seed = getattr(
-            cfg,
-            "_generation_recipe_uses_random_seed",
-            False,
-        )
         return snapshot
 
 
@@ -2336,11 +2279,6 @@ def _render_theme(
             initial_cfg,
             "_generation_recipe_revision",
             None,
-        ),
-        migrate_revisionless=getattr(
-            initial_cfg,
-            "_generation_recipe_uses_random_seed",
-            False,
         ),
     )
     generation_revision = getattr(
@@ -3005,7 +2943,6 @@ def _await_service_start(
     if not _await_render_readiness(cfg, runtime, stop_event, idle_output_dir):
         return False
     _wait_for_deployment_start(stop_event)
-    _migrate_legacy_idle_jobs(submitted_jobs, idle_queue)
     if idle_scheduler is not None:
         _update_idle_status(idle_queue, runtime)
     return True
