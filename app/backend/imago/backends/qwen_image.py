@@ -26,7 +26,7 @@ from ..models.qwen_image21 import (
     process_latent_out,
 )
 from ..models.text_encoder import QWEN3VL_8B_CONFIG, Qwen3VLTextEncoder
-from ..models.vae import suppress_vae_nyquist_grid
+from ..models.vae import decode_tiled, decode_within_memory, suppress_vae_nyquist_grid
 from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
@@ -59,8 +59,9 @@ _REFINE_TILE_SIZE = 1536
 _REFINE_TILE_OVERLAP = 256
 _OPAQUE_ALPHA_THRESHOLD = 253.0 / 255.0
 # Fallback VAE decode tiles (pixels) when a one-pass decode does not fit.
-_DECODE_TILE = 1024
-_DECODE_TILE_STRIDE = 768
+#: Untiled VAE decode working set per output pixel (measured 6,718 B/px on an
+#: H100, ~26 GiB at 2048x2048); memory admission reserves the same amount.
+_DECODE_BYTES_PER_PIXEL = 6912
 
 
 @dataclass(frozen=True)
@@ -371,26 +372,17 @@ class QwenImageRuntime:
     def _decode_latent(self, z: Tensor) -> Tensor:
         """Decode in one pass when it fits; otherwise in overlapping tiles,
         which bounds activation memory at any resolution."""
-        try:
-            return self.vae.decode(z).sample
-        except torch.cuda.OutOfMemoryError:
-            pass
-        # Retried outside the handler so the failed attempt's tensors are freed.
-        torch.cuda.empty_cache()
-        logger.warning(
-            "Qwen Image VAE decode ran out of memory at %dx%d latent; retrying tiled",
-            z.shape[-1], z.shape[-2],
+        return decode_within_memory(
+            z,
+            untiled=lambda latent: self.vae.decode(latent).sample,
+            # 1024 px tiles (latent / 16) blending over 256 px.
+            tiled=lambda latent: decode_tiled(
+                lambda part: self.vae.decode(part).sample, latent, scale=16, tile=64, overlap=16,
+            ),
+            bytes_needed=z.shape[0] * z.shape[-2] * z.shape[-1] * 16 * 16 * _DECODE_BYTES_PER_PIXEL,
+            device=self.models.device,
+            label="Qwen Image",
         )
-        self.vae.enable_tiling(
-            tile_sample_min_height=_DECODE_TILE,
-            tile_sample_min_width=_DECODE_TILE,
-            tile_sample_stride_height=_DECODE_TILE_STRIDE,
-            tile_sample_stride_width=_DECODE_TILE_STRIDE,
-        )
-        try:
-            return self.vae.decode(z).sample
-        finally:
-            self.vae.disable_tiling()
 
     @torch.no_grad()
     def decode_vae(
@@ -799,11 +791,11 @@ class QwenImageBackend:
     ) -> MemoryReservation | None:
         models = model_config(environment, plan)
         width, height = cfg.resolve_size()
-        # Measured peaks: 34.6 GiB at 1024x1024 and 54.3 GiB at 2048x2048 (the
-        # 64-channel VAE decode dominates); each further batch image ~0.1 GiB.
+        # The untiled 64-channel VAE decode dominates; each further batch image
+        # adds ~0.1 GiB (images denoise and decode one at a time).
         activations = max(4 * GIB, batch_activation_bytes(
             width, height, cfg.batch_size,
-            base=GIB, first_per_pixel=5120, extra_per_pixel=128,
+            base=GIB, first_per_pixel=_DECODE_BYTES_PER_PIXEL, extra_per_pixel=128,
         ))
         res = weights_reservation(
             BACKEND_ID,

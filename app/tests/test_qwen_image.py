@@ -294,3 +294,37 @@ def test_save_image_batch_promotes_rgba_to_png(tmp_path: Path):
         assert img.mode == "RGBA"
         assert img.getpixel((4, 4))[3] == 255
         assert img.getpixel((4, 24))[3] == 0
+
+
+class _RecordingVAE:
+    def __init__(self):
+        self.calls = []
+
+    def decode(self, z):
+        self.calls.append(tuple(z.shape[-2:]))
+        batch, _, frames, height, width = z.shape
+        return type("Out", (), {"sample": torch.zeros(batch, 4, frames, height * 16, width * 16)})()
+
+
+@pytest.mark.parametrize("free_gib, one_pass", [(64, True), (8, False)])
+def test_qwen_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatch, free_gib, one_pass):
+    """A 2048x2048 one-pass decode needs ~27 GiB; with less free memory it is
+    decoded in 1024 px tiles without a doomed one-pass attempt."""
+    from types import SimpleNamespace
+
+    from imago.backends.qwen_image import QwenImageRuntime
+
+    runtime = QwenImageRuntime(SimpleNamespace(device="cuda", dtype=torch.float32))
+    runtime._vae = vae = _RecordingVAE()
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _device: (free_gib * 1024**3, 96 * 1024**3))
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _device: 0)
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda _device: 0)
+
+    decoded = runtime._decode_latent(torch.zeros(1, 64, 1, 128, 128))
+
+    assert decoded.shape == (1, 4, 1, 2048, 2048)
+    if one_pass:
+        assert vae.calls == [(128, 128)]
+    else:
+        assert len(vae.calls) > 1 and all(h <= 64 and w <= 64 for h, w in vae.calls)

@@ -1005,7 +1005,15 @@ H100. Z-Image samples the batch together for its ~13% gain at 1024x1024; its
 images match their single renders in composition (28–40 dB PSNR) but not
 bit-for-bit. VAEs decode one image at a time because their memory grows with
 the batch while their throughput does not. A batch therefore mainly shares one
-prompt encoding and one model load across its images. The saver writes `_00`, `_01`, … suffixes.
+prompt encoding and one model load across its images.
+
+Every model decodes through the same memory-checked path
+(`models.vae.decode_within_memory`): one pass when its measured working set
+fits in free GPU memory (Krea 2 1,261 B/px, Z-Image 1,792, MOSS 4,102, Qwen
+6,718; Qwen needs ~26 GiB at 2048x2048), otherwise straight to 1024-pixel
+overlapping tiles (`models.vae.decode_tiled`, 52–60 dB PSNR against one pass),
+and a one-pass attempt that still runs out of memory retries tiled. A finished
+render is therefore never lost to a decode out-of-memory error. The saver writes `_00`, `_01`, … suffixes.
 
 ### Conditioning diversity and prompt adherence
 
