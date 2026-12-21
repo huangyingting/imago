@@ -980,6 +980,10 @@ def _resolve_comparison_sampling(kind: Any, profile: Any, sweep_target: Any, val
         "negative_guidance_steps": 5,
         "cfg": 1,
         "anatomy_review": False,
+        # Neutralize the default recipe's prompt style so it cannot prefix
+        # every comparison prompt with a hidden style.
+        "prompt_style": "off",
+        "prompt_prefix": "",
     }
     return sampling_profile, sampler, scheduler, width, height, steps, common_params
 

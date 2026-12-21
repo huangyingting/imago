@@ -849,7 +849,11 @@ class JobEnhancement:
         # A newly named refine model brings its own published refine presets
         # for whatever the request leaves out.
         redraw_defaults = (
-            _refine_defaults(base.model_root, tiled["model"])
+            _refine_defaults(
+                base.model_root,
+                # Validate before the name reaches filesystem lookups.
+                _model_id(tiled["model"], "enhancement.tiled_redraw.model"),
+            )
             if tiled.get("model") and tiled["model"] != current.tiled_redraw.model
             else None
         )
@@ -2675,6 +2679,10 @@ class SubmittedJobQueue:
                 if identity_resolver is None:
                     raise InvalidJobRequest("image edit is unavailable in this service")
                 render_config = edit.apply(render_config, identity_resolver)
+                if edit.mode == "remove_background" and render_config.extension == "png":
+                    # The worker renders with output_format over the snapshot
+                    # extension; keep the alpha cutout's forced PNG.
+                    output_format = "png"
             if identity is not None:
                 if identity_resolver is None:
                     raise InvalidJobRequest(

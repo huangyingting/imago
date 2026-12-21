@@ -225,7 +225,8 @@ export function useRecipeActions({
       setStyleReferenceEnabled(false);
       setVisualGuidanceSource("off");
       setStructureReference(null);
-      recipeValues.editMode = "";    } else if (recipe.workflow === "visual-guidance") {
+      recipeValues.editMode = "";
+    } else if (recipe.workflow === "visual-guidance") {
       recipeValues.editMode = "";
     }
     dispatchForm({ type: "apply-recipe", values: recipeValues });

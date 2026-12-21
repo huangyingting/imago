@@ -538,6 +538,9 @@ class QwenImageRuntime:
         degrid: bool = True,
     ) -> Tensor:
         _, full_h, full_w, channels = image.shape
+        if denoise <= 0.0:
+            # An empty sigma schedule would sample a zero-batch latent.
+            return image
         positive = (
             prompt
             if isinstance(prompt, Tensor)
