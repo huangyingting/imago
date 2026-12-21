@@ -243,32 +243,35 @@ def available_krea2_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
     return models
 
 
-def available_generation_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
+def installed_bundle_models(backend: Any, model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
+    """Models of ``backend`` whose declared or local bundles are complete."""
     from types import SimpleNamespace
 
-    from .backends.assets import BundleValidationBackend
-    from .backends.registry import get_backend, registered_descriptors
     from .bundles import installed_bundles
 
-    models = available_krea2_models(model_root)
-    for descriptor in registered_descriptors():
-        if descriptor.family == "krea2":
-            continue
-        backend = get_backend(descriptor.backend_id)
-        for bundle in installed_bundles(
-            SimpleNamespace(model_root=model_root), descriptor.backend_id,
-        ):
-            try:
-                if missing := bundle.missing(model_root):
-                    raise ValueError(
-                        "missing " + ", ".join(component.asset for component in missing)
-                    )
-                if isinstance(backend, BundleValidationBackend):
-                    backend.validate_assets(model_root, bundle)
-            except (OSError, ValueError) as exc:
-                logger.warning("excluding incomplete model bundle %s: %s", bundle.bundle_id, exc)
-            else:
-                models.append(bundle.model)
+    models = []
+    for bundle in installed_bundles(
+        SimpleNamespace(model_root=model_root), backend.descriptor.backend_id,
+    ):
+        try:
+            if missing := bundle.missing(model_root):
+                raise ValueError(
+                    "missing " + ", ".join(component.asset for component in missing)
+                )
+            backend.validate_assets(model_root, bundle)
+        except (OSError, ValueError) as exc:
+            logger.warning("excluding incomplete model bundle %s: %s", bundle.bundle_id, exc)
+        else:
+            models.append(bundle.model)
+    return models
+
+
+def available_generation_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
+    from .backends.registry import get_backend, registered_backends
+
+    models: list[str] = []
+    for backend_id in registered_backends():
+        models.extend(get_backend(backend_id).installed_models(model_root))
     return sorted(models, key=str.casefold)
 
 

@@ -22,6 +22,7 @@ from .jobs import (
 )
 from .sampling import SAMPLERS, SCHEDULERS
 from .backends.registry import descriptor_for
+from .planning import capabilities_for
 from .bundles import BundleError, backend_for_model
 from .state import atomic_write_text
 from .workflow import (
@@ -34,8 +35,6 @@ MAX_RECIPES = 100
 MAX_RECIPE_NAME = 80
 MAX_RECIPE_DESCRIPTION = 280
 FAST_RECIPE_STEPS = 4
-MIN_RECIPE_STEPS = 6
-MAX_RECIPE_STEPS = 12
 RECIPE_STORE_VERSION = 1
 REQUIRED_RECIPE_PARAMS = frozenset(
     {
@@ -138,35 +137,22 @@ def normalize_settings(
         backend = descriptor_for(backend_for_model(inherited.model_root, parsed.model))
     except (InvalidJobRequest, BundleError) as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
-    moss = backend.family == "moss_image"
     supports_decode_vae = "decode_vae" in backend.backend_params
-    if backend.backend_id == "moss_image" and parsed.moss_workflow is None:
+    if backend.composer.workflow_param == "moss_workflow" and parsed.moss_workflow is None:
         parsed = replace(parsed, moss_workflow="standard")
     if not allow_runtime_steps:
-        if moss:
-            if not 1 <= parsed.steps <= 100:
-                raise InvalidRecipeRequest("params.steps must be between 1 and 100")
-        elif backend.family != "krea2":
-            min_steps = backend.composer.steps_min
-            max_steps = backend.composer.steps_max
-            if not min_steps <= parsed.steps <= max_steps:
-                raise InvalidRecipeRequest(
-                    f"params.steps must be between {min_steps} and {max_steps}"
-                )
-        elif (
+        if (
             parsed.performance_mode == "fast"
-            and parsed.steps != FAST_RECIPE_STEPS
+            and "denoise.fast-4" in capabilities_for(backend.backend_id)
         ):
+            if parsed.steps != FAST_RECIPE_STEPS:
+                raise InvalidRecipeRequest(
+                    "params.steps must be 4 when performance_mode is fast"
+                )
+        elif not backend.composer.steps_min <= parsed.steps <= backend.composer.steps_max:
             raise InvalidRecipeRequest(
-                "params.steps must be 4 when performance_mode is fast"
-            )
-        elif (
-            parsed.performance_mode != "fast"
-            and not MIN_RECIPE_STEPS <= parsed.steps <= MAX_RECIPE_STEPS
-        ):
-            raise InvalidRecipeRequest(
-                f"params.steps must be between {MIN_RECIPE_STEPS} and "
-                f"{MAX_RECIPE_STEPS}"
+                f"params.steps must be between {backend.composer.steps_min} "
+                f"and {backend.composer.steps_max}"
             )
     if parsed.cfg is None or parsed.cfg <= 0:
         raise InvalidRecipeRequest("params.cfg must be greater than zero")
@@ -174,9 +160,7 @@ def normalize_settings(
         raise InvalidRecipeRequest(
             f"unsupported sampler {parsed.sampler!r}"
         )
-    if parsed.scheduler not in SCHEDULERS and not (
-        moss and parsed.scheduler == "moss"
-    ):
+    if parsed.scheduler not in SCHEDULERS and parsed.scheduler not in backend.schedulers:
         raise InvalidRecipeRequest(
             f"unsupported scheduler {parsed.scheduler!r}"
         )
@@ -197,7 +181,7 @@ def normalize_settings(
                 "params.negative_guidance_strength requires a negative prompt"
             )
     normalized = parsed.as_json()
-    if parsed.decode_vae is None and supports_decode_vae and backend.backend_id == "krea2":
+    if parsed.decode_vae is None and supports_decode_vae and backend.records_decode_vae:
         decode_vae = inherited.decode_vae_name or inherited.vae_name
         parsed = replace(parsed, decode_vae=decode_vae)
         normalized["decode_vae"] = decode_vae

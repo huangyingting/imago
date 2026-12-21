@@ -526,7 +526,7 @@ def build_generation_manifest(
         "version": backend.descriptor.version,
     }
     bundle = declared_bundle(bundle_id_for_model(cfg.dit_model_name))
-    if bundle is None and backend.descriptor.family == "moss_image":
+    if bundle is None and backend.descriptor.local_finetune_assets == "template":
         bundle = resolve_bundle(cfg, _model_id(cfg.dit_model_name), backend_id)
     if bundle is not None:
         manifest["model_bundle"] = bundle.as_json()
