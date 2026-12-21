@@ -628,7 +628,25 @@ def manifest_for_image(
     height: int,
     image_format: str,
 ) -> dict[str, Any]:
-    """Add file-specific details without mutating the shared run manifest."""
+    """Add file-specific details without mutating the shared run manifest.
+
+    Batch item ``i`` was rendered from ``seed + i`` in every seeded sampling
+    stage, so its manifest records those seeds and reproduces it alone.
+    """
+    from .sampling import item_seed
+
+    manifest = dict(manifest)
+    if batch_index:
+        base = manifest.get("base")
+        if isinstance(base, Mapping) and isinstance(base.get("seed"), int):
+            manifest["base"] = {**base, "seed": item_seed(base["seed"], batch_index)}
+        stages = manifest.get("stages")
+        redraw = stages.get("tiled_redraw") if isinstance(stages, Mapping) else None
+        if isinstance(redraw, Mapping) and isinstance(redraw.get("seed"), int):
+            manifest["stages"] = {
+                **stages,
+                "tiled_redraw": {**redraw, "seed": item_seed(redraw["seed"], batch_index)},
+            }
     return {
         **manifest,
         "image": {

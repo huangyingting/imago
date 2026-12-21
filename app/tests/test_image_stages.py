@@ -203,6 +203,35 @@ def test_save_image_tokens_and_batch(tmp_path):
         assert "renders" in path
 
 
+def test_batch_images_record_their_own_seeds(tmp_path):
+    """Batch item i was rendered from seed + i, so its parameters and manifest
+    must name that seed for the image to be reproducible on its own."""
+    import json
+
+    from PIL import Image
+
+    manifest = {
+        "base": {"seed": 100, "steps": 8},
+        "stages": {"tiled_redraw": {"enabled": True, "seed": 7}},
+    }
+    paths = image_output.save_image_batch(
+        torch.rand(3, 8, 8, 3),
+        str(tmp_path),
+        "batch",
+        extension="png",
+        metadata=[f"Seed: {100 + index}" for index in range(3)],
+        generation_manifest=manifest,
+    )
+    for index, path in enumerate(paths):
+        with Image.open(path) as image:
+            assert image.info["parameters"] == f"Seed: {100 + index}"
+            recorded = json.loads(image.info[metadata.PNG_KEY])
+        assert recorded["base"]["seed"] == 100 + index
+        assert recorded["stages"]["tiled_redraw"]["seed"] == 7 + index
+        assert recorded["image"]["batch_index"] == index
+    assert manifest["base"]["seed"] == 100  # the shared run manifest is untouched
+
+
 def test_save_image_resolves_hostname_subdirectory(tmp_path, monkeypatch):
     monkeypatch.setattr(
         image_output.socket,
@@ -447,11 +476,12 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
             "strength": 0.7,
             "triggers": [],
         }
-        assert restored["base"]["seed"] == 101
+        # Batch item i was rendered from seed + i (see sampling.item_seed).
+        assert restored["base"]["seed"] == 101 + index
         assert restored["base"]["scheduler"] == "simple"
         assert restored["base"]["seed_variance"]["enabled"] is False
         assert restored["base"]["prompt_adherence"]["enabled"] is False
-        assert restored["stages"]["tiled_redraw"]["seed"] == 202
+        assert restored["stages"]["tiled_redraw"]["seed"] == 202 + index
         assert restored["stages"]["color_match"]["method"] == "mkl"
         assert restored["stages"]["blend"]["factor"] == 0.3
         assert restored["stages"]["final_cleanup"] == {

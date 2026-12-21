@@ -494,3 +494,14 @@ def test_named_refine_model_fills_its_published_refine_presets():
         WorkflowConfig(),
     )
     assert explicit.tiled_redraw.steps == 4
+
+
+def test_batch_activation_estimate_charges_the_decode_peak_once():
+    """VAEs decode one image at a time, so a batch adds only per-image extras."""
+    from imago.memory_admission import GIB, batch_activation_bytes
+
+    single = batch_activation_bytes(2048, 2048, 1, base=2 * GIB, first_per_pixel=1536, extra_per_pixel=128)
+    six = batch_activation_bytes(2048, 2048, 6, base=2 * GIB, first_per_pixel=1536, extra_per_pixel=128)
+    assert single == 2 * GIB + 2048 * 2048 * 1536
+    assert six - single == 5 * 2048 * 2048 * 128
+    assert batch_activation_bytes(1024, 1024, 4, base=3 * GIB, extra_per_image=2 * GIB) == 9 * GIB

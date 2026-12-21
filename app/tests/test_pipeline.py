@@ -14,6 +14,7 @@ class RecordingVAE:
     def __init__(self):
         self.encoded_shape = None
         self.decoded_shape = None
+        self.decoded_shapes = []
 
     def encode(self, image):
         self.encoded_shape = tuple(image.shape)
@@ -22,8 +23,11 @@ class RecordingVAE:
 
     def decode(self, latent):
         self.decoded_shape = tuple(latent.shape)
+        self.decoded_shapes.append(self.decoded_shape)
         batch, _, frames, height, width = latent.shape
-        return torch.zeros(batch, 3, frames, height * 8, width * 8)
+        # Each item decodes to its latent's first value, so order is observable.
+        fill = latent[:, :1, :, :1, :1].float().clamp(0.0, 1.0)
+        return fill.expand(batch, 3, frames, height * 8, width * 8) * 2.0 - 1.0
 
 
 class TinyDiT(torch.nn.Module):
@@ -187,12 +191,16 @@ def test_qwen_vae_preserves_independent_image_batch():
     pipeline._vae = vae
 
     latent = pipeline.vae_encode(torch.rand(4, 16, 24, 3))
-    decoded = pipeline.vae_decode(latent)
+    marked = latent.clone()
+    marked[:, 0, 0, 0] = torch.tensor([0.1, 0.2, 0.3, 0.4])
+    decoded = pipeline.vae_decode(marked, degrid=False)
 
     assert vae.encoded_shape == (4, 3, 1, 16, 24)
     assert latent.shape == (4, 16, 2, 3)
-    assert vae.decoded_shape == (4, 16, 1, 2, 3)
+    # Items decode one at a time and keep their order.
+    assert vae.decoded_shapes == [(1, 16, 1, 2, 3)] * 4
     assert decoded.shape == (4, 16, 24, 3)
+    torch.testing.assert_close(decoded[:, 0, 0, 0], torch.tensor([0.1, 0.2, 0.3, 0.4]))
 
 
 def test_decode_vae_can_differ_from_encoding_vae():
