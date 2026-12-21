@@ -168,5 +168,13 @@ def upscale_with_model(
             del s
             s = resized
     if degrid and float(upscale_model.scale) > 1.0:
-        s = suppress_vae_nyquist_grid(s, limit=DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT)
+        try:
+            s = suppress_vae_nyquist_grid(s, limit=DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT)
+        except torch.cuda.OutOfMemoryError:
+            # The notch filter needs several full-size buffers; stitching was
+            # sized without them, so finish on the CPU instead of failing.
+            s = s.cpu()
+            torch.cuda.empty_cache()
+            logger.warning("upscale degrid OOM, retrying on CPU")
+            s = suppress_vae_nyquist_grid(s, limit=DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT)
     return s.movedim(-3, -1).cpu()

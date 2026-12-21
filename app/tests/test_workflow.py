@@ -391,6 +391,17 @@ def test_workflow_runs_cleanup_then_restoration_then_tonal_balance(monkeypatch):
     assert "tonal_balance" in result.stages
 
 
+def test_prefetch_imports_transformers_before_starting_its_worker(monkeypatch):
+    import imago.backends.base as base
+
+    events = []
+    monkeypatch.setattr(base, "import_model_libraries", lambda: events.append("import"))
+
+    workflow._prefetch(lambda: events.append("worker"))()
+
+    assert events == ["import", "worker"]
+
+
 def test_prefetch_retains_and_reraises_worker_exception():
     error = RuntimeError("prefetch failed")
     calls = 0

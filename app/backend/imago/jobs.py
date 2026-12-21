@@ -229,19 +229,19 @@ class JobLora:
         return payload
 
 
-def _loras(value: object) -> tuple[JobLora, ...]:
+def _loras(value: object, name: str = "params.loras") -> tuple[JobLora, ...]:
     if not isinstance(value, list):
-        raise InvalidJobRequest("params.loras must be an array")
+        raise InvalidJobRequest(f"{name} must be an array")
     if len(value) > MAX_JOB_LORAS:
         raise InvalidJobRequest(
-            f"params.loras must hold at most {MAX_JOB_LORAS} adapters"
+            f"{name} must hold at most {MAX_JOB_LORAS} adapters"
         )
     stack: list[JobLora] = []
     seen: set[str] = set()
     for index, item in enumerate(value):
         if not isinstance(item, dict):
             raise InvalidJobRequest(
-                f"params.loras[{index}] must be a JSON object"
+                f"{name}[{index}] must be a JSON object"
             )
         unknown = set(item) - {
             "name",
@@ -251,50 +251,51 @@ def _loras(value: object) -> tuple[JobLora, ...]:
         }
         if unknown:
             raise InvalidJobRequest(
-                f"unknown params.loras[{index}] field: {sorted(unknown)[0]}"
+                f"unknown {name}[{index}] field: {sorted(unknown)[0]}"
             )
         if not {"name", "strength", "triggers"} <= set(item):
             raise InvalidJobRequest(
-                f"params.loras[{index}] requires a name, strength, and triggers"
+                f"{name}[{index}] requires a name, strength, and triggers"
             )
-        name = _model_id(
+        lora_name = _model_id(
             item["name"],
-            f"params.loras[{index}].name",
+            f"{name}[{index}].name",
             allow_subdirectories=True,
         )
-        if name in seen:
+        if lora_name in seen:
             raise InvalidJobRequest(
-                f"params.loras[{index}].name is listed more than once"
+                f"{name}[{index}].name is listed more than once"
             )
-        seen.add(name)
+        seen.add(lora_name)
         strength = _number(
-            item["strength"], f"loras[{index}].strength"
+            item["strength"],
+            f"{name.removeprefix('params.')}[{index}].strength",
         )
         if abs(strength) > MAX_JOB_LORA_STRENGTH:
             raise InvalidJobRequest(
-                f"params.loras[{index}].strength must be between "
+                f"{name}[{index}].strength must be between "
                 f"-{MAX_JOB_LORA_STRENGTH} and {MAX_JOB_LORA_STRENGTH}"
             )
         raw_triggers = item["triggers"]
         if not isinstance(raw_triggers, list):
             raise InvalidJobRequest(
-                f"params.loras[{index}].triggers must be an array"
+                f"{name}[{index}].triggers must be an array"
             )
         triggers: list[str] = []
         seen_triggers: set[str] = set()
         for trigger_index, raw_trigger in enumerate(raw_triggers):
             trigger = _text(
                 raw_trigger,
-                f"params.loras[{index}].triggers[{trigger_index}]",
+                f"{name}[{index}].triggers[{trigger_index}]",
             )
             if len(trigger) > MAX_PROMPT_CHARS:
                 raise InvalidJobRequest(
-                    f"params.loras[{index}].triggers[{trigger_index}] must be "
+                    f"{name}[{index}].triggers[{trigger_index}] must be "
                     f"at most {MAX_PROMPT_CHARS} characters"
                 )
             if trigger in seen_triggers:
                 raise InvalidJobRequest(
-                    f"params.loras[{index}].triggers contains duplicate "
+                    f"{name}[{index}].triggers contains duplicate "
                     f"trigger {trigger!r}"
                 )
             seen_triggers.add(trigger)
@@ -302,15 +303,15 @@ def _loras(value: object) -> tuple[JobLora, ...]:
         trigger_disabled = item.get("trigger_disabled", False)
         if not isinstance(trigger_disabled, bool):
             raise InvalidJobRequest(
-                f"params.loras[{index}].trigger_disabled must be a boolean"
+                f"{name}[{index}].trigger_disabled must be a boolean"
             )
         if trigger_disabled and triggers:
             raise InvalidJobRequest(
-                f"params.loras[{index}] cannot disable automatic triggers "
+                f"{name}[{index}] cannot disable automatic triggers "
                 "and select a trigger"
             )
         stack.append(
-            JobLora(name, strength, tuple(triggers), trigger_disabled)
+            JobLora(lora_name, strength, tuple(triggers), trigger_disabled)
         )
     return tuple(stack)
 
@@ -632,7 +633,7 @@ _ENHANCEMENT_STAGE_PARSERS: dict[str, dict[str, Callable[[object, str], Any]]] =
         "model": lambda value, name: (
             None if value is None or value == "" else _model_id(value, name)
         ),
-        "loras": lambda value, _name: _loras(value),
+        "loras": _loras,
         "upscale_model": _model_id,
         "upscale_by": _number,
         "steps": _integer,

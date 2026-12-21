@@ -13,7 +13,7 @@ import socket
 import sqlite3
 import threading
 import tomllib
-from http.client import HTTPConnection, IncompleteRead
+from http.client import HTTPConnection, IncompleteRead, RemoteDisconnected
 from http import HTTPStatus
 from pathlib import Path
 from urllib.parse import urlencode
@@ -36,6 +36,7 @@ from imago.comparisons import (
 )
 from imago.config import config_options, render_config_template
 from imago.http_api import (
+    HandlerCore,
     HttpApiServer,
     ImageCatalog,
     ImageNotFoundError,
@@ -1603,6 +1604,45 @@ def test_http_api_ignores_client_disconnect_while_streaming(
 
     assert "HTTP client disconnected while streaming" in caplog.text
     assert "image API request failed" not in caplog.text
+
+
+def test_http_api_ignores_client_disconnect_on_json_routes(
+    tmp_path,
+    monkeypatch,
+    caplog,
+    capsys,
+):
+    runtime = RuntimeStatus("source")
+    runtime.ready()
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    send_json = HandlerCore._json
+    disconnected = []
+
+    def disconnect_once(handler, *args, **kwargs):
+        if not disconnected:
+            disconnected.append(handler.path)
+            raise BrokenPipeError
+        return send_json(handler, *args, **kwargs)
+
+    monkeypatch.setattr(HandlerCore, "_json", disconnect_once)
+    caplog.set_level("DEBUG", logger="imago.http_api")
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        connection = HTTPConnection(host, port, timeout=5)
+        connection.request("GET", "/v1/status")
+        with pytest.raises((RemoteDisconnected, ConnectionResetError)):
+            connection.getresponse()
+        connection.close()
+
+        code, _content_type, _body = _request(
+            f"http://{host}:{port}",
+            "/health",
+        )
+        assert code == HTTPStatus.OK
+
+    assert disconnected == ["/v1/status"]
+    assert "image API request failed" not in caplog.text
+    assert "Exception occurred during processing" not in capsys.readouterr().err
 
 
 def test_http_api_distinguishes_missing_and_invalid_generation_data(tmp_path):

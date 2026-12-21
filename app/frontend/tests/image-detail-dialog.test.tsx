@@ -640,4 +640,50 @@ describe("Image detail dialog", () => {
     ).not.toContain("Rendered at");
     harness.unmount();
   });
+
+  it("sends edits to the installed model for that edit mode", async () => {
+    vi.spyOn(api, "cachedDefaults").mockReturnValue({
+      options: {
+        workflows: [
+          { id: "edit", edit_mode: "instruction", models: ["edit/model-a.safetensors"] },
+          { id: "cutout", edit_mode: "remove_background", models: ["cutout/model-b.safetensors"] },
+        ],
+      },
+    } as unknown as ReturnType<typeof api.cachedDefaults>);
+    vi.spyOn(api, "uploadEditReference").mockResolvedValue({
+      reference: { id: "source-ref" },
+    } as unknown as Awaited<ReturnType<typeof api.uploadEditReference>>);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(new Blob(["png"]))));
+    const remix = vi.fn();
+    const harness = render(
+      <ImageDetailDrawer
+        image={record}
+        onClose={() => {}}
+        onDeleted={() => {}}
+        onRemix={remix}
+        onNotify={() => {}}
+      />,
+    );
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    await harness.act(async () => {
+      overlay()
+        .querySelector<HTMLButtonElement>('[aria-label="Remove background"]')
+        ?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(remix).toHaveBeenCalledWith(
+      expect.objectContaining({
+        values: expect.objectContaining({
+          model: "cutout/model-b.safetensors",
+          editMode: "remove_background",
+          editSource: "source-ref",
+        }),
+      }),
+    );
+    harness.unmount();
+  });
 });

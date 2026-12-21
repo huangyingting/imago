@@ -212,7 +212,12 @@ export function useStudioSubmission({
     }
     setAttempted(true);
     setSubmitError(null);
-    const nextPlan = planPromptQueue(values, queueEachLine, locale, {
+    // Background removal hides the repeat, draft, and per-line controls, so
+    // values left over from another workflow must not apply to it.
+    const removingBackground = values.editMode === "remove_background";
+    const splitLines = queueEachLine && !removingBackground;
+    const asDraft = draftOnly && !removingBackground;
+    const nextPlan = planPromptQueue(values, splitLines, locale, {
       backend: selectedBackend,
       identityEnabled: false,
       structureControlAvailable,
@@ -235,18 +240,18 @@ export function useStudioSubmission({
       return;
     }
     setSubmitting(true);
-    if (!queueEachLine) {
+    if (!splitLines) {
       let queuedCount = 0;
       try {
         const basePayload = nextPlan.payloads[0];
-        const count = repeatCount;
+        const count = removingBackground ? 1 : repeatCount;
         let lastJob: Job | null = null;
         for (let index = 0; index < count; index += 1) {
           const itemPayload = count > 1 && basePayload.params
             ? { ...basePayload, params: { ...basePayload.params, seed: "random" as const } }
             : basePayload;
           const response = await api.submitJob(
-            draftOnly ? { ...itemPayload, draft: true, enhancement: undefined } : itemPayload,
+            asDraft ? { ...itemPayload, draft: true, enhancement: undefined } : itemPayload,
           );
           queuedCount += 1;
           lastJob = response.job;
@@ -282,7 +287,7 @@ export function useStudioSubmission({
     let queued = 0;
     for (const [index, payload] of nextPlan.payloads.entries()) {
       try {
-        const response = await api.submitJob(draftOnly ? {...payload, draft:true, enhancement:undefined} : payload);
+        const response = await api.submitJob(asDraft ? {...payload, draft:true, enhancement:undefined} : payload);
         queued += 1;
         onAccepted(response.job);
       } catch (error) {
