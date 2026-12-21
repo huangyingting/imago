@@ -143,8 +143,7 @@ def test_acceleration_mode_planning_and_job_params():
 
     assert plan_std.render.foundation.acceleration_mode == "standard"
     assert plan_turbo.render.foundation.acceleration_mode == "turbo"
-    # Standard omits acceleration_mode from serialized JSON to preserve legacy fingerprints
-    assert "acceleration_mode" not in plan_std.render.foundation.as_json()
+    assert plan_std.render.foundation.as_json()["acceleration_mode"] == "standard"
     assert plan_turbo.render.foundation.as_json()["acceleration_mode"] == "turbo"
     assert plan_std.fingerprint != plan_turbo.fingerprint
 

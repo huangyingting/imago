@@ -23,7 +23,7 @@ def selected_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
     from ..planning import AdapterPlan
 
     result = []
-    edit_name = getattr(cfg, "edit_lora_name", None)
+    edit_name = cfg.edit_lora_name
     catalog = cfg.resolve_lora_catalog()
     for name, strength in cfg.resolve_loras():
         entry = catalog.get(name)
@@ -56,14 +56,14 @@ def compile_standard_render(cfg: SupportsPlanning) -> CompiledRender:
         "Style Reference": cfg.style_reference_enabled,
         "visual relay": cfg.visual_relay_mode != "off",
         "structure control": cfg.structure_control_enabled,
-        "Krea2 negative guidance": bool(getattr(cfg, "negative_guidance_strength", 0)),
+        "Krea2 negative guidance": bool(cfg.negative_guidance_strength),
     }
     for feature, enabled in unsupported.items():
         if enabled:
             raise ValueError(f"this render compiler does not implement {feature}")
-    editing = bool(getattr(cfg, "edit_source_image", None))
+    editing = bool(cfg.edit_source_image)
     return CompiledRender(
-        "single-pass", "edit" if editing else "text", ("source", "mask") if editing and getattr(cfg, "edit_mask_image", None) else (("source",) if editing else ()),
+        "single-pass", "edit" if editing else "text", ("source", "mask") if editing and cfg.edit_mask_image else (("source",) if editing else ()),
         DenoiseProgram(
             "configured", 1, cfg.sampler_name, cfg.scheduler, cfg.steps, cfg.cfg,
             (DenoisePhase(0, cfg.steps),),
@@ -89,7 +89,7 @@ def compile_krea2_render(cfg: SupportsPlanning) -> CompiledRender:
         strategy, conditioning, roles = "structure-control", "structure", ("structure",)
     elif cfg.edit_enabled:
         strategy, conditioning = "single-pass", "identity"
-        roles = ("scene", "subject") if getattr(cfg, "edit_scene_image", None) else ("subject",)
+        roles = ("scene", "subject") if cfg.edit_scene_image else ("subject",)
     else:
         strategy, conditioning, roles = "single-pass", "text", ()
     denoise, static, runtime = _krea2_denoise_program(
@@ -97,7 +97,7 @@ def compile_krea2_render(cfg: SupportsPlanning) -> CompiledRender:
     )
     if strategy != "single-pass" or conditioning == "style-reference":
         guidance = GuidancePlan("none", 1.0)
-    elif getattr(cfg, "negative_guidance_strength", 0):
+    elif cfg.negative_guidance_strength:
         guidance = GuidancePlan(
             "krea2_negative",
             denoise.cfg,

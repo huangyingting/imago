@@ -673,17 +673,7 @@ export function generationSpecFromRecipeSettings(
   settings: RecipeSettings,
   fallback: StudioGenerationSpec,
 ): StudioGenerationSpec {
-  const params = {
-    ...settings.params,
-    final_cleanup: settings.params.final_cleanup ?? false,
-    final_cleanup_strength: settings.params.final_cleanup_strength ?? 0.4,
-    restoration_mode: settings.params.restoration_mode ?? "off",
-    restoration_strength: settings.params.restoration_strength ?? 1,
-    tonal_balance: settings.params.tonal_balance ?? false,
-    prompt_style: settings.params.prompt_style ?? "off",
-    prompt_prefix: settings.params.prompt_prefix ?? "",
-    visual_relay_mode: settings.params.visual_relay_mode ?? "off",
-  };
+  const params = settings.params;
   return generationSpecFromJobSubmission(
     {
       prompt: fallback.prompt.positive,

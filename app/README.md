@@ -85,8 +85,9 @@ Incomplete or incompatible bundles are excluded from Studio's model picker.
 
 Select **moss_image_sft** in Studio. Switching backends resets the
 sampling program and removes incompatible Krea adapters/reference modes.
-The recommended settings are **50 steps, CFG 3, Euler, shift 5**, with block
-22 skipped only in the negative branch. Studio allows 1–100 MOSS steps and
+Upstream recommends **50 steps, CFG 3, Euler, shift 5**, with block 22
+skipped only in the negative branch; the `moss-image-sft` CLI profile uses
+those values, while Studio's workflow presets are described below. Studio allows 1–100 MOSS steps and
 keeps those values intact in recipes and remixes. The `moss` scheduler is the
 official V2 shifted, nearest-training-grid schedule, not Krea's `simple`.
 
@@ -122,19 +123,17 @@ They automatically use native FP8 tensor-core linears on supported GPUs;
 other devices convert the scaled weights to the compute dtype. The existing
 `--fp8-backend` option applies to MOSS as well.
 
-`Moody-Moss-Mix-V4.1_00001__clean-{fp8,int8_convrot}.safetensors` uses its
-published V2 compatibility recipe instead of the official SFT defaults:
-25-step Euler with the beta scheduler, CFG 3, full-model positive/negative CFG,
-and 3-megapixel framings snapped to multiples of 32. In Studio, selecting this
-checkpoint automatically switches to those sampling and framing defaults.
-Other MOSS finetunes continue to use the official 50-step `moss` schedule and
-negative block-22 skip.
+Every MOSS SFT checkpoint, including local finetunes, shares two
+server-published workflow presets:
 
-`PornMaster_Moss_MIX_V2_int8_convrot.safetensors` follows its Easy T2I V2
-workflow: 25-step ER-SDE with the simple scheduler, CFG 2.5, 1-megapixel
-framings aligned to 16 pixels, and negative-branch layer 22 skipping only
-during the first half of denoising. Its optional Comfy LoRA manager is empty
-in the supplied workflow, so Studio keeps creative LoRAs disabled.
+- **Standard** — 25 steps, ER-SDE with the beta scheduler, CFG 3, and
+  2-megapixel framings snapped to multiples of 32.
+- **Fast** — 12 steps with the managed DMD adapter at 0.5 strength, ER-SDE with
+  the simple scheduler, CFG 3, 1.5-megapixel framings, and negative-branch
+  layer 22 skipped during the first half of denoising.
+
+Studio applies the selected workflow's preset when the model or workflow
+changes; the presets are published by `/v1/defaults`, not restated in the UI.
 
 MOSS currently supports BF16/FP16/FP32 resident inference, seeded batches, and
 the existing nondiffusion enhancements (including SeedVR2, model upscale,
@@ -429,8 +428,8 @@ collection-level `category` defines the top category; each item's `category`
 defines its subcategory. Control
 items additionally define the labels at both ends of their slider, optional
 recommended bounds within the full range, and whether they are visible by
-default. Missing recommended bounds use the full range, and missing
-`default_visible` uses `true` for compatibility. Disabled items remain
+default. Missing recommended bounds use the full range, and `default_visible`
+defaults to `true`. Disabled items remain
 documented in the manifest but are omitted from the API. The service validates
 each manifest against the files on disk and publishes valid entries through
 `options.lora_collections`.
@@ -782,13 +781,10 @@ keeps the chosen processing order and resets the seven appearance values to the 
 | Automatic mask | On | Automatic mask conditioning; when off, structure is manual and skin response is ignored |
 | Seed | `0` | Unsigned 32-bit integer, or `generation` to follow the image-generation seed |
 
-Batch images increment the resolved DLSS seed, wrapping at 2³². New settings
-use a fixed seed independent of the image-generation seed. Saved recipes,
-drafts, and schema-13 jobs retain their previous intensity, tone `1`, and
-generation-derived seed. Reset explicitly opts them into bright-natural.
-Saved settings without a processing order retain final placement, even if the
-current default uses before-upscaling. Recipes, drafts, Retry, Remix and
-image metadata preserve an explicit choice.
+Batch images increment the resolved DLSS seed, wrapping at 2³². The default
+seed is fixed and independent of the image-generation seed; `generation`
+follows it instead. Recipes, drafts, jobs, Retry, Remix, and image metadata
+always carry every DLSS control, including the processing order.
 
 Before-upscaling reduces DLSS's working resolution (for example, 2048 instead of
 4096 before a 2x upscale), but the subsequent upscaler can alter its result. The
@@ -1485,8 +1481,8 @@ reconciliation runs every five minutes by default to recover from missed events
 or unsupported filesystems. Set `reconcile-interval = 0` for a finite run that
 consumes the current files and exits.
 
-The source index uses schema 7. A transactional migration preserves existing
-completion records and rejected-input state. Source prompts whose effective
+The source index uses schema 8; other versions are rejected rather than
+migrated. Source prompts whose effective
 text exceeds the supported length are durably rejected with an explicit error.
 CUDA out-of-memory is transient: it retries after 60, 120, and 240 seconds,
 then becomes terminal after the fourth failed attempt. Retries survive restarts,
@@ -1952,7 +1948,7 @@ retains the original case IDs and seeds; later batches add stable seed
 repetitions while remaining subject to the same 64-render and 128 Mi-pixel
 limits. Preview plans report whether each alternative differs from
 configuration A by one or multiple pixel-affecting variables. Multiple changes
-remain valid for backward compatibility but carry an attribution warning.
+remain valid but carry an attribution warning.
 Setting
 `strict_attribution: true` on a suite instead rejects any plan whose
 difference count from A is not exactly one for every alternative. Each LoRA
@@ -2121,8 +2117,7 @@ sampling. The per-job request is:
 }
 ```
 
-`mode` accepts `fast` or `fidelity` and defaults to `fast` when omitted for
-compatibility with schema-9 jobs. Fast uses grounded image conditioning plus
+`mode` accepts `fast` or `fidelity` and defaults to `fast` when omitted. Fast uses grounded image conditioning plus
 Depth. Fidelity atomically adds the pinned Identity Edit adapter and a clean
 source latent with the configured reference boost, preserving identity and
 source detail more strongly at additional runtime and VRAM cost.
@@ -2278,9 +2273,17 @@ Recipes and the active default pointer live in
 `state-dir/recipes.json`, written via a sibling temporary file,
 because they are user data rather than service topology.
 The recipe store and `/v1/recipes` contract use Recipe terminology
-consistently. Development upgrades may replace this non-queue state rather than
-carrying compatibility aliases or migrations; durable submitted-job queues keep
-their independent migration guarantees.
+consistently.
+
+The codebase carries no compatibility readers, aliases, or migrations for older
+stored formats: each store accepts only its current schema (job requests 16,
+generation manifests 16, comparison runs 2, source index 8, recipes 1). When a
+stored format changes, operators reset the job queues instead — export queued
+and running jobs, retire the job databases (dropping completed jobs and
+comparison runs), install the new release, and resubmit the exported jobs
+through `POST /v1/jobs` so the current schema and configuration apply. The
+source index is not part of that reset because it records which prompt-file
+lines have already rendered.
 
 Gallery and Compare start with compact task controls instead of introductory
 headings. Gallery keeps thumbnail density in a compact picker alongside search
@@ -2556,7 +2559,7 @@ During release-to-release upgrades, the drain phase lets the worker finish and
 commit its active render without claiming new source, theme, or submitted
 work. During drain and new-process startup, every mutating API request returns
 HTTP 503 so rollback cannot discard a newly accepted job, recipe update, or
-other state change. Source queue migration and reconciliation finish before
+other state change. Source queue reconciliation finishes before
 the new process reports healthy. The service also validates the configured
 device, model resources, and output writability before reporting ready; missing
 prerequisites are retried while HTTP remains available for diagnostics. It does

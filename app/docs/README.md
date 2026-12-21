@@ -20,7 +20,7 @@ from intent to implementation without reconstructing the system from code.
 ## Suggested reading order
 
 1. Start with [Design](design.md) for goals, constraints, configuration
-   ownership, and compatibility policy.
+   ownership, and stored-data policy.
 2. Read [Architecture](architecture.md) for runtime topology, modules, state,
    model loading, and deployment boundaries.
 3. Follow [Core flow](core-flow.md) for one-shot, source queue, theme, service,

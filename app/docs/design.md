@@ -276,8 +276,7 @@ duplicating job lifecycle, and completed paths resolve through the normal image
 catalog. Missing or deleted outputs are reported as missing rather than as
 successful results.
 
-Comparison plan schema 2 is written for new runs while schema 1 remains
-readable. Mutable human review is isolated from immutable plans in a revisioned
+Comparison plans use schema 2; the store rejects any other version. Mutable human review is isolated from immutable plans in a revisioned
 `comparison_reviews` table. Review updates validate retained case and variant
 IDs and use optimistic revisions. Paired cases accept only A/B/same decisions;
 unpaired sweep cases accept only a preferred variant, so the two review modes
@@ -429,3 +428,4 @@ software stack, kernels, and compatible hardware.
 | At-least-once active prompt | Never skip unfinished work | A crash can repeat the active prompt |
 | Strict checkpoint loading | Detect incompatible files early | Community variants need explicit support |
 | Compatibility names only at boundaries | Keep internal design semantic | Some external strings cannot be renamed |
+| No readers for older stored formats | Shims and migrations accumulate and hide drift | A format change resets the job queues: queued jobs are exported and resubmitted, completed jobs are dropped |

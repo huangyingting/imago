@@ -452,16 +452,16 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
         "balanced",
     ]) == 0
 
-    migrated = tomllib.loads(file.read_text())
-    assert migrated["config-schema"] == 3
-    assert migrated["pipeline-profile"] == "balanced"
-    assert migrated["profile-revision"] == 1
-    assert migrated["media-dir"] == "kept-media"
-    assert migrated["log-level"] == "DEBUG"
-    assert "dit-model" not in migrated
-    assert "text-encoder-model" not in migrated
-    assert "steps" not in migrated
-    assert "run-tiled-redraw" not in migrated
+    applied = tomllib.loads(file.read_text())
+    assert applied["config-schema"] == 3
+    assert applied["pipeline-profile"] == "balanced"
+    assert applied["profile-revision"] == 1
+    assert applied["media-dir"] == "kept-media"
+    assert applied["log-level"] == "DEBUG"
+    assert "dit-model" not in applied
+    assert "text-encoder-model" not in applied
+    assert "steps" not in applied
+    assert "run-tiled-redraw" not in applied
     assert len(list(tmp_path.glob("imago.toml.bak.*"))) == 1
     assert parse_args(["--config", str(file)]).run_tiled_redraw is False
 

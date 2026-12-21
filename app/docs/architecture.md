@@ -150,9 +150,9 @@ The public override layer is deliberately narrower than TOML. It maps
 allowlisted generation fields onto the already-resolved service configuration;
 operational paths other than the relative job subdirectory are never accepted
 from clients. `"random"` seeds become concrete before the SQLite transaction.
-Job request schema 11 defines optional `performance_mode` and `variation_mode`
-intent fields; missing values resolve to `standard` and `stable`. Schema 12
-adds the ordered `style_reference.images` contract.
+Job requests use schema 16; stored rows with any other version are rejected.
+`performance_mode` and `variation_mode` are optional intent fields that resolve
+to `standard` and `stable`, and `style_reference.images` is an ordered list.
 
 `RuntimeStatus` is a lock-protected snapshot shared between the worker and HTTP
 threads. Its state machine is:
@@ -251,12 +251,11 @@ Conditioning ownership remains explicit:
 
 Style Reference images are transient job-owned inputs. They are stored in the
 existing managed-reference store and retained while a job is queued or running,
-but never become recipe data. Schema 12 introduced this protocol. The request
-envelope and generation manifest now use schema 15 for DLSS placement. Schema 14
-introduced recipe-owned DLSS5NR conditioning and an independent finishing seed.
-Schema 13 introduced optional direct model upscaling and DLSS5NR finishing;
-absent stages remain disabled. The submitted-job SQLite schema remains version
-2. Compare and MCP intentionally remain direct-text-only.
+but never become recipe data. The request envelope and generation manifest use
+schema 16; every enhancement carries direct model upscaling and DLSS5NR settings
+(placement, conditioning, and finishing seed), disabled unless selected. The
+submitted-job SQLite schema is version 2. Compare and MCP intentionally remain
+direct-text-only.
 
 Service profiles include `fast`, `balanced`, `maximum-detail`, `visual-relay`,
 and `visual-relay-4k`.
@@ -508,7 +507,7 @@ Rows without a timestamp are not assigned a fabricated wait.
 Model loads report actual cold loads, not cache hits; Krea switches also
 identify whether the DiT or adapter configuration changed.
 
-Job `result.timings` retains inclusive wall timings for compatibility. For
+Job `result.timings` records inclusive wall timings. For
 nested stages, `base_sample_exclusive` is the parent time not already covered by
 `sampling` and `decode`. When CUDA is available, `*_cuda` is the synchronized
 GPU span; `base_sample_cuda_exclusive` is its exclusive parent span. Do not sum
