@@ -121,7 +121,8 @@ def _prompt_metadata(
     }
     if cfg.prompt_style != "off":
         prompt_metadata["style"] = cfg.prompt_style
-    if cfg.prompt_prefix:
+    # Only the custom style renders the custom prefix.
+    if cfg.prompt_style == "custom" and cfg.prompt_prefix:
         prompt_metadata["prefix"] = cfg.prompt_prefix
     if rendered_prompt is not None and rendered_prompt != prompt:
         prompt_metadata["rendered_positive"] = rendered_prompt

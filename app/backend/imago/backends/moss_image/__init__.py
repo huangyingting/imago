@@ -18,6 +18,7 @@ from torch import Tensor, nn
 from ... import accel, loaders, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
+from ...model_layout import DEFAULT_MOSS_INT8_TEXT_ENCODER
 from ...memory_admission import GIB, weights_reservation
 from ...moss_profiles import moss_profile
 from ...residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
@@ -52,19 +53,23 @@ def _environment(cfg: Any) -> RuntimeEnvironment:
     return cfg if isinstance(cfg, RuntimeEnvironment) else RuntimeEnvironment.from_config(cfg)
 
 
+def _uses_int8_text_encoder(model_root: str | Path, device: str) -> bool:
+    """The INT8 ConvRot Qwen3.5-9B encoder replaces the bundle's on CUDA when installed."""
+    return (
+        (Path(normalize_model_root(model_root)) / "text_encoders" / DEFAULT_MOSS_INT8_TEXT_ENCODER).is_file()
+        and torch.device(device).type == "cuda"
+        and torch.cuda.is_available()
+    )
+
+
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossModels:
     foundation = plan.render.foundation
     bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
     root = Path(normalize_model_root(environment.model_root))
     vae_name = foundation.decode_vae or foundation.vae
     vae_path = root / "vae" / vae_name
-    from ...model_layout import DEFAULT_MOSS_INT8_TEXT_ENCODER
     int8_te = root / "text_encoders" / DEFAULT_MOSS_INT8_TEXT_ENCODER
-    use_int8_te = (
-        int8_te.is_file()
-        and torch.device(environment.device).type == "cuda"
-        and torch.cuda.is_available()
-    )
+    use_int8_te = _uses_int8_text_encoder(environment.model_root, environment.device)
     te_path = int8_te if use_int8_te else root / "text_encoders" / foundation.text_encoder
     files = dict.fromkeys((
         *(path for component in bundle.components for path in component.paths(environment.model_root)),
@@ -1033,7 +1038,12 @@ class MossBackend:
         return {
             "models": {
                 "diffusion": bundle.model,
-                "text_encoder": bundle.component("text_encoder").name,
+                # Record the encoder that actually ran (see model_config).
+                "text_encoder": (
+                    DEFAULT_MOSS_INT8_TEXT_ENCODER
+                    if _uses_int8_text_encoder(cfg.model_root, cfg.device)
+                    else bundle.component("text_encoder").name
+                ),
                 "vae": bundle.component("vae").name,
                 "decode_vae": decode_vae_name,
             },

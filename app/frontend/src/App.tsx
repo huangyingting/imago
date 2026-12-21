@@ -220,6 +220,9 @@ export default function App() {
         ...(remix.structureControl
           ? { structureControl: remix.structureControl }
           : {}),
+        ...(remix.styleReference
+          ? { styleReference: remix.styleReference }
+          : {}),
         token: studioRemixSequence.current,
       });
       setView("studio");

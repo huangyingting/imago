@@ -2645,12 +2645,17 @@ class SubmittedJobQueue:
             )
             # A model switch to another backend drops the configured Refine
             # LoRAs; when Refine reuses the main model, an omitted LoRA list
-            # must not bring them back.
-            enhancement_source = (
-                replace(base_config, tiled_redraw_loras=())
-                if base_config.tiled_redraw_model_name is None
-                and not render_config.tiled_redraw_loras
-                else base_config
+            # must not bring them back. An empty Refine model in the request
+            # means the job's main model, not the recipe's.
+            enhancement_source = replace(
+                base_config,
+                dit_model_name=render_config.dit_model_name,
+                **(
+                    {"tiled_redraw_loras": ()}
+                    if base_config.tiled_redraw_model_name is None
+                    and not render_config.tiled_redraw_loras
+                    else {}
+                ),
             )
             enhancement = JobEnhancement.from_json(
                 {"preset": "base-only", "revision": 1} if draft else raw_enhancement,
