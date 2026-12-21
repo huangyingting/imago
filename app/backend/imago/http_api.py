@@ -3255,32 +3255,37 @@ class HttpApiServer:
                 """Send JSON, gzip-compressed when large and accepted.
 
                 ``revalidate`` derives an ETag from the body so unchanged
-                configuration answers a conditional request with 304.
+                configuration answers a conditional request with 304. Each
+                content-coding gets its own strong ETag, as HTTP requires.
                 """
-                if etag is not None and self._matches_etag(etag):
-                    self._not_modified(etag, cache_control)
-                    return
+                encodings = self._accepted_encodings()
+                variant = (
+                    "gzip"
+                    if encodings.get("gzip", encodings.get("*", 0.0)) > 0
+                    else "identity"
+                )
+                if etag is not None:
+                    if etag.endswith('"'):
+                        etag = f'{etag[:-1]}-{variant}"'
+                    if self._matches_etag(etag):
+                        self._not_modified(etag, cache_control, "Accept-Encoding")
+                        return
                 raw = json.dumps(
                     body,
                     allow_nan=False,
                     ensure_ascii=False,
                     separators=(",", ":"),
                 ).encode()
-                compress = len(raw) >= JSON_GZIP_MIN_BYTES
-                vary = "Accept-Encoding" if compress else None
-                encodings = self._accepted_encodings() if compress else {}
-                coding = (
-                    "gzip"
-                    if encodings.get("gzip", encodings.get("*", 0.0)) > 0
-                    else None
-                )
+                large = len(raw) >= JSON_GZIP_MIN_BYTES
+                coding = "gzip" if large and variant == "gzip" else None
                 if revalidate and etag is None:
                     digest = blake2b(raw, digest_size=16).hexdigest()
-                    etag = f'"{digest}-{coding or "identity"}"'
+                    etag = f'"{digest}-{variant}"'
                     cache_control = "private, no-cache"
                     if self._matches_etag(etag):
-                        self._not_modified(etag, cache_control, vary)
+                        self._not_modified(etag, cache_control, "Accept-Encoding")
                         return
+                vary = "Accept-Encoding" if large or etag is not None else None
                 if coding is not None:
                     raw = gzip.compress(raw, compresslevel=5, mtime=0)
                 self._headers(
@@ -3436,7 +3441,7 @@ class HttpApiServer:
                         "image_not_found",
                         "image no longer exists",
                     )
-                except ConnectionError:
+                except (ConnectionError, TimeoutError):
                     # The declared Content-Length can no longer be satisfied,
                     # so the connection cannot carry another request.
                     self.close_connection = True
@@ -5577,7 +5582,7 @@ class HttpApiServer:
                     )
                     with archive.open("rb") as fh:
                         shutil.copyfileobj(fh, self.wfile)
-                except ConnectionError:
+                except (ConnectionError, TimeoutError):
                     self.close_connection = True
                 finally:
                     archive.unlink(missing_ok=True)

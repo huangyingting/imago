@@ -380,6 +380,12 @@ textarea:focus-visible {
 
 /* ------------------------------------------------------------------- shell */
 
+/* Holds the layout while a code-split view loads on its first visit. */
+.view-loading {
+  flex: 1;
+  min-height: 60vh;
+}
+
 .app-shell {
   display: flex;
   flex-direction: column;
