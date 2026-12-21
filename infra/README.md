@@ -322,17 +322,13 @@ The playbook also installs:
   If an optional `kernels` package is installed, provisioning constrains it to
   `0.9.0`: newer releases require Hugging Face Hub 1.x, incompatible with the
   pinned custom nodes' Transformers 4.x dependency.
-- One hundred seventy-seven pinned model and LoRA assets plus 15 versioned
-  catalog sidecars under `/data/ComfyUI/models`. The 18 model assets include
-  Moody Krea 2 Mix V5 and
-  V7, Krea 2 Turbo BF16, the Qwen image VAE and text encoders, depth control
-  and preprocessing assets, four image upscalers, and the three SeedVR2 files.
-  The 159 LoRAs include the internal identity-edit, style-reference,
-  four-step distillation, and SDA diversity adapters plus complete versioned
-  character, human-control, image-control, independent-character, and style
-  catalogs. The style catalog retains KreaKult V2 and V0id alongside the
-  evaluated D2R Cinematic, Poppet, Filament Art, and Timboris adapters.
-  Together the binary assets require 142,277,558,394 bytes (about 132.5 GiB),
+- 227 pinned model and LoRA assets plus 19 versioned catalog sidecars
+  under `/data/ComfyUI/models`. The 43 model assets cover the Krea 2, MOSS,
+  Z-Image, and Qwen Image 2.1 checkpoints with their text encoders and VAEs,
+  depth control and preprocessing, the image upscalers, and the SeedVR2
+  files. The 184 LoRAs are organized by model family (`loras/krea2/`,
+  `loras/moss_image/`) plus the internal adapters under `loras/_internal/`.
+  Together the binary assets require 193,295,195,187 bytes (about 180.0 GiB),
   excluding temporary and application files.
 
 The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
