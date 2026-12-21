@@ -91,6 +91,17 @@ baselines.
   `LowRankAdapter` instances attach to one `ConvRotInt8Linear`, concatenate
   their `down` and scaled `up` factors (`_refresh_adapters`) into one pair of
   batched GEMMs.
+- **Keep INT8 `auto` backend selection consistent across loaders:**
+  `Qwen3VLTextEncoder` resolves `resolve_int8_backend(...)` before
+  `try_reserve_conversion(...)` (matching `loaders.py` and MOSS), so 80 GB GPUs
+  run native INT8 kernels instead of dequantizing INT8 text checkpoints to BF16.
+- **Hardware-adaptive service runtime & cache management (`install-imago-service.sh`, `accel.py`):**
+  The systemd unit configures `PYTORCH_ALLOC_CONF=expandable_segments:True`,
+  `TORCHINDUCTOR_FX_GRAPH_CACHE=1`, and `CUDA_CACHE_MAXSIZE=2147483648` across
+  all GPUs. `service_preflight` records `nvidia-smi --query-gpu=compute_cap` in
+  `${CACHE_DIR}/gpu-arch` and automatically clears stale Inductor/Triton/CUDA
+  caches if a disk moves between architectures (e.g., H100 ↔ A100), then logs
+  the detected hardware profile via `python -m imago.accel`.
 
 ### 3.3 Hardware-specific attention dispatch (`device_supports_int8_attention`)
 - **A100 / Ampere & Ada (SM80–SM89):** Enable `int8_attention` for ~1.5–2×
@@ -177,12 +188,27 @@ baselines.
   reserve), not total VRAM, so a crowded GPU falls back to fewer tiles. A CUDA
   OOM halves the batch and retries, which gives identical results.
   `vae_tile_batch_size` still pins a fixed value.
+- **Still-frame `InflatedCausalConv3d` 2D fast path (`causal_inflation_lib.py`):**
+  For `T=1` images with `MemoryState.DISABLED`, checking the single-frame padded
+  footprint against `self.memory_limit` (`_fits_still_frame_memory_limit`)
+  enables the temporal-summed `F.conv2d` fast path even when `memory_limit` is
+  finite (`0.5 GiB` / `4.0 GiB`), which previously fell back to `F.conv3d` on
+  every VAE layer. End-to-end A/B verified on A100 80GB (`2048² → 4096²`,
+  FP16): steady-state drops `13.62 s → 8.84 s` (**1.54×, −35.1%**: `vae_encode`
+  `2.88 → 1.47 s`, `vae_decode` `6.06 → 2.83 s`, warmup `41.16 → 24.36 s`),
+  peak allocated VRAM drops **`33.95 → 26.16 GiB` (−7.79 GiB)**, and visual
+  parity holds at **`PSNR 53.34 dB` / `SSIM 0.9979` / `ΔE mean 0.24`**.
+- **Fused eager RMSNorm (`F.rms_norm`) in SeedVR2 DiT (`seedvr2/dit/normalization.py`):**
+  Because the SeedVR2 DiT runs eagerly, replacing the multi-op `FusedRMSNormCompat`
+  implementation with `F.rms_norm(x.float(), ..., None, eps).to(x.dtype) * weight`
+  cuts SeedVR2 4K DiT time `4.50 s → 4.36 s` (**−3.1%**) while preserving
+  `53.34 dB` end-to-end output parity.
 
 ---
 
 ## 6. Empirically rejected anti-patterns (do not re-introduce)
 
-| Idea tested | Measured outcome on H100 | Why it was rejected |
+| Idea tested | Measured outcome on H100 / A100 | Why it was rejected |
 | --- | --- | --- |
 | **MOSS Spectrum / solver-space step skipping** | Fast on paper, severe limb melting on tight poses | ER-SDE is a 3rd-order stochastic solver; linear/Chebyshev hidden-state extrapolation overshoots finite differences and corrupts anatomy. |
 | **MOSS Batched CFG (`batch=2` + `attn_mask`)** | `425 ms → 635 ms` (**0.67× slower**) + `12.6%` numerical drift | Passing a boolean `attn_mask` to pad unequal positive/negative text lengths forces SDPA off the fast unmasked FlashAttention kernel. Two unmasked `batch=1` calls are strictly faster and exact. |
@@ -190,6 +216,10 @@ baselines.
 | **8-step MOSS DMD at `strength=1.0`** | Fast (~3 s) but blurry and flat | Full distillation strength discards fine textures; semi-distilled `12 steps @ 0.50` retains sharp realism. |
 | **SM80 `int8_attention` on H100 (SM90)** | Slower than native BF16 SDPA | Tuned specifically for Ampere/Ada; Hopper cuDNN WGMMA BF16 SDPA wins in both latency and precision. |
 | **Whole-block `torch.compile` of the SeedVR2 DiT** | >30 min of CPU-side retracing with the GPU idle; never finished | Blocks call the RoPE `lru_cache` (`get_axial_freqs`) and mutate a Python `Cache`, so Dynamo retraces endlessly. Compiling only the tensor submodules (`mlp`, norms) works but saves just `0.11 s` (`0.5%`) for ~`4 s` of cold compile — not worth it. |
+| **`comfy_kitchen.adaln` inside compiled Qwen-Image-2.1 blocks** | A100: `0.167 ms → 0.240 ms` (**1.44× slower**) | Opaque custom-op barrier prevents Inductor from fusing `LayerNorm * (1 + s)` and forces a `zeros_like` shift allocation; compiled eager `LayerNorm * (1 + s)` is strictly faster. |
+| **CUTLASS INT8 residual epilogue (`residual` / `residual_scale`) inside compiled DiT blocks** | A100 end-to-end steady-state: Krea 2 1024×1280 `-0.62%` (`26.45 dB`), Krea 2 2048² `-0.23%` (`17.47 dB` framing shift), MOSS `-0.81%` (`26.20 dB`), Qwen-2.1 Turbo `-0.82%` (`44.03 dB`) | Standalone eager microbenchmarks improved `1.2–2.1×`, but under `torch.compile` Inductor already fuses `x + gate * out` with the following Norm. Moving the add into an opaque custom op breaks Inductor post-fusion (net `<0.9%`) while changing FP32/BF16 residual accumulation order and breaking seed reproducibility. |
+| **MOSS `input_act="situ"` + `F.rms_norm` inside compiled blocks** | A100 end-to-end MOSS 25-step: `9.43 s → 9.49 s` (`+0.65%`, noise) and `PSNR 24.38 dB` | Under `torch.compile`, Inductor already compiles manual `RMSNorm + modulation` to the exact same latency (`0.171 ms` vs `0.172 ms`), and `input_act="situ"` adds divergence without measurable end-to-end speedup. |
+| **Double-compiling `QwenImage21TransformerBlock.forward_cached`** | Redundant nested Dynamo wrappers | `backends/qwen_image.py` compiles `_forward_cached_impl`; do not also wrap `block.forward_cached` inside `optimize_for_inference()`. Removing the duplicate preserves `68.89 dB` parity (`SSIM 0.99997`) on both Turbo INT8 and Standard BF16. |
 | **`torch.compile` of SeedVR2 VAE `ResnetBlock3D`s** | `7.56 s → 9.21 s` (**22% slower**), `148 s` cold compile | Inductor's conv3d + GroupNorm graphs lose to cuDNN eager kernels. |
 | **`channels_last_3d` SeedVR2 VAE** | `7.90 s → 10.84 s` (**37% slower**) | cuDNN's 3D convolutions are faster in the default NCDHW layout here. |
 | **2112 px SeedVR2 VAE tiles** (2×2 grid) | `8.73 s`, slower than 1088 px tiles; `45 dB` PSNR vs baseline | Larger tiles are slower per pixel and visibly change the output. |
@@ -211,6 +241,17 @@ baselines.
 | MOSS-Image FP8/INT8 universal | `1184 × 1760` (2 MP), 25 steps | `~11–13 s` | Compiled blocks + INT8 Qwen3.5-9B + prompt cache |
 | MOSS-Image Fast 12-step DMD | `1184 × 1760` (2 MP), 12 steps | `~4.5 s` | Internal DMD LoRA @ `0.50` + user LoRAs |
 | Qwen-Image-2.1 BF16 | `1024 × 1024`, 15 steps | `~4.8 s` | Compiled blocks + `PrefixKVCache` (1.18× vs eager) |
+
+### Reference (NVIDIA A100 80 GB PCIe, SM80)
+
+| Workload | Resolution / Steps | Steady-state latency | Notes |
+| --- | --- | --- | --- |
+| SeedVR2 4K (`ema_7b_fp16` + `ema_vae_fp16`) | `2048² → 4096²` | **`8.84 s`** (was `13.62 s`) | **1.54× (−35.1%)**, **−7.79 GiB** peak VRAM (`33.95 → 26.16 GiB`), `PSNR 53.34 dB / ΔE 0.24` (`vae_encode 1.47 s`, `dit 4.36 s`, `vae_decode 2.83 s`) |
+| Krea 2 INT8 ConvRot (Moody V8) | `1024 × 1280`, 24 steps | `10.89 s` | Compiled blocks + `int8_attention` + fused SwiGLU |
+| Krea 2 INT8 ConvRot (Moody V8) | `2048 × 2048`, 8 steps | `17.24 s` | Peak `29.0 GiB` |
+| MOSS-Image INT8 ConvRot (PornMaster V2) | `1024 × 1024`, 25 steps | `9.43 s` | CFG 2.5 ER-SDE, compiled blocks + `int8_attention` |
+| Qwen-Image-2.1 Turbo INT8 | `1024 × 1024`, 15 steps | `3.54 s` | Compiled `_forward_cached_impl` + dynamic INT8 + `int8_attention` |
+| Qwen-Image-2.1 Standard BF16 | `1024 × 1024`, 15 steps | `5.22 s` | Compiled `_forward_cached_impl` + `PrefixKVCache` |
 
 ---
 

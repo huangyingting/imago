@@ -495,8 +495,11 @@ Environment=HOME=${RUNTIME_DIR}
 Environment=XDG_CACHE_HOME=${CACHE_DIR}
 Environment=TRITON_CACHE_DIR=${CACHE_DIR}/triton
 Environment=CUDA_CACHE_PATH=${CACHE_DIR}/nv
+Environment=CUDA_CACHE_MAXSIZE=2147483648
 Environment=PYTHONUNBUFFERED=1
+Environment=PYTORCH_ALLOC_CONF=expandable_segments:True
 Environment=TORCHINDUCTOR_CACHE_DIR=/var/cache/imago/inductor
+Environment=TORCHINDUCTOR_FX_GRAPH_CACHE=1
 Environment=IMAGO_DEPLOY_MARKER=${DEPLOY_MARKER}
 Environment=IMAGO_DEPLOY_JOURNAL=${TRANSACTION_JOURNAL}
 CacheDirectory=imago
@@ -602,12 +605,14 @@ service_preflight() {
         "${runtime_home}/.venv/bin/python" \
         -c 'import torch; torch.cuda.init()' >/dev/null 2>&1 \
         || fail "PyTorch CUDA initialization failed."
+    sync_gpu_cache_arch
     if [[ -e /var/cache/imago/.inductor-cache-dirty ]]; then
         if [[ -d /var/cache/imago/inductor ]]; then
             find /var/cache/imago/inductor -mindepth 1 -delete
         fi
         rm -f /var/cache/imago/.inductor-cache-dirty
     fi
+    log_gpu_acceleration_profile "${runtime_home}"
     service_log "data mount, runtime, configured model root, and CUDA are ready"
 }
 
@@ -620,6 +625,62 @@ service_run() {
     cd "${APP_HOME}"
     exec "${runtime_home}/.venv/bin/imago" \
         --config "${CONFIG_PATH}"
+}
+
+sync_gpu_cache_arch() {
+    local detected_arch
+    local marker="${CACHE_DIR}/gpu-arch"
+    local previous_arch=""
+    local cache_path
+
+    detected_arch="$(
+        timeout "${PROBE_TIMEOUT}" nvidia-smi \
+            --query-gpu=compute_cap \
+            --format=csv,noheader 2>/dev/null \
+            | tr -d ' \r' \
+            | paste -sd, -
+    )" || return 0
+    [[ -n "${detected_arch}" ]] || return 0
+
+    if [[ -f "${marker}" ]]; then
+        previous_arch="$(tr -d ' \r\n' <"${marker}" 2>/dev/null || true)"
+    fi
+    if [[ -n "${previous_arch}" && "${previous_arch}" != "${detected_arch}" ]]; then
+        service_log "GPU compute capability changed (${previous_arch} -> ${detected_arch}); clearing compiled caches"
+        for cache_path in \
+            "${INDUCTOR_CACHE_DIR:-/var/cache/imago/inductor}" \
+            "${CACHE_DIR}/triton" \
+            "${CACHE_DIR}/nv"; do
+            if [[ -d "${cache_path}" ]]; then
+                find "${cache_path}" -mindepth 1 -delete
+            fi
+        done
+    fi
+    install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" "${CACHE_DIR}"
+    runuser -u "${SERVICE_USER}" -- sh -c \
+        'printf "%s\n" "$1" >"$2.tmp" && mv -f -- "$2.tmp" "$2"' \
+        _ "${detected_arch}" "${marker}" || true
+}
+
+log_gpu_acceleration_profile() {
+    local runtime_home="$1"
+    local summary=""
+
+    summary="$(
+        timeout "${PROBE_TIMEOUT}" runuser -u "${SERVICE_USER}" -- env \
+            HOME="${RUNTIME_DIR}" \
+            XDG_CACHE_HOME="${CACHE_DIR}" \
+            TRITON_CACHE_DIR="${CACHE_DIR}/triton" \
+            CUDA_CACHE_PATH="${CACHE_DIR}/nv" \
+            CUDA_CACHE_MAXSIZE=2147483648 \
+            PYTORCH_ALLOC_CONF=expandable_segments:True \
+            TORCHINDUCTOR_FX_GRAPH_CACHE=1 \
+            "${runtime_home}/.venv/bin/python" \
+            -m imago.accel 2>/dev/null
+    )" || return 0
+    if [[ -n "${summary}" ]]; then
+        service_log "GPU optimization profile: ${summary}"
+    fi
 }
 
 resolve_snapshot_state_dir() {
@@ -1275,3 +1336,17 @@ printf 'Output directory: %s\n' "${UNIT_OUTPUT_DIR}"
 printf 'Job output directory: %s\n' "${UNIT_JOB_OUTPUT_DIR}"
 printf 'Idle output directory: %s\n' "${UNIT_IDLE_OUTPUT_DIR}"
 printf 'Probe output directory: %s\n' "${UNIT_PROBE_OUTPUT_DIR}"
+if gpu_summary="$(
+    timeout "${PROBE_TIMEOUT}" runuser -u "${SERVICE_USER}" -- env \
+        HOME="${RUNTIME_DIR}" \
+        XDG_CACHE_HOME="${CACHE_DIR}" \
+        TRITON_CACHE_DIR="${CACHE_DIR}/triton" \
+        CUDA_CACHE_PATH="${CACHE_DIR}/nv" \
+        CUDA_CACHE_MAXSIZE=2147483648 \
+        PYTORCH_ALLOC_CONF=expandable_segments:True \
+        TORCHINDUCTOR_FX_GRAPH_CACHE=1 \
+        "${STAGED_RELEASE}/.venv/bin/python" \
+        -m imago.accel 2>/dev/null
+)" && [[ -n "${gpu_summary}" ]]; then
+    printf 'GPU acceleration: %s\n' "${gpu_summary}"
+fi
