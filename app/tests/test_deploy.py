@@ -649,6 +649,9 @@ def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
         "Environment=IMAGO_DEPLOY_JOURNAL="
         "/var/lib/imago-deploy/transaction"
     ) in unit
+    assert "Environment=PYTORCH_ALLOC_CONF=expandable_segments:True" in unit
+    assert "Environment=TORCHINDUCTOR_FX_GRAPH_CACHE=1" in unit
+    assert "Environment=CUDA_CACHE_MAXSIZE=2147483648" in unit
     assert "RuntimeDirectory=" not in unit
     assert "StartLimitIntervalSec=300" in unit
     assert "StartLimitBurst=5" in unit
@@ -908,3 +911,67 @@ def test_installer_resets_only_an_existing_failed_service():
     assert failed_check in script
     assert reset in script
     assert script.index(failed_check) < script.index(reset)
+
+
+def test_sync_gpu_cache_arch_clears_compiled_caches_only_on_arch_change(tmp_path):
+    script = INSTALLER.read_text()
+    sync_fn = script[
+        script.index("sync_gpu_cache_arch()") :
+        script.index("log_gpu_acceleration_profile()")
+    ]
+    cache_dir = tmp_path / "cache"
+    inductor_dir = tmp_path / "inductor"
+    for sub in (cache_dir / "triton", cache_dir / "nv", inductor_dir):
+        sub.mkdir(parents=True)
+        (sub / "artifact.bin").write_text("cached")
+
+    harness = (
+        "set -Eeuo pipefail\n"
+        'CACHE_DIR="$1"\n'
+        'INDUCTOR_CACHE_DIR="$2"\n'
+        'MOCK_ARCH="$3"\n'
+        "PROBE_TIMEOUT=5\n"
+        'SERVICE_USER="$(id -un)"\n'
+        'SERVICE_GROUP="$(id -gn)"\n'
+        "service_log() { printf '%s\\n' \"$*\"; }\n"
+        "timeout() { shift; \"$@\"; }\n"
+        "nvidia-smi() { printf '%s\\n' \"${MOCK_ARCH}\"; }\n"
+        "runuser() { while [[ \"$#\" -gt 0 && \"$1\" != \"--\" ]]; do shift; done; shift; \"$@\"; }\n"
+        + sync_fn
+        + "\nsync_gpu_cache_arch\n"
+    )
+
+    # First run records 9.0 without deleting existing caches
+    subprocess.run(
+        ["bash", "-c", harness, "arch-test", str(cache_dir), str(inductor_dir), "9.0"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert (cache_dir / "gpu-arch").read_text().strip() == "9.0"
+    assert (inductor_dir / "artifact.bin").exists()
+    assert (cache_dir / "triton" / "artifact.bin").exists()
+    assert (cache_dir / "nv" / "artifact.bin").exists()
+
+    # Same arch (9.0) preserves warm caches
+    subprocess.run(
+        ["bash", "-c", harness, "arch-test", str(cache_dir), str(inductor_dir), "9.0"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert (inductor_dir / "artifact.bin").exists()
+
+    # Changed arch (9.0 -> 8.0) wipes stale compiled caches and updates marker
+    res = subprocess.run(
+        ["bash", "-c", harness, "arch-test", str(cache_dir), str(inductor_dir), "8.0"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "9.0 -> 8.0" in res.stdout
+    assert (cache_dir / "gpu-arch").read_text().strip() == "8.0"
+    assert not (inductor_dir / "artifact.bin").exists()
+    assert not (cache_dir / "triton" / "artifact.bin").exists()
+    assert not (cache_dir / "nv" / "artifact.bin").exists()
+

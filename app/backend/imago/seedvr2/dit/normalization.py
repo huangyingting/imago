@@ -16,6 +16,7 @@ from typing import Callable, Optional
 from diffusers.models.normalization import RMSNorm
 import torch
 from torch import nn
+import torch.nn.functional as F
 
 
 class FusedRMSNormCompat(nn.Module):
@@ -38,10 +39,9 @@ class FusedRMSNormCompat(nn.Module):
             self.register_parameter("weight", None)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        dims = tuple(range(-len(self.normalized_shape), 0))
-        x_float = x.float()
-        variance = x_float.pow(2).mean(dims, keepdim=True)
-        out = (x_float * torch.rsqrt(variance + self.eps)).to(x.dtype)
+        out = F.rms_norm(
+            x.float(), self.normalized_shape, None, self.eps
+        ).to(x.dtype)
         if self.weight is not None:
             out = out * self.weight.to(device=x.device, dtype=x.dtype)
         return out
