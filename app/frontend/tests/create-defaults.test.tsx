@@ -7,6 +7,7 @@ import { INITIAL_GENERATION_FORM, type PendingGenerationRemix } from "../src/lib
 import type { ComposerOptions, GenerationDefaults, Recipe } from "../src/types/api";
 import { formFromDefaults, formFromRecipe } from "../src/features/studio/domain/hydration";
 import { CreateView } from "../src/views/CreateView";
+import { KREA2_MODEL, MOSS_MODEL, backendFor } from "./backendFixtures";
 import { render } from "./harness";
 
 const OPTIONS: ComposerOptions = {
@@ -34,6 +35,14 @@ const OPTIONS: ComposerOptions = {
     },
   ],
   models: ["krea2-flux.safetensors", "turbo.safetensors"],
+  // The service describes every model it lists, with that model's presets.
+  model_backends: {
+    "krea2-flux": backendFor(KREA2_MODEL),
+    "krea2-flux.safetensors": backendFor(KREA2_MODEL),
+    "turbo.safetensors": backendFor(KREA2_MODEL),
+    "custom_checkpoint.safetensors": backendFor(MOSS_MODEL),
+    "pornmasterMoss_v1.safetensors": backendFor(MOSS_MODEL),
+  },
   lora_collections: [],
   visual_relay_modes: [
     {
@@ -184,8 +193,9 @@ describe("CreateView defaults", () => {
       id: "moss", name: "MOSS", description: "", params,
       output: { subdir: "" }, created_at: "", updated_at: "",
     };
-    expect(formFromRecipe(INITIAL_GENERATION_FORM, recipe, undefined, "Wan2.1_VAE.pth"))
-      .toMatchObject({ model: params.model, steps: "50", cfg: "3", decodeVae: "" });
+    expect(formFromRecipe(
+      INITIAL_GENERATION_FORM, recipe, undefined, "Wan2.1_VAE.pth", backendFor(MOSS_MODEL),
+    )).toMatchObject({ model: params.model, steps: "50", cfg: "3", decodeVae: "" });
   });
 
   it("keeps rapid edits local and flushes the pending draft/recipe before navigation", async () => {

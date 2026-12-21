@@ -96,9 +96,8 @@ import {
   MAX_VISUAL_RELAY_PREFIX_LENGTH,
   OUTPUT_FORMATS,
   clampSteps,
-  isMossModel,
-  isMossDmdModel,
   resolveBackendCapabilities,
+  composerWorkflow,
   expectedOutputSize,
   generationFormFromEnhancement,
   type GenerationErrors,
@@ -143,10 +142,6 @@ interface CreateViewProps {
 }
 
 const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";
-const DEFAULT_MOSS_NEGATIVE_PROMPT =
-  "Amputee, severed hands, severed feet, twisted arms, twisted legs, " +
-  "multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, " +
-  "worst quality, bad anatomy, watermark, jpeg artifacts";
 function CreateViewComponent({
   status,
   statusError,
@@ -316,9 +311,11 @@ function CreateViewComponent({
   );
   const latestValuesRef = useRef(values);
   const selectedBackend = options?.model_backends?.[values.model];
-  const backendCaps = resolveBackendCapabilities(values.model, selectedBackend);
-  const mossFastDmd = values.mossWorkflow === "fast" && backendCaps.isMoss && !backendCaps.isMossDmd;
-  const mossTwoPass = values.mossWorkflow === "two-pass" && backendCaps.isMoss && !backendCaps.isMossDmd;
+  const backendCaps = resolveBackendCapabilities(selectedBackend);
+  // A non-standard workflow is summarized by its published preset label.
+  const activeWorkflowPreset = backendCaps.usesMossWorkflow && values.mossWorkflow !== "standard"
+    ? composerWorkflow(selectedBackend, values.mossWorkflow)
+    : undefined;
   const latentControlsAvailable = backendCaps.supportsRefine;
   const loraControlsAvailable = backendCaps.supportsLoras;
   const cfgAvailable = backendCaps.supportsCfg;
@@ -700,8 +697,8 @@ function CreateViewComponent({
       value: GenerationFormValues[K],
     ) => {
       const nextBackend = typeof value === "string" ? options?.model_backends?.[value] : undefined;
-      const backendId = (model: string) => options?.model_backends?.[model]?.id
-        ?? (isMossDmdModel(model) ? "moss_image_dmd" : isMossModel(model) ? "moss_image" : "krea2");
+      // Unknown models (list not loaded yet) keep their current settings.
+      const backendId = (model: string) => options?.model_backends?.[model]?.id ?? "";
       const samplingProfile = (model: string) =>
         options?.model_backends?.[model]?.sampling_profile ?? "";
       const backendChanged = typeof value === "string"
@@ -710,10 +707,7 @@ function CreateViewComponent({
         && samplingProfile(value) !== samplingProfile(latestValuesRef.current.model);
       if (field === "model" && typeof value === "string" && (backendChanged || samplingProfileChanged)) {
         const prevBackend = options?.model_backends?.[latestValuesRef.current.model];
-        const moss = nextBackend ? nextBackend.family === "moss_image" : isMossModel(value);
-        const withoutCfg = nextBackend
-          ? !nextBackend.guidance_modes.includes("cfg")
-          : isMossDmdModel(value);
+        const withoutCfg = nextBackend ? !nextBackend.guidance_modes.includes("cfg") : false;
         const nextSizes = nextBackend?.sizes ?? deploymentSizes;
         const remapped = remapFraming(latestValuesRef.current, sizes, nextSizes);
         const multiple = nextBackend?.resolution.multiple ?? 8;
@@ -739,7 +733,7 @@ function CreateViewComponent({
             }
             return allowed[0];
           }
-          return moss ? "" : defaults?.params.decode_vae ?? "";
+          return nextBackend ? "" : latestValuesRef.current.decodeVae;
         })();
         dispatchForm({
           type: "patch-fields",
@@ -747,10 +741,13 @@ function CreateViewComponent({
             model: value,
             width: snap(remapped.width),
             height: snap(remapped.height),
-            steps: String(nextBackend?.default_steps ?? (moss && !withoutCfg ? 25 : 8)),
-            cfg: String(nextBackend?.default_cfg ?? (moss && !withoutCfg ? 3 : 1)),
-            sampler: nextBackend?.default_sampler ?? (moss && !withoutCfg ? "er_sde" : moss ? "euler" : "er_sde"),
-            scheduler: nextBackend?.default_scheduler ?? (moss && !withoutCfg ? "beta" : moss ? "moss" : "simple"),
+            // Each model's sampling presets come from the service.
+            ...(nextBackend ? {
+              steps: String(nextBackend.default_steps),
+              cfg: String(nextBackend.default_cfg),
+              sampler: nextBackend.default_sampler,
+              scheduler: nextBackend.default_scheduler,
+            } : {}),
             performanceMode: "standard", variationMode: "stable",
             mossWorkflow: "standard",
             workflow: "standard",
@@ -762,9 +759,7 @@ function CreateViewComponent({
             visualRelayMode: "off",
             ...(() => {
               const currentNeg = latestValuesRef.current.negativePrompt.trim();
-              const targetDefaultNeg =
-                nextBackend?.default_negative_prompt ??
-                (moss && !withoutCfg ? DEFAULT_MOSS_NEGATIVE_PROMPT : "");
+              const targetDefaultNeg = nextBackend?.default_negative_prompt ?? "";
               if (withoutCfg) return { negativePrompt: "" };
               if (targetDefaultNeg) {
                 if (
@@ -776,10 +771,7 @@ function CreateViewComponent({
                 }
                 return {};
               }
-              if (
-                currentNeg === DEFAULT_MOSS_NEGATIVE_PROMPT ||
-                (prevBackend?.default_negative_prompt && currentNeg === prevBackend.default_negative_prompt)
-              ) {
+              if (prevBackend?.default_negative_prompt && currentNeg === prevBackend.default_negative_prompt) {
                 return { negativePrompt: "" };
               }
               return {};
@@ -815,13 +807,12 @@ function CreateViewComponent({
           values: {
             [field]: value,
             ...(field === "mossWorkflow" ? { workflow: value } : {}),
+            // Workflow presets (including hidden legacy ones) come from the service.
             ...(workflow ? {
-              steps: String(workflow.steps ?? selectedBackend?.default_steps ?? 25),
-              sampler: workflow.sampler ?? selectedBackend?.default_sampler ?? "er_sde",
-              scheduler: workflow.scheduler ?? selectedBackend?.default_scheduler ?? "beta",
-            } : value === "two-pass" ? { steps: "25", sampler: "er_sde", scheduler: "simple" }
-              : value === "fast" ? { steps: "12", sampler: "er_sde", scheduler: "simple" }
-              : field === "mossWorkflow" && value === "standard" ? { steps: "25", sampler: "er_sde", scheduler: "beta" } : {}),
+              ...(workflow.steps != null ? { steps: String(workflow.steps) } : {}),
+              ...(workflow.sampler ? { sampler: workflow.sampler as GenerationFormValues["sampler"] } : {}),
+              ...(workflow.scheduler ? { scheduler: workflow.scheduler as GenerationFormValues["scheduler"] } : {}),
+            } : {}),
           },
         });
       } else {
@@ -1415,10 +1406,8 @@ function CreateViewComponent({
       (entry) => entry.id === presetId,
     );
     if (!preset) return;
-    const usesPresetSizes = !selectedBackend?.sizes || selectedBackend.family === "krea2";
-    const targetSizes = usesPresetSizes
-      ? (preset.sizes ?? standardSizes)
-      : (selectedBackend?.sizes ?? standardSizes);
+    // A model's own framing presets win over an enhancement preset's sizes.
+    const targetSizes = selectedBackend?.sizes ?? preset.sizes ?? standardSizes;
     let next = remapFraming(
       {
         ...values,
@@ -1501,8 +1490,7 @@ function CreateViewComponent({
       defaults &&
       !values.negativePrompt &&
       overrides.negativePrompt === undefined &&
-      !(selectedBackend?.default_negative_prompt ||
-        (selectedBackend?.family === "moss_image" && selectedBackend.variant !== "dmd"))
+      !selectedBackend?.default_negative_prompt
     ) {
       setField("negativePrompt", c(NEGATIVE_PROMPT_SUGGESTION));
     }
@@ -2827,7 +2815,7 @@ function CreateViewComponent({
       ? 4
       : values.variationMode === "explore"
       ? 8
-      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS, values.model, selectedBackend, undefined, values.mossWorkflow);
+      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS, selectedBackend, values.mossWorkflow);
   // A remix can carry a size this deployment no longer offers, so it gets an
   // entry of its own rather than leaving the control looking unset.
   const sizeChoices = useMemo(() => {
@@ -3503,10 +3491,8 @@ function CreateViewComponent({
                 id="settings-generation"
                 title={c("Base generation")}
                 summary={[
-                  mossFastDmd
-                    ? c("Fast · 12-step DMD")
-                    : mossTwoPass
-                      ? c("Two-pass (experimental)")
+                  activeWorkflowPreset
+                    ? c(activeWorkflowPreset.label)
                     : selectedBackend?.capabilities.includes("denoise.fast-4")
                       ? c(values.performanceMode === "fast" ? "Fast" : "Standard")
                       : null,
@@ -3997,11 +3983,7 @@ function CreateViewComponent({
                   (Number(values.cfg) || 1) <= 1 &&
                   !values.negativePrompt.trim()
                 ) && (() => {
-                  const defaultNegGuard =
-                    selectedBackend?.default_negative_prompt ??
-                    (selectedBackend?.family === "moss_image" && selectedBackend.variant !== "dmd"
-                      ? DEFAULT_MOSS_NEGATIVE_PROMPT
-                      : "");
+                  const defaultNegGuard = selectedBackend?.default_negative_prompt ?? "";
                   const negTrimmed = values.negativePrompt.trim();
                   const guardEnabled = Boolean(
                     defaultNegGuard &&

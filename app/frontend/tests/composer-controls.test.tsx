@@ -18,6 +18,12 @@ import type {
   Recipe,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
+import {
+  KREA2_MODEL,
+  MOSS_DMD_MODEL,
+  MOSS_MODEL,
+  backendLike,
+} from "./backendFixtures";
 import { render, type RenderHarness } from "./harness";
 
 const ENHANCEMENT: EnhancementSettings = {
@@ -615,7 +621,9 @@ describe("Composer model selection", () => {
         models: [...OPTIONS.models, model],
         model_backends: {
           [model]: {
-            ...mossBackend,
+            ...backendLike(MOSS_MODEL),
+            // As the service publishes a fixed-step checkpoint profile.
+            composer: { ...backendLike(MOSS_MODEL).composer!, fixed_steps: 25 },
             sampling_profile: "moody-v2",
             default_steps: 25,
             default_cfg: 3,
@@ -624,7 +632,7 @@ describe("Composer model selection", () => {
             fixed_steps: 25,
             schedulers: ["beta"],
             resolution: {
-              ...mossBackend.resolution,
+              ...backendLike(MOSS_MODEL).resolution,
               multiple: 32,
             },
             sizes: [
@@ -663,9 +671,9 @@ describe("Composer model selection", () => {
       scheduler: "beta",
       moss_workflow: "standard",
     });
+    // Hidden (legacy) presets are accepted but never offered.
     await openMenu(harness, "moss-workflow");
-    await chooseOption(harness, "Two-pass (experimental)");
-    await openMenu(harness, "moss-workflow");
+    expect(menuOptions().some((label) => /two-pass/i.test(label))).toBe(false);
     await chooseOption(harness, "Standard");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     harness.unmount();
@@ -731,7 +739,8 @@ describe("Composer model selection", () => {
         models: [...OPTIONS.models, model],
         model_backends: {
           [model]: {
-            ...mossBackend,
+            ...backendLike(MOSS_MODEL),
+            composer: { ...backendLike(MOSS_MODEL).composer!, fixed_steps: 25 },
             sampling_profile: "pornmaster-v2",
             default_steps: 25,
             default_cfg: 2.5,
@@ -776,7 +785,15 @@ describe("Composer model selection", () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
       ...DEFAULTS,
-      options: { ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"] },
+      options: {
+        ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"],
+        model_backends: {
+          "krea2-flux": backendLike(KREA2_MODEL),
+          "krea2-flux.safetensors": backendLike(KREA2_MODEL),
+          moss_image_sft: backendLike(MOSS_MODEL),
+          moss_image_sft_dmd: backendLike(MOSS_DMD_MODEL),
+        },
+      },
     });
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
@@ -808,7 +825,15 @@ describe("Composer model selection", () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
       ...DEFAULTS,
-      options: { ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"] },
+      options: {
+        ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"],
+        model_backends: {
+          "krea2-flux": backendLike(KREA2_MODEL),
+          "krea2-flux.safetensors": backendLike(KREA2_MODEL),
+          moss_image_sft: backendLike(MOSS_MODEL),
+          moss_image_sft_dmd: backendLike(MOSS_DMD_MODEL),
+        },
+      },
     });
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
@@ -841,15 +866,7 @@ describe("Composer model selection", () => {
       options: {
         ...OPTIONS, models: [...OPTIONS.models, model],
         model_backends: {
-          [model]: {
-            ...mossBackend,
-            backend_params: [...mossBackend.backend_params, "moss_workflow"],
-            samplers: ["er_sde", "euler"],
-            schedulers: ["beta", "simple", "moss"],
-            default_sampler: "er_sde",
-            default_scheduler: "beta",
-            default_steps: 25, default_cfg: 3,
-          },
+          [model]: backendLike(MOSS_MODEL),
         },
       },
     }, false, locale);
@@ -888,7 +905,14 @@ describe("Composer model selection", () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
       ...DEFAULTS,
-      options: { ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft"] },
+      options: {
+        ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft"],
+        model_backends: {
+          "krea2-flux": backendLike(KREA2_MODEL),
+          "krea2-flux.safetensors": backendLike(KREA2_MODEL),
+          moss_image_sft: backendLike(MOSS_MODEL),
+        },
+      },
     });
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
@@ -896,16 +920,17 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.max).toBe("100");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
     expect(harness.container.querySelector<HTMLButtonElement>("#scheduler")?.textContent).toContain("beta");
-    expect(harness.container.querySelector("#decode-vae")).toBeNull();
-    expect(harness.container.querySelector("#style-stack")).toBeNull();
+    // The decoder list is the service's compatible set for this model.
+    expect(harness.container.querySelector("#decode-vae")?.textContent).toContain("flux2-vae__bf16");
+    // MOSS-Image SFT publishes LoRA formats, so its own adapters are offered.
+    expect(harness.container.querySelector("#style-stack")).not.toBeNull();
     expect(harness.container.querySelector("#settings-checks")).toBeNull();
     expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(false);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
       model: "moss_image_sft", steps: 25, cfg: 3, sampler: "er_sde", scheduler: "beta",
-      loras: [], anatomy_review: false,
+      loras: [], anatomy_review: false, decode_vae: "flux2-vae__bf16.safetensors",
     });
-    expect(submit.mock.calls[0]?.[0]?.params).not.toHaveProperty("decode_vae");
     await openMenu(harness, "model");
     await chooseOption(harness, "krea2-flux");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("8");

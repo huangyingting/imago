@@ -1,0 +1,1280 @@
+{
+  "krea2/krea2-moody-mix__v7.0-bf16.safetensors": {
+    "backend_params": [
+      "model",
+      "decode_vae",
+      "vae_degrid",
+      "steps",
+      "cfg",
+      "sampler",
+      "scheduler",
+      "negative_guidance_strength",
+      "negative_guidance_steps",
+      "loras"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "conditioning.identity",
+      "conditioning.structure",
+      "conditioning.style-reference",
+      "render.visual-relay",
+      "denoise.standard",
+      "denoise.fast-4",
+      "denoise.explore-8",
+      "denoise.style-reference-8",
+      "review.anatomy",
+      "guidance.none",
+      "guidance.cfg",
+      "guidance.krea2-negative",
+      "finish.tiled-redraw",
+      "finish.color-match"
+    ],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "",
+      "steps_hints": {},
+      "steps_max": 12,
+      "steps_min": 6,
+      "workflow_hint": "",
+      "workflow_label": "Workflow",
+      "workflow_param": null,
+      "workflows": []
+    },
+    "decode_vaes": [
+      "qwen-image-16ch__bf16.safetensors"
+    ],
+    "default_cfg": 1,
+    "default_negative_prompt": "",
+    "default_sampler": "er_sde",
+    "default_scheduler": "simple",
+    "default_steps": 8,
+    "display_name": "Krea 2",
+    "edit_mask": false,
+    "edit_modes": [
+      "identity"
+    ],
+    "edit_preserve_unedited": false,
+    "family": "krea2",
+    "family_label": "Krea 2",
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none",
+      "cfg",
+      "krea2_negative"
+    ],
+    "id": "krea2",
+    "latent": {
+      "arch": "krea2_16ch",
+      "channels": 16,
+      "downsample": 8
+    },
+    "latent_arch": "krea2_16ch",
+    "license": {
+      "commercial_use": true,
+      "id": "krea-2-community-license",
+      "terms": "Commercial use is permitted while trailing annual revenue is below USD 1M; above that an Enterprise License from Krea is required.",
+      "url": "https://huggingface.co/krea/Krea-2-Raw"
+    },
+    "lora_families": [
+      "krea2"
+    ],
+    "lora_formats": [
+      "peft_transformer",
+      "native_diffusion_model",
+      "kohya_lora_unet",
+      "lokr"
+    ],
+    "max_references": {
+      "edit": 2,
+      "structure_control": 1,
+      "style_reference": 2
+    },
+    "minimum_cfg": null,
+    "model_badge": "V7.0 · BF16",
+    "model_label": "Moody Mix",
+    "output_alpha": false,
+    "refine_defaults": {
+      "color_match": true,
+      "denoise": 0.1,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 2.0,
+      "sampler": "euler",
+      "scheduler": "simple",
+      "steps": 2,
+      "upscale_by": 2.0
+    },
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "vae"
+    ],
+    "resolution": {
+      "max_dimension": 4096,
+      "max_pixels": 16777216,
+      "multiple": 8,
+      "preset_long_side": {
+        "edit": 1408
+      },
+      "presets": [],
+      "task_max_pixels": {
+        "structure_control": 4300000,
+        "visual_relay": 4300000
+      }
+    },
+    "samplers": [
+      "dpm_2_ancestral",
+      "dpmpp_2s_ancestral",
+      "dpmpp_sde_gpu",
+      "er_sde",
+      "euler",
+      "euler_ancestral",
+      "exp_heun_2_x0",
+      "heun",
+      "heunpp2",
+      "res_multistep",
+      "sa_solver_pece"
+    ],
+    "schedulers": [
+      "beta",
+      "normal",
+      "sgm_uniform",
+      "simple"
+    ],
+    "schema_version": 1,
+    "tasks": [
+      "edit",
+      "refine",
+      "structure_control",
+      "style_reference",
+      "text_to_image",
+      "visual_relay"
+    ],
+    "variant": "",
+    "version": "1"
+  },
+  "moss_image/moss-moody-mix__v7.2-fp8.safetensors": {
+    "backend_params": [
+      "model",
+      "decode_vae",
+      "steps",
+      "seed",
+      "cfg",
+      "loras",
+      "moss_workflow"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "denoise.moss-image",
+      "denoise.moss-image-fast-dmd",
+      "denoise.moss-image-two-pass",
+      "finish.tiled-redraw",
+      "finish.color-match",
+      "guidance.none",
+      "guidance.cfg"
+    ],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
+      "steps_hints": {
+        "fast": "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs."
+      },
+      "steps_max": 100,
+      "steps_min": 1,
+      "workflow_hint": "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
+      "workflow_label": "MOSS workflow",
+      "workflow_param": "moss_workflow",
+      "workflows": [
+        {
+          "description": "",
+          "fixed_steps": false,
+          "hidden": false,
+          "id": "standard",
+          "label": "Standard (25 steps)",
+          "multiple": null,
+          "sampler": "er_sde",
+          "scheduler": "beta",
+          "steps": 25
+        },
+        {
+          "description": "",
+          "fixed_steps": false,
+          "hidden": false,
+          "id": "fast",
+          "label": "Fast · 12-step DMD",
+          "multiple": null,
+          "sampler": "er_sde",
+          "scheduler": "simple",
+          "steps": 12
+        },
+        {
+          "description": "",
+          "fixed_steps": true,
+          "hidden": true,
+          "id": "two-pass",
+          "label": "MOSS two-pass",
+          "multiple": 32,
+          "sampler": "er_sde",
+          "scheduler": "simple",
+          "steps": 25
+        }
+      ]
+    },
+    "decode_vaes": [
+      "flux2-vae__bf16.safetensors"
+    ],
+    "default_cfg": 3.0,
+    "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+    "default_sampler": "er_sde",
+    "default_scheduler": "beta",
+    "default_steps": 25,
+    "display_name": "MOSS-Image SFT",
+    "edit_mask": false,
+    "edit_modes": [],
+    "edit_preserve_unedited": false,
+    "family": "moss_image",
+    "family_label": "MOSS-Image",
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none",
+      "cfg"
+    ],
+    "id": "moss_image",
+    "latent": {
+      "arch": "flux2_32ch",
+      "channels": 128,
+      "downsample": 16
+    },
+    "latent_arch": "flux2_32ch",
+    "license": {
+      "commercial_use": true,
+      "id": "apache-2.0",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"
+    },
+    "lora_families": [
+      "moss_image"
+    ],
+    "lora_formats": [
+      "native_diffusion_model",
+      "peft_transformer",
+      "kohya_lora_unet"
+    ],
+    "max_references": {},
+    "minimum_cfg": 1,
+    "model_badge": "V7.2 · FP8",
+    "model_label": "Moody Mix",
+    "output_alpha": false,
+    "refine_defaults": {
+      "color_match": false,
+      "default_cfg": 2.5,
+      "denoise": 0.2,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 1.5,
+      "sampler": "er_sde",
+      "scheduler": "beta",
+      "steps": 25,
+      "upscale_by": 1.5
+    },
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "tokenizer",
+      "vae"
+    ],
+    "resolution": {
+      "max_dimension": 4096,
+      "max_pixels": 16777216,
+      "multiple": 16,
+      "preset_long_side": {},
+      "presets": [],
+      "task_max_pixels": {}
+    },
+    "samplers": [
+      "er_sde",
+      "euler"
+    ],
+    "sampling_profile": "universal",
+    "schedulers": [
+      "beta",
+      "simple",
+      "moss"
+    ],
+    "schema_version": 1,
+    "sizes": [
+      {
+        "height": 1440,
+        "label": "Square",
+        "orientation": "square",
+        "ratio": "1:1",
+        "width": 1440
+      },
+      {
+        "height": 1760,
+        "label": "Portrait Photo",
+        "orientation": "portrait",
+        "ratio": "2:3",
+        "width": 1184
+      },
+      {
+        "height": 1184,
+        "label": "Photo",
+        "orientation": "landscape",
+        "ratio": "3:2",
+        "width": 1760
+      },
+      {
+        "height": 1664,
+        "label": "Portrait Standard",
+        "orientation": "portrait",
+        "ratio": "3:4",
+        "width": 1248
+      },
+      {
+        "height": 1248,
+        "label": "Standard",
+        "orientation": "landscape",
+        "ratio": "4:3",
+        "width": 1664
+      },
+      {
+        "height": 1632,
+        "label": "Portrait Social",
+        "orientation": "portrait",
+        "ratio": "4:5",
+        "width": 1280
+      },
+      {
+        "height": 1280,
+        "label": "Social",
+        "orientation": "landscape",
+        "ratio": "5:4",
+        "width": 1632
+      },
+      {
+        "height": 1856,
+        "label": "Tall Portrait",
+        "orientation": "portrait",
+        "ratio": "3:5",
+        "width": 1120
+      },
+      {
+        "height": 1120,
+        "label": "Wide Photo",
+        "orientation": "landscape",
+        "ratio": "5:3",
+        "width": 1856
+      },
+      {
+        "height": 1920,
+        "label": "Portrait Widescreen",
+        "orientation": "portrait",
+        "ratio": "9:16",
+        "width": 1088
+      },
+      {
+        "height": 1088,
+        "label": "Widescreen",
+        "orientation": "landscape",
+        "ratio": "16:9",
+        "width": 1920
+      },
+      {
+        "height": 2208,
+        "label": "Portrait Ultrawide",
+        "orientation": "portrait",
+        "ratio": "9:21",
+        "width": 960
+      },
+      {
+        "height": 960,
+        "label": "Ultrawide",
+        "orientation": "landscape",
+        "ratio": "21:9",
+        "width": 2208
+      }
+    ],
+    "tasks": [
+      "refine",
+      "text_to_image"
+    ],
+    "variant": "sft",
+    "version": "1"
+  },
+  "moss_image/moss-pornmaster__v2-int8_convrot.safetensors": {
+    "backend_params": [
+      "model",
+      "decode_vae",
+      "steps",
+      "seed",
+      "cfg",
+      "loras",
+      "moss_workflow"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "denoise.moss-image",
+      "denoise.moss-image-fast-dmd",
+      "denoise.moss-image-two-pass",
+      "finish.tiled-redraw",
+      "finish.color-match",
+      "guidance.none",
+      "guidance.cfg"
+    ],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
+      "steps_hints": {
+        "fast": "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs."
+      },
+      "steps_max": 100,
+      "steps_min": 1,
+      "workflow_hint": "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
+      "workflow_label": "MOSS workflow",
+      "workflow_param": "moss_workflow",
+      "workflows": [
+        {
+          "description": "",
+          "fixed_steps": false,
+          "hidden": false,
+          "id": "standard",
+          "label": "Standard (25 steps)",
+          "multiple": null,
+          "sampler": "er_sde",
+          "scheduler": "beta",
+          "steps": 25
+        },
+        {
+          "description": "",
+          "fixed_steps": false,
+          "hidden": false,
+          "id": "fast",
+          "label": "Fast · 12-step DMD",
+          "multiple": null,
+          "sampler": "er_sde",
+          "scheduler": "simple",
+          "steps": 12
+        },
+        {
+          "description": "",
+          "fixed_steps": true,
+          "hidden": true,
+          "id": "two-pass",
+          "label": "MOSS two-pass",
+          "multiple": 32,
+          "sampler": "er_sde",
+          "scheduler": "simple",
+          "steps": 25
+        }
+      ]
+    },
+    "decode_vaes": [
+      "flux2-vae__bf16.safetensors"
+    ],
+    "default_cfg": 3.0,
+    "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+    "default_sampler": "er_sde",
+    "default_scheduler": "beta",
+    "default_steps": 25,
+    "display_name": "MOSS-Image SFT",
+    "edit_mask": false,
+    "edit_modes": [],
+    "edit_preserve_unedited": false,
+    "family": "moss_image",
+    "family_label": "MOSS-Image",
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none",
+      "cfg"
+    ],
+    "id": "moss_image",
+    "latent": {
+      "arch": "flux2_32ch",
+      "channels": 128,
+      "downsample": 16
+    },
+    "latent_arch": "flux2_32ch",
+    "license": {
+      "commercial_use": true,
+      "id": "apache-2.0",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"
+    },
+    "lora_families": [
+      "moss_image"
+    ],
+    "lora_formats": [
+      "native_diffusion_model",
+      "peft_transformer",
+      "kohya_lora_unet"
+    ],
+    "max_references": {},
+    "minimum_cfg": 1,
+    "model_badge": "V2 · INT8",
+    "model_label": "PornMaster",
+    "output_alpha": false,
+    "refine_defaults": {
+      "color_match": false,
+      "default_cfg": 2.5,
+      "denoise": 0.2,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 1.5,
+      "sampler": "er_sde",
+      "scheduler": "beta",
+      "steps": 25,
+      "upscale_by": 1.5
+    },
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "tokenizer",
+      "vae"
+    ],
+    "resolution": {
+      "max_dimension": 4096,
+      "max_pixels": 16777216,
+      "multiple": 16,
+      "preset_long_side": {},
+      "presets": [],
+      "task_max_pixels": {}
+    },
+    "samplers": [
+      "er_sde",
+      "euler"
+    ],
+    "sampling_profile": "universal",
+    "schedulers": [
+      "beta",
+      "simple",
+      "moss"
+    ],
+    "schema_version": 1,
+    "sizes": [
+      {
+        "height": 1440,
+        "label": "Square",
+        "orientation": "square",
+        "ratio": "1:1",
+        "width": 1440
+      },
+      {
+        "height": 1760,
+        "label": "Portrait Photo",
+        "orientation": "portrait",
+        "ratio": "2:3",
+        "width": 1184
+      },
+      {
+        "height": 1184,
+        "label": "Photo",
+        "orientation": "landscape",
+        "ratio": "3:2",
+        "width": 1760
+      },
+      {
+        "height": 1664,
+        "label": "Portrait Standard",
+        "orientation": "portrait",
+        "ratio": "3:4",
+        "width": 1248
+      },
+      {
+        "height": 1248,
+        "label": "Standard",
+        "orientation": "landscape",
+        "ratio": "4:3",
+        "width": 1664
+      },
+      {
+        "height": 1632,
+        "label": "Portrait Social",
+        "orientation": "portrait",
+        "ratio": "4:5",
+        "width": 1280
+      },
+      {
+        "height": 1280,
+        "label": "Social",
+        "orientation": "landscape",
+        "ratio": "5:4",
+        "width": 1632
+      },
+      {
+        "height": 1856,
+        "label": "Tall Portrait",
+        "orientation": "portrait",
+        "ratio": "3:5",
+        "width": 1120
+      },
+      {
+        "height": 1120,
+        "label": "Wide Photo",
+        "orientation": "landscape",
+        "ratio": "5:3",
+        "width": 1856
+      },
+      {
+        "height": 1920,
+        "label": "Portrait Widescreen",
+        "orientation": "portrait",
+        "ratio": "9:16",
+        "width": 1088
+      },
+      {
+        "height": 1088,
+        "label": "Widescreen",
+        "orientation": "landscape",
+        "ratio": "16:9",
+        "width": 1920
+      },
+      {
+        "height": 2208,
+        "label": "Portrait Ultrawide",
+        "orientation": "portrait",
+        "ratio": "9:21",
+        "width": 960
+      },
+      {
+        "height": 960,
+        "label": "Ultrawide",
+        "orientation": "landscape",
+        "ratio": "21:9",
+        "width": 2208
+      }
+    ],
+    "tasks": [
+      "refine",
+      "text_to_image"
+    ],
+    "variant": "sft",
+    "version": "1"
+  },
+  "moss_image_sft": {
+    "backend_params": [
+      "model",
+      "decode_vae",
+      "steps",
+      "seed",
+      "cfg",
+      "loras",
+      "moss_workflow"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "denoise.moss-image",
+      "denoise.moss-image-fast-dmd",
+      "denoise.moss-image-two-pass",
+      "finish.tiled-redraw",
+      "finish.color-match",
+      "guidance.none",
+      "guidance.cfg"
+    ],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
+      "steps_hints": {
+        "fast": "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs."
+      },
+      "steps_max": 100,
+      "steps_min": 1,
+      "workflow_hint": "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
+      "workflow_label": "MOSS workflow",
+      "workflow_param": "moss_workflow",
+      "workflows": [
+        {
+          "description": "",
+          "fixed_steps": false,
+          "hidden": false,
+          "id": "standard",
+          "label": "Standard (25 steps)",
+          "multiple": null,
+          "sampler": "er_sde",
+          "scheduler": "beta",
+          "steps": 25
+        },
+        {
+          "description": "",
+          "fixed_steps": false,
+          "hidden": false,
+          "id": "fast",
+          "label": "Fast · 12-step DMD",
+          "multiple": null,
+          "sampler": "er_sde",
+          "scheduler": "simple",
+          "steps": 12
+        },
+        {
+          "description": "",
+          "fixed_steps": true,
+          "hidden": true,
+          "id": "two-pass",
+          "label": "MOSS two-pass",
+          "multiple": 32,
+          "sampler": "er_sde",
+          "scheduler": "simple",
+          "steps": 25
+        }
+      ]
+    },
+    "decode_vaes": [
+      "flux2-vae__bf16.safetensors"
+    ],
+    "default_cfg": 3.0,
+    "default_negative_prompt": "Amputee, severed hands, severed feet, twisted arms, twisted legs, multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, worst quality, bad anatomy, watermark, jpeg artifacts",
+    "default_sampler": "er_sde",
+    "default_scheduler": "beta",
+    "default_steps": 25,
+    "display_name": "MOSS-Image SFT",
+    "edit_mask": false,
+    "edit_modes": [],
+    "edit_preserve_unedited": false,
+    "family": "moss_image",
+    "family_label": "MOSS-Image",
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none",
+      "cfg"
+    ],
+    "id": "moss_image",
+    "latent": {
+      "arch": "flux2_32ch",
+      "channels": 128,
+      "downsample": 16
+    },
+    "latent_arch": "flux2_32ch",
+    "license": {
+      "commercial_use": true,
+      "id": "apache-2.0",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"
+    },
+    "lora_families": [
+      "moss_image"
+    ],
+    "lora_formats": [
+      "native_diffusion_model",
+      "peft_transformer",
+      "kohya_lora_unet"
+    ],
+    "max_references": {},
+    "minimum_cfg": 1,
+    "model_badge": "",
+    "model_label": "Moss Image SFT",
+    "output_alpha": false,
+    "refine_defaults": {
+      "color_match": false,
+      "default_cfg": 2.5,
+      "denoise": 0.2,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 1.5,
+      "sampler": "er_sde",
+      "scheduler": "beta",
+      "steps": 25,
+      "upscale_by": 1.5
+    },
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "tokenizer",
+      "vae"
+    ],
+    "resolution": {
+      "max_dimension": 4096,
+      "max_pixels": 16777216,
+      "multiple": 16,
+      "preset_long_side": {},
+      "presets": [],
+      "task_max_pixels": {}
+    },
+    "samplers": [
+      "er_sde",
+      "euler"
+    ],
+    "sampling_profile": "universal",
+    "schedulers": [
+      "beta",
+      "simple",
+      "moss"
+    ],
+    "schema_version": 1,
+    "sizes": [
+      {
+        "height": 1440,
+        "label": "Square",
+        "orientation": "square",
+        "ratio": "1:1",
+        "width": 1440
+      },
+      {
+        "height": 1760,
+        "label": "Portrait Photo",
+        "orientation": "portrait",
+        "ratio": "2:3",
+        "width": 1184
+      },
+      {
+        "height": 1184,
+        "label": "Photo",
+        "orientation": "landscape",
+        "ratio": "3:2",
+        "width": 1760
+      },
+      {
+        "height": 1664,
+        "label": "Portrait Standard",
+        "orientation": "portrait",
+        "ratio": "3:4",
+        "width": 1248
+      },
+      {
+        "height": 1248,
+        "label": "Standard",
+        "orientation": "landscape",
+        "ratio": "4:3",
+        "width": 1664
+      },
+      {
+        "height": 1632,
+        "label": "Portrait Social",
+        "orientation": "portrait",
+        "ratio": "4:5",
+        "width": 1280
+      },
+      {
+        "height": 1280,
+        "label": "Social",
+        "orientation": "landscape",
+        "ratio": "5:4",
+        "width": 1632
+      },
+      {
+        "height": 1856,
+        "label": "Tall Portrait",
+        "orientation": "portrait",
+        "ratio": "3:5",
+        "width": 1120
+      },
+      {
+        "height": 1120,
+        "label": "Wide Photo",
+        "orientation": "landscape",
+        "ratio": "5:3",
+        "width": 1856
+      },
+      {
+        "height": 1920,
+        "label": "Portrait Widescreen",
+        "orientation": "portrait",
+        "ratio": "9:16",
+        "width": 1088
+      },
+      {
+        "height": 1088,
+        "label": "Widescreen",
+        "orientation": "landscape",
+        "ratio": "16:9",
+        "width": 1920
+      },
+      {
+        "height": 2208,
+        "label": "Portrait Ultrawide",
+        "orientation": "portrait",
+        "ratio": "9:21",
+        "width": 960
+      },
+      {
+        "height": 960,
+        "label": "Ultrawide",
+        "orientation": "landscape",
+        "ratio": "21:9",
+        "width": 2208
+      }
+    ],
+    "tasks": [
+      "refine",
+      "text_to_image"
+    ],
+    "variant": "sft",
+    "version": "1"
+  },
+  "moss_image_sft_dmd": {
+    "backend_params": [
+      "model",
+      "decode_vae",
+      "steps",
+      "seed",
+      "cfg"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "guidance.none",
+      "denoise.moss-image-dmd-8"
+    ],
+    "composer": {
+      "fixed_steps": 8,
+      "steps_hint": "MOSS DMD: 8 steps, no CFG, Euler, shift 5.",
+      "steps_hints": {},
+      "steps_max": 100,
+      "steps_min": 1,
+      "workflow_hint": "",
+      "workflow_label": "Workflow",
+      "workflow_param": null,
+      "workflows": []
+    },
+    "decode_vaes": [
+      "flux2-vae__bf16.safetensors"
+    ],
+    "default_cfg": 1,
+    "default_negative_prompt": "",
+    "default_sampler": "euler",
+    "default_scheduler": "moss",
+    "default_steps": 8,
+    "display_name": "MOSS-Image SFT (8-step DMD)",
+    "edit_mask": false,
+    "edit_modes": [],
+    "edit_preserve_unedited": false,
+    "family": "moss_image",
+    "family_label": "MOSS-Image",
+    "fixed_steps": 8,
+    "guidance_modes": [
+      "none"
+    ],
+    "id": "moss_image_dmd",
+    "latent": {
+      "arch": "flux2_32ch",
+      "channels": 128,
+      "downsample": 16
+    },
+    "latent_arch": "flux2_32ch",
+    "license": {
+      "commercial_use": true,
+      "id": "apache-2.0",
+      "url": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT"
+    },
+    "lora_families": [],
+    "lora_formats": [],
+    "max_references": {},
+    "minimum_cfg": 1,
+    "model_badge": "",
+    "model_label": "Moss Image SFT DMD",
+    "output_alpha": false,
+    "refine_defaults": null,
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "tokenizer",
+      "vae",
+      "adapter"
+    ],
+    "resolution": {
+      "max_dimension": 4096,
+      "max_pixels": 16777216,
+      "multiple": 16,
+      "preset_long_side": {},
+      "presets": [],
+      "task_max_pixels": {}
+    },
+    "samplers": [
+      "euler"
+    ],
+    "schedulers": [
+      "moss"
+    ],
+    "schema_version": 1,
+    "tasks": [
+      "text_to_image"
+    ],
+    "variant": "dmd",
+    "version": "1"
+  },
+  "qwen_image/qwen-image-2.1__bf16.safetensors": {
+    "backend_params": [
+      "model",
+      "vae_degrid",
+      "steps",
+      "seed",
+      "cfg",
+      "sampler",
+      "scheduler"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "conditioning.edit",
+      "denoise.qwen-image-2.1",
+      "guidance.none",
+      "guidance.cfg",
+      "finish.tiled-redraw",
+      "finish.color-match"
+    ],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).",
+      "steps_hints": {},
+      "steps_max": 50,
+      "steps_min": 4,
+      "workflow_hint": "",
+      "workflow_label": "Workflow",
+      "workflow_param": null,
+      "workflows": []
+    },
+    "decode_vaes": [],
+    "default_cfg": 1,
+    "default_negative_prompt": "",
+    "default_sampler": "euler",
+    "default_scheduler": "simple",
+    "default_steps": 25,
+    "display_name": "Qwen Image 2.1",
+    "edit_mask": false,
+    "edit_modes": [
+      "instruction",
+      "remove_background"
+    ],
+    "edit_preserve_unedited": false,
+    "family": "qwen_image",
+    "family_label": "Qwen Image 2.1",
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none",
+      "cfg"
+    ],
+    "id": "qwen_image",
+    "latent": {
+      "arch": "qwen_image_64ch_rgba",
+      "channels": 64,
+      "downsample": 16
+    },
+    "latent_arch": "qwen_image_64ch_rgba",
+    "license": {
+      "commercial_use": true,
+      "id": "apache-2.0",
+      "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1"
+    },
+    "lora_families": [],
+    "lora_formats": [],
+    "max_references": {
+      "edit": 10
+    },
+    "minimum_cfg": 1,
+    "model_badge": "BF16",
+    "model_label": "2.1",
+    "output_alpha": true,
+    "refine_defaults": {
+      "color_match": true,
+      "denoise": 0.35,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 1.0,
+      "sampler": "euler",
+      "scheduler": "simple",
+      "steps": 12,
+      "upscale_by": 1.5
+    },
+    "render_stages": [
+      "conditioning",
+      "sampling",
+      "decode"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "vae"
+    ],
+    "resolution": {
+      "max_dimension": 4096,
+      "max_pixels": 16777216,
+      "multiple": 32,
+      "preset_long_side": {},
+      "presets": [],
+      "task_max_pixels": {}
+    },
+    "samplers": [
+      "euler",
+      "er_sde",
+      "res_multistep"
+    ],
+    "schedulers": [
+      "simple",
+      "beta",
+      "normal"
+    ],
+    "schema_version": 1,
+    "tasks": [
+      "edit",
+      "refine",
+      "text_to_image"
+    ],
+    "variant": "base",
+    "version": "1"
+  },
+  "z_image/z-image-turbo__bf16.safetensors": {
+    "backend_params": [
+      "model",
+      "steps",
+      "seed",
+      "cfg"
+    ],
+    "capabilities": [
+      "finish.model-upscale",
+      "finish.seedvr2",
+      "finish.blend",
+      "finish.cleanup",
+      "finish.restoration",
+      "finish.tonal-balance",
+      "finish.dlss5",
+      "conditioning.text",
+      "denoise.z-image-turbo",
+      "guidance.none",
+      "finish.tiled-redraw",
+      "finish.color-match"
+    ],
+    "composer": {
+      "fixed_steps": null,
+      "steps_hint": "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
+      "steps_hints": {},
+      "steps_max": 16,
+      "steps_min": 4,
+      "workflow_hint": "",
+      "workflow_label": "Workflow",
+      "workflow_param": null,
+      "workflows": []
+    },
+    "decode_vaes": [],
+    "default_cfg": 1,
+    "default_negative_prompt": "",
+    "default_sampler": "euler",
+    "default_scheduler": "simple",
+    "default_steps": 9,
+    "display_name": "Z-Image Turbo",
+    "edit_mask": false,
+    "edit_modes": [],
+    "edit_preserve_unedited": false,
+    "family": "z_image",
+    "family_label": "Z-Image Turbo",
+    "fixed_steps": null,
+    "guidance_modes": [
+      "none"
+    ],
+    "id": "z_image",
+    "latent": {
+      "arch": "flux1_16ch",
+      "channels": 16,
+      "downsample": 8
+    },
+    "latent_arch": "flux1_16ch",
+    "license": {
+      "commercial_use": true,
+      "id": "apache-2.0",
+      "url": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo"
+    },
+    "lora_families": [],
+    "lora_formats": [],
+    "max_references": {},
+    "minimum_cfg": 1,
+    "model_badge": "BF16",
+    "model_label": "Turbo",
+    "output_alpha": false,
+    "refine_defaults": {
+      "color_match": true,
+      "denoise": 0.35,
+      "large_canvas_threshold": 1536,
+      "large_canvas_upscale_by": 1.0,
+      "sampler": "euler",
+      "scheduler": "simple",
+      "steps": 9,
+      "upscale_by": 1.5
+    },
+    "render_stages": [
+      "conditioning",
+      "sample"
+    ],
+    "required_roles": [
+      "dit",
+      "text_encoder",
+      "tokenizer",
+      "vae"
+    ],
+    "resolution": {
+      "max_dimension": 4096,
+      "max_pixels": 16777216,
+      "multiple": 16,
+      "preset_long_side": {},
+      "presets": [],
+      "task_max_pixels": {}
+    },
+    "samplers": [
+      "euler"
+    ],
+    "schedulers": [
+      "simple"
+    ],
+    "schema_version": 1,
+    "tasks": [
+      "refine",
+      "text_to_image"
+    ],
+    "variant": "turbo",
+    "version": "1"
+  }
+}

@@ -290,11 +290,9 @@ export function ImageDetailDrawer({
         source: image.path,
         values: {
           prompt: "",
+          // Steps, CFG, sampler, and scheduler come from this model's
+          // published presets when the Studio loads it.
           model: "qwen_image/qwen-image-2.1__bf16.safetensors",
-          steps: "25",
-          cfg: "1",
-          sampler: "euler",
-          scheduler: "simple",
           editMode: mode,
           editSource: uploaded.reference.id,
           editReferences: [],
@@ -824,10 +822,10 @@ export function ImageDetailDrawer({
                                     model_upscale: { enabled: false },
                                     tiled_redraw: {
                                       enabled: true,
-                                      model: "z_image_turbo_bf16.safetensors",
+                                      // The service fills steps/denoise/sampler/scheduler
+                                      // from the refine model's published presets.
+                                      model: "z_image/z-image-turbo__bf16.safetensors",
                                       upscale_by: 1,
-                                      steps: 9,
-                                      denoise: 0.35,
                                       seed: "random",
                                     },
                                     color_match: { enabled: true },
