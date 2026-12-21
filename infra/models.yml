@@ -113,15 +113,6 @@ model_bundles:
 # Destinations are relative to /data/ComfyUI/models. URLs are pinned to an
 # immutable revision where the source supports one, and every download is
 # accepted only after its exact byte size and SHA-256 have been verified.
-comfyui_obsolete_lora_directories:
-  - loras/authorized-styles
-  # Pre-family layout; these LoRAs now live under loras/<family>/.
-  - loras/styles
-  - loras/characters
-  - loras/human-controls
-  - loras/image-controls
-  - loras/independent-characters
-
 comfyui_model_assets:
   - name: MOSS SFT transformer config
     source: huggingface

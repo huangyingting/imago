@@ -918,27 +918,6 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertNotIn("model-blueprint.yml", PLAYBOOK)
         self.assertIn("| unique", MODEL_TASKS)
-        self.assertIn(
-            "comfyui_obsolete_lora_directories is sequence",
-            MODEL_TASKS,
-        )
-        self.assertIn(
-            "obsolete_lora_directory is match"
-            "('^loras/[A-Za-z0-9._-]+$')",
-            MODEL_TASKS,
-        )
-        self.assertIn(
-            "Remove superseded LoRA collection directories",
-            IMAGO_TASKS,
-        )
-        self.assertLess(
-            IMAGO_TASKS.index(
-                "Install and start imago with its application-owned installer"
-            ),
-            IMAGO_TASKS.index(
-                "Remove superseded LoRA collection directories"
-            ),
-        )
 
     def test_independent_character_catalog_is_installed_after_weights(self):
         collection = json.loads(
@@ -1137,19 +1116,6 @@ class RaidContractTests(unittest.TestCase):
         )
         self.assertIn(
             "lora-catalog/krea2/styles/.imago-metadata.json",
-            MODEL_MANIFEST,
-        )
-        self.assertNotIn(
-            "destination: loras/authorized-styles",
-            MODEL_MANIFEST,
-        )
-        self.assertNotIn(
-            "source: lora-catalog/authorized-styles",
-            MODEL_MANIFEST,
-        )
-        self.assertIn(
-            "comfyui_obsolete_lora_directories:\n"
-            "  - loras/authorized-styles",
             MODEL_MANIFEST,
         )
 

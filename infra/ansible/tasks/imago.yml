@@ -129,16 +129,6 @@
     (lora_catalog_file.destination | basename)
     == '.imago-evaluation.json'
 
-- name: Remove superseded LoRA collection directories
-  ansible.builtin.file:
-    path: "{{ imago_model_root }}/{{ obsolete_lora_directory }}"
-    state: absent
-  loop: "{{ comfyui_obsolete_lora_directories }}"
-  loop_control:
-    loop_var: obsolete_lora_directory
-    label: "{{ obsolete_lora_directory }}"
-  when: model_downloads_enabled | default(true) | bool
-
 - name: Verify the imago service is enabled
   ansible.builtin.command:
     argv:
