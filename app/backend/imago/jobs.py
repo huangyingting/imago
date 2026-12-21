@@ -618,6 +618,103 @@ class JobDLSS5:
         return asdict(self)
 
 
+def _optional_model_id(value: object, name: str) -> str | None:
+    return None if value is None else _model_id(value, name)
+
+
+def _tiled_redraw_seed(value: object, name: str) -> int:
+    if isinstance(value, str) and value.strip().casefold() == "random":
+        return secrets.randbits(64)
+    return _seed(value, name, (1 << 64) - 1)
+
+
+def _dlss5_seed(value: object, name: str) -> int | str:
+    if value == "generation":
+        return "generation"
+    return _seed(value, name, 2**32 - 1)
+
+
+# Request parser for every editable field of each enhancement stage, keyed by
+# wire name (also the stage dataclass field). A stage section may only name
+# these fields; omitted ones keep the configured value. Sections are checked
+# in this order and fields are parsed in table order, which fixes which error
+# a request with several problems reports.
+_ENHANCEMENT_STAGE_PARSERS: dict[str, dict[str, Callable[[object, str], Any]]] = {
+    "tiled_redraw": {
+        "enabled": _boolean,
+        "model": lambda value, name: (
+            None if value is None or value == "" else _model_id(value, name)
+        ),
+        "loras": lambda value, _name: _loras(value),
+        "upscale_model": _model_id,
+        "upscale_by": _number,
+        "steps": _integer,
+        "sampler": _text,
+        "scheduler": _text,
+        "denoise": _number,
+        "traversal": _text,
+        "seed": _tiled_redraw_seed,
+    },
+    "color_match": {
+        "enabled": _boolean,
+        "method": _text,
+        "strength": _number,
+    },
+    "seedvr2": {
+        "enabled": _boolean,
+        "model": _model_id,
+        "resolution": _integer,
+        "max_resolution": _integer,
+        "color_correction": _text,
+        "seed": lambda value, name: _seed(value, name, (1 << 32) - 1),
+        "degrid": _boolean,
+    },
+    "blend": {
+        "enabled": _boolean,
+        "upscale_model": _model_id,
+        "refiner_model": _optional_model_id,
+        "factor": _number,
+        "mode": _text,
+    },
+    "model_upscale": {
+        "enabled": _boolean,
+        "model": _model_id,
+        "resolution": _integer,
+    },
+    "dlss5": {
+        "position": _text,
+        "enabled": _boolean,
+        "intensity": _number,
+        "style": _integer,
+        "tone": _number,
+        "structure": _number,
+        "skin": _number,
+        "auto_mask": _boolean,
+        "seed": _dlss5_seed,
+    },
+}
+
+
+def _merge_stage(
+    current: Any,
+    section: Mapping[str, object],
+    stage: str,
+    fallbacks: Mapping[str, Any],
+) -> Any:
+    """``current`` with each field the request names parsed from ``section``;
+    an omitted field takes ``fallbacks`` first, then the current value."""
+    changes = {
+        field: (
+            parse(section[field], f"enhancement.{stage}.{field}")
+            if field in section
+            else fallbacks[field]
+        )
+        for field, parse in _ENHANCEMENT_STAGE_PARSERS[stage].items()
+        if field in section or field in fallbacks
+    }
+    return replace(current, **changes)
+
+
 @dataclass(frozen=True)
 class JobEnhancement:
     """Processing type and independently editable parameters for a job."""
@@ -755,73 +852,11 @@ class JobEnhancement:
                 "enhancement.revision must be omitted for custom settings"
             )
 
-        tiled = _stage(
-            value.get("tiled_redraw"),
-            "tiled_redraw",
-            frozenset(
-                {
-                    "enabled",
-                    "model",
-                    "loras",
-                    "upscale_model",
-                    "upscale_by",
-                    "steps",
-                    "sampler",
-                    "scheduler",
-                    "denoise",
-                    "traversal",
-                    "seed",
-                }
-            ),
-        )
-        color = _stage(
-            value.get("color_match"),
-            "color_match",
-            frozenset({"enabled", "method", "strength"}),
-        )
-        seedvr2 = _stage(
-            value.get("seedvr2"),
-            "seedvr2",
-            frozenset(
-                {
-                    "enabled",
-                    "model",
-                    "resolution",
-                    "max_resolution",
-                    "color_correction",
-                    "seed",
-                    "degrid",
-                }
-            ),
-        )
-        blend = _stage(
-            value.get("blend"),
-            "blend",
-            frozenset(
-                {
-                    "enabled",
-                    "upscale_model",
-                    "refiner_model",
-                    "factor",
-                    "mode",
-                }
-            ),
-        )
-
-        model_upscale = _stage(
-            value.get("model_upscale"),
-            "model_upscale",
-            frozenset({"enabled", "model", "resolution"}),
-        )
-        dlss5 = _stage(
-            value.get("dlss5"),
-            "dlss5",
-            frozenset({
-                "enabled", "position", "intensity", "style", "tone", "structure",
-                "skin", "auto_mask", "seed",
-            }),
-        )
-
+        sections = {
+            stage: _stage(value.get(stage), stage, frozenset(parsers))
+            for stage, parsers in _ENHANCEMENT_STAGE_PARSERS.items()
+        }
+        tiled = sections["tiled_redraw"]
         current = cls.from_config(configured)
         # A newly named refine model brings its own published refine presets
         # for whatever the request leaves out.
@@ -830,273 +865,34 @@ class JobEnhancement:
             if tiled.get("model") and tiled["model"] != current.tiled_redraw.model
             else None
         )
+        redraw_fallbacks = (
+            {
+                "steps": redraw_defaults.steps,
+                "sampler": redraw_defaults.sampler,
+                "scheduler": redraw_defaults.scheduler,
+                "denoise": redraw_defaults.denoise,
+            }
+            if redraw_defaults is not None
+            else {}
+        )
+
+        def merged(stage: str, fallbacks: Mapping[str, Any] | None = None) -> Any:
+            return _merge_stage(
+                getattr(current, stage),
+                sections[stage],
+                stage,
+                fallbacks or {},
+            )
+
         normalized = cls(
             preset=preset,
             revision=revision,
-            model_upscale=JobModelUpscale(
-                enabled=(
-                    _boolean(
-                        model_upscale["enabled"],
-                        "enhancement.model_upscale.enabled",
-                    )
-                    if "enabled" in model_upscale
-                    else current.model_upscale.enabled
-                ),
-                model=(
-                    _model_id(
-                        model_upscale["model"],
-                        "enhancement.model_upscale.model",
-                    )
-                    if "model" in model_upscale else current.model_upscale.model
-                ),
-                resolution=(
-                    _integer(
-                        model_upscale["resolution"],
-                        "enhancement.model_upscale.resolution",
-                    )
-                    if "resolution" in model_upscale
-                    else current.model_upscale.resolution
-                ),
-            ),
-            dlss5=JobDLSS5(
-                position=(
-                    _text(dlss5["position"], "enhancement.dlss5.position")
-                    if "position" in dlss5 else current.dlss5.position
-                ),
-                enabled=(
-                    _boolean(dlss5["enabled"], "enhancement.dlss5.enabled")
-                    if "enabled" in dlss5 else current.dlss5.enabled
-                ),
-                intensity=(
-                    _number(dlss5["intensity"], "enhancement.dlss5.intensity")
-                    if "intensity" in dlss5 else current.dlss5.intensity
-                ),
-                style=(
-                    _integer(dlss5["style"], "enhancement.dlss5.style")
-                    if "style" in dlss5 else current.dlss5.style
-                ),
-                tone=(
-                    _number(dlss5["tone"], "enhancement.dlss5.tone")
-                    if "tone" in dlss5 else current.dlss5.tone
-                ),
-                structure=(
-                    _number(dlss5["structure"], "enhancement.dlss5.structure")
-                    if "structure" in dlss5 else current.dlss5.structure
-                ),
-                skin=(
-                    _number(dlss5["skin"], "enhancement.dlss5.skin")
-                    if "skin" in dlss5 else current.dlss5.skin
-                ),
-                auto_mask=(
-                    _boolean(dlss5["auto_mask"], "enhancement.dlss5.auto_mask")
-                    if "auto_mask" in dlss5 else current.dlss5.auto_mask
-                ),
-                seed=(
-                    (
-                        "generation" if dlss5["seed"] == "generation" else
-                        _seed(dlss5["seed"], "enhancement.dlss5.seed", 2**32 - 1)
-                    )
-                    if "seed" in dlss5 else current.dlss5.seed
-                ),
-            ),
-            tiled_redraw=JobTiledRedraw(
-                enabled=(
-                    _boolean(tiled["enabled"], "enhancement.tiled_redraw.enabled")
-                    if "enabled" in tiled else current.tiled_redraw.enabled
-                ),
-                model=(
-                    current.tiled_redraw.model
-                    if "model" not in tiled
-                    else (
-                        None
-                        if tiled["model"] is None or tiled["model"] == ""
-                        else _model_id(
-                            tiled["model"],
-                            "enhancement.tiled_redraw.model",
-                        )
-                    )
-                ),
-                loras=(
-                    _loras(tiled["loras"])
-                    if "loras" in tiled
-                    else current.tiled_redraw.loras
-                ),
-                upscale_model=(
-                    _model_id(
-                        tiled["upscale_model"],
-                        "enhancement.tiled_redraw.upscale_model",
-                    )
-                    if "upscale_model" in tiled
-                    else current.tiled_redraw.upscale_model
-                ),
-                upscale_by=(
-                    _number(
-                        tiled["upscale_by"],
-                        "enhancement.tiled_redraw.upscale_by",
-                    )
-                    if "upscale_by" in tiled
-                    else current.tiled_redraw.upscale_by
-                ),
-                steps=(
-                    _integer(
-                        tiled["steps"],
-                        "enhancement.tiled_redraw.steps",
-                    )
-                    if "steps" in tiled
-                    else redraw_defaults.steps
-                    if redraw_defaults is not None
-                    else current.tiled_redraw.steps
-                ),
-                sampler=(
-                    _text(
-                        tiled["sampler"],
-                        "enhancement.tiled_redraw.sampler",
-                    )
-                    if "sampler" in tiled
-                    else redraw_defaults.sampler
-                    if redraw_defaults is not None
-                    else current.tiled_redraw.sampler
-                ),
-                scheduler=(
-                    _text(
-                        tiled["scheduler"],
-                        "enhancement.tiled_redraw.scheduler",
-                    )
-                    if "scheduler" in tiled
-                    else redraw_defaults.scheduler
-                    if redraw_defaults is not None
-                    else current.tiled_redraw.scheduler
-                ),
-                denoise=(
-                    _number(
-                        tiled["denoise"],
-                        "enhancement.tiled_redraw.denoise",
-                    )
-                    if "denoise" in tiled
-                    else redraw_defaults.denoise
-                    if redraw_defaults is not None
-                    else current.tiled_redraw.denoise
-                ),
-                traversal=(
-                    _text(
-                        tiled["traversal"],
-                        "enhancement.tiled_redraw.traversal",
-                    )
-                    if "traversal" in tiled else current.tiled_redraw.traversal
-                ),
-                seed=(
-                    (
-                        secrets.randbits(64)
-                        if isinstance(tiled["seed"], str)
-                        and tiled["seed"].strip().casefold() == "random"
-                        else _seed(
-                            tiled["seed"],
-                            "enhancement.tiled_redraw.seed",
-                            (1 << 64) - 1,
-                        )
-                    )
-                    if "seed" in tiled else current.tiled_redraw.seed
-                ),
-            ),
-            color_match=JobColorMatch(
-                enabled=(
-                    _boolean(color["enabled"], "enhancement.color_match.enabled")
-                    if "enabled" in color else current.color_match.enabled
-                ),
-                method=(
-                    _text(color["method"], "enhancement.color_match.method")
-                    if "method" in color else current.color_match.method
-                ),
-                strength=(
-                    _number(
-                        color["strength"],
-                        "enhancement.color_match.strength",
-                    )
-                    if "strength" in color else current.color_match.strength
-                ),
-            ),
-            seedvr2=JobSeedVR2(
-                enabled=(
-                    _boolean(seedvr2["enabled"], "enhancement.seedvr2.enabled")
-                    if "enabled" in seedvr2 else current.seedvr2.enabled
-                ),
-                model=(
-                    _model_id(seedvr2["model"], "enhancement.seedvr2.model")
-                    if "model" in seedvr2 else current.seedvr2.model
-                ),
-                resolution=(
-                    _integer(
-                        seedvr2["resolution"],
-                        "enhancement.seedvr2.resolution",
-                    )
-                    if "resolution" in seedvr2 else current.seedvr2.resolution
-                ),
-                max_resolution=(
-                    _integer(
-                        seedvr2["max_resolution"],
-                        "enhancement.seedvr2.max_resolution",
-                    )
-                    if "max_resolution" in seedvr2
-                    else current.seedvr2.max_resolution
-                ),
-                color_correction=(
-                    _text(
-                        seedvr2["color_correction"],
-                        "enhancement.seedvr2.color_correction",
-                    )
-                    if "color_correction" in seedvr2
-                    else current.seedvr2.color_correction
-                ),
-                seed=(
-                    _seed(
-                        seedvr2["seed"],
-                        "enhancement.seedvr2.seed",
-                        (1 << 32) - 1,
-                    )
-                    if "seed" in seedvr2 else current.seedvr2.seed
-                ),
-                degrid=(
-                    _boolean(
-                        seedvr2["degrid"],
-                        "enhancement.seedvr2.degrid",
-                    )
-                    if "degrid" in seedvr2 else current.seedvr2.degrid
-                ),
-            ),
-            blend=JobBlend(
-                enabled=(
-                    _boolean(blend["enabled"], "enhancement.blend.enabled")
-                    if "enabled" in blend else current.blend.enabled
-                ),
-                upscale_model=(
-                    _model_id(
-                        blend["upscale_model"],
-                        "enhancement.blend.upscale_model",
-                    )
-                    if "upscale_model" in blend
-                    else current.blend.upscale_model
-                ),
-                refiner_model=(
-                    current.blend.refiner_model
-                    if "refiner_model" not in blend
-                    else (
-                        None
-                        if blend["refiner_model"] is None
-                        else _model_id(
-                            blend["refiner_model"],
-                            "enhancement.blend.refiner_model",
-                        )
-                    )
-                ),
-                factor=(
-                    _number(blend["factor"], "enhancement.blend.factor")
-                    if "factor" in blend else current.blend.factor
-                ),
-                mode=(
-                    _text(blend["mode"], "enhancement.blend.mode")
-                    if "mode" in blend else current.blend.mode
-                ),
-            ),
+            model_upscale=merged("model_upscale"),
+            dlss5=merged("dlss5"),
+            tiled_redraw=merged("tiled_redraw", redraw_fallbacks),
+            color_match=merged("color_match"),
+            seedvr2=merged("seedvr2"),
+            blend=merged("blend"),
         )
         matched = normalized.matching_type(preset, revision)
         return replace(
