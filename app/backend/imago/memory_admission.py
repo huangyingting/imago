@@ -91,8 +91,8 @@ def batch_activation_bytes(
 
     The first image carries the denoiser and VAE-decode peak; VAEs decode one
     image at a time, so each further image adds only its own latents and
-    activations. Constants come from measured H100 peaks (GitHub issue on
-    batch generation) with headroom.
+    activations. Constants come from measured H100 peaks (issue #220)
+    with headroom.
     """
     pixels = width * height
     return (
