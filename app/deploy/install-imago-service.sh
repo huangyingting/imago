@@ -824,6 +824,11 @@ recover_interrupted_deployment() {
     if [[ -f "${DEPLOY_BACKUP}/queue-ready" ]]; then
         QUEUE_BACKUP_READY=1
     fi
+    # The journal names the interrupted installer, which is gone (for example
+    # after a reboot). Take it over before restarting the restored service:
+    # a service that sees a dead owner treats the transaction as abandoned
+    # and exits, which left the rollback incomplete.
+    mark_transaction_state transaction-active
     rollback_deployment "Interrupted deployment detected."
 }
 

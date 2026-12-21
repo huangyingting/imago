@@ -444,6 +444,16 @@ def test_transaction_journal_is_durable_and_recovers_before_replacement(
     assert "journal_record=" in clear
     assert '>"${TRANSACTION_JOURNAL_TEMP}"' in clear
 
+    recovery = script[
+        script.index("recover_interrupted_deployment()") :
+        script.index("choose_inactive_release()")
+    ]
+    # Recovery owns the journal before the rollback restarts the service, so
+    # the service does not see the interrupted installer's dead PID.
+    assert recovery.index("mark_transaction_state transaction-active") < recovery.index(
+        'rollback_deployment "Interrupted deployment detected."'
+    )
+
     main_flow = script[script.index('[[ "${EUID}" -eq 0 ]]') :]
     recover = main_flow.index("recover_interrupted_deployment")
     replace_snapshot = main_flow.index("snapshot_existing_installation", recover)
@@ -467,6 +477,9 @@ def test_transaction_journal_is_durable_and_recovers_before_replacement(
         "QUEUE_BACKUP_READY=0\n"
         + recover_function
         + r'''
+mark_transaction_state() {
+    printf 'journal owned: %s\n' "$1" >&2
+}
 rollback_deployment() {
     printf '%s %s %s\n' \
         "${RECOVERING_INTERRUPTED}" \
@@ -491,6 +504,7 @@ recover_interrupted_deployment
     )
     assert recovered.stdout.strip() == "1 1 1"
     assert "interrupted Imago deployment detected" in recovered.stderr
+    assert "journal owned: transaction-active" in recovered.stderr
 
 
 def test_rollback_restores_previous_or_legacy_layout_without_uv():
