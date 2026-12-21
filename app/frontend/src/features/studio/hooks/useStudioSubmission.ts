@@ -114,6 +114,12 @@ export function useStudioSubmission({
   };
 
   const removeEditRef = (index: number) => {
+    if (!multiEditRefsEnabled) {
+      // Only the source is shown in single-reference mode; hidden
+      // multi-edit references must not slide into its place.
+      if (index === 0) setField("editSource", "");
+      return;
+    }
     const current = [
       ...(latestValuesRef.current.editSource ? [latestValuesRef.current.editSource] : []),
       ...(latestValuesRef.current.editReferences ?? []),

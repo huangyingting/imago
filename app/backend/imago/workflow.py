@@ -2086,7 +2086,7 @@ def _run_tiled_redraw(
         redraw_model = cfg.tiled_redraw_model_name
         use_independent_refine = bool(
             (redraw_model and redraw_model != cfg.dit_model_name)
-            or cfg.tiled_redraw_loras
+            or any(strength for _, strength in cfg.tiled_redraw_loras)
         )
         if use_independent_refine:
             upscaled = _run_cross_model_redraw(

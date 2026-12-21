@@ -90,6 +90,36 @@ def test_convrot_batches_multiple_static_low_rank_adapters():
     assert torch.allclose(out, expected, atol=2e-2, rtol=2e-2)
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_convrot_add_adapter_merges_incrementally_added_adapters():
+    dev = torch.device("cuda")
+    dtype = torch.bfloat16
+    spec = ConvRotSpec(scale=torch.ones(32, dtype=torch.float32, device=dev), group_size=64)
+    mod = ConvRotInt8Linear(
+        weight=torch.zeros(32, 64, dtype=torch.int8, device=dev),
+        spec=spec,
+        input_dtype=dtype,
+        bias=None,
+    )
+    adapters = [
+        LowRankAdapter(
+            down=torch.randn(4, 64, device=dev) * 0.1, up=torch.randn(32, 4, device=dev) * 0.1,
+            scale=scale, dtype=dtype, device=dev,
+        )
+        for scale in (0.5, 1.0, 1.25)
+    ]
+    for adapter in adapters:
+        mod.add_adapter(adapter)
+
+    x = torch.randn(2, 5, 64, dtype=dtype, device=dev)
+    expected = sum(
+        torch.nn.functional.linear(torch.nn.functional.linear(x, a.down), a.up) * a.scale
+        for a in adapters
+    )
+    assert mod._merged_down is not None
+    assert torch.allclose(mod(x), expected, atol=2e-2, rtol=2e-2)
+
+
 class _DummyVAE(nn.Module):
     spatial_downsample_factor = 8
 
