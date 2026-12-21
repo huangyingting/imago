@@ -175,6 +175,30 @@ class BackendDescriptor:
     required_roles: tuple[str, ...] = ("dit",)
     render_stages: tuple[str, ...] = ("conditioning", "sample")
     refine_defaults: RefineDefaults | None = None
+    #: Negative prompt applied when a job switches to this backend without one.
+    default_negative_prompt: str = ""
+    #: ``(model, workflow) -> profile`` with ``profile_id``/``steps``/``cfg``/
+    #: ``sampler``/``scheduler`` for backends whose checkpoints carry their own
+    #: sampling defaults; ``None`` uses the descriptor defaults above.
+    sampling_profile: Callable[[str | None, str], Any] | None = field(
+        default=None, compare=False, repr=False,
+    )
+    #: Workflows ``sampling_profile`` accepts; their profiles' denoise
+    #: programs are the capabilities a checkpoint of this backend offers.
+    sampling_workflows: tuple[str, ...] = ("standard",)
+    #: Pin the resolved decode VAE in recipes and effective job parameters
+    #: even when the request did not choose one explicitly.
+    records_decode_vae: bool = False
+    #: Adapter roles the backend manages itself (validated as bundle assets,
+    #: not as user LoRAs).
+    builtin_adapter_roles: tuple[str, ...] = ()
+    #: Where an undeclared local checkpoint gets its other components:
+    #: ``"configured"`` (the service's text encoder / VAE settings) or
+    #: ``"template"`` (the family's first declared bundle).
+    local_finetune_assets: str = "template"
+    #: Whether undeclared local checkpoints of this family may resolve here.
+    #: Variants that need a specific adapter (e.g. 8-step DMD) opt out.
+    local_finetunes: bool = True
 
     def __post_init__(self) -> None:
         unknown_tasks = set(self.tasks) - TASKS
@@ -187,6 +211,8 @@ class BackendDescriptor:
             )
         if not self.backend_id or not self.family:
             raise ValueError("backend_id and family are required")
+        if self.local_finetune_assets not in {"configured", "template"}:
+            raise ValueError("local_finetune_assets must be 'configured' or 'template'")
 
     def supports(self, task: str) -> bool:
         return task in self.tasks
@@ -232,6 +258,7 @@ class BackendDescriptor:
                 if self.refine_defaults is not None
                 else None
             ),
+            "default_negative_prompt": self.default_negative_prompt,
         }
 
 
@@ -364,6 +391,18 @@ class ModelBackend(Protocol):
         model_path: str | Path | None = None,
     ) -> Path:
         """Validate a LoRA reference against this backend's compatibility rules."""
+
+    def installed_models(self, model_root: str) -> list[str]:
+        """List complete, compatible checkpoints this backend can render."""
+
+    def edit_canvas_dimensions(
+        self,
+        width: int,
+        height: int,
+        resolution: int | None,
+    ) -> tuple[int, int] | None:
+        """Output canvas for an edit that keeps the source size, or ``None``
+        when the backend renders edits at the requested size."""
 
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Any:
         """Return the cached resident runtime for ``plan``'s foundation."""

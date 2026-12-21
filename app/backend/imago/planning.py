@@ -959,6 +959,7 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
 
 def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     """Compile a validated immutable plan from one workflow snapshot."""
+    from .backends.registry import descriptor_for
     from .bundles import backend_for_model
 
     if cfg.performance_mode not in PERFORMANCE_MODES:
@@ -977,7 +978,10 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     if moss_workflow not in MOSS_WORKFLOWS:
         choices = ", ".join(MOSS_WORKFLOWS)
         raise ValueError(f"moss-workflow must be one of: {choices}")
-    if moss_workflow != "standard" and backend_id != "moss_image":
+    if (
+        moss_workflow != "standard"
+        and descriptor_for(backend_id).composer.workflow_param != "moss_workflow"
+    ):
         raise ValueError(f"MOSS {moss_workflow} workflow requires a MOSS SFT model or finetune")
     capabilities_for(backend_id)
     compiled = _compile_for_backend(backend_id, cfg)

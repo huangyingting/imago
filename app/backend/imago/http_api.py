@@ -495,7 +495,6 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         filter_decode_vaes,
         parse_checkpoint_display,
     )
-    from .moss_profiles import standard_moss_profile
     from .planning import capabilities_for
 
     declared_names = {bundle.model: bundle.name for bundle in declared_bundles()}
@@ -504,12 +503,13 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     for model in diffusion_models:
         backend_id = backend_for_model(cfg.model_root, model)
         contracts = capabilities_for(backend_id)
-        profile = standard_moss_profile(model) if backend_id == "moss_image" else None
+        sampling_profile = descriptor_for(backend_id).sampling_profile
+        profile = sampling_profile(model, "standard") if sampling_profile else None
         if profile is not None:
+            # A checkpoint offers the denoise programs of its own profiles.
             selected_denoise = {
-                f"denoise.{profile.program_id}",
-                "denoise.moss-image-fast-dmd",
-                "denoise.moss-image-two-pass",
+                f"denoise.{sampling_profile(model, workflow).program_id}"
+                for workflow in descriptor_for(backend_id).sampling_workflows
             }
             contracts = {
                 capability_id: contract
@@ -542,15 +542,12 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
         }
         if profile is not None:
-            from .moss_profiles import DEFAULT_MOSS_NEGATIVE_PROMPT
-
             model_backend.update(
                 sampling_profile=profile.profile_id,
                 default_steps=profile.steps,
                 default_cfg=profile.cfg,
                 default_sampler=profile.sampler,
                 default_scheduler=profile.scheduler,
-                default_negative_prompt=DEFAULT_MOSS_NEGATIVE_PROMPT,
             )
             model_backend["fixed_steps"] = profile.steps if profile.fixed_steps else None
             model_backend["sizes"] = megapixel_aspect_ratio_presets(

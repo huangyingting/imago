@@ -181,6 +181,15 @@ class Krea2Backend:
     ) -> Path:
         return Path(loaders.require_krea2_lora(name, model_root, model_path=model_path))
 
+    @staticmethod
+    def installed_models(model_root: str) -> list[str]:
+        return loaders.available_krea2_models(model_root)
+
+    @staticmethod
+    def edit_canvas_dimensions(width: int, height: int, resolution: int | None) -> None:
+        del width, height, resolution
+        return None
+
     def memory_reservation(
         self,
         environment: RuntimeEnvironment,
