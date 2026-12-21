@@ -66,33 +66,65 @@ class InflatedCausalConv3d(Conv3d):
         self.memory_limit = float("inf")
         self._weight_2d_sum: Optional[Tensor] = None
         self._weight_2d_version: Optional[int] = None
+        self._weight_2d_channels_last: Optional[bool] = None
 
     def _apply(self, fn, recurse=True):
         self._weight_2d_sum = None
         self._weight_2d_version = None
+        self._weight_2d_channels_last = None
         return super()._apply(fn, recurse=recurse)
 
     def _load_from_state_dict(self, *args, **kwargs):
         self._weight_2d_sum = None
         self._weight_2d_version = None
+        self._weight_2d_channels_last = None
         return super()._load_from_state_dict(*args, **kwargs)
 
-    def _still_frame_weight_2d(self) -> Tensor:
+    def _still_frame_weight_2d(self, *, channels_last: bool = False) -> Tensor:
         weight = self.weight
+        memory_format = (
+            torch.channels_last if channels_last else torch.contiguous_format
+        )
         if self.kernel_size[0] == 1:
-            return weight[:, :, 0]
+            weight_2d = weight[:, :, 0]
+            if not weight_2d.is_contiguous(memory_format=memory_format):
+                return weight_2d.to(memory_format=memory_format)
+            return weight_2d
         cached = self._weight_2d_sum
         version = weight._version
         if (
             cached is None
             or self._weight_2d_version != version
+            or self._weight_2d_channels_last != channels_last
             or cached.device != weight.device
             or cached.dtype != weight.dtype
         ):
-            cached = weight.float().sum(dim=2).to(weight.dtype).contiguous()
+            cached = (
+                weight.float()
+                .sum(dim=2)
+                .to(weight.dtype)
+                .contiguous(memory_format=memory_format)
+            )
             self._weight_2d_sum = cached
             self._weight_2d_version = version
+            self._weight_2d_channels_last = channels_last
         return cached
+
+    def _fits_still_frame_memory_limit(self, x: Tensor) -> bool:
+        if math.isinf(self.memory_limit):
+            return True
+        shape = [
+            x.shape[0],
+            x.shape[1],
+            x.shape[3] + 2 * self.padding[1],
+            x.shape[4] + 2 * self.padding[2],
+        ]
+        memory_occupy = math.prod(shape) * x.element_size() / 1024**3
+        if torch.get_default_dtype() == torch.float32:
+            memory_occupy = c_float(memory_occupy).value
+        elif torch.get_default_dtype() != torch.float64:
+            memory_occupy = torch.tensor(memory_occupy).item()
+        return memory_occupy < self.memory_limit
 
     def set_memory_limit(self, value: float):
         self.memory_limit = value
@@ -218,14 +250,19 @@ class InflatedCausalConv3d(Conv3d):
             torch.is_tensor(input)
             and input.shape[2] == 1
             and memory_state == MemoryState.DISABLED
-            and math.isinf(self.memory_limit)
+            and self._fits_still_frame_memory_limit(input)
             and get_sequence_parallel_group() is None
             and self.dilation[0] == 1
             and 1 + 2 * self.temporal_padding == self.kernel_size[0]
         ):
+            input_2d = input.squeeze(2)
+            use_channels_last = (
+                input_2d.is_contiguous(memory_format=torch.channels_last)
+                and not input_2d.is_contiguous(memory_format=torch.contiguous_format)
+            )
             return F.conv2d(
-                input.squeeze(2),
-                self._still_frame_weight_2d(),
+                input_2d,
+                self._still_frame_weight_2d(channels_last=use_channels_last),
                 self.bias,
                 stride=self.stride[1:],
                 padding=self.padding[1:],
