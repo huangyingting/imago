@@ -195,8 +195,6 @@ def detect_gpu_acceleration_profile(
             "int8_attention": False,
             "marlin_fp8": False,
             "recommended_quantization": "none",
-            "seedvr2_vae_memory_limit_gib": 0.5,
-            "seedvr2_vae_max_tile_batch": 1,
             "expandable_segments": False,
             "fx_graph_cache": False,
         }
@@ -239,8 +237,6 @@ def detect_gpu_acceleration_profile(
         "int8_attention": int8_attn,
         "marlin_fp8": marlin_fp8,
         "recommended_quantization": recommended,
-        "seedvr2_vae_memory_limit_gib": 4.0 if props.total_memory >= 40 * (1024**3) else 0.5,
-        "seedvr2_vae_max_tile_batch": 4 if cap >= (9, 0) else 2,
         "expandable_segments": "expandable_segments:true" in alloc_conf.lower(),
         "fx_graph_cache": os.environ.get("TORCHINDUCTOR_FX_GRAPH_CACHE") == "1",
     }
@@ -269,9 +265,7 @@ def format_gpu_acceleration_summary(profile: dict[str, Any]) -> str:
     return (
         f"{profile['name']} ({profile['arch']}, {profile['vram_gib']:.1f} GiB): "
         f"features=[{feature_text}] "
-        f"recommended={profile['recommended_quantization']} "
-        f"seedvr2_vae_mem={profile['seedvr2_vae_memory_limit_gib']:.1f}GiB "
-        f"seedvr2_tile_batch<={profile['seedvr2_vae_max_tile_batch']}"
+        f"recommended={profile['recommended_quantization']}"
     )
 
 
