@@ -45,11 +45,10 @@ export function NegativePromptSettings({
 }: NegativePromptSettingsProps) {
       const defaultNegGuard = selectedBackend?.default_negative_prompt ?? "";
       const negTrimmed = values.negativePrompt.trim();
+      // Match exactly what the toggle inserts and strips, so turning it off
+      // always takes effect.
       const guardEnabled = Boolean(
-        defaultNegGuard &&
-          (negTrimmed === defaultNegGuard ||
-            negTrimmed.toLowerCase().includes("severed hands") ||
-            negTrimmed.toLowerCase().includes("melted limbs")),
+        defaultNegGuard && negTrimmed.includes(defaultNegGuard),
       );
       const toggleNegGuard = (enabled: boolean) => {
         if (!defaultNegGuard) return;

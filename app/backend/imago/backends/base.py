@@ -449,8 +449,20 @@ class MemoryPlanningBackend(Protocol):
     ) -> MemoryReservation | None: ...
 
 
+def import_model_libraries() -> None:
+    """Finish importing transformers on the calling thread.
+
+    Its top-level module initializes lazily and is not safe to import from two
+    threads at once: the loser sees a partially initialized ``transformers``
+    and fails with "cannot import name ... (most likely due to a circular
+    import)". Call this before starting threads that may load models.
+    """
+    import transformers  # noqa: F401
+
+
 def prefetch(fn: Callable[[], object]) -> Callable[[], None]:
     """Run ``fn`` on a worker and return a waiter that re-raises its failure."""
+    import_model_libraries()
     failure: list[BaseException] = []
 
     def run() -> None:

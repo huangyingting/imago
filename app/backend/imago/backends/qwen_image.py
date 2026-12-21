@@ -562,9 +562,11 @@ class QwenImageRuntime:
                 init_latent=init_latent,
                 denoise=denoise,
             )
+            # decode_vae adds alpha whenever the decode is not fully opaque;
+            # a refine returns exactly the channels it was given.
             return self.decode_vae(
                 samples, preserve_alpha=(channels == 4), degrid=degrid
-            ).cpu()
+            )[..., : 4 if channels == 4 else 3].cpu()
 
         tile_h = min(full_h, (_REFINE_TILE_SIZE // 32) * 32)
         tile_w = min(full_w, (_REFINE_TILE_SIZE // 32) * 32)
@@ -608,7 +610,7 @@ class QwenImageRuntime:
                 )
                 decoded = self.decode_vae(
                     samples, preserve_alpha=(out_ch == 4), degrid=degrid
-                )[0].to(accum_device)
+                )[0][..., :out_ch].to(accum_device)
                 mask = _feather_mask(
                     tile_h, tile_w, top, left, full_h, full_w, _REFINE_TILE_OVERLAP
                 ).to(accum_device)

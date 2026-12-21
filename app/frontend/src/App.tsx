@@ -12,6 +12,7 @@ import { NotificationCenter } from "./components/NotificationCenter";
 import { QueuePanel } from "./components/QueuePanel";
 import { SideDrawer } from "./components/SideDrawer";
 import { StatusBar } from "./components/StatusBar";
+import { ViewLoadBoundary } from "./components/ViewLoadBoundary";
 import { useEventStream } from "./hooks/useEventStream";
 import { useNotifications } from "./hooks/useNotifications";
 import { usePolling } from "./hooks/usePolling";
@@ -477,25 +478,27 @@ export default function App() {
           onQueueEachLineChange={setQueueEachPromptLine}
         />
       )}
-      <Suspense fallback={<div className="view-loading" aria-busy="true" />}>
-        {view === "gallery" && (
-          <GalleryView
-            update={galleryUpdate}
-            onUpdateHandled={handleGalleryUpdateHandled}
-            focus={galleryFocus}
-            onFocusHandled={handleGalleryFocusHandled}
-            onRemix={handleRemix}
-            onNotify={notify}
-          />
-        )}
-        {view === "compare" && (
-          <CompareView
-            onNotify={notify}
-            focus={comparisonFocus}
-            onFocusHandled={handleComparisonFocusHandled}
-          />
-        )}
-      </Suspense>
+      <ViewLoadBoundary key={view}>
+        <Suspense fallback={<div className="view-loading" aria-busy="true" />}>
+          {view === "gallery" && (
+            <GalleryView
+              update={galleryUpdate}
+              onUpdateHandled={handleGalleryUpdateHandled}
+              focus={galleryFocus}
+              onFocusHandled={handleGalleryFocusHandled}
+              onRemix={handleRemix}
+              onNotify={notify}
+            />
+          )}
+          {view === "compare" && (
+            <CompareView
+              onNotify={notify}
+              focus={comparisonFocus}
+              onFocusHandled={handleComparisonFocusHandled}
+            />
+          )}
+        </Suspense>
+      </ViewLoadBoundary>
       <NotificationCenter
         notifications={notifications}
         onDismiss={dismiss}

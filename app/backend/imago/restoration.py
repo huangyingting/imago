@@ -12,6 +12,7 @@ from torch import Tensor
 
 from .color_space import lab_to_rgb, rgb_to_lab
 from .image_ops import tiled_upscale
+from .upscale import _model_dtype
 
 logger = logging.getLogger(__name__)
 
@@ -384,14 +385,17 @@ def apply(
     model.to(target)
     source = image.movedim(-1, 1).float().to(target)
     output_device = _stitch_device(image, target)
+    model_dtype = _model_dtype(model)
     current_tile = int(tile)
     while True:
         try:
             restored = tiled_upscale(
                 source,
                 lambda sample: model(
-                    sample.contiguous(memory_format=torch.channels_last)
-                ),
+                    sample.to(dtype=model_dtype).contiguous(
+                        memory_format=torch.channels_last
+                    )
+                ).float(),
                 tile_x=current_tile,
                 tile_y=current_tile,
                 overlap=min(int(overlap), current_tile - 1),
