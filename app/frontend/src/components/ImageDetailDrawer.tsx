@@ -325,6 +325,15 @@ export function ImageDetailDrawer({
           blendEnabled: false,
           modelUpscaleEnabled: false,
           negativePrompt: "",
+          // Remove background hides the finishing controls; none may run unseen.
+          ...(mode === "remove_background"
+            ? {
+                finalCleanup: false,
+                restorationMode: "off" as const,
+                tonalBalance: false,
+                dlss5Enabled: false,
+              }
+            : {}),
         },
         // The session's Style Reference cannot combine with an edit.
         styleReference: { enabled: false, references: [] },

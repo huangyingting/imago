@@ -7,7 +7,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
     fields: [
       "performanceMode", "accelerationMode", "variationMode", "mossWorkflow", "model", "decodeVae",
       "dimensions", "width", "height",
-      "steps", "seed", "sampler", "scheduler", "cfg", "editMode", "editSource", "editReferences", "editMask", "editStrength", "editResolution", "editUseSourceSize",
+      "steps", "seed", "sampler", "scheduler", "cfg", "promptStyle", "promptPrefix", "editMode", "editSource", "editReferences", "editMask", "editStrength", "editResolution", "editUseSourceSize",
     ],
   },
   { group: "style", id: "settings-style", fields: ["loras"] },

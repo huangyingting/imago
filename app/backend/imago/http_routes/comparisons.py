@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import replace
 from http import HTTPStatus
 from typing import Any
 
@@ -37,7 +38,9 @@ class ComparisonRoutes:
         try:
             limit = int(query.get("limit", 20))
             runs = self.comparisons.list_recent(limit)
-            options = self.api._comparison_options_for(self.job_config)
+            with self.api._defaults_lock:
+                snapshot = replace(self.job_config, loras=list(self.job_config.loras))
+            options = self.api._comparison_options_for(snapshot)
         except (InvalidComparisonRequest, ValueError) as exc:
             raise InvalidImageRequest(str(exc)) from exc
         except (OSError, sqlite3.DatabaseError):
