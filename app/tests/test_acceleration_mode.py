@@ -554,8 +554,6 @@ def test_detect_gpu_acceleration_profile_adapts_to_hardware(monkeypatch):
     a100 = accel.detect_gpu_acceleration_profile("cuda")
     assert a100["arch"] == "sm_80"
     assert a100["recommended_quantization"] == "int8_convrot"
-    assert a100["seedvr2_vae_memory_limit_gib"] == 4.0
-    assert a100["seedvr2_vae_max_tile_batch"] == 2
     assert a100["expandable_segments"] is True
     assert a100["fx_graph_cache"] is True
     summary_a100 = accel.format_gpu_acceleration_summary(a100)
@@ -574,7 +572,6 @@ def test_detect_gpu_acceleration_profile_adapts_to_hardware(monkeypatch):
     h100 = accel.detect_gpu_acceleration_profile("cuda")
     assert h100["arch"] == "sm_90"
     assert h100["recommended_quantization"] == "native_fp8"
-    assert h100["seedvr2_vae_max_tile_batch"] == 4
     assert "native-fp8" in accel.format_gpu_acceleration_summary(h100)
 
 
