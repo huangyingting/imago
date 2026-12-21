@@ -126,7 +126,8 @@ export interface LoraCollection {
 
 export interface TiledRedrawSettings {
   enabled: boolean;
-  model?: string | null;
+  model: string | null;
+  loras?: LoraSelection[];
   upscale_model: string;
   upscale_by: number;
   steps: number;
@@ -150,6 +151,7 @@ export interface SeedVR2Settings {
   max_resolution: number;
   color_correction: string;
   seed: number;
+  degrid: boolean;
 }
 
 export interface BlendSettings {
@@ -167,21 +169,21 @@ export interface EnhancementSettings {
   color_match: ColorMatchSettings;
   seedvr2: SeedVR2Settings;
   blend: BlendSettings;
-  model_upscale?: {
+  model_upscale: {
     enabled: boolean;
     model: string;
     resolution: number;
   };
-  dlss5?: {
+  dlss5: {
     enabled: boolean;
-    position?: string;
+    position: string;
     intensity: number;
-    style?: number;
-    tone?: number;
-    structure?: number;
-    skin?: number;
-    auto_mask?: boolean;
-    seed?: number | "generation";
+    style: number;
+    tone: number;
+    structure: number;
+    skin: number;
+    auto_mask: boolean;
+    seed: number | "generation";
   };
 }
 
@@ -208,6 +210,7 @@ export interface JobSubmitParams {
   steps?: number;
   model?: string;
   decode_vae?: string;
+  vae_degrid?: boolean;
   negative_prompt?: string;
   negative_guidance_strength?: number;
   negative_guidance_steps?: number;
@@ -220,6 +223,8 @@ export interface JobSubmitParams {
   restoration_mode?: RestorationMode;
   restoration_strength?: number;
   tonal_balance?: boolean;
+  prompt_style?: string;
+  prompt_prefix?: string;
   visual_relay_mode?: VisualRelayMode;
   visual_relay_source_prefix?: string;
   visual_relay_target_prefix?: string;
@@ -240,6 +245,16 @@ export interface StyleReferenceRequest {
   images: string[];
 }
 
+export interface JobEditRequest {
+  source: string;
+  mode: string;
+  mask?: string;
+  strength?: number;
+  references?: string[];
+  resolution?: number;
+  use_source_size?: boolean;
+}
+
 export interface JobSubmission {
   prompt: string;
   draft?: boolean;
@@ -252,7 +267,7 @@ export interface JobSubmission {
   };
   control?: ImageControlReference;
   style_reference?: StyleReferenceRequest;
-  edit?: { source: string; mode: string; mask?: string; strength?: number };
+  edit?: JobEditRequest;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -276,7 +291,7 @@ export interface JobRequest {
   };
   control?: ImageControlReference;
   style_reference?: StyleReferenceRequest;
-  edit?: { source: string; mode: string; mask?: string; strength?: number };
+  edit?: JobEditRequest;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -295,6 +310,7 @@ export interface EffectiveJob {
     steps: number;
     model: string;
     decode_vae?: string;
+    vae_degrid?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -307,6 +323,8 @@ export interface EffectiveJob {
     restoration_mode?: RestorationMode;
     restoration_strength?: number;
     tonal_balance: boolean;
+    prompt_style?: string;
+    prompt_prefix?: string;
     visual_relay_mode: VisualRelayMode;
     visual_relay_source_prefix?: string;
     visual_relay_target_prefix?: string;
@@ -370,6 +388,7 @@ export interface WorkflowOption {
   steps?: number | null;
   sampler?: string | null;
   scheduler?: string | null;
+  fixed_steps?: boolean;
 }
 
 export interface ModelComposerPolicy {
@@ -418,6 +437,11 @@ export interface RefineDefaults {
 export interface ModelBackend {
   id: string;
   family: string;
+  family_label?: string;
+  model_label?: string;
+  model_badge?: string;
+  latent_arch?: string;
+  decode_vaes?: string[];
   variant: string;
   display_name: string;
   tasks: string[];
@@ -428,6 +452,7 @@ export interface ModelBackend {
   schedulers: Scheduler[];
   default_steps: number;
   default_cfg: number;
+  default_negative_prompt?: string | null;
   refine_defaults?: RefineDefaults | null;
   minimum_cfg?: number | null;
   fixed_steps?: number | null;
@@ -435,10 +460,13 @@ export interface ModelBackend {
   default_sampler: Sampler;
   default_scheduler: Scheduler;
   composer?: ModelComposerPolicy;
+  max_references?: Record<string, number>;
+  output_alpha?: boolean;
   edit_modes?: string[];
   edit_mask?: boolean;
   edit_preserve_unedited?: boolean;
   render_stages?: string[];
+  lora_families?: string[];
   lora_formats: string[];
   sizes?: SizePresetOption[];
   resolution: {
@@ -448,11 +476,43 @@ export interface ModelBackend {
   };
 }
 
+export interface StudioWorkflowDefinition {
+  id: string;
+  label: string;
+  description: string;
+  canvas:
+    | "prompt"
+    | "multi-reference-prompt"
+    | "single-source-cutout"
+    | "identity-references"
+    | "guidance-references";
+  allowed_families: string[];
+  models: string[];
+  sections: string[];
+  edit_mode: string | null;
+  max_references: number;
+  prompt_optional: boolean;
+  supports_alpha: boolean;
+  forces_png: boolean;
+  supports_refine: boolean;
+  supports_finishing: boolean;
+}
+
 /** What this deployment can actually offer, read from its model library. */
+export interface PromptStyleOption {
+  id: string;
+  label: string;
+  group: string;
+  description: string;
+  prefix: string;
+}
+
 export interface ComposerOptions {
   sizes: SizePresetOption[];
   models: string[];
   model_backends?: Record<string, ModelBackend>;
+  workflows?: StudioWorkflowDefinition[];
+  prompt_styles?: PromptStyleOption[];
   program_preview?: boolean;
   decode_vaes?: string[];
   lora_collections: LoraCollection[];
@@ -556,6 +616,7 @@ export interface GenerationDefaults {
     steps: number;
     model: string;
     decode_vae?: string;
+    vae_degrid?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -568,6 +629,8 @@ export interface GenerationDefaults {
     restoration_mode?: RestorationMode;
     restoration_strength?: number;
     tonal_balance: boolean;
+    prompt_style?: string;
+    prompt_prefix?: string;
     visual_relay_mode: VisualRelayMode;
     visual_relay_source_prefix?: string;
     visual_relay_target_prefix?: string;
@@ -595,6 +658,7 @@ export interface RecipeSettings {
     steps: number;
     model: string;
     decode_vae?: string;
+    vae_degrid?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -607,6 +671,8 @@ export interface RecipeSettings {
     restoration_mode?: RestorationMode;
     restoration_strength?: number;
     tonal_balance: boolean;
+    prompt_style?: string;
+    prompt_prefix?: string;
     visual_relay_mode: VisualRelayMode;
     visual_relay_source_prefix?: string;
     visual_relay_target_prefix?: string;
@@ -622,6 +688,7 @@ export interface RecipeSettings {
 export interface RecipeDraft extends RecipeSettings {
   name: string;
   description: string;
+  workflow?: string;
 }
 
 export interface Recipe
@@ -695,10 +762,9 @@ export interface ImageRecord {
 export interface ImagesResponse {
   images: ImageRecord[];
   next_cursor: string | null;
-  /** Omitted by older servers. */
-  total?: number;
-  /** Marked images across the whole catalog; omitted by older servers. */
-  favorites?: number;
+  total: number;
+  /** Marked images across the whole catalog. */
+  favorites: number;
 }
 
 export interface ImageFilters {
@@ -723,46 +789,6 @@ export interface ImageDescriptionResponse {
     height: number;
   };
   model: string;
-}
-
-export type LabelVerdict = "defect" | "clean" | "skip";
-
-export interface LabelRecord {
-  path: string;
-  verdict: LabelVerdict;
-  note: string;
-  labelled_at: string;
-  thumbnail: string;
-}
-
-export interface LabelSummary {
-  defect: number;
-  clean: number;
-  skip: number;
-  total: number;
-}
-
-/** A batch image is a catalog record plus any verdict already recorded. */
-export interface LabelCandidate extends ImageRecord {
-  verdict: LabelVerdict | null;
-}
-
-export interface LabelBatchResponse {
-  images: LabelCandidate[];
-  remaining: number;
-  total: number;
-  summary: LabelSummary;
-}
-
-export interface LabelsResponse {
-  labels: LabelRecord[];
-  summary: LabelSummary;
-}
-
-export interface LabelSaveResponse {
-  saved: number;
-  captured: number;
-  summary: LabelSummary;
 }
 
 export type GenerationData = Record<string, unknown>;
@@ -1216,28 +1242,8 @@ export type ComparisonSubmission = ComparisonSubmissionBase & (
       seed_batches?: 1 | 2 | 3 | 4;
       strict_attribution?: boolean;
       template_id: string;
-    } & (
-      | {
-          configurations: ComparisonConfigurationSubmission[];
-          base_model?: never;
-          base_loras?: never;
-          target_model?: never;
-          target_loras?: never;
-        }
-      | {
-          configurations?: never;
-          base_model: string;
-          base_loras?: Array<{
-            id: string;
-            strength: number;
-          }>;
-          target_model?: string;
-          target_loras?: Array<{
-            id: string;
-            strength: number;
-          }>;
-        }
-    )
+      configurations: ComparisonConfigurationSubmission[];
+    }
   | {
       kind: "sweep";
       base_model: string;
@@ -1245,9 +1251,6 @@ export type ComparisonSubmission = ComparisonSubmissionBase & (
         id: string;
         strength: number;
       }>;
-      target_model?: never;
-      target_loras?: never;
-      configurations?: never;
       sweep_lora: string;
       prompt?: string;
       seed_batches: number;

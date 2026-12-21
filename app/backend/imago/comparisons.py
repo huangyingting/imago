@@ -8,6 +8,7 @@ import math
 import os
 import sqlite3
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -41,7 +42,6 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 COMPARISON_STORE_VERSION = 2
-READABLE_COMPARISON_STORE_VERSIONS = frozenset({1, 2})
 COMPARISON_REVIEW_VERSION = 1
 MAX_COMPARISON_RUNS = 200
 MAX_COMPARISON_NAME = 80
@@ -929,466 +929,8 @@ def _assign_review_pairs(
         }
 
 
-def _plan_unified_comparison(
-    value: dict[str, Any],
-    cfg: WorkflowConfig,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    kind = _text(value.get("kind"), "kind", 20)
-    shared_fields = {
-        "name",
-        "kind",
-        "base_model",
-        "base_loras",
-        "include_sensitive",
-        "sampling_profile",
-        "sampler",
-        "scheduler",
-        "width",
-        "height",
-        "steps",
-        "preview_fingerprint",
-    }
-    kind_fields = (
-        {
-            "configurations",
-            "target_model",
-            "target_loras",
-            "template_id",
-            "protocol",
-            "scenario_ids",
-            "seed_batches",
-            "strict_attribution",
-        }
-        if kind == "suite"
-        else {
-            "sweep_lora",
-            "sweep_mode",
-            "prompt",
-            "scenario_ids",
-            "strength_start",
-            "strength_end",
-            "strength_step",
-            "trigger_strength",
-            "trigger_word",
-            "seed_batches",
-        }
-    )
-    unknown = set(value) - shared_fields - kind_fields
-    if unknown:
-        raise InvalidComparisonRequest(
-            f"unknown comparison field: {sorted(unknown)[0]}"
-        )
-    include_sensitive = value.get("include_sensitive", False)
-    if not isinstance(include_sensitive, bool):
-        raise InvalidComparisonRequest("include_sensitive must be a boolean")
-
-    models = available_krea2_models(cfg.model_root)
-    published = {target["id"]: target for target in _lora_targets(cfg)}
-    raw_configurations = (
-        value.get("configurations")
-        if kind == "suite"
-        else None
-    )
-    suite_configurations: list[dict[str, Any]] = []
-    if raw_configurations is not None:
-        conflicting = {
-            "base_model",
-            "base_loras",
-            "target_model",
-            "target_loras",
-        } & set(value)
-        if conflicting:
-            raise InvalidComparisonRequest(
-                "configurations cannot be combined with legacy field "
-                f"{sorted(conflicting)[0]}"
-            )
-        if (
-            not isinstance(raw_configurations, list)
-            or not raw_configurations
-            or len(raw_configurations) > MAX_COMPARISON_CONFIGURATIONS
-        ):
-            raise InvalidComparisonRequest(
-                "configurations must contain between 1 and "
-                f"{MAX_COMPARISON_CONFIGURATIONS} configurations"
-            )
-        signatures: set[tuple[str, tuple[tuple[str, float], ...]]] = set()
-        for index, raw_configuration in enumerate(raw_configurations):
-            field = f"configurations[{index}]"
-            if not isinstance(raw_configuration, dict):
-                raise InvalidComparisonRequest(f"{field} must be an object")
-            unknown_configuration = set(raw_configuration) - {
-                "model",
-                "loras",
-            }
-            if unknown_configuration:
-                raise InvalidComparisonRequest(
-                    f"unknown {field} field: "
-                    f"{sorted(unknown_configuration)[0]}"
-                )
-            model = _text(
-                raw_configuration.get("model"),
-                f"{field}.model",
-                255,
-            )
-            if model not in models:
-                raise InvalidComparisonRequest(
-                    f"{field} model {model!r} is not installed"
-                )
-            stack = _fixed_lora_stack(
-                raw_configuration.get("loras"),
-                f"{field}.loras",
-                published,
-                include_sensitive=include_sensitive,
-            )
-            signature = (
-                model,
-                tuple(
-                    (target["id"], target["_fixed_strength"])
-                    for target in stack
-                ),
-            )
-            if signature in signatures:
-                raise InvalidComparisonRequest(
-                    "configurations must not contain duplicate configurations"
-                )
-            signatures.add(signature)
-            suite_configurations.append(
-                {
-                    "id": f"configuration-{chr(ord('a') + index)}",
-                    "model": model,
-                    "stack": stack,
-                }
-            )
-        base_model = suite_configurations[0]["model"]
-        base_stack = suite_configurations[0]["stack"]
-    else:
-        base_model = value.get("base_model", cfg.dit_model_name)
-        if base_model not in models:
-            raise InvalidComparisonRequest(
-                f"base model {base_model!r} is not installed"
-            )
-        base_stack = _fixed_lora_stack(
-            value.get("base_loras"),
-            "base_loras",
-            published,
-            include_sensitive=include_sensitive,
-        )
-
-    selected_scenarios: list[ScenarioSpec] = []
-    prompt_payload: dict[str, Any] | None = None
-    sweep_target: dict[str, Any] | None = None
-    sweep_strengths: list[float] = []
-    sweep_mode = "strength"
-    trigger_strength: float | None = None
-    trigger_word: str | None = None
-    seed_batches = 1
-    strict_attribution = False
-    target_model: str | None = None
-    target_stack: list[dict[str, Any]] = []
-    scenario_ids: list[str] | None = None
-    sweep_scenario: ScenarioSpec | None = None
-    if kind == "suite":
-        strict_attribution = value.get("strict_attribution", False)
-        if not isinstance(strict_attribution, bool):
-            raise InvalidComparisonRequest(
-                "strict_attribution must be a boolean"
-            )
-        template_id = value.get(
-            "template_id",
-            COMPARISON_TEMPLATE_PROFILE_IDS[0],
-        )
-        if template_id not in COMPARISON_TEMPLATE_PROFILE_IDS:
-            raise InvalidComparisonRequest(
-                f"unknown comparison template {template_id!r}"
-            )
-        profile = PROFILES[template_id]
-        protocol = value.get("protocol", "quick")
-        if protocol not in profile.budgets:
-            raise InvalidComparisonRequest(
-                "protocol is not available for the selected template"
-            )
-        if raw_configurations is None:
-            target_model = value.get("target_model", base_model)
-            if target_model not in models:
-                raise InvalidComparisonRequest(
-                    f"target model {target_model!r} is not installed"
-                )
-            target_stack = _fixed_lora_stack(
-                value.get("target_loras"),
-                "target_loras",
-                published,
-                include_sensitive=include_sensitive,
-            )
-            baseline_signature = (
-                base_model,
-                tuple(
-                    (target["id"], target["_fixed_strength"])
-                    for target in base_stack
-                ),
-            )
-            candidate_signature = (
-                target_model,
-                tuple(
-                    (target["id"], target["_fixed_strength"])
-                    for target in target_stack
-                ),
-            )
-            if baseline_signature == candidate_signature:
-                raise InvalidComparisonRequest(
-                    "baseline and candidate configurations must differ"
-                )
-            suite_configurations = [
-                {
-                    "id": "baseline",
-                    "model": base_model,
-                    "stack": base_stack,
-                },
-                {
-                    "id": "candidate",
-                    "model": target_model,
-                    "stack": target_stack,
-                },
-            ]
-        else:
-            target_model = (
-                suite_configurations[1]["model"]
-                if len(suite_configurations) > 1
-                else None
-            )
-            target_stack = (
-                suite_configurations[1]["stack"]
-                if len(suite_configurations) > 1
-                else []
-            )
-        if strict_attribution and len(suite_configurations) < 2:
-            raise InvalidComparisonRequest(
-                "strict_attribution requires at least two configurations"
-            )
-        raw_scenario_ids = value.get("scenario_ids")
-        if raw_scenario_ids is not None:
-            if (
-                not isinstance(raw_scenario_ids, list)
-                or not raw_scenario_ids
-                or len(raw_scenario_ids) > MAX_CUSTOM_PROMPTS
-                or any(not isinstance(item, str) for item in raw_scenario_ids)
-            ):
-                raise InvalidComparisonRequest(
-                    f"scenario_ids must contain between 1 and "
-                    f"{MAX_CUSTOM_PROMPTS} strings"
-                )
-            scenario_ids = raw_scenario_ids
-        try:
-            selected_scenarios, coverage = select_scenarios(
-                profile,
-                protocol,
-                include_sensitive=include_sensitive,
-                scenario_ids=scenario_ids,
-            )
-        except InvalidEvaluationPlan as exc:
-            raise InvalidComparisonRequest(str(exc)) from exc
-        seed_batches = _seed_batches(
-            value.get("seed_batches", 1),
-            maximum=MAX_SUITE_SEED_BATCHES,
-        )
-        coverage["axes"]["seed_batch"] = [
-            str(index + 1) for index in range(seed_batches)
-        ]
-        configuration_labels = [
-            _configuration_label(
-                configuration["model"],
-                configuration["stack"],
-            )
-            for configuration in suite_configurations
-        ]
-        name_default = (
-            f"{configuration_labels[0]} · template matrix"
-            if len(configuration_labels) == 1
-            else " vs ".join(configuration_labels)
-            if len(configuration_labels) <= 3
-            else (
-                f"{configuration_labels[0]} vs "
-                f"{len(configuration_labels) - 1} alternatives"
-            )
-        )
-    else:
-        profile = PROFILES["sweep.lora-strength@1"]
-        protocol = "quick"
-        sweep_mode = value.get("sweep_mode", "strength")
-        if (
-            not isinstance(sweep_mode, str)
-            or sweep_mode not in {"strength", "trigger-isolation"}
-        ):
-            raise InvalidComparisonRequest(
-                "sweep_mode must be strength or trigger-isolation"
-            )
-        sweep_lora_id = _text(
-            value.get("sweep_lora"),
-            "sweep_lora",
-            255,
-        )
-        sweep_target_source = published.get(sweep_lora_id)
-        if sweep_target_source is None:
-            raise InvalidComparisonRequest(
-                f"sweep LoRA {sweep_lora_id!r} is not published"
-            )
-        sweep_target = _fixed_lora_stack(
-            [
-                {
-                    "id": sweep_lora_id,
-                    "strength": _sweep_activation_strength(
-                        sweep_target_source,
-                    ),
-                }
-            ],
-            "sweep_lora",
-            published,
-            include_sensitive=include_sensitive,
-        )[0]
-        if any(target["id"] == sweep_lora_id for target in base_stack):
-            raise InvalidComparisonRequest(
-                "the swept LoRA must not also appear in the fixed stack"
-            )
-        seed_batches = _seed_batches(
-            value.get("seed_batches", 1),
-            maximum=MAX_SWEEP_BATCHES,
-        )
-        if sweep_mode == "strength":
-            if "trigger_strength" in value or "trigger_word" in value:
-                raise InvalidComparisonRequest(
-                    "trigger fields require sweep_mode=trigger-isolation"
-                )
-            sweep_strengths = _sweep_strength_schedule(value, sweep_target)
-        else:
-            if any(
-                field in value
-                for field in (
-                    "strength_start",
-                    "strength_end",
-                    "strength_step",
-                )
-            ):
-                raise InvalidComparisonRequest(
-                    "strength schedule fields cannot be used with "
-                    "trigger-isolation"
-                )
-            raw_strength = value.get(
-                "trigger_strength",
-                sweep_target["default_strength"],
-            )
-            if (
-                isinstance(raw_strength, bool)
-                or not isinstance(raw_strength, (int, float))
-                or not math.isfinite(raw_strength)
-            ):
-                raise InvalidComparisonRequest(
-                    "trigger_strength must be a finite number"
-                )
-            trigger_strength = float(raw_strength)
-            if (
-                trigger_strength == 0
-                or trigger_strength < float(sweep_target["min_strength"])
-                or trigger_strength > float(sweep_target["max_strength"])
-            ):
-                raise InvalidComparisonRequest(
-                    "trigger_strength is outside the published non-zero "
-                    f"range for {sweep_target['label']}"
-                )
-            available_triggers = sweep_target["trigger_words"]
-            if (
-                not available_triggers
-                or sweep_target["_evaluation_contract"]["trigger_strategy"]
-                == "none"
-            ):
-                raise InvalidComparisonRequest(
-                    f"{sweep_target['label']} has no trigger to isolate"
-                )
-            raw_trigger = value.get("trigger_word", available_triggers[0])
-            trigger_word = _text(raw_trigger, "trigger_word", 255)
-            if trigger_word not in available_triggers:
-                raise InvalidComparisonRequest(
-                    "trigger_word must be one of the swept LoRA's "
-                    "published triggers"
-                )
-            sweep_strengths = [0.0, trigger_strength]
-        raw_scenario_ids = value.get("scenario_ids")
-        raw_prompt = value.get("prompt")
-        if raw_scenario_ids is not None and raw_prompt is not None:
-            raise InvalidComparisonRequest(
-                "prompt and scenario_ids cannot be used together"
-            )
-        if raw_scenario_ids is not None:
-            if (
-                not isinstance(raw_scenario_ids, list)
-                or len(raw_scenario_ids) != 1
-                or not isinstance(raw_scenario_ids[0], str)
-            ):
-                raise InvalidComparisonRequest(
-                    "sweeps require exactly one scenario id"
-                )
-            scenario = SCENARIOS.get(raw_scenario_ids[0])
-            if scenario is None:
-                raise InvalidComparisonRequest(
-                    f"unknown scenario {raw_scenario_ids[0]!r}"
-                )
-            if scenario.sensitive and not include_sensitive:
-                raise InvalidComparisonRequest(
-                    f"scenario {scenario.scenario_id!r} requires "
-                    "include_sensitive=true"
-                )
-            prompt_payload = scenario_json(scenario)
-            scenario_ids = [scenario.scenario_id]
-            sweep_scenario = scenario
-        else:
-            prompt_payload = _custom_prompt_json(
-                _text(raw_prompt, "prompt", MAX_PROMPT_CHARS)
-            )
-        coverage = {
-            "axes": {
-                (
-                    "strength"
-                    if sweep_mode == "strength"
-                    else "trigger_state"
-                ): (
-                    [f"{strength:g}" for strength in sweep_strengths]
-                    if sweep_mode == "strength"
-                    else ["off", "on-no-trigger", "on-with-trigger"]
-                ),
-                "seed_batch": [
-                    str(index + 1) for index in range(seed_batches)
-                ],
-            },
-            "pair_count": 0,
-            "reasons": {},
-        }
-        name_default = (
-            f"{sweep_target['label']} · strength sweep"
-            if sweep_mode == "strength"
-            else f"{sweep_target['label']} · trigger isolation"
-        )
-
-    all_targets: list[dict[str, Any]] = []
-    configured_stacks = (
-        [
-            configuration["stack"]
-            for configuration in suite_configurations
-        ]
-        if kind == "suite"
-        else [base_stack, target_stack]
-    )
-    for stack in configured_stacks:
-        for target in stack:
-            if all(item["id"] != target["id"] for item in all_targets):
-                all_targets.append(target)
-    if sweep_target is not None:
-        all_targets.append(sweep_target)
-    if (
-        any(_target_requires_sensitive(target) for target in all_targets)
-        and not include_sensitive
-    ):
-        raise InvalidComparisonRequest(
-            "the selected LoRA configuration requires include_sensitive=true"
-        )
-
+def _resolve_comparison_sampling(kind: Any, profile: Any, sweep_target: Any, value: Any) -> tuple[str, str, str, Any, Any, Any, dict[str, Any]]:
+    """Sampling profile, sampler/scheduler, canvas, steps, and the shared job params."""
     sampling_profile = value.get("sampling_profile", "canonical")
     if sampling_profile not in SAMPLING_PROFILES:
         raise InvalidComparisonRequest(
@@ -1439,32 +981,568 @@ def _plan_unified_comparison(
         "cfg": 1,
         "anatomy_review": False,
     }
-    try:
-        JobParameters.from_json(
+    return sampling_profile, sampler, scheduler, width, height, steps, common_params
+
+
+@dataclass(frozen=True)
+class _ComparisonSelection:
+    """What a comparison request selects, before cases are planned."""
+
+    kind: str
+    include_sensitive: bool
+    suite_configurations: list[dict[str, Any]]
+    base_model: str
+    base_stack: list[dict[str, Any]]
+    selected_scenarios: list[ScenarioSpec]
+    prompt_payload: dict[str, Any] | None
+    sweep_target: dict[str, Any] | None
+    sweep_strengths: list[float]
+    sweep_mode: str
+    trigger_strength: float | None
+    trigger_word: str | None
+    seed_batches: int
+    strict_attribution: bool
+    target_model: str | None
+    target_stack: list[dict[str, Any]]
+    scenario_ids: list[str] | None
+    sweep_scenario: ScenarioSpec | None
+    coverage: dict[str, Any]
+    profile: Any
+    protocol: str
+    name_default: str
+    all_targets: list[dict[str, Any]]
+
+
+def _parse_comparison_selection(
+    value: dict[str, Any],
+    cfg: WorkflowConfig,
+) -> _ComparisonSelection:
+    """Validate a comparison request and resolve what it compares: models,
+    LoRA stacks, sweep or suite configurations, scenarios, and protocol."""
+    kind = _text(value.get("kind"), "kind", 20)
+    shared_fields = {
+        "name",
+        "kind",
+        "include_sensitive",
+        "sampling_profile",
+        "sampler",
+        "scheduler",
+        "width",
+        "height",
+        "steps",
+        "preview_fingerprint",
+    }
+    kind_fields = (
+        {
+            "configurations",
+            "template_id",
+            "protocol",
+            "scenario_ids",
+            "seed_batches",
+            "strict_attribution",
+        }
+        if kind == "suite"
+        else {
+            "base_model",
+            "base_loras",
+            "sweep_lora",
+            "sweep_mode",
+            "prompt",
+            "scenario_ids",
+            "strength_start",
+            "strength_end",
+            "strength_step",
+            "trigger_strength",
+            "trigger_word",
+            "seed_batches",
+        }
+    )
+    unknown = set(value) - shared_fields - kind_fields
+    if unknown:
+        raise InvalidComparisonRequest(
+            f"unknown comparison field: {sorted(unknown)[0]}"
+        )
+    include_sensitive = value.get("include_sensitive", False)
+    if not isinstance(include_sensitive, bool):
+        raise InvalidComparisonRequest("include_sensitive must be a boolean")
+
+    models = available_krea2_models(cfg.model_root)
+    published = {target["id"]: target for target in _lora_targets(cfg)}
+    if kind == "suite":
+        suite_configurations = _explicit_configurations(
+            value.get("configurations"),
+            models,
+            published,
+            include_sensitive=include_sensitive,
+        )
+        base_model = suite_configurations[0]["model"]
+        base_stack = suite_configurations[0]["stack"]
+    else:
+        suite_configurations = []
+        base_model = value.get("base_model", cfg.dit_model_name)
+        if base_model not in models:
+            raise InvalidComparisonRequest(
+                f"base model {base_model!r} is not installed"
+            )
+        base_stack = _fixed_lora_stack(
+            value.get("base_loras"),
+            "base_loras",
+            published,
+            include_sensitive=include_sensitive,
+        )
+
+    fields: dict[str, Any] = {
+        "suite_configurations": suite_configurations,
+        "selected_scenarios": [],
+        "prompt_payload": None,
+        "sweep_target": None,
+        "sweep_strengths": [],
+        "sweep_mode": "strength",
+        "trigger_strength": None,
+        "trigger_word": None,
+        "seed_batches": 1,
+        "strict_attribution": False,
+        "target_model": None,
+        "target_stack": [],
+        "scenario_ids": None,
+        "sweep_scenario": None,
+    }
+    if kind == "suite":
+        fields.update(
+            _suite_selection(
+                value,
+                include_sensitive=include_sensitive,
+                suite_configurations=suite_configurations,
+            )
+        )
+    else:
+        fields.update(
+            _sweep_selection(
+                value,
+                published,
+                include_sensitive=include_sensitive,
+                base_stack=base_stack,
+            )
+        )
+    suite_configurations = fields["suite_configurations"]
+    target_stack = fields["target_stack"]
+    sweep_target = fields["sweep_target"]
+    all_targets: list[dict[str, Any]] = []
+    configured_stacks = (
+        [
+            configuration["stack"]
+            for configuration in suite_configurations
+        ]
+        if kind == "suite"
+        else [base_stack, target_stack]
+    )
+    for stack in configured_stacks:
+        for target in stack:
+            if all(item["id"] != target["id"] for item in all_targets):
+                all_targets.append(target)
+    if sweep_target is not None:
+        all_targets.append(sweep_target)
+    if (
+        any(_target_requires_sensitive(target) for target in all_targets)
+        and not include_sensitive
+    ):
+        raise InvalidComparisonRequest(
+            "the selected LoRA configuration requires include_sensitive=true"
+        )
+    return _ComparisonSelection(
+        kind=kind,
+        include_sensitive=include_sensitive,
+        base_model=base_model,
+        base_stack=base_stack,
+        all_targets=all_targets,
+        **fields,
+    )
+
+
+def _explicit_configurations(
+    raw_configurations: Any,
+    models: Any,
+    published: dict[str, dict[str, Any]],
+    *,
+    include_sensitive: bool,
+) -> list[dict[str, Any]]:
+    """Validate a suite's explicit ``configurations`` list (configuration A first)."""
+    suite_configurations: list[dict[str, Any]] = []
+    if (
+        not isinstance(raw_configurations, list)
+        or not raw_configurations
+        or len(raw_configurations) > MAX_COMPARISON_CONFIGURATIONS
+    ):
+        raise InvalidComparisonRequest(
+            "configurations must contain between 1 and "
+            f"{MAX_COMPARISON_CONFIGURATIONS} configurations"
+        )
+    signatures: set[tuple[str, tuple[tuple[str, float], ...]]] = set()
+    for index, raw_configuration in enumerate(raw_configurations):
+        field = f"configurations[{index}]"
+        if not isinstance(raw_configuration, dict):
+            raise InvalidComparisonRequest(f"{field} must be an object")
+        unknown_configuration = set(raw_configuration) - {
+            "model",
+            "loras",
+        }
+        if unknown_configuration:
+            raise InvalidComparisonRequest(
+                f"unknown {field} field: "
+                f"{sorted(unknown_configuration)[0]}"
+            )
+        model = _text(
+            raw_configuration.get("model"),
+            f"{field}.model",
+            255,
+        )
+        if model not in models:
+            raise InvalidComparisonRequest(
+                f"{field} model {model!r} is not installed"
+            )
+        stack = _fixed_lora_stack(
+            raw_configuration.get("loras"),
+            f"{field}.loras",
+            published,
+            include_sensitive=include_sensitive,
+        )
+        signature = (
+            model,
+            tuple(
+                (target["id"], target["_fixed_strength"])
+                for target in stack
+            ),
+        )
+        if signature in signatures:
+            raise InvalidComparisonRequest(
+                "configurations must not contain duplicate configurations"
+            )
+        signatures.add(signature)
+        suite_configurations.append(
             {
-                **common_params,
-                "seed": 0,
-                "model": base_model,
-                "sampler": sampler,
-                "scheduler": scheduler,
-                "loras": [],
+                "id": f"configuration-{chr(ord('a') + index)}",
+                "model": model,
+                "stack": stack,
             }
         )
-    except InvalidJobRequest as exc:
-        raise InvalidComparisonRequest(str(exc)) from exc
+    return suite_configurations
 
-    name = (
-        name_default
-        if value.get("name") is None
-        else _text(value["name"], "name", MAX_COMPARISON_NAME)
+
+def _suite_selection(
+    value: dict[str, Any],
+    *,
+    include_sensitive: bool,
+    suite_configurations: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Selection fields of a template-matrix suite: configurations, template
+    scenarios, and seed batches."""
+    scenario_ids: list[str] | None = None
+    strict_attribution = value.get("strict_attribution", False)
+    if not isinstance(strict_attribution, bool):
+        raise InvalidComparisonRequest(
+            "strict_attribution must be a boolean"
+        )
+    template_id = value.get(
+        "template_id",
+        COMPARISON_TEMPLATE_PROFILE_IDS[0],
     )
-    run_id = uuid.uuid4().hex
-    created_at = _now()
-    pairs = (
-        ((sampler, scheduler),)
-        if sampling_profile == "canonical"
-        else SAMPLING_PROFILES["robustness"]
+    if template_id not in COMPARISON_TEMPLATE_PROFILE_IDS:
+        raise InvalidComparisonRequest(
+            f"unknown comparison template {template_id!r}"
+        )
+    profile = PROFILES[template_id]
+    protocol = value.get("protocol", "quick")
+    if protocol not in profile.budgets:
+        raise InvalidComparisonRequest(
+            "protocol is not available for the selected template"
+        )
+    target_model = (
+        suite_configurations[1]["model"]
+        if len(suite_configurations) > 1
+        else None
     )
+    target_stack = (
+        suite_configurations[1]["stack"]
+        if len(suite_configurations) > 1
+        else []
+    )
+    if strict_attribution and len(suite_configurations) < 2:
+        raise InvalidComparisonRequest(
+            "strict_attribution requires at least two configurations"
+        )
+    raw_scenario_ids = value.get("scenario_ids")
+    if raw_scenario_ids is not None:
+        if (
+            not isinstance(raw_scenario_ids, list)
+            or not raw_scenario_ids
+            or len(raw_scenario_ids) > MAX_CUSTOM_PROMPTS
+            or any(not isinstance(item, str) for item in raw_scenario_ids)
+        ):
+            raise InvalidComparisonRequest(
+                f"scenario_ids must contain between 1 and "
+                f"{MAX_CUSTOM_PROMPTS} strings"
+            )
+        scenario_ids = raw_scenario_ids
+    try:
+        selected_scenarios, coverage = select_scenarios(
+            profile,
+            protocol,
+            include_sensitive=include_sensitive,
+            scenario_ids=scenario_ids,
+        )
+    except InvalidEvaluationPlan as exc:
+        raise InvalidComparisonRequest(str(exc)) from exc
+    seed_batches = _seed_batches(
+        value.get("seed_batches", 1),
+        maximum=MAX_SUITE_SEED_BATCHES,
+    )
+    coverage["axes"]["seed_batch"] = [
+        str(index + 1) for index in range(seed_batches)
+    ]
+    configuration_labels = [
+        _configuration_label(
+            configuration["model"],
+            configuration["stack"],
+        )
+        for configuration in suite_configurations
+    ]
+    name_default = (
+        f"{configuration_labels[0]} · template matrix"
+        if len(configuration_labels) == 1
+        else " vs ".join(configuration_labels)
+        if len(configuration_labels) <= 3
+        else (
+            f"{configuration_labels[0]} vs "
+            f"{len(configuration_labels) - 1} alternatives"
+        )
+    )
+    return {
+        "strict_attribution": strict_attribution,
+        "profile": profile,
+        "protocol": protocol,
+        "target_model": target_model,
+        "target_stack": target_stack,
+        "scenario_ids": scenario_ids,
+        "selected_scenarios": selected_scenarios,
+        "coverage": coverage,
+        "seed_batches": seed_batches,
+        "name_default": name_default,
+    }
+
+
+def _sweep_selection(
+    value: dict[str, Any],
+    published: dict[str, dict[str, Any]],
+    *,
+    include_sensitive: bool,
+    base_stack: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Selection fields of a single-LoRA sweep: strength schedule or trigger
+    isolation, over one prompt or scenario."""
+    trigger_strength: float | None = None
+    trigger_word: str | None = None
+    profile = PROFILES["sweep.lora-strength@1"]
+    protocol = "quick"
+    sweep_mode = value.get("sweep_mode", "strength")
+    if (
+        not isinstance(sweep_mode, str)
+        or sweep_mode not in {"strength", "trigger-isolation"}
+    ):
+        raise InvalidComparisonRequest(
+            "sweep_mode must be strength or trigger-isolation"
+        )
+    sweep_lora_id = _text(
+        value.get("sweep_lora"),
+        "sweep_lora",
+        255,
+    )
+    sweep_target_source = published.get(sweep_lora_id)
+    if sweep_target_source is None:
+        raise InvalidComparisonRequest(
+            f"sweep LoRA {sweep_lora_id!r} is not published"
+        )
+    sweep_target = _fixed_lora_stack(
+        [
+            {
+                "id": sweep_lora_id,
+                "strength": _sweep_activation_strength(
+                    sweep_target_source,
+                ),
+            }
+        ],
+        "sweep_lora",
+        published,
+        include_sensitive=include_sensitive,
+    )[0]
+    if any(target["id"] == sweep_lora_id for target in base_stack):
+        raise InvalidComparisonRequest(
+            "the swept LoRA must not also appear in the fixed stack"
+        )
+    seed_batches = _seed_batches(
+        value.get("seed_batches", 1),
+        maximum=MAX_SWEEP_BATCHES,
+    )
+    if sweep_mode == "strength":
+        if "trigger_strength" in value or "trigger_word" in value:
+            raise InvalidComparisonRequest(
+                "trigger fields require sweep_mode=trigger-isolation"
+            )
+        sweep_strengths = _sweep_strength_schedule(value, sweep_target)
+    else:
+        trigger_strength, trigger_word = _trigger_isolation(value, sweep_target)
+        sweep_strengths = [0.0, trigger_strength]
+    prompt_payload, scenario_ids, sweep_scenario = _sweep_prompt(
+        value,
+        include_sensitive=include_sensitive,
+    )
+    coverage = {
+        "axes": {
+            (
+                "strength"
+                if sweep_mode == "strength"
+                else "trigger_state"
+            ): (
+                [f"{strength:g}" for strength in sweep_strengths]
+                if sweep_mode == "strength"
+                else ["off", "on-no-trigger", "on-with-trigger"]
+            ),
+            "seed_batch": [
+                str(index + 1) for index in range(seed_batches)
+            ],
+        },
+        "pair_count": 0,
+        "reasons": {},
+    }
+    name_default = (
+        f"{sweep_target['label']} · strength sweep"
+        if sweep_mode == "strength"
+        else f"{sweep_target['label']} · trigger isolation"
+    )
+    return {
+        "profile": profile,
+        "protocol": protocol,
+        "sweep_mode": sweep_mode,
+        "sweep_target": sweep_target,
+        "seed_batches": seed_batches,
+        "sweep_strengths": sweep_strengths,
+        "trigger_strength": trigger_strength,
+        "trigger_word": trigger_word,
+        "prompt_payload": prompt_payload,
+        "scenario_ids": scenario_ids,
+        "sweep_scenario": sweep_scenario,
+        "coverage": coverage,
+        "name_default": name_default,
+    }
+
+
+def _trigger_isolation(
+    value: dict[str, Any],
+    sweep_target: dict[str, Any],
+) -> tuple[float, str]:
+    """The fixed strength and trigger word a trigger-isolation sweep toggles."""
+    if any(
+        field in value
+        for field in (
+            "strength_start",
+            "strength_end",
+            "strength_step",
+        )
+    ):
+        raise InvalidComparisonRequest(
+            "strength schedule fields cannot be used with "
+            "trigger-isolation"
+        )
+    raw_strength = value.get(
+        "trigger_strength",
+        sweep_target["default_strength"],
+    )
+    if (
+        isinstance(raw_strength, bool)
+        or not isinstance(raw_strength, (int, float))
+        or not math.isfinite(raw_strength)
+    ):
+        raise InvalidComparisonRequest(
+            "trigger_strength must be a finite number"
+        )
+    trigger_strength = float(raw_strength)
+    if (
+        trigger_strength == 0
+        or trigger_strength < float(sweep_target["min_strength"])
+        or trigger_strength > float(sweep_target["max_strength"])
+    ):
+        raise InvalidComparisonRequest(
+            "trigger_strength is outside the published non-zero "
+            f"range for {sweep_target['label']}"
+        )
+    available_triggers = sweep_target["trigger_words"]
+    if (
+        not available_triggers
+        or sweep_target["_evaluation_contract"]["trigger_strategy"]
+        == "none"
+    ):
+        raise InvalidComparisonRequest(
+            f"{sweep_target['label']} has no trigger to isolate"
+        )
+    raw_trigger = value.get("trigger_word", available_triggers[0])
+    trigger_word = _text(raw_trigger, "trigger_word", 255)
+    if trigger_word not in available_triggers:
+        raise InvalidComparisonRequest(
+            "trigger_word must be one of the swept LoRA's "
+            "published triggers"
+        )
+    return trigger_strength, trigger_word
+
+
+def _sweep_prompt(
+    value: dict[str, Any],
+    *,
+    include_sensitive: bool,
+) -> tuple[dict[str, Any], list[str] | None, ScenarioSpec | None]:
+    """A sweep renders one custom prompt or exactly one published scenario."""
+    scenario_ids: list[str] | None = None
+    sweep_scenario: ScenarioSpec | None = None
+    raw_scenario_ids = value.get("scenario_ids")
+    raw_prompt = value.get("prompt")
+    if raw_scenario_ids is not None and raw_prompt is not None:
+        raise InvalidComparisonRequest(
+            "prompt and scenario_ids cannot be used together"
+        )
+    if raw_scenario_ids is not None:
+        if (
+            not isinstance(raw_scenario_ids, list)
+            or len(raw_scenario_ids) != 1
+            or not isinstance(raw_scenario_ids[0], str)
+        ):
+            raise InvalidComparisonRequest(
+                "sweeps require exactly one scenario id"
+            )
+        scenario = SCENARIOS.get(raw_scenario_ids[0])
+        if scenario is None:
+            raise InvalidComparisonRequest(
+                f"unknown scenario {raw_scenario_ids[0]!r}"
+            )
+        if scenario.sensitive and not include_sensitive:
+            raise InvalidComparisonRequest(
+                f"scenario {scenario.scenario_id!r} requires "
+                "include_sensitive=true"
+            )
+        prompt_payload = scenario_json(scenario)
+        scenario_ids = [scenario.scenario_id]
+        sweep_scenario = scenario
+    else:
+        prompt_payload = _custom_prompt_json(
+            _text(raw_prompt, "prompt", MAX_PROMPT_CHARS)
+        )
+    return prompt_payload, scenario_ids, sweep_scenario
+
+
+def _plan_comparison_cases(
+    common_params: dict[str, Any],
+    pairs: Any,
+    run_id: str,
+    selection: _ComparisonSelection,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Expand the selection into review cases and the job requests that render them."""
     cases: list[dict[str, Any]] = []
     requests: list[dict[str, Any]] = []
     case_sources: list[
@@ -1476,23 +1554,23 @@ def _plan_unified_comparison(
             int,
         ]
     ]
-    if kind == "suite":
+    if selection.kind == "suite":
         case_sources = [
             (
                 scenario_json(scenario),
-                scenario_index + batch_index * len(selected_scenarios),
+                scenario_index + batch_index * len(selection.selected_scenarios),
                 scenario,
                 scenario_index,
                 batch_index,
             )
-            for batch_index in range(seed_batches)
-            for scenario_index, scenario in enumerate(selected_scenarios)
+            for batch_index in range(selection.seed_batches)
+            for scenario_index, scenario in enumerate(selection.selected_scenarios)
         ]
     else:
-        assert prompt_payload is not None
+        assert selection.prompt_payload is not None
         case_sources = [
-            (dict(prompt_payload), index, sweep_scenario, 0, index)
-            for index in range(seed_batches)
+            (dict(selection.prompt_payload), index, selection.sweep_scenario, 0, index)
+            for index in range(selection.seed_batches)
         ]
 
     for case_index, (
@@ -1502,26 +1580,26 @@ def _plan_unified_comparison(
         scenario_index,
         batch_index,
     ) in enumerate(case_sources):
-        trigger_index = scenario_index if kind == "suite" else 0
+        trigger_index = scenario_index if selection.kind == "suite" else 0
         triggers_by_target = {
             target["id"]: _target_triggers(target, trigger_index)
-            for target in all_targets
+            for target in selection.all_targets
         }
         prompt = _prompt_with_required_concepts(
             prompt,
-            all_targets,
+            selection.all_targets,
             scenario=scenario,
         )
         base_prompt = prompt["prompt"]
         common_targets = (
             [
                 target
-                for target in all_targets
-                if target["id"] != sweep_target["id"]
+                for target in selection.all_targets
+                if target["id"] != selection.sweep_target["id"]
             ]
-            if sweep_mode == "trigger-isolation"
-            and sweep_target is not None
-            else all_targets
+            if selection.sweep_mode == "trigger-isolation"
+            and selection.sweep_target is not None
+            else selection.all_targets
         )
         flat_triggers = list(
             dict.fromkeys(
@@ -1541,7 +1619,7 @@ def _plan_unified_comparison(
         ]
         seed = stable_seed(seed_index)
         case_sampler, case_scheduler = pairs[seed_index % len(pairs)]
-        if kind == "suite":
+        if selection.kind == "suite":
             assert scenario is not None
             specs = [
                 {
@@ -1553,7 +1631,7 @@ def _plan_unified_comparison(
                     "model": configuration["model"],
                     "stack": configuration["stack"],
                 }
-                for configuration in suite_configurations
+                for configuration in selection.suite_configurations
             ]
             base_case_id = (
                 f"{scenario_index + 1:02d}-{scenario.scenario_id}"
@@ -1564,11 +1642,11 @@ def _plan_unified_comparison(
                 else f"{base_case_id}-seed-{batch_index + 1:02d}"
             )
         else:
-            assert sweep_target is not None
-            if sweep_mode == "strength":
+            assert selection.sweep_target is not None
+            if selection.sweep_mode == "strength":
                 specs = []
-                for strength in sweep_strengths:
-                    sweep_member = dict(sweep_target)
+                for strength in selection.sweep_strengths:
+                    sweep_member = dict(selection.sweep_target)
                     sweep_member["_fixed_strength"] = strength
                     specs.append(
                         {
@@ -1580,50 +1658,50 @@ def _plan_unified_comparison(
                             "label": (
                                 "LoRA off"
                                 if strength == 0
-                                else f"{sweep_target['label']} · {strength:g}"
+                                else f"{selection.sweep_target['label']} · {strength:g}"
                             ),
-                            "model": base_model,
+                            "model": selection.base_model,
                             "stack": (
-                                list(base_stack)
+                                list(selection.base_stack)
                                 if strength == 0
-                                else [*base_stack, sweep_member]
+                                else [*selection.base_stack, sweep_member]
                             ),
                         }
                     )
             else:
-                assert trigger_strength is not None
-                assert trigger_word is not None
-                if trigger_word.casefold() in prompt["prompt"].casefold():
+                assert selection.trigger_strength is not None
+                assert selection.trigger_word is not None
+                if selection.trigger_word.casefold() in prompt["prompt"].casefold():
                     raise InvalidComparisonRequest(
                         "the selected prompt or fixed LoRA triggers already "
                         "contain the isolated trigger"
                     )
-                sweep_member = dict(sweep_target)
-                sweep_member["_fixed_strength"] = trigger_strength
+                sweep_member = dict(selection.sweep_target)
+                sweep_member["_fixed_strength"] = selection.trigger_strength
                 with_trigger = _prepend_triggers(
                     prompt["prompt"],
-                    [trigger_word],
+                    [selection.trigger_word],
                 )
                 specs = [
                     {
                         "id": "lora-off",
                         "label": "LoRA off",
-                        "model": base_model,
-                        "stack": list(base_stack),
+                        "model": selection.base_model,
+                        "stack": list(selection.base_stack),
                         "prompt": prompt["prompt"],
                     },
                     {
                         "id": "lora-on-no-trigger",
                         "label": "LoRA on · no trigger",
-                        "model": base_model,
-                        "stack": [*base_stack, sweep_member],
+                        "model": selection.base_model,
+                        "stack": [*selection.base_stack, sweep_member],
                         "prompt": prompt["prompt"],
                     },
                     {
                         "id": "lora-on-with-trigger",
                         "label": "LoRA on · with trigger",
-                        "model": base_model,
-                        "stack": [*base_stack, sweep_member],
+                        "model": selection.base_model,
+                        "stack": [*selection.base_stack, sweep_member],
                         "prompt": with_trigger,
                     },
                 ]
@@ -1648,13 +1726,13 @@ def _plan_unified_comparison(
                         )
                     )
                     or (
-                        sweep_mode == "trigger-isolation"
+                        selection.sweep_mode == "trigger-isolation"
                         and spec["id"] in {
                             "lora-on-no-trigger",
                             "lora-on-with-trigger",
                         }
-                        and sweep_target is not None
-                        and target["id"] == sweep_target["id"]
+                        and selection.sweep_target is not None
+                        and target["id"] == selection.sweep_target["id"]
                     )
                 )
             ]
@@ -1703,7 +1781,7 @@ def _plan_unified_comparison(
                 "purpose": prompt["purpose"],
                 "purpose_zh": prompt["purpose_zh"],
                 "checks": prompt["checks"],
-                "coverage_reason": coverage["reasons"].get(
+                "coverage_reason": selection.coverage["reasons"].get(
                     prompt["id"],
                     [],
                 ),
@@ -1714,12 +1792,12 @@ def _plan_unified_comparison(
                 **(
                     {
                         "isolation_trigger": {
-                            "lora_id": sweep_target["id"],
-                            "trigger": trigger_word,
+                            "lora_id": selection.sweep_target["id"],
+                            "trigger": selection.trigger_word,
                         }
                     }
-                    if sweep_mode == "trigger-isolation"
-                    and sweep_target is not None
+                    if selection.sweep_mode == "trigger-isolation"
+                    and selection.sweep_target is not None
                     else {}
                 ),
                 "seed": seed,
@@ -1736,6 +1814,132 @@ def _plan_unified_comparison(
                 "variants": variants,
             }
         )
+    return cases, requests
+
+
+def _comparison_differences(
+    selection: _ComparisonSelection,
+    configuration_payloads: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
+    """How each alternative differs from configuration A, plus attribution warnings."""
+    differences: list[dict[str, Any]] = []
+    if selection.kind == "suite":
+        for configuration, configuration_payload in zip(
+            selection.suite_configurations[1:],
+            configuration_payloads[1:],
+            strict=True,
+        ):
+            differences.append(
+                {
+                    "configuration_id": configuration["id"],
+                    "configuration_label": configuration_payload["label"],
+                    **_configuration_difference(
+                        selection.base_model,
+                        selection.base_stack,
+                        configuration["model"],
+                        configuration["stack"],
+                    ),
+                }
+            )
+        difference = (
+            {
+                "status": "none",
+                "count": 0,
+                "variables": [],
+            }
+            if not differences
+            else {
+                key: differences[0][key]
+                for key in ("status", "count", "variables")
+            }
+        )
+        if selection.strict_attribution and any(
+            item["count"] != 1 for item in differences
+        ):
+            raise InvalidComparisonRequest(
+                "strict_attribution requires exactly one pixel-affecting "
+                "configuration difference for every alternative"
+            )
+    elif selection.sweep_mode == "trigger-isolation":
+        difference = {
+            "status": "single",
+            "count": 1,
+            "variables": [
+                {
+                    "kind": "trigger-isolation",
+                    "label": "LoRA trigger",
+                    "lora_id": selection.sweep_target["id"],
+                    "trigger": selection.trigger_word,
+                },
+            ],
+        }
+    else:
+        difference = {
+            "status": "single",
+            "count": 1,
+            "variables": [
+                {
+                    "kind": "lora-strength",
+                    "label": "LoRA strength",
+                    "lora_id": selection.sweep_target["id"],
+                }
+            ],
+        }
+    warnings = (
+        [
+            {
+                "code": "multiple_pixel_variables",
+                "message": (
+                    "one or more alternatives change more than one "
+                    "pixel-affecting configuration variable from "
+                    "configuration A"
+                ),
+            }
+        ]
+        if any(item["status"] == "multiple" for item in differences)
+        or (
+            selection.kind != "suite"
+            and difference["status"] == "multiple"
+        )
+        else []
+    )
+    return differences, difference, warnings
+
+
+def _plan_unified_comparison(
+    value: dict[str, Any],
+    cfg: WorkflowConfig,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    selection = _parse_comparison_selection(value, cfg)
+
+    sampling_profile, sampler, scheduler, width, height, steps, common_params = _resolve_comparison_sampling(selection.kind, selection.profile, selection.sweep_target, value)
+    try:
+        JobParameters.from_json(
+            {
+                **common_params,
+                "seed": 0,
+                "model": selection.base_model,
+                "sampler": sampler,
+                "scheduler": scheduler,
+                "loras": [],
+            }
+        )
+    except InvalidJobRequest as exc:
+        raise InvalidComparisonRequest(str(exc)) from exc
+
+    name = (
+        selection.name_default
+        if value.get("name") is None
+        else _text(value["name"], "name", MAX_COMPARISON_NAME)
+    )
+    run_id = uuid.uuid4().hex
+    created_at = _now()
+    pairs = (
+        ((sampler, scheduler),)
+        if sampling_profile == "canonical"
+        else SAMPLING_PROFILES["robustness"]
+    )
+    cases, requests = _plan_comparison_cases(common_params, pairs, run_id, selection)
 
     render_count = sum(len(case["variants"]) for case in cases)
     pixel_count = _enforce_resource_limits(
@@ -1757,125 +1961,45 @@ def _plan_unified_comparison(
                     for target in configuration["stack"]
                 ],
             }
-            for configuration in suite_configurations
+            for configuration in selection.suite_configurations
         ]
-        if kind == "suite"
+        if selection.kind == "suite"
         else []
     )
     base_payloads = (
         configuration_payloads[0]["loras"]
-        if kind == "suite"
+        if selection.kind == "suite"
         else [
             _target_payload(target, [target["_fixed_strength"]])
-            for target in base_stack
+            for target in selection.base_stack
         ]
     )
     target_payloads = (
         configuration_payloads[1]["loras"]
-        if kind == "suite" and len(configuration_payloads) > 1
+        if selection.kind == "suite" and len(configuration_payloads) > 1
         else []
-        if kind == "suite"
-        else [_target_payload(sweep_target, sweep_strengths[1:])]
+        if selection.kind == "suite"
+        else [_target_payload(selection.sweep_target, selection.sweep_strengths[1:])]
     )
-    differences: list[dict[str, Any]] = []
-    if kind == "suite":
-        for configuration, configuration_payload in zip(
-            suite_configurations[1:],
-            configuration_payloads[1:],
-            strict=True,
-        ):
-            differences.append(
-                {
-                    "configuration_id": configuration["id"],
-                    "configuration_label": configuration_payload["label"],
-                    **_configuration_difference(
-                        base_model,
-                        base_stack,
-                        configuration["model"],
-                        configuration["stack"],
-                    ),
-                }
-            )
-        difference = (
-            {
-                "status": "none",
-                "count": 0,
-                "variables": [],
-            }
-            if not differences
-            else {
-                key: differences[0][key]
-                for key in ("status", "count", "variables")
-            }
-        )
-        if strict_attribution and any(
-            item["count"] != 1 for item in differences
-        ):
-            raise InvalidComparisonRequest(
-                "strict_attribution requires exactly one pixel-affecting "
-                "configuration difference for every alternative"
-            )
-    elif sweep_mode == "trigger-isolation":
-        difference = {
-            "status": "single",
-            "count": 1,
-            "variables": [
-                {
-                    "kind": "trigger-isolation",
-                    "label": "LoRA trigger",
-                    "lora_id": sweep_target["id"],
-                    "trigger": trigger_word,
-                },
-            ],
-        }
-    else:
-        difference = {
-            "status": "single",
-            "count": 1,
-            "variables": [
-                {
-                    "kind": "lora-strength",
-                    "label": "LoRA strength",
-                    "lora_id": sweep_target["id"],
-                }
-            ],
-        }
-    warnings = (
-        [
-            {
-                "code": "multiple_pixel_variables",
-                "message": (
-                    "one or more alternatives change more than one "
-                    "pixel-affecting configuration variable from "
-                    "configuration A"
-                ),
-            }
-        ]
-        if any(item["status"] == "multiple" for item in differences)
-        or (
-            kind != "suite"
-            and difference["status"] == "multiple"
-        )
-        else []
-    )
+    differences, difference, warnings = _comparison_differences(selection, configuration_payloads)
     fingerprint_payload = {
         "catalog_version": EVALUATION_CATALOG_VERSION,
-        "kind": kind,
-        "sweep_mode": sweep_mode if kind == "sweep" else None,
+        "kind": selection.kind,
+        "sweep_mode": selection.sweep_mode if selection.kind == "sweep" else None,
         **(
             {"strict_attribution": True}
-            if kind == "suite" and strict_attribution
+            if selection.kind == "suite" and selection.strict_attribution
             else {}
         ),
-        "seed_batches": seed_batches,
-        "profile": profile.as_json(),
-        "protocol": protocol,
+        "seed_batches": selection.seed_batches,
+        "profile": selection.profile.as_json(),
+        "protocol": selection.protocol,
         "evaluation_contracts": [
             target["_evaluation_contract"]
-            for target in all_targets
+            for target in selection.all_targets
         ],
-        "base_model": base_model,
-        "target_model": target_model,
+        "base_model": selection.base_model,
+        "target_model": selection.target_model,
         "configurations": [
             {
                 "id": configuration["id"],
@@ -1889,7 +2013,7 @@ def _plan_unified_comparison(
                     for target in configuration["stack"]
                 ],
             }
-            for configuration in suite_configurations
+            for configuration in selection.suite_configurations
         ],
         "base_loras": [
             {
@@ -1897,7 +2021,7 @@ def _plan_unified_comparison(
                 "source_sha256": target.get("source_sha256"),
                 "strength": target["_fixed_strength"],
             }
-            for target in base_stack
+            for target in selection.base_stack
         ],
         "target_loras": (
             [
@@ -1907,16 +2031,16 @@ def _plan_unified_comparison(
                     "strengths": target_payload["strengths"],
                 }
                 for target, target_payload in zip(
-                    target_stack,
+                    selection.target_stack,
                     target_payloads,
                     strict=True,
                 )
             ]
-            if kind == "suite"
+            if selection.kind == "suite"
             else [
                 {
-                    "id": sweep_target["id"],
-                    "source_sha256": sweep_target.get("source_sha256"),
+                    "id": selection.sweep_target["id"],
+                    "source_sha256": selection.sweep_target.get("source_sha256"),
                     "strengths": target_payloads[0]["strengths"],
                 }
             ]
@@ -1947,8 +2071,8 @@ def _plan_unified_comparison(
     fingerprint = plan_fingerprint(fingerprint_payload)
     _assign_review_pairs(
         cases,
-        kind=kind,
-        sweep_mode=sweep_mode,
+        kind=selection.kind,
+        sweep_mode=selection.sweep_mode,
         fingerprint=fingerprint,
     )
     expected_fingerprint = value.get("preview_fingerprint")
@@ -1963,24 +2087,24 @@ def _plan_unified_comparison(
         "schema": COMPARISON_STORE_VERSION,
         "id": run_id,
         "name": name,
-        "kind": kind,
-        "category": kind,
-        "suite": protocol,
-        "protocol": protocol,
+        "kind": selection.kind,
+        "category": selection.kind,
+        "suite": selection.protocol,
+        "protocol": selection.protocol,
         "catalog_version": EVALUATION_CATALOG_VERSION,
-        "profile": profile.as_json(),
-        "effect_mode": profile.effect_mode,
+        "profile": selection.profile.as_json(),
+        "effect_mode": selection.profile.effect_mode,
         "difference": difference,
         "differences": differences,
         "warnings": warnings,
-        "coverage": coverage,
+        "coverage": selection.coverage,
         "fingerprint": fingerprint,
-        "base_model": base_model,
+        "base_model": selection.base_model,
         "base_loras": base_payloads,
-        "target_model": target_model,
+        "target_model": selection.target_model,
         "target_loras": target_payloads,
         "configurations": configuration_payloads,
-        "include_sensitive": include_sensitive,
+        "include_sensitive": selection.include_sensitive,
         "sampling_profile": sampling_profile,
         "width": width,
         "height": height,
@@ -1990,45 +2114,45 @@ def _plan_unified_comparison(
         "created_at": created_at,
         "cases": cases,
     }
-    if kind == "suite":
-        plan["template_id"] = profile.profile_id
-        plan["seed_batches"] = seed_batches
-        plan["strict_attribution"] = strict_attribution
+    if selection.kind == "suite":
+        plan["template_id"] = selection.profile.profile_id
+        plan["seed_batches"] = selection.seed_batches
+        plan["strict_attribution"] = selection.strict_attribution
     else:
         sweep_payload = {
-            "mode": sweep_mode,
-            "lora_id": sweep_target["id"],
-            "strengths": sweep_strengths,
-            "seed_batches": seed_batches,
+            "mode": selection.sweep_mode,
+            "lora_id": selection.sweep_target["id"],
+            "strengths": selection.sweep_strengths,
+            "seed_batches": selection.seed_batches,
             "prompt_source": (
-                "scenario" if scenario_ids is not None else "custom"
+                "scenario" if selection.scenario_ids is not None else "custom"
             ),
-            "scenario_id": scenario_ids[0] if scenario_ids else None,
+            "scenario_id": selection.scenario_ids[0] if selection.scenario_ids else None,
             "prompt": (
                 None
-                if scenario_ids is not None
-                else prompt_payload["prompt"]
+                if selection.scenario_ids is not None
+                else selection.prompt_payload["prompt"]
             ),
         }
-        if sweep_mode == "strength":
+        if selection.sweep_mode == "strength":
             sweep_payload.update(
                 {
                     "strength_start": float(
                         value.get(
                             "strength_start",
-                            sweep_target["recommended_min_strength"],
+                            selection.sweep_target["recommended_min_strength"],
                         )
                     ),
                     "strength_end": float(
                         value.get(
                             "strength_end",
-                            sweep_target["recommended_max_strength"],
+                            selection.sweep_target["recommended_max_strength"],
                         )
                     ),
                     "strength_step": float(
                         value.get(
                             "strength_step",
-                            sweep_target["strength_step"],
+                            selection.sweep_target["strength_step"],
                         )
                     ),
                 }
@@ -2036,8 +2160,8 @@ def _plan_unified_comparison(
         else:
             sweep_payload.update(
                 {
-                    "trigger_strength": trigger_strength,
-                    "trigger_word": trigger_word,
+                    "trigger_strength": selection.trigger_strength,
+                    "trigger_word": selection.trigger_word,
                 }
             )
         plan["sweep"] = sweep_payload
@@ -2086,84 +2210,6 @@ def attach_job_ids(
             variant["job_id"] = job_ids[cursor]
             cursor += 1
     return attached
-
-
-def normalize_comparison_run(run: dict[str, Any]) -> dict[str, Any]:
-    """Fill additive defaults without rewriting a retained run."""
-
-    normalized = json.loads(json.dumps(run))
-    normalized.setdefault("warnings", [])
-    if normalized.get("kind") == "suite":
-        normalized.setdefault("seed_batches", 1)
-        normalized.setdefault("strict_attribution", False)
-        if (
-            "configurations" not in normalized
-            and isinstance(normalized.get("base_model"), str)
-        ):
-            configurations = [
-                {
-                    "id": "baseline",
-                    "label": _configuration_label(
-                        normalized["base_model"],
-                        normalized.get("base_loras", []),
-                    ),
-                    "model": normalized["base_model"],
-                    "loras": normalized.get("base_loras", []),
-                }
-            ]
-            if normalized.get("target_model") is not None:
-                configurations.append(
-                    {
-                        "id": "candidate",
-                        "label": _configuration_label(
-                            normalized["target_model"],
-                            normalized.get("target_loras", []),
-                        ),
-                        "model": normalized["target_model"],
-                        "loras": normalized.get("target_loras", []),
-                    }
-                )
-            normalized["configurations"] = configurations
-        if (
-            "differences" not in normalized
-            and normalized.get("target_model") is not None
-            and isinstance(normalized.get("difference"), dict)
-        ):
-            candidate = normalized["configurations"][1]
-            normalized["differences"] = [
-                {
-                    "configuration_id": candidate["id"],
-                    "configuration_label": candidate["label"],
-                    **normalized["difference"],
-                }
-            ]
-        normalized.setdefault("differences", [])
-    sweep = normalized.get("sweep")
-    if isinstance(sweep, dict):
-        sweep.setdefault("mode", "strength")
-    if (
-        normalized.get("fingerprint")
-        and isinstance(normalized.get("cases"), list)
-        and not any(
-            isinstance(case, dict)
-            and (
-                "review_pair" in case
-                or "review_order" in case
-            )
-            for case in normalized["cases"]
-        )
-    ):
-        _assign_review_pairs(
-            normalized["cases"],
-            kind=str(normalized.get("kind", "")),
-            sweep_mode=(
-                str(sweep.get("mode", "strength"))
-                if isinstance(sweep, dict)
-                else "strength"
-            ),
-            fingerprint=normalized["fingerprint"],
-        )
-    return normalized
 
 
 def empty_comparison_review(run_id: str) -> dict[str, Any]:
@@ -2466,11 +2512,11 @@ class ComparisonStore:
             raise OSError("invalid comparison run") from exc
         if (
             not isinstance(run, dict)
-            or run.get("schema") not in READABLE_COMPARISON_STORE_VERSIONS
+            or run.get("schema") != COMPARISON_STORE_VERSION
             or not isinstance(run.get("id"), str)
         ):
             raise OSError("invalid comparison run")
-        return normalize_comparison_run(run)
+        return run
 
     @staticmethod
     def _decode_review(payload: str) -> dict[str, Any]:

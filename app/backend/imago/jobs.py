@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -12,6 +13,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timezone
@@ -21,7 +23,7 @@ from typing import Any, Literal
 import torch
 from safetensors import SafetensorError
 
-from . import dlss5 as dlss5_runtime, loaders, restoration, visual_relay
+from . import loaders, restoration, visual_relay
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import (
@@ -32,7 +34,6 @@ from .planning import (
     resolve_execution_plan,
 )
 from .profiles import (
-    DEFAULT_ENHANCEMENT_PRESET,
     enhancement_preset_names,
     get_enhancement_preset,
     resolve_enhancement_preset,
@@ -64,6 +65,9 @@ JOB_DISPATCH_LOCK = threading.RLock()
 JOB_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 MAX_PROMPT_CHARS = MAX_PROMPT_LENGTH
 MAX_ERROR_CHARS = 4_000
+FINISHED_JOB_STATES = frozenset({"succeeded", "failed", "cancelled"})
+FINISHED_JOB_JSON_CACHE_SIZE = 512
+MAX_JOB_ATTEMPTS = 3
 MAX_JOB_DIMENSION = 4_096
 MAX_JOB_PIXELS = 16_777_216
 MAX_JOB_STEPS = 100
@@ -99,6 +103,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "steps",
         "model",
         "decode_vae",
+        "vae_degrid",
         "negative_prompt",
         "negative_guidance_strength",
         "negative_guidance_steps",
@@ -114,6 +119,8 @@ JOB_PARAMETER_NAMES = frozenset(
         "restoration_mode",
         "restoration_strength",
         "tonal_balance",
+        "prompt_style",
+        "prompt_prefix",
         "loras",
     }
 )
@@ -122,19 +129,6 @@ _DTYPES = {
     "float16": torch.float16,
     "float32": torch.float32,
 }
-
-
-def _uses_legacy_snapshot_semantics(
-    schema_version: int | None,
-) -> bool:
-    return schema_version not in {
-        11,
-        12,
-        13,
-        14,
-        15,
-        JOB_REQUEST_SCHEMA_VERSION,
-    }
 
 
 class InvalidJobRequest(ValueError):
@@ -198,17 +192,18 @@ def _model_id(
     name: str = "params.model",
     *,
     allow_subdirectories: bool = False,
+    max_parts: int | None = None,
 ) -> str:
     model = _text(value, name)
     parts = model.split("/")
+    limit = max_parts if max_parts is not None else (3 if allow_subdirectories else 2)
     if (
         len(model) > 255
         or model in {".", ".."}
         or "\\" in model
         or Path(model).is_absolute()
         or any(part in {"", ".", ".."} for part in parts)
-        or (not allow_subdirectories and len(parts) != 1)
-        or (allow_subdirectories and len(parts) > 2)
+        or len(parts) > limit
     ):
         raise InvalidJobRequest(f"{name} must be a model ID, not a path")
     return model
@@ -511,6 +506,19 @@ def _apply_enhancement_values(
     )
 
 
+def _refine_defaults(model_root: str, model: object) -> Any:
+    """``RefineDefaults`` published by ``model``'s backend, if any."""
+    from .backends.registry import descriptor_for
+    from .bundles import BundleError, backend_for_model
+
+    if not isinstance(model, str):
+        return None
+    try:
+        return descriptor_for(backend_for_model(model_root, model)).refine_defaults
+    except (BundleError, ValueError):
+        return None
+
+
 @dataclass(frozen=True)
 class JobTiledRedraw:
     enabled: bool
@@ -523,10 +531,15 @@ class JobTiledRedraw:
     traversal: str
     seed: int
     model: str | None = None
+    loras: tuple[JobLora, ...] = ()
 
     def as_json(self) -> dict[str, Any]:
         payload = asdict(self)
         payload["seed"] = str(self.seed)
+        if self.loras:
+            payload["loras"] = [lora.as_json() for lora in self.loras]
+        else:
+            payload.pop("loras", None)
         return payload
 
 
@@ -548,6 +561,7 @@ class JobSeedVR2:
     max_resolution: int
     color_correction: str
     seed: int
+    degrid: bool = True
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -591,6 +605,103 @@ class JobDLSS5:
         return asdict(self)
 
 
+def _optional_model_id(value: object, name: str) -> str | None:
+    return None if value is None else _model_id(value, name)
+
+
+def _tiled_redraw_seed(value: object, name: str) -> int:
+    if isinstance(value, str) and value.strip().casefold() == "random":
+        return secrets.randbits(64)
+    return _seed(value, name, (1 << 64) - 1)
+
+
+def _dlss5_seed(value: object, name: str) -> int | str:
+    if value == "generation":
+        return "generation"
+    return _seed(value, name, 2**32 - 1)
+
+
+# Request parser for every editable field of each enhancement stage, keyed by
+# wire name (also the stage dataclass field). A stage section may only name
+# these fields; omitted ones keep the configured value. Sections are checked
+# in this order and fields are parsed in table order, which fixes which error
+# a request with several problems reports.
+_ENHANCEMENT_STAGE_PARSERS: dict[str, dict[str, Callable[[object, str], Any]]] = {
+    "tiled_redraw": {
+        "enabled": _boolean,
+        "model": lambda value, name: (
+            None if value is None or value == "" else _model_id(value, name)
+        ),
+        "loras": lambda value, _name: _loras(value),
+        "upscale_model": _model_id,
+        "upscale_by": _number,
+        "steps": _integer,
+        "sampler": _text,
+        "scheduler": _text,
+        "denoise": _number,
+        "traversal": _text,
+        "seed": _tiled_redraw_seed,
+    },
+    "color_match": {
+        "enabled": _boolean,
+        "method": _text,
+        "strength": _number,
+    },
+    "seedvr2": {
+        "enabled": _boolean,
+        "model": _model_id,
+        "resolution": _integer,
+        "max_resolution": _integer,
+        "color_correction": _text,
+        "seed": lambda value, name: _seed(value, name, (1 << 32) - 1),
+        "degrid": _boolean,
+    },
+    "blend": {
+        "enabled": _boolean,
+        "upscale_model": _model_id,
+        "refiner_model": _optional_model_id,
+        "factor": _number,
+        "mode": _text,
+    },
+    "model_upscale": {
+        "enabled": _boolean,
+        "model": _model_id,
+        "resolution": _integer,
+    },
+    "dlss5": {
+        "position": _text,
+        "enabled": _boolean,
+        "intensity": _number,
+        "style": _integer,
+        "tone": _number,
+        "structure": _number,
+        "skin": _number,
+        "auto_mask": _boolean,
+        "seed": _dlss5_seed,
+    },
+}
+
+
+def _merge_stage(
+    current: Any,
+    section: Mapping[str, object],
+    stage: str,
+    fallbacks: Mapping[str, Any],
+) -> Any:
+    """``current`` with each field the request names parsed from ``section``;
+    an omitted field takes ``fallbacks`` first, then the current value."""
+    changes = {
+        field: (
+            parse(section[field], f"enhancement.{stage}.{field}")
+            if field in section
+            else fallbacks[field]
+        )
+        for field, parse in _ENHANCEMENT_STAGE_PARSERS[stage].items()
+        if field in section or field in fallbacks
+    }
+    return replace(current, **changes)
+
+
 @dataclass(frozen=True)
 class JobEnhancement:
     """Processing type and independently editable parameters for a job."""
@@ -629,6 +740,10 @@ class JobEnhancement:
             tiled_redraw=JobTiledRedraw(
                 enabled=cfg.run_tiled_redraw,
                 model=cfg.tiled_redraw_model_name,
+                loras=tuple(
+                    JobLora(name, strength, ())
+                    for name, strength in cfg.tiled_redraw_loras
+                ),
                 upscale_model=cfg.upscale_model_name,
                 upscale_by=cfg.tiled_redraw_upscale_by,
                 steps=cfg.tiled_redraw_steps,
@@ -650,6 +765,7 @@ class JobEnhancement:
                 max_resolution=cfg.seedvr2.max_resolution,
                 color_correction=cfg.seedvr2.color_correction,
                 seed=cfg.seedvr2.seed,
+                degrid=cfg.seedvr2.degrid,
             ),
             blend=JobBlend(
                 enabled=cfg.run_blend,
@@ -723,315 +839,47 @@ class JobEnhancement:
                 "enhancement.revision must be omitted for custom settings"
             )
 
-        tiled = _stage(
-            value.get("tiled_redraw"),
-            "tiled_redraw",
-            frozenset(
-                {
-                    "enabled",
-                    "model",
-                    "upscale_model",
-                    "upscale_by",
-                    "steps",
-                    "sampler",
-                    "scheduler",
-                    "denoise",
-                    "traversal",
-                    "seed",
-                }
-            ),
-        )
-        color = _stage(
-            value.get("color_match"),
-            "color_match",
-            frozenset({"enabled", "method", "strength"}),
-        )
-        seedvr2 = _stage(
-            value.get("seedvr2"),
-            "seedvr2",
-            frozenset(
-                {
-                    "enabled",
-                    "model",
-                    "resolution",
-                    "max_resolution",
-                    "color_correction",
-                    "seed",
-                }
-            ),
-        )
-        blend = _stage(
-            value.get("blend"),
-            "blend",
-            frozenset(
-                {
-                    "enabled",
-                    "upscale_model",
-                    "refiner_model",
-                    "factor",
-                    "mode",
-                }
-            ),
-        )
-
-        model_upscale = _stage(
-            value.get("model_upscale"),
-            "model_upscale",
-            frozenset({"enabled", "model", "resolution"}),
-        )
-        dlss5 = _stage(
-            value.get("dlss5"),
-            "dlss5",
-            frozenset({
-                "enabled", "position", "intensity", "style", "tone", "structure",
-                "skin", "auto_mask", "seed",
-            }),
-        )
-
+        sections = {
+            stage: _stage(value.get(stage), stage, frozenset(parsers))
+            for stage, parsers in _ENHANCEMENT_STAGE_PARSERS.items()
+        }
+        tiled = sections["tiled_redraw"]
         current = cls.from_config(configured)
+        # A newly named refine model brings its own published refine presets
+        # for whatever the request leaves out.
+        redraw_defaults = (
+            _refine_defaults(base.model_root, tiled["model"])
+            if tiled.get("model") and tiled["model"] != current.tiled_redraw.model
+            else None
+        )
+        redraw_fallbacks = (
+            {
+                "steps": redraw_defaults.steps,
+                "sampler": redraw_defaults.sampler,
+                "scheduler": redraw_defaults.scheduler,
+                "denoise": redraw_defaults.denoise,
+            }
+            if redraw_defaults is not None
+            else {}
+        )
+
+        def merged(stage: str, fallbacks: Mapping[str, Any] | None = None) -> Any:
+            return _merge_stage(
+                getattr(current, stage),
+                sections[stage],
+                stage,
+                fallbacks or {},
+            )
+
         normalized = cls(
             preset=preset,
             revision=revision,
-            model_upscale=JobModelUpscale(
-                enabled=(
-                    _boolean(
-                        model_upscale["enabled"],
-                        "enhancement.model_upscale.enabled",
-                    )
-                    if "enabled" in model_upscale
-                    else current.model_upscale.enabled
-                ),
-                model=(
-                    _model_id(
-                        model_upscale["model"],
-                        "enhancement.model_upscale.model",
-                    )
-                    if "model" in model_upscale else current.model_upscale.model
-                ),
-                resolution=(
-                    _integer(
-                        model_upscale["resolution"],
-                        "enhancement.model_upscale.resolution",
-                    )
-                    if "resolution" in model_upscale
-                    else current.model_upscale.resolution
-                ),
-            ),
-            dlss5=JobDLSS5(
-                position=(
-                    _text(dlss5["position"], "enhancement.dlss5.position")
-                    if "position" in dlss5 else current.dlss5.position
-                ),
-                enabled=(
-                    _boolean(dlss5["enabled"], "enhancement.dlss5.enabled")
-                    if "enabled" in dlss5 else current.dlss5.enabled
-                ),
-                intensity=(
-                    _number(dlss5["intensity"], "enhancement.dlss5.intensity")
-                    if "intensity" in dlss5 else current.dlss5.intensity
-                ),
-                style=(
-                    _integer(dlss5["style"], "enhancement.dlss5.style")
-                    if "style" in dlss5 else current.dlss5.style
-                ),
-                tone=(
-                    _number(dlss5["tone"], "enhancement.dlss5.tone")
-                    if "tone" in dlss5 else current.dlss5.tone
-                ),
-                structure=(
-                    _number(dlss5["structure"], "enhancement.dlss5.structure")
-                    if "structure" in dlss5 else current.dlss5.structure
-                ),
-                skin=(
-                    _number(dlss5["skin"], "enhancement.dlss5.skin")
-                    if "skin" in dlss5 else current.dlss5.skin
-                ),
-                auto_mask=(
-                    _boolean(dlss5["auto_mask"], "enhancement.dlss5.auto_mask")
-                    if "auto_mask" in dlss5 else current.dlss5.auto_mask
-                ),
-                seed=(
-                    (
-                        "generation" if dlss5["seed"] == "generation" else
-                        _seed(dlss5["seed"], "enhancement.dlss5.seed", 2**32 - 1)
-                    )
-                    if "seed" in dlss5 else current.dlss5.seed
-                ),
-            ),
-            tiled_redraw=JobTiledRedraw(
-                enabled=(
-                    _boolean(tiled["enabled"], "enhancement.tiled_redraw.enabled")
-                    if "enabled" in tiled else current.tiled_redraw.enabled
-                ),
-                model=(
-                    current.tiled_redraw.model
-                    if "model" not in tiled
-                    else (
-                        None
-                        if tiled["model"] is None or tiled["model"] == ""
-                        else _model_id(
-                            tiled["model"],
-                            "enhancement.tiled_redraw.model",
-                        )
-                    )
-                ),
-                upscale_model=(
-                    _model_id(
-                        tiled["upscale_model"],
-                        "enhancement.tiled_redraw.upscale_model",
-                    )
-                    if "upscale_model" in tiled
-                    else current.tiled_redraw.upscale_model
-                ),
-                upscale_by=(
-                    _number(
-                        tiled["upscale_by"],
-                        "enhancement.tiled_redraw.upscale_by",
-                    )
-                    if "upscale_by" in tiled
-                    else current.tiled_redraw.upscale_by
-                ),
-                steps=(
-                    _integer(
-                        tiled["steps"],
-                        "enhancement.tiled_redraw.steps",
-                    )
-                    if "steps" in tiled else current.tiled_redraw.steps
-                ),
-                sampler=(
-                    _text(
-                        tiled["sampler"],
-                        "enhancement.tiled_redraw.sampler",
-                    )
-                    if "sampler" in tiled else current.tiled_redraw.sampler
-                ),
-                scheduler=(
-                    _text(
-                        tiled["scheduler"],
-                        "enhancement.tiled_redraw.scheduler",
-                    )
-                    if "scheduler" in tiled else current.tiled_redraw.scheduler
-                ),
-                denoise=(
-                    _number(
-                        tiled["denoise"],
-                        "enhancement.tiled_redraw.denoise",
-                    )
-                    if "denoise" in tiled else current.tiled_redraw.denoise
-                ),
-                traversal=(
-                    _text(
-                        tiled["traversal"],
-                        "enhancement.tiled_redraw.traversal",
-                    )
-                    if "traversal" in tiled else current.tiled_redraw.traversal
-                ),
-                seed=(
-                    (
-                        secrets.randbits(64)
-                        if isinstance(tiled["seed"], str)
-                        and tiled["seed"].strip().casefold() == "random"
-                        else _seed(
-                            tiled["seed"],
-                            "enhancement.tiled_redraw.seed",
-                            (1 << 64) - 1,
-                        )
-                    )
-                    if "seed" in tiled else current.tiled_redraw.seed
-                ),
-            ),
-            color_match=JobColorMatch(
-                enabled=(
-                    _boolean(color["enabled"], "enhancement.color_match.enabled")
-                    if "enabled" in color else current.color_match.enabled
-                ),
-                method=(
-                    _text(color["method"], "enhancement.color_match.method")
-                    if "method" in color else current.color_match.method
-                ),
-                strength=(
-                    _number(
-                        color["strength"],
-                        "enhancement.color_match.strength",
-                    )
-                    if "strength" in color else current.color_match.strength
-                ),
-            ),
-            seedvr2=JobSeedVR2(
-                enabled=(
-                    _boolean(seedvr2["enabled"], "enhancement.seedvr2.enabled")
-                    if "enabled" in seedvr2 else current.seedvr2.enabled
-                ),
-                model=(
-                    _model_id(seedvr2["model"], "enhancement.seedvr2.model")
-                    if "model" in seedvr2 else current.seedvr2.model
-                ),
-                resolution=(
-                    _integer(
-                        seedvr2["resolution"],
-                        "enhancement.seedvr2.resolution",
-                    )
-                    if "resolution" in seedvr2 else current.seedvr2.resolution
-                ),
-                max_resolution=(
-                    _integer(
-                        seedvr2["max_resolution"],
-                        "enhancement.seedvr2.max_resolution",
-                    )
-                    if "max_resolution" in seedvr2
-                    else current.seedvr2.max_resolution
-                ),
-                color_correction=(
-                    _text(
-                        seedvr2["color_correction"],
-                        "enhancement.seedvr2.color_correction",
-                    )
-                    if "color_correction" in seedvr2
-                    else current.seedvr2.color_correction
-                ),
-                seed=(
-                    _seed(
-                        seedvr2["seed"],
-                        "enhancement.seedvr2.seed",
-                        (1 << 32) - 1,
-                    )
-                    if "seed" in seedvr2 else current.seedvr2.seed
-                ),
-            ),
-            blend=JobBlend(
-                enabled=(
-                    _boolean(blend["enabled"], "enhancement.blend.enabled")
-                    if "enabled" in blend else current.blend.enabled
-                ),
-                upscale_model=(
-                    _model_id(
-                        blend["upscale_model"],
-                        "enhancement.blend.upscale_model",
-                    )
-                    if "upscale_model" in blend
-                    else current.blend.upscale_model
-                ),
-                refiner_model=(
-                    current.blend.refiner_model
-                    if "refiner_model" not in blend
-                    else (
-                        None
-                        if blend["refiner_model"] is None
-                        else _model_id(
-                            blend["refiner_model"],
-                            "enhancement.blend.refiner_model",
-                        )
-                    )
-                ),
-                factor=(
-                    _number(blend["factor"], "enhancement.blend.factor")
-                    if "factor" in blend else current.blend.factor
-                ),
-                mode=(
-                    _text(blend["mode"], "enhancement.blend.mode")
-                    if "mode" in blend else current.blend.mode
-                ),
-            ),
+            model_upscale=merged("model_upscale"),
+            dlss5=merged("dlss5"),
+            tiled_redraw=merged("tiled_redraw", redraw_fallbacks),
+            color_match=merged("color_match"),
+            seedvr2=merged("seedvr2"),
+            blend=merged("blend"),
         )
         matched = normalized.matching_type(preset, revision)
         return replace(
@@ -1149,6 +997,9 @@ class JobEnhancement:
             dlss5_seed=self.dlss5.seed,
             run_tiled_redraw=self.tiled_redraw.enabled,
             tiled_redraw_model_name=self.tiled_redraw.model,
+            tiled_redraw_loras=tuple(
+                (entry.name, entry.strength) for entry in self.tiled_redraw.loras
+            ),
             upscale_model_name=self.tiled_redraw.upscale_model,
             tiled_redraw_upscale_by=self.tiled_redraw.upscale_by,
             tiled_redraw_steps=self.tiled_redraw.steps,
@@ -1168,6 +1019,7 @@ class JobEnhancement:
                 max_resolution=self.seedvr2.max_resolution,
                 color_correction=self.seedvr2.color_correction,
                 seed=self.seedvr2.seed,
+                degrid=self.seedvr2.degrid,
             ),
             run_blend=self.blend.enabled,
             blend_upscale_model_name=self.blend.upscale_model,
@@ -1199,6 +1051,7 @@ class JobParameters:
     steps: int | None = None
     model: str | None = None
     decode_vae: str | None = None
+    vae_degrid: bool | None = None
     negative_prompt: str | None = None
     negative_guidance_strength: float | None = None
     negative_guidance_steps: int | None = None
@@ -1214,6 +1067,8 @@ class JobParameters:
     restoration_mode: str | None = None
     restoration_strength: float | None = None
     tonal_balance: bool | None = None
+    prompt_style: str | None = None
+    prompt_prefix: str | None = None
     loras: tuple[JobLora, ...] | None = None
 
     @classmethod
@@ -1241,11 +1096,13 @@ class JobParameters:
                         "or 'random'"
                     )
                 normalized["seed"] = seed
+        from .moss_profiles import MOSS_WORKFLOWS
+
         for name, choices in (
             ("performance_mode", PERFORMANCE_MODES),
             ("acceleration_mode", ACCELERATION_MODES),
             ("variation_mode", VARIATION_MODES),
-            ("moss_workflow", {"standard", "two-pass"}),
+            ("moss_workflow", set(MOSS_WORKFLOWS)),
         ):
             if name not in value:
                 continue
@@ -1299,11 +1156,12 @@ class JobParameters:
                 )
             normalized["steps"] = steps
         if "model" in value:
-            normalized["model"] = _model_id(value["model"])
+            normalized["model"] = _model_id(value["model"], "params.model", max_parts=2)
         if "decode_vae" in value:
             normalized["decode_vae"] = _model_id(
                 value["decode_vae"],
                 "params.decode_vae",
+                max_parts=1,
             )
         if "negative_prompt" in value:
             negative = _text(
@@ -1413,6 +1271,35 @@ class JobParameters:
                 value["tonal_balance"],
                 "params.tonal_balance",
             )
+        if "vae_degrid" in value:
+            normalized["vae_degrid"] = _boolean(
+                value["vae_degrid"],
+                "params.vae_degrid",
+            )
+        if "prompt_style" in value:
+            from .prompt_styles import PROMPT_STYLE_CHOICES
+
+            style_id = _text(value["prompt_style"], "params.prompt_style")
+            if style_id not in PROMPT_STYLE_CHOICES:
+                choices = ", ".join(sorted(PROMPT_STYLE_CHOICES))
+                raise InvalidJobRequest(
+                    f"params.prompt_style must be one of: {choices}"
+                )
+            normalized["prompt_style"] = style_id
+        if "prompt_prefix" in value:
+            from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH
+
+            prefix = _text(
+                value["prompt_prefix"],
+                "params.prompt_prefix",
+                allow_empty=True,
+            )
+            if len(prefix) > MAX_PROMPT_PREFIX_LENGTH:
+                raise InvalidJobRequest(
+                    f"params.prompt_prefix must be at most "
+                    f"{MAX_PROMPT_PREFIX_LENGTH} characters"
+                )
+            normalized["prompt_prefix"] = prefix
         if "loras" in value:
             normalized["loras"] = _loras(value["loras"])
         return cls(**normalized)
@@ -1465,16 +1352,18 @@ class JobParameters:
         }
         from .backends.registry import descriptor_for
         from .bundles import backend_for_model
-        from .moss_profiles import moss_profile, standard_moss_profile
 
         selected_model = self.model or base.dit_model_name
         current_backend = backend_for_model(base.model_root, base.dit_model_name)
         selected_backend = backend_for_model(base.model_root, selected_model)
-        moss_profile_changed = (
-            selected_backend == current_backend == "moss_image"
+        sampling_profile = descriptor_for(selected_backend).sampling_profile
+        # Checkpoints of one backend may carry different sampling defaults.
+        profile_changed = (
+            sampling_profile is not None
+            and selected_backend == current_backend
             and self.model is not None
-            and standard_moss_profile(selected_model).profile_id
-            != standard_moss_profile(base.dit_model_name).profile_id
+            and sampling_profile(selected_model, "standard").profile_id
+            != sampling_profile(base.dit_model_name, "standard").profile_id
         )
         if self.model is not None and selected_backend != current_backend:
             descriptor = descriptor_for(selected_backend)
@@ -1493,6 +1382,9 @@ class JobParameters:
                 visual_relay_mode="off",
                 edit_subject_image=None,
                 edit_scene_image=None,
+                edit_source_image=None,
+                edit_reference_images=(),
+                edit_mask_image=None,
                 structure_control_image=None,
                 style_reference_images=(),
                 run_tiled_redraw=False,
@@ -1503,10 +1395,37 @@ class JobParameters:
                 prompt_adherence_strength=0.0,
                 prompt_adherence_text_scale=1.0,
             )
+            previous_default = descriptor_for(current_backend).default_negative_prompt
             if "cfg" not in descriptor.guidance_modes:
                 updates["negative_prompt"] = ""
+            elif descriptor.default_negative_prompt and not base.negative_prompt.strip():
+                updates["negative_prompt"] = descriptor.default_negative_prompt
+            elif (
+                previous_default
+                and base.negative_prompt.strip() == previous_default
+            ):
+                # Do not carry one backend's built-in negative prompt over.
+                updates["negative_prompt"] = ""
+            multiple = descriptor.resolution.multiple
+            if (
+                self.width is None
+                and self.height is None
+                and base.width is not None
+                and base.height is not None
+                and (base.width % multiple or base.height % multiple)
+            ):
+                updates["width"] = max(multiple, round(base.width / multiple) * multiple)
+                updates["height"] = max(multiple, round(base.height / multiple) * multiple)
         selected_descriptor = descriptor_for(selected_backend)
-        if "decode_vae" not in selected_descriptor.backend_params and self.decode_vae is None:
+        from .model_layout import vae_latent_arch
+        if self.decode_vae is None and (
+            "decode_vae" not in selected_descriptor.backend_params
+            or (
+                base.decode_vae_name is not None
+                and selected_descriptor.latent_arch
+                and vae_latent_arch(base.decode_vae_name) != selected_descriptor.latent_arch
+            )
+        ):
             updates["decode_vae_name"] = None
         if self.workflow is not None:
             options = selected_descriptor.composer.workflows
@@ -1519,12 +1438,12 @@ class JobParameters:
             else:
                 updates["workflow"] = self.workflow
         selected_workflow = self.moss_workflow or updates.get("moss_workflow", base.moss_workflow)
-        if selected_backend == "moss_image" and (
+        if sampling_profile is not None and (
             selected_workflow != base.moss_workflow
             or selected_backend != current_backend
-            or moss_profile_changed
+            or profile_changed
         ):
-            profile = moss_profile(selected_model, selected_workflow)
+            profile = sampling_profile(selected_model, selected_workflow)
             updates.update(
                 steps=profile.steps,
                 cfg=profile.cfg,
@@ -1549,6 +1468,8 @@ class JobParameters:
             "visual_relay_mode",
             "visual_relay_source_prefix",
             "visual_relay_target_prefix",
+            "prompt_style",
+            "prompt_prefix",
         ):
             value = getattr(self, name)
             if value is not None:
@@ -1567,6 +1488,8 @@ class JobParameters:
             updates["dit_model_name"] = self.model
         if self.decode_vae is not None:
             updates["decode_vae_name"] = self.decode_vae
+        if self.vae_degrid is not None:
+            updates["vae_degrid"] = self.vae_degrid
         if self.sampler is not None:
             updates["sampler_name"] = self.sampler
         if self.loras is not None:
@@ -1586,22 +1509,27 @@ class JobParameters:
             validate_settings(cfg)
         except ValueError as exc:
             raise InvalidJobRequest(str(exc)) from exc
+        model_path: str | None = None
         if validate_model and self.model is not None:
             try:
-                loaders.require_generation_model(self.model, cfg.model_root)
+                model_path = loaders.require_generation_model(self.model, cfg.model_root)
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
         if validate_model and self.loras is not None:
             try:
                 active = [entry for entry in self.loras if entry.strength]
-                model_path = (
-                    loaders.require_krea2_model(cfg.dit_model_name, cfg.model_root)
-                    if active else None
-                )
-                for entry in active:
-                    loaders.require_krea2_lora(
-                        entry.name, cfg.model_root, model_path=model_path,
-                    )
+                if active:
+                    from .backends.registry import get_backend
+
+                    backend = get_backend(selected_backend)
+                    if model_path is None:
+                        model_path = loaders.require_generation_model(
+                            cfg.dit_model_name, cfg.model_root
+                        )
+                    for entry in active:
+                        backend.validate_lora(
+                            entry.name, cfg.model_root, model_path=model_path,
+                        )
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
         if validate_model and self.decode_vae is not None:
@@ -1617,6 +1545,7 @@ class JobParameters:
         if validate_model and (
             cfg.performance_mode == "fast"
             or cfg.variation_mode == "explore"
+            or cfg.moss_workflow == "fast"
         ):
             try:
                 foundation = resolve_execution_plan(cfg).render.foundation
@@ -1656,12 +1585,17 @@ class JobParameters:
         plan = resolve_execution_plan(cfg)
         denoise = plan.render.denoise
         model = Path(plan.render.foundation.model).expanduser()
+        foundation_descriptor = descriptor_for(plan.render.foundation.backend_id)
         return {
             "seed": cfg.seed,
             "performance_mode": plan.intent.performance,
             "acceleration_mode": plan.render.foundation.acceleration_mode,
             "variation_mode": plan.intent.variation,
-            **({"moss_workflow": cfg.moss_workflow} if plan.render.foundation.backend_id == "moss_image" else {}),
+            **(
+                {"moss_workflow": cfg.moss_workflow}
+                if foundation_descriptor.composer.workflow_param == "moss_workflow"
+                else {}
+            ),
             **({"workflow": cfg.workflow} if cfg.workflow != "standard" else {}),
             "width": width,
             "height": height,
@@ -1673,7 +1607,15 @@ class JobParameters:
             ),
             **(
                 {"decode_vae": Path(plan.render.foundation.decode_vae).expanduser().name}
-                if "decode_vae" in descriptor_for(plan.render.foundation.backend_id).backend_params else {}
+                if (
+                    "decode_vae" in foundation_descriptor.backend_params
+                    and (foundation_descriptor.records_decode_vae or cfg.decode_vae_name is not None)
+                ) else {}
+            ),
+            **(
+                {"vae_degrid": cfg.vae_degrid}
+                if "vae_degrid" in foundation_descriptor.backend_params
+                else {}
             ),
             "negative_prompt": cfg.negative_prompt,
             "negative_guidance_strength": cfg.negative_guidance_strength,
@@ -1690,6 +1632,8 @@ class JobParameters:
             "restoration_mode": cfg.restoration_mode,
             "restoration_strength": cfg.restoration_strength,
             "tonal_balance": cfg.run_tonal_balance,
+            "prompt_style": cfg.prompt_style,
+            "prompt_prefix": cfg.prompt_prefix,
             "loras": [
                 {
                     "name": name,
@@ -1860,6 +1804,9 @@ class JobImageEdit:
     mode: str = "instruction"
     mask: str | None = None
     strength: float = 1.0
+    references: tuple[str, ...] = ()
+    resolution: int | None = None
+    use_source_size: bool = False
 
     @classmethod
     def from_json(cls, value: object) -> JobImageEdit | None:
@@ -1867,7 +1814,7 @@ class JobImageEdit:
             return None
         if not isinstance(value, dict):
             raise InvalidJobRequest("edit must be a JSON object")
-        unknown = set(value) - {"source", "mode", "mask", "strength"}
+        unknown = set(value) - {"source", "mode", "mask", "strength", "references", "resolution", "use_source_size"}
         if unknown:
             raise InvalidJobRequest(f"unknown edit field: {sorted(unknown)[0]}")
         source = _text(value.get("source"), "edit.source")
@@ -1876,16 +1823,43 @@ class JobImageEdit:
         strength = _number(value.get("strength", 1.0), "edit.strength")
         if not 0 <= strength <= 1:
             raise InvalidJobRequest("edit.strength must be between 0 and 1")
-        return cls(source, mode, mask, strength)
+        raw_refs = value.get("references")
+        references: tuple[str, ...] = ()
+        if raw_refs is not None:
+            if not isinstance(raw_refs, list):
+                raise InvalidJobRequest("edit.references must be a list of uploaded reference IDs")
+            references = tuple(
+                _text(item, f"edit.references[{index}]")
+                for index, item in enumerate(raw_refs)
+            )
+        raw_resolution = value.get("resolution")
+        resolution: int | None = None
+        if raw_resolution is not None:
+            if isinstance(raw_resolution, bool) or not isinstance(raw_resolution, int):
+                raise InvalidJobRequest("edit.resolution must be an integer")
+            if not (0 <= raw_resolution <= 4096) or (raw_resolution % 32 != 0):
+                raise InvalidJobRequest("edit.resolution must be between 0 and 4096 and a multiple of 32")
+            resolution = raw_resolution
+        use_source_size = value.get("use_source_size", False)
+        if not isinstance(use_source_size, bool):
+            raise InvalidJobRequest("edit.use_source_size must be a boolean")
+        return cls(source, mode, mask, strength, references, resolution, use_source_size)
 
     def as_json(self) -> dict:
-        return {"source": self.source, "mode": self.mode, "strength": self.strength,
-                **({"mask": self.mask} if self.mask else {})}
+        return {
+            "source": self.source,
+            "mode": self.mode,
+            "strength": self.strength,
+            **({"mask": self.mask} if self.mask else {}),
+            **({"references": list(self.references)} if self.references else {}),
+            **({"resolution": self.resolution} if self.resolution is not None else {}),
+            **({"use_source_size": True} if self.use_source_size else {}),
+        }
 
     def apply(self, cfg: WorkflowConfig, resolve: Callable[[str], os.PathLike]) -> WorkflowConfig:
-        from .backends.registry import descriptor_for
+        from .backends.registry import descriptor_for, get_backend
         from .bundles import backend_for_model
-        from PIL import Image
+        from PIL import Image, ImageOps
 
         descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
         if self.mode not in descriptor.edit_modes:
@@ -1894,20 +1868,50 @@ class JobImageEdit:
             raise InvalidJobRequest(f"model {cfg.dit_model_name!r} does not support edit masks")
         if self.mode == "inpaint" and not self.mask:
             raise InvalidJobRequest("inpaint requires edit.mask")
+        max_refs = descriptor.max_references.get("edit", 1)
+        if 1 + len(self.references) > max_refs:
+            raise InvalidJobRequest(
+                f"model {cfg.dit_model_name!r} supports at most {max_refs} edit reference image(s)"
+            )
         try:
             source = resolve(self.source)
+            extra_paths = tuple(os.fspath(resolve(ref_id)) for ref_id in self.references)
             mask = resolve(self.mask) if self.mask else None
             if mask is not None:
                 with Image.open(source) as source_image, Image.open(mask) as mask_image:
                     if source_image.size != mask_image.size:
                         raise InvalidJobRequest("edit mask dimensions must match the source image")
+            source_size: tuple[int, int] | None = None
+            if self.use_source_size:
+                with Image.open(source) as source_image:
+                    source_size = ImageOps.exif_transpose(source_image).size
         except (InvalidIdentityReference, OSError, ValueError) as exc:
             if isinstance(exc, InvalidJobRequest):
                 raise
             raise InvalidJobRequest(str(exc)) from exc
-        cfg = replace(cfg, edit_source_image=os.fspath(source), edit_mask_image=os.fspath(mask) if mask else None,
-                      edit_mode=self.mode, edit_strength=self.strength)
-        if descriptor.family == "krea2" and self.mode == "identity":
+        updates: dict[str, Any] = {
+            "edit_source_image": os.fspath(source),
+            "edit_reference_images": extra_paths,
+            "edit_mask_image": os.fspath(mask) if mask else None,
+            "edit_mode": self.mode,
+            "edit_strength": self.strength,
+            "edit_resolution": self.resolution,
+            "edit_use_source_size": self.use_source_size,
+        }
+        canvas = (
+            get_backend(descriptor.backend_id).edit_canvas_dimensions(
+                source_size[0], source_size[1], self.resolution,
+            )
+            if source_size is not None
+            else None
+        )
+        if canvas is not None:
+            updates["width"], updates["height"] = canvas
+        if self.mode == "remove_background" and descriptor.output_alpha:
+            updates["extension"] = "png"
+        cfg = replace(cfg, **updates)
+        # Only backends that declare the identity edit mode reach this point.
+        if self.mode == "identity":
             cfg = cfg.with_identity_references(source)
             width, height = cfg.resolve_size()
             if width * height > MAX_IDENTITY_PIXELS:
@@ -1998,16 +2002,10 @@ def _snapshot_config(cfg: WorkflowConfig) -> dict[str, Any]:
     return snapshot
 
 
-def _restore_config(
-    snapshot: object,
-    *,
-    legacy: bool = False,
-) -> WorkflowConfig:
+def _restore_config(snapshot: object) -> WorkflowConfig:
     if not isinstance(snapshot, dict):
         raise SubmittedJobSchemaError("invalid submitted-job config snapshot")
     values = dict(snapshot)
-    for control, default in dlss5_runtime.LEGACY_CONTROLS.items():
-        values.setdefault(f"dlss5_{control}", default)
     unknown = set(values) - {field.name for field in fields(WorkflowConfig)}
     if unknown:
         raise SubmittedJobSchemaError(
@@ -2033,6 +2031,7 @@ def _restore_config(
         for tuple_field in (
             "style_reference_images",
             "style_reference_ids",
+            "edit_reference_images",
         ):
             if tuple_field in values:
                 values[tuple_field] = tuple(values[tuple_field])
@@ -2061,15 +2060,6 @@ def _restore_config(
             buckets.append(LoraTriggerBucket(name, tuple(triggers)))
         values["lora_trigger_buckets"] = tuple(buckets)
         defaults = WorkflowConfig()
-        if legacy:
-            if not values.get(
-                "run_tiled_redraw",
-                defaults.run_tiled_redraw,
-            ):
-                values["run_color_match"] = False
-            if not values.get("run_seedvr2", defaults.run_seedvr2):
-                values["run_blend"] = False
-        values["config_schema"] = defaults.config_schema
         cfg = replace(
             defaults,
             **values,
@@ -2106,7 +2096,6 @@ class SubmittedJob:
     finished_at: int | None
     result_paths: tuple[str, ...]
     error: str | None
-    request_schema_version: int | None = None
     edit: JobImageEdit | None = None
     timings: dict[str, float] | None = None
 
@@ -2161,12 +2150,7 @@ class SubmittedJob:
                 request["draft"] = True
             if self.config_snapshot.get("promote_job_id"):
                 request["promote"] = self.config_snapshot["promote_job_id"]
-            cfg = _restore_config(
-                self.config_snapshot,
-                legacy=_uses_legacy_snapshot_semantics(
-                    self.request_schema_version
-                ),
-            )
+            cfg = _restore_config(self.config_snapshot)
             base_width, base_height = cfg.resolve_size()
             output_width, output_height = expected_output_dimensions(
                 base_width,
@@ -2198,14 +2182,10 @@ class SubmittedJob:
         return response
 
     def render_config(self, base: WorkflowConfig) -> WorkflowConfig:
-        """Return the immutable submitted render config, or upgrade a v1 job."""
+        """Return the immutable submitted render config; a job submitted to an
+        unconfigured service applies its parameters to ``base``."""
         if self.config_snapshot is not None:
-            snapshot = _restore_config(
-                self.config_snapshot,
-                legacy=_uses_legacy_snapshot_semantics(
-                    self.request_schema_version
-                ),
-            )
+            snapshot = _restore_config(self.config_snapshot)
             return replace(
                 snapshot,
                 prompt=self.prompt,
@@ -2232,19 +2212,8 @@ class SubmittedJob:
                     device=base.device,
                 ),
             )
-        legacy_base = (
-            replace(
-                base,
-                run_final_cleanup=False,
-                run_tonal_balance=False,
-            )
-            if _uses_legacy_snapshot_semantics(
-                self.request_schema_version
-            )
-            else base
-        )
         return self.parameters.apply(
-            legacy_base,
+            base,
             self.prompt,
             self.output_subdir,
         )
@@ -2280,6 +2249,10 @@ class SubmittedJobQueue:
             self._DATABASE_NAME,
         )
         self._lock = threading.RLock()
+        # Finished rows never change, but serializing one restores, validates
+        # and re-plans its config snapshot; keep the JSON keyed by the row.
+        self._finished_json: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+        self._finished_json_lock = threading.Lock()
         self._available = threading.Event()
         self._wake_callback: Callable[[], None] | None = None
         self._change_callback: Callable[[str, "SubmittedJob"], None] | None = None
@@ -2477,6 +2450,11 @@ class SubmittedJobQueue:
             edit = request.get("edit")
             if isinstance(edit, dict):
                 reference_ids.update(edit[role] for role in ("source", "mask") if isinstance(edit.get(role), str))
+                extra_refs = edit.get("references")
+                if isinstance(extra_refs, list):
+                    reference_ids.update(
+                        ref_id for ref_id in extra_refs if isinstance(ref_id, str)
+                    )
             style_reference = request.get("style_reference")
             if isinstance(style_reference, dict):
                 images = style_reference.get("images")
@@ -2487,11 +2465,6 @@ class SubmittedJobQueue:
                         if isinstance(image, str)
                     )
         return reference_ids
-
-    def active_identity_reference_ids(self) -> set[str]:
-        """Backward-compatible alias for the shared managed-reference store."""
-
-        return self.active_reference_ids()
 
     def submit(
         self,
@@ -2580,7 +2553,16 @@ class SubmittedJobQueue:
             raise InvalidJobRequest(
                 "comparison trigger-policy exemptions must be unique LoRA names"
             )
-        normalized = self._normalize_prompt(payload.get("prompt"))
+        edit = JobImageEdit.from_json(payload.get("edit"))
+        raw_prompt = payload.get("prompt")
+        if (
+            edit is not None
+            and edit.mode == "remove_background"
+            and (raw_prompt is None or (isinstance(raw_prompt, str) and not raw_prompt.strip()))
+        ):
+            from .backends.qwen_image import REMOVE_BACKGROUND_PROMPT
+            raw_prompt = REMOVE_BACKGROUND_PROMPT
+        normalized = self._normalize_prompt(raw_prompt)
         draft = payload.get("draft", False)
         if not isinstance(draft, bool):
             raise InvalidJobRequest("draft must be true or false")
@@ -2597,7 +2579,6 @@ class SubmittedJobQueue:
         style_reference = JobStyleReferences.from_json(
             payload.get("style_reference")
         )
-        edit = JobImageEdit.from_json(payload.get("edit"))
         if sum(
             item is not None
             for item in (identity, control, style_reference, edit)
@@ -2915,7 +2896,6 @@ class SubmittedJobQueue:
                         finished_at=None,
                         result_paths=(),
                         error=None,
-                        request_schema_version=JOB_REQUEST_SCHEMA_VERSION,
                         edit=item.edit,
                     )
                 )
@@ -2941,13 +2921,12 @@ class SubmittedJobQueue:
             raise JobNotFoundError("submitted job not found")
         return self._record(row)
 
-    def list_recent(
+    def _recent_rows(
         self,
         *,
-        limit: int = 50,
-        cursor: str | None = None,
-    ) -> tuple[list[SubmittedJob], str | None]:
-        """Return newest jobs first with a stable opaque cursor."""
+        limit: int,
+        cursor: str | None,
+    ) -> tuple[list[sqlite3.Row], str | None]:
         if not 1 <= limit <= 200:
             raise InvalidJobRequest("limit must be between 1 and 200")
         cursor_sequence: int | None = None
@@ -2982,9 +2961,45 @@ class SubmittedJobQueue:
                     (cursor_sequence, limit + 1),
                 ).fetchall()
         has_more = len(rows) > limit
-        page = [self._record(row) for row in rows[:limit]]
-        next_cursor = page[-1].job_id if has_more and page else None
+        page = rows[:limit]
+        next_cursor = page[-1]["job_id"] if has_more and page else None
         return page, next_cursor
+
+    def list_recent(
+        self,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> tuple[list[SubmittedJob], str | None]:
+        """Return newest jobs first with a stable opaque cursor."""
+        rows, next_cursor = self._recent_rows(limit=limit, cursor=cursor)
+        return [self._record(row) for row in rows], next_cursor
+
+    def list_recent_json(
+        self,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """Like :meth:`list_recent`, serialized, reusing finished-job JSON."""
+        rows, next_cursor = self._recent_rows(limit=limit, cursor=cursor)
+        return [self._row_json(row) for row in rows], next_cursor
+
+    def _row_json(self, row: sqlite3.Row) -> dict[str, Any]:
+        if row["state"] not in FINISHED_JOB_STATES:
+            return self._record(row).as_json()
+        key = tuple(row)
+        with self._finished_json_lock:
+            cached = self._finished_json.get(key)
+            if cached is not None:
+                self._finished_json.move_to_end(key)
+                return copy.deepcopy(cached)
+        payload = self._record(row).as_json()
+        with self._finished_json_lock:
+            self._finished_json[key] = copy.deepcopy(payload)
+            while len(self._finished_json) > FINISHED_JOB_JSON_CACHE_SIZE:
+                self._finished_json.popitem(last=False)
+        return payload
 
     def cancel(self, job_id: str) -> SubmittedJob:
         """Drop a still-queued job from the backlog and return its snapshot.
@@ -3098,115 +3113,6 @@ class SubmittedJobQueue:
                 if job.output_subdir == output_subdir:
                     return job
         return None
-
-    def queued_with_output_subdir(
-        self,
-        output_subdir: str,
-    ) -> tuple[SubmittedJob, ...]:
-        """Return queued jobs routed to an exact output subdirectory."""
-
-        with self._lock:
-            rows = self._db.execute(
-                """
-                SELECT *
-                FROM submitted_jobs
-                WHERE state = 'queued'
-                ORDER BY sequence
-                """
-            )
-            return tuple(
-                job
-                for row in rows
-                if (job := self._record(row)).output_subdir == output_subdir
-            )
-
-    def transfer_queued_to(
-        self,
-        target: SubmittedJobQueue,
-        job_id: str,
-        *,
-        output_subdir: str,
-    ) -> SubmittedJob | None:
-        """Idempotently move one queued job to another queue database."""
-
-        if target is self:
-            raise ValueError("job transfer requires a different target queue")
-        normalized_subdir, _format = normalize_job_output(
-            {"subdir": output_subdir},
-            allow_reserved_output=True,
-        )
-        inserted = False
-        removed: SubmittedJob | None = None
-        with JOB_DISPATCH_LOCK, self._lock, target._lock:
-            row = self._db.execute(
-                """
-                SELECT *
-                FROM submitted_jobs
-                WHERE job_id = ? AND state = 'queued'
-                """,
-                (job_id,),
-            ).fetchone()
-            if row is None:
-                return None
-            removed = self._record(row)
-            request = json.loads(row["request_json"])
-            raw_output = request.get("output")
-            output = {"subdir": normalized_subdir}
-            if isinstance(raw_output, dict) and raw_output.get("format"):
-                output["format"] = raw_output["format"]
-            request["output"] = output
-            request_json = json.dumps(
-                request,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-            existing = target._db.execute(
-                "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
-                (job_id,),
-            ).fetchone()
-            if existing is None:
-                with target._db:
-                    target._db.execute(
-                        """
-                        INSERT INTO submitted_jobs(
-                            job_id, request_json, state, attempts, created_at
-                        ) VALUES (?, ?, 'queued', ?, ?)
-                        """,
-                        (
-                            job_id,
-                            request_json,
-                            int(row["attempts"]),
-                            int(row["created_at"]),
-                        ),
-                    )
-                inserted = True
-            elif str(existing["request_json"]) != request_json:
-                raise RuntimeError(
-                    f"target queue contains conflicting job {job_id}"
-                )
-            with self._db:
-                cursor = self._db.execute(
-                    """
-                    DELETE FROM submitted_jobs
-                    WHERE job_id = ? AND state = 'queued'
-                    """,
-                    (job_id,),
-                )
-                if cursor.rowcount != 1:
-                    raise RuntimeError(
-                        f"submitted job {job_id} is no longer queued"
-                    )
-            self._sync_available_locked()
-            target._sync_available_locked()
-        self._counts_changed(1, queued=-1)
-        if inserted:
-            target._counts_changed(1, queued=1)
-        moved = target.get(job_id)
-        self._notify_change("cancelled", removed)
-        if inserted:
-            target._notify_worker()
-            target._notify_change("queued", moved)
-        return moved
 
     def claim_next(self) -> SubmittedJob | None:
         with JOB_DISPATCH_LOCK, self._lock:
@@ -3329,13 +3235,40 @@ class SubmittedJobQueue:
         return finished
 
     def recover_running(self) -> int:
-        """Requeue interrupted work except durable cancellation requests."""
+        """Requeue interrupted work except durable cancellation requests.
+
+        A job interrupted on each of ``MAX_JOB_ATTEMPTS`` claims most likely
+        takes the process down itself; failing it breaks the restart loop.
+        """
         cancelled = []
         with self._lock, self._db:
             for row in self._db.execute("SELECT * FROM submitted_jobs WHERE state='running'").fetchall():
                 if json.loads(row["request_json"]).get("_cancel_requested"):
                     cancelled.append(self._record(row))
                     self._db.execute("DELETE FROM submitted_jobs WHERE job_id=?", (row["job_id"],))
+            exhausted = [
+                str(row["job_id"])
+                for row in self._db.execute(
+                    "SELECT job_id FROM submitted_jobs WHERE state='running' AND attempts >= ?",
+                    (MAX_JOB_ATTEMPTS,),
+                ).fetchall()
+            ]
+            if exhausted:
+                self._db.execute(
+                    """
+                    UPDATE submitted_jobs
+                    SET state = 'failed',
+                        finished_at = ?,
+                        result_json = NULL,
+                        error = ?
+                    WHERE state = 'running' AND attempts >= ?
+                    """,
+                    (
+                        self._now(),
+                        f"interrupted on {MAX_JOB_ATTEMPTS} attempts; not retried",
+                        MAX_JOB_ATTEMPTS,
+                    ),
+                )
             cursor = self._db.execute(
                 """
                 UPDATE submitted_jobs
@@ -3349,9 +3282,15 @@ class SubmittedJobQueue:
             )
             queued = self._sync_available_locked()
             recovered = max(cursor.rowcount, 0)
-        self._counts_changed(recovered + len(cancelled), running=-(recovered + len(cancelled)), queued=recovered)
+        interrupted = recovered + len(cancelled) + len(exhausted)
+        self._counts_changed(
+            interrupted, running=-interrupted, queued=recovered, failed=len(exhausted),
+        )
         for job in cancelled:
             self._notify_change("cancelled", replace(job, state="cancelled"))
+        for job_id in exhausted:
+            logger.error("submitted job %s failed after repeated interruptions", job_id)
+            self._notify_change("failed", self.get(job_id))
         if queued:
             self._notify_worker()
         return recovered
@@ -3404,53 +3343,16 @@ class SubmittedJobQueue:
                 f"unknown submitted-job request field: {sorted(unknown)[0]}"
             )
         schema_version = request.get("schema_version")
-        if schema_version not in {
-            None,
-            2,
-            3,
-            4,
-            5,
-            6,
-            7,
-            8,
-            9,
-            10,
-            11,
-            12,
-            13,
-            14,
-            15,
-            JOB_REQUEST_SCHEMA_VERSION,
-        }:
+        if schema_version != JOB_REQUEST_SCHEMA_VERSION:
             raise SubmittedJobSchemaError(
                 f"unsupported submitted-job request schema {schema_version}"
             )
         raw_parameters = request.get("params")
-        if (
-            schema_version != JOB_REQUEST_SCHEMA_VERSION
-            and isinstance(raw_parameters, dict)
-        ):
-            raw_loras = raw_parameters.get("loras")
-            if isinstance(raw_loras, list):
-                raw_parameters = dict(raw_parameters)
-                raw_parameters["loras"] = [
-                    (
-                        {**item, "triggers": []}
-                        if isinstance(item, dict) and "triggers" not in item
-                        else item
-                    )
-                    for item in raw_loras
-                ]
         parameters = JobParameters.from_json(raw_parameters)
         config_snapshot = request.get("config")
         if request.get("enhancement") is not None:
             base = (
-                _restore_config(
-                    config_snapshot,
-                    legacy=_uses_legacy_snapshot_semantics(
-                        schema_version
-                    ),
-                )
+                _restore_config(config_snapshot)
                 if config_snapshot is not None
                 else WorkflowConfig()
             )
@@ -3458,10 +3360,7 @@ class SubmittedJobQueue:
                 request.get("enhancement"),
                 base,
             )
-        elif (
-            config_snapshot is not None
-            and not _uses_legacy_snapshot_semantics(schema_version)
-        ):
+        elif config_snapshot is not None:
             enhancement = JobEnhancement.from_config(
                 _restore_config(config_snapshot)
             )
@@ -3512,7 +3411,6 @@ class SubmittedJobQueue:
                 else ()
             ),
             error=row["error"],
-            request_schema_version=schema_version,
             edit=JobImageEdit.from_json(request.get("edit")),
             timings=(dict(result["timings"]) if result is not None and isinstance(result.get("timings"), dict) else None),
         )

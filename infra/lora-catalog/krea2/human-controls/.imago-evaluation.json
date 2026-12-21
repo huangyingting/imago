@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "collection": "human-controls",
+  "defaults": {},
+  "items": [
+    {
+      "id": "age",
+      "profile": "human.age@1",
+      "target_axis": "appearance.age",
+      "polarity": {
+        "negative": "younger adult",
+        "positive": "older adult"
+      }
+    },
+    {
+      "id": "anal-helper",
+      "profile": "human.anal-anatomy@1",
+      "effect_mode": "amplify",
+      "strength_protocol": "off-default",
+      "target_axis": "adult.anatomy",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "the adult anus and surrounding perineum are clearly visible",
+            "zh": "成年人的肛门和周围会阴清晰可见"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ethnicity",
+      "profile": "human.face-shape@1",
+      "target_axis": "appearance.population",
+      "polarity": {
+        "negative": "Asian appearance",
+        "positive": "Caucasian appearance"
+      }
+    },
+    {
+      "id": "weight",
+      "profile": "human.body-proportion@1",
+      "target_axis": "body.weight"
+    },
+    {
+      "id": "chest-volume",
+      "profile": "human.breast-anatomy@1",
+      "target_axis": "body.chest-volume",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "the adult woman's chest and both breasts are unobstructed at a consistent scale",
+            "zh": "成年女性的胸部和双乳无遮挡，并以一致尺度呈现"
+          }
+        ]
+      }
+    },
+    {
+      "id": "hair-length",
+      "profile": "human.hair@1",
+      "target_axis": "hair.length"
+    },
+    {
+      "id": "hair-volume",
+      "profile": "human.hair@1",
+      "target_axis": "hair.volume"
+    },
+    {
+      "id": "height",
+      "profile": "human.body-proportion@1",
+      "target_axis": "body.height"
+    },
+    {
+      "id": "hip-volume",
+      "profile": "human.female-body-proportion@1",
+      "target_axis": "body.hip-volume",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "the waist, hips, and outer hip contour are fully visible without loose clothing",
+            "zh": "腰部、臀部和外侧臀部轮廓完整可见，不受宽松衣物遮挡"
+          }
+        ]
+      }
+    },
+    {
+      "id": "real-fake-breast",
+      "profile": "human.breast-anatomy@1",
+      "target_axis": "body.chest-shape",
+      "polarity": {
+        "negative": "natural",
+        "positive": "augmented"
+      },
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "the adult woman's breast contour is unobstructed at the scenario's specified viewpoint",
+            "zh": "成年女性的乳房轮廓在场景指定视角下无遮挡"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pubic-hair",
+      "profile": "human.female-genital@1",
+      "target_axis": "adult.pubic-hair",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "the adult pubic region is unobstructed with individual hair strands visible",
+            "zh": "成年人的耻骨区无遮挡，单根阴毛清晰可见"
+          }
+        ]
+      }
+    },
+    {
+      "id": "skin-tone",
+      "profile": "human.skin-tone@1",
+      "target_axis": "skin.tone"
+    },
+    {
+      "id": "flaccid-erection",
+      "profile": "human.male-arousal-state@1",
+      "target_axis": "adult.state",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "the adult penis and erection state are unobstructed",
+            "zh": "成年人的阴茎和勃起状态无遮挡"
+          }
+        ]
+      }
+    },
+    {
+      "id": "penis-size",
+      "profile": "human.male-genital@1",
+      "target_axis": "adult.size",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "the full adult penis and scrotum are visible at a consistent scale",
+            "zh": "成年人的完整阴茎和阴囊以一致尺度清晰可见"
+          }
+        ]
+      }
+    }
+  ]
+}

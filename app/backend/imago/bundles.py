@@ -48,6 +48,7 @@ REQUIRED_ROLES = {
     "moss_image": ("dit", "text_encoder", "tokenizer", "vae"),
     "moss_image_dmd": ("dit", "text_encoder", "tokenizer", "vae", "adapter"),
     "z_image": ("dit", "text_encoder", "tokenizer", "vae"),
+    "qwen_image": ("dit", "text_encoder", "vae"),
 }
 
 _HEADER_LIMIT = 64 * 1024 * 1024
@@ -249,25 +250,23 @@ def _sniff_family(path: str, size: int, mtime_ns: int) -> str | None:
 
 
 def checkpoint_family(model_root: str, name: str) -> str | None:
-    """Return the family a diffusion checkpoint's key layout identifies.
+    """Return the family a diffusion checkpoint's directory + key layout identifies."""
+    from .model_layout import family_from_model_path
 
-    ``None`` means the layout is not recognized (or the file is not
-    safetensors); callers then treat the file as the requested family.
-    """
     path = Path(normalize_model_root(model_root)) / "diffusion_models" / name
     if path.is_dir():
         try:
             config = json.loads((path / "config.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return None
-        return "moss_image" if isinstance(config, dict) and config.get("_class_name") == "MOSSImageTransformer" else None
+            return family_from_model_path(name)
+        return "moss_image" if isinstance(config, dict) and config.get("_class_name") == "MOSSImageTransformer" else family_from_model_path(name)
     if path.suffix.lower() not in {".safetensors", ".sft"}:
-        return None
+        return family_from_model_path(name)
     try:
         stat = path.stat()
     except OSError:
-        return None
-    return _sniff_family(str(path), stat.st_size, stat.st_mtime_ns)
+        return family_from_model_path(name)
+    return _sniff_family(str(path), stat.st_size, stat.st_mtime_ns) or family_from_model_path(name)
 
 
 def _family_backends(family: str) -> tuple[str, ...]:
@@ -276,22 +275,31 @@ def _family_backends(family: str) -> tuple[str, ...]:
     return tuple(d.backend_id for d in registered_descriptors() if d.family == family)
 
 
+def _finetune_backends(family: str) -> tuple[str, ...]:
+    """Variants of ``family`` that undeclared local checkpoints may use."""
+    from .backends.registry import descriptor_for
+
+    return tuple(b for b in _family_backends(family) if descriptor_for(b).local_finetunes)
+
+
 def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     from .backends.registry import descriptor_for
 
     descriptor = descriptor_for(backend_id)
     components = [BundleComponent("dit", f"diffusion_models/{name}")]
     requirements = {}
-    if backend_id == "krea2":
+    if descriptor.local_finetune_assets == "configured":
         # An undeclared checkpoint makes no completeness promise: only the
         # checkpoint is required here and preflight reports the rest.
+        te_name = cfg.text_encoder_model_name
+        vae_name = cfg.vae_name
         components += [
             BundleComponent(
                 "text_encoder",
-                f"text_encoders/{cfg.text_encoder_model_name}",
+                f"text_encoders/{te_name}",
                 optional=True,
             ),
-            BundleComponent("vae", f"vae/{cfg.vae_name}", optional=True),
+            BundleComponent("vae", f"vae/{vae_name}", optional=True),
         ]
     else:
         # Finetunes of other families reuse the conditioning and VAE of the
@@ -336,13 +344,16 @@ def installed_bundles(
         bundle for bundle in declared
         if (model_root / bundle.component("dit").asset).exists()
     ]
-    names = set(available_models("diffusion_models", cfg.model_root))
+    names = {
+        name
+        for name in available_models("diffusion_models", cfg.model_root, recursive=True)
+        if len(name.split("/")) == 2 and not name.split("/")[0].startswith((".", "_"))
+    }
     for name in sorted(names, key=str.casefold):
         if name in declared_assets:
             continue
         family = checkpoint_family(cfg.model_root, name) or "krea2"
-        candidates = _family_backends(family)
-        if candidates == (backend_id,) or family == "moss_image" and backend_id == "moss_image":
+        if _finetune_backends(family) == (backend_id,):
             bundles.append(_local_bundle(cfg, name, backend_id))
     return sorted(bundles, key=lambda bundle: bundle.model.casefold())
 
@@ -409,11 +420,14 @@ def backend_for_model(model_root: str, model: str | None) -> str:
         if model == bundle.model:
             return bundle.backend
     family = checkpoint_family(model_root, model)
-    if family == "moss_image" and (
+    if family and (
         Path(normalize_model_root(model_root)) / "diffusion_models" / model
     ).is_file():
-        # A standalone finetune uses SFT sampling, never an implicit DMD adapter.
-        return "moss_image"
+        # A standalone finetune resolves to the one variant that accepts
+        # local finetunes (e.g. MOSS SFT, never an implicit DMD adapter).
+        finetune = _finetune_backends(family)
+        if len(finetune) == 1:
+            return finetune[0]
     candidates = _family_backends(family) if family else ()
     if len(candidates) > 1:
         raise BundleError(

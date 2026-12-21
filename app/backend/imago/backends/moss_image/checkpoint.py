@@ -57,6 +57,8 @@ def _read(path: Path, *, header_only: bool = False) -> QuantizedCheckpoint:
                 if key in state:
                     raise ValueError(f"Duplicate MOSS checkpoint key: {key}")
                 item = handle.get_slice(raw_key)
+                if key.endswith(".comfy_attention.config"):
+                    continue
                 if key.endswith(".comfy_quant"):
                     if item.get_dtype() != "U8" or len(item.get_shape()) != 1 or item.get_shape()[0] > 16_384:
                         raise ValueError(f"Invalid MOSS quantization marker: {key}")
@@ -92,7 +94,11 @@ def _read(path: Path, *, header_only: bool = False) -> QuantizedCheckpoint:
                 raise ValueError(f"Conflicting fused and separate MOSS QKV tensors: {target}")
             state[target] = part
             if spec is not None:
-                specs[target] = ConvRotSpec(spec.scale.reshape(-1, 1).chunk(3)[index], spec.group_size)
+                specs[target] = ConvRotSpec(
+                    spec.scale.reshape(-1, 1).chunk(3)[index],
+                    spec.group_size,
+                    convrot=spec.convrot,
+                )
             if scales[index] is not None:
                 fp8_scales[target] = scales[index]
     return replace(checkpoint, state=state, int8_specs=specs, fp8_scales=fp8_scales)

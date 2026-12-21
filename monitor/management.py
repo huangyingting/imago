@@ -16,7 +16,7 @@ from control_store import (
 from guest_actions import command_service_name
 from monitor import ConfigError
 from service_config import (
-    azure_vm_resource_id, canonical_service_name, configured_services,
+    azure_vm_resource_id, canonical_service_name, configured_service_names,
     monitored_services, vm_state_key,
 )
 from state_store import StateStoreError, cleared_all_recovery_state
@@ -36,8 +36,7 @@ class NotificationError(RuntimeError):
 
 def public_vm_state(state: dict[str, Any]) -> dict[str, Any]:
     fields = (
-        "cloud_recovery_issued", "recovery_started_at", "recovery_lockout",
-        "recovery_lockout_reason", "recovery_service_name", "permanently_disabled",
+        "recovery_lockout", "recovery_lockout_reason", "permanently_disabled",
         "disabled_reason", "last_power_state", "stopped_by_monitor",
         "start_retry_pending", "start_retry_attempts", "start_retry_last_attempt_at",
         "start_retry_error_code", "control_generation_applied", "control_mode_applied",
@@ -56,9 +55,7 @@ def configured_vm(config: dict[str, Any], name: str) -> dict[str, Any]:
 def controls_for_config(store: Any, config: dict[str, Any]) -> dict[str, Any]:
     controls = {}
     for vm in config["vms"]:
-        key = vm_state_key(vm)
-        store.bind_vm_key(vm["name"], key)
-        controls[vm["name"]] = store.get_vm_control(key)
+        controls[vm["name"]] = store.get_vm_control(vm_state_key(vm))
     return controls
 
 
@@ -133,11 +130,9 @@ class ManagementService:
         return vm, vm_state_key(vm)
 
     def _control(self, vm: dict[str, Any], key: str) -> dict[str, Any]:
-        self.controls.bind_vm_key(vm["name"], key)
         return self.controls.get_vm_control(key)
 
     def _state(self, vm: dict[str, Any], key: str) -> dict[str, Any]:
-        self.state.bind_vm_key(vm["name"], key)
         return self.state.get_vm_state(key)
 
     def list_vms(self) -> dict[str, Any]:
@@ -146,16 +141,14 @@ class ManagementService:
             key = vm_state_key(vm)
             control = self._control(vm, key)
             services = monitored_services(
-                vm, self.config.get("global", {}), control.get("service_overrides"),
-                control.get("service_set_managed", False),
+                vm, control.get("service_overrides"), control.get("service_set_managed", False),
             )
             result.append({
                 "name": vm["name"], "subscription_id": vm["subscription_id"],
                 "resource_group": vm["resource_group"], "vm_name": vm["vm_name"],
                 "monitor_service": bool(services),
                 "services": [service["name"] for service in services],
-                "configured_services": [service["name"] for service in
-                                        configured_services(vm, self.config.get("global", {}))],
+                "configured_services": configured_service_names(vm),
                 "config_observe_only": vm.get("observe_only", False),
                 "control": control, "state": public_vm_state(self._state(vm, key)),
             })
@@ -175,7 +168,6 @@ class ManagementService:
             not isinstance(body["expected_generation"], int) or body["expected_generation"] < 0
         ):
             raise ManagementError(400, "expected_generation must be a non-negative integer")
-        self._control(vm, key)
         record = self.controls.set_vm_control(
             key, mode=body["mode"], desired_power=body.get("desired_power"),
             reason=body.get("reason"), requested_at=_timestamp(), requested_by=actor,
@@ -187,15 +179,13 @@ class ManagementService:
         vm, key = self._vm(name)
         if not isinstance(body, dict) or set(body) != {"services"}:
             raise ManagementError(400, "Body must contain only services")
-        self._control(vm, key)
-        baseline = [s["name"] for s in configured_services(vm, self.config.get("global", {}))]
+        baseline = configured_service_names(vm)
         record = self.controls.set_monitored_services(
             key, configured_services=baseline, services=body["services"],
             requested_at=_timestamp(), requested_by=actor,
         )
         effective = monitored_services(
-            vm, self.config.get("global", {}), record.get("service_overrides"),
-            record.get("service_set_managed", False),
+            vm, record.get("service_overrides"), record.get("service_set_managed", False),
         )
         return {"name": vm["name"], "services": [s["name"] for s in effective],
                 "control": record, "takes_effect": self.takes_effect}
@@ -209,8 +199,7 @@ class ManagementService:
         except ValueError as exc:
             raise ManagementError(400, str(exc)) from exc
         current = self._control(vm, key)
-        known = {canonical_service_name(s["name"]) for s in
-                 configured_services(vm, self.config.get("global", {}))}
+        known = {canonical_service_name(name) for name in configured_service_names(vm)}
         known.update(current.get("service_overrides", {}))
         enabled = method == "PUT"
         if not enabled and service not in known:
@@ -226,11 +215,10 @@ class ManagementService:
         vm, key = self._vm(name)
         if operation not in ("unlock-recovery", "enable"):
             raise ManagementError(404, "Unknown route")
-        self._state(vm, key)
         updates = cleared_all_recovery_state()
         if operation == "enable":
             updates.update(permanently_disabled=False, disabled_reason=None)
-        self.state.update_vm_state(vm["name"], **updates)
+        self.state.update_vm_state(key, **updates)
         return {"name": vm["name"], "state": public_vm_state(self.state.get_vm_state(key))}
 
     def submit_command(self, name: str, body: Any, idempotency_key: str | None,
@@ -247,7 +235,7 @@ class ManagementService:
         if not isinstance(action, str) or action not in vm.get("allowed_guest_actions", []):
             raise ManagementError(400, f"Action {action!r} is not allowed for VM {vm['name']!r}")
         try:
-            service = command_service_name(action, body.get("service"), vm, self.config)
+            service = command_service_name(action, body.get("service"), vm)
         except ValueError as exc:
             raise ManagementError(400, str(exc)) from exc
         requested = datetime.now(timezone.utc)

@@ -17,7 +17,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-DEFAULT_MAX_SUBSCRIBERS = 8
+DEFAULT_MAX_SUBSCRIBERS = 32
 DEFAULT_REPLAY_SIZE = 128
 DEFAULT_MAX_BACKLOG = 256
 COALESCED_TYPES = frozenset({"status"})
@@ -176,10 +176,15 @@ class EventHub:
             event = Event(self._sequence, event_type, dict(data or {}))
             self._history.append(event)
             subscribers = list(self._subscribers)
-            for subscriber in subscribers:
-                subscriber.push(event)
-            # Drop readers that overflowed while we were fanning out.
-            self._subscribers = [item for item in self._subscribers if not item.closed]
+        overflowed = False
+        for subscriber in subscribers:
+            subscriber.push(event)
+            if subscriber.closed:
+                overflowed = True
+        if overflowed:
+            with self._lock:
+                # Drop readers that overflowed while we were fanning out.
+                self._subscribers = [item for item in self._subscribers if not item.closed]
         return event
 
     def subscribe(self, last_event_id: int | None = None) -> Subscription:

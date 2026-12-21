@@ -207,7 +207,8 @@ lockout, or VM power action occurs.
 
 When no cloud recovery has been issued:
 
-1. persist `cloud_recovery_issued = true` and `recovery_started_at = now`;
+1. persist `cloud_recovery_issued = true` and `recovery_started_at = now` in
+   the service's `service_states` entry;
 2. call RunCommand with `systemctl reset-failed` and a non-blocking restart;
 3. require an acceptance marker in output;
 4. leave later polls to verify recovery.
@@ -219,7 +220,7 @@ acceptance, the durable grant remains consumed.
 
 When `cloud_recovery_issued` is already true, the monitor:
 
-1. persists `recovery_lockout` and a reason;
+1. persists `recovery_lockout` and a reason on the service and the VM;
 2. deallocates the VM;
 3. records monitor-owned stop state if deallocation succeeds; or
 4. retains lockout and retries deallocation on later polls if it fails.

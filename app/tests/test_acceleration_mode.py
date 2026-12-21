@@ -143,8 +143,7 @@ def test_acceleration_mode_planning_and_job_params():
 
     assert plan_std.render.foundation.acceleration_mode == "standard"
     assert plan_turbo.render.foundation.acceleration_mode == "turbo"
-    # Standard omits acceleration_mode from serialized JSON to preserve legacy fingerprints
-    assert "acceleration_mode" not in plan_std.render.foundation.as_json()
+    assert plan_std.render.foundation.as_json()["acceleration_mode"] == "standard"
     assert plan_turbo.render.foundation.as_json()["acceleration_mode"] == "turbo"
     assert plan_std.fingerprint != plan_turbo.fingerprint
 
@@ -184,3 +183,177 @@ def test_int8_attention_enabled_on_ampere_ada_and_disabled_on_hopper(monkeypatch
     ):
         monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _dev=None, c=cap: c)
         assert device_supports_int8_attention("cuda", torch.bfloat16) is expected
+
+
+def test_wanvae_causal_conv3d_still_frame_fast_path_matches_3d():
+    from imago.models.vae import CausalConv3d
+
+    torch.manual_seed(11)
+    conv = CausalConv3d(4, 6, kernel_size=3, padding=1).eval()
+    x = torch.randn(2, 4, 1, 16, 16)
+    with torch.no_grad():
+        fast = conv(x)
+        # Reference: exact causal zero-pad + conv3d
+        padded = torch.nn.functional.pad(x, (0, 0, 0, 0, conv._padding, 0))
+        ref = torch.nn.functional.conv3d(
+            padded, conv.weight, conv.bias, conv.stride, conv.padding, conv.dilation, conv.groups
+        )
+    assert torch.allclose(fast, ref, atol=1e-5, rtol=1e-5)
+
+    # Weight mutation must invalidate the cached 2D slice
+    with torch.no_grad():
+        conv.weight.mul_(2.0)
+        fast2 = conv(x)
+        padded2 = torch.nn.functional.pad(x, (0, 0, 0, 0, conv._padding, 0))
+        ref2 = torch.nn.functional.conv3d(
+            padded2, conv.weight, conv.bias, conv.stride, conv.padding, conv.dilation, conv.groups
+        )
+    assert torch.allclose(fast2, ref2, atol=1e-5, rtol=1e-5)
+
+
+def test_seedvr2_inflated_causal_conv3d_still_frame_fast_path_matches_3d():
+    from imago.seedvr2.vae.causal_inflation_lib import (
+        InflatedCausalConv3d as LibInflatedCausalConv3d,
+        MemoryState,
+    )
+    from imago.seedvr2.vae.inflated_layers import (
+        InflatedCausalConv3d as LayerInflatedCausalConv3d,
+    )
+
+    torch.manual_seed(13)
+    x = torch.randn(2, 4, 1, 12, 12)
+    for cls in (LibInflatedCausalConv3d, LayerInflatedCausalConv3d):
+        conv = cls(4, 6, kernel_size=3, padding=1, inflation_mode="tail").eval()
+        with torch.no_grad():
+            fast = conv(x, memory_state=MemoryState.DISABLED)
+            if hasattr(conv, "basic_forward"):
+                ref = conv.basic_forward(x, memory_state=MemoryState.DISABLED)
+            else:
+                padded = torch.cat([x[:, :, :1], x[:, :, :1], x], dim=2)
+                ref = torch.nn.functional.conv3d(
+                    padded, conv.weight, conv.bias, conv.stride, conv.padding, conv.dilation, conv.groups
+                )
+        assert torch.allclose(fast, ref, atol=1e-5, rtol=1e-5)
+
+        # In-place weight update invalidates cached temporal sum
+        with torch.no_grad():
+            conv.weight.add_(0.25)
+            fast2 = conv(x, memory_state=MemoryState.DISABLED)
+            padded2 = torch.cat([x[:, :, :1], x[:, :, :1], x], dim=2)
+            ref2 = torch.nn.functional.conv3d(
+                padded2, conv.weight, conv.bias, conv.stride, conv.padding, conv.dilation, conv.groups
+            )
+        assert torch.allclose(fast2, ref2, atol=1e-5, rtol=1e-5)
+
+
+def test_zimage_real_rope_and_fused_qkv_matches_diffusers():
+    from diffusers.models.attention_processor import Attention as DiffusersAttention
+    from diffusers.models.transformers.transformer_z_image import ZSingleStreamAttnProcessor
+    from imago.backends.z_image import (
+        _apply_rotary_emb_real,
+        _optimize_z_image_transformer,
+    )
+
+    torch.manual_seed(17)
+    b, seq, heads, dim = 2, 16, 4, 16
+    x = torch.randn(b, seq, heads, dim)
+    angles = torch.randn(b, seq, dim // 2)
+    freqs_cis = torch.polar(torch.ones_like(angles), angles)
+
+    # Complex RoPE reference
+    x_c = torch.view_as_complex(x.float().reshape(b, seq, heads, dim // 2, 2))
+    ref_rope = torch.view_as_real(x_c * freqs_cis.unsqueeze(2)).flatten(3).type_as(x)
+    fast_rope = _apply_rotary_emb_real(x, freqs_cis)
+    assert torch.allclose(fast_rope, ref_rope, atol=1e-5, rtol=1e-5)
+
+    # Full attention processor parity (with fused QKV)
+    attn = DiffusersAttention(
+        query_dim=heads * dim,
+        heads=heads,
+        dim_head=dim,
+        bias=False,
+        out_bias=False,
+        qk_norm="rms_norm",
+    ).eval()
+    hidden = torch.randn(b, seq, heads * dim)
+    with torch.no_grad():
+        ref_proc = ZSingleStreamAttnProcessor()
+        ref_out = ref_proc(attn, hidden, freqs_cis=freqs_cis)
+        fused = _optimize_z_image_transformer(attn, use_int8_attention=False)
+        assert fused == 1
+        fast_out = attn(hidden, freqs_cis=freqs_cis)
+    assert torch.allclose(fast_out, ref_out, atol=1e-5, rtol=1e-5)
+
+
+def test_moss_qkv_fusion_and_batched_forward_matches_unfused():
+    from imago.models.moss_image import MOSSImageTransformer
+
+    torch.manual_seed(19)
+    model = MOSSImageTransformer(
+        dim=64,
+        ffn_dim=128,
+        num_heads=4,
+        num_layers=2,
+        text_dim=32,
+        freq_dim=16,
+        latent_channels=4,
+    ).eval()
+    img = torch.randn(2, 4, 4, 4)
+    t = torch.tensor([0.5, 0.25])
+    txt = torch.randn(2, 6, 32)
+    mask = torch.ones(2, 6, dtype=torch.bool)
+    with torch.no_grad():
+        ref = model(img, t, txt, mask)
+        model.optimize_for_inference()
+        out_fused = model(img, t, txt, mask)
+        # Cached conditioning path must match full forward
+        cond = model.prepare_conditioning(txt, 4, 4, mask)
+        out_cached = model(img, t, txt, mask, prepared=cond)
+    assert torch.allclose(out_fused, ref, atol=1e-5, rtol=1e-5)
+    assert torch.allclose(out_cached, ref, atol=1e-5, rtol=1e-5)
+
+
+
+def test_seedvr2_adaptive_tile_batch_follows_free_memory(monkeypatch):
+    from imago.seedvr2 import infer
+
+    gib = 1024**3
+    device = torch.device("cuda", 0)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _d=None: 0)
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda _d=None: 0)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: (9, 0))
+    for free_gib, expected in ((60, 4), (20, 2), (12, 1), (2, 1)):
+        monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _d=None, f=free_gib: (f * gib, 96 * gib))
+        assert infer.adaptive_tile_batch_size(device, (1088, 1088)) == expected
+    # Ampere is slower with 4 tiles, so A100s cap at 2 even with free memory.
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: (8, 0))
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _d=None: (60 * gib, 80 * gib))
+    assert infer.adaptive_tile_batch_size(device, (1088, 1088)) == 2
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: (9, 0))
+    # Larger tiles cost proportionally more memory per tile.
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _d=None: (30 * gib, 96 * gib))
+    assert infer.adaptive_tile_batch_size(device, (2176, 2176)) == 1
+    assert infer.adaptive_tile_batch_size(torch.device("cpu"), (1088, 1088)) == 1
+
+
+def test_seedvr2_tiled_vae_halves_batch_after_oom(monkeypatch):
+    from imago.seedvr2.infer import VideoDiffusionInfer
+
+    runner = VideoDiffusionInfer.__new__(VideoDiffusionInfer)
+    monkeypatch.setattr(runner, "clear_vae_temporal_caches", lambda: None, raising=False)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    seen = []
+
+    def call(**kwargs):
+        seen.append(kwargs["tile_batch_size"])
+        if kwargs["tile_batch_size"] > 1:
+            raise torch.cuda.OutOfMemoryError("simulated")
+        return "ok"
+
+    assert runner._run_tiled(call, {"tiled": True, "tile_batch_size": 4}) == "ok"
+    assert seen == [4, 2, 1]
+    with pytest.raises(torch.cuda.OutOfMemoryError):
+        runner._run_tiled(lambda **_k: (_ for _ in ()).throw(torch.cuda.OutOfMemoryError("x")),
+                          {"tiled": True, "tile_batch_size": 1})
+

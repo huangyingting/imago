@@ -31,12 +31,12 @@ PERFORMANCE_MODES = frozenset({"standard", "fast"})
 ACCELERATION_MODES = frozenset({"standard", "turbo"})
 VARIATION_MODES = frozenset({"stable", "explore"})
 DISTILL_ADAPTER = (
-    "_internal/krea2-turbo-distill-4step__v1.0.0.safetensors"
+    "_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors"
 )
-SDA_ADAPTER = "_internal/krea2-turbo-sda__v1.0.0.safetensors"
+SDA_ADAPTER = "_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors"
 SDA_ADAPTER_ID = "diversity.sda"
 STYLE_REFERENCE_ADAPTER = (
-    "_internal/ostris-krea2-style-reference__v1.0.0.safetensors"
+    "_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors"
 )
 STYLE_REFERENCE_ADAPTER_ID = "protocol.style-reference"
 
@@ -248,32 +248,18 @@ MOSS_IMAGE_CAPABILITIES = {
     ),
     "denoise.moss-image": CapabilityContract(
         "denoise.moss-image", 1, "denoise",
-        "MOSS Euler/shift-5 with negative block 22 skipping",
+        "MOSS universal FlowMatch sampling with full-model CFG",
         allowed_conditioning=("text",),
-        exact_sampler="euler", exact_scheduler="moss",
-        allows_creative_adapters=False,
+        allows_creative_adapters=True,
     ),
-    "denoise.moss-image-moody-v2": CapabilityContract(
-        "denoise.moss-image-moody-v2", 1, "denoise",
-        "Moody MOSS V2 Euler/beta sampling with full-model CFG",
+    "denoise.moss-image-fast-dmd": CapabilityContract(
+        "denoise.moss-image-fast-dmd", 1, "denoise",
+        "MOSS 12-step semi-distilled sampling with built-in DMD LoRA at 0.5 strength",
         allowed_conditioning=("text",),
-        exact_sampler="euler", exact_scheduler="beta", exact_steps=25,
-        allows_creative_adapters=False,
+        allows_creative_adapters=True,
     ),
-    "denoise.moss-image-pornmaster-v2": CapabilityContract(
-        "denoise.moss-image-pornmaster-v2", 1, "denoise",
-        "PornMaster MOSS V2 ER-SDE/simple with early negative layer-22 skipping",
-        allowed_conditioning=("text",),
-        exact_sampler="er_sde", exact_scheduler="simple", exact_steps=25,
-        allows_creative_adapters=False,
-    ),
-    "denoise.moss-image-two-pass": CapabilityContract(
-        "denoise.moss-image-two-pass", 1, "denoise",
-        "MOSS ER-SDE coarse generation and 2x latent refinement",
-        allowed_conditioning=("text",),
-        exact_sampler="er_sde", exact_scheduler="beta", exact_steps=25,
-        allows_creative_adapters=False,
-    ),
+    "finish.tiled-redraw": KREA2_CAPABILITIES["finish.tiled-redraw"],
+    "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
     **SHARED_FINISH_CAPABILITIES,
     **{
         key: KREA2_CAPABILITIES[key]
@@ -285,10 +271,10 @@ MOSS_IMAGE_DMD_CAPABILITIES = {
         key: contract for key, contract in MOSS_IMAGE_CAPABILITIES.items()
         if key not in {
             "guidance.cfg",
+            "finish.tiled-redraw",
+            "finish.color-match",
             "denoise.moss-image",
-            "denoise.moss-image-moody-v2",
-            "denoise.moss-image-pornmaster-v2",
-            "denoise.moss-image-two-pass",
+            "denoise.moss-image-fast-dmd",
         }
     },
     "denoise.moss-image-dmd-8": CapabilityContract(
@@ -316,6 +302,27 @@ Z_IMAGE_CAPABILITIES = {
     "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
     **SHARED_FINISH_CAPABILITIES,
 }
+QWEN_IMAGE_CAPABILITIES = {
+    "conditioning.text": CapabilityContract(
+        "conditioning.text", 1, "conditioning",
+        "Qwen3-VL 8B text conditioning for Qwen Image 2.1",
+    ),
+    "conditioning.edit": CapabilityContract(
+        "conditioning.edit", 1, "conditioning",
+        "Qwen3-VL 8B multi-image instruction editing with reference VAE latents",
+    ),
+    "denoise.qwen-image-2.1": CapabilityContract(
+        "denoise.qwen-image-2.1", 1, "denoise",
+        "Qwen Image 2.1 FlowMatch sampling with Prefix KV Cache",
+        allowed_conditioning=("text", "edit"),
+        allows_creative_adapters=False,
+    ),
+    "guidance.none": KREA2_CAPABILITIES["guidance.none"],
+    "guidance.cfg": KREA2_CAPABILITIES["guidance.cfg"],
+    "finish.tiled-redraw": KREA2_CAPABILITIES["finish.tiled-redraw"],
+    "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
+    **SHARED_FINISH_CAPABILITIES,
+}
 
 
 def _compile_moss_render(cfg: SupportsPlanning) -> CompiledRender:
@@ -336,17 +343,25 @@ def _compile_z_image_render(cfg: SupportsPlanning) -> CompiledRender:
     return compile_render(cfg)
 
 
+def _compile_qwen_image_render(cfg: SupportsPlanning) -> CompiledRender:
+    from .backends.qwen_image import compile_render
+
+    return compile_render(cfg)
+
+
 _CAPABILITY_TABLES: dict[str, dict[str, CapabilityContract]] = {
     "krea2": KREA2_CAPABILITIES,
     "moss_image": MOSS_IMAGE_CAPABILITIES,
     "moss_image_dmd": MOSS_IMAGE_DMD_CAPABILITIES,
     "z_image": Z_IMAGE_CAPABILITIES,
+    "qwen_image": QWEN_IMAGE_CAPABILITIES,
 }
 _RENDER_PLANNERS: dict[str, Callable[[SupportsPlanning], CompiledRender]] = {
     "krea2": compile_krea2_render,
     "moss_image": _compile_moss_render,
     "moss_image_dmd": _compile_moss_dmd_render,
     "z_image": _compile_z_image_render,
+    "qwen_image": _compile_qwen_image_render,
 }
 
 
@@ -379,13 +394,30 @@ def unregister_capabilities(backend_id: str) -> None:
 
 
 def capabilities_for(backend_id: str) -> dict[str, CapabilityContract]:
-    try:
-        table = _CAPABILITY_TABLES[backend_id]
-    except KeyError:
+    table = _CAPABILITY_TABLES.get(backend_id)
+    if table is None:
+        from .backends.registry import UnknownBackend, get_backend
+
+        try:
+            backend = get_backend(backend_id)
+        except UnknownBackend:
+            backend = None
+        if backend is not None and hasattr(backend, "capabilities"):
+            table = backend.capabilities()
+    if table is None:
         raise ValueError(
             f"no capability contracts registered for backend {backend_id!r}"
-        ) from None
+        )
     return {**SHARED_FINISH_CAPABILITIES, **table}
+
+
+def _compile_for_backend(backend_id: str, cfg: SupportsPlanning) -> CompiledRender:
+    planner = _RENDER_PLANNERS.get(backend_id)
+    if planner is not None:
+        return planner(cfg)
+    from .backends.registry import get_backend
+
+    return get_backend(backend_id).compile_render(cfg)
 
 
 @dataclass(frozen=True)
@@ -473,31 +505,6 @@ class GuidancePlan:
 
 
 @dataclass(frozen=True)
-class DenoisePassPlan:
-    """An explicitly sized, independently noised partial denoising pass."""
-
-    pass_id: str
-    width: int
-    height: int
-    sampler: str
-    scheduler: str
-    steps: int
-    start_step: int
-    end_step: int
-    seed_offset: int = 0
-    force_full_denoise: bool = True
-
-    def as_json(self) -> dict[str, Any]:
-        return {
-            "id": self.pass_id, "width": self.width, "height": self.height,
-            "sampler": self.sampler, "scheduler": self.scheduler,
-            "steps": self.steps, "start_step": self.start_step,
-            "end_step": self.end_step, "seed_offset": self.seed_offset,
-            "force_full_denoise": self.force_full_denoise,
-        }
-
-
-@dataclass(frozen=True)
 class DenoiseProgram:
     """One immutable schedule split into contiguous adapter phases."""
 
@@ -509,7 +516,6 @@ class DenoiseProgram:
     cfg: float
     phases: tuple[DenoisePhase, ...]
     guidance: GuidancePlan = field(default_factory=GuidancePlan)
-    passes: tuple[DenoisePassPlan, ...] = ()
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -521,7 +527,6 @@ class DenoiseProgram:
             "cfg": self.cfg,
             "guidance": self.guidance.as_json(),
             "phases": [phase.as_json() for phase in self.phases],
-            **({"passes": [item.as_json() for item in self.passes]} if self.passes else {}),
         }
 
 
@@ -571,9 +576,8 @@ class FoundationPlan:
             "runtime_adapters": [
                 adapter.as_json() for adapter in self.runtime_adapters
             ],
+            "acceleration_mode": self.acceleration_mode,
         }
-        if self.acceleration_mode != "standard":
-            payload["acceleration_mode"] = self.acceleration_mode
         return payload
 
 
@@ -716,7 +720,10 @@ class ExecutionPlan:
 
 
 def _capability_revision(backend_id: str, capability_id: str) -> int | None:
-    contract = _CAPABILITY_TABLES.get(backend_id, {}).get(capability_id) or SHARED_FINISH_CAPABILITIES.get(capability_id)
+    try:
+        contract = capabilities_for(backend_id).get(capability_id)
+    except ValueError:
+        contract = SHARED_FINISH_CAPABILITIES.get(capability_id)
     return contract.revision if contract is not None else None
 
 
@@ -747,7 +754,7 @@ def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str
             names = {component.role: component.name for component in bundle.components}
             text_encoder = names.get("text_encoder", text_encoder)
             vae = names.get("vae", vae)
-            decode_vae = names.get("decode_vae", vae)
+            decode_vae = cfg.decode_vae_name or names.get("decode_vae", vae)
     return FoundationPlan(
         model=model,
         text_encoder=text_encoder,
@@ -760,14 +767,14 @@ def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str
         runtime_adapters=compiled.runtime_adapters,
         backend_id=backend_id,
         bundle_id=bundle_id,
-        acceleration_mode=getattr(cfg, "acceleration_mode", "standard"),
+        acceleration_mode=cfg.acceleration_mode,
     )
 
 
 def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
     from .bundles import backend_for_model
 
-    redraw_model = getattr(cfg, "tiled_redraw_model_name", None)
+    redraw_model = cfg.tiled_redraw_model_name
     redraw_backend = (
         backend_for_model(cfg.model_root, redraw_model)
         if redraw_model
@@ -900,6 +907,7 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
 
 def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     """Compile a validated immutable plan from one workflow snapshot."""
+    from .backends.registry import descriptor_for
     from .bundles import backend_for_model
 
     if cfg.performance_mode not in PERFORMANCE_MODES:
@@ -912,13 +920,19 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     backend_id = getattr(cfg, "backend_id", None) or backend_for_model(
         cfg.model_root, cfg.dit_model_name,
     )
-    moss_workflow = getattr(cfg, "moss_workflow", "standard")
-    if moss_workflow not in {"standard", "two-pass"}:
-        raise ValueError("moss-workflow must be standard or two-pass")
-    if moss_workflow != "standard" and backend_id != "moss_image":
-        raise ValueError("MOSS two-pass workflow requires a MOSS SFT model or finetune")
+    from .moss_profiles import MOSS_WORKFLOWS
+
+    moss_workflow = cfg.moss_workflow
+    if moss_workflow not in MOSS_WORKFLOWS:
+        choices = ", ".join(MOSS_WORKFLOWS)
+        raise ValueError(f"moss-workflow must be one of: {choices}")
+    if (
+        moss_workflow != "standard"
+        and descriptor_for(backend_id).composer.workflow_param != "moss_workflow"
+    ):
+        raise ValueError(f"MOSS {moss_workflow} workflow requires a MOSS SFT model or finetune")
     capabilities_for(backend_id)
-    compiled = _RENDER_PLANNERS[backend_id](cfg)
+    compiled = _compile_for_backend(backend_id, cfg)
     strategy, conditioning, roles = compiled.strategy, compiled.conditioning, compiled.roles
     denoise = compiled.denoise
     width, height = cfg.resolve_size()
@@ -950,7 +964,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
             cfg.performance_mode,
             cfg.variation_mode,
             roles,
-            "edit" if getattr(cfg, "edit_source_image", None) else "text_to_image",
+            "edit" if cfg.edit_source_image else "text_to_image",
         ),
         render=RenderPlan(
             strategy,

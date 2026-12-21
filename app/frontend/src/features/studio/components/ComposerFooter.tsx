@@ -1,0 +1,153 @@
+import { ImagePlus, LoaderCircle, Sparkles } from "lucide-react";
+import type { Dispatch, SetStateAction } from "react";
+import type { ImageDescriptionSession } from "../../../components/ImageDescriptionPanel";
+import type { Locale } from "../../../i18n";
+import type { GenerationDraft } from "../../../lib/generation";
+import type { GenerationDefaults } from "../../../types/api";
+import type { PromptQueuePlan } from "../domain/promptQueue";
+import type { StudioWorkflowId } from "../domain/sections";
+import type { ComposerTextParams } from "../text";
+
+interface ComposerFooterProps {
+  activeWorkflowId: StudioWorkflowId;
+  anyEditUploadBusy: boolean;
+  c: (key: string, params?: ComposerTextParams) => string;
+  defaults: GenerationDefaults | null;
+  descriptionDialog: ImageDescriptionSession & { open: boolean; };
+  draft: GenerationDraft | null;
+  draftOnly: boolean;
+  locale: Locale;
+  promptQueue: PromptQueuePlan;
+  promptQueueOverLimit: boolean;
+  queueEachLine: boolean;
+  repeatCount: 2 | 1 | 4 | 8;
+  setDescriptionDialog: Dispatch<SetStateAction<ImageDescriptionSession & { open: boolean; }>>;
+  setRepeatCount: Dispatch<SetStateAction<2 | 1 | 4 | 8>>;
+  structureUploadBusy: boolean;
+  styleReferenceUploadBusy: boolean;
+  submitting: boolean;
+}
+
+/** Submit bar: repeat count, draft-only, prompt-queue status, and Generate. */
+export function ComposerFooter({
+  activeWorkflowId,
+  anyEditUploadBusy,
+  c,
+  defaults,
+  descriptionDialog,
+  draft,
+  draftOnly,
+  locale,
+  promptQueue,
+  promptQueueOverLimit,
+  queueEachLine,
+  repeatCount,
+  setDescriptionDialog,
+  setRepeatCount,
+  structureUploadBusy,
+  styleReferenceUploadBusy,
+  submitting,
+}: ComposerFooterProps) {
+  return (
+    <>
+      <footer className="composer__footer">
+        <div className="composer__submit">
+          <div className="composer__primary-actions">
+            {activeWorkflowId !== "remove-background" && (
+            <button
+              type="button"
+              className="button button--secondary button--describe"
+              aria-expanded={descriptionDialog.open}
+              aria-controls="image-description"
+              aria-busy={descriptionDialog.loading}
+              onClick={() =>
+                setDescriptionDialog((current) => ({
+                  ...current,
+                  open: true,
+                }))
+              }
+            >
+              {descriptionDialog.loading ? (
+                <LoaderCircle className="spin" size={15} aria-hidden="true" />
+              ) : (
+                <ImagePlus size={15} aria-hidden="true" />
+              )}
+              {c("Describe image")}
+            </button>
+            )}
+            {!queueEachLine && activeWorkflowId !== "remove-background" && (
+              <div
+                id="generation-repeat"
+                className="segmented segmented--tight generation-repeat"
+                role="group"
+                aria-label={c("Repeat count")}
+              >
+                {([1, 2, 4, 8] as const).map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    className={`segmented__option ${repeatCount === count ? "is-active" : ""}`}
+                    aria-pressed={repeatCount === count}
+                    disabled={submitting}
+                    onClick={() => setRepeatCount(count)}
+                  >
+                    ×{count}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="submit"
+              className="button button--primary button--generate"
+              disabled={
+                submitting ||
+                structureUploadBusy ||
+                styleReferenceUploadBusy ||
+                anyEditUploadBusy ||
+                defaults === null
+              }
+              aria-busy={
+                submitting ||
+                structureUploadBusy ||
+                styleReferenceUploadBusy
+              }
+            >
+              {submitting ? (
+                <LoaderCircle
+                  className="spin"
+                  size={15}
+                  aria-hidden="true"
+                />
+              ) : (
+                <Sparkles size={15} aria-hidden="true" />
+              )}
+              {queueEachLine
+                ? promptQueueOverLimit
+                  ? c("Review prompt size")
+                  : c(
+                      promptQueue.prompts.length === 1
+                        ? "Queue {count} prompt"
+                        : "Queue {count} prompts",
+                      {
+                        count:
+                          promptQueue.prompts.length.toLocaleString(locale),
+                      },
+                    )
+                : activeWorkflowId === "remove-background"
+                  ? c("Remove background")
+                  : repeatCount > 1
+                    ? c("Generate ×{count}", { count: repeatCount })
+                    : draftOnly
+                      ? c("Generate draft")
+                      : activeWorkflowId === "image-edit"
+                        ? c("Apply edit")
+                        : activeWorkflowId === "visual-guidance"
+                          ? c("Generate guided")
+                          : c("Generate")}
+            </button>
+          </div>
+        </div>
+      </footer>
+    </>
+  );
+}

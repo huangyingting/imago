@@ -1,0 +1,293 @@
+{
+  "schema": 1,
+  "collection": "human-controls",
+  "items": [
+    {
+      "id": "age",
+      "trigger_words": [],
+      "guidance": "Negative values: Younger; positive values: Older; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2533032?modelVersionId=3067659",
+        "sha256": "43fb1a7dc734f99df01add68c15a1bddb9bfdbca0a8773afa9b4968c03f60a9c",
+        "original_filename": "age_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "年龄",
+          "description": "年龄控制。",
+          "category": "全局",
+          "guidance": "负值：更年轻；正值：更年长；0：关闭。",
+          "low_label": "更年轻",
+          "high_label": "更年长"
+        }
+      }
+    },
+    {
+      "id": "anal-helper",
+      "trigger_words": [],
+      "guidance": "Positive values: Stronger; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2759414?modelVersionId=3105253",
+        "sha256": "d311f0c556617d45ff29e604794ebe235d5adec7c2a9e2d8fec0119434b13d85",
+        "original_filename": "anal_helper_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "肛门位置辅助",
+          "description": "肛门位置辅助控制。",
+          "category": "女性",
+          "guidance": "正值：更强；0：关闭。",
+          "low_label": "关闭",
+          "high_label": "更强"
+        }
+      }
+    },
+    {
+      "id": "ethnicity",
+      "trigger_words": [],
+      "guidance": "Negative values: Asian; positive values: Caucasian; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2729984?modelVersionId=3068969",
+        "sha256": "ee25813b85fa62c670f61a0cea3b5661c4f921f56708fa39136931a162e7aabd",
+        "original_filename": "ethnicity_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "亚洲／高加索特征",
+          "description": "亚洲／高加索特征控制。",
+          "category": "全局",
+          "guidance": "负值：亚洲特征；正值：高加索特征；0：关闭。",
+          "low_label": "亚洲特征",
+          "high_label": "高加索特征"
+        }
+      }
+    },
+    {
+      "id": "weight",
+      "trigger_words": [],
+      "guidance": "Negative values: Slimmer; positive values: Heavier; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2554553?modelVersionId=3073386",
+        "sha256": "1c46848e5320cd8d3158512e6b4ab3c8ab66cee67f3279013aec4a382041d90a",
+        "original_filename": "skinny_fat_v2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "体重",
+          "description": "体重控制。",
+          "category": "全局",
+          "guidance": "负值：更瘦；正值：更重；0：关闭。",
+          "low_label": "更瘦",
+          "high_label": "更重"
+        }
+      }
+    },
+    {
+      "id": "chest-volume",
+      "trigger_words": [],
+      "guidance": "Negative values: Less; positive values: More; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2540187?modelVersionId=3131773",
+        "sha256": "24c2acd5d3bf88920a084984099928c85ed17c985d914b8ceb19a1731aafd07f",
+        "original_filename": "breast_size_v2_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "胸部大小",
+          "description": "胸部大小控制。",
+          "category": "女性",
+          "guidance": "负值：更少；正值：更多；0：关闭。",
+          "low_label": "更少",
+          "high_label": "更多"
+        }
+      }
+    },
+    {
+      "id": "hair-length",
+      "trigger_words": [],
+      "guidance": "Negative values: Shorter; positive values: Longer; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2542224?modelVersionId=3104273",
+        "sha256": "da9b8202fbb09bfe1a4adbb31e505abfa45aafb1410e9d3caf0491f41f296870",
+        "original_filename": "hair_length_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "头发长度",
+          "description": "头发长度控制。",
+          "category": "女性",
+          "guidance": "负值：更短；正值：更长；0：关闭。",
+          "low_label": "更短",
+          "high_label": "更长"
+        }
+      }
+    },
+    {
+      "id": "hair-volume",
+      "trigger_words": [],
+      "guidance": "Negative values: Flatter; positive values: Fuller; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2541071?modelVersionId=3152350",
+        "sha256": "2ebabb692ad072353f71cabf4b1385efa5fd2a60daecfcd41cb60c87cc6306cb",
+        "original_filename": "hair_volume_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "发量",
+          "description": "发量控制。",
+          "category": "女性",
+          "guidance": "负值：更贴；正值：更浓密；0：关闭。",
+          "low_label": "更贴",
+          "high_label": "更浓密"
+        }
+      }
+    },
+    {
+      "id": "height",
+      "trigger_words": [],
+      "guidance": "Negative values: Shorter; positive values: Taller; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2554542?modelVersionId=3111503",
+        "sha256": "44e7763466e3fa69ed104deb127d421183a00b1ac89ba8821beade6a9992ea4a",
+        "original_filename": "height_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "身高",
+          "description": "身高控制。",
+          "category": "全局",
+          "guidance": "负值：更短；正值：更高；0：关闭。",
+          "low_label": "更短",
+          "high_label": "更高"
+        }
+      }
+    },
+    {
+      "id": "hip-volume",
+      "trigger_words": [],
+      "guidance": "Negative values: Less; positive values: More; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2554616?modelVersionId=3207249",
+        "sha256": "06be93ed343ba85622819f931015c9c6910034cef81208c308fba03590e7ae42",
+        "original_filename": "ass_v2_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "臀部体积",
+          "description": "臀部体积控制。",
+          "category": "女性",
+          "guidance": "负值：更少；正值：更多；0：关闭。",
+          "low_label": "更少",
+          "high_label": "更多"
+        }
+      }
+    },
+    {
+      "id": "real-fake-breast",
+      "trigger_words": [],
+      "guidance": "Negative values: Natural; positive values: Augmented; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2554586?modelVersionId=3192618",
+        "sha256": "348108a717193a6846d053cbd26368b5b0d37be6aa72af57ff62a428f37d25fc",
+        "original_filename": "breast_fake_real_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "自然／隆胸效果",
+          "description": "自然／隆胸效果控制。",
+          "category": "女性",
+          "guidance": "负值：自然；正值：隆胸；0：关闭。",
+          "low_label": "自然",
+          "high_label": "隆胸"
+        }
+      }
+    },
+    {
+      "id": "pubic-hair",
+      "trigger_words": [],
+      "guidance": "Negative values: Less; positive values: More; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2617090?modelVersionId=3136749",
+        "sha256": "9b3ae35dbe27b5fb2b241fa525594d79c399d078094afd8041e818ef932c3c26",
+        "original_filename": "pubes_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "阴毛",
+          "description": "阴毛控制。",
+          "category": "女性",
+          "guidance": "负值：更少；正值：更多；0：关闭。",
+          "low_label": "更少",
+          "high_label": "更多"
+        }
+      }
+    },
+    {
+      "id": "skin-tone",
+      "trigger_words": [],
+      "guidance": "Negative values: Lighter; positive values: Darker; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2540631?modelVersionId=3187970",
+        "sha256": "2b7c6f43bcaeb3ec1c58b72a69d4fa756149cb27469c81f55d0dbfb46342931b",
+        "original_filename": "skintone_v2_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "肤色",
+          "description": "肤色控制。",
+          "category": "女性",
+          "guidance": "负值：更浅；正值：更暗；0：关闭。",
+          "low_label": "更浅",
+          "high_label": "更暗"
+        }
+      }
+    },
+    {
+      "id": "flaccid-erection",
+      "trigger_words": [],
+      "guidance": "Negative values: Flaccid; positive values: Erect; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2832299?modelVersionId=3196123",
+        "sha256": "a571425892382b32879326f121aa2ee7a0b52116275a17341062f53f3b82a33c",
+        "original_filename": "flaccid_erect_krea2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "疲软／勃起",
+          "description": "疲软／勃起控制。",
+          "category": "男性",
+          "guidance": "负值：疲软；正值：勃起；0：关闭。",
+          "low_label": "疲软",
+          "high_label": "勃起"
+        }
+      }
+    },
+    {
+      "id": "penis-size",
+      "trigger_words": [],
+      "guidance": "Negative values: Smaller; positive values: Larger; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/2687793?modelVersionId=3154138",
+        "sha256": "6157e05063b89e091b1d2e6bff3ade235658bb8231eb5b80047b79e5b05ce949",
+        "original_filename": "penis_size_krea2_v2_loraholic.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "阴茎大小",
+          "description": "阴茎大小控制。",
+          "category": "男性",
+          "guidance": "负值：更小；正值：更大；0：关闭。",
+          "low_label": "更小",
+          "high_label": "更大"
+        }
+      }
+    }
+  ],
+  "translations": {
+    "zh-CN": {
+      "label": "人物控制",
+      "category": "人物控制",
+      "description": "调整人物外观、比例和成人解剖特征；数值为零时不加载适配器。"
+    }
+  }
+}

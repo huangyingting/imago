@@ -1,4 +1,5 @@
 import { renderToString } from "react-dom/server";
+import { prerender } from "react-dom/static";
 import type { ComponentProps } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -155,10 +156,12 @@ describe("App", () => {
     expect(html).not.toContain("status__thread");
   });
 
-  it("constrains Compare to a viewport shell with two scroll regions", () => {
+  it("constrains Compare to a viewport shell with two scroll regions", async () => {
     window.history.replaceState(null, "", "#compare");
 
-    const html = renderToString(<App />);
+    // Compare is code-split; prerender waits for the lazy view to resolve.
+    const { prelude } = await prerender(<App />);
+    const html = await new Response(prelude).text();
 
     expect(html).toContain('class="app-shell app-shell--compare"');
     expect(html).toContain('data-scroll-region="sidebar-panel"');

@@ -4,71 +4,25 @@
       "backend": "krea2",
       "components": [
         {
-          "asset": "diffusion_models/moodyKrea2Mix_v50BF16.safetensors",
-          "role": "dit",
-          "sha256": "640335b14f693dc35f383d00def60aa9b347539af89a9b87720eb5184ca36dd3",
-          "size_bytes": 26280491456
-        },
-        {
-          "asset": "text_encoders/qwen3vl_4b_bf16.safetensors",
-          "role": "text_encoder",
-          "sha256": "36f3ff447ef59201722e8f9ce6020c9819fdcfba6aa2608c4e09b1c0ce114e34",
-          "size_bytes": 8875719384
-        },
-        {
-          "asset": "vae/qwen_image_vae.safetensors",
-          "role": "vae",
-          "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
-          "size_bytes": 253806246
-        },
-        {
-          "asset": "vae/Wan2.1_VAE.pth",
-          "optional": true,
-          "role": "decode_vae",
-          "sha256": "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981",
-          "size_bytes": 507609880
-        }
-      ],
-      "family": "krea2",
-      "id": "krea2-moody-v50",
-      "license": {
-        "commercial_use": true,
-        "id": "krea-2-community-license",
-        "terms": "Commercial use is permitted while trailing annual revenue is below USD 1M; above that an Enterprise License from Krea is required.",
-        "url": "https://huggingface.co/krea/Krea-2-Raw"
-      },
-      "model": "moodyKrea2Mix_v50BF16.safetensors",
-      "name": "Moody Krea 2 Mix V5.0",
-      "requirements": {
-        "dtypes": [
-          "bfloat16"
-        ]
-      },
-      "variant": "finetune"
-    },
-    {
-      "backend": "krea2",
-      "components": [
-        {
-          "asset": "diffusion_models/moodyKrea2Mix_v70BF16.safetensors",
+          "asset": "diffusion_models/krea2/krea2-moody-mix__v7.0-bf16.safetensors",
           "role": "dit",
           "sha256": "6ed09955ed3fb988dc46f22c7227292196cd4612b802809765a88cbf1486b1b7",
           "size_bytes": 26280491456
         },
         {
-          "asset": "text_encoders/qwen3vl_4b_bf16.safetensors",
+          "asset": "text_encoders/qwen3-vl-4b__bf16.safetensors",
           "role": "text_encoder",
           "sha256": "36f3ff447ef59201722e8f9ce6020c9819fdcfba6aa2608c4e09b1c0ce114e34",
           "size_bytes": 8875719384
         },
         {
-          "asset": "vae/qwen_image_vae.safetensors",
+          "asset": "vae/qwen-image-16ch__bf16.safetensors",
           "role": "vae",
           "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
           "size_bytes": 253806246
         },
         {
-          "asset": "vae/Wan2.1_VAE.pth",
+          "asset": "vae/wan2.1-vae__f16.pth",
           "optional": true,
           "role": "decode_vae",
           "sha256": "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981",
@@ -83,7 +37,7 @@
         "terms": "Commercial use is permitted while trailing annual revenue is below USD 1M; above that an Enterprise License from Krea is required.",
         "url": "https://huggingface.co/krea/Krea-2-Raw"
       },
-      "model": "moodyKrea2Mix_v70BF16.safetensors",
+      "model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
       "name": "Moody Krea 2 Mix V7",
       "requirements": {
         "dtypes": [
@@ -96,25 +50,25 @@
       "backend": "krea2",
       "components": [
         {
-          "asset": "diffusion_models/krea2_turbo_bf16.safetensors",
+          "asset": "diffusion_models/krea2/krea2-turbo__bf16.safetensors",
           "role": "dit",
           "sha256": "78bbf8f4165eda19cea3cb06c78089221932a39e2eed8af9da741f942c47ffb3",
           "size_bytes": 26283332608
         },
         {
-          "asset": "text_encoders/qwen3vl_4b_bf16.safetensors",
+          "asset": "text_encoders/qwen3-vl-4b__bf16.safetensors",
           "role": "text_encoder",
           "sha256": "36f3ff447ef59201722e8f9ce6020c9819fdcfba6aa2608c4e09b1c0ce114e34",
           "size_bytes": 8875719384
         },
         {
-          "asset": "vae/qwen_image_vae.safetensors",
+          "asset": "vae/qwen-image-16ch__bf16.safetensors",
           "role": "vae",
           "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
           "size_bytes": 253806246
         },
         {
-          "asset": "vae/Wan2.1_VAE.pth",
+          "asset": "vae/wan2.1-vae__f16.pth",
           "optional": true,
           "role": "decode_vae",
           "sha256": "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981",
@@ -129,7 +83,7 @@
         "terms": "Commercial use is permitted while trailing annual revenue is below USD 1M; above that an Enterprise License from Krea is required.",
         "url": "https://huggingface.co/krea/Krea-2-Raw"
       },
-      "model": "krea2_turbo_bf16.safetensors",
+      "model": "krea2/krea2-turbo__bf16.safetensors",
       "name": "Krea 2 Turbo",
       "requirements": {
         "dtypes": [
@@ -142,7 +96,7 @@
       "backend": "moss_image",
       "components": [
         {
-          "asset": "diffusion_models/moss_image_sft",
+          "asset": "diffusion_models/moss_image/moss-image-sft",
           "files": [
             "config.json",
             "diffusion_pytorch_model-00001-of-00003.safetensors",
@@ -155,7 +109,7 @@
           "size_bytes": 10164704754
         },
         {
-          "asset": "text_encoders/moss_image_qwen35_9b",
+          "asset": "text_encoders/qwen3.5-9b__bf16",
           "files": [
             "config.json",
             "model-00001-of-00004.safetensors",
@@ -169,7 +123,7 @@
           "size_bytes": 16785546446
         },
         {
-          "asset": "text_encoders/moss_image_tokenizer",
+          "asset": "text_encoders/qwen3.5-9b.tokenizer",
           "files": [
             "chat_template.jinja",
             "tokenizer.json",
@@ -180,14 +134,10 @@
           "size_bytes": 19998204
         },
         {
-          "asset": "vae/moss_image_flux2",
-          "files": [
-            "config.json",
-            "diffusion_pytorch_model.safetensors"
-          ],
+          "asset": "vae/flux2-vae__f32.safetensors",
           "role": "vae",
-          "sha256": null,
-          "size_bytes": 249522210
+          "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+          "size_bytes": 336211292
         }
       ],
       "family": "moss_image",
@@ -214,7 +164,7 @@
       "backend": "moss_image_dmd",
       "components": [
         {
-          "asset": "diffusion_models/moss_image_sft",
+          "asset": "diffusion_models/moss_image/moss-image-sft",
           "files": [
             "config.json",
             "diffusion_pytorch_model-00001-of-00003.safetensors",
@@ -227,7 +177,7 @@
           "size_bytes": 10164704754
         },
         {
-          "asset": "text_encoders/moss_image_qwen35_9b",
+          "asset": "text_encoders/qwen3.5-9b__bf16",
           "files": [
             "config.json",
             "model-00001-of-00004.safetensors",
@@ -241,7 +191,7 @@
           "size_bytes": 16785546446
         },
         {
-          "asset": "text_encoders/moss_image_tokenizer",
+          "asset": "text_encoders/qwen3.5-9b.tokenizer",
           "files": [
             "chat_template.jinja",
             "tokenizer.json",
@@ -252,17 +202,13 @@
           "size_bytes": 19998204
         },
         {
-          "asset": "vae/moss_image_flux2",
-          "files": [
-            "config.json",
-            "diffusion_pytorch_model.safetensors"
-          ],
+          "asset": "vae/flux2-vae__f32.safetensors",
           "role": "vae",
-          "sha256": null,
-          "size_bytes": 249522210
+          "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+          "size_bytes": 336211292
         },
         {
-          "asset": "loras/_internal/lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors",
+          "asset": "loras/_internal/moss_image/lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors",
           "role": "adapter",
           "sha256": "4abb14e39c1a59018907581e609f43616ec6810126144ec2b1d2e6f8969628fe",
           "size_bytes": 1189176800
@@ -293,25 +239,25 @@
       "backend": "z_image",
       "components": [
         {
-          "asset": "diffusion_models/z_image_turbo_bf16.safetensors",
+          "asset": "diffusion_models/z_image/z-image-turbo__bf16.safetensors",
           "role": "dit",
           "sha256": "2407613050b809ffdff18a4ac99af83ea6b95443ecebdf80e064a79c825574a6",
           "size_bytes": 12309866400
         },
         {
-          "asset": "text_encoders/qwen_3_4b.safetensors",
+          "asset": "text_encoders/qwen3-4b__bf16.safetensors",
           "role": "text_encoder",
           "sha256": "6c671498573ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a",
           "size_bytes": 8044982048
         },
         {
-          "asset": "text_encoders/qwen_3_4b_tokenizer.json",
+          "asset": "text_encoders/qwen3-4b.tokenizer.json",
           "role": "tokenizer",
           "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
           "size_bytes": 11422654
         },
         {
-          "asset": "vae/ae.safetensors",
+          "asset": "vae/flux1-ae__f32.safetensors",
           "role": "vae",
           "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38",
           "size_bytes": 335304388
@@ -325,7 +271,7 @@
         "terms": null,
         "url": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo"
       },
-      "model": "z_image_turbo_bf16.safetensors",
+      "model": "z_image/z-image-turbo__bf16.safetensors",
       "name": "Z-Image Turbo",
       "requirements": {
         "dtypes": [
@@ -333,6 +279,45 @@
         ]
       },
       "variant": "turbo"
+    },
+    {
+      "backend": "qwen_image",
+      "components": [
+        {
+          "asset": "diffusion_models/qwen_image/qwen-image-2.1__bf16.safetensors",
+          "role": "dit",
+          "sha256": "89f4158d066cc33906a199fca85634f766892dd78f49b6698dabf187ac86c4bc",
+          "size_bytes": 14230280616
+        },
+        {
+          "asset": "text_encoders/qwen3-vl-8b__bf16.safetensors",
+          "role": "text_encoder",
+          "sha256": "68bdc82bc1b66851162ae656225e7e2068166b603db19bd5d5a3b90eb12669a9",
+          "size_bytes": 17534334616
+        },
+        {
+          "asset": "vae/qwen-image-64ch-rgba__f32.safetensors",
+          "role": "vae",
+          "sha256": "a07a1b7c4ee2966a1b3bdc37de9b4f983d56937e46619f709a80b6e490675417",
+          "size_bytes": 1350989512
+        }
+      ],
+      "family": "qwen_image",
+      "id": "qwen-image-21",
+      "license": {
+        "commercial_use": true,
+        "id": "apache-2.0",
+        "terms": null,
+        "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1"
+      },
+      "model": "qwen_image/qwen-image-2.1__bf16.safetensors",
+      "name": "Qwen Image 2.1",
+      "requirements": {
+        "dtypes": [
+          "bfloat16"
+        ]
+      },
+      "variant": "base"
     }
   ],
   "schema_version": 2

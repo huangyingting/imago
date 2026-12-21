@@ -6,7 +6,7 @@ import {
 } from "../lib/generation";
 import type { NotificationInput } from "./useNotifications";
 
-export const STUDIO_DRAFT_KEY = "imago-studio-draft-v7";
+export const STUDIO_DRAFT_KEY = "imago-studio-draft-v8";
 export const STUDIO_DRAFT_DELAY_MS = 400;
 
 function isIdentityReference(value: unknown): boolean {
@@ -119,16 +119,23 @@ function isDraft(value: unknown): value is GenerationDraft {
       return entry === "stable" || entry === "explore";
     }
     if (field === "mossWorkflow") {
-      return entry === "standard" || entry === "two-pass";
+      return entry === "standard" || entry === "fast";
     }
     if (
       field === "workflow" ||
       field === "editMode" ||
       field === "editSource" ||
       field === "editMask" ||
-      field === "editStrength"
+      field === "editStrength" ||
+      field === "editResolution"
     ) {
       return typeof entry === "string";
+    }
+    if (field === "editReferences") {
+      return Array.isArray(entry) && entry.every((item) => typeof item === "string");
+    }
+    if (field === "editUseSourceSize") {
+      return typeof entry === "boolean";
     }
     if (field === "structureControlType") {
       return entry === "depth";
@@ -136,7 +143,7 @@ function isDraft(value: unknown): value is GenerationDraft {
     if (field === "structureControlMode") {
       return entry === "fast" || entry === "fidelity";
     }
-    if (field === "loras") {
+    if (field === "loras" || field === "tiledRedrawLoras") {
       return (
         Array.isArray(entry) && entry.every((lora: unknown) =>
           typeof lora === "object" && lora !== null &&

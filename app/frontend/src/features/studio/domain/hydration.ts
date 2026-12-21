@@ -1,6 +1,5 @@
 import {
   clampSteps,
-  isMossModel,
   generationFormFromEnhancement,
   type GenerationFormValues,
 } from "../../../lib/generation";
@@ -45,6 +44,29 @@ export function restoreVisualRelayPresetSelections(
   return restored;
 }
 
+function resolveHydratedDecodeVae(
+  params: { model: string; scheduler?: string; moss_workflow?: string; decode_vae?: string },
+  backend: ModelBackend | undefined,
+  fallback: string | undefined,
+): string {
+  if (backend && !backend.backend_params.includes("decode_vae")) {
+    return "";
+  }
+  const allowed = backend?.decode_vaes ?? [];
+  if (params.decode_vae) {
+    if (allowed.length > 0 && !allowed.includes(params.decode_vae)) {
+      return "";
+    }
+    return params.decode_vae;
+  }
+  if (!fallback) return "";
+  // The server lists the decode VAEs compatible with the selected model.
+  if (backend) {
+    return allowed.includes(fallback) ? fallback : "";
+  }
+  return fallback;
+}
+
 export function formFromDefaults(
   current: GenerationFormValues,
   defaults: GenerationDefaults,
@@ -68,13 +90,12 @@ export function formFromDefaults(
     seed: String(params.seed),
     steps: String(
       params.performance_mode === "fast" ? 4 : clampSteps(
-        params.steps, params.model,
-        defaults.options.model_backends?.[params.model], params.scheduler,
-        params.moss_workflow,
+        params.steps, backend, params.moss_workflow,
       ),
     ),
     model: params.model,
-    decodeVae: (backend ? !backend.backend_params.includes("decode_vae") : isMossModel(params.model) || params.scheduler === "moss") || params.moss_workflow === "two-pass" ? "" : params.decode_vae ?? current.decodeVae,
+    decodeVae: resolveHydratedDecodeVae(params, backend, current.decodeVae),
+    vaeDegrid: params.vae_degrid ?? true,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,
@@ -87,6 +108,8 @@ export function formFromDefaults(
     restorationMode: params.restoration_mode ?? "off",
     restorationStrength: String(params.restoration_strength ?? 1),
     tonalBalance: params.tonal_balance ?? false,
+    promptStyle: params.prompt_style ?? "off",
+    promptPrefix: params.prompt_prefix ?? "",
     visualRelayMode: normalizeVisualRelayMode(params.visual_relay_mode),
     visualRelaySourcePreset: matchingVisualRelayPreset(
       sourcePrefix,
@@ -140,11 +163,12 @@ export function formFromRecipe(
     width: String(params.width),
     height: String(params.height),
     steps: String(
-      params.performance_mode === "fast" ? 4 : clampSteps(params.steps, params.model, backend, params.scheduler, params.moss_workflow),
+      params.performance_mode === "fast" ? 4 : clampSteps(params.steps, backend, params.moss_workflow),
     ),
     seed: String(params.seed),
     model: params.model,
-    decodeVae: (backend ? !backend.backend_params.includes("decode_vae") : isMossModel(params.model) || params.scheduler === "moss") || params.moss_workflow === "two-pass" ? "" : params.decode_vae ?? defaultDecodeVae ?? current.decodeVae,
+    decodeVae: resolveHydratedDecodeVae(params, backend, defaultDecodeVae ?? current.decodeVae),
+    vaeDegrid: params.vae_degrid ?? true,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,
@@ -157,6 +181,8 @@ export function formFromRecipe(
     restorationMode: params.restoration_mode ?? "off",
     restorationStrength: String(params.restoration_strength ?? 1),
     tonalBalance: params.tonal_balance ?? false,
+    promptStyle: params.prompt_style ?? "off",
+    promptPrefix: params.prompt_prefix ?? "",
     visualRelayMode: normalizeVisualRelayMode(params.visual_relay_mode),
     visualRelaySourcePreset: matchingVisualRelayPreset(
       sourcePrefix,

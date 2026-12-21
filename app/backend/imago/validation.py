@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import math
 import os
@@ -43,6 +44,7 @@ from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
 
 if TYPE_CHECKING:
+    from .backends.base import BackendDescriptor
     from .workflow import WorkflowConfig
 
 
@@ -80,10 +82,13 @@ def _paths_overlap(first: Path, second: Path) -> bool:
     )
 
 
-def validate_settings(cfg: WorkflowConfig) -> None:
-    """Validate values without touching the filesystem or loading models."""
+def _validate_names_and_text(cfg: WorkflowConfig) -> None:
+    """Model names, free text, references, and prompt expansion fields."""
+    from .prompt_styles import validate_prompt_style
+
     if cfg.config_schema != CONFIG_SCHEMA:
         raise ValueError(f"config-schema must be {CONFIG_SCHEMA}")
+    validate_prompt_style(cfg.prompt_style, cfg.prompt_prefix)
     for option, value in (
         ("model-root", cfg.model_root),
         ("dit-model", cfg.dit_model_name),
@@ -200,6 +205,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError("prompt seed must be an unsigned 64-bit integer")
     if "/" in cfg.time_format or "\\" in cfg.time_format:
         raise ValueError("time-format must not contain path separators")
+
+
+def _validate_lora_entries(cfg: WorkflowConfig) -> None:
+    """LoRA entries and their trigger buckets."""
     if not isinstance(cfg.loras, list):
         raise ValueError("loras must be a list of (name, strength) pairs")
     for index, item in enumerate(cfg.loras, start=1):
@@ -249,6 +258,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
                     f"LoRA trigger bucket {index} contains duplicate triggers"
                 )
             seen_triggers.add(trigger)
+
+
+def _validate_value_types(cfg: WorkflowConfig) -> None:
+    """Numeric and boolean option types."""
     for option, value in (
         ("batch-size", cfg.batch_size),
         ("steps", cfg.steps),
@@ -308,7 +321,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{option} must be true or false")
-    descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
+
+
+def _validate_backend_inputs(cfg: WorkflowConfig, descriptor: BackendDescriptor) -> None:
+    """Inputs the selected backend must declare support for."""
     if cfg.edit_source_image:
         if cfg.edit_mode not in descriptor.edit_modes:
             raise ValueError(f"model does not support edit mode {cfg.edit_mode!r}")
@@ -320,6 +336,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError("edit strength must be between 0 and 1")
     if "krea2_negative" in descriptor.guidance_modes:
         validate_negative_prompt(cfg.negative_prompt)
+
+
+def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
+    """Ranges, numeric backends, output format, and service addresses."""
     loaders.normalize_model_root(cfg.model_root)
     _positive(cfg.batch_size, "batch-size")
     _positive(cfg.steps, "steps")
@@ -415,6 +435,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
                 "output-dir and job-output-dir must be separate, "
                 "non-overlapping directories"
             )
+
+
+def _validate_sampling_and_edit(cfg: WorkflowConfig, descriptor: BackendDescriptor) -> None:
+    """Sampler, seed variance, prompt adherence, and identity edit settings."""
     if cfg.sampler_name not in sampling.SAMPLERS:
         raise ValueError(f"unsupported sampler {cfg.sampler_name!r}")
     if cfg.scheduler not in descriptor.schedulers:
@@ -461,6 +485,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             "tiled redraw is not supported in identity edit mode"
         )
+
+
+def _validate_visual_guidance(cfg: WorkflowConfig) -> None:
+    """Visual relay and structure control."""
     if cfg.visual_relay_mode not in visual_relay.MODES:
         raise ValueError(
             "visual-relay-mode must be off, fast, or fidelity"
@@ -573,6 +601,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
                 "structure control fidelity requires a positive "
                 "clean-reference boost"
             )
+
+
+def _validate_style_reference(cfg: WorkflowConfig) -> None:
+    """Style reference settings."""
     if cfg.style_reference_enabled:
         reference_count = len(cfg.style_reference_images)
         if not 1 <= reference_count <= 2:
@@ -647,6 +679,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError(
                 "Style Reference does not support tiled redraw"
             )
+
+
+def _validate_canvas_and_loras(cfg: WorkflowConfig) -> None:
+    """Stage prerequisites, seed, active LoRAs, and canvas size."""
     if cfg.run_color_match and not cfg.run_tiled_redraw:
         raise ValueError("ColorMatch requires tiled redraw")
     if cfg.run_blend and not cfg.run_seedvr2:
@@ -674,6 +710,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
                 "depth-controlled target must not exceed 4,300,000 pixels; "
                 "use SeedVR2 for larger output"
             )
+
+
+def _validate_enhancements(cfg: WorkflowConfig) -> None:
+    """Tiled redraw, upscalers, DLSS5, SeedVR2, and finishing stages."""
     if cfg.run_tiled_redraw:
         _integer(cfg.tiled_redraw_steps, "tiled-redraw-steps")
         _integer(cfg.tiled_redraw_seed, "tiled-redraw-seed")
@@ -786,6 +826,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             "tonal-balance-neutral-strength must be between 0 and 1"
         )
+
+
+def _validate_mode_combinations(cfg: WorkflowConfig) -> None:
+    """Fast/Explore and DLSS5 combinations with other features."""
     if cfg.performance_mode == "fast" or cfg.variation_mode == "explore":
         if cfg.negative_guidance_strength:
             raise ValueError(
@@ -817,12 +861,28 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             output_size = cfg.resolve_size()
         if min(output_size) < 33:
             raise ValueError("DLSS 5 needs at least 33 pixels on each input side")
+
+
+def validate_settings(cfg: WorkflowConfig) -> None:
+    """Validate values without touching the filesystem or loading models."""
+    _validate_names_and_text(cfg)
+    _validate_lora_entries(cfg)
+    _validate_value_types(cfg)
+    descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
+    _validate_backend_inputs(cfg, descriptor)
+    _validate_runtime_settings(cfg)
+    _validate_sampling_and_edit(cfg, descriptor)
+    _validate_visual_guidance(cfg)
+    _validate_style_reference(cfg)
+    _validate_canvas_and_loras(cfg)
+    _validate_enhancements(cfg)
+    _validate_mode_combinations(cfg)
     resolve_execution_plan(cfg)
 
 
 def _required_model(cfg: WorkflowConfig, kind: str, name: str, label: str) -> Path:
     if kind == "diffusion_models":
-        return Path(loaders.require_krea2_model(name, cfg.model_root))
+        return Path(loaders.require_generation_model(name, cfg.model_root))
     return Path(loaders.require_model(kind, name, cfg.model_root, label))
 
 
@@ -850,15 +910,19 @@ def _required_input_file(name: str, label: str) -> Path:
     return path
 
 
-def _validate_edit_vision_weights(text_encoder: Path) -> None:
+@functools.lru_cache(maxsize=128)
+def _inspect_edit_vision_weights(
+    path: str, mtime_ns: int, size: int,
+) -> str | None:
+    del mtime_ns, size
     prefix = "model.visual."
-    with safe_open(text_encoder, framework="pt", device="cpu") as checkpoint:
+    with safe_open(path, framework="pt", device="cpu") as checkpoint:
         visual_keys = [
             key for key in checkpoint.keys()
             if key.startswith(prefix)
         ]
         if not visual_keys:
-            raise ValueError(
+            return (
                 "identity edit requires a Qwen3-VL checkpoint with vision weights"
             )
         quantized = any(
@@ -867,28 +931,51 @@ def _validate_edit_vision_weights(text_encoder: Path) -> None:
             for key in visual_keys
         )
     if quantized:
-        raise ValueError(
+        return (
             "grounded editing currently requires compute-dtype Qwen "
             "vision weights"
         )
+    return None
+
+
+def _validate_edit_vision_weights(text_encoder: Path) -> None:
+    st = text_encoder.stat()
+    error = _inspect_edit_vision_weights(
+        str(text_encoder), st.st_mtime_ns, st.st_size
+    )
+    if error is not None:
+        raise ValueError(error)
+
+
+@functools.lru_cache(maxsize=128)
+def _inspect_depth_control_dit_weights(
+    path: str, mtime_ns: int, size: int,
+) -> str | None:
+    del mtime_ns, size
+    with safe_open(path, framework="pt", device="cpu") as checkpoint:
+        keys = set(checkpoint.keys())
+    has_first = any(
+        key == "first.weight" or key.endswith(".first.weight")
+        for key in keys
+    )
+    has_block_q = any(
+        key == "blocks.0.attn.wq.weight"
+        or key.endswith(".blocks.0.attn.wq.weight")
+        for key in keys
+    )
+    if not (has_first and has_block_q):
+        return "depth control requires a Krea 2 DiT checkpoint"
+    return None
 
 
 def _validate_depth_control_dit_weights(dit: Path) -> None:
-    with safe_open(dit, framework="pt", device="cpu") as checkpoint:
-        quantized = any(
-            key.endswith(".comfy_quant")
-            or (
-                key.endswith(".weight")
-                and checkpoint.get_slice(key).get_dtype().startswith(
-                    ("F8", "I8")
-                )
-            )
-            for key in checkpoint.keys()
-        )
-    if quantized:
-        raise ValueError(
-            "depth control requires compute-dtype Krea 2 linear weights"
-        )
+    """Ensure the DiT checkpoint is a Krea 2 model (any supported precision)."""
+    st = dit.stat()
+    error = _inspect_depth_control_dit_weights(
+        str(dit), st.st_mtime_ns, st.st_size
+    )
+    if error is not None:
+        raise ValueError(error)
 
 
 def validate_identity_edit_models(cfg: WorkflowConfig) -> None:
@@ -1090,18 +1177,11 @@ def style_reference_models_available(cfg: WorkflowConfig) -> bool:
 
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
-    from .backends.assets import BundleValidationBackend
     from .backends.registry import resolve_backend
     from .bundles import resolve_bundle
 
     plan = resolve_execution_plan(cfg)
     backend = resolve_backend(plan)
-    if isinstance(backend, BundleValidationBackend):
-        foundation = plan.render.foundation
-        bundle = resolve_bundle(cfg, foundation.model, foundation.backend_id)
-        backend.validate_assets(cfg.model_root, bundle)
-        validate_enhancement_models(cfg)
-        return
     foundation = plan.render.foundation
     adapters = (
         *foundation.static_adapters,
@@ -1124,26 +1204,47 @@ def validate_models(cfg: WorkflowConfig) -> None:
         if not root.is_dir():
             raise FileNotFoundError(f"model-root directory not found: {root}")
 
-    dit = _required_model(
-        cfg, "diffusion_models", foundation.model, "Krea 2 checkpoint",
+    bundle = resolve_bundle(cfg, foundation.model, foundation.backend_id)
+    backend.validate_assets(cfg.model_root, bundle)
+
+    dit_path = Path(
+        loaders.resolve_model("diffusion_models", bundle.component("dit").name, cfg.model_root)
     )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        foundation.text_encoder,
-        "text encoder",
-    )
-    _required_model(cfg, "vae", foundation.vae, "image VAE")
-    _required_model(cfg, "vae", foundation.decode_vae, "decode VAE")
+    text_encoder: Path | None = None
+    descriptor = backend.descriptor
+    if descriptor.local_finetune_assets == "configured":
+        # Configured components are outside the bundle completeness check.
+        text_encoder = _required_model(
+            cfg, "text_encoders", foundation.text_encoder, "text encoder",
+        )
+        _required_model(cfg, "vae", foundation.vae, "image VAE")
+        _required_model(cfg, "vae", foundation.decode_vae, "decode VAE")
+    else:
+        if cfg.edit_enabled:
+            text_encoder = _required_model(
+                cfg, "text_encoders", foundation.text_encoder, "text encoder",
+            )
+        if foundation.decode_vae != foundation.vae:
+            _required_model(cfg, "vae", foundation.decode_vae, "decode VAE")
+
     for adapter in adapters:
-        if adapter.strength:
-            _required_model(
-                cfg, "loras", adapter.model,
-                f"{adapter.role} adapter {adapter.model!r}",
+        if not adapter.strength:
+            continue
+        _required_model(
+            cfg, "loras", adapter.model,
+            f"{adapter.role} adapter {adapter.model!r}",
+        )
+        if adapter.role not in descriptor.builtin_adapter_roles:
+            backend.validate_lora(
+                adapter.model, cfg.model_root, model_path=dit_path,
             )
-            loaders.require_krea2_lora(
-                adapter.model, cfg.model_root, model_path=dit,
-            )
+
+    if cfg.edit_source_image:
+        _required_input_file(cfg.edit_source_image, "edit source image")
+        for idx, ref_path in enumerate(cfg.edit_reference_images, start=2):
+            _required_input_file(ref_path, f"edit reference image {idx}")
+        if cfg.edit_mask_image:
+            _required_input_file(cfg.edit_mask_image, "edit mask image")
     if cfg.edit_enabled:
         _required_input_file(cfg.edit_subject_image, "edit subject image")
         if cfg.edit_scene_image is not None:
@@ -1153,7 +1254,8 @@ def validate_models(cfg: WorkflowConfig) -> None:
                 cfg.edit_subject_boost_mask,
                 "edit subject boost mask",
             )
-        _validate_edit_vision_weights(text_encoder)
+        if text_encoder is not None:
+            _validate_edit_vision_weights(text_encoder)
     if cfg.visual_relay_mode != "off":
         validate_visual_relay_models(cfg)
     if cfg.structure_control_enabled:
@@ -1215,6 +1317,24 @@ def validate_enhancement_models(cfg: WorkflowConfig) -> None:
             loaders.require_generation_model(
                 cfg.tiled_redraw_model_name, cfg.model_root
             )
+        active_refine_loras = [
+            (name, strength) for name, strength in cfg.tiled_redraw_loras if strength
+        ]
+        if active_refine_loras:
+            from .backends.registry import descriptor_for, get_backend
+            from .bundles import backend_for_model
+
+            refine_model = cfg.tiled_redraw_model_name or cfg.dit_model_name
+            refine_backend_id = backend_for_model(cfg.model_root, refine_model)
+            refine_desc = descriptor_for(refine_backend_id)
+            if not refine_desc.lora_formats:
+                raise ValueError(
+                    f"tiled redraw model {refine_model!r} ({refine_backend_id}) does not support LoRAs"
+                )
+            refine_backend = get_backend(refine_backend_id)
+            model_path = loaders.require_generation_model(refine_model, cfg.model_root)
+            for name, _strength in active_refine_loras:
+                refine_backend.validate_lora(name, cfg.model_root, model_path=model_path)
     if cfg.run_seedvr2:
         _required_seedvr2_model(
             cfg,

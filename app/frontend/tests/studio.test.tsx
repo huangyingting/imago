@@ -213,30 +213,29 @@ async function mount() {
 
 describe("studio shell", () => {
   it("supports visual guidance and one or two Style References", async () => {
+    const selectWorkflow = async (
+      h: Awaited<ReturnType<typeof mount>>,
+      label: string,
+    ) => {
+      await h.act(() =>
+        h.container.querySelector<HTMLButtonElement>("#studio-workflow")?.click()
+      );
+      const opt = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((el) => el.textContent?.includes(label));
+      await h.act(() => opt?.click());
+    };
+
     let harness = await mount();
     expect(harness.container.querySelector("#settings-structure")).toBeNull();
-    await harness.act(() =>
-      harness.container
-        .querySelector<HTMLButtonElement>("#settings-guidance-heading button")
-        ?.click()
-    );
-    expect(
-      harness.container
-        .querySelector("#visual-guidance-enabled")
-        ?.closest("#settings-guidance-content"),
-    ).not.toBeNull();
+    expect(harness.container.querySelector("#settings-guidance")).toBeNull();
+    expect(harness.container.querySelector(".guidance-canvas")).toBeNull();
+    await selectWorkflow(harness, "Visual guidance");
+    expect(harness.container.querySelector(".guidance-canvas")).not.toBeNull();
     expect(
       harness.container.querySelector("input#structure-reference"),
     ).toBeNull();
     harness.unmount();
-
-    vi.mocked(api.defaults).mockResolvedValue({
-      ...DEFAULTS,
-      options: {
-        ...DEFAULTS.options,
-        structure_control: STRUCTURE_CONTROL,
-      },
-    });
+    window.sessionStorage.clear();
 
     {
       vi.mocked(api.defaults).mockResolvedValue({
@@ -302,17 +301,8 @@ describe("studio shell", () => {
         },
       });
       let harness = await mount();
-      await harness.act(() =>
-        harness.container
-          .querySelector<HTMLButtonElement>("#settings-style-heading button")
-          ?.click()
-      );
-      const toggle = harness.container.querySelector<HTMLInputElement>(
-        "#style-reference-enabled",
-      )!;
-      await harness.act(() => toggle.click());
-
-      expect(toggle.checked).toBe(true);
+      await selectWorkflow(harness, "Visual guidance");
+      expect(harness.container.querySelector("#style-reference-enabled")).toBeNull();
       expect(harness.container.querySelector("#style-stack")).toBeNull();
       expect(
         harness.container.querySelector<HTMLButtonElement>(
@@ -343,12 +333,12 @@ describe("studio shell", () => {
       expect(upload).toHaveBeenNthCalledWith(2, second);
       expect(
         harness.container.querySelectorAll(
-          ".style-reference__list .structure-control__card",
+          ".guidance-canvas .workflow-canvas__card img",
         ),
       ).toHaveLength(2);
       const firstPreview =
         harness.container.querySelector<HTMLImageElement>(
-          ".style-reference__list img",
+          ".guidance-canvas .workflow-canvas__card img",
         )!;
       await harness.act(() => {
         firstPreview.dispatchEvent(new Event("error"));
@@ -390,7 +380,7 @@ describe("studio shell", () => {
         "Reference unavailable · replace or remove",
       );
       const replacement = harness.container.querySelector<HTMLInputElement>(
-        ".style-reference__list .structure-control__card input[type=file]",
+        ".guidance-canvas .workflow-canvas__card input[type=file]",
       )!;
       const duplicate = new File(["duplicate"], "duplicate.png", {
         type: "image/png",
@@ -409,7 +399,7 @@ describe("studio shell", () => {
       );
       expect(
         [...harness.container.querySelectorAll<HTMLImageElement>(
-          ".style-reference__list img",
+          ".guidance-canvas .workflow-canvas__card img",
         )].map((image) => image.src),
       ).toEqual([
         expect.stringContaining(ids[0]),
@@ -417,7 +407,7 @@ describe("studio shell", () => {
       ]);
 
       const swap = [...harness.container.querySelectorAll<HTMLButtonElement>(
-        ".style-reference__footer button",
+        ".guidance-canvas button",
       )].find((button) => button.textContent?.includes("Swap order"))!;
       await harness.act(() => swap.click());
       const prompt = harness.container.querySelector<HTMLTextAreaElement>(
@@ -455,19 +445,12 @@ describe("studio shell", () => {
       window.dispatchEvent(new Event("pagehide"));
       harness.unmount();
       harness = await mount();
-      await harness.act(() =>
-        harness.container
-          .querySelector<HTMLButtonElement>("#settings-style-heading button")
-          ?.click()
-      );
       expect(
-        harness.container.querySelector<HTMLInputElement>(
-          "#style-reference-enabled",
-        )?.checked,
-      ).toBe(true);
+        harness.container.querySelector(".guidance-canvas"),
+      ).not.toBeNull();
       expect(
         harness.container.querySelectorAll(
-          ".style-reference__list .structure-control__card",
+          ".guidance-canvas .workflow-canvas__card img",
         ),
       ).toHaveLength(2);
       harness.unmount();
@@ -484,22 +467,19 @@ describe("studio shell", () => {
         },
       });
       harness = await mount();
-      await harness.act(() =>
-        harness.container
-          .querySelector<HTMLButtonElement>("#settings-style-heading button")
-          ?.click()
-      );
-      const unavailableToggle =
-        harness.container.querySelector<HTMLInputElement>(
-          "#style-reference-enabled",
-        )!;
-      expect(unavailableToggle.checked).toBe(true);
-      expect(unavailableToggle.disabled).toBe(false);
-      await harness.act(() => unavailableToggle.click());
-      expect(unavailableToggle.checked).toBe(false);
+      expect(harness.container.querySelector(".guidance-canvas")).not.toBeNull();
+      await selectWorkflow(harness, "Text to image");
+      expect(harness.container.querySelector(".guidance-canvas")).toBeNull();
       harness.unmount();
       window.sessionStorage.removeItem(STUDIO_DRAFT_KEY);
     }
+    vi.mocked(api.defaults).mockResolvedValue({
+      ...DEFAULTS,
+      options: {
+        ...DEFAULTS.options,
+        structure_control: STRUCTURE_CONTROL,
+      },
+    });
     const id = "a".repeat(32);
     let finishUpload:
       | ((value: Awaited<ReturnType<typeof api.uploadStructureReference>>) => void)
@@ -520,19 +500,8 @@ describe("studio shell", () => {
       },
     };
     harness = await mount();
-    await harness.act(() =>
-      harness.container
-        .querySelector<HTMLButtonElement>("#settings-guidance-heading button")
-        ?.click()
-    );
-    const guidanceSwitch = harness.container.querySelector<HTMLInputElement>(
-      "#visual-guidance-enabled",
-    )!;
-    expect(guidanceSwitch.checked).toBe(false);
-    expect(
-      harness.container.querySelector("#visual-guidance-source"),
-    ).toBeNull();
-    await harness.act(() => guidanceSwitch.click());
+    expect(harness.container.querySelector(".guidance-canvas")).toBeNull();
+    await selectWorkflow(harness, "Visual guidance");
     expect(
       harness.container.querySelector("#visual-relay-mode"),
     ).not.toBeNull();
@@ -540,11 +509,11 @@ describe("studio shell", () => {
       harness.container.querySelector("input#structure-reference"),
     ).toBeNull();
     await harness.act(() => {
-      const sourceButtons = [...harness.container.querySelectorAll<HTMLButtonElement>(
-        ".visual-guidance__source button",
+      const modeButtons = [...harness.container.querySelectorAll<HTMLButtonElement>(
+        "#guidance-canvas-mode button",
       )];
-      expect(sourceButtons).toHaveLength(2);
-      sourceButtons[1].click();
+      const depthBtn = modeButtons.find((btn) => btn.textContent?.includes("Depth"));
+      depthBtn?.click();
     });
     expect(
       harness.container.querySelector("#visual-relay-mode"),
@@ -592,7 +561,7 @@ describe("studio shell", () => {
     });
     expect(
       harness.container.querySelector<HTMLImageElement>(
-        ".structure-control__card img",
+        ".guidance-canvas .workflow-canvas__card img",
       )?.src,
     ).toContain(`/v1/identity-references/${id}/thumbnail`);
     expect(
@@ -610,19 +579,12 @@ describe("studio shell", () => {
     await harness.act(() => fidelityOption?.click());
     expect(fidelity.textContent).toContain("High fidelity");
 
-    await harness.act(() => guidanceSwitch.click());
-    expect(guidanceSwitch.checked).toBe(false);
-    expect(
-      harness.container.querySelector("#visual-guidance-source"),
-    ).toBeNull();
-    expect(
-      harness.container.querySelector(".structure-control__card"),
-    ).toBeNull();
-    await harness.act(() => guidanceSwitch.click());
-    expect(guidanceSwitch.checked).toBe(true);
+    await selectWorkflow(harness, "Text to image");
+    expect(harness.container.querySelector(".guidance-canvas")).toBeNull();
+    await selectWorkflow(harness, "Visual guidance");
     expect(
       harness.container.querySelector<HTMLImageElement>(
-        ".structure-control__card img",
+        ".guidance-canvas .workflow-canvas__card img",
       )?.src,
     ).toContain(`/v1/identity-references/${id}/thumbnail`);
 
@@ -639,7 +601,7 @@ describe("studio shell", () => {
     expect(
       harness.container.querySelector("input#structure-reference"),
     ).not.toBeNull();
-    expect(guidanceSwitch.checked).toBe(true);
+    expect(harness.container.querySelector(".guidance-canvas")).not.toBeNull();
     harness.unmount();
   });
 
@@ -689,44 +651,27 @@ describe("studio shell", () => {
     });
 
     const harness = await mount();
-    await harness.act(() =>
-      harness.container
-        .querySelector<HTMLButtonElement>("#settings-guidance-heading button")
-        ?.click()
-    );
-    expect(
-      harness.container.querySelector<HTMLInputElement>(
-        "#visual-guidance-enabled",
-      )?.checked,
-    ).toBe(true);
     expect(
       harness.container.querySelector<HTMLImageElement>(
-        ".structure-control__card img",
+        ".guidance-canvas .workflow-canvas__card img",
       )?.src,
     ).toContain(referenceId);
 
-    await harness.act(() =>
-      harness.container
-        .querySelector<HTMLButtonElement>("#settings-style-heading button")
-        ?.click()
-    );
-    const styleToggle = harness.container.querySelector<HTMLInputElement>(
-      "#style-reference-enabled",
-    )!;
-    await harness.act(() => styleToggle.click());
+    const clickGuidanceTab = async (label: string) => {
+      const btn = [...harness.container.querySelectorAll<HTMLButtonElement>(
+        "#guidance-canvas-mode button",
+      )].find((el) => el.textContent?.includes(label));
+      await harness.act(() => btn?.click());
+    };
+    await clickGuidanceTab("Style Reference");
     expect(
-      harness.container.querySelector("#visual-guidance-enabled"),
-    ).toBeNull();
+      harness.container.querySelector("#style-reference-add"),
+    ).not.toBeNull();
 
-    await harness.act(() => styleToggle.click());
-    expect(
-      harness.container.querySelector<HTMLInputElement>(
-        "#visual-guidance-enabled",
-      )?.checked,
-    ).toBe(true);
+    await clickGuidanceTab("Depth");
     expect(
       harness.container.querySelector<HTMLImageElement>(
-        ".structure-control__card img",
+        ".guidance-canvas .workflow-canvas__card img",
       )?.src,
     ).toContain(referenceId);
     harness.unmount();
@@ -759,23 +704,16 @@ describe("studio shell", () => {
     }));
 
     const harness = await mount();
+    expect(harness.container.querySelector(".guidance-canvas")).toBeNull();
     await harness.act(() =>
-      harness.container
-        .querySelector<HTMLButtonElement>("#settings-guidance-heading button")
-        ?.click()
+      harness.container.querySelector<HTMLButtonElement>("#studio-workflow")?.click()
     );
-    const guidanceSwitch = harness.container.querySelector<HTMLInputElement>(
-      "#visual-guidance-enabled",
-    )!;
-    expect(guidanceSwitch.checked).toBe(false);
-    expect(
-      harness.container.querySelector(".structure-control__card"),
-    ).toBeNull();
-    await harness.act(() => guidanceSwitch.click());
-    expect(guidanceSwitch.checked).toBe(true);
+    const opt = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((el) => el.textContent?.includes("Visual guidance"));
+    await harness.act(() => opt?.click());
     expect(
       harness.container.querySelector<HTMLImageElement>(
-        ".structure-control__card img",
+        ".guidance-canvas .workflow-canvas__card img",
       )?.src,
     ).toContain(`/v1/identity-references/${id}/thumbnail`);
     expect(
@@ -868,7 +806,7 @@ describe("studio shell", () => {
       .toBe("0.3");
     expect(
       harness.container.querySelector<HTMLImageElement>(
-        ".structure-control__card img",
+        ".guidance-canvas .workflow-canvas__card img",
       )?.src,
     ).toContain(`/v1/identity-references/${structureId}/thumbnail`);
     expect(
@@ -931,7 +869,7 @@ describe("studio shell", () => {
   });
 
   it("preserves prompt edits through Gallery navigation and a page remount", async () => {
-    vi.spyOn(api, "images").mockResolvedValue({ images: [], next_cursor: null });
+    vi.spyOn(api, "images").mockResolvedValue({ images: [], next_cursor: null, total: 0, favorites: 0 });
     let harness = await mount();
     await harness.act(() => {
       harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
@@ -973,6 +911,7 @@ describe("studio shell", () => {
     vi.spyOn(api, "images").mockResolvedValue({
       images: [],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     const submit = vi.spyOn(api, "submitJob")
       .mockImplementation(async () => ({
@@ -1061,6 +1000,7 @@ describe("studio shell", () => {
     vi.spyOn(api, "images").mockResolvedValue({
       images: [],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     const resolve = vi.spyOn(api, "resolveImage").mockResolvedValue({ image });
     vi.spyOn(api, "generationData").mockResolvedValue({});
@@ -1121,8 +1061,8 @@ describe("studio shell", () => {
     const stale = galleryImage("stale", "stale.jpg");
     const current = galleryImage("new", "new.jpg");
     const images = vi.spyOn(api, "images")
-      .mockResolvedValueOnce({ images: [stale], next_cursor: null })
-      .mockResolvedValueOnce({ images: [current], next_cursor: null });
+      .mockResolvedValueOnce({ images: [stale], next_cursor: null, total: 0, favorites: 0 })
+      .mockResolvedValueOnce({ images: [current], next_cursor: null, total: 0, favorites: 0 });
     const harness = await mount();
 
     expect(harness.container.textContent).toContain("stale.jpg");
@@ -1151,8 +1091,8 @@ describe("studio shell", () => {
     const first = galleryImage("first", "first.jpg");
     const second = galleryImage("second", "second.jpg");
     vi.spyOn(api, "images")
-      .mockResolvedValueOnce({ images: [first, second], next_cursor: null })
-      .mockResolvedValueOnce({ images: [second], next_cursor: null });
+      .mockResolvedValueOnce({ images: [first, second], next_cursor: null, total: 0, favorites: 0 })
+      .mockResolvedValueOnce({ images: [second], next_cursor: null, total: 0, favorites: 0 });
     vi.spyOn(api, "generationData").mockResolvedValue({});
     const harness = await mount();
     await harness.act(async () => {
@@ -1182,6 +1122,7 @@ describe("studio shell", () => {
     const images = vi.spyOn(api, "images").mockResolvedValue({
       images: [image],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     const harness = await mount();
     expect(images).toHaveBeenCalledTimes(1);
@@ -1231,6 +1172,7 @@ describe("studio shell", () => {
     vi.spyOn(api, "images").mockResolvedValue({
       images: [image],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     const harness = await mount();
     const initialReads = pathReads;
@@ -1252,6 +1194,7 @@ describe("studio shell", () => {
     vi.spyOn(api, "images").mockResolvedValue({
       images: [image],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     vi.spyOn(api, "generationData").mockResolvedValue({
       prompt: {

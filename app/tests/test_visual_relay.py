@@ -164,7 +164,7 @@ def test_manifest_records_both_relay_prompts_and_atomic_fidelity():
     assert relay["mode"] == "fidelity"
     assert relay["identity_edit"] is True
     assert relay["identity_adapter"] == {
-        "name": "_internal/conradlocke-identity-edit__v1.2.0.safetensors",
+        "name": "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
         "strength": 1.0,
     }
     assert relay["clean_latent"] is True
@@ -300,7 +300,7 @@ def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
     assert control["depth_model"] == cfg.visual_relay_depth_model_name
     assert control["identity_edit"] is True
     assert control["identity_adapter"] == {
-        "name": "_internal/conradlocke-identity-edit__v1.2.0.safetensors",
+        "name": "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
         "strength": 1.0,
     }
     assert control["clean_latent"] is True
@@ -357,3 +357,69 @@ def test_uploaded_structure_mode_selects_fidelity_layers(
 
     assert observed["identity_lora"] == expected_identity
     assert observed["clean_reference_boost"] == expected_boost
+
+
+def test_install_depth_control_and_apply_lora_support_quantized_linears(tmp_path):
+    from safetensors.torch import save_file
+    from torch import nn
+
+    from imago.lora import apply_lora
+
+    class FakeQuantLinear(nn.Module):
+        def __init__(self, in_f: int, out_f: int, input_dtype: torch.dtype):
+            super().__init__()
+            self.in_features = in_f
+            self.out_features = out_f
+            self.input_dtype = input_dtype
+            self.register_buffer("qweight", torch.zeros(out_f, in_f, dtype=torch.int8))
+            self.adapters = nn.ModuleList()
+
+        def add_adapter(self, adapter: nn.Module) -> None:
+            self.adapters.append(adapter)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            out = torch.zeros(*x.shape[:-1], self.out_features, dtype=self.input_dtype, device=x.device)
+            for adapter in self.adapters:
+                out = out + adapter(x)
+            return out
+
+    class FakeBlock(nn.Module):
+        def __init__(self, dim: int):
+            super().__init__()
+            self.attn = nn.Module()
+            for name in ("wq", "wk", "wv", "wo", "gate"):
+                setattr(self.attn, name, FakeQuantLinear(dim, dim, torch.bfloat16))
+            self.mlp = nn.Module()
+            for name in ("gate", "up", "down"):
+                setattr(self.mlp, name, FakeQuantLinear(dim, dim, torch.bfloat16))
+
+    class FakeDiT(nn.Module):
+        def __init__(self, dim: int = 8):
+            super().__init__()
+            self.first = nn.Linear(4, dim)
+            self.blocks = nn.ModuleList([FakeBlock(dim)])
+
+    model = FakeDiT(dim=8)
+    lora = {
+        "diffusion_model.blocks.0.attn.wq.lora_A.weight": torch.ones(2, 8),
+        "diffusion_model.blocks.0.attn.wq.lora_B.weight": torch.ones(8, 2),
+    }
+    assert apply_lora(model, lora, 0.5) == 1
+    assert len(model.blocks[0].attn.wq.adapters) == 1
+
+    control_tensors = {"first.weight": torch.ones(8, 8)}
+    for suffix in visual_relay.CONTROL_TARGETS:
+        control_tensors[f"blocks.0.{suffix}.A"] = torch.ones(2, 8)
+        control_tensors[f"blocks.0.{suffix}.B"] = torch.ones(8, 2)
+    control_path = tmp_path / "depth_ctrl.safetensors"
+    save_file(control_tensors, control_path)
+
+    proj = visual_relay.install_depth_control(model, str(control_path), 0.75)
+    assert proj.shape == (8, 4)
+    assert proj.dtype == model.first.weight.dtype
+
+    x = torch.ones(1, 3, 8, dtype=torch.bfloat16)
+    out = model.blocks[0].attn.wq(x)
+    assert out.shape == (1, 3, 8)
+    assert out.dtype == torch.bfloat16
+    assert torch.isfinite(out).all() and out.abs().sum() > 0

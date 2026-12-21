@@ -551,18 +551,39 @@ def test_structure_control_limits_direct_target_to_four_megapixels():
         validation.validate_settings(cfg)
 
 
-def test_depth_control_rejects_quantized_dit_linear_weights(tmp_path):
-    normal = tmp_path / "normal.safetensors"
-    quantized = tmp_path / "quantized.safetensors"
-    save_file({"block.weight": torch.zeros(1, 1)}, normal)
+def test_depth_control_accepts_all_krea2_precisions_and_rejects_non_krea2(tmp_path):
+    bf16 = tmp_path / "bf16.safetensors"
+    int8 = tmp_path / "int8.safetensors"
+    fp8 = tmp_path / "fp8.safetensors"
+    non_krea = tmp_path / "other.safetensors"
     save_file(
-        {"block.weight": torch.zeros(1, 1, dtype=torch.int8)},
-        quantized,
+        {
+            "model.diffusion_model.first.weight": torch.zeros(4, 4, dtype=torch.bfloat16),
+            "model.diffusion_model.blocks.0.attn.wq.weight": torch.zeros(4, 4, dtype=torch.bfloat16),
+        },
+        bf16,
     )
+    save_file(
+        {
+            "model.diffusion_model.first.weight": torch.zeros(4, 4, dtype=torch.float32),
+            "model.diffusion_model.blocks.0.attn.wq.weight": torch.zeros(4, 4, dtype=torch.int8),
+        },
+        int8,
+    )
+    save_file(
+        {
+            "model.diffusion_model.first.weight": torch.zeros(4, 4, dtype=torch.bfloat16),
+            "model.diffusion_model.blocks.0.attn.wq.weight": torch.zeros(4, 4, dtype=torch.float8_e4m3fn),
+        },
+        fp8,
+    )
+    save_file({"transformer.proj.weight": torch.zeros(4, 4)}, non_krea)
 
-    validation._validate_depth_control_dit_weights(normal)
-    with pytest.raises(ValueError, match="compute-dtype Krea 2"):
-        validation._validate_depth_control_dit_weights(quantized)
+    validation._validate_depth_control_dit_weights(bf16)
+    validation._validate_depth_control_dit_weights(int8)
+    validation._validate_depth_control_dit_weights(fp8)
+    with pytest.raises(ValueError, match="Krea 2 DiT checkpoint"):
+        validation._validate_depth_control_dit_weights(non_krea)
 
 
 def test_enhancement_stage_dependencies_are_explicit():

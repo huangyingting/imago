@@ -1,5 +1,6 @@
 import {
   INITIAL_GENERATION_FORM,
+  clampSteps,
   type GenerationFormValues,
 } from "../../../lib/generation";
 import type { ComposerOptions, LoraSelection } from "../../../types/api";
@@ -56,6 +57,25 @@ export function studioFormReducer(
       const backend = event.modelBackends?.[merged.model];
       if (backend && !backend.backend_params.includes("decode_vae") && !overrides.decodeVae) {
         merged.decodeVae = "";
+      }
+      if (backend) {
+        // A remix or draft that picked another model starts from that
+        // model's published presets for any sampling field it did not set.
+        if (overrides.model && overrides.model !== event.values.model) {
+          if (overrides.steps === undefined) merged.steps = String(backend.default_steps);
+          if (overrides.cfg === undefined) merged.cfg = String(backend.default_cfg);
+          if (overrides.sampler === undefined) merged.sampler = backend.default_sampler;
+          if (overrides.scheduler === undefined) merged.scheduler = backend.default_scheduler;
+        }
+        if (merged.decodeVae && backend.decode_vaes && !backend.decode_vaes.includes(merged.decodeVae)) {
+          merged.decodeVae = "";
+        }
+        if (merged.performanceMode !== "fast" && merged.variationMode !== "explore") {
+          const workflow = merged.workflow && merged.workflow !== "standard"
+            ? merged.workflow
+            : merged.mossWorkflow;
+          merged.steps = String(clampSteps(Number(merged.steps), backend, workflow));
+        }
       }
       return {
         overrides,

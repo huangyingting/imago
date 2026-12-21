@@ -3,6 +3,9 @@ import { VISUAL_RELAY_MODES, type GenerationFormValues } from "../../../lib/gene
 import type { ComposerChoiceOption, ComposerOptions, SizePresetOption, VisualRelayMode } from "../../../types/api";
 import { composerText } from "../text";
 
+/** English source text of the suggested negative prompt; render it through the composer translator. */
+export const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";
+
 export function isActiveVisualRelayMode(
   mode: ComposerChoiceOption<VisualRelayMode>,
 ): mode is ComposerChoiceOption<Exclude<VisualRelayMode, "off">> {
@@ -23,10 +26,6 @@ function visualRelayDescription(locale: Locale, mode: VisualRelayMode): string {
     case "fast": return composerText(locale, "Faster. Preserves composition with a reference image and depth guidance.");
     case "fidelity": return composerText(locale, "Slower. Adds identity guidance to preserve the subject more closely.");
   }
-}
-
-export function visualRelayHint(locale: Locale): string {
-  return composerText(locale, "Generates an intermediate first, then translates it to the target medium.");
 }
 
 export function composeVisualRelayModes(
@@ -70,7 +69,7 @@ export function matchingEnhancementType(
   values: GenerationFormValues,
 ) {
   const matches = (preset: (typeof presets)[number]) =>
-    (preset.settings.model_upscale?.enabled ?? false) === values.modelUpscaleEnabled
+    preset.settings.model_upscale.enabled === values.modelUpscaleEnabled
     && preset.settings.tiled_redraw.enabled === values.tiledRedrawEnabled
     && preset.settings.seedvr2.enabled === values.seedvr2Enabled
     && preset.settings.blend.enabled === values.blendEnabled;

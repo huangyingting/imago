@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "collection": "styles",
+  "defaults": {},
+  "items": [
+    {
+      "id": "atmospheric-photography",
+      "profile": "style.cinematic@1",
+      "target_axis": "style.atmospheric-photography"
+    },
+    {
+      "id": "v0id",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.v0id-cinematic-mood"
+    },
+    {
+      "id": "ray-cinematic-film",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-cinematic-film"
+    },
+    {
+      "id": "ray-fujifilm",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.ray-fujifilm"
+    },
+    {
+      "id": "krea2-midjourney",
+      "profile": "style.cinematic@1",
+      "effect_mode": "style-transfer",
+      "strength_protocol": "off-default",
+      "target_axis": "style.krea2-midjourney"
+    },
+    {
+      "id": "kreafactory",
+      "profile": "style.art@1",
+      "effect_mode": "style-transfer",
+      "trigger_strategy": "selected-one",
+      "strength_protocol": "off-default",
+      "target_axis": "style.kreafactory"
+    },
+    {
+      "id": "illustrator",
+      "profile": "style.art@1",
+      "trigger_strategy": "selected-one",
+      "target_axis": "style.illustration",
+      "sampling": {
+        "sampler": "heunpp2",
+        "scheduler": "sgm_uniform",
+        "steps": 10
+      }
+    },
+    {
+      "id": "mysticxxx",
+      "profile": "style.adult-concept@1",
+      "target_axis": "style.adult-concept",
+      "sampling": {
+        "sampler": "euler",
+        "scheduler": "beta",
+        "steps": 12
+      }
+    },
+    {
+      "id": "snofs-krea",
+      "profile": "style.adult-concept@1",
+      "effect_mode": "amplify",
+      "target_axis": "style.adult-detail"
+    },
+    {
+      "id": "bondage-gags-megapack",
+      "profile": "style.adult-bondage@1",
+      "effect_mode": "amplify",
+      "target_axis": "style.adult-bondage",
+      "prompt_contract": {
+        "required_concepts": [
+          {
+            "en": "consensual adult bondage with clearly visible gag construction and strap routing",
+            "zh": "自愿成年束缚，口塞结构和束带走向清晰可见"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wetness",
+      "profile": "image.material-texture@1",
+      "effect_mode": "bidirectional-control",
+      "strength_protocol": "bidirectional-endpoints",
+      "target_axis": "material.wetness"
+    }
+  ]
+}

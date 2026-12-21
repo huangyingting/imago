@@ -102,6 +102,9 @@ class NativeFP8Linear(nn.Module):
         )
         self.adapters = adapters or nn.ModuleList()
 
+    def add_adapter(self, adapter: nn.Module) -> None:
+        self.adapters.append(adapter)
+
     @classmethod
     def from_weight(
         cls,

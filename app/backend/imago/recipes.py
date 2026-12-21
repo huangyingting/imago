@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .dlss5 import LEGACY_CONTROLS as LEGACY_DLSS5_CONTROLS
 from .loaders import resolve_model, upscale_model_scale
 from .jobs import (
     InvalidJobRequest,
@@ -22,6 +21,7 @@ from .jobs import (
 )
 from .sampling import SAMPLERS, SCHEDULERS
 from .backends.registry import descriptor_for
+from .planning import capabilities_for
 from .bundles import BundleError, backend_for_model
 from .state import atomic_write_text
 from .workflow import (
@@ -34,8 +34,6 @@ MAX_RECIPES = 100
 MAX_RECIPE_NAME = 80
 MAX_RECIPE_DESCRIPTION = 280
 FAST_RECIPE_STEPS = 4
-MIN_RECIPE_STEPS = 6
-MAX_RECIPE_STEPS = 12
 RECIPE_STORE_VERSION = 1
 REQUIRED_RECIPE_PARAMS = frozenset(
     {
@@ -138,35 +136,22 @@ def normalize_settings(
         backend = descriptor_for(backend_for_model(inherited.model_root, parsed.model))
     except (InvalidJobRequest, BundleError) as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
-    moss = backend.family == "moss_image"
     supports_decode_vae = "decode_vae" in backend.backend_params
-    if backend.backend_id == "moss_image" and parsed.moss_workflow is None:
+    if backend.composer.workflow_param == "moss_workflow" and parsed.moss_workflow is None:
         parsed = replace(parsed, moss_workflow="standard")
     if not allow_runtime_steps:
-        if moss:
-            if not 1 <= parsed.steps <= 100:
-                raise InvalidRecipeRequest("params.steps must be between 1 and 100")
-        elif backend.family != "krea2":
-            min_steps = backend.composer.steps_min
-            max_steps = backend.composer.steps_max
-            if not min_steps <= parsed.steps <= max_steps:
-                raise InvalidRecipeRequest(
-                    f"params.steps must be between {min_steps} and {max_steps}"
-                )
-        elif (
+        if (
             parsed.performance_mode == "fast"
-            and parsed.steps != FAST_RECIPE_STEPS
+            and "denoise.fast-4" in capabilities_for(backend.backend_id)
         ):
+            if parsed.steps != FAST_RECIPE_STEPS:
+                raise InvalidRecipeRequest(
+                    "params.steps must be 4 when performance_mode is fast"
+                )
+        elif not backend.composer.steps_min <= parsed.steps <= backend.composer.steps_max:
             raise InvalidRecipeRequest(
-                "params.steps must be 4 when performance_mode is fast"
-            )
-        elif (
-            parsed.performance_mode != "fast"
-            and not MIN_RECIPE_STEPS <= parsed.steps <= MAX_RECIPE_STEPS
-        ):
-            raise InvalidRecipeRequest(
-                f"params.steps must be between {MIN_RECIPE_STEPS} and "
-                f"{MAX_RECIPE_STEPS}"
+                f"params.steps must be between {backend.composer.steps_min} "
+                f"and {backend.composer.steps_max}"
             )
     if parsed.cfg is None or parsed.cfg <= 0:
         raise InvalidRecipeRequest("params.cfg must be greater than zero")
@@ -174,9 +159,7 @@ def normalize_settings(
         raise InvalidRecipeRequest(
             f"unsupported sampler {parsed.sampler!r}"
         )
-    if parsed.scheduler not in SCHEDULERS and not (
-        moss and parsed.scheduler == "moss"
-    ):
+    if parsed.scheduler not in SCHEDULERS and parsed.scheduler not in backend.schedulers:
         raise InvalidRecipeRequest(
             f"unsupported scheduler {parsed.scheduler!r}"
         )
@@ -197,7 +180,7 @@ def normalize_settings(
                 "params.negative_guidance_strength requires a negative prompt"
             )
     normalized = parsed.as_json()
-    if parsed.decode_vae is None and supports_decode_vae:
+    if parsed.decode_vae is None and supports_decode_vae and backend.records_decode_vae:
         decode_vae = inherited.decode_vae_name or inherited.vae_name
         parsed = replace(parsed, decode_vae=decode_vae)
         normalized["decode_vae"] = decode_vae
@@ -220,6 +203,19 @@ def normalize_settings(
     if parsed.tonal_balance is None:
         parsed = replace(parsed, tonal_balance=False)
         normalized["tonal_balance"] = False
+    if "vae_degrid" in backend.backend_params:
+        if parsed.vae_degrid is None:
+            parsed = replace(parsed, vae_degrid=True)
+            normalized["vae_degrid"] = True
+    else:
+        parsed = replace(parsed, vae_degrid=None)
+        normalized.pop("vae_degrid", None)
+    if parsed.prompt_style is None:
+        parsed = replace(parsed, prompt_style="off")
+        normalized["prompt_style"] = "off"
+    if parsed.prompt_prefix is None:
+        parsed = replace(parsed, prompt_prefix="")
+        normalized["prompt_prefix"] = ""
     if parsed.final_cleanup is None:
         parsed = replace(parsed, final_cleanup=False)
         normalized["final_cleanup"] = False
@@ -269,14 +265,6 @@ def normalize_settings(
                     and raw_tiled["seed"].strip().casefold() == "random"
                 ):
                     preserved_redraw_random_seed = True
-                raw_dlss5 = raw_enhancement.get("dlss5")
-                if isinstance(raw_dlss5, dict):
-                    if not (set(raw_dlss5) - {"enabled", "intensity"}):
-                        raw_dlss5 = {**LEGACY_DLSS5_CONTROLS, **raw_dlss5}
-                    raw_enhancement = {
-                        **raw_enhancement,
-                        "dlss5": {"position": "final", **raw_dlss5},
-                    }
             enhancement = JobEnhancement.from_json(
                 raw_enhancement,
                 resolved_recipe_cfg,
@@ -316,12 +304,14 @@ class Recipe:
     settings: dict[str, Any]
     created_at: str
     updated_at: str
+    workflow: str = "text-to-image"
 
     def as_json(self) -> dict[str, Any]:
         return {
             "id": self.recipe_id,
             "name": self.name,
             "description": self.description,
+            "workflow": self.workflow,
             **self.settings,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
@@ -476,7 +466,6 @@ class RecipeStore:
                 f"invalid recipe store {self.path}: recipes must be an array"
             )
         loaded: dict[str, Recipe] = {}
-        migrated_decode_vae = False
         for record in records:
             try:
                 recipe = self._normalize(
@@ -493,11 +482,6 @@ class RecipeStore:
                 raise OSError(
                     f"invalid recipe store {self.path}: {exc}"
                 ) from exc
-            if (
-                "decode_vae" not in record["params"]
-                and "decode_vae" in recipe.settings["params"]
-            ):
-                migrated_decode_vae = True
             if recipe.recipe_id in loaded:
                 raise OSError(
                     f"invalid recipe store {self.path}: duplicate id "
@@ -551,8 +535,6 @@ class RecipeStore:
             )
         self.default_recipe_id = stored_default_id
         self._recipes = loaded
-        if migrated_decode_vae:
-            self._write_locked(loaded)
         self._loaded = True
 
     @staticmethod
@@ -597,6 +579,7 @@ class RecipeStore:
             "id",
             "name",
             "description",
+            "workflow",
             "params",
             "enhancement",
             "output",
@@ -678,6 +661,17 @@ class RecipeStore:
         if allow_server_fields and existing is None:
             created_at = _text(value["created_at"], "created_at", 64)
             updated_at = _text(value["updated_at"], "updated_at", 64)
+        raw_workflow = value.get("workflow")
+        if raw_workflow is not None and not isinstance(raw_workflow, str):
+            raise InvalidRecipeRequest("workflow must be a string")
+        from .workflows import infer_recipe_workflow
+        try:
+            workflow_id = infer_recipe_workflow(
+                settings,
+                raw_workflow.strip() if isinstance(raw_workflow, str) and raw_workflow.strip() else None,
+            )
+        except ValueError as exc:
+            raise InvalidRecipeRequest(str(exc)) from exc
         return Recipe(
             recipe_id=recipe_id,
             name=name,
@@ -685,6 +679,7 @@ class RecipeStore:
             settings=settings,
             created_at=created_at,
             updated_at=updated_at,
+            workflow=workflow_id,
         )
 
     def get_default(self) -> Recipe:
@@ -762,9 +757,6 @@ class RecipeStore:
         )
         resolved._generation_recipe_revision = (
             f"{recipe.recipe_id}\0{recipe.updated_at}"
-        )
-        resolved._generation_recipe_uses_random_seed = (
-            recipe.settings["params"]["seed"] == "random"
         )
         return resolved
 

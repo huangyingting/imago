@@ -2,22 +2,26 @@
 
 Loads supported checkpoints directly from a configurable model directory:
 
-* ``diffusion_models/*.safetensors`` -> :class:`SingleStreamDiT`
-  (keys are prefixed with ``model.diffusion_model.``)
-* ``vae/qwen_image_vae.safetensors`` -> :class:`WanVAE`
-* ``text_encoders/qwen3vl_4b_bf16.safetensors`` -> :class:`Krea2TextEncoder`
+* ``diffusion_models/<family>/*.safetensors`` -> family-scoped DiT checkpoints
+* ``loras/<family>/<collection>/*.safetensors`` -> family-scoped LoRA collections
+* ``controlnet/<family>/*.safetensors`` -> family-scoped ControlNet adapters
+* ``vae/qwen-image-16ch__bf16.safetensors`` -> :class:`WanVAE`
+* ``text_encoders/qwen3-vl-4b__bf16.safetensors`` -> :class:`Qwen3VLTextEncoder`
 * ``upscale_models/*.pth`` -> a Spandrel image upscaler
 * ``restoration_models/*.pth`` -> a Spandrel same-resolution RGB model
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
 import os
 import pickle
 import re
+import threading
+from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -28,7 +32,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
 
-from . import accel, compatibility
+from . import accel, asset_checks
 from .int8 import ConvRotSpec
 from .models.dit import Krea2Config, SingleStreamDiT
 from .models.vae import WanVAE
@@ -36,16 +40,7 @@ from .quantization import CheckpointState
 
 logger = logging.getLogger(__name__)
 
-COMFY_MODEL_ROOT = "/data/ComfyUI/models"
-ALTERNATE_MODEL_ROOT = "/data/imago/models"
-DEFAULT_MODEL_ROOT = os.environ.get("IMAGO_MODEL_ROOT", COMFY_MODEL_ROOT)
-# Durable submitted jobs can still contain paths from before this adapter moved.
-_QUEUED_LORA_PATH_ALIASES = {
-    "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors":
-        "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
-    "authorized-styles/kreakult__v2.0.0.safetensors":
-        "styles/kreakult__v2.0.0.safetensors",
-}
+DEFAULT_MODEL_ROOT = os.environ.get("IMAGO_MODEL_ROOT", "/data/ComfyUI/models")
 
 
 @dataclass(frozen=True)
@@ -110,25 +105,15 @@ def normalize_model_root(model_root: str) -> str:
     return os.path.normpath(root)
 
 
-def canonical_lora_name(name: str) -> str:
-    return _QUEUED_LORA_PATH_ALIASES.get(name, name)
-
-
 def resolve_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT) -> str:
-    """Resolve an asset relative to the owned root, including legacy root aliases."""
+    """Resolve an asset name relative to ``model_root/kind``; absolute paths
+    are used as given."""
     if not isinstance(name, str) or not name:
         raise ValueError("model name must be a non-empty path")
     name = os.path.expanduser(name)
     root = normalize_model_root(model_root)
     if os.path.isabs(name):
-        for alias in (COMFY_MODEL_ROOT, ALTERNATE_MODEL_ROOT):
-            if name.startswith(alias + os.sep):
-                relative = os.path.relpath(name, alias)
-                if relative.split(os.sep, 1)[0] == kind:
-                    return os.path.join(root, relative)
         return name
-    if kind == "loras":
-        name = canonical_lora_name(name)
     return os.path.join(root, kind, name)
 
 
@@ -227,11 +212,16 @@ def available_models(
 
 
 def available_krea2_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
-    """List only positively recognized Krea2 diffusion checkpoints."""
+    """List only positively recognized Krea2 diffusion checkpoints under ``diffusion_models/krea2/``."""
     from .bundles import checkpoint_family
 
     models = []
-    for name in available_models("diffusion_models", model_root):
+    for name in available_models("diffusion_models", model_root, recursive=True):
+        parts = name.split("/")
+        if len(parts) != 2 or parts[0].startswith((".", "_")):
+            continue
+        if parts[0] != "krea2":
+            continue
         if checkpoint_family(model_root, name) not in {None, "krea2"}:
             continue
         try:
@@ -243,47 +233,45 @@ def available_krea2_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
     return models
 
 
-def available_generation_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
-    from types import SimpleNamespace
-
-    from .backends.assets import BundleValidationBackend
-    from .backends.registry import get_backend, registered_descriptors
+def installed_bundle_models(backend: Any, model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
+    """Models of ``backend`` whose declared or local bundles are complete."""
     from .bundles import installed_bundles
+    from .workflow import WorkflowConfig
 
-    models = available_krea2_models(model_root)
-    for descriptor in registered_descriptors():
-        if descriptor.family == "krea2":
-            continue
-        backend = get_backend(descriptor.backend_id)
-        for bundle in installed_bundles(
-            SimpleNamespace(model_root=model_root), descriptor.backend_id,
-        ):
-            try:
-                if missing := bundle.missing(model_root):
-                    raise ValueError(
-                        "missing " + ", ".join(component.asset for component in missing)
-                    )
-                if isinstance(backend, BundleValidationBackend):
-                    backend.validate_assets(model_root, bundle)
-            except (OSError, ValueError) as exc:
-                logger.warning("excluding incomplete model bundle %s: %s", bundle.bundle_id, exc)
-            else:
-                models.append(bundle.model)
+    models = []
+    for bundle in installed_bundles(
+        WorkflowConfig(model_root=model_root), backend.descriptor.backend_id,
+    ):
+        try:
+            if missing := bundle.missing(model_root):
+                raise ValueError(
+                    "missing " + ", ".join(component.asset for component in missing)
+                )
+            backend.validate_assets(model_root, bundle)
+        except (OSError, ValueError) as exc:
+            logger.warning("excluding incomplete model bundle %s: %s", bundle.bundle_id, exc)
+        else:
+            models.append(bundle.model)
+    return models
+
+
+def available_generation_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
+    from .backends.registry import get_backend, registered_backends
+
+    models: list[str] = []
+    for backend_id in registered_backends():
+        models.extend(get_backend(backend_id).installed_models(model_root))
     return sorted(models, key=str.casefold)
 
 
 def require_generation_model(name: str, model_root: str = DEFAULT_MODEL_ROOT) -> str:
-    from types import SimpleNamespace
-
-    from .backends.assets import BundleValidationBackend
     from .backends.registry import get_backend
-    from .bundles import backend_for_model, bundle_for_model
+    from .bundles import backend_for_model, resolve_bundle
+    from .workflow import WorkflowConfig
 
     backend_id = backend_for_model(model_root, name)
     backend = get_backend(backend_id)
-    if not isinstance(backend, BundleValidationBackend):
-        return require_krea2_model(name, model_root)
-    bundle = bundle_for_model(SimpleNamespace(model_root=model_root), name, backend_id)
+    bundle = resolve_bundle(WorkflowConfig(model_root=model_root), name, backend_id)
     backend.validate_assets(model_root, bundle)
     return resolve_model("diffusion_models", bundle.component("dit").name, model_root)
 
@@ -683,34 +671,95 @@ def _apply_lora_collection_metadata(
             item.setdefault("guidance", collection_guidance)
 
 
+
+_LORA_COLLECTION_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+_LORA_COLLECTION_CACHE_LOCK = threading.Lock()
+_LORA_COLLECTION_CACHE_SIZE = 256
+
+
+def _optional_bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes() if path.is_file() else None
+    except FileNotFoundError:
+        return None
+
+
+def _load_lora_collection(manifest: Path, lora_root: Path) -> dict[str, Any]:
+    """Return a private, mutable copy of a memoized collection."""
+    return copy.deepcopy(_shared_lora_collection(manifest, lora_root))
+
+
+def _shared_lora_collection(manifest: Path, lora_root: Path) -> dict[str, Any]:
+    """Parse a collection manifest plus metadata, memoized on their inputs.
+
+    Validation depends only on the two JSON files and which LoRA files exist
+    beside them, so those form the key. The result is shared between callers
+    and must be treated as read-only; use :func:`_load_lora_collection` to
+    modify it.
+    """
+    metadata = manifest.with_name(LORA_COLLECTION_METADATA)
+    manifest_bytes = manifest.read_bytes()
+    metadata_bytes = _optional_bytes(metadata)
+    with os.scandir(manifest.parent) as entries:
+        files = frozenset(entry.name for entry in entries if entry.is_file())
+    key = (str(manifest), str(lora_root), manifest_bytes, metadata_bytes, files)
+    with _LORA_COLLECTION_CACHE_LOCK:
+        cached = _LORA_COLLECTION_CACHE.get(key)
+        if cached is not None:
+            _LORA_COLLECTION_CACHE.move_to_end(key)
+            return cached
+    collection = _parse_lora_collection(manifest, lora_root)
+    if metadata_bytes is not None:
+        _apply_lora_collection_metadata(metadata, collection)
+    with _LORA_COLLECTION_CACHE_LOCK:
+        for stale in [k for k in _LORA_COLLECTION_CACHE if k[:2] == key[:2]]:
+            del _LORA_COLLECTION_CACHE[stale]
+        _LORA_COLLECTION_CACHE[key] = collection
+        while len(_LORA_COLLECTION_CACHE) > _LORA_COLLECTION_CACHE_SIZE:
+            _LORA_COLLECTION_CACHE.popitem(last=False)
+    return collection
+
+
 def available_lora_collections(
     model_root: str = DEFAULT_MODEL_ROOT,
 ) -> list[dict[str, Any]]:
-    """Load manifests from direct, non-reserved LoRA collection folders."""
+    """Load manifests from family-scoped ``loras/<family>/<collection>/`` folders."""
     lora_root = Path(normalize_model_root(model_root)) / "loras"
     collections: list[dict[str, Any]] = []
     try:
-        manifests = sorted(
-            (
-                directory / LORA_COLLECTION_MANIFEST
-                for directory in lora_root.iterdir()
-                if directory.is_dir()
-                and not directory.is_symlink()
-                and not directory.name.startswith((".", "_"))
-                and (directory / LORA_COLLECTION_MANIFEST).is_file()
-            ),
-            key=lambda path: path.as_posix().casefold(),
-        )
+        manifests: list[Path] = []
+        for family_dir in sorted(lora_root.iterdir(), key=lambda p: p.name.casefold()):
+            if (
+                not family_dir.is_dir()
+                or family_dir.is_symlink()
+                or family_dir.name.startswith((".", "_"))
+            ):
+                continue
+            for collection_dir in sorted(family_dir.iterdir(), key=lambda p: p.name.casefold()):
+                if (
+                    not collection_dir.is_dir()
+                    or collection_dir.is_symlink()
+                    or collection_dir.name.startswith((".", "_"))
+                ):
+                    continue
+                manifest = collection_dir / LORA_COLLECTION_MANIFEST
+                if manifest.is_file():
+                    manifests.append(manifest)
     except OSError:
         return []
     ids: set[str] = set()
     item_paths: set[str] = set()
     for manifest in manifests:
         try:
-            collection = _parse_lora_collection(manifest, lora_root)
-            metadata = manifest.with_name(LORA_COLLECTION_METADATA)
-            if metadata.is_file():
-                _apply_lora_collection_metadata(metadata, collection)
+            family_name = manifest.parent.parent.name
+            collection = _load_lora_collection(manifest, lora_root)
+            collection["family"] = family_name
+            for item in collection["items"]:
+                declared = asset_checks.lora_declared_families(item)
+                if family_name not in declared:
+                    raise ValueError(
+                        f"item {item['id']!r} in loras/{family_name}/ must declare family {family_name!r}"
+                    )
             if collection["id"] in ids:
                 raise ValueError(
                     f"collection id {collection['id']!r} is duplicated"
@@ -734,7 +783,7 @@ def lora_catalog_entries(
     names: Iterable[str],
     model_root: str = DEFAULT_MODEL_ROOT,
 ) -> dict[str, LoraCatalogEntry]:
-    """Return validated catalog entries without scanning unrelated folders."""
+    """Return validated catalog entries from ``loras/<family>/<collection>/<file>``."""
 
     lora_root = Path(normalize_model_root(model_root)) / "loras"
     requested_by_manifest: dict[Path, set[str]] = {}
@@ -742,12 +791,13 @@ def lora_catalog_entries(
         relative = Path(raw_name)
         if (
             relative.is_absolute()
-            or len(relative.parts) != 2
+            or len(relative.parts) != 3
             or relative.as_posix() != raw_name
             or relative.parts[0].startswith((".", "_"))
+            or relative.parts[1].startswith((".", "_"))
         ):
             continue
-        directory = lora_root / relative.parts[0]
+        directory = lora_root / relative.parts[0] / relative.parts[1]
         manifest = directory / LORA_COLLECTION_MANIFEST
         if directory.is_symlink() or not manifest.is_file():
             continue
@@ -756,10 +806,7 @@ def lora_catalog_entries(
     result: dict[str, LoraCatalogEntry] = {}
     for manifest, requested in requested_by_manifest.items():
         try:
-            collection = _parse_lora_collection(manifest, lora_root)
-            metadata = manifest.with_name(LORA_COLLECTION_METADATA)
-            if metadata.is_file():
-                _apply_lora_collection_metadata(metadata, collection)
+            collection = _shared_lora_collection(manifest, lora_root)
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             logger.error("invalid LoRA collection manifest %s: %s", manifest, exc)
             continue
@@ -783,8 +830,8 @@ def available_krea2_lora_collections(
         items = []
         for item in collection["items"]:
             try:
-                compatibility.validate_lora_metadata(item)
-                compatibility.validate_krea2_lora(
+                asset_checks.validate_lora_metadata(item)
+                asset_checks.validate_krea2_lora(
                     resolve_model("loras", item["path"], model_root),
                 )
             except (OSError, ValueError) as exc:
@@ -794,6 +841,66 @@ def available_krea2_lora_collections(
         if items:
             collections.append({**collection, "items": items})
     return collections
+
+
+def available_supported_lora_collections(
+    model_root: str = DEFAULT_MODEL_ROOT,
+) -> list[dict[str, Any]]:
+    """Return validated LoRA collections across all supported families (Krea2 and MOSS)."""
+    collections = []
+    for collection in available_lora_collections(model_root):
+        items = []
+        for item in collection["items"]:
+            try:
+                families = asset_checks.lora_declared_families(item)
+                lora_path = resolve_model("loras", item["path"], model_root)
+                matched_any = False
+                if "krea2" in families:
+                    asset_checks.validate_lora_metadata(item, required_family="krea2")
+                    asset_checks.validate_krea2_lora(lora_path)
+                    matched_any = True
+                if "moss_image" in families:
+                    asset_checks.validate_lora_metadata(item, required_family="moss_image")
+                    asset_checks.validate_moss_lora(lora_path)
+                    matched_any = True
+                if not matched_any:
+                    raise ValueError(f"unsupported LoRA families: {families}")
+            except (OSError, ValueError) as exc:
+                logger.warning("excluding incompatible LoRA %s: %s", item["path"], exc)
+            else:
+                items.append(item)
+        if items:
+            collections.append({**collection, "items": items})
+    return collections
+
+
+def _require_family_lora(name: str, model_root: str, family: str) -> str:
+    """Resolve a LoRA and, when it is published under ``loras/<family>/``,
+    validate its catalog metadata against ``family``."""
+    path = require_model("loras", name, model_root, f"LoRA {name!r}")
+    lora_root = Path(normalize_model_root(model_root)) / "loras"
+    model_path_in_catalog = Path(path)
+    manifest = model_path_in_catalog.parent / LORA_COLLECTION_MANIFEST
+    if (
+        model_path_in_catalog.parent.parent.parent == lora_root
+        and model_path_in_catalog.parent.parent.name == family
+        and manifest.is_file()
+    ):
+        collection = _shared_lora_collection(manifest, lora_root)
+        for item in collection["items"]:
+            if lora_root / item["path"] == model_path_in_catalog:
+                asset_checks.validate_lora_metadata(item, required_family=family)
+                break
+    return path
+
+
+def require_moss_lora(
+    name: str,
+    model_root: str = DEFAULT_MODEL_ROOT,
+) -> str:
+    path = _require_family_lora(name, model_root, "moss_image")
+    asset_checks.validate_moss_lora(path)
+    return path
 
 
 def lora_collection_kinds(
@@ -837,7 +944,7 @@ def require_krea2_model(
     name: str, model_root: str = DEFAULT_MODEL_ROOT,
 ) -> str:
     path = require_model("diffusion_models", name, model_root, "Krea 2 checkpoint")
-    compatibility.krea2_checkpoint_shapes(path)
+    asset_checks.krea2_checkpoint_shapes(path)
     return path
 
 
@@ -847,27 +954,12 @@ def require_krea2_lora(
     *,
     model_path: str | Path | None = None,
 ) -> str:
-    path = require_model("loras", name, model_root, f"LoRA {name!r}")
-    lora_root = Path(normalize_model_root(model_root)) / "loras"
-    model_path_in_catalog = Path(path)
-    manifest = model_path_in_catalog.parent / LORA_COLLECTION_MANIFEST
-    if (
-        model_path_in_catalog.parent.parent == lora_root
-        and manifest.is_file()
-    ):
-        collection = _parse_lora_collection(manifest, lora_root)
-        metadata = manifest.with_name(LORA_COLLECTION_METADATA)
-        if metadata.is_file():
-            _apply_lora_collection_metadata(metadata, collection)
-        for item in collection["items"]:
-            if lora_root / item["path"] == model_path_in_catalog:
-                compatibility.validate_lora_metadata(item)
-                break
+    path = _require_family_lora(name, model_root, "krea2")
     targets = (
-        compatibility.krea2_checkpoint_shapes(model_path)
+        asset_checks.krea2_checkpoint_shapes(model_path)
         if model_path is not None else None
     )
-    compatibility.validate_krea2_lora(path, targets)
+    asset_checks.validate_krea2_lora(path, targets)
     return path
 
 
@@ -1158,7 +1250,7 @@ def finalize_dit_quantization(model: torch.nn.Module, *, label: str = "Krea2") -
     )
 
 
-def load_vae(name: str = "qwen_image_vae.safetensors", device="cuda",
+def load_vae(name: str = "qwen-image-16ch__bf16.safetensors", device="cuda",
              dtype=torch.bfloat16, model_root: str = DEFAULT_MODEL_ROOT) -> WanVAE:
     path = require_model("vae", name, model_root, "image VAE")
     logger.info("loading vae %s", path)
@@ -1170,22 +1262,24 @@ def load_vae(name: str = "qwen_image_vae.safetensors", device="cuda",
         model = WanVAE(dim=dim, z_dim=16, dim_mult=(1, 2, 4, 4), num_res_blocks=2,
                        attn_scales=(), temperal_downsample=(False, True, True),
                        image_channels=image_channels, conv_out_channels=conv_out_channels)
+    if device != "cpu":
+        accel.tune_backends()
     return _load_into(model, sd, dtype, device)
 
 
 def load_text_encoder(
-    name: str = "qwen3vl_4b_bf16.safetensors",
+    name: str = "qwen3-vl-4b__bf16.safetensors",
     device="cuda",
     dtype=torch.bfloat16,
     model_root: str = DEFAULT_MODEL_ROOT,
     fp8_backend: str = "auto",
     int8_backend: str = "auto",
 ):
-    from .models.text_encoder import Krea2TextEncoder
+    from .models.text_encoder import Qwen3VLTextEncoder
 
     path = require_model("text_encoders", name, model_root, "text encoder")
     logger.info("loading text encoder %s", path)
-    return Krea2TextEncoder(
+    return Qwen3VLTextEncoder(
         path,
         device=device,
         dtype=dtype,
@@ -1241,6 +1335,13 @@ _EAGER_UPSCALE_ARCHITECTURES = frozenset({
     "SwinIR",
     "Swin2SR",
 })
+# Transformer upscalers verified to retain ~50 dB PSNR and run cleanly with
+# direct BF16 weights/inputs (ATD loses accuracy under BF16; SwinIR keeps FP32
+# internal buffers).
+_BF16_UPSCALE_ARCHITECTURES = frozenset({"DAT"})
+# Window-attention restoration models (e.g. SCUNet) recompile slowly across
+# einops/window shapes; run them eager (in FP16 when supported).
+_EAGER_RESTORATION_ARCHITECTURES = frozenset({"SCUNet"})
 
 
 def load_upscale_model(name: str, device="cuda",
@@ -1258,7 +1359,16 @@ def load_upscale_model(name: str, device="cuda",
         if architecture in _EAGER_UPSCALE_ARCHITECTURES:
             # SPAN mutates eval_conv weights on every forward; window-attention
             # transformers recompile slowly across varying edge tile shapes.
-            logger.info("using eager execution for %s upscale model %s", architecture, name)
+            if (
+                architecture in _BF16_UPSCALE_ARCHITECTURES
+                and getattr(out, "supports_bfloat16", False)
+                and torch.cuda.is_available()
+                and torch.cuda.is_bf16_supported()
+            ):
+                out = out.to(torch.bfloat16)
+                logger.info("using BF16 eager execution for %s upscale model %s", architecture, name)
+            else:
+                logger.info("using eager execution for %s upscale model %s", architecture, name)
         else:
             if getattr(out, "supports_half", False):
                 out = out.half()
@@ -1297,7 +1407,14 @@ def load_restoration_model(
     model = model.to(device)
     if device != "cpu":
         accel.tune_backends()
-        model._model = accel.compile_module(
-            accel.channels_last(model.model)
-        )
+        architecture = getattr(getattr(model, "architecture", None), "id", None)
+        if getattr(model, "supports_half", False):
+            model = model.half()
+            logger.info("using FP16 execution for %s restoration model %s", architecture, name)
+        if architecture in _EAGER_RESTORATION_ARCHITECTURES:
+            logger.info("using eager execution for %s restoration model %s", architecture, name)
+        else:
+            model._model = accel.compile_module(
+                accel.channels_last(model.model)
+            )
     return model

@@ -196,36 +196,6 @@ def test_submitted_job_queue_recovers_interrupted_running_job(tmp_path):
         assert claimed_again.attempts == 2
 
 
-def test_submitted_job_queue_upgrades_v1_payload_schema(tmp_path):
-    state = tmp_path / "state"
-    with SubmittedJobQueue(state) as queue:
-        submitted = queue.submit("legacy request")
-        with queue._db:
-            queue._db.execute(
-                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
-                ('{"prompt":"legacy request"}', submitted.job_id),
-            )
-            queue._db.execute("PRAGMA user_version=1")
-
-    with SubmittedJobQueue(state) as queue:
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 1
-        restored = queue.get(submitted.job_id)
-        queue.submit(
-            "new request",
-            WorkflowConfig(job_output_dir=str(tmp_path / "jobs")),
-        )
-        assert queue._db.execute("PRAGMA user_version").fetchone()[0] == 2
-
-    assert restored.prompt == "legacy request"
-    assert restored.config_snapshot is None
-    assert (
-        restored.render_config(
-            WorkflowConfig(run_tonal_balance=True)
-        ).run_tonal_balance
-        is False
-    )
-
-
 def test_current_snapshotless_job_inherits_tonal_balance_default(tmp_path):
     with SubmittedJobQueue(tmp_path / "state") as queue:
         submitted = queue.submit("current request")
@@ -500,7 +470,7 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
         assert submitted.as_json()["request"]["identity"]["subject"] == (
             subject.reference_id
         )
-        assert queue.active_identity_reference_ids() == {
+        assert queue.active_reference_ids() == {
             subject.reference_id,
             scene.reference_id,
         }
@@ -563,7 +533,7 @@ def test_submitted_job_snapshots_durable_structure_control(
             "mode": "fidelity",
             "strength": 0.85,
         }
-        assert queue.active_identity_reference_ids() == {
+        assert queue.active_reference_ids() == {
             reference.reference_id,
         }
 
@@ -572,11 +542,11 @@ def test_submitted_job_snapshots_durable_structure_control(
         render = restored.render_config(config)
         claimed = queue.claim_next()
         assert claimed is not None
-        assert queue.active_identity_reference_ids() == {
+        assert queue.active_reference_ids() == {
             reference.reference_id,
         }
         queue.complete(claimed.job_id, ["output.webp"])
-        assert queue.active_identity_reference_ids() == set()
+        assert queue.active_reference_ids() == set()
 
     assert render.structure_control_enabled is True
     assert render.structure_control_image == str(reference.path)
@@ -647,7 +617,7 @@ def test_submitted_job_snapshots_style_references(
         reference.reference_id for reference in references
     )
     assert render.style_reference_enabled is True
-    assert render.dit_model_name == "moodyKrea2Mix_v50BF16.safetensors"
+    assert render.dit_model_name == "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
     assert render.loras == []
     assert render.sampler_name == "er_sde"
     assert render.scheduler == "beta"
@@ -870,8 +840,6 @@ def test_processing_type_distinguishes_primary_stages_not_optional_color():
         "color_match": {"enabled": False},
     }, base)
     assert (tiled.preset, tiled.revision, tiled.color_match.enabled) == ("tiled-redraw", 2, False)
-    historical = JobEnhancement.from_json({"preset": "tiled-redraw", "revision": 1}, base)
-    assert (historical.preset, historical.revision, historical.color_match.enabled) == ("tiled-redraw", 1, False)
     maximum = JobEnhancement.from_json({
         "preset": "tiled-redraw-seedvr2-blend", "revision": 2,
         "color_match": {"enabled": False},
@@ -899,11 +867,11 @@ def test_job_can_enable_neutral_tonal_balancing():
 
 def test_job_can_select_a_decode_only_vae(tmp_path):
     model_root = tmp_path / "models"
-    decoder = model_root / "vae" / "Wan2.1_VAE.pth"
+    decoder = model_root / "vae" / "wan2.1-vae__f16.pth"
     decoder.parent.mkdir(parents=True)
     decoder.touch()
     parameters = JobParameters.from_json(
-        {"decode_vae": "Wan2.1_VAE.pth"}
+        {"decode_vae": "wan2.1-vae__f16.pth"}
     )
 
     rendered = parameters.apply_recipe(
@@ -912,12 +880,12 @@ def test_job_can_select_a_decode_only_vae(tmp_path):
         validate_model=True,
     )
 
-    assert rendered.vae_name == "qwen_image_vae.safetensors"
-    assert rendered.decode_vae_name == "Wan2.1_VAE.pth"
-    assert parameters.as_json() == {"decode_vae": "Wan2.1_VAE.pth"}
+    assert rendered.vae_name == "qwen-image-16ch__bf16.safetensors"
+    assert rendered.decode_vae_name == "wan2.1-vae__f16.pth"
+    assert parameters.as_json() == {"decode_vae": "wan2.1-vae__f16.pth"}
     assert (
         JobParameters.effective_json(rendered)["decode_vae"]
-        == "Wan2.1_VAE.pth"
+        == "wan2.1-vae__f16.pth"
     )
 
 
@@ -1101,21 +1069,6 @@ def test_job_neural_restoration_override_requires_checkpoint(tmp_path):
         )
 
 
-def test_schema3_enhancement_preset_remains_loadable_for_queued_jobs():
-    enhancement = JobEnhancement.from_json(
-        {
-            "preset": "compat-tiled-redraw-seedvr2-blend",
-            "revision": 1,
-        },
-        WorkflowConfig(),
-    )
-
-    assert enhancement.tiled_redraw.enabled is True
-    assert enhancement.color_match.enabled is False
-    assert enhancement.seedvr2.enabled is True
-    assert enhancement.blend.enabled is True
-
-
 def test_custom_enhancement_rejects_invalid_stage_dependencies():
     base = WorkflowConfig()
     payload = JobEnhancement.from_config(base).as_json()
@@ -1167,116 +1120,32 @@ def test_submitted_job_rejects_unsafe_identity_requests(tmp_path):
             )
 
 
-def test_submitted_job_migrates_compatible_config_schema_snapshot(tmp_path):
-    base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
-    with SubmittedJobQueue(tmp_path / "state") as queue:
-        submitted = queue.submit("queued before upgrade", base)
-        snapshot = dict(submitted.config_snapshot)
-        snapshot["config_schema"] = base.config_schema - 1
-        migrated = replace(
-            submitted,
-            config_snapshot=snapshot,
-        ).render_config(base)
-
-    assert migrated.config_schema == base.config_schema
-    assert migrated.prompt == "queued before upgrade"
-
-
 @pytest.mark.parametrize("queue_type", [SubmittedJobQueue, IdleJobQueue])
 @pytest.mark.parametrize(
     "schema_version",
-    [None, *range(2, jobs_module.JOB_REQUEST_SCHEMA_VERSION + 1)],
+    [None, jobs_module.JOB_REQUEST_SCHEMA_VERSION - 1],
 )
-def test_persisted_jobs_read_all_supported_request_versions(
+def test_persisted_jobs_reject_superseded_request_versions(
     tmp_path, queue_type, schema_version,
 ):
     state = tmp_path / "state"
     with queue_type(state) as queue:
-        submitted = queue.submit("queued before upgrade")
+        submitted = queue.submit("recorded job")
         request = json.loads(queue._db.execute(
             "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
             (submitted.job_id,),
         ).fetchone()["request_json"])
         request["schema_version"] = schema_version
-        raw = json.dumps(request)
-        with queue._db:
-            queue._db.execute(
-                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
-                (raw, submitted.job_id),
-            )
-
-    with queue_type(state) as queue:
-        recovered = queue.get(submitted.job_id)
-        assert recovered.request_schema_version == schema_version
-        claimed = queue.claim_next()
-        assert claimed is not None
-        assert claimed.job_id == submitted.job_id
-        queue.complete(claimed.job_id, ["output/old.png"])
-        recent, cursor = queue.list_recent()
-        assert cursor is None
-        assert recent[0].state == "succeeded"
-        assert recent[0].result_paths == ("output/old.png",)
-        assert queue._db.execute(
-            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
-            (submitted.job_id,),
-        ).fetchone()["request_json"] == raw
-
-
-@pytest.mark.parametrize("queue_type", [SubmittedJobQueue, IdleJobQueue])
-@pytest.mark.parametrize("stored_enhancement", [False, True])
-def test_schema15_jobs_preserve_saved_enhancements(
-    tmp_path, queue_type, stored_enhancement,
-):
-    state = tmp_path / "state"
-    base = WorkflowConfig(
-        job_output_dir=str(tmp_path / "jobs"),
-        run_tiled_redraw=True,
-        run_color_match=True,
-        run_seedvr2=False,
-        run_blend=False,
-        run_dlss5=True,
-        dlss5_intensity=0.7,
-        dlss5_position="before-upscale",
-    )
-    expected = JobEnhancement.from_config(base)
-    with queue_type(state) as queue:
-        submitted = queue.submit("saved schema 15 job", base)
-        request = json.loads(queue._db.execute(
-            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
-            (submitted.job_id,),
-        ).fetchone()["request_json"])
-        request["schema_version"] = 15
-        for field in ("restoration_mode", "restoration_strength"):
-            request["config"].pop(field)
-        if not stored_enhancement:
-            request.pop("enhancement")
         with queue._db:
             queue._db.execute(
                 "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
                 (json.dumps(request), submitted.job_id),
             )
-
-    with queue_type(state) as queue:
-        recovered = queue.get(submitted.job_id)
-        assert recovered.request_schema_version == 15
-        assert recovered.enhancement == expected
-        rendered = recovered.render_config(replace(
-            base,
-            run_tiled_redraw=False,
-            run_color_match=False,
-            run_dlss5=False,
-            dlss5_position="final",
-            restoration_mode="smart-sharpen",
-            restoration_strength=0.9,
-        ))
-        assert JobEnhancement.from_config(rendered) == expected
-        assert rendered.restoration_mode == "off"
-        assert rendered.restoration_strength == (
-            WorkflowConfig().restoration_strength
-        )
-        assert recovered.as_json()["effective"]["enhancement"] == (
-            expected.as_json()
-        )
+        with pytest.raises(
+            jobs_module.SubmittedJobSchemaError,
+            match="unsupported submitted-job request schema",
+        ):
+            queue.get(submitted.job_id)
 
 
 @pytest.mark.parametrize("field", ["backend", "program", "accepted_program", "unknown_edit_field"])
@@ -1354,71 +1223,6 @@ def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):
         "mcp_port",
     } & submitted.config_snapshot.keys()
     assert submitted.render_config(base).mcp_port == 8790
-
-
-def test_submitted_job_normalizes_legacy_skipped_enhancements(tmp_path):
-    state = tmp_path / "state"
-    base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
-    with SubmittedJobQueue(state) as queue:
-        submitted = queue.submit("queued before dependencies", base)
-        row = queue._db.execute(
-            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
-            (submitted.job_id,),
-        ).fetchone()
-        request = json.loads(row["request_json"])
-        request["schema_version"] = 3
-        request.pop("enhancement")
-        request["config"]["run_tiled_redraw"] = False
-        request["config"]["run_color_match"] = True
-        request["config"]["run_seedvr2"] = False
-        request["config"]["run_blend"] = True
-        with queue._db:
-            queue._db.execute(
-                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
-                (json.dumps(request), submitted.job_id),
-            )
-
-        restored = queue.get(submitted.job_id)
-        render = restored.render_config(base)
-
-    assert render.run_color_match is False
-    assert render.run_blend is False
-
-
-@pytest.mark.parametrize("schema_version", [2, 3, 4, 5])
-def test_submitted_job_restores_legacy_loras_without_triggers(
-    tmp_path,
-    schema_version,
-):
-    state = tmp_path / "state"
-    base = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
-    with SubmittedJobQueue(state) as queue:
-        submitted = queue.submit("queued before trigger buckets", base)
-        row = queue._db.execute(
-            "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
-            (submitted.job_id,),
-        ).fetchone()
-        request = json.loads(row["request_json"])
-        request["schema_version"] = schema_version
-        request["params"]["loras"] = [
-            {"name": "legacy.safetensors", "strength": 0.75}
-        ]
-        request["config"].pop("lora_trigger_buckets")
-        with queue._db:
-            queue._db.execute(
-                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
-                (json.dumps(request), submitted.job_id),
-            )
-
-        restored = queue.claim_next()
-
-    assert restored is not None
-    assert restored.state == "running"
-    assert restored.attempts == 1
-    assert restored.parameters.loras == (
-        JobLora("legacy.safetensors", 0.75, ()),
-    )
-    assert restored.render_config(base).lora_trigger_buckets == ()
 
 
 @pytest.mark.parametrize(
@@ -1507,26 +1311,6 @@ def test_submitted_job_rejects_missing_model_override(tmp_path):
                 },
                 cfg,
             )
-
-
-def test_legacy_prompt_only_job_uses_current_job_output_root(tmp_path):
-    base = WorkflowConfig(
-        output_dir=str(tmp_path / "source"),
-        job_output_dir=str(tmp_path / "jobs"),
-        subdir="source",
-    )
-    with SubmittedJobQueue(tmp_path / "state") as queue:
-        submitted = queue.submit("legacy prompt")
-        with queue._db:
-            queue._db.execute(
-                "UPDATE submitted_jobs SET request_json = ? WHERE job_id = ?",
-                ('{"prompt":"legacy prompt"}', submitted.job_id),
-            )
-        cfg = queue.get(submitted.job_id).render_config(base)
-
-    assert cfg.output_dir == str(tmp_path / "jobs")
-    assert cfg.subdir == ""
-    assert cfg.prompt == "legacy prompt"
 
 
 def test_submitted_job_worker_applies_persisted_render_config(
@@ -1888,159 +1672,6 @@ def test_idle_scheduler_adopts_a_newer_job_after_submission_crash(
         assert not restarted.submit_next(base, queue)
         assert restarted._last_job_id == replacement.job_id
         assert restarted._last_job_sequence == replacement.sequence
-
-
-def test_idle_scheduler_migrates_state_from_the_shared_queue(
-    tmp_path,
-    monkeypatch,
-):
-    class Generator:
-        random = SimpleNamespace(getrandbits=lambda _bits: 123)
-
-        @staticmethod
-        def generate(_count):
-            yield "idle prompt"
-
-    state = tmp_path / "state"
-    state.mkdir()
-    (state / cli.IDLE_STATE_FILE).write_text(
-        json.dumps(
-            {
-                "schema": 1,
-                "last_job_id": "a" * 32,
-                "last_job_sequence": 99,
-                "terminal_job_id": None,
-                "consecutive_failures": 0,
-                "next_eligible_at": 0.0,
-            }
-        )
-    )
-    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
-    scheduler = cli.IdleJobScheduler(
-        7,
-        state,
-        tmp_path / "idle-output",
-    )
-
-    with IdleJobQueue(state) as queue:
-        assert scheduler.submit_next(WorkflowConfig(), queue)
-
-    migrated = json.loads((state / cli.IDLE_STATE_FILE).read_text())
-    assert migrated["schema"] == 2
-    assert migrated["queue_database"] == IDLE_JOB_QUEUE_DATABASE_NAME
-
-
-def test_idle_scheduler_preserves_legacy_failure_backoff(
-    tmp_path,
-    monkeypatch,
-):
-    class Generator:
-        random = SimpleNamespace(getrandbits=lambda _bits: 123)
-
-        @staticmethod
-        def generate(_count):
-            yield "idle prompt"
-
-    now = 1_000.0
-    retry_at = now + 60
-    state = tmp_path / "state"
-    state.mkdir()
-    (state / cli.IDLE_STATE_FILE).write_text(
-        json.dumps(
-            {
-                "schema": 1,
-                "last_job_id": "a" * 32,
-                "last_job_sequence": 99,
-                "terminal_job_id": "a" * 32,
-                "consecutive_failures": 3,
-                "next_eligible_at": retry_at,
-            }
-        )
-    )
-    monkeypatch.setattr(cli, "load_bundled_generator", lambda _seed: Generator())
-    monkeypatch.setattr(cli.time, "time", lambda: now)
-    scheduler = cli.IdleJobScheduler(
-        7,
-        state,
-        tmp_path / "idle-output",
-    )
-
-    with IdleJobQueue(state) as queue:
-        assert not scheduler.submit_next(WorkflowConfig(), queue)
-        assert queue.list_recent(limit=1)[0] == []
-
-    migrated = json.loads((state / cli.IDLE_STATE_FILE).read_text())
-    assert migrated["schema"] == 2
-    assert migrated["last_job_id"] is None
-    assert migrated["last_job_sequence"] is None
-    assert migrated["terminal_job_id"] is None
-    assert migrated["consecutive_failures"] == 3
-    assert migrated["next_eligible_at"] == retry_at
-
-
-def test_idle_migration_finds_a_queued_job_missing_from_the_checkpoint(
-    tmp_path,
-    monkeypatch,
-):
-    class Generator:
-        random = SimpleNamespace(getrandbits=lambda _bits: 123)
-
-        @staticmethod
-        def generate(_count):
-            yield "next idle prompt"
-
-    state = tmp_path / "state"
-    base = WorkflowConfig(
-        state_dir=str(state),
-        job_output_dir=str(tmp_path / "jobs"),
-    )
-    with (
-        SubmittedJobQueue(state) as submitted,
-        IdleJobQueue(state) as idle,
-    ):
-        legacy = submitted.submit_many(
-            [
-                {
-                    "prompt": "preserved idle prompt",
-                    "params": {"seed": 987},
-                    "output": {"subdir": "idle"},
-                }
-            ],
-            base,
-            allow_reserved_output=True,
-        )[0]
-        (state / cli.IDLE_STATE_FILE).write_text(
-            json.dumps(
-                {
-                    "schema": 1,
-                    "last_job_id": "a" * 32,
-                    "last_job_sequence": max(1, legacy.sequence - 1),
-                    "terminal_job_id": None,
-                    "consecutive_failures": 0,
-                    "next_eligible_at": 0.0,
-                }
-            )
-        )
-        monkeypatch.setattr(
-            cli,
-            "load_bundled_generator",
-            lambda _seed: Generator(),
-        )
-        scheduler = cli.IdleJobScheduler(
-            7,
-            state,
-            tmp_path / "idle-output",
-        )
-
-        assert cli._migrate_legacy_idle_jobs(submitted, idle) == 1
-        assert not scheduler.submit_next(base, idle)
-        with pytest.raises(JobNotFoundError):
-            submitted.get(legacy.job_id)
-        moved = idle.list_recent(limit=1)[0][0]
-        assert moved.prompt == "preserved idle prompt"
-        assert moved.parameters.seed == 987
-        assert moved.output_subdir == ""
-        assert scheduler._last_job_id == moved.job_id
 
 
 def test_submitted_jobs_run_before_queued_idle_jobs(tmp_path, monkeypatch):
@@ -2860,7 +2491,7 @@ def test_job_parameters_carry_a_lora_stack():
 
 def _write_trigger_collection(model_root, policy="required_one"):
     write_model_root(model_root)
-    collection = model_root / "loras" / "characters"
+    collection = model_root / "loras" / "krea2" / "characters"
     collection.mkdir(parents=True)
     filename = "portrait-character__v1.0.0.safetensors"
     write_krea2_lora(collection / filename)
@@ -2904,11 +2535,11 @@ def _write_trigger_collection(model_root, policy="required_one"):
             }
         )
     )
-    return "characters/portrait-character__v1.0.0.safetensors"
+    return "krea2/characters/portrait-character__v1.0.0.safetensors"
 
 
 def _write_style_reference_compatible_control(model_root):
-    collection = model_root / "loras" / "human-controls"
+    collection = model_root / "loras" / "krea2" / "human-controls"
     collection.mkdir(parents=True)
     filename = "loraholic-hair-length__v1.0.0.safetensors"
     write_krea2_lora(collection / filename)
@@ -2939,7 +2570,7 @@ def _write_style_reference_compatible_control(model_root):
             }
         )
     )
-    return f"human-controls/{filename}"
+    return f"krea2/human-controls/{filename}"
 
 
 def test_style_reference_snapshots_catalogued_character_and_control(
@@ -3353,7 +2984,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
         first_config = first.render_config(base)
         assert queue.recover_running() == 1
 
-    (model_root / "loras" / "characters" / ".imago-metadata.json").unlink()
+    (model_root / "loras" / "krea2" / "characters" / ".imago-metadata.json").unlink()
     with SubmittedJobQueue(state) as queue:
         reopened = queue.get(submitted.job_id)
         retried = queue.claim_next()
@@ -3405,7 +3036,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
         (
             [
                 {
-                    "name": "characters/girlslike/person.safetensors",
+                    "name": "krea2/characters/girlslike/person.safetensors",
                     "strength": 1,
                     "triggers": [],
                 }

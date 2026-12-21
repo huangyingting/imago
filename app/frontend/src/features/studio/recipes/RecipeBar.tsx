@@ -2,6 +2,7 @@ import {
   BookmarkPlus,
   Check,
   Ellipsis,
+  Layers,
   RotateCcw,
   Save,
   Trash2,
@@ -13,10 +14,13 @@ import type {
 } from "react";
 
 import { Select } from "../../../components/Select";
-import type { Recipe } from "../../../types/api";
+import type { Recipe, StudioWorkflowDefinition } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 
 export interface RecipeBarState {
+  workflows?: StudioWorkflowDefinition[];
+  activeWorkflowId?: string;
+  workflowBusy?: boolean;
   recipes: Recipe[];
   selectedRecipe: Recipe | null;
   selectedRecipeId: string;
@@ -30,6 +34,7 @@ export interface RecipeBarState {
 }
 
 export interface RecipeBarActions {
+  selectWorkflow?: (workflowId: string) => void;
   selectRecipe: (recipeId: string) => void;
   toggleMenu: () => void;
   openCopyEditor: (returnTarget?: "save" | "more") => void;
@@ -64,6 +69,9 @@ export function RecipeBar({
   text,
 }: RecipeBarProps) {
   const {
+    workflows = [],
+    activeWorkflowId = "text-to-image",
+    workflowBusy = false,
     recipes,
     selectedRecipe,
     selectedRecipeId,
@@ -76,115 +84,162 @@ export function RecipeBar({
     menuOpen,
   } = state;
 
+  const workflowLabels = new Map(workflows.map((wf) => [wf.id, text(wf.label)]));
+  const distinctRecipeWorkflows = new Set(
+    recipes.map((recipe) => recipe.workflow ?? "text-to-image"),
+  );
+  const groupRecipes = distinctRecipeWorkflows.size > 1;
+  const orderedRecipes = groupRecipes
+    ? [...recipes].sort((a, b) => {
+        const wa = a.workflow ?? "text-to-image";
+        const wb = b.workflow ?? "text-to-image";
+        if (wa !== wb) {
+          if (wa === activeWorkflowId) return -1;
+          if (wb === activeWorkflowId) return 1;
+          return wa.localeCompare(wb);
+        }
+        return a.name.localeCompare(b.name);
+      })
+    : recipes;
+
   return (
     <section className="recipe-bar" aria-label={text("Generation recipes")}>
-      <div className="recipe-bar__identity">
-        <span className="recipe-bar__mark">
-          <BookmarkPlus size={17} aria-hidden="true" />
-        </span>
-        <div>
-          <label htmlFor="generation-recipe">{text("Recipe")}</label>
+      {workflows.length > 1 && actions.selectWorkflow && (
+        <div className="recipe-bar__workflow">
+          <div className="recipe-bar__identity">
+            <span className="recipe-bar__mark">
+              <Layers size={16} aria-hidden="true" />
+            </span>
+            <div>
+              <label htmlFor="studio-workflow">{text("Workflow")}</label>
+            </div>
+          </div>
+          <Select
+            id="studio-workflow"
+            compact
+            disabled={workflowBusy}
+            value={activeWorkflowId}
+            onChange={actions.selectWorkflow}
+            options={workflows.map((wf) => ({
+              value: wf.id,
+              label: text(wf.label),
+            }))}
+          />
         </div>
-      </div>
-      <div className="recipe-bar__picker">
-        <Select
-          id="generation-recipe"
-          compact
-          disabled={busy || !ready}
-          value={selectedRecipeId}
-          onChange={actions.selectRecipe}
-          placeholder={text("Choose recipe")}
-          options={recipes.map((recipe) => ({
-            value: recipe.id,
-            label: displayName(recipe),
-            hint:
-              recipe.id === originalRecipeId
-                ? text("Built-in recovery point")
-                : recipe.description || text("Saved recipe"),
-          }))}
-        />
-        {selectedRecipe &&
-          (!recipeDirty || selectedRecipe.id !== originalRecipeId) && (
-            <div
-              className="recipe-actions-menu"
-              ref={focus.menuRef}
-              onBlur={focus.onMenuBlur}
-            >
-              <button
-                type="button"
-                className="icon-button"
-                ref={focus.menuButtonRef}
-                onClick={actions.toggleMenu}
-                onKeyDown={focus.onMenuButtonKeyDown}
-                disabled={busy || !ready}
-                aria-label={text("More recipe actions")}
-                aria-expanded={menuOpen}
-                aria-haspopup="menu"
-                aria-controls="recipe-actions-menu"
+      )}
+      <div className="recipe-bar__recipe">
+        <div className="recipe-bar__identity">
+          <span className="recipe-bar__mark">
+            <BookmarkPlus size={16} aria-hidden="true" />
+          </span>
+          <div>
+            <label htmlFor="generation-recipe">{text("Recipe")}</label>
+          </div>
+        </div>
+        <div className="recipe-bar__picker">
+          <Select
+            id="generation-recipe"
+            compact
+            disabled={busy || !ready}
+            value={selectedRecipeId}
+            onChange={actions.selectRecipe}
+            placeholder={text("Choose recipe")}
+            options={orderedRecipes.map((recipe) => ({
+              value: recipe.id,
+              label: displayName(recipe),
+              group: groupRecipes
+                ? (workflowLabels.get(recipe.workflow ?? "text-to-image") ??
+                    text("Text to image"))
+                : undefined,
+              hint:
+                recipe.id === originalRecipeId
+                  ? text("Built-in recovery point")
+                  : recipe.description || text("Saved recipe"),
+            }))}
+          />
+          {selectedRecipe &&
+            (!recipeDirty || selectedRecipe.id !== originalRecipeId) && (
+              <div
+                className="recipe-actions-menu"
+                ref={focus.menuRef}
+                onBlur={focus.onMenuBlur}
               >
-                <Ellipsis size={17} aria-hidden="true" />
-              </button>
-              {menuOpen && (
-                <div
-                  className="recipe-actions-menu__popover"
-                  id="recipe-actions-menu"
-                  role="menu"
+                <button
+                  type="button"
+                  className="icon-button"
+                  ref={focus.menuButtonRef}
+                  onClick={actions.toggleMenu}
+                  onKeyDown={focus.onMenuButtonKeyDown}
+                  disabled={busy || !ready}
                   aria-label={text("More recipe actions")}
+                  aria-expanded={menuOpen}
+                  aria-haspopup="menu"
+                  aria-controls="recipe-actions-menu"
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => actions.openCopyEditor("more")}
+                  <Ellipsis size={17} aria-hidden="true" />
+                </button>
+                {menuOpen && (
+                  <div
+                    className="recipe-actions-menu__popover"
+                    id="recipe-actions-menu"
+                    role="menu"
+                    aria-label={text("More recipe actions")}
                   >
-                    <BookmarkPlus size={15} aria-hidden="true" />
-                    {text(
-                      recipeDirty
-                        ? "Save as new recipe"
-                        : "Duplicate recipe",
-                    )}
-                  </button>
-                  {!recipeDirty && selectedRecipe.id !== defaultRecipeId && (
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={actions.confirmDefault}
+                      onClick={() => actions.openCopyEditor("more")}
                     >
-                      <Check size={15} aria-hidden="true" />
-                      {text("Set as default")}
+                      <BookmarkPlus size={15} aria-hidden="true" />
+                      {text(
+                        recipeDirty
+                          ? "Save as new recipe"
+                          : "Duplicate recipe",
+                      )}
                     </button>
-                  )}
-                  {!recipeDirty &&
-                    selectedRecipe.id !== originalRecipeId &&
-                    selectedRecipe.id !== defaultRecipeId && (
+                    {!recipeDirty && selectedRecipe.id !== defaultRecipeId && (
                       <button
                         type="button"
                         role="menuitem"
-                        className="is-danger"
-                        onClick={actions.confirmDelete}
+                        onClick={actions.confirmDefault}
                       >
-                        <Trash2 size={15} aria-hidden="true" />
-                        {text("Delete")}
+                        <Check size={15} aria-hidden="true" />
+                        {text("Set as default")}
                       </button>
                     )}
-                </div>
-              )}
-            </div>
+                    {!recipeDirty &&
+                      selectedRecipe.id !== originalRecipeId &&
+                      selectedRecipe.id !== defaultRecipeId && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="is-danger"
+                          onClick={actions.confirmDelete}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                          {text("Delete")}
+                        </button>
+                      )}
+                  </div>
+                )}
+              </div>
+            )}
+          {selectedRecipe?.id === defaultRecipeId && (
+            <span className="recipe-bar__state" role="status">
+              {text("Default")}
+            </span>
           )}
-        {selectedRecipe?.id === defaultRecipeId && (
-          <span className="recipe-bar__state" role="status">
-            {text("Default")}
-          </span>
-        )}
-        {recipeDirty && (
-          <span className="recipe-bar__state is-dirty" role="status">
-            {text("Modified")}
-          </span>
-        )}
-        {!selectedRecipe && hasUnsavedRecipeChanges && (
-          <span className="recipe-bar__state is-temporary" role="status">
-            {text("Temporary")}
-          </span>
-        )}
+          {recipeDirty && (
+            <span className="recipe-bar__state is-dirty" role="status">
+              {text("Modified")}
+            </span>
+          )}
+          {!selectedRecipe && hasUnsavedRecipeChanges && (
+            <span className="recipe-bar__state is-temporary" role="status">
+              {text("Temporary")}
+            </span>
+          )}
+        </div>
       </div>
       <div className="recipe-bar__actions">
         {selectedRecipe && recipeDirty && (

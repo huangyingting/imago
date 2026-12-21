@@ -18,9 +18,8 @@ from imago.comparisons import (
     comparison_export_json,
     comparison_export_markdown,
     comparison_options,
-    plan_comparison,
-    preview_comparison,
 )
+from imago import comparisons
 from imago.evaluations import (
     ADULT_SCENARIOS,
     EVALUATION_CATALOG_VERSION,
@@ -40,15 +39,45 @@ from imago.workflow import (
 )
 
 
+_PAIR_FIELDS = ("base_model", "base_loras", "target_model", "target_loras")
+
+
+def _with_configurations(value, cfg):
+    """Tests describe a two-configuration suite as configuration A (``base_*``)
+    and B (``target_*``); the service takes an ordered ``configurations`` list."""
+    if (
+        not isinstance(value, dict)
+        or value.get("kind") != "suite"
+        or "configurations" in value
+        or not any(field in value for field in _PAIR_FIELDS)
+    ):
+        return value
+    value = dict(value)
+    base = {"model": value.pop("base_model", cfg.dit_model_name)}
+    target = {"model": value.pop("target_model", base["model"])}
+    for configuration, field in ((base, "base_loras"), (target, "target_loras")):
+        if field in value:
+            configuration["loras"] = value.pop(field)
+    return {**value, "configurations": [base, target]}
+
+
+def plan_comparison(value, cfg):
+    return comparisons.plan_comparison(_with_configurations(value, cfg), cfg)
+
+
+def preview_comparison(value, cfg):
+    return comparisons.preview_comparison(_with_configurations(value, cfg), cfg)
+
+
 def _config(tmp_path):
     model_root = tmp_path / "models"
-    models = model_root / "diffusion_models"
+    models = model_root / "diffusion_models" / "krea2"
     models.mkdir(parents=True)
     for name in ("base.safetensors", "target.safetensors"):
         write_krea2_checkpoint(models / name)
     return WorkflowConfig(
         model_root=str(model_root),
-        dit_model_name="base.safetensors",
+        dit_model_name="krea2/base.safetensors",
         output_dir=str(tmp_path / "output"),
         job_output_dir=str(tmp_path / "job-output"),
     )
@@ -70,7 +99,7 @@ def _control_lora(
     strength_step=0.1,
     strength_protocol="recommended-endpoints",
 ):
-    collection = Path(cfg.model_root) / "loras" / "controls"
+    collection = Path(cfg.model_root) / "loras" / "krea2" / "controls"
     collection.mkdir(parents=True, exist_ok=True)
     filename = f"{item_id}__v1.0.0.safetensors"
     write_krea2_lora(collection / filename)
@@ -153,7 +182,7 @@ def _control_lora(
             json.dumps(metadata_payload),
             encoding="utf-8",
         )
-    return f"controls/{filename}"
+    return f"krea2/controls/{filename}"
 
 
 def test_prompt_catalog_covers_requested_evaluation_dimensions():
@@ -366,6 +395,7 @@ def test_provisioned_anatomy_controls_use_target_specific_profiles():
         Path(__file__).resolve().parents[2]
         / "infra"
         / "lora-catalog"
+        / "krea2"
         / "human-controls"
         / ".imago-evaluation.json"
     )
@@ -376,20 +406,11 @@ def test_provisioned_anatomy_controls_use_target_specific_profiles():
     }
     expected_profiles = {
         "anal-helper": "human.anal-anatomy@1",
-        "gaping-anus": "human.anal-anatomy@1",
-        "areola-size": "human.breast-anatomy@1",
         "chest-volume": "human.breast-anatomy@1",
-        "protruding-nipples": "human.breast-anatomy@1",
         "real-fake-breast": "human.breast-anatomy@1",
-        "genital-color": "human.genital-color@1",
-        "labia-minora": "human.female-genital@1",
-        "mons-pubis": "human.female-genital@1",
         "pubic-hair": "human.female-genital@1",
         "hip-volume": "human.female-body-proportion@1",
-        "thigh-gap": "human.female-body-proportion@1",
         "flaccid-erection": "human.male-arousal-state@1",
-        "penis-girth": "human.male-genital@1",
-        "penis-length": "human.male-genital@1",
         "penis-size": "human.male-genital@1",
     }
     assert {
@@ -544,6 +565,7 @@ def test_sweeps_inject_and_record_required_prompt_concepts(tmp_path):
     sidecar = (
         Path(cfg.model_root)
         / "loras"
+        / "krea2"
         / "controls"
         / ".imago-evaluation.json"
     )
@@ -638,8 +660,8 @@ def test_replaced_general_template_cannot_silently_change_stored_runs(tmp_path):
         plan_comparison(
             {
                 "kind": "suite",
-                "base_model": "base.safetensors",
-                "target_model": "target.safetensors",
+                "base_model": "krea2/base.safetensors",
+                "target_model": "krea2/target.safetensors",
                 "template_id": "template.general-capability@1",
                 "protocol": "quick",
             },
@@ -665,9 +687,9 @@ def test_suite_compares_arbitrary_model_and_lora_configurations(tmp_path):
     plan, requests = plan_comparison(
         {
             "kind": "suite",
-            "base_model": "base.safetensors",
+            "base_model": "krea2/base.safetensors",
             "base_loras": [{"id": base_lora, "strength": 0.7}],
-            "target_model": "target.safetensors",
+            "target_model": "krea2/target.safetensors",
             "target_loras": [{"id": target_lora, "strength": 1.2}],
             "template_id": "template.visual-content@1",
             "protocol": "quick",
@@ -689,8 +711,8 @@ def test_suite_compares_arbitrary_model_and_lora_configurations(tmp_path):
         requests[1::2],
         strict=True,
     ):
-        assert baseline["params"]["model"] == "base.safetensors"
-        assert candidate["params"]["model"] == "target.safetensors"
+        assert baseline["params"]["model"] == "krea2/base.safetensors"
+        assert candidate["params"]["model"] == "krea2/target.safetensors"
         assert baseline["params"]["seed"] == candidate["params"]["seed"]
         for request in (baseline, candidate):
             assert request["params"]["performance_mode"] == "standard"
@@ -711,10 +733,10 @@ def test_suite_supports_one_to_n_configurations(tmp_path):
     request = {
         "kind": "suite",
         "configurations": [
-            {"model": "base.safetensors", "loras": []},
-            {"model": "target.safetensors", "loras": []},
+            {"model": "krea2/base.safetensors", "loras": []},
+            {"model": "krea2/target.safetensors", "loras": []},
             {
-                "model": "base.safetensors",
+                "model": "krea2/base.safetensors",
                 "loras": [{"id": target, "strength": 0.8}],
             },
         ],
@@ -731,12 +753,12 @@ def test_suite_supports_one_to_n_configurations(tmp_path):
         "configuration-c",
     ]
     assert [item["model"] for item in plan["configurations"]] == [
-        "base.safetensors",
-        "target.safetensors",
-        "base.safetensors",
+        "krea2/base.safetensors",
+        "krea2/target.safetensors",
+        "krea2/base.safetensors",
     ]
-    assert plan["base_model"] == "base.safetensors"
-    assert plan["target_model"] == "target.safetensors"
+    assert plan["base_model"] == "krea2/base.safetensors"
+    assert plan["target_model"] == "krea2/target.safetensors"
     assert plan["render_count"] == len(requests) == 12
     assert len(plan["differences"]) == 2
     assert [item["count"] for item in plan["differences"]] == [1, 1]
@@ -751,7 +773,7 @@ def test_suite_supports_one_to_n_configurations(tmp_path):
     single, single_requests = plan_comparison(
         {
             "kind": "suite",
-            "configurations": [{"model": "base.safetensors"}],
+            "configurations": [{"model": "krea2/base.safetensors"}],
             "template_id": "template.visual-content@1",
             "protocol": "quick",
         },
@@ -777,21 +799,21 @@ def test_suite_supports_one_to_n_configurations(tmp_path):
             {
                 "kind": "suite",
                 "configurations": [
-                    {"model": "base.safetensors"},
-                    {"model": "base.safetensors"},
+                    {"model": "krea2/base.safetensors"},
+                    {"model": "krea2/base.safetensors"},
                 ],
             },
             cfg,
         )
     with pytest.raises(
         InvalidComparisonRequest,
-        match="cannot be combined with legacy field",
+        match="unknown comparison field: base_model",
     ):
         plan_comparison(
             {
                 "kind": "suite",
-                "base_model": "base.safetensors",
-                "configurations": [{"model": "base.safetensors"}],
+                "base_model": "krea2/base.safetensors",
+                "configurations": [{"model": "krea2/base.safetensors"}],
             },
             cfg,
         )
@@ -803,7 +825,7 @@ def test_suite_supports_one_to_n_configurations(tmp_path):
             {
                 "kind": "suite",
                 "configurations": [
-                    {"model": "base.safetensors"}
+                    {"model": "krea2/base.safetensors"}
                     for _ in range(9)
                 ],
             },
@@ -831,8 +853,8 @@ def test_pose_template_supports_loras_and_uses_the_full_render_budget(tmp_path):
     plan, requests = plan_comparison(
         {
             "kind": "suite",
-            "base_model": "base.safetensors",
-            "target_model": "base.safetensors",
+            "base_model": "krea2/base.safetensors",
+            "target_model": "krea2/base.safetensors",
             "target_loras": [{"id": target, "strength": 0.8}],
             "template_id": "template.chinese-woman-poses@1",
             "protocol": "deep",
@@ -855,7 +877,7 @@ def test_pose_template_supports_loras_and_uses_the_full_render_budget(tmp_path):
         plan_comparison(
             {
                 "kind": "suite",
-                "target_model": "target.safetensors",
+                "target_model": "krea2/target.safetensors",
                 "template_id": "template.chinese-woman-poses@1",
                 "protocol": "quick",
             },
@@ -871,7 +893,7 @@ def test_human_expression_template_uses_32_observable_matched_prompts(tmp_path):
         partial, partial_requests = plan_comparison(
             {
                 "kind": "suite",
-                "configurations": [{"model": "base.safetensors"}],
+                "configurations": [{"model": "krea2/base.safetensors"}],
                 "template_id": "template.human-expressions@1",
                 "protocol": protocol,
             },
@@ -900,8 +922,8 @@ def test_human_expression_template_uses_32_observable_matched_prompts(tmp_path):
     plan, requests = plan_comparison(
         {
             "kind": "suite",
-            "base_model": "base.safetensors",
-            "target_model": "target.safetensors",
+            "base_model": "krea2/base.safetensors",
+            "target_model": "krea2/target.safetensors",
             "template_id": "template.human-expressions@1",
             "protocol": "deep",
         },
@@ -966,7 +988,7 @@ def test_adult_intimate_expression_template_requires_consent_and_nests_32_cases(
         plan_comparison(
             {
                 "kind": "suite",
-                "configurations": [{"model": "base.safetensors"}],
+                "configurations": [{"model": "krea2/base.safetensors"}],
                 "template_id": "template.adult-intimate-expressions@1",
                 "protocol": "quick",
             },
@@ -978,7 +1000,7 @@ def test_adult_intimate_expression_template_requires_consent_and_nests_32_cases(
         partial, partial_requests = plan_comparison(
             {
                 "kind": "suite",
-                "configurations": [{"model": "base.safetensors"}],
+                "configurations": [{"model": "krea2/base.safetensors"}],
                 "template_id": "template.adult-intimate-expressions@1",
                 "protocol": protocol,
                 "include_sensitive": True,
@@ -1008,8 +1030,8 @@ def test_adult_intimate_expression_template_requires_consent_and_nests_32_cases(
     plan, requests = plan_comparison(
         {
             "kind": "suite",
-            "base_model": "base.safetensors",
-            "target_model": "target.safetensors",
+            "base_model": "krea2/base.safetensors",
+            "target_model": "krea2/target.safetensors",
             "template_id": "template.adult-intimate-expressions@1",
             "protocol": "deep",
             "include_sensitive": True,
@@ -1096,6 +1118,7 @@ def test_strength_sweep_uses_matched_seeds_per_batch(tmp_path):
     evaluation_sidecar = (
         Path(cfg.model_root)
         / "loras"
+        / "krea2"
         / "controls"
         / ".imago-evaluation.json"
     )
@@ -1106,7 +1129,7 @@ def test_strength_sweep_uses_matched_seeds_per_batch(tmp_path):
     plan, requests = plan_comparison(
         {
             "kind": "sweep",
-            "base_model": "base.safetensors",
+            "base_model": "krea2/base.safetensors",
             "base_loras": [{"id": fixed, "strength": 0.6}],
             "sweep_lora": swept,
             "prompt": "A mature adult portrait with a red umbrella.",
@@ -1217,6 +1240,7 @@ def test_trigger_isolation_builds_exact_three_variant_batches(tmp_path):
     sidecar = (
         Path(cfg.model_root)
         / "loras"
+        / "krea2"
         / "controls"
         / ".imago-evaluation.json"
     )
@@ -1308,7 +1332,7 @@ def test_trigger_isolation_rejects_a_fixed_lora_trigger_collision(tmp_path):
             {
                 "kind": "sweep",
                 "sweep_mode": "trigger-isolation",
-                "base_model": "base.safetensors",
+                "base_model": "krea2/base.safetensors",
                 "base_loras": [{"id": fixed, "strength": 0.7}],
                 "sweep_lora": target,
                 "prompt": "A neutral studio portrait.",
@@ -1327,8 +1351,8 @@ def test_suite_seed_batches_preserve_first_batch_and_report_differences(
     target = _control_lora(cfg, item_id="detail")
     base_request = {
         "kind": "suite",
-        "base_model": "base.safetensors",
-        "target_model": "target.safetensors",
+        "base_model": "krea2/base.safetensors",
+        "target_model": "krea2/target.safetensors",
         "template_id": "template.visual-content@1",
         "protocol": "quick",
     }
@@ -1402,7 +1426,7 @@ def test_suite_seed_batches_preserve_first_batch_and_report_differences(
         plan_comparison(
             {
                 "kind": "suite",
-                "target_model": "target.safetensors",
+                "target_model": "krea2/target.safetensors",
                 "template_id": "template.chinese-woman-poses@1",
                 "protocol": "deep",
                 "include_sensitive": True,
@@ -1420,7 +1444,7 @@ def test_suite_difference_counts_each_lora_causal_variable(tmp_path):
     fourth = _control_lora(cfg, item_id="fourth")
     shared = {
         "kind": "suite",
-        "target_model": "base.safetensors",
+        "target_model": "krea2/base.safetensors",
         "template_id": "template.visual-content@1",
     }
 
@@ -1591,13 +1615,13 @@ def test_unified_comparisons_enforce_isolation_and_resource_limits(tmp_path):
 
     with pytest.raises(
         InvalidComparisonRequest,
-        match="configurations must differ",
+        match="duplicate configurations",
     ):
         plan_comparison(
             {
                 "kind": "suite",
-                "base_model": "base.safetensors",
-                "target_model": "base.safetensors",
+                "base_model": "krea2/base.safetensors",
+                "target_model": "krea2/base.safetensors",
             },
             cfg,
         )
@@ -1636,7 +1660,7 @@ def test_unified_comparisons_enforce_isolation_and_resource_limits(tmp_path):
         plan_comparison(
             {
                 "kind": "suite",
-                "target_model": "target.safetensors",
+                "target_model": "krea2/target.safetensors",
                 "template_id": "template.chinese-woman-poses@1",
                 "protocol": "deep",
                 "include_sensitive": True,
@@ -1661,6 +1685,7 @@ def test_profile_sensitive_lora_requires_explicit_permission(tmp_path):
     evaluation_sidecar = (
         Path(cfg.model_root)
         / "loras"
+        / "krea2"
         / "controls"
         / ".imago-evaluation.json"
     )
@@ -1675,7 +1700,7 @@ def test_profile_sensitive_lora_requires_explicit_permission(tmp_path):
         plan_comparison(
             {
                 "kind": "suite",
-                "target_model": "base.safetensors",
+                "target_model": "krea2/base.safetensors",
                 "target_loras": [{"id": target, "strength": 1}],
                 "template_id": "template.visual-content@1",
             },
@@ -1693,7 +1718,7 @@ def test_robustness_sampling_rejects_pair_overrides(tmp_path):
         plan_comparison(
             {
                 "kind": "suite",
-                "target_model": "target.safetensors",
+                "target_model": "krea2/target.safetensors",
                 "template_id": "template.visual-content@1",
                 "sampling_profile": "robustness",
                 "sampler": "heunpp2",
@@ -1709,7 +1734,7 @@ def test_robustness_sampling_rotates_strongest_native_pairs(tmp_path):
     plan, requests = plan_comparison(
         {
             "kind": "suite",
-            "target_model": "target.safetensors",
+            "target_model": "krea2/target.safetensors",
             "template_id": "template.visual-content@1",
             "protocol": "quick",
             "sampling_profile": "robustness",
@@ -1752,7 +1777,7 @@ def test_fixed_lora_stacks_reject_duplicates_and_fingerprint_order(tmp_path):
         plan_comparison(
             {
                 "kind": "suite",
-                "target_model": "base.safetensors",
+                "target_model": "krea2/base.safetensors",
                 "target_loras": [
                     {"id": first, "strength": 1},
                     {"id": first, "strength": 1},
@@ -1764,7 +1789,7 @@ def test_fixed_lora_stacks_reject_duplicates_and_fingerprint_order(tmp_path):
     forward = preview_comparison(
         {
             "kind": "suite",
-            "target_model": "base.safetensors",
+            "target_model": "krea2/base.safetensors",
             "target_loras": [
                 {"id": first, "strength": 1},
                 {"id": second, "strength": 1},
@@ -1775,7 +1800,7 @@ def test_fixed_lora_stacks_reject_duplicates_and_fingerprint_order(tmp_path):
     reverse = preview_comparison(
         {
             "kind": "suite",
-            "target_model": "base.safetensors",
+            "target_model": "krea2/base.safetensors",
             "target_loras": [
                 {"id": second, "strength": 1},
                 {"id": first, "strength": 1},
@@ -1819,7 +1844,7 @@ def test_preview_fingerprint_must_match_submission(tmp_path):
     cfg = _config(tmp_path)
     request = {
         "kind": "suite",
-        "target_model": "target.safetensors",
+        "target_model": "krea2/target.safetensors",
         "template_id": "template.visual-content@1",
         "protocol": "quick",
     }
@@ -1849,7 +1874,7 @@ def test_preview_fingerprint_includes_resolved_evaluation_contract(tmp_path):
     target = _control_lora(cfg)
     request = {
         "kind": "suite",
-        "target_model": "base.safetensors",
+        "target_model": "krea2/base.safetensors",
         "target_loras": [{"id": target, "strength": 1}],
         "protocol": "quick",
     }
@@ -1857,6 +1882,7 @@ def test_preview_fingerprint_includes_resolved_evaluation_contract(tmp_path):
     sidecar = (
         Path(cfg.model_root)
         / "loras"
+        / "krea2"
         / "controls"
         / ".imago-evaluation.json"
     )
@@ -1877,7 +1903,7 @@ def test_preview_fingerprint_includes_resolved_evaluation_contract(tmp_path):
 def test_invalid_evaluation_sidecar_does_not_hide_lora(tmp_path):
     cfg = _config(tmp_path)
     target = _control_lora(cfg)
-    sidecar = Path(cfg.model_root) / "loras" / "controls" / (
+    sidecar = Path(cfg.model_root) / "loras" / "krea2" / "controls" / (
         ".imago-evaluation.json"
     )
     sidecar.write_text('{"schema":99}', encoding="utf-8")
@@ -1889,7 +1915,7 @@ def test_invalid_evaluation_sidecar_does_not_hide_lora(tmp_path):
         plan_comparison(
             {
                 "kind": "suite",
-                "target_model": "base.safetensors",
+                "target_model": "krea2/base.safetensors",
                 "target_loras": [{"id": target, "strength": 1}],
             },
             cfg,
@@ -1899,7 +1925,7 @@ def test_invalid_evaluation_sidecar_does_not_hide_lora(tmp_path):
 def test_invalid_nested_sampling_contract_does_not_hide_lora(tmp_path):
     cfg = _config(tmp_path)
     target = _control_lora(cfg)
-    sidecar = Path(cfg.model_root) / "loras" / "controls" / (
+    sidecar = Path(cfg.model_root) / "loras" / "krea2" / "controls" / (
         ".imago-evaluation.json"
     )
     payload = json.loads(sidecar.read_text())
@@ -1913,7 +1939,7 @@ def test_invalid_nested_sampling_contract_does_not_hide_lora(tmp_path):
         plan_comparison(
             {
                 "kind": "suite",
-                "target_model": "base.safetensors",
+                "target_model": "krea2/base.safetensors",
                 "target_loras": [{"id": target, "strength": 1}],
             },
             cfg,
@@ -1924,7 +1950,7 @@ def test_invalid_nested_sampling_contract_does_not_hide_lora(tmp_path):
 def test_null_nested_sampling_contract_is_invalid(tmp_path, field):
     cfg = _config(tmp_path)
     _control_lora(cfg)
-    sidecar = Path(cfg.model_root) / "loras" / "controls" / (
+    sidecar = Path(cfg.model_root) / "loras" / "krea2" / "controls" / (
         ".imago-evaluation.json"
     )
     payload = json.loads(sidecar.read_text())
@@ -1941,7 +1967,7 @@ def test_comparison_store_persists_attached_job_ids(tmp_path):
     plan, requests = plan_comparison(
         {
             "kind": "suite",
-            "target_model": "target.safetensors",
+            "target_model": "krea2/target.safetensors",
             "template_id": "template.visual-content@1",
         },
         cfg,
@@ -2011,76 +2037,12 @@ def test_comparison_store_preserves_active_runs_during_retention(tmp_path):
     )
 
 
-def test_comparison_store_reads_schema_one_and_normalizes_sweep_mode(tmp_path):
-    store = ComparisonStore(tmp_path / "state")
-    legacy = {
-        "schema": 1,
-        "id": "b" * 32,
-        "name": "Legacy sweep",
-        "kind": "sweep",
-        "created_at": "2026-01-01T00:00:00Z",
-        "sweep": {"lora_id": "legacy.safetensors"},
-        "cases": [],
-    }
-    legacy_suite = {
-        "schema": 1,
-        "id": "c" * 32,
-        "name": "Legacy suite",
-        "kind": "suite",
-        "created_at": "2026-01-01T00:00:01Z",
-        "base_model": "base.safetensors",
-        "base_loras": [],
-        "target_model": "target.safetensors",
-        "target_loras": [],
-        "difference": {
-            "status": "single",
-            "count": 1,
-            "variables": [{"kind": "model", "label": "Checkpoint"}],
-        },
-        "cases": [],
-    }
-    with sqlite3.connect(store.path) as connection:
-        connection.executemany(
-            """
-            INSERT INTO comparison_runs(run_id, created_at, run_json)
-            VALUES (?, ?, ?)
-            """,
-            [
-                (
-                    run["id"],
-                    run["created_at"],
-                    json.dumps(run),
-                )
-                for run in (legacy, legacy_suite)
-            ],
-        )
-
-    loaded = store.get(legacy["id"])
-    loaded_suite = store.get(legacy_suite["id"])
-
-    assert loaded["schema"] == 1
-    assert loaded["sweep"]["mode"] == "strength"
-    assert loaded["warnings"] == []
-    assert loaded_suite["strict_attribution"] is False
-    assert [item["id"] for item in loaded_suite["configurations"]] == [
-        "baseline",
-        "candidate",
-    ]
-    assert loaded_suite["differences"] == [
-        {
-            "configuration_id": "candidate",
-            "configuration_label": "target.safetensors",
-            **legacy_suite["difference"],
-        }
-    ]
-
-
 def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
     cfg = _config(tmp_path)
     plan, _requests = plan_comparison(
         {
             "kind": "suite",
-            "target_model": "target.safetensors",
+            "target_model": "krea2/target.safetensors",
             "template_id": "template.visual-content@1",
         },
         cfg,
@@ -2099,20 +2061,20 @@ def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
                 case["id"]: {
                     "decision": "a",
                     "defects": {
-                        "candidate": ["anatomy", "texture"],
+                        "configuration-b": ["anatomy", "texture"],
                     },
                     "notes": "Candidate has a visible hand defect.",
                 },
                 second_case["id"]: {
                     "decision": "b",
                     "defects": {
-                        "baseline": ["content-loss"],
+                        "configuration-a": ["content-loss"],
                     },
                 },
                 third_case["id"]: {
                     "decision": "same",
                     "defects": {
-                        "candidate": ["style"],
+                        "configuration-b": ["style"],
                     },
                 },
             },
@@ -2141,7 +2103,7 @@ def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
                 "cases": {
                     case["id"]: {
                         "decision": "a",
-                        "preferred_variant_id": "candidate",
+                        "preferred_variant_id": "configuration-b",
                     }
                 },
             },
@@ -2153,7 +2115,7 @@ def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
                 "expected_revision": 1,
                 "cases": {
                     case["id"]: {
-                        "defects": {"candidate": ["unknown-defect"]}
+                        "defects": {"configuration-b": ["unknown-defect"]}
                     }
                 },
             },
@@ -2162,8 +2124,8 @@ def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
     exported = comparison_export_json(plan, review)
     assert exported["outcomes"][case["id"]]["decision"] == "a"
     assert exported["outcomes"][case["id"]]["resolved_variant_id"] in {
-        "baseline",
-        "candidate",
+        "configuration-a",
+        "configuration-b",
     }
     assert exported["review"] == review
     assert exported["review_summary"] == {
@@ -2218,7 +2180,7 @@ def test_review_lookup_accepts_a_retained_run_snapshot_after_deletion(tmp_path):
     plan, _requests = plan_comparison(
         {
             "kind": "suite",
-            "target_model": "target.safetensors",
+            "target_model": "krea2/target.safetensors",
             "template_id": "template.visual-content@1",
         },
         cfg,
@@ -2254,7 +2216,7 @@ def test_comparison_enum_fields_reject_non_string_values(tmp_path):
     plan, _requests = plan_comparison(
         {
             "kind": "suite",
-            "target_model": "target.safetensors",
+            "target_model": "krea2/target.safetensors",
             "template_id": "template.visual-content@1",
         },
         cfg,

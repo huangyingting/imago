@@ -14,16 +14,19 @@ from torch import Tensor
 
 # --- conversions -------------------------------------------------------------------
 
-def pil_to_tensor(img: Image.Image) -> Tensor:
-    """PIL RGB -> (1, H, W, C) float32 in [0, 1]."""
-    arr = np.array(img.convert("RGB")).astype(np.float32) / 255.0
+def pil_to_tensor(img: Image.Image, *, keep_alpha: bool = False) -> Tensor:
+    """PIL RGB/RGBA -> (1, H, W, C) float32 in [0, 1]."""
+    mode = "RGBA" if keep_alpha and (img.mode in ("RGBA", "LA") or "transparency" in img.info) else "RGB"
+    arr = np.array(img.convert(mode)).astype(np.float32) / 255.0
     return torch.from_numpy(arr).unsqueeze(0)
 
 
 def tensor_to_pil(image: Tensor, index: int = 0) -> Image.Image:
-    """(B, H, W, C) float32 in [0, 1] -> PIL RGB."""
-    arr = 255.0 * image[index].detach().cpu().float().numpy()
-    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    """(B, H, W, C) float32 in [0, 1] -> PIL RGB or RGBA."""
+    arr = np.clip(255.0 * image[index].detach().cpu().float().numpy(), 0, 255).astype(np.uint8)
+    if arr.ndim == 3 and arr.shape[-1] == 4:
+        return Image.fromarray(arr, mode="RGBA")
+    return Image.fromarray(arr)
 
 
 # --- resizing ----------------------------------------------------------------------
@@ -111,12 +114,16 @@ def resize_lanczos_bchw(
             0,
             255,
         ).astype(np.uint8)
-        resized = Image.fromarray(array).resize(
+        # PIL has no (H, W, 1) mode: single-channel planes (alpha) go through "L".
+        single = array.shape[-1] == 1
+        resized = np.array(Image.fromarray(array[..., 0] if single else array).resize(
             (width, height),
             resample=Image.Resampling.LANCZOS,
-        )
+        ))
+        if single:
+            resized = resized[..., None]
         return torch.from_numpy(
-            np.array(resized).astype(np.float32) / 255.0
+            resized.astype(np.float32) / 255.0
         ).movedim(-1, 0)
 
     if len(samples) == 1:

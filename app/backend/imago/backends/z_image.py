@@ -6,6 +6,7 @@ import gc
 import logging
 import math
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -15,12 +16,12 @@ import torch
 from PIL import Image
 from torch import Tensor
 
-from .. import image_ops, performance, upscale
+from .. import accel, image_ops, loaders, performance, upscale
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..memory_admission import GIB, weights_reservation
 from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
-from .base import RenderRequest, StageTimer
+from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .descriptors import Z_IMAGE_DESCRIPTOR
 from .render_planning import CompiledRender
@@ -29,7 +30,6 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
-    from ..tiled_redraw import TiledRedrawParams
     from ..workflow import WorkflowConfig
 
 BACKEND_ID = "z_image"
@@ -144,6 +144,160 @@ def _pil_to_tensor(image: Image.Image) -> Tensor:
     return torch.from_numpy(arr).unsqueeze(0)
 
 
+def _output_to_bhwc(images: Any, *, device: str | torch.device = "cpu") -> Tensor:
+    """Convert diffusers ``output_type='pt'`` (BCHW) or PIL outputs to BHWC float32 [0, 1]."""
+    if isinstance(images, Tensor):
+        t = images.detach().float()
+        if t.ndim == 3:
+            t = t.unsqueeze(0)
+        return t.movedim(1, -1).clamp(0.0, 1.0).to(device)
+    if isinstance(images, (list, tuple)) and images:
+        if isinstance(images[0], Tensor):
+            return _output_to_bhwc(torch.stack(list(images), dim=0), device=device)
+        return torch.cat([_pil_to_tensor(img) for img in images], dim=0).to(device)
+    return _pil_to_tensor(images).to(device)
+
+
+def _apply_rotary_emb_real(x_in: Tensor, freqs_cis: Tensor) -> Tensor:
+    """Real-arithmetic RoPE equivalent to complex multiplication (TorchInductor-fusible)."""
+    freqs = torch.view_as_real(freqs_cis).unsqueeze(2)
+    xr = x_in.float().reshape(*x_in.shape[:-1], -1, 2)
+    x0, x1 = xr[..., 0], xr[..., 1]
+    cos, sin = freqs[..., 0], freqs[..., 1]
+    out = torch.stack((x0 * cos - x1 * sin, x0 * sin + x1 * cos), dim=-1).flatten(3)
+    return out.type_as(x_in)
+
+
+def _build_z_attn_processor(use_int8_attention: bool):
+    from diffusers.models.transformers.transformer_z_image import ZSingleStreamAttnProcessor
+
+    class _FastZSingleStreamAttnProcessor(ZSingleStreamAttnProcessor):
+        def __init__(self, int8_attn: bool):
+            super().__init__()
+            self.use_int8_attention = int8_attn
+
+        def __call__(
+            self,
+            attn,
+            hidden_states: Tensor,
+            encoder_hidden_states: Tensor | None = None,
+            attention_mask: Tensor | None = None,
+            freqs_cis: Tensor | None = None,
+        ) -> Tensor:
+            fused = getattr(attn, "_fused_qkv", None)
+            if fused is not None:
+                query, key, value = fused(hidden_states).split(attn._fused_qkv_dims, dim=-1)
+            else:
+                query = attn.to_q(hidden_states)
+                key = attn.to_k(hidden_states)
+                value = attn.to_v(hidden_states)
+
+            query = query.unflatten(-1, (attn.heads, -1))
+            key = key.unflatten(-1, (attn.heads, -1))
+            value = value.unflatten(-1, (attn.heads, -1))
+
+            if attn.norm_q is not None:
+                query = attn.norm_q(query)
+            if attn.norm_k is not None:
+                key = attn.norm_k(key)
+
+            if freqs_cis is not None:
+                query = _apply_rotary_emb_real(query, freqs_cis)
+                key = _apply_rotary_emb_real(key, freqs_cis)
+
+            dtype_q = query.dtype
+            q = query.to(dtype_q).transpose(1, 2)
+            k = key.to(dtype_q).transpose(1, 2)
+            v = value.to(dtype_q).transpose(1, 2)
+
+            if attention_mask is not None and attention_mask.ndim == 2:
+                attention_mask = attention_mask[:, None, None, :]
+
+            if (
+                self.use_int8_attention
+                and attention_mask is None
+                and q.is_cuda
+                and q.shape[-1] in (64, 128)
+            ):
+                import comfy_kitchen as ck
+
+                out = ck.int8_attention(q, k, v)
+            else:
+                out = torch.nn.functional.scaled_dot_product_attention(
+                    q, k, v, attn_mask=attention_mask, dropout_p=0.0, is_causal=False
+                )
+
+            hidden_states = out.transpose(1, 2).flatten(2, 3).to(dtype_q)
+            output = attn.to_out[0](hidden_states)
+            if len(attn.to_out) > 1:
+                output = attn.to_out[1](output)
+            return output
+
+    return _FastZSingleStreamAttnProcessor(use_int8_attention)
+
+
+def _optimize_z_image_transformer(model: torch.nn.Module, *, use_int8_attention: bool = False) -> int:
+    """Fuse QKV projections and install the TorchInductor-friendly attention processor."""
+    from ..int8 import ConvRotInt8Linear, fuse_convrot_int8_linears
+
+    proc = _build_z_attn_processor(use_int8_attention)
+    fused_count = 0
+    for mod in model.modules():
+        if not (
+            hasattr(mod, "to_q")
+            and hasattr(mod, "to_k")
+            and hasattr(mod, "to_v")
+            and hasattr(mod, "set_processor")
+        ):
+            continue
+        mod.set_processor(proc)
+        if getattr(mod, "_fused_qkv", None) is not None:
+            continue
+        q, k, v = mod.to_q, mod.to_k, mod.to_v
+        if q is None or k is None or v is None:
+            continue
+        if any(getattr(layer, "_forward_hooks", None) for layer in (q, k, v)):
+            continue
+        if all(isinstance(layer, ConvRotInt8Linear) for layer in (q, k, v)):
+            mod._fused_qkv = fuse_convrot_int8_linears([q, k, v])
+            mod._fused_qkv_dims = (q.out_features, k.out_features, v.out_features)
+            mod.to_q = mod.to_k = mod.to_v = None
+            fused_count += 1
+        elif all(type(layer) is torch.nn.Linear for layer in (q, k, v)):
+            has_bias = any(layer.bias is not None for layer in (q, k, v))
+            out_dim = q.out_features + k.out_features + v.out_features
+            fused = torch.nn.Linear(
+                q.in_features,
+                out_dim,
+                bias=has_bias,
+                device=q.weight.device,
+                dtype=q.weight.dtype,
+            )
+            with torch.no_grad():
+                fused.weight.copy_(torch.cat([q.weight, k.weight, v.weight], dim=0))
+                if has_bias:
+                    fused.bias.copy_(
+                        torch.cat(
+                            [
+                                layer.bias
+                                if layer.bias is not None
+                                else torch.zeros(
+                                    layer.out_features,
+                                    device=q.weight.device,
+                                    dtype=q.weight.dtype,
+                                )
+                                for layer in (q, k, v)
+                            ],
+                            dim=0,
+                        )
+                    )
+            mod._fused_qkv = fused
+            mod._fused_qkv_dims = (q.out_features, k.out_features, v.out_features)
+            mod.to_q = mod.to_k = mod.to_v = None
+            fused_count += 1
+    return fused_count
+
+
 def _feather_mask(h: int, w: int, top: int, left: int, full_h: int, full_w: int, overlap: int) -> Tensor:
     wy = torch.ones(h, dtype=torch.float32)
     wx = torch.ones(w, dtype=torch.float32)
@@ -169,6 +323,7 @@ class ZImageRuntime:
         self._tokenizer = None
         self._vae = None
         self._scheduler = None
+        self._prompt_cache: OrderedDict[str, list[Tensor]] = OrderedDict()
 
     @property
     def scheduler(self):
@@ -202,8 +357,14 @@ class ZImageRuntime:
                 model.load_state_dict(converted, strict=True, assign=True)
                 del converted
                 model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+                is_cuda = torch.device(self.models.device).type == "cuda"
+                use_int8_attn = False
                 if self.models.acceleration_mode == "turbo" and hasattr(model, "layers"):
-                    from ..int8 import device_supports_int8, quantize_blocks_to_int8_convrot
+                    from ..int8 import (
+                        device_supports_int8,
+                        device_supports_int8_attention,
+                        quantize_blocks_to_int8_convrot,
+                    )
 
                     if device_supports_int8(self.models.device, self.models.dtype):
                         converted = quantize_blocks_to_int8_convrot(model.layers)
@@ -213,6 +374,18 @@ class ZImageRuntime:
                                 "Z-Image: quantized %d transformer linears to ConvRot INT8 (turbo)",
                                 converted,
                             )
+                    use_int8_attn = device_supports_int8_attention(
+                        self.models.device, self.models.dtype
+                    )
+                if is_cuda:
+                    accel.tune_backends()
+                    fused = _optimize_z_image_transformer(
+                        model, use_int8_attention=use_int8_attn
+                    )
+                    if fused > 0:
+                        torch.cuda.empty_cache()
+                    if hasattr(model, "layers"):
+                        accel.compile_repeated_blocks(model.layers)
                 self._dit = model
         return self._dit
 
@@ -301,6 +474,9 @@ class ZImageRuntime:
                 del converted
                 vae = vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
                 vae.enable_tiling()
+                if torch.device(self.models.device).type == "cuda":
+                    accel.tune_backends()
+                    vae = accel.channels_last(vae)
                 self._vae = vae
         return self._vae
 
@@ -328,12 +504,19 @@ class ZImageRuntime:
 
     @torch.inference_mode()
     def encode_prompt(self, prompt: str) -> list[Tensor]:
+        cached = self._prompt_cache.get(prompt)
+        if cached is not None:
+            self._prompt_cache.move_to_end(prompt)
+            return list(cached)
         pipe = self._t2i_pipeline()
         embeds, _ = pipe.encode_prompt(
             prompt=prompt,
             device=self.models.device,
             do_classifier_free_guidance=False,
         )
+        self._prompt_cache[prompt] = list(embeds)
+        if len(self._prompt_cache) > 16:
+            self._prompt_cache.popitem(last=False)
         return embeds
 
     @torch.inference_mode()
@@ -348,20 +531,21 @@ class ZImageRuntime:
         batch_size: int = 1,
     ) -> Tensor:
         pipe = self._t2i_pipeline()
-        images: list[Tensor] = []
-        for idx in range(batch_size):
-            item_seed = (seed + idx) % (1 << 64)
-            gen = torch.Generator(device=self.models.device).manual_seed(item_seed)
-            out = pipe(
-                prompt_embeds=prompt_embeds,
-                height=height,
-                width=width,
-                num_inference_steps=steps,
-                guidance_scale=0.0,
-                generator=gen,
-            ).images[0]
-            images.append(_pil_to_tensor(out))
-        return torch.cat(images, dim=0)
+        generators = [
+            torch.Generator(device=self.models.device).manual_seed((seed + idx) % (1 << 64))
+            for idx in range(batch_size)
+        ]
+        out = pipe(
+            prompt_embeds=prompt_embeds,
+            height=height,
+            width=width,
+            num_inference_steps=steps,
+            guidance_scale=0.0,
+            num_images_per_prompt=batch_size,
+            generator=generators[0] if batch_size == 1 else generators,
+            output_type="pt",
+        ).images
+        return _output_to_bhwc(out, device="cpu")
 
     @torch.inference_mode()
     def refine_image(
@@ -388,15 +572,17 @@ class ZImageRuntime:
             item_seed = (seed + idx) % (1 << 64)
             if h * w <= _FULL_FRAME_MAX_PIXELS:
                 gen = torch.Generator(device=self.models.device).manual_seed(item_seed)
+                item_bchw = item.detach().float().clamp(0.0, 1.0).movedim(-1, 1)
                 out = pipe(
                     prompt_embeds=prompt_embeds,
-                    image=_tensor_to_pil(item),
+                    image=item_bchw,
                     strength=strength,
                     num_inference_steps=effective_steps,
                     guidance_scale=0.0,
                     generator=gen,
-                ).images[0]
-                batch_results.append(_pil_to_tensor(out))
+                    output_type="pt",
+                ).images
+                batch_results.append(_output_to_bhwc(out, device="cpu"))
             else:
                 batch_results.append(
                     self._refine_tiled(
@@ -430,38 +616,47 @@ class ZImageRuntime:
 
         ys = positions(full_h, tile_h, step_y)
         xs = positions(full_w, tile_w, step_x)
-        accum = torch.zeros((full_h, full_w, 3), dtype=torch.float32)
-        weights = torch.zeros((full_h, full_w, 1), dtype=torch.float32)
+        accum_device = self.models.device
+        accum = torch.zeros((full_h, full_w, 3), dtype=torch.float32, device=accum_device)
+        weights = torch.zeros((full_h, full_w, 1), dtype=torch.float32, device=accum_device)
         tile_index = 0
         for top in ys:
             for left in xs:
-                crop = image[:, top : top + tile_h, left : left + tile_w, :]
+                crop_bchw = (
+                    image[:, top : top + tile_h, left : left + tile_w, :]
+                    .detach()
+                    .float()
+                    .clamp(0.0, 1.0)
+                    .movedim(-1, 1)
+                )
                 gen = torch.Generator(device=self.models.device).manual_seed(
                     (seed + tile_index) % (1 << 64)
                 )
-                out_pil = pipe(
+                out_raw = pipe(
                     prompt_embeds=prompt_embeds,
-                    image=_tensor_to_pil(crop),
+                    image=crop_bchw,
                     strength=strength,
                     num_inference_steps=steps,
                     guidance_scale=0.0,
                     generator=gen,
-                ).images[0]
-                out_t = _pil_to_tensor(out_pil)[0]
+                    output_type="pt",
+                ).images
+                out_t = _output_to_bhwc(out_raw, device=accum_device)[0]
                 mask = _feather_mask(
                     tile_h, tile_w, top, left, full_h, full_w, _REFINE_TILE_OVERLAP
-                )
+                ).to(accum_device)
                 accum[top : top + tile_h, left : left + tile_w, :] += out_t * mask
                 weights[top : top + tile_h, left : left + tile_w, :] += mask
                 tile_index += 1
         blended = (accum / weights.clamp_min(1e-6)).clamp(0.0, 1.0)
-        return blended.unsqueeze(0)
+        return blended.unsqueeze(0).cpu()
 
     def component_bytes(self, role: str) -> int:
         return tensor_bytes(getattr(self, f"_{role}"))
 
     def release(self) -> None:
         self._dit = self._text_encoder = self._tokenizer = self._vae = self._scheduler = None
+        self._prompt_cache.clear()
 
     def release_component(self, role: str) -> None:
         if role not in {"dit", "text_encoder", "vae"}:
@@ -469,6 +664,7 @@ class ZImageRuntime:
         setattr(self, f"_{role}", None)
         if role == "text_encoder":
             self._tokenizer = None
+            self._prompt_cache.clear()
 
 
 @dataclass
@@ -520,6 +716,16 @@ class ZImageBackend:
             )
         return runtime
 
+    @staticmethod
+    def capabilities() -> dict[str, Any]:
+        from ..planning import Z_IMAGE_CAPABILITIES
+
+        return dict(Z_IMAGE_CAPABILITIES)
+
+    @staticmethod
+    def compile_render(cfg: Any) -> CompiledRender:
+        return compile_render(cfg)
+
     def validate_assets(self, model_root: str, bundle) -> None:
         missing = bundle.missing(model_root)
         if missing:
@@ -527,6 +733,24 @@ class ZImageBackend:
             raise FileNotFoundError(
                 f"Z-Image bundle {bundle.bundle_id!r} is incomplete: missing {detail}"
             )
+
+    def validate_lora(
+        self,
+        name: str,
+        model_root: str,
+        *,
+        model_path: str | Path | None = None,
+    ) -> Path:
+        del name, model_root, model_path
+        raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
+
+    def installed_models(self, model_root: str) -> list[str]:
+        return loaders.installed_bundle_models(self, model_root)
+
+    @staticmethod
+    def edit_canvas_dimensions(width: int, height: int, resolution: int | None) -> None:
+        del width, height, resolution
+        return None
 
     def memory_reservation(
         self,
@@ -601,37 +825,31 @@ class ZImageBackend:
             batch_size=request.plan.intent.batch_size,
         )
 
-    def redraw(
-        self,
-        runtime: ZImageRuntime,
-        image: Tensor,
-        conditioning: Any,
-        negative: Any,
-        upscale_model: Any,
-        params: TiledRedrawParams,
-        *,
-        negative_guidance_strength: float,
-        negative_guidance_steps: int,
-    ) -> Tensor:
-        del negative, negative_guidance_strength, negative_guidance_steps
+    def redraw(self, runtime: ZImageRuntime, request: RedrawRequest) -> Tensor:
+        image = request.image
+        params = request.params
         _, src_h, src_w, _ = image.shape
         target_w = max(16, int(round((src_w * float(params.upscale_by)) / 16.0)) * 16)
         target_h = max(16, int(round((src_h * float(params.upscale_by)) / 16.0)) * 16)
         prepared = image
         if target_w != src_w or target_h != src_h:
-            if upscale_model is not None:
+            if request.upscale_model is not None:
                 prepared = upscale.upscale_with_model(
-                    upscale_model,
+                    request.upscale_model,
                     prepared,
                     device=runtime.models.device,
                     output_size=(target_w, target_h),
+                    **({} if request.upscale_degrid else {"degrid": False}),
                 )
             else:
                 prepared = image_ops.resize_bhwc(prepared, "lanczos", target_w, target_h)
         prompt_embeds = (
-            conditioning
-            if isinstance(conditioning, list)
-            else runtime.encode_prompt(str(conditioning or ""))
+            request.conditioning
+            if isinstance(request.conditioning, list)
+            else runtime.encode_prompt(
+                request.prompt
+                or (request.conditioning if isinstance(request.conditioning, str) else "")
+            )
         )
         return runtime.refine_image(
             prepared,

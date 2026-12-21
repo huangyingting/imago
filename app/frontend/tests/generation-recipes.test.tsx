@@ -344,22 +344,13 @@ describe("Studio recipes", () => {
 
   it("hydrates visual relay mode from the selected recipe", async () => {
     const { harness } = await mount();
-    await openSection(harness, "settings-guidance");
 
-    expect(
-      harness.container.querySelector<HTMLInputElement>(
-        "#visual-guidance-enabled",
-      )?.checked,
-    ).toBe(false);
+    expect(harness.container.querySelector(".guidance-canvas")).toBeNull();
     expect(harness.container.querySelector("#visual-relay-mode")).toBeNull();
 
     await chooseRecipe(harness);
 
-    expect(
-      harness.container.querySelector<HTMLInputElement>(
-        "#visual-guidance-enabled",
-      )?.checked,
-    ).toBe(true);
+    expect(harness.container.querySelector(".guidance-canvas")).not.toBeNull();
     expect(
       harness.container.querySelector("#visual-relay-mode")?.textContent,
     ).toContain("Fidelity");

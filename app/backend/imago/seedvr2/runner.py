@@ -20,9 +20,10 @@ from omegaconf import OmegaConf
 from torch import Tensor
 from torchvision.transforms import Compose, Lambda, Normalize
 
+from ..models.vae import DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT, suppress_vae_nyquist_grid
 from .color_fix import apply_color_correction
 from .config import load_config
-from .infer import FP8_BACKENDS, VideoDiffusionInfer
+from .infer import FP8_BACKENDS as FP8_BACKENDS, VideoDiffusionInfer
 from .parallel import ensure_model_device, get_device
 from .seed import set_seed
 from .transforms.divisible_crop import DivisibleCrop
@@ -51,6 +52,7 @@ class SeedVR2Config:
     cfg_scale: float = 1.0
     cfg_rescale: float = 0.0
     color_correction: str = "lab"
+    degrid: bool = True
     cond_noise_scale: float = 0.0
 
     device: str = "cuda"
@@ -66,6 +68,7 @@ class SeedVR2Config:
     #: 4:3 uses 12 tiles instead of 20 while keeping raised-cosine blending.
     vae_tile: int = 1088
     vae_tile_overlap: int = 64
+    #: Tiles per VAE call; ``None`` adapts to free VRAM (A100/H100 safe).
     vae_tile_batch_size: Optional[int] = None
 
     def config_path(self) -> Path:
@@ -130,18 +133,6 @@ def _vae_memory_limit(
     return limit
 
 
-def _default_tile_batch_size(device: torch.device) -> int:
-    """Batch same-shape VAE tiles on 40+ GiB GPUs (A100/H100)."""
-    if device.type == "cuda" and torch.cuda.is_available():
-        try:
-            total_bytes = torch.cuda.get_device_properties(device).total_memory
-        except (AssertionError, RuntimeError):
-            total_bytes = 0
-        if total_bytes >= 40 * (1024 ** 3):
-            return 2
-    return 1
-
-
 class SeedVR2Upscaler:
     """Loads the SeedVR2 DiT + VAE once and upscales images with it."""
 
@@ -157,10 +148,11 @@ class SeedVR2Upscaler:
 
     def _configure_runtime(self, runner: VideoDiffusionInfer) -> None:
         cfg = self.cfg
+        # ``None`` lets each encode/decode size the batch from free VRAM.
         tile_batch_size = (
             max(1, int(cfg.vae_tile_batch_size))
             if cfg.vae_tile_batch_size is not None
-            else _default_tile_batch_size(self.device)
+            else None
         )
         settings = (
             cfg.cfg_scale, cfg.cfg_rescale, cfg.sample_steps,
@@ -397,6 +389,10 @@ class SeedVR2Upscaler:
                 fast=cfg.acceleration_mode == "turbo",
             )
             sample = sample.clamp(-1, 1).mul_(0.5).add_(0.5)
+            if cfg.degrid:
+                sample = suppress_vae_nyquist_grid(
+                    sample, limit=DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT
+                )
             outputs.append(
                 sample.permute(0, 2, 3, 1).contiguous().cpu().float()
             )

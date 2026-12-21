@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import ipaddress
 import json
 import logging
@@ -17,7 +18,7 @@ import time
 import zipfile
 from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -31,21 +32,14 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from . import blend, color_match, performance, sampling, visual_relay
+from . import blend, color_match, sampling, visual_relay
 from .config import prune_recipe_generation_settings
 from .comparisons import (
     ComparisonNotFoundError,
-    ComparisonReviewConflictError,
     ComparisonStore,
-    InvalidComparisonRequest,
-    attach_job_ids,
-    comparison_export_json,
-    comparison_export_markdown,
     comparison_options,
     comparison_review_summary,
     comparison_summary,
-    plan_comparison,
-    preview_comparison,
 )
 from .deployment import (
     DEPLOYMENT_JOURNAL_ENV,
@@ -58,43 +52,34 @@ from .output_paths import (
     comparison_run_id_from_subdir,
 )
 from .events import (
-    Event,
     EventHub,
-    SubscriberLimitError,
-    encode as encode_event,
 )
 from .favorites import FavoriteStore
 from .image_catalog_index import GalleryIndex
 from .image_description import (
-    CONTENT_TYPES_BY_FORMAT as IMAGE_DESCRIPTION_FORMATS,
     MAX_UPLOAD_BYTES as MAX_IMAGE_DESCRIPTION_BYTES,
     SUPPORTED_CONTENT_TYPES as IMAGE_DESCRIPTION_CONTENT_TYPES,
     ImageDescription,
-    InvalidImageDescription,
 )
 from .identity_references import (
     IdentityReferenceStore,
-    InvalidIdentityReference,
 )
 from .jobs import (
-    InvalidJobRequest,
     JobEnhancement,
-    JobNotCancellableError,
     JobNotFoundError,
-    JobParameters,
     SubmittedJobQueue,
     SubmittedJobSchemaError,
 )
 from .labels import (
-    DEFAULT_BATCH_SIZE,
     InvalidLabelRequest,
     Label,
     LabelStore,
-    MAX_BATCH_SIZE,
-    select_batch,
 )
+from .evaluations import EVALUATION_SIDECAR
 from .loaders import (
-    available_krea2_lora_collections,
+    LORA_COLLECTION_MANIFEST,
+    LORA_COLLECTION_METADATA,
+    available_supported_lora_collections,
     available_generation_models,
     available_models,
     upscale_model_scale,
@@ -111,8 +96,6 @@ from .recipes import (
     Recipe,
     RecipeStore,
     InvalidRecipeRequest,
-    ProtectedRecipeError,
-    RecipeNotFoundError,
 )
 from .validation import (
     identity_edit_models_available,
@@ -130,6 +113,8 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 IMAGE_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
+# Smaller JSON bodies fit a TCP window; compressing them only adds latency.
+JSON_GZIP_MIN_BYTES = 1_024
 DEFAULT_THUMBNAIL_SIDE = 512
 MAX_THUMBNAIL_SIDE = 1024
 LABEL_THUMBNAIL_WORKERS = 4
@@ -174,6 +159,7 @@ MAX_BULK_IMAGE_IDS = 500
 MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
 MAX_EVENT_STREAMS = 8
 EVENT_HEARTBEAT_SECONDS = 15.0
+HTTP_SOCKET_TIMEOUT_SECONDS = 120.0
 EVENT_RETRY_MS = 3_000
 
 _UPSCALE_MODEL_PRESENTATION = {
@@ -363,6 +349,11 @@ def _refiner_models(names: list[str], model_root: str) -> list[str]:
     return refiners
 
 
+_SIGNATURE_SIDECARS = frozenset({
+    LORA_COLLECTION_MANIFEST, LORA_COLLECTION_METADATA, EVALUATION_SIDECAR,
+})
+
+
 def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple:
     """Track published model inputs without revalidating every tensor per request."""
     root = Path(model_root)
@@ -383,19 +374,106 @@ def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple
             signature.append((str(path), None))
             continue
         signature.append((str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
-        if depth >= 2 or not path.is_dir() or (depth and path.is_symlink()):
+        if depth >= 3 or not path.is_dir() or (depth and path.is_symlink()):
             continue
         try:
             with os.scandir(path) as entries:
                 pending.extend(
                     (Path(entry.path), depth + 1) for entry in entries
-                    if not entry.name.startswith(".") or entry.name in {
-                        ".imago-collection.json", ".imago-metadata.json",
-                    }
+                    if not entry.name.startswith(".") or entry.name in _SIGNATURE_SIDECARS
                 )
         except OSError:
             continue
     return tuple(sorted(signature))
+
+
+class _ModelLibraryCache:
+    """Rebuild an expensive per-config value only when the model library changes.
+
+    The key is the config plus a cheap stat signature of the model library,
+    so installing or editing checkpoints, LoRAs, or their sidecars refreshes
+    it. Callers receive private copies.
+    """
+
+    def __init__(self, build: Callable[[WorkflowConfig], dict[str, Any]]):
+        self._build = build
+        self._lock = threading.Lock()
+        self._key: tuple | None = None
+        self._value: dict[str, Any] | None = None
+
+    def get(self, cfg: WorkflowConfig) -> dict[str, Any]:
+        key = (repr(cfg), _composer_model_signature(cfg.model_root, cfg.seedvr2.model_dir))
+        with self._lock:
+            if key != self._key or self._value is None:
+                self._value = self._build(cfg)
+                self._key = key
+            return deepcopy(self._value)
+
+
+def model_backend_payload(
+    model: str,
+    backend_id: str,
+    *,
+    decode_vaes: list[str] = (),
+    declared_name: str | None = None,
+) -> dict[str, Any]:
+    """Everything the Studio knows about one checkpoint: its backend
+    descriptor plus the presets (steps, samplers, schedulers, workflows) of
+    the checkpoint's own sampling profile. The UI never restates these."""
+    from .backends.descriptors import composer_for_model
+    from .backends.registry import descriptor_for
+    from .model_layout import FAMILY_LABELS, filter_decode_vaes, parse_checkpoint_display
+    from .planning import capabilities_for
+
+    descriptor = descriptor_for(backend_id)
+    contracts = capabilities_for(backend_id)
+    sampling_profile = descriptor.sampling_profile
+    profile = sampling_profile(model, "standard") if sampling_profile else None
+    if profile is not None:
+        # A checkpoint offers the denoise programs of its own profiles.
+        selected_denoise = {
+            f"denoise.{sampling_profile(model, workflow).program_id}"
+            for workflow in descriptor.sampling_workflows
+        }
+        contracts = {
+            capability_id: contract
+            for capability_id, contract in contracts.items()
+            if contract.slot != "denoise" or capability_id in selected_denoise
+        }
+    exact_steps = {
+        contract.exact_steps for contract in contracts.values()
+        if contract.slot == "denoise"
+    }
+    model_label, model_badge = parse_checkpoint_display(
+        model,
+        family=descriptor.family,
+        declared_name=declared_name,
+    )
+    payload = {
+        **descriptor.as_json(),
+        "model_label": model_label,
+        "model_badge": model_badge,
+        "family_label": FAMILY_LABELS.get(descriptor.family, descriptor.display_name),
+        "decode_vaes": (
+            filter_decode_vaes(list(decode_vaes), descriptor.latent_arch)
+            if "decode_vae" in descriptor.backend_params and descriptor.latent_arch
+            else []
+        ),
+        "composer": composer_for_model(descriptor, model),
+        "capabilities": list(contracts),
+        "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
+    }
+    if profile is not None:
+        payload.update(
+            sampling_profile=profile.profile_id,
+            default_steps=profile.steps,
+            default_cfg=profile.cfg,
+            default_sampler=profile.sampler,
+            default_scheduler=profile.scheduler,
+            fixed_steps=profile.steps if profile.fixed_steps else None,
+            sizes=megapixel_aspect_ratio_presets(profile.megapixels, profile.multiple),
+        )
+    return payload
 
 
 def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
@@ -408,7 +486,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     mode is active and drops any manual copy, so offering it as a style
     adapter would only invite a selection the pipeline overrides.
     """
-    lora_collections = available_krea2_lora_collections(cfg.model_root)
+    lora_collections = available_supported_lora_collections(cfg.model_root)
     presets = []
     for option in enhancement_preset_options():
         base_profile_name = option.get("base_profile")
@@ -455,57 +533,28 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     except OSError:
         seedvr2_models = []
     diffusion_models = available_generation_models(cfg.model_root)
-    from .backends.descriptors import composer_for_model
-    from .backends.registry import descriptor_for
-    from .bundles import backend_for_model
-    from .moss_profiles import standard_moss_profile
-    from .planning import capabilities_for
+    from .bundles import backend_for_model, declared_bundles
+    from .model_layout import FAMILY_ORDER
 
-    model_backends = {}
-    for model in diffusion_models:
-        backend_id = backend_for_model(cfg.model_root, model)
-        contracts = capabilities_for(backend_id)
-        profile = standard_moss_profile(model) if backend_id == "moss_image" else None
-        if profile is not None:
-            selected_denoise = {
-                f"denoise.{profile.program_id}",
-                "denoise.moss-image-two-pass",
-            }
-            contracts = {
-                capability_id: contract
-                for capability_id, contract in contracts.items()
-                if contract.slot != "denoise" or capability_id in selected_denoise
-            }
-        exact_steps = {
-            contract.exact_steps for contract in contracts.values()
-            if contract.slot == "denoise"
-        }
-        descriptor = descriptor_for(backend_id)
-        model_backend = {
-            **descriptor.as_json(),
-            "composer": composer_for_model(descriptor, model),
-            "capabilities": list(contracts),
-            "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
-        }
-        if profile is not None:
-            model_backend.update(
-                sampling_profile=profile.profile_id,
-                default_steps=profile.steps,
-                default_cfg=profile.cfg,
-                default_sampler=profile.sampler,
-                default_scheduler=profile.scheduler,
-            )
-            if profile.profile_id != "official-v2":
-                model_backend["fixed_steps"] = profile.steps
-                model_backend["resolution"] = {
-                    **model_backend["resolution"],
-                    "multiple": profile.multiple,
-                }
-                model_backend["sizes"] = megapixel_aspect_ratio_presets(
-                    profile.megapixels, profile.multiple,
-                )
-        model_backends[model] = model_backend
+    declared_names = {bundle.model: bundle.name for bundle in declared_bundles()}
     decode_vaes = available_models("vae", cfg.model_root)
+    model_backends = {
+        model: model_backend_payload(
+            model,
+            backend_for_model(cfg.model_root, model),
+            decode_vaes=decode_vaes,
+            declared_name=declared_names.get(model),
+        )
+        for model in diffusion_models
+    }
+    diffusion_models = sorted(
+        diffusion_models,
+        key=lambda m: (
+            FAMILY_ORDER.get(model_backends[m]["family"], 99),
+            model_backends[m]["model_label"].casefold(),
+            m.casefold(),
+        ),
+    )
     structure_control_models_by_mode = {
         mode: [
             model
@@ -533,19 +582,37 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "upscale_models",
         cfg.model_root,
     )
+    identity_available = identity_edit_models_available(cfg)
+    style_ref_available = style_reference_models_available(cfg)
+    guidance_available = bool(
+        structure_control_models
+        or style_ref_available
+        or visual_relay_models_by_mode["fast"]
+        or visual_relay_models_by_mode["fidelity"]
+    )
+    from .prompt_styles import prompt_style_options
+    from .workflows import available_studio_workflows
+    studio_workflows = available_studio_workflows(
+        diffusion_models,
+        model_backends,
+        identity_available=identity_available,
+        guidance_available=guidance_available,
+    )
     return {
         "sizes": aspect_ratio_presets(),
         "models": diffusion_models,
         "model_backends": model_backends,
+        "workflows": studio_workflows,
+        "prompt_styles": prompt_style_options(),
         "decode_vaes": decode_vaes,
         "lora_collections": lora_collections,
         "identity_edit": {
-            "available": identity_edit_models_available(cfg),
+            "available": identity_available,
             "sizes": aspect_ratio_presets(long_side=1_408),
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
         },
         "style_reference": {
-            "available": style_reference_models_available(cfg),
+            "available": style_ref_available,
             "min_images": 1,
             "max_images": 2,
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
@@ -2132,6 +2199,8 @@ class RuntimeStatus:
         self.output_writer: OutputWriter | None = None
         self._source_paused = False
         self._cancel_job: str | None = None
+        self._finalizing_job: str | None = None
+        self._cancel_job: str | None = None
         self._eta: float | None = None
         self._eta_started = 0.0
 
@@ -2182,6 +2251,7 @@ class RuntimeStatus:
             self._stage = stage
             self._eta = None
             self._cancel_job = None
+            self._finalizing_job = None
             self._current = dict(current)
             self._last_error = None
         self._notify("started")
@@ -2198,11 +2268,25 @@ class RuntimeStatus:
 
     def request_cancel(self, job_id: str) -> bool:
         with self._lock:
-            if not self._current or self._current.get("job_id") != job_id or self._current.get("source") not in {"submitted", "idle"}:
+            if (
+                not self._current
+                or self._current.get("job_id") != job_id
+                or self._current.get("source") not in {"submitted", "idle"}
+                or self._finalizing_job == job_id
+            ):
                 return False
             self._cancel_job = job_id
         self._notify("cancelling")
         return True
+
+    def begin_finalizing(self, job_id: str) -> bool:
+        """Atomically enter the non-cancellable saving phase if no cancel arrived."""
+        with self._lock:
+            if self._cancel_job == job_id:
+                return False
+            if self._current and self._current.get("job_id") == job_id:
+                self._finalizing_job = job_id
+            return True
 
     def cancel_requested(self, job_id: str) -> bool:
         with self._lock:
@@ -2216,6 +2300,7 @@ class RuntimeStatus:
     def cancelled(self) -> None:
         with self._lock:
             self._cancel_job = None
+            self._finalizing_job = None
             self._state = "idle"
             self._stage = None
             self._current = None
@@ -2260,6 +2345,8 @@ class RuntimeStatus:
 
     def complete(self, paths: list[str]) -> None:
         with self._lock:
+            self._cancel_job = None
+            self._finalizing_job = None
             self._state = "idle"
             self._stage = None
             self._current = None
@@ -2373,6 +2460,1033 @@ def _matches_server_authority(
     return request_address == server_address
 
 
+class HandlerCore(BaseHTTPRequestHandler):
+    """Shared HTTP plumbing and routing; endpoints live in ``imago.http_routes``."""
+
+    #: The owning server; set on the per-server subclass by
+    #: ``HttpApiServer._handler_type``.
+    api: "HttpApiServer"
+
+    @property
+    def catalog(self) -> Any:
+        return self.api.catalog
+
+    @property
+    def labels(self) -> Any:
+        return self.api.labels
+
+    @property
+    def favorites(self) -> Any:
+        return self.api.favorites
+
+    @property
+    def runtime(self) -> Any:
+        return self.api.status
+
+    @property
+    def events(self) -> Any:
+        return self.api.events
+
+    @property
+    def recipes(self) -> Any:
+        return self.api.recipes
+
+    @property
+    def comparisons(self) -> Any:
+        return self.api.comparisons
+
+    @property
+    def submitted_jobs(self) -> Any:
+        return self.api.submitted_jobs
+
+    @property
+    def job_config(self) -> Any:
+        return self.api.job_config
+
+    @property
+    def deployment_marker(self) -> Any:
+        return self.api.deployment_marker
+
+    @property
+    def deployment_journal(self) -> Any:
+        return self.api.deployment_journal
+
+    @property
+    def image_describer(self) -> Any:
+        return self.api.image_describer
+
+    @property
+    def identity_references(self) -> Any:
+        return self.api.identity_references
+
+    @property
+    def description_gate(self) -> Any:
+        return self.api._description_gate
+
+    server_version = "imago"
+    sys_version = ""
+
+    # Keep-alive matters here: a gallery page pulls dozens of
+    # thumbnails, and HTTP/1.0 forced a fresh connection for each one.
+    protocol_version = "HTTP/1.1"
+    # Without a socket timeout, every idle keep-alive connection or
+    # stalled request body pins a server thread forever. Event streams
+    # write a heartbeat well inside this window.
+    timeout = HTTP_SOCKET_TIMEOUT_SECONDS
+
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        authorities = self.headers.get_all("Host", [])
+        host, port = self.server.server_address[:2]
+        if (
+            len(authorities) == 1
+            and _matches_server_authority(
+                authorities[0],
+                str(host),
+                int(port),
+            )
+        ):
+            return True
+        self.send_error(
+            HTTPStatus.MISDIRECTED_REQUEST,
+            "request authority does not match the local API",
+        )
+        self.close_connection = True
+        return False
+
+    def setup(self) -> None:
+        super().setup()
+        # Headers and small JSON bodies are separate writes. Disabling
+        # Nagle avoids a ~40 ms delayed-ACK stall on reused sockets.
+        self.connection.setsockopt(
+            socket.IPPROTO_TCP,
+            socket.TCP_NODELAY,
+            1,
+        )
+
+    def log_request(
+        self,
+        code: int | str = "-",
+        size: int | str = "-",
+    ) -> None:
+        path = urlsplit(self.path).path
+        quiet_poll = (
+            code == HTTPStatus.OK
+            and self.command == "GET"
+            and path in {"/health", "/v1/status", "/v1/jobs"}
+        )
+        log = logger.debug if quiet_poll else logger.info
+        log(
+            'HTTP %s - "%s" %s %s',
+            self.address_string(),
+            self.requestline,
+            code,
+            size,
+        )
+
+    def log_message(self, format: str, *args: object) -> None:
+        logger.info("HTTP %s - %s", self.address_string(), format % args)
+
+    def _headers(
+        self,
+        status: HTTPStatus,
+        content_type: str,
+        length: int,
+        *,
+        cache_control: str = "no-store",
+        disposition: str | None = None,
+        etag: str | None = None,
+        content_encoding: str | None = None,
+        vary: str | None = None,
+    ) -> None:
+        self.send_response(status)
+        if self.close_connection:
+            # Tell the client too, otherwise it waits for a reply that
+            # can never arrive on a socket about to be closed.
+            self.send_header("Connection", "close")
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", cache_control)
+        if etag is not None:
+            self.send_header("ETag", etag)
+        if content_encoding is not None:
+            self.send_header("Content-Encoding", content_encoding)
+        if vary is not None:
+            self.send_header("Vary", vary)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; "
+            "img-src 'self' blob: data:; "
+            "style-src 'self'; "
+            "script-src 'self'; "
+            "connect-src 'self'; "
+            "object-src 'none'; "
+            "base-uri 'none'; "
+            "frame-ancestors 'none'; "
+            "form-action 'none'",
+        )
+        if disposition is not None:
+            self.send_header("Content-Disposition", disposition)
+        self.end_headers()
+
+    def _accepted_encodings(self) -> dict[str, float]:
+        encodings: dict[str, float] = {}
+        for item in self.headers.get("Accept-Encoding", "").split(","):
+            coding, *parameters = item.strip().lower().split(";")
+            coding = coding.strip()
+            if not coding:
+                continue
+            quality = 1.0
+            for parameter in parameters:
+                name, separator, value = parameter.strip().partition("=")
+                if name.strip() == "q" and separator:
+                    try:
+                        quality = float(value)
+                    except ValueError:
+                        quality = 0.0
+            encodings[coding] = quality if 0 <= quality <= 1 else 0.0
+        return encodings
+
+    def _json(
+        self,
+        status: HTTPStatus,
+        body: dict[str, Any],
+        *,
+        cache_control: str = "no-store",
+        etag: str | None = None,
+        revalidate: bool = False,
+    ) -> None:
+        """Send JSON, gzip-compressed when large and accepted.
+
+        ``revalidate`` derives an ETag from the body so unchanged
+        configuration answers a conditional request with 304. Each
+        content-coding gets its own strong ETag, as HTTP requires.
+        """
+        encodings = self._accepted_encodings()
+        variant = (
+            "gzip"
+            if encodings.get("gzip", encodings.get("*", 0.0)) > 0
+            else "identity"
+        )
+        if etag is not None:
+            if etag.endswith('"'):
+                etag = f'{etag[:-1]}-{variant}"'
+            if self._matches_etag(etag):
+                self._not_modified(etag, cache_control, "Accept-Encoding")
+                return
+        raw = json.dumps(
+            body,
+            allow_nan=False,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode()
+        large = len(raw) >= JSON_GZIP_MIN_BYTES
+        coding = "gzip" if large and variant == "gzip" else None
+        if revalidate and etag is None:
+            digest = blake2b(raw, digest_size=16).hexdigest()
+            etag = f'"{digest}-{variant}"'
+            cache_control = "private, no-cache"
+            if self._matches_etag(etag):
+                self._not_modified(etag, cache_control, "Accept-Encoding")
+                return
+        vary = "Accept-Encoding" if large or etag is not None else None
+        if coding is not None:
+            raw = gzip.compress(raw, compresslevel=5, mtime=0)
+        self._headers(
+            status, "application/json; charset=utf-8", len(raw),
+            cache_control=cache_control, etag=etag,
+            content_encoding=coding, vary=vary,
+        )
+        self.wfile.write(raw)
+
+    def _error(
+        self,
+        status: HTTPStatus,
+        code: str,
+        message: str,
+    ) -> None:
+        # A rejected request may still have an unread body sitting in
+        # the socket, which would be parsed as the next request on a
+        # kept-alive connection.
+        if self.command in {"POST", "PUT", "PATCH"}:
+            self.close_connection = True
+        self._json(
+            status,
+            {"error": {"code": code, "message": message}},
+        )
+
+    def _not_modified(
+        self, etag: str, cache_control: str, vary: str | None = None,
+    ) -> None:
+        self.send_response(HTTPStatus.NOT_MODIFIED)
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", cache_control)
+        if vary is not None:
+            self.send_header("Vary", vary)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _matches_etag(self, etag: str) -> bool:
+        header = self.headers.get("If-None-Match")
+        if not header:
+            return False
+        candidates = {
+            value.strip().removeprefix("W/")
+            for value in header.split(",")
+        }
+        return etag in candidates or "*" in candidates
+
+    def _file(
+        self,
+        path: Path,
+        content_type: str,
+        *,
+        disposition: str | None = None,
+        cache_control: str = "no-store",
+        etag: str | None = None,
+        expected_record: ImageRecord | None = None,
+        content_encoding: str | None = None,
+        vary: str | None = None,
+    ) -> None:
+        try:
+            if (
+                expected_record is None
+                and etag is not None
+                and self._matches_etag(etag)
+            ):
+                self._not_modified(etag, cache_control, vary)
+                return
+            with path.open("rb") as fh:
+                stat = os.fstat(fh.fileno())
+                if expected_record is not None and (
+                    stat.st_dev != expected_record.device
+                    or stat.st_ino != expected_record.inode
+                    or stat.st_size != expected_record.size
+                    or stat.st_mtime_ns != expected_record.mtime_ns
+                    or stat.st_ctime_ns != expected_record.ctime_ns
+                ):
+                    raise FileNotFoundError(
+                        "image revision changed before it was opened"
+                    )
+                if etag is not None and self._matches_etag(etag):
+                    self._not_modified(etag, cache_control, vary)
+                    return
+                self._headers(
+                    HTTPStatus.OK,
+                    content_type,
+                    stat.st_size,
+                    cache_control=cache_control,
+                    disposition=disposition,
+                    etag=etag,
+                    content_encoding=content_encoding,
+                    vary=vary,
+                )
+                if self.command != "HEAD":
+                    shutil.copyfileobj(fh, self.wfile)
+        except FileNotFoundError:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "image_not_found",
+                "image no longer exists",
+            )
+        except (ConnectionError, TimeoutError):
+            # The declared Content-Length can no longer be satisfied,
+            # so the connection cannot carry another request.
+            self.close_connection = True
+            logger.debug(
+                "HTTP client disconnected while streaming %s",
+                path,
+            )
+
+    def _ui(self, request_path: str) -> bool:
+        if request_path == "/":
+            relative = Path("index.html")
+        elif request_path.startswith("/assets/"):
+            relative = Path(request_path.removeprefix("/"))
+        elif request_path in {"/favicon.svg", "/site.webmanifest"}:
+            relative = Path(request_path.removeprefix("/"))
+        else:
+            return False
+        if (
+            not relative.parts
+            or any(
+                part in {"", ".", ".."} or part.startswith(".")
+                for part in relative.parts
+            )
+        ):
+            return False
+        candidate = (UI_ROOT / relative).resolve()
+        try:
+            candidate.relative_to(UI_ROOT)
+        except ValueError:
+            return False
+        if not candidate.is_file() or candidate.is_symlink():
+            return False
+        content_type = UI_CONTENT_TYPES.get(candidate.suffix.lower())
+        if content_type is None:
+            return False
+        original_stat = candidate.stat()
+        encodings = self._accepted_encodings()
+        identity_quality = encodings.get(
+            "identity", 0.0 if encodings.get("*") == 0 else 0.001,
+        )
+        choices = [(identity_quality, 0, candidate, None)]
+        for preference, coding, suffix in ((1, "gzip", ".gz"), (2, "br", ".br")):
+            quality = encodings.get(coding, encodings.get("*", 0.0))
+            compressed = candidate.with_name(candidate.name + suffix)
+            if (
+                quality > 0 and compressed.is_file()
+                and not compressed.is_symlink()
+                and compressed.stat().st_mtime_ns >= original_stat.st_mtime_ns
+            ):
+                choices.append((quality, preference, compressed, coding))
+        quality, _preference, representation, coding = max(choices)
+        if quality <= 0:
+            self._error(
+                HTTPStatus.NOT_ACCEPTABLE, "not_acceptable",
+                "no acceptable asset encoding is available",
+            )
+            return True
+        representation_stat = representation.stat()
+        self._file(
+            representation,
+            content_type,
+            content_encoding=coding,
+            vary="Accept-Encoding",
+            etag=(
+                f'"asset-{representation_stat.st_dev:x}-'
+                f'{representation_stat.st_ino:x}-'
+                f'{representation_stat.st_mtime_ns:x}-'
+                f'{representation_stat.st_ctime_ns:x}-'
+                f'{representation_stat.st_size:x}-{coding or "identity"}"'
+            ),
+            cache_control=(
+                "public, max-age=31536000, immutable"
+                if relative.parts[0] == "assets"
+                else "no-cache"
+            ),
+        )
+        return True
+
+    @staticmethod
+    def _query(
+        raw_query: str,
+        allowed: set[str],
+    ) -> dict[str, str]:
+        parsed = parse_qs(raw_query, keep_blank_values=True)
+        unknown = set(parsed) - allowed
+        if unknown:
+            raise InvalidImageRequest(
+                f"unknown query parameter: {sorted(unknown)[0]}"
+            )
+        if any(len(values) != 1 for values in parsed.values()):
+            raise InvalidImageRequest(
+                "query parameters may be supplied only once"
+            )
+        return {key: values[0] for key, values in parsed.items()}
+
+    @staticmethod
+    def _flag(value: str | None, name: str) -> bool:
+        """Read a boolean query parameter strictly.
+
+        A typo such as ``?favorite=yes`` silently returning the whole
+        library is worse than a 400, so only the two spellings the
+        interface emits are accepted.
+        """
+        if value is None:
+            return False
+        if value in {"true", "1"}:
+            return True
+        if value in {"false", "0", ""}:
+            return False
+        raise InvalidImageRequest(f"{name} must be true or false")
+
+    #: Exact GET paths, checked before the segment patterns below.
+    _GET_ROUTES = {
+        "/health": "_get_health",
+        "/v1/status": "_get_status",
+        "/v1/performance": "_get_performance",
+        "/v1/defaults": "_get_defaults",
+        "/v1/models": "_get_models",
+        "/v1/capabilities": "_get_capabilities",
+        "/v1/recipes": "_get_recipes",
+        "/v1/comparisons": "_get_comparisons",
+        "/v1/identity-references": "_get_identity_references",
+        "/v1/events": "_get_events",
+        "/v1/jobs": "_get_jobs",
+        "/v1/labels": "_get_labels",
+        "/v1/labels/batch": "_get_labels",
+        "/v1/images": "_get_images",
+        "/v1/images/resolve": "_get_image_resolve",
+    }
+    #: ``(predicate(parts), method)`` for GET paths with identifiers, in order.
+    _GET_PATTERNS = (
+        (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and (parts[3] == "export"), "_get_comparison_export"),
+        (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"], "_get_comparison"),
+        (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "identity-references"] and (parts[3] == "thumbnail"), "_get_identity_reference_thumbnail"),
+        (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "identity-references"], "_get_identity_reference"),
+        (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "jobs"] and (parts[3] == "program"), "_get_job_program"),
+        (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "jobs"], "_get_job"),
+        (lambda parts: len(parts) >= 3 and parts[:2] == ["v1", "images"], "_get_image"),
+    )
+
+    def do_GET(self) -> None:
+        target = urlsplit(self.path)
+        parts = [part for part in target.path.split("/") if part]
+        try:
+            if self._ui(target.path):
+                return
+            route = self._GET_ROUTES.get(target.path) or next(
+                (method for matches, method in self._GET_PATTERNS if matches(parts)),
+                None,
+            )
+            if route is not None:
+                getattr(self, route)(target, parts)
+                return
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "not_found",
+                "endpoint not found",
+            )
+        except ImageNotFoundError as exc:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "image_not_found",
+                str(exc),
+            )
+        except JobNotFoundError as exc:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "job_not_found",
+                str(exc),
+            )
+        except GenerationDataNotFoundError:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "generation_data_not_found",
+                "image has no embedded imago generation data",
+            )
+        except InvalidLabelRequest as exc:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                str(exc),
+            )
+        except InvalidImageRequest as exc:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                str(exc),
+            )
+        except InvalidGenerationDataError as exc:
+            self._error(
+                HTTPStatus.UNPROCESSABLE_ENTITY,
+                "invalid_generation_data",
+                str(exc),
+            )
+        except FileNotFoundError:
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "image_not_found",
+                "image no longer exists",
+            )
+        except OSError as exc:
+            logger.exception("image API request failed")
+            self._error(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                "io_error",
+                str(exc),
+            )
+        except (sqlite3.DatabaseError, SubmittedJobSchemaError):
+            logger.exception("submitted-job status request failed")
+            self._error(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                "job_store_error",
+                "submitted-job state is unavailable",
+            )
+
+    def _reject_cross_origin_mutation(self) -> bool:
+        fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if fetch_site == "cross-site":
+            self._error(
+                HTTPStatus.FORBIDDEN,
+                "cross_origin_forbidden",
+                "cross-site mutation requests are forbidden",
+            )
+            return True
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin:
+            if origin.lower() == "null":
+                self._error(
+                    HTTPStatus.FORBIDDEN,
+                    "cross_origin_forbidden",
+                    "null origin mutation requests are forbidden",
+                )
+                return True
+            parsed_origin = urlsplit(origin)
+            host_header = (self.headers.get("Host") or "").strip()
+            host, port = self.server.server_address[:2]
+            origin_authority = parsed_origin.netloc
+            forwarded_match = False
+            if origin_authority:
+                peer = str(self.client_address[0]) if self.client_address else ""
+                try:
+                    is_loopback_peer = bool(peer) and ipaddress.ip_address(peer).is_loopback
+                except ValueError:
+                    is_loopback_peer = False
+                if is_loopback_peer:
+                    forwarded_host = (
+                        (self.headers.get("X-Forwarded-Host") or "")
+                        .split(",", 1)[0]
+                        .strip()
+                    )
+                    if forwarded_host and origin_authority.casefold() == forwarded_host.casefold():
+                        forwarded_match = True
+            if (
+                not origin_authority
+                or (
+                    fetch_site != "same-origin"
+                    and not forwarded_match
+                    and origin_authority.casefold() != host_header.casefold()
+                    and not _matches_server_authority(
+                        origin_authority,
+                        str(host),
+                        int(port),
+                    )
+                )
+            ):
+                self._error(
+                    HTTPStatus.FORBIDDEN,
+                    "cross_origin_forbidden",
+                    "cross-origin mutation requests are forbidden",
+                )
+                return True
+        return False
+
+    def _reject_cors_simple_content_type(self) -> bool:
+        raw_ct = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if raw_ct in {
+            "text/plain",
+            "application/x-www-form-urlencoded",
+            "multipart/form-data",
+        }:
+            self._error(
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                "unsupported_media_type",
+                "simple cross-origin content types are not allowed",
+            )
+            return True
+        return False
+
+    def do_DELETE(self) -> None:
+        if self._reject_cross_origin_mutation():
+            return
+        if _deployment_active(
+            self.deployment_marker,
+            self.deployment_journal,
+        ):
+            self._error(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                "service_unavailable",
+                "updates are paused during deployment",
+            )
+            return
+        target = urlsplit(self.path)
+        parts = [part for part in target.path.split("/") if part]
+        if (
+            len(parts) == 3
+            and parts[:2] == ["v1", "comparisons"]
+        ):
+            self._delete_comparison(parts=parts, target=target)
+            return
+        if (
+            len(parts) == 3
+            and parts[:2] == ["v1", "recipes"]
+            and not target.query
+        ):
+            self._delete_recipe(parts=parts)
+            return
+        if target.path == "/v1/jobs":
+            self._clear_queued_jobs(target.query)
+            return
+        if len(parts) == 3 and parts[:2] == ["v1", "jobs"]:
+            self._cancel_job(parts[2], target.query)
+            return
+        if (
+            len(parts) == 4
+            and parts[:2] == ["v1", "images"]
+            and parts[3] == "favorite"
+            and not target.query
+        ):
+            self._set_favorite(parts[2], False)
+            return
+        if (
+            len(parts) != 3
+            or parts[:2] != ["v1", "images"]
+            or target.query
+        ):
+            self._error(
+                HTTPStatus.NOT_FOUND,
+                "not_found",
+                "endpoint not found",
+            )
+            return
+        self._delete_image(parts=parts)
+
+    def do_POST(self) -> None:
+        if self._reject_cross_origin_mutation():
+            return
+        if _deployment_active(
+            self.deployment_marker,
+            self.deployment_journal,
+        ):
+            self._error(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                "service_unavailable",
+                "updates are paused during deployment",
+            )
+            return
+        target = urlsplit(self.path)
+        parts = [part for part in target.path.split("/") if part]
+        if target.path in {"/v1/source/pause", "/v1/source/resume"}:
+            if self._reject_cors_simple_content_type():
+                return
+            if target.query:
+                self._error(HTTPStatus.BAD_REQUEST, "invalid_request", "source controls do not accept query parameters")
+                return
+            self.runtime.pause_source(target.path.endswith("/pause"))
+            self._json(HTTPStatus.OK, {"source_paused": self.runtime.source_paused})
+            return
+        if (
+            len(parts) == 4
+            and parts[:2] == ["v1", "images"]
+            and parts[3] == "describe"
+            and self.image_describer is not None
+        ):
+            if self._reject_cors_simple_content_type():
+                return
+            # A stored image carries no request body, so this route
+            # skips the upload machinery below entirely.
+            self._describe_catalog_image(parts[2], target.query)
+            return
+        is_program_preview = target.path == "/v1/program/preview"
+        is_generation_preview = target.path in {"/v1/generation/validate", "/v1/plans/preview", "/v1/program/preview"} and self.submitted_jobs is not None and self.job_config is not None
+        is_jobs = target.path == "/v1/jobs" and self.submitted_jobs is not None
+        is_promote = len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "promote" and self.submitted_jobs is not None and self.job_config is not None
+        is_labels = target.path == "/v1/labels" and self.labels is not None
+        is_bulk_delete = target.path == "/v1/images/delete"
+        is_archive = target.path == "/v1/images/archive"
+        is_recipes = target.path == "/v1/recipes"
+        is_comparisons = (
+            target.path == "/v1/comparisons"
+            and self.submitted_jobs is not None
+            and self.job_config is not None
+        )
+        is_comparison_preview = (
+            target.path == "/v1/comparisons/preview"
+            and self.submitted_jobs is not None
+            and self.job_config is not None
+        )
+        is_description = (
+            target.path == "/v1/images/describe"
+            and self.image_describer is not None
+        )
+        is_edit_reference = target.path == "/v1/edit-references" and self.identity_references is not None
+        is_identity_reference = (
+            target.path == "/v1/identity-references"
+            and self.identity_references is not None
+        )
+        if not (
+            is_jobs
+            or is_promote
+            or is_generation_preview
+            or is_labels
+            or is_description
+            or is_identity_reference
+            or is_edit_reference
+            or is_bulk_delete
+            or is_archive
+            or is_recipes
+            or is_comparisons
+            or is_comparison_preview
+        ):
+            self._method_not_allowed()
+            return
+        if target.query and (not is_edit_reference or set(parse_qs(target.query)) != {"kind"}):
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "this endpoint does not accept these query parameters",
+            )
+            return
+        if self.headers.get("Transfer-Encoding") is not None:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "transfer encoding is not supported",
+            )
+            return
+        content_type = self.headers.get_content_type()
+        supported_content_types = (
+            IMAGE_DESCRIPTION_CONTENT_TYPES
+            if is_description or is_identity_reference or is_edit_reference
+            else {"application/json"}
+        )
+        if content_type not in supported_content_types:
+            self._error(
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                "unsupported_media_type",
+                (
+                    "Content-Type must be image/png, image/jpeg, or "
+                    "image/webp"
+                    if is_description or is_identity_reference or is_edit_reference
+                    else "Content-Type must be application/json"
+                ),
+            )
+            return
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            self._error(
+                HTTPStatus.LENGTH_REQUIRED,
+                "length_required",
+                "Content-Length is required",
+            )
+            return
+        try:
+            length = int(raw_length)
+        except ValueError:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "Content-Length must be an integer",
+            )
+            return
+        if length < 0:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "Content-Length must not be negative",
+            )
+            return
+        max_length = (
+            MAX_IMAGE_DESCRIPTION_BYTES
+            if is_description or is_identity_reference or is_edit_reference
+            else MAX_JOB_REQUEST_BYTES
+        )
+        if length > max_length:
+            self._error(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                "request_too_large",
+                (
+                    (
+                        "image upload"
+                        if is_description or is_identity_reference or is_edit_reference
+                        else "job request"
+                    )
+                    + f" must be at most {max_length} bytes"
+                ),
+            )
+            return
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "request body ended before Content-Length bytes arrived",
+            )
+            return
+        if is_description:
+            self._post_image_description(content_type=content_type, raw=raw)
+            return
+        if is_identity_reference or is_edit_reference:
+            self._post_reference_upload(content_type=content_type, is_edit_reference=is_edit_reference, raw=raw, target=target)
+            return
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+            RecursionError,
+            ValueError,
+        ):
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_json",
+                "request body must be valid UTF-8 JSON",
+            )
+            return
+        if is_promote:
+            self._post_promote(parts=parts, payload=payload)
+            return
+        if is_generation_preview:
+            self._post_generation_preview(is_program_preview=is_program_preview, payload=payload)
+            return
+        if is_bulk_delete:
+            self._post_bulk_delete(payload=payload)
+            return
+        if is_archive:
+            self._post_archive(payload=payload)
+            return
+        if is_recipes:
+            self._post_recipes(payload=payload)
+            return
+        if is_comparison_preview:
+            self._post_comparison_preview(payload=payload)
+            return
+        if is_comparisons:
+            self._post_comparisons(payload=payload)
+            return
+        if is_labels:
+            self._post_labels(payload=payload)
+            return
+        self._post_jobs(payload=payload)
+
+    def do_PUT(self) -> None:
+        if self._reject_cross_origin_mutation():
+            return
+        if _deployment_active(
+            self.deployment_marker,
+            self.deployment_journal,
+        ):
+            self._error(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                "service_unavailable",
+                "updates are paused during deployment",
+            )
+            return
+        target = urlsplit(self.path)
+        parts = [part for part in target.path.split("/") if part]
+        if (
+            len(parts) == 4
+            and parts[:2] == ["v1", "images"]
+            and parts[3] == "favorite"
+            and not target.query
+        ):
+            self._set_favorite(parts[2], True)
+            return
+        is_defaults = target.path == "/v1/defaults"
+        is_recipe = (
+            len(parts) == 3
+            and parts[:2] == ["v1", "recipes"]
+        )
+        is_comparison = (
+            len(parts) == 3
+            and parts[:2] == ["v1", "comparisons"]
+            and self.submitted_jobs is not None
+            and self.job_config is not None
+        )
+        is_comparison_review = (
+            len(parts) == 4
+            and parts[:2] == ["v1", "comparisons"]
+            and parts[3] == "review"
+            and self.submitted_jobs is not None
+            and self.job_config is not None
+        )
+        if not (
+            is_defaults
+            or is_recipe
+            or is_comparison
+            or is_comparison_review
+        ):
+            self._method_not_allowed()
+            return
+        if target.query:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "this endpoint does not accept query parameters",
+            )
+            return
+        if self.headers.get_content_type() != "application/json":
+            self._error(
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                "unsupported_media_type",
+                "Content-Type must be application/json",
+            )
+            return
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            self._error(
+                HTTPStatus.LENGTH_REQUIRED,
+                "length_required",
+                "Content-Length is required",
+            )
+            return
+        try:
+            length = int(raw_length)
+        except ValueError:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "Content-Length must be an integer",
+            )
+            return
+        request_limit = (
+            MAX_COMPARISON_REVIEW_REQUEST_BYTES
+            if is_comparison_review
+            else MAX_JOB_REQUEST_BYTES
+        )
+        if length < 0 or length > request_limit:
+            too_large = length > request_limit
+            self._error(
+                (
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+                    if too_large
+                    else HTTPStatus.BAD_REQUEST
+                ),
+                (
+                    "request_too_large"
+                    if too_large
+                    else "invalid_request"
+                ),
+                "request body has an invalid size",
+            )
+            return
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_request",
+                "request body ended before Content-Length bytes arrived",
+            )
+            return
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (
+            UnicodeDecodeError,
+            json.JSONDecodeError,
+            RecursionError,
+            ValueError,
+        ):
+            self._error(
+                HTTPStatus.BAD_REQUEST,
+                "invalid_json",
+                "request body must be valid UTF-8 JSON",
+            )
+            return
+        if is_comparison_review:
+            self._put_comparison_review(parts=parts, payload=payload)
+            return
+        if is_comparison:
+            self._put_comparison(parts=parts, payload=payload)
+            return
+        self._put_recipe_or_defaults(is_defaults=is_defaults, parts=parts, payload=payload)
+
+    def _method_not_allowed(self) -> None:
+        self._error(
+            HTTPStatus.METHOD_NOT_ALLOWED,
+            "method_not_allowed",
+            "the endpoint does not support this method",
+        )
+
+    def do_PATCH(self) -> None:
+        self._method_not_allowed()
+
+
 class HttpApiServer:
     """Context-managed loopback HTTP server running in a daemon thread."""
 
@@ -2453,9 +3567,12 @@ class HttpApiServer:
         )
         self.config_valid = dict(config_valid or {})
         self._defaults_lock = threading.RLock()
-        self._composer_lock = threading.Lock()
-        self._composer_key: tuple | None = None
-        self._composer_cached: dict[str, Any] | None = None
+        # Late-bound lambdas keep the module-level builders patchable.
+        self._composer_cache = _ModelLibraryCache(lambda cfg: _composer_options(cfg))
+        # Comparison targets validate every checkpoint and LoRA header.
+        self._comparison_options_cache = _ModelLibraryCache(
+            lambda cfg: comparison_options(cfg),
+        )
         self._comparison_delete_lock = threading.Lock()
         if self.job_config is not None:
             self.job_config._generation_defaults_lock = self._defaults_lock
@@ -2539,6 +3656,14 @@ class HttpApiServer:
                     name="thumbnail-backfill",
                     daemon=True,
                 ).start()
+                if self.job_config is not None:
+                    # The first Studio load would otherwise pay for scanning
+                    # and validating the whole model library.
+                    threading.Thread(
+                        target=self._warm_composer_options,
+                        name="composer-options-warm",
+                        daemon=True,
+                    ).start()
         except BaseException:
             self.status.set_observer(None)
             if self.submitted_jobs is not None:
@@ -2665,6 +3790,8 @@ class HttpApiServer:
             "decode_vae_name",
             "extension",
             "negative_prompt",
+            "prompt_style",
+            "prompt_prefix",
             "negative_guidance_strength",
             "negative_guidance_steps",
             "cfg",
@@ -2679,6 +3806,7 @@ class HttpApiServer:
             "restoration_mode",
             "restoration_strength",
             "run_tonal_balance",
+            "vae_degrid",
             "loras",
             "lora_trigger_buckets",
             "enhancement_preset",
@@ -2720,22 +3848,20 @@ class HttpApiServer:
         revision = getattr(resolved, "_generation_recipe_revision", None)
         if revision is not None:
             self.job_config._generation_recipe_revision = revision
-        self.job_config._generation_recipe_uses_random_seed = getattr(
-            resolved,
-            "_generation_recipe_uses_random_seed",
-            False,
-        )
+
+    def _comparison_options_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
+        return self._comparison_options_cache.get(cfg)
+
+    def _warm_composer_options(self) -> None:
+        try:
+            with self._defaults_lock:
+                snapshot = replace(self.job_config, loras=list(self.job_config.loras))
+            self._composer_options_for(snapshot)
+        except Exception:
+            logger.warning("could not pre-build composer options", exc_info=True)
 
     def _composer_options_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
-        signature = _composer_model_signature(cfg.model_root, cfg.seedvr2.model_dir)
-        key = (repr(cfg), signature)
-        with self._composer_lock:
-            if key == self._composer_key and self._composer_cached is not None:
-                return deepcopy(self._composer_cached)
-            options = _composer_options(cfg)
-            self._composer_key = key
-            self._composer_cached = options
-            return deepcopy(options)
+        return self._composer_cache.get(cfg)
 
     def _generation_defaults_payload(self, *, include_options: bool = True) -> dict[str, Any]:
         if self.job_config is None:
@@ -2796,13 +3922,6 @@ class HttpApiServer:
         include_cases: bool,
     ) -> dict[str, Any]:
         payload = deepcopy(run)
-        if not isinstance(payload.get("target_loras"), list):
-            legacy_target = payload.pop("target_lora", None)
-            payload["target_loras"] = (
-                [legacy_target]
-                if isinstance(legacy_target, dict)
-                else []
-            )
         states: list[str] = []
         completed = 0
         for case in payload["cases"]:
@@ -2991,2497 +4110,21 @@ class HttpApiServer:
         self._thread = None
 
     def _handler_type(self) -> type[BaseHTTPRequestHandler]:
-        catalog = self.catalog
-        labels = self.labels
-        favorites = self.favorites
-        runtime = self.status
-        events = self.events
-        recipes = self.recipes
-        comparisons = self.comparisons
-        submitted_jobs = self.submitted_jobs
-        job_config = self.job_config
-        deployment_marker = self.deployment_marker
-        deployment_journal = self.deployment_journal
-        image_describer = self.image_describer
-        identity_references = self.identity_references
-        description_gate = self._description_gate
-        api = self
+        return type("Handler", (ApiRequestHandler,), {"api": self})
 
-        class Handler(BaseHTTPRequestHandler):
-            server_version = "imago"
-            sys_version = ""
 
-            # Keep-alive matters here: a gallery page pulls dozens of
-            # thumbnails, and HTTP/1.0 forced a fresh connection for each one.
-            protocol_version = "HTTP/1.1"
+# Route modules import names defined above, so they load after them.
+from .http_routes.comparisons import ComparisonRoutes  # noqa: E402
+from .http_routes.images import ImageRoutes  # noqa: E402
+from .http_routes.jobs import JobRoutes  # noqa: E402
+from .http_routes.labels import LabelRoutes  # noqa: E402
+from .http_routes.recipes import RecipeRoutes  # noqa: E402
+from .http_routes.references import ReferenceRoutes  # noqa: E402
+from .http_routes.service import ServiceRoutes  # noqa: E402
 
-            def parse_request(self) -> bool:
-                if not super().parse_request():
-                    return False
-                authorities = self.headers.get_all("Host", [])
-                host, port = self.server.server_address[:2]
-                if (
-                    len(authorities) == 1
-                    and _matches_server_authority(
-                        authorities[0],
-                        str(host),
-                        int(port),
-                    )
-                ):
-                    return True
-                self.send_error(
-                    HTTPStatus.MISDIRECTED_REQUEST,
-                    "request authority does not match the local API",
-                )
-                self.close_connection = True
-                return False
 
-            def setup(self) -> None:
-                super().setup()
-                # Headers and small JSON bodies are separate writes. Disabling
-                # Nagle avoids a ~40 ms delayed-ACK stall on reused sockets.
-                self.connection.setsockopt(
-                    socket.IPPROTO_TCP,
-                    socket.TCP_NODELAY,
-                    1,
-                )
-
-            def log_request(
-                self,
-                code: int | str = "-",
-                size: int | str = "-",
-            ) -> None:
-                path = urlsplit(self.path).path
-                quiet_poll = (
-                    code == HTTPStatus.OK
-                    and self.command == "GET"
-                    and path in {"/health", "/v1/status", "/v1/jobs"}
-                )
-                log = logger.debug if quiet_poll else logger.info
-                log(
-                    'HTTP %s - "%s" %s %s',
-                    self.address_string(),
-                    self.requestline,
-                    code,
-                    size,
-                )
-
-            def log_message(self, format: str, *args: object) -> None:
-                logger.info("HTTP %s - %s", self.address_string(), format % args)
-
-            def _headers(
-                self,
-                status: HTTPStatus,
-                content_type: str,
-                length: int,
-                *,
-                cache_control: str = "no-store",
-                disposition: str | None = None,
-                etag: str | None = None,
-                content_encoding: str | None = None,
-                vary: str | None = None,
-            ) -> None:
-                self.send_response(status)
-                if self.close_connection:
-                    # Tell the client too, otherwise it waits for a reply that
-                    # can never arrive on a socket about to be closed.
-                    self.send_header("Connection", "close")
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(length))
-                self.send_header("Cache-Control", cache_control)
-                if etag is not None:
-                    self.send_header("ETag", etag)
-                if content_encoding is not None:
-                    self.send_header("Content-Encoding", content_encoding)
-                if vary is not None:
-                    self.send_header("Vary", vary)
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("X-Frame-Options", "DENY")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.send_header(
-                    "Content-Security-Policy",
-                    "default-src 'self'; "
-                    "img-src 'self' blob: data:; "
-                    "style-src 'self'; "
-                    "script-src 'self'; "
-                    "connect-src 'self'; "
-                    "object-src 'none'; "
-                    "base-uri 'none'; "
-                    "frame-ancestors 'none'; "
-                    "form-action 'none'",
-                )
-                if disposition is not None:
-                    self.send_header("Content-Disposition", disposition)
-                self.end_headers()
-
-            def _json(
-                self,
-                status: HTTPStatus,
-                body: dict[str, Any],
-                *,
-                cache_control: str = "no-store",
-                etag: str | None = None,
-            ) -> None:
-                if etag is not None and self._matches_etag(etag):
-                    self._not_modified(etag, cache_control)
-                    return
-                raw = json.dumps(
-                    body,
-                    allow_nan=False,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ).encode()
-                self._headers(
-                    status, "application/json; charset=utf-8", len(raw),
-                    cache_control=cache_control, etag=etag,
-                )
-                self.wfile.write(raw)
-
-            def _error(
-                self,
-                status: HTTPStatus,
-                code: str,
-                message: str,
-            ) -> None:
-                # A rejected request may still have an unread body sitting in
-                # the socket, which would be parsed as the next request on a
-                # kept-alive connection.
-                if self.command in {"POST", "PUT", "PATCH"}:
-                    self.close_connection = True
-                self._json(
-                    status,
-                    {"error": {"code": code, "message": message}},
-                )
-
-            def _not_modified(
-                self, etag: str, cache_control: str, vary: str | None = None,
-            ) -> None:
-                self.send_response(HTTPStatus.NOT_MODIFIED)
-                self.send_header("ETag", etag)
-                self.send_header("Cache-Control", cache_control)
-                if vary is not None:
-                    self.send_header("Vary", vary)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-
-            def _matches_etag(self, etag: str) -> bool:
-                header = self.headers.get("If-None-Match")
-                if not header:
-                    return False
-                candidates = {
-                    value.strip().removeprefix("W/")
-                    for value in header.split(",")
-                }
-                return etag in candidates or "*" in candidates
-
-            def _stream_events(self, last_event_id: int | None) -> None:
-                """Serve /v1/events as a long-lived text/event-stream."""
-
-                try:
-                    subscription = events.subscribe(last_event_id)
-                except SubscriberLimitError as exc:
-                    self._error(
-                        HTTPStatus.SERVICE_UNAVAILABLE,
-                        "too_many_streams",
-                        str(exc),
-                    )
-                    return
-
-                self.close_connection = True
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", "text/event-stream")
-                self.send_header("Cache-Control", "no-store, no-transform")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("X-Accel-Buffering", "no")
-                self.send_header("Connection", "close")
-                self.end_headers()
-
-                hello: dict[str, Any] = {
-                    "status": runtime.snapshot(),
-                    "last_event_id": subscription.cursor,
-                    "heartbeat_seconds": EVENT_HEARTBEAT_SECONDS,
-                    "resumed": last_event_id is not None,
-                    "replay_complete": subscription.replay_complete,
-                }
-                if submitted_jobs is not None:
-                    try:
-                        hello["counts"] = submitted_jobs.counts()
-                    except Exception:  # pragma: no cover - advisory only
-                        logger.debug("job counts unavailable", exc_info=True)
-                try:
-                    self.wfile.write(f"retry: {EVENT_RETRY_MS}\n\n".encode())
-                    self.wfile.write(
-                        encode_event(Event(subscription.cursor, "hello", hello))
-                    )
-                    while True:
-                        batch = subscription.drain(EVENT_HEARTBEAT_SECONDS)
-                        if batch is None:
-                            break
-                        if not batch:
-                            self.wfile.write(b": keep-alive\n\n")
-                            continue
-                        self.wfile.write(
-                            b"".join(encode_event(item) for item in batch)
-                        )
-                except (BrokenPipeError, ConnectionResetError, TimeoutError):
-                    logger.debug("event stream client disconnected")
-                except OSError as exc:  # pragma: no cover - socket teardown
-                    logger.debug("event stream ended: %s", exc)
-                finally:
-                    subscription.close()
-
-            def _file(
-                self,
-                path: Path,
-                content_type: str,
-                *,
-                disposition: str | None = None,
-                cache_control: str = "no-store",
-                etag: str | None = None,
-                expected_record: ImageRecord | None = None,
-                content_encoding: str | None = None,
-                vary: str | None = None,
-            ) -> None:
-                try:
-                    if (
-                        expected_record is None
-                        and etag is not None
-                        and self._matches_etag(etag)
-                    ):
-                        self._not_modified(etag, cache_control, vary)
-                        return
-                    with path.open("rb") as fh:
-                        stat = os.fstat(fh.fileno())
-                        if expected_record is not None and (
-                            stat.st_dev != expected_record.device
-                            or stat.st_ino != expected_record.inode
-                            or stat.st_size != expected_record.size
-                            or stat.st_mtime_ns != expected_record.mtime_ns
-                            or stat.st_ctime_ns != expected_record.ctime_ns
-                        ):
-                            raise FileNotFoundError(
-                                "image revision changed before it was opened"
-                            )
-                        if etag is not None and self._matches_etag(etag):
-                            self._not_modified(etag, cache_control, vary)
-                            return
-                        self._headers(
-                            HTTPStatus.OK,
-                            content_type,
-                            stat.st_size,
-                            cache_control=cache_control,
-                            disposition=disposition,
-                            etag=etag,
-                            content_encoding=content_encoding,
-                            vary=vary,
-                        )
-                        if self.command != "HEAD":
-                            shutil.copyfileobj(fh, self.wfile)
-                except FileNotFoundError:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "image_not_found",
-                        "image no longer exists",
-                    )
-                except ConnectionError:
-                    # The declared Content-Length can no longer be satisfied,
-                    # so the connection cannot carry another request.
-                    self.close_connection = True
-                    logger.debug(
-                        "HTTP client disconnected while streaming %s",
-                        path,
-                    )
-
-            def _ui(self, request_path: str) -> bool:
-                if request_path == "/":
-                    relative = Path("index.html")
-                elif request_path.startswith("/assets/"):
-                    relative = Path(request_path.removeprefix("/"))
-                elif request_path in {"/favicon.svg", "/site.webmanifest"}:
-                    relative = Path(request_path.removeprefix("/"))
-                else:
-                    return False
-                if (
-                    not relative.parts
-                    or any(
-                        part in {"", ".", ".."} or part.startswith(".")
-                        for part in relative.parts
-                    )
-                ):
-                    return False
-                candidate = (UI_ROOT / relative).resolve()
-                try:
-                    candidate.relative_to(UI_ROOT)
-                except ValueError:
-                    return False
-                if not candidate.is_file() or candidate.is_symlink():
-                    return False
-                content_type = UI_CONTENT_TYPES.get(candidate.suffix.lower())
-                if content_type is None:
-                    return False
-                original_stat = candidate.stat()
-                encodings: dict[str, float] = {}
-                for item in self.headers.get("Accept-Encoding", "").split(","):
-                    coding, *parameters = item.strip().lower().split(";")
-                    coding = coding.strip()
-                    if not coding:
-                        continue
-                    quality = 1.0
-                    for parameter in parameters:
-                        name, separator, value = parameter.strip().partition("=")
-                        if name.strip() == "q" and separator:
-                            try:
-                                quality = float(value)
-                            except ValueError:
-                                quality = 0.0
-                    encodings[coding] = quality if 0 <= quality <= 1 else 0.0
-                identity_quality = encodings.get(
-                    "identity", 0.0 if encodings.get("*") == 0 else 0.001,
-                )
-                choices = [(identity_quality, 0, candidate, None)]
-                for preference, coding, suffix in ((1, "gzip", ".gz"), (2, "br", ".br")):
-                    quality = encodings.get(coding, encodings.get("*", 0.0))
-                    compressed = candidate.with_name(candidate.name + suffix)
-                    if (
-                        quality > 0 and compressed.is_file()
-                        and not compressed.is_symlink()
-                        and compressed.stat().st_mtime_ns >= original_stat.st_mtime_ns
-                    ):
-                        choices.append((quality, preference, compressed, coding))
-                quality, _preference, representation, coding = max(choices)
-                if quality <= 0:
-                    self._error(
-                        HTTPStatus.NOT_ACCEPTABLE, "not_acceptable",
-                        "no acceptable asset encoding is available",
-                    )
-                    return True
-                representation_stat = representation.stat()
-                self._file(
-                    representation,
-                    content_type,
-                    content_encoding=coding,
-                    vary="Accept-Encoding",
-                    etag=(
-                        f'"asset-{representation_stat.st_dev:x}-'
-                        f'{representation_stat.st_ino:x}-'
-                        f'{representation_stat.st_mtime_ns:x}-'
-                        f'{representation_stat.st_ctime_ns:x}-'
-                        f'{representation_stat.st_size:x}-{coding or "identity"}"'
-                    ),
-                    cache_control=(
-                        "public, max-age=31536000, immutable"
-                        if relative.parts[0] == "assets"
-                        else "no-cache"
-                    ),
-                )
-                return True
-
-            @staticmethod
-            def _query(
-                raw_query: str,
-                allowed: set[str],
-            ) -> dict[str, str]:
-                parsed = parse_qs(raw_query, keep_blank_values=True)
-                unknown = set(parsed) - allowed
-                if unknown:
-                    raise InvalidImageRequest(
-                        f"unknown query parameter: {sorted(unknown)[0]}"
-                    )
-                if any(len(values) != 1 for values in parsed.values()):
-                    raise InvalidImageRequest(
-                        "query parameters may be supplied only once"
-                    )
-                return {key: values[0] for key, values in parsed.items()}
-
-            @staticmethod
-            def _flag(value: str | None, name: str) -> bool:
-                """Read a boolean query parameter strictly.
-
-                A typo such as ``?favorite=yes`` silently returning the whole
-                library is worse than a 400, so only the two spellings the
-                interface emits are accepted.
-                """
-                if value is None:
-                    return False
-                if value in {"true", "1"}:
-                    return True
-                if value in {"false", "0", ""}:
-                    return False
-                raise InvalidImageRequest(f"{name} must be true or false")
-
-            def do_GET(self) -> None:
-                target = urlsplit(self.path)
-                parts = [part for part in target.path.split("/") if part]
-                try:
-                    if self._ui(target.path):
-                        return
-                    if target.path == "/health":
-                        if target.query:
-                            raise InvalidImageRequest(
-                                "health does not accept query parameters"
-                            )
-                        snapshot = runtime.snapshot()
-                        status = (
-                            HTTPStatus.OK
-                            if snapshot["ready"]
-                            else HTTPStatus.SERVICE_UNAVAILABLE
-                        )
-                        self._json(
-                            status,
-                            {
-                                "status": (
-                                    "ok"
-                                    if snapshot["ready"]
-                                    else snapshot["state"]
-                                ),
-                                "ready": snapshot["ready"],
-                                **({"readiness_error": snapshot["readiness_error"]}
-                                   if snapshot["readiness_error"] is not None else {}),
-                            },
-                        )
-                        return
-                    if target.path == "/v1/status":
-                        if target.query:
-                            raise InvalidImageRequest(
-                                "status does not accept query parameters"
-                            )
-                        from .backup import storage_status
-                        snapshot = runtime.snapshot()
-                        snapshot["storage"] = storage_status([str(root) for root in catalog.output_roots.values()])
-                        self._json(HTTPStatus.OK, snapshot)
-                        return
-                    if target.path == "/v1/performance":
-                        if target.query:
-                            raise InvalidImageRequest("performance does not accept query parameters")
-                        self._json(HTTPStatus.OK, performance.PERFORMANCE.snapshot())
-                        return
-                    if target.path == "/v1/defaults":
-                        if target.query:
-                            raise InvalidImageRequest(
-                                "defaults does not accept query parameters"
-                            )
-                        if job_config is None:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "not_found",
-                                "endpoint not found",
-                            )
-                            return
-                        with api._defaults_lock:
-                            payload = api._generation_defaults_payload(include_options=False)
-                            snapshot = replace(job_config, loras=list(job_config.loras))
-                        payload["options"] = api._composer_options_for(snapshot)
-                        self._json(HTTPStatus.OK, payload)
-                        return
-                    if target.path == "/v1/models":
-                        if target.query or job_config is None:
-                            self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND, "invalid_request" if target.query else "not_found", "model catalog unavailable")
-                            return
-                        from .backends.registry import descriptor_for
-                        from .bundles import declared_bundles, resolve_bundle
-                        from .loaders import available_generation_models
-                        installed = set(available_generation_models(job_config.model_root))
-                        bundles = {bundle.model: bundle for bundle in declared_bundles()}
-                        for model in installed - bundles.keys():
-                            from .bundles import backend_for_model
-                            backend = backend_for_model(job_config.model_root, model)
-                            bundles[model] = resolve_bundle(job_config, model, backend)
-                        models = []
-                        for model, bundle in sorted(bundles.items()):
-                            descriptor = descriptor_for(bundle.backend)
-                            models.append({**bundle.as_json(job_config.model_root), "selectable": model in installed,
-                                           "tasks": sorted(descriptor.tasks), "edit_modes": list(descriptor.edit_modes),
-                                           "render_stages": list(descriptor.render_stages)})
-                        self._json(HTTPStatus.OK, {"root": job_config.model_root, "models": models})
-                        return
-                    if target.path == "/v1/capabilities":
-                        if target.query or job_config is None:
-                            self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND,
-                                        "invalid_request" if target.query else "not_found", "capabilities unavailable")
-                            return
-                        from .stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS
-                        with api._defaults_lock:
-                            options = api._composer_options_for(job_config)
-                        self._json(HTTPStatus.OK, {"schema": 1, "models": options["model_backends"],
-                            "stages": {key: {"id": spec.stage_id, "revision": spec.revision,
-                                "inputs": [{"name": p.name, "kind": p.kind, "required": p.required} for p in spec.inputs],
-                                "outputs": [{"name": p.name, "kind": p.kind} for p in spec.outputs]}
-                                for key, spec in {**RENDER_SPECS, **FINISH_SPECS, **PRODUCT_SPECS}.items()}})
-                        return
-                    if target.path == "/v1/recipes":
-                        if target.query:
-                            raise InvalidImageRequest(
-                                "recipes does not accept query parameters"
-                            )
-                        self._json(HTTPStatus.OK, recipes.as_json())
-                        return
-                    if target.path == "/v1/comparisons":
-                        if submitted_jobs is None or job_config is None:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "not_found",
-                                "comparison generation is not enabled",
-                            )
-                            return
-                        query = self._query(target.query, {"limit"})
-                        try:
-                            limit = int(query.get("limit", 20))
-                            runs = comparisons.list_recent(limit)
-                            options = comparison_options(job_config)
-                        except (InvalidComparisonRequest, ValueError) as exc:
-                            raise InvalidImageRequest(str(exc)) from exc
-                        except (OSError, sqlite3.DatabaseError):
-                            logger.exception("comparison listing failed")
-                            self._error(
-                                HTTPStatus.INTERNAL_SERVER_ERROR,
-                                "comparison_store_error",
-                                "comparison history is unavailable",
-                            )
-                            return
-                        self._json(
-                            HTTPStatus.OK,
-                            {
-                                "options": options,
-                                "runs": [
-                                    api._comparison_run_payload(
-                                        run,
-                                        include_cases=False,
-                                    )
-                                    for run in runs
-                                ],
-                            },
-                        )
-                        return
-                    if (
-                        len(parts) == 4
-                        and parts[:2] == ["v1", "comparisons"]
-                        and parts[3] == "export"
-                    ):
-                        if submitted_jobs is None or job_config is None:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "not_found",
-                                "comparison generation is not enabled",
-                            )
-                            return
-                        query = self._query(target.query, {"format"})
-                        export_format = query.get("format")
-                        if export_format not in {"json", "markdown"}:
-                            raise InvalidImageRequest(
-                                "comparison export format must be json or "
-                                "markdown"
-                            )
-                        try:
-                            run = comparisons.get(parts[2])
-                            payload = api._comparison_run_payload(
-                                run,
-                                include_cases=True,
-                            )
-                        except ComparisonNotFoundError as exc:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "comparison_not_found",
-                                str(exc.args[0]),
-                            )
-                            return
-                        except (OSError, sqlite3.DatabaseError):
-                            logger.exception("comparison export failed")
-                            self._error(
-                                HTTPStatus.INTERNAL_SERVER_ERROR,
-                                "comparison_store_error",
-                                "comparison export is unavailable",
-                            )
-                            return
-                        review = payload.pop("review")
-                        payload.pop("review_summary", None)
-                        if export_format == "json":
-                            raw = json.dumps(
-                                comparison_export_json(payload, review),
-                                allow_nan=False,
-                                ensure_ascii=False,
-                                indent=2,
-                            ).encode()
-                            content_type = "application/json; charset=utf-8"
-                            extension = "json"
-                        else:
-                            raw = comparison_export_markdown(
-                                payload,
-                                review,
-                            ).encode()
-                            content_type = "text/markdown; charset=utf-8"
-                            extension = "md"
-                        self._headers(
-                            HTTPStatus.OK,
-                            content_type,
-                            len(raw),
-                            disposition=(
-                                "attachment; filename="
-                                f'"comparison-{parts[2]}.{extension}"'
-                            ),
-                        )
-                        self.wfile.write(raw)
-                        return
-                    if (
-                        len(parts) == 3
-                        and parts[:2] == ["v1", "comparisons"]
-                    ):
-                        if target.query:
-                            raise InvalidImageRequest(
-                                "comparison detail does not accept query parameters"
-                            )
-                        if submitted_jobs is None or job_config is None:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "not_found",
-                                "comparison generation is not enabled",
-                            )
-                            return
-                        try:
-                            run = comparisons.get(parts[2])
-                        except ComparisonNotFoundError as exc:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "comparison_not_found",
-                                str(exc.args[0]),
-                            )
-                            return
-                        except (OSError, sqlite3.DatabaseError):
-                            logger.exception("comparison lookup failed")
-                            self._error(
-                                HTTPStatus.INTERNAL_SERVER_ERROR,
-                                "comparison_store_error",
-                                "comparison history is unavailable",
-                            )
-                            return
-                        self._json(
-                            HTTPStatus.OK,
-                            {
-                                "run": api._comparison_run_payload(
-                                    run,
-                                    include_cases=True,
-                                )
-                            },
-                        )
-                        return
-                    if target.path == "/v1/identity-references":
-                        if identity_references is None:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "not_found",
-                                "endpoint not found",
-                            )
-                            return
-                        if target.query:
-                            raise InvalidImageRequest(
-                                "identity references does not accept query parameters"
-                            )
-                        self._json(
-                            HTTPStatus.OK,
-                            {
-                                "references": [
-                                    reference.as_json()
-                                    for reference
-                                    in identity_references.list_recent()
-                                ],
-                            },
-                        )
-                        return
-                    if target.path == "/v1/events":
-                        query = self._query(target.query, {"last_event_id"})
-                        raw_cursor = self.headers.get(
-                            "Last-Event-ID"
-                        ) or query.get("last_event_id")
-                        cursor: int | None = None
-                        if raw_cursor:
-                            try:
-                                cursor = int(raw_cursor)
-                            except ValueError as exc:
-                                raise InvalidImageRequest(
-                                    "last_event_id must be an integer"
-                                ) from exc
-                            if cursor < 0:
-                                raise InvalidImageRequest(
-                                    "last_event_id must not be negative"
-                                )
-                        self._stream_events(cursor)
-                        return
-                    if (
-                        len(parts) == 4
-                        and parts[:2] == ["v1", "identity-references"]
-                        and parts[3] == "thumbnail"
-                    ):
-                        if identity_references is None or target.query:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "not_found",
-                                "identity reference not found",
-                            )
-                            return
-                        try:
-                            path = identity_references.thumbnail(parts[2])
-                        except InvalidIdentityReference:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "identity_reference_not_found",
-                                "identity reference not found",
-                            )
-                            return
-                        self._file(
-                            path,
-                            "image/webp",
-                            cache_control=(
-                                "private, max-age=31536000, immutable"
-                            ),
-                            etag=f'"{parts[2]}-thumbnail"',
-                        )
-                        return
-                    if (
-                        len(parts) == 3
-                        and parts[:2] == ["v1", "identity-references"]
-                    ):
-                        if identity_references is None or target.query:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "not_found",
-                                "identity reference not found",
-                            )
-                            return
-                        try:
-                            path = identity_references.resolve(parts[2])
-                        except InvalidIdentityReference:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "identity_reference_not_found",
-                                "identity reference not found",
-                            )
-                            return
-                        self._file(
-                            path,
-                            "image/png",
-                            cache_control="private, max-age=31536000, immutable",
-                            etag=f'"{parts[2]}"',
-                        )
-                        return
-                    if target.path == "/v1/jobs":
-                        if submitted_jobs is None:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "not_found",
-                                "endpoint not found",
-                            )
-                            return
-                        query = self._query(
-                            target.query,
-                            {"limit", "cursor"},
-                        )
-                        try:
-                            limit = int(
-                                query.get("limit", DEFAULT_PAGE_SIZE)
-                            )
-                        except ValueError as exc:
-                            raise InvalidImageRequest(
-                                "limit must be an integer"
-                            ) from exc
-                        try:
-                            jobs, next_cursor = submitted_jobs.list_recent(
-                                limit=limit,
-                                cursor=query.get("cursor"),
-                            )
-                        except InvalidJobRequest as exc:
-                            raise InvalidImageRequest(str(exc)) from exc
-                        self._json(
-                            HTTPStatus.OK,
-                            {
-                                "jobs": [job.as_json() for job in jobs],
-                                "counts": submitted_jobs.counts(),
-                                "next_cursor": next_cursor,
-                            },
-                        )
-                        return
-                    if len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "program":
-                        if target.query or submitted_jobs is None or job_config is None:
-                            self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND, "invalid_request" if target.query else "not_found", "job program unavailable")
-                            return
-                        from .planning import resolve_execution_plan
-                        job = submitted_jobs.get(parts[2])
-                        if job.config_snapshot is None:
-                            self._error(HTTPStatus.NOT_FOUND, "not_found", "job program unavailable")
-                            return
-                        self._json(HTTPStatus.OK, {"program": resolve_execution_plan(job.render_config(job_config)).as_json()})
-                        return
-                    if len(parts) == 3 and parts[:2] == ["v1", "jobs"]:
-                        if target.query:
-                            raise InvalidImageRequest(
-                                "job status does not accept query parameters"
-                            )
-                        if submitted_jobs is None:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "not_found",
-                                "endpoint not found",
-                            )
-                            return
-                        self._json(
-                            HTTPStatus.OK,
-                            {"job": submitted_jobs.get(parts[2]).as_json()},
-                        )
-                        return
-                    if target.path in ("/v1/labels", "/v1/labels/batch"):
-                        if labels is None:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "not_found",
-                                "labelling is not enabled",
-                            )
-                            return
-                        recorded = labels.all()
-                        if target.path == "/v1/labels":
-                            if target.query:
-                                raise InvalidLabelRequest(
-                                    "labels does not accept query parameters"
-                                )
-                            self._json(
-                                HTTPStatus.OK,
-                                {
-                                    "labels": [
-                                        label.as_json()
-                                        for label in sorted(
-                                            recorded.values(),
-                                            key=lambda item: item.path,
-                                        )
-                                    ],
-                                    "summary": labels.summary(),
-                                },
-                            )
-                            return
-                        query = self._query(
-                            target.query,
-                            {"size", "include_labelled"},
-                        )
-                        try:
-                            size = int(query.get("size", DEFAULT_BATCH_SIZE))
-                        except ValueError as exc:
-                            raise InvalidLabelRequest(
-                                "size must be an integer"
-                            ) from exc
-                        include = query.get("include_labelled") == "true"
-                        records = catalog.snapshot()
-                        batch = select_batch(
-                            records,
-                            recorded,
-                            size=size,
-                            include_labelled=include,
-                        )
-                        remaining = sum(
-                            1
-                            for record in records
-                            if record.relative_path not in recorded
-                        )
-                        self._json(
-                            HTTPStatus.OK,
-                            {
-                                "images": [
-                                    dict(
-                                        record.as_json(),
-                                        verdict=(
-                                            recorded[record.relative_path].verdict
-                                            if record.relative_path in recorded
-                                            else None
-                                        ),
-                                    )
-                                    for record in batch
-                                ],
-                                "remaining": remaining,
-                                "total": len(records),
-                                "summary": labels.summary(),
-                            },
-                        )
-                        return
-                    if target.path == "/v1/images":
-                        query = self._query(
-                            target.query,
-                            {"limit", "cursor", "q", "origin", "favorite"},
-                        )
-                        try:
-                            limit = int(query.get("limit", DEFAULT_PAGE_SIZE))
-                        except ValueError as exc:
-                            raise InvalidImageRequest(
-                                "limit must be an integer"
-                            ) from exc
-                        favorite_ids = favorites.ids()
-                        records, next_cursor, total = catalog.search(
-                            limit=limit,
-                            cursor=query.get("cursor"),
-                            query=query.get("q"),
-                            origin=query.get("origin"),
-                            favorites=(
-                                favorite_ids
-                                if self._flag(query.get("favorite"), "favorite")
-                                else None
-                            ),
-                        )
-                        self._json(
-                            HTTPStatus.OK,
-                            {
-                                "images": [
-                                    record.as_json(
-                                        favorite=(
-                                            record.image_id in favorite_ids
-                                        )
-                                    )
-                                    for record in records
-                                ],
-                                "next_cursor": next_cursor,
-                                "total": total,
-                                "favorites": len(favorite_ids),
-                            },
-                        )
-                        return
-                    if target.path == "/v1/images/resolve":
-                        query = self._query(target.query, {"path"})
-                        output_path = query.get("path")
-                        if not output_path:
-                            raise InvalidImageRequest(
-                                "path query parameter is required"
-                            )
-                        resolved = catalog.resolve_output_path(output_path)
-                        self._json(
-                            HTTPStatus.OK,
-                            {
-                                "image": resolved.as_json(
-                                    favorite=favorites.contains(
-                                        resolved.image_id
-                                    )
-                                )
-                            },
-                        )
-                        return
-                    if len(parts) >= 3 and parts[:2] == ["v1", "images"]:
-                        image_id = parts[2]
-                        if len(parts) == 3:
-                            query = self._query(target.query, {"rev"})
-                            record = catalog.get(image_id)
-                            requested_revision = query.get("rev")
-                            if (
-                                requested_revision is not None
-                                and requested_revision != record.revision
-                            ):
-                                raise ImageNotFoundError(
-                                    "image revision no longer exists: "
-                                    f"{image_id}"
-                                )
-                            media_type = {
-                                "PNG": "image/png",
-                                "JPEG": "image/jpeg",
-                                "WEBP": "image/webp",
-                            }[record.image_format]
-                            disposition = (
-                                "inline; filename*=UTF-8''"
-                                + quote(record.path.name, safe="")
-                            )
-                            self._file(
-                                record.path,
-                                media_type,
-                                disposition=disposition,
-                                cache_control=(
-                                    IMAGE_CACHE_CONTROL
-                                    if requested_revision is not None
-                                    else "private, no-cache"
-                                ),
-                                etag=f'"{record.image_id}-{record.revision}"',
-                                expected_record=record,
-                            )
-                            return
-                        if len(parts) == 4 and parts[3] == "thumbnail":
-                            # Versioned URLs can be cached immutably; reject an
-                            # old token rather than serving new bytes under it.
-                            query = self._query(
-                                target.query,
-                                {"max_side", "rev"},
-                            )
-                            try:
-                                max_side = int(
-                                    query.get(
-                                        "max_side",
-                                        DEFAULT_THUMBNAIL_SIDE,
-                                    )
-                                )
-                            except ValueError as exc:
-                                raise InvalidImageRequest(
-                                    "max_side must be an integer"
-                                ) from exc
-                            record = catalog.get(image_id)
-                            requested_revision = query.get("rev")
-                            if (
-                                requested_revision is not None
-                                and requested_revision != record.revision
-                            ):
-                                raise ImageNotFoundError(
-                                    "image revision no longer exists: "
-                                    f"{image_id}"
-                                )
-                            etag = (
-                                f'"{record.image_id}-{record.revision}'
-                                f'-{max_side}"'
-                            )
-                            cache_control = (
-                                THUMBNAIL_CACHE_CONTROL
-                                if requested_revision is not None
-                                else "private, no-cache"
-                            )
-                            if self._matches_etag(etag):
-                                self._not_modified(
-                                    etag,
-                                    cache_control,
-                                )
-                                return
-                            self._file(
-                                catalog.thumbnail(
-                                    image_id,
-                                    max_side,
-                                    expected_revision=record.revision,
-                                ),
-                                "image/webp",
-                                cache_control=cache_control,
-                                etag=etag,
-                            )
-                            return
-                        if len(parts) == 4 and parts[3] == "generation-data":
-                            if target.query:
-                                raise InvalidImageRequest(
-                                    "generation-data does not accept query parameters"
-                                )
-                            record = catalog.get(image_id)
-                            self._json(
-                                HTTPStatus.OK,
-                                catalog.generation_data(
-                                    image_id, expected_revision=record.revision,
-                                ),
-                                cache_control="private, no-cache",
-                                etag=f'"generation-{image_id}-{record.revision}"',
-                            )
-                            return
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "not_found",
-                        "endpoint not found",
-                    )
-                except ImageNotFoundError as exc:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "image_not_found",
-                        str(exc),
-                    )
-                except JobNotFoundError as exc:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "job_not_found",
-                        str(exc),
-                    )
-                except GenerationDataNotFoundError:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "generation_data_not_found",
-                        "image has no embedded imago generation data",
-                    )
-                except InvalidLabelRequest as exc:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        str(exc),
-                    )
-                except InvalidImageRequest as exc:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        str(exc),
-                    )
-                except InvalidGenerationDataError as exc:
-                    self._error(
-                        HTTPStatus.UNPROCESSABLE_ENTITY,
-                        "invalid_generation_data",
-                        str(exc),
-                    )
-                except FileNotFoundError:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "image_not_found",
-                        "image no longer exists",
-                    )
-                except OSError as exc:
-                    logger.exception("image API request failed")
-                    self._error(
-                        HTTPStatus.INTERNAL_SERVER_ERROR,
-                        "io_error",
-                        str(exc),
-                    )
-                except (sqlite3.DatabaseError, SubmittedJobSchemaError):
-                    logger.exception("submitted-job status request failed")
-                    self._error(
-                        HTTPStatus.INTERNAL_SERVER_ERROR,
-                        "job_store_error",
-                        "submitted-job state is unavailable",
-                    )
-
-            def _cancel_job(self, job_id: str, raw_query: str) -> None:
-                if submitted_jobs is None:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "not_found",
-                        "endpoint not found",
-                    )
-                    return
-                if raw_query:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        "job cancellation does not accept query parameters",
-                    )
-                    return
-                try:
-                    job = submitted_jobs.get(job_id)
-                    if job.state == "running":
-                        if not runtime.request_cancel(job_id):
-                            self._error(HTTPStatus.CONFLICT, "job_not_cancellable", "job is not active in this worker")
-                            return
-                        if not submitted_jobs.request_cancel(job_id):
-                            runtime.clear_cancel(job_id)
-                            self._error(HTTPStatus.CONFLICT, "job_not_cancellable", "job is not active in this worker")
-                            return
-                        self._json(HTTPStatus.ACCEPTED, {"cancelling": True})
-                        return
-                    submitted_jobs.cancel(job_id)
-                except JobNotFoundError as exc:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "job_not_found",
-                        str(exc),
-                    )
-                    return
-                except JobNotCancellableError as exc:
-                    self._error(
-                        HTTPStatus.CONFLICT,
-                        "job_not_cancellable",
-                        str(exc),
-                    )
-                    return
-                self._headers(HTTPStatus.NO_CONTENT, "application/json", 0)
-
-            def _clear_queued_jobs(self, raw_query: str) -> None:
-                if submitted_jobs is None:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "not_found",
-                        "endpoint not found",
-                    )
-                    return
-                try:
-                    query = self._query(raw_query, {"state"})
-                except InvalidImageRequest as exc:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        str(exc),
-                    )
-                    return
-                # Clearing the backlog is destructive, so the caller has to
-                # name the state it means to drop instead of relying on a
-                # bare DELETE on the collection.
-                if query.get("state") != "queued":
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        "clearing jobs requires state=queued",
-                    )
-                    return
-                cancelled = submitted_jobs.cancel_queued_jobs()
-                cleared = len(cancelled)
-                counts = submitted_jobs.counts()
-                if cleared:
-                    comparison_ids = sorted(
-                        {
-                            run_id
-                            for job in cancelled
-                            if (
-                                run_id := comparison_run_id_from_subdir(
-                                    job.output_subdir
-                                )
-                            )
-                            is not None
-                        }
-                    )
-                    events.publish(
-                        "jobs",
-                        {
-                            "event": "cleared",
-                            "cleared": cleared,
-                            "counts": counts,
-                            "comparison_ids": comparison_ids,
-                        },
-                    )
-                    api._prune_comparison_runs()
-                self._json(
-                    HTTPStatus.OK,
-                    {"cleared": cleared, "counts": counts},
-                )
-
-            def _reject_cross_origin_mutation(self) -> bool:
-                fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
-                if fetch_site == "cross-site":
-                    self._error(
-                        HTTPStatus.FORBIDDEN,
-                        "cross_origin_forbidden",
-                        "cross-site mutation requests are forbidden",
-                    )
-                    return True
-                origin = (self.headers.get("Origin") or "").strip()
-                if origin:
-                    if origin.lower() == "null":
-                        self._error(
-                            HTTPStatus.FORBIDDEN,
-                            "cross_origin_forbidden",
-                            "null origin mutation requests are forbidden",
-                        )
-                        return True
-                    parsed_origin = urlsplit(origin)
-                    host_header = (self.headers.get("Host") or "").strip()
-                    host, port = self.server.server_address[:2]
-                    origin_authority = parsed_origin.netloc
-                    forwarded_match = False
-                    if origin_authority:
-                        peer = str(self.client_address[0]) if self.client_address else ""
-                        try:
-                            is_loopback_peer = bool(peer) and ipaddress.ip_address(peer).is_loopback
-                        except ValueError:
-                            is_loopback_peer = False
-                        if is_loopback_peer:
-                            forwarded_host = (
-                                (self.headers.get("X-Forwarded-Host") or "")
-                                .split(",", 1)[0]
-                                .strip()
-                            )
-                            if forwarded_host and origin_authority.casefold() == forwarded_host.casefold():
-                                forwarded_match = True
-                    if (
-                        not origin_authority
-                        or (
-                            fetch_site != "same-origin"
-                            and not forwarded_match
-                            and origin_authority.casefold() != host_header.casefold()
-                            and not _matches_server_authority(
-                                origin_authority,
-                                str(host),
-                                int(port),
-                            )
-                        )
-                    ):
-                        self._error(
-                            HTTPStatus.FORBIDDEN,
-                            "cross_origin_forbidden",
-                            "cross-origin mutation requests are forbidden",
-                        )
-                        return True
-                return False
-
-            def _reject_cors_simple_content_type(self) -> bool:
-                raw_ct = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
-                if raw_ct in {
-                    "text/plain",
-                    "application/x-www-form-urlencoded",
-                    "multipart/form-data",
-                }:
-                    self._error(
-                        HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
-                        "unsupported_media_type",
-                        "simple cross-origin content types are not allowed",
-                    )
-                    return True
-                return False
-
-            def do_DELETE(self) -> None:
-                if self._reject_cross_origin_mutation():
-                    return
-                if _deployment_active(
-                    deployment_marker,
-                    deployment_journal,
-                ):
-                    self._error(
-                        HTTPStatus.SERVICE_UNAVAILABLE,
-                        "service_unavailable",
-                        "updates are paused during deployment",
-                    )
-                    return
-                target = urlsplit(self.path)
-                parts = [part for part in target.path.split("/") if part]
-                if (
-                    len(parts) == 3
-                    and parts[:2] == ["v1", "comparisons"]
-                ):
-                    if target.query:
-                        self._error(
-                            HTTPStatus.BAD_REQUEST,
-                            "invalid_request",
-                            "comparison deletion does not accept query parameters",
-                        )
-                        return
-                    if submitted_jobs is None or job_config is None:
-                        self._error(
-                            HTTPStatus.NOT_FOUND,
-                            "not_found",
-                            "comparison generation is not enabled",
-                        )
-                        return
-                    with api._comparison_delete_lock:
-                        try:
-                            run = comparisons.get(parts[2])
-                        except ComparisonNotFoundError as exc:
-                            self._error(
-                                HTTPStatus.NOT_FOUND,
-                                "comparison_not_found",
-                                str(exc.args[0]),
-                            )
-                            return
-                        try:
-                            active = []
-                            for case in run["cases"]:
-                                for variant in case["variants"]:
-                                    job_id = variant.get("job_id")
-                                    if not isinstance(job_id, str):
-                                        continue
-                                    try:
-                                        job = submitted_jobs.get(job_id)
-                                    except JobNotFoundError:
-                                        continue
-                                    if job.state in {"queued", "running"}:
-                                        active.append(job_id)
-                            if active:
-                                self._error(
-                                    HTTPStatus.CONFLICT,
-                                    "comparison_active",
-                                    "an active comparison cannot be deleted",
-                                )
-                                return
-                            api._delete_comparison_output(parts[2])
-                            comparisons.delete(parts[2])
-                            catalog.invalidate()
-                        except (OSError, sqlite3.DatabaseError):
-                            logger.exception("comparison deletion failed")
-                            self._error(
-                                HTTPStatus.INTERNAL_SERVER_ERROR,
-                                "comparison_store_error",
-                                "comparison could not be deleted",
-                            )
-                            return
-                    self._headers(
-                        HTTPStatus.NO_CONTENT,
-                        "application/json",
-                        0,
-                    )
-                    return
-                if (
-                    len(parts) == 3
-                    and parts[:2] == ["v1", "recipes"]
-                    and not target.query
-                ):
-                    try:
-                        recipes.delete(parts[2])
-                    except ProtectedRecipeError as exc:
-                        self._error(
-                            HTTPStatus.CONFLICT,
-                            "protected_recipe",
-                            str(exc),
-                        )
-                        return
-                    except RecipeNotFoundError:
-                        self._error(
-                            HTTPStatus.NOT_FOUND,
-                            "recipe_not_found",
-                            "recipe not found",
-                        )
-                        return
-                    except OSError:
-                        logger.exception("recipe deletion failed")
-                        self._error(
-                            HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "recipe_store_error",
-                            "recipes are unavailable",
-                        )
-                        return
-                    self._headers(
-                        HTTPStatus.NO_CONTENT,
-                        "application/json",
-                        0,
-                    )
-                    return
-                if target.path == "/v1/jobs":
-                    self._clear_queued_jobs(target.query)
-                    return
-                if len(parts) == 3 and parts[:2] == ["v1", "jobs"]:
-                    self._cancel_job(parts[2], target.query)
-                    return
-                if (
-                    len(parts) == 4
-                    and parts[:2] == ["v1", "images"]
-                    and parts[3] == "favorite"
-                    and not target.query
-                ):
-                    self._set_favorite(parts[2], False)
-                    return
-                if (
-                    len(parts) != 3
-                    or parts[:2] != ["v1", "images"]
-                    or target.query
-                ):
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "not_found",
-                        "endpoint not found",
-                    )
-                    return
-                try:
-                    record = catalog.delete(parts[2])
-                    favorites.remove(record.image_id)
-                    events.publish(
-                        "images",
-                        {
-                            "outputs": [],
-                            "count": 0,
-                            "deleted": [record.image_id],
-                        },
-                    )
-                    self._headers(
-                        HTTPStatus.NO_CONTENT,
-                        "application/json",
-                        0,
-                    )
-                except ImageNotFoundError as exc:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "image_not_found",
-                        str(exc),
-                    )
-                except OSError as exc:
-                    logger.exception("image deletion failed")
-                    self._error(
-                        HTTPStatus.INTERNAL_SERVER_ERROR,
-                        "io_error",
-                        str(exc),
-                    )
-
-            def do_POST(self) -> None:
-                if self._reject_cross_origin_mutation():
-                    return
-                if _deployment_active(
-                    deployment_marker,
-                    deployment_journal,
-                ):
-                    self._error(
-                        HTTPStatus.SERVICE_UNAVAILABLE,
-                        "service_unavailable",
-                        "updates are paused during deployment",
-                    )
-                    return
-                target = urlsplit(self.path)
-                parts = [part for part in target.path.split("/") if part]
-                if target.path in {"/v1/source/pause", "/v1/source/resume"}:
-                    if self._reject_cors_simple_content_type():
-                        return
-                    if target.query:
-                        self._error(HTTPStatus.BAD_REQUEST, "invalid_request", "source controls do not accept query parameters")
-                        return
-                    runtime.pause_source(target.path.endswith("/pause"))
-                    self._json(HTTPStatus.OK, {"source_paused": runtime.source_paused})
-                    return
-                if (
-                    len(parts) == 4
-                    and parts[:2] == ["v1", "images"]
-                    and parts[3] == "describe"
-                    and image_describer is not None
-                ):
-                    if self._reject_cors_simple_content_type():
-                        return
-                    # A stored image carries no request body, so this route
-                    # skips the upload machinery below entirely.
-                    self._describe_catalog_image(parts[2], target.query)
-                    return
-                is_program_preview = target.path == "/v1/program/preview"
-                is_generation_preview = target.path in {"/v1/generation/validate", "/v1/plans/preview", "/v1/program/preview"} and submitted_jobs is not None and job_config is not None
-                is_jobs = target.path == "/v1/jobs" and submitted_jobs is not None
-                is_promote = len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "promote" and submitted_jobs is not None and job_config is not None
-                is_labels = target.path == "/v1/labels" and labels is not None
-                is_bulk_delete = target.path == "/v1/images/delete"
-                is_archive = target.path == "/v1/images/archive"
-                is_recipes = target.path == "/v1/recipes"
-                is_comparisons = (
-                    target.path == "/v1/comparisons"
-                    and submitted_jobs is not None
-                    and job_config is not None
-                )
-                is_comparison_preview = (
-                    target.path == "/v1/comparisons/preview"
-                    and submitted_jobs is not None
-                    and job_config is not None
-                )
-                is_description = (
-                    target.path == "/v1/images/describe"
-                    and image_describer is not None
-                )
-                is_edit_reference = target.path == "/v1/edit-references" and identity_references is not None
-                is_identity_reference = (
-                    target.path == "/v1/identity-references"
-                    and identity_references is not None
-                )
-                if not (
-                    is_jobs
-                    or is_promote
-                    or is_generation_preview
-                    or is_labels
-                    or is_description
-                    or is_identity_reference
-                    or is_edit_reference
-                    or is_bulk_delete
-                    or is_archive
-                    or is_recipes
-                    or is_comparisons
-                    or is_comparison_preview
-                ):
-                    self._method_not_allowed()
-                    return
-                if target.query and (not is_edit_reference or set(parse_qs(target.query)) != {"kind"}):
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        "this endpoint does not accept these query parameters",
-                    )
-                    return
-                if self.headers.get("Transfer-Encoding") is not None:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        "transfer encoding is not supported",
-                    )
-                    return
-                content_type = self.headers.get_content_type()
-                supported_content_types = (
-                    IMAGE_DESCRIPTION_CONTENT_TYPES
-                    if is_description or is_identity_reference or is_edit_reference
-                    else {"application/json"}
-                )
-                if content_type not in supported_content_types:
-                    self._error(
-                        HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
-                        "unsupported_media_type",
-                        (
-                            "Content-Type must be image/png, image/jpeg, or "
-                            "image/webp"
-                            if is_description or is_identity_reference or is_edit_reference
-                            else "Content-Type must be application/json"
-                        ),
-                    )
-                    return
-                raw_length = self.headers.get("Content-Length")
-                if raw_length is None:
-                    self._error(
-                        HTTPStatus.LENGTH_REQUIRED,
-                        "length_required",
-                        "Content-Length is required",
-                    )
-                    return
-                try:
-                    length = int(raw_length)
-                except ValueError:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        "Content-Length must be an integer",
-                    )
-                    return
-                if length < 0:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        "Content-Length must not be negative",
-                    )
-                    return
-                max_length = (
-                    MAX_IMAGE_DESCRIPTION_BYTES
-                    if is_description or is_identity_reference or is_edit_reference
-                    else MAX_JOB_REQUEST_BYTES
-                )
-                if length > max_length:
-                    self._error(
-                        HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
-                        "request_too_large",
-                        (
-                            (
-                                "image upload"
-                                if is_description or is_identity_reference or is_edit_reference
-                                else "job request"
-                            )
-                            + f" must be at most {max_length} bytes"
-                        ),
-                    )
-                    return
-                raw = self.rfile.read(length)
-                if len(raw) != length:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        "request body ended before Content-Length bytes arrived",
-                    )
-                    return
-                if is_description:
-                    if not description_gate.acquire(blocking=False):
-                        self._error(
-                            HTTPStatus.CONFLICT,
-                            "description_busy",
-                            "another image description is already running",
-                        )
-                        return
-                    try:
-                        result = image_describer(raw, content_type)
-                    except InvalidImageDescription as exc:
-                        self._error(
-                            HTTPStatus.BAD_REQUEST,
-                            "invalid_image",
-                            str(exc),
-                        )
-                        return
-                    except Exception:
-                        logger.exception("image description failed")
-                        self._error(
-                            HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "description_failed",
-                            "Qwen could not describe the image",
-                        )
-                        return
-                    finally:
-                        description_gate.release()
-                    self._json(HTTPStatus.OK, result.as_json())
-                    return
-                if is_identity_reference or is_edit_reference:
-                    try:
-                        if is_edit_reference:
-                            kind = parse_qs(target.query).get("kind", ["source"])
-                            if len(kind) != 1 or kind[0] not in {"source", "mask"}:
-                                raise InvalidIdentityReference("edit upload kind must be source or mask")
-                            reference = identity_references.put_edit(raw, content_type, kind[0])
-                        else:
-                            reference = identity_references.put(raw, content_type)
-                    except InvalidIdentityReference as exc:
-                        self._error(
-                            HTTPStatus.BAD_REQUEST,
-                            "invalid_identity_reference",
-                            str(exc),
-                        )
-                        return
-                    except OSError:
-                        logger.exception("identity reference storage failed")
-                        self._error(
-                            HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "identity_reference_store_error",
-                            "identity reference storage is unavailable",
-                        )
-                        return
-                    self._json(
-                        HTTPStatus.CREATED,
-                        {"reference": reference.as_json()},
-                    )
-                    return
-                try:
-                    payload = json.loads(raw.decode("utf-8"))
-                except (
-                    UnicodeDecodeError,
-                    json.JSONDecodeError,
-                    RecursionError,
-                    ValueError,
-                ):
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_json",
-                        "request body must be valid UTF-8 JSON",
-                    )
-                    return
-                if is_promote:
-                    try:
-                        if not isinstance(payload, dict) or set(payload) - {"enhancement"}:
-                            raise InvalidJobRequest("promotion accepts only enhancement")
-                        original = submitted_jobs.get(parts[2])
-                        if not original.config_snapshot or not original.config_snapshot.get("draft") or original.state != "succeeded":
-                            raise InvalidJobRequest("promotion requires a succeeded draft job")
-                        request = {"prompt": original.prompt, "promote": original.job_id,
-                                   "params": {"seed": original.config_snapshot["seed"]}}
-                        if "enhancement" in payload:
-                            request["enhancement"] = payload["enhancement"]
-                        with api._defaults_lock:
-                            output = recipes.default_output()
-                            job = submitted_jobs.submit(
-                                request,
-                                job_config,
-                                default_output=(
-                                    output["subdir"],
-                                    output.get("format"),
-                                ),
-                            )
-                    except JobNotFoundError:
-                        self._error(HTTPStatus.NOT_FOUND, "job_not_found", "submitted job not found")
-                        return
-                    except InvalidJobRequest as exc:
-                        self._error(HTTPStatus.BAD_REQUEST, "invalid_job", str(exc))
-                        return
-                    self._json(HTTPStatus.ACCEPTED, {"job": job.as_json()})
-                    return
-                if is_generation_preview:
-                    try:
-                        if not isinstance(payload, dict):
-                            raise InvalidJobRequest("request body must be a JSON object")
-                        with api._defaults_lock:
-                            output = recipes.default_output()
-                            if is_program_preview and not payload.get("prompt"):
-                                payload = {**payload, "prompt": "program preview"}
-                            preview = submitted_jobs.preview(
-                                payload, job_config,
-                                identity_references.resolve if identity_references is not None else None,
-                                (output.get("subdir", ""), output.get("format")),
-                            )
-                    except InvalidJobRequest as exc:
-                        self._error(HTTPStatus.BAD_REQUEST, "invalid_job", str(exc))
-                        return
-                    self._json(HTTPStatus.OK, preview)
-                    return
-                if is_bulk_delete:
-                    self._delete_images(payload)
-                    return
-                if is_archive:
-                    self._archive_images(payload)
-                    return
-                if is_recipes:
-                    try:
-                        recipe = recipes.create(payload)
-                    except InvalidRecipeRequest as exc:
-                        self._error(
-                            HTTPStatus.BAD_REQUEST,
-                            "invalid_recipe",
-                            str(exc),
-                        )
-                        return
-                    except OSError:
-                        logger.exception("recipe creation failed")
-                        self._error(
-                            HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "recipe_store_error",
-                            "recipes are unavailable",
-                        )
-                        return
-                    self._json(
-                        HTTPStatus.CREATED,
-                        {"recipe": recipe.as_json()},
-                    )
-                    return
-                if is_comparison_preview:
-                    try:
-                        with api._defaults_lock:
-                            preview = preview_comparison(payload, job_config)
-                    except (InvalidComparisonRequest, InvalidJobRequest) as exc:
-                        self._error(
-                            HTTPStatus.BAD_REQUEST,
-                            "invalid_comparison",
-                            str(exc),
-                        )
-                        return
-                    self._json(
-                        HTTPStatus.OK,
-                        {"preview": preview},
-                    )
-                    return
-                if is_comparisons:
-                    run: dict[str, Any] | None = None
-                    try:
-                        with api._defaults_lock:
-                            plan, requests = plan_comparison(
-                                payload,
-                                job_config,
-                            )
-
-                            def persist_plan(
-                                staged: Any,
-                                transaction: sqlite3.Connection,
-                            ) -> None:
-                                nonlocal run
-                                run = comparisons.create(
-                                    attach_job_ids(
-                                        plan,
-                                        [job.job_id for job in staged],
-                                    ),
-                                    connection=transaction,
-                                )
-
-                            submitted_jobs.submit_many(
-                                requests,
-                                job_config,
-                                before_commit=persist_plan,
-                                allow_reserved_output=True,
-                                allow_comparison_trigger_omissions=True,
-                            )
-                    except (InvalidComparisonRequest, InvalidJobRequest) as exc:
-                        self._error(
-                            HTTPStatus.BAD_REQUEST,
-                            "invalid_comparison",
-                            str(exc),
-                        )
-                        return
-                    except (
-                        OSError,
-                        sqlite3.DatabaseError,
-                        SubmittedJobSchemaError,
-                    ):
-                        logger.exception("comparison creation failed")
-                        self._error(
-                            HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "comparison_store_error",
-                            "comparison run could not be created",
-                        )
-                        return
-                    if run is None:
-                        raise RuntimeError(
-                            "comparison plan was not persisted"
-                        )
-                    api._prune_comparison_runs()
-                    self._json(
-                        HTTPStatus.ACCEPTED,
-                        {
-                            "run": api._comparison_run_payload(
-                                run,
-                                include_cases=True,
-                            )
-                        },
-                    )
-                    return
-                if is_labels:
-                    try:
-                        if not isinstance(payload, dict):
-                            raise InvalidLabelRequest(
-                                "request body must be a JSON object"
-                            )
-                        entries = payload.get("labels")
-                        if not isinstance(entries, list):
-                            raise InvalidLabelRequest(
-                                "labels must be a list"
-                            )
-                        staged: list[Label] = []
-                        for entry in entries:
-                            if not isinstance(entry, dict):
-                                raise InvalidLabelRequest(
-                                    "each label must be a JSON object"
-                                )
-                            path_value = entry.get("path")
-                            verdict = entry.get("verdict")
-                            if not isinstance(path_value, str):
-                                raise InvalidLabelRequest(
-                                    "each label needs a path"
-                                )
-                            if not isinstance(verdict, str):
-                                raise InvalidLabelRequest(
-                                    "each label needs a verdict"
-                                )
-                            note = entry.get("note", "")
-                            staged.append(
-                                Label(
-                                    path=path_value,
-                                    verdict=verdict,
-                                    note=str(note) if note is not None else "",
-                                )
-                            )
-                        staged = labels.validate(staged)
-                        thumbnails = _label_thumbnail_sources(catalog, staged)
-                        saved = labels.record(staged, thumbnails=thumbnails)
-                    except InvalidLabelRequest as exc:
-                        self._error(
-                            HTTPStatus.BAD_REQUEST,
-                            "invalid_request",
-                            str(exc),
-                        )
-                        return
-                    except OSError as exc:
-                        self._error(
-                            HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "label_store_unavailable",
-                            str(exc),
-                        )
-                        return
-                    self._json(
-                        HTTPStatus.OK,
-                        {
-                            "saved": saved,
-                            "captured": len(thumbnails),
-                            "summary": labels.summary(),
-                        },
-                    )
-                    return
-                try:
-                    if not isinstance(payload, dict):
-                        raise InvalidJobRequest(
-                            "request body must be a JSON object"
-                        )
-                    # Default selection/updates and submitted-job snapshots
-                    # share one lock, so a job sees one complete recipe.
-                    identity_guard = (
-                        identity_references.submission_guard()
-                        if (
-                            identity_references is not None
-                            and (
-                                payload.get("identity") is not None
-                                or payload.get("control") is not None
-                                or payload.get("style_reference") is not None
-                                or payload.get("edit") is not None
-                            )
-                        )
-                        else nullcontext()
-                    )
-                    with api._defaults_lock, identity_guard:
-                        default_output = (
-                            recipes.default_output()
-                            if job_config is not None
-                            else None
-                        )
-                        job = submitted_jobs.submit(
-                            payload,
-                            job_config,
-                            (
-                                identity_references.resolve
-                                if identity_references is not None
-                                else None
-                            ),
-                            (
-                                (
-                                    default_output.get("subdir", ""),
-                                    default_output.get("format"),
-                                )
-                                if default_output is not None
-                                else None
-                            ),
-                        )
-                except InvalidJobRequest as exc:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_job",
-                        str(exc),
-                    )
-                    return
-                except (
-                    OSError,
-                    sqlite3.DatabaseError,
-                    SubmittedJobSchemaError,
-                ):
-                    logger.exception("submitted-job creation failed")
-                    self._error(
-                        HTTPStatus.INTERNAL_SERVER_ERROR,
-                        "job_store_error",
-                        "submitted-job state is unavailable",
-                    )
-                    return
-                self._json(
-                    HTTPStatus.ACCEPTED,
-                    {"job": job.as_json()},
-                )
-
-            def do_PUT(self) -> None:
-                if self._reject_cross_origin_mutation():
-                    return
-                if _deployment_active(
-                    deployment_marker,
-                    deployment_journal,
-                ):
-                    self._error(
-                        HTTPStatus.SERVICE_UNAVAILABLE,
-                        "service_unavailable",
-                        "updates are paused during deployment",
-                    )
-                    return
-                target = urlsplit(self.path)
-                parts = [part for part in target.path.split("/") if part]
-                if (
-                    len(parts) == 4
-                    and parts[:2] == ["v1", "images"]
-                    and parts[3] == "favorite"
-                    and not target.query
-                ):
-                    self._set_favorite(parts[2], True)
-                    return
-                is_defaults = target.path == "/v1/defaults"
-                is_recipe = (
-                    len(parts) == 3
-                    and parts[:2] == ["v1", "recipes"]
-                )
-                is_comparison = (
-                    len(parts) == 3
-                    and parts[:2] == ["v1", "comparisons"]
-                    and submitted_jobs is not None
-                    and job_config is not None
-                )
-                is_comparison_review = (
-                    len(parts) == 4
-                    and parts[:2] == ["v1", "comparisons"]
-                    and parts[3] == "review"
-                    and submitted_jobs is not None
-                    and job_config is not None
-                )
-                if not (
-                    is_defaults
-                    or is_recipe
-                    or is_comparison
-                    or is_comparison_review
-                ):
-                    self._method_not_allowed()
-                    return
-                if target.query:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        "this endpoint does not accept query parameters",
-                    )
-                    return
-                if self.headers.get_content_type() != "application/json":
-                    self._error(
-                        HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
-                        "unsupported_media_type",
-                        "Content-Type must be application/json",
-                    )
-                    return
-                raw_length = self.headers.get("Content-Length")
-                if raw_length is None:
-                    self._error(
-                        HTTPStatus.LENGTH_REQUIRED,
-                        "length_required",
-                        "Content-Length is required",
-                    )
-                    return
-                try:
-                    length = int(raw_length)
-                except ValueError:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        "Content-Length must be an integer",
-                    )
-                    return
-                request_limit = (
-                    MAX_COMPARISON_REVIEW_REQUEST_BYTES
-                    if is_comparison_review
-                    else MAX_JOB_REQUEST_BYTES
-                )
-                if length < 0 or length > request_limit:
-                    too_large = length > request_limit
-                    self._error(
-                        (
-                            HTTPStatus.REQUEST_ENTITY_TOO_LARGE
-                            if too_large
-                            else HTTPStatus.BAD_REQUEST
-                        ),
-                        (
-                            "request_too_large"
-                            if too_large
-                            else "invalid_request"
-                        ),
-                        "request body has an invalid size",
-                    )
-                    return
-                raw = self.rfile.read(length)
-                if len(raw) != length:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        "request body ended before Content-Length bytes arrived",
-                    )
-                    return
-                try:
-                    payload = json.loads(raw.decode("utf-8"))
-                except (
-                    UnicodeDecodeError,
-                    json.JSONDecodeError,
-                    RecursionError,
-                    ValueError,
-                ):
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_json",
-                        "request body must be valid UTF-8 JSON",
-                    )
-                    return
-                if is_comparison_review:
-                    try:
-                        run = comparisons.get(parts[2])
-                        review = comparisons.save_review(parts[2], payload)
-                    except ComparisonNotFoundError as exc:
-                        self._error(
-                            HTTPStatus.NOT_FOUND,
-                            "comparison_not_found",
-                            str(exc.args[0]),
-                        )
-                    except ComparisonReviewConflictError as exc:
-                        self._error(
-                            HTTPStatus.CONFLICT,
-                            "comparison_review_conflict",
-                            str(exc),
-                        )
-                    except InvalidComparisonRequest as exc:
-                        self._error(
-                            HTTPStatus.BAD_REQUEST,
-                            "invalid_comparison_review",
-                            str(exc),
-                        )
-                    except (OSError, sqlite3.DatabaseError):
-                        logger.exception("comparison review update failed")
-                        self._error(
-                            HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "comparison_store_error",
-                            "comparison review could not be saved",
-                        )
-                    else:
-                        self._json(
-                            HTTPStatus.OK,
-                            {
-                                "review": review,
-                                "review_summary": comparison_review_summary(
-                                    review,
-                                    len(run.get("cases", [])),
-                                ),
-                            },
-                        )
-                    return
-                if is_comparison:
-                    try:
-                        if (
-                            not isinstance(payload, dict)
-                            or set(payload) != {"name"}
-                        ):
-                            raise InvalidComparisonRequest(
-                                "comparison update requires only a name"
-                            )
-                        run = comparisons.rename(
-                            parts[2],
-                            payload["name"],
-                        )
-                    except ComparisonNotFoundError as exc:
-                        self._error(
-                            HTTPStatus.NOT_FOUND,
-                            "comparison_not_found",
-                            str(exc.args[0]),
-                        )
-                    except InvalidComparisonRequest as exc:
-                        self._error(
-                            HTTPStatus.BAD_REQUEST,
-                            "invalid_comparison",
-                            str(exc),
-                        )
-                    except (OSError, sqlite3.DatabaseError):
-                        logger.exception("comparison update failed")
-                        self._error(
-                            HTTPStatus.INTERNAL_SERVER_ERROR,
-                            "comparison_store_error",
-                            "comparison history is unavailable",
-                        )
-                    else:
-                        self._json(
-                            HTTPStatus.OK,
-                            {
-                                "run": api._comparison_run_payload(
-                                    run,
-                                    include_cases=True,
-                                )
-                            },
-                        )
-                    return
-                try:
-                    if is_defaults:
-                        self._json(
-                            HTTPStatus.OK,
-                            api._select_default_recipe(payload),
-                        )
-                        return
-                    recipe = api._update_generation_recipe(
-                        parts[2],
-                        payload,
-                    )
-                except ProtectedRecipeError as exc:
-                    self._error(
-                        HTTPStatus.CONFLICT,
-                        "protected_recipe",
-                        str(exc),
-                    )
-                except RecipeNotFoundError:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "recipe_not_found",
-                        "recipe not found",
-                    )
-                except InvalidRecipeRequest as exc:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_recipe",
-                        str(exc),
-                    )
-                except (OSError, ValueError, SystemExit) as exc:
-                    logger.exception("generation settings update failed")
-                    self._error(
-                        HTTPStatus.INTERNAL_SERVER_ERROR,
-                        "settings_store_error",
-                        str(exc),
-                    )
-                else:
-                    self._json(
-                        HTTPStatus.OK,
-                        {"recipe": recipe.as_json()},
-                    )
-
-            def _describe_catalog_image(
-                self,
-                image_id: str,
-                raw_query: str,
-            ) -> None:
-                """Describe an image the service already stores.
-
-                The bytes are on local disk, so re-uploading them from the
-                browser would only cost bandwidth and a second decode.
-                """
-                if raw_query:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        "this endpoint does not accept query parameters",
-                    )
-                    return
-                if _deployment_active(
-                    deployment_marker,
-                    deployment_journal,
-                ):
-                    self._error(
-                        HTTPStatus.SERVICE_UNAVAILABLE,
-                        "service_unavailable",
-                        "GPU requests are paused during deployment",
-                    )
-                    return
-                try:
-                    record = catalog.get(image_id)
-                except ImageNotFoundError as exc:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "image_not_found",
-                        str(exc),
-                    )
-                    return
-                content_type = IMAGE_DESCRIPTION_FORMATS.get(
-                    record.image_format
-                )
-                if content_type is None:
-                    self._error(
-                        HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
-                        "unsupported_media_type",
-                        f"{record.image_format} images cannot be described",
-                    )
-                    return
-                if record.size > MAX_IMAGE_DESCRIPTION_BYTES:
-                    self._error(
-                        HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
-                        "request_too_large",
-                        "image must be at most "
-                        f"{MAX_IMAGE_DESCRIPTION_BYTES} bytes",
-                    )
-                    return
-                if not description_gate.acquire(blocking=False):
-                    self._error(
-                        HTTPStatus.CONFLICT,
-                        "description_busy",
-                        "another image description is already running",
-                    )
-                    return
-                try:
-                    raw = record.path.read_bytes()
-                    result = image_describer(raw, content_type)
-                except OSError as exc:
-                    logger.exception("catalog image could not be read")
-                    self._error(
-                        HTTPStatus.INTERNAL_SERVER_ERROR,
-                        "io_error",
-                        str(exc),
-                    )
-                    return
-                except InvalidImageDescription as exc:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_image",
-                        str(exc),
-                    )
-                    return
-                except Exception:
-                    logger.exception("image description failed")
-                    self._error(
-                        HTTPStatus.INTERNAL_SERVER_ERROR,
-                        "description_failed",
-                        "Qwen could not describe the image",
-                    )
-                    return
-                finally:
-                    description_gate.release()
-                self._json(HTTPStatus.OK, result.as_json())
-
-            def _requested_image_ids(self, payload: object) -> list[str]:
-                if not isinstance(payload, dict):
-                    raise InvalidImageRequest(
-                        "request body must be a JSON object"
-                    )
-                unknown = set(payload) - {"ids"}
-                if unknown:
-                    raise InvalidImageRequest(
-                        f"unknown request field: {sorted(unknown)[0]}"
-                    )
-                ids = payload.get("ids")
-                if not isinstance(ids, list) or not ids:
-                    raise InvalidImageRequest(
-                        "ids must be a non-empty list of image IDs"
-                    )
-                if len(ids) > MAX_BULK_IMAGE_IDS:
-                    raise InvalidImageRequest(
-                        f"ids must hold at most {MAX_BULK_IMAGE_IDS} images"
-                    )
-                seen: list[str] = []
-                known: set[str] = set()
-                for value in ids:
-                    if not isinstance(value, str) or not IMAGE_ID_PATTERN.fullmatch(
-                        value
-                    ):
-                        raise InvalidImageRequest("ids must be image IDs")
-                    if value not in known:
-                        known.add(value)
-                        seen.append(value)
-                return seen
-
-            def _delete_images(self, payload: object) -> None:
-                try:
-                    image_ids = self._requested_image_ids(payload)
-                except InvalidImageRequest as exc:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        str(exc),
-                    )
-                    return
-                deleted, missing, failed = catalog.delete_many(image_ids)
-                if deleted or missing:
-                    # A mark for a file that is gone would otherwise keep
-                    # inflating the favourites count forever.
-                    favorites.discard_many([*deleted, *missing])
-                if deleted:
-                    # One event for the whole selection keeps every open tab
-                    # from refreshing the grid once per removed image.
-                    events.publish(
-                        "images",
-                        {"outputs": [], "count": 0, "deleted": deleted},
-                    )
-                self._json(
-                    HTTPStatus.OK,
-                    {
-                        "deleted": deleted,
-                        "missing": missing,
-                        "failed": failed,
-                    },
-                )
-
-            def _archive_images(self, payload: object) -> None:
-                try:
-                    image_ids = self._requested_image_ids(payload)
-                except InvalidImageRequest as exc:
-                    self._error(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid_request",
-                        str(exc),
-                    )
-                    return
-                try:
-                    archive, packed, _skipped = _build_image_archive(
-                        catalog,
-                        image_ids,
-                    )
-                except ArchiveTooLargeError as exc:
-                    self._error(
-                        HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
-                        "archive_too_large",
-                        str(exc),
-                    )
-                    return
-                except ImageNotFoundError as exc:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "image_not_found",
-                        str(exc),
-                    )
-                    return
-                except OSError as exc:
-                    logger.exception("image archive could not be written")
-                    self._error(
-                        HTTPStatus.INTERNAL_SERVER_ERROR,
-                        "io_error",
-                        str(exc),
-                    )
-                    return
-                try:
-                    size = archive.stat().st_size
-                    filename = f"imago-images-{packed}.zip"
-                    self._headers(
-                        HTTPStatus.OK,
-                        "application/zip",
-                        size,
-                        disposition=(
-                            "attachment; filename*=UTF-8''"
-                            + quote(filename, safe="")
-                        ),
-                    )
-                    with archive.open("rb") as fh:
-                        shutil.copyfileobj(fh, self.wfile)
-                except ConnectionError:
-                    self.close_connection = True
-                finally:
-                    archive.unlink(missing_ok=True)
-
-            def _set_favorite(self, image_id: str, favorite: bool) -> None:
-                try:
-                    record = catalog.get(image_id)
-                except ImageNotFoundError as exc:
-                    self._error(
-                        HTTPStatus.NOT_FOUND,
-                        "image_not_found",
-                        str(exc),
-                    )
-                    return
-                try:
-                    if favorite:
-                        favorites.add(record.image_id, record.relative_path)
-                    else:
-                        favorites.remove(record.image_id)
-                except OSError as exc:
-                    logger.exception("favorite update failed")
-                    self._error(
-                        HTTPStatus.INTERNAL_SERVER_ERROR,
-                        "io_error",
-                        str(exc),
-                    )
-                    return
-                self._json(
-                    HTTPStatus.OK,
-                    {
-                        "image": record.as_json(favorite=favorite),
-                        "favorites": favorites.count(),
-                    },
-                )
-
-            def _method_not_allowed(self) -> None:
-                self._error(
-                    HTTPStatus.METHOD_NOT_ALLOWED,
-                    "method_not_allowed",
-                    "the endpoint does not support this method",
-                )
-
-            def do_PATCH(self) -> None:
-                self._method_not_allowed()
-
-        return Handler
+class ApiRequestHandler(
+    ServiceRoutes, RecipeRoutes, JobRoutes, ImageRoutes,
+    ComparisonRoutes, ReferenceRoutes, LabelRoutes, HandlerCore,
+):
+    """HTTP handler for one :class:`HttpApiServer`; state lives on ``self.api``."""

@@ -5050,17 +5050,20 @@ def _collection_directories(
     directories: dict[str, Path] = {}
     if not lora_root.is_dir():
         return directories
-    for directory in sorted(lora_root.iterdir()):
-        manifest = directory / ".imago-collection.json"
-        if not directory.is_dir() or not manifest.is_file():
+    for family_dir in sorted(lora_root.iterdir()):
+        if not family_dir.is_dir() or family_dir.name.startswith((".", "_")):
             continue
-        try:
-            value = json.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        collection_id = value.get("id") if isinstance(value, dict) else None
-        if isinstance(collection_id, str):
-            directories[collection_id] = directory
+        for directory in sorted(family_dir.iterdir()):
+            manifest = directory / ".imago-collection.json"
+            if not directory.is_dir() or directory.name.startswith((".", "_")) or not manifest.is_file():
+                continue
+            try:
+                value = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            collection_id = value.get("id") if isinstance(value, dict) else None
+            if isinstance(collection_id, str):
+                directories[collection_id] = directory
     return directories
 
 

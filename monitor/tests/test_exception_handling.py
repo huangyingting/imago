@@ -33,7 +33,15 @@ from function_app import (
 from infra import prepare_parameters
 from notifications import NotificationError
 from service_config import vm_state_key
-from state_store import StateStore, StateStoreError
+from state_store import StateStore, StateStoreError, VmStateView
+
+
+def imago_recovery(**incident):
+    return {"service_states": {"imago": incident}}
+
+
+def imago_incident(state):
+    return state.data["service_states"]["imago"]
 
 
 def valid_config():
@@ -42,7 +50,6 @@ def valid_config():
             "poll_interval_seconds": 60,
             "start_retry_interval_seconds": 900,
             "recovery_timeout_seconds": 900,
-            "service_name": "imago",
         },
         "credentials": {
             "account-one": {
@@ -58,7 +65,7 @@ def valid_config():
                 "resource_group": "rg-one",
                 "vm_name": "vm-one",
                 "job_check": {"type": "always"},
-                "work_check": {"type": "systemd_only"},
+                "services": [{"name": "imago", "work_check": {"type": "systemd_only"}}],
             }
         ],
     }
@@ -106,7 +113,7 @@ class ConfigValidationTests(unittest.TestCase):
 
     def test_rejects_incomplete_hook(self):
         config = valid_config()
-        config["vms"][0]["work_check"] = {"type": "log_activity"}
+        config["vms"][0]["services"][0]["work_check"] = {"type": "log_activity"}
 
         with self.assertRaisesRegex(
             monitor.ConfigError, "log_activity must be a mapping"
@@ -115,9 +122,9 @@ class ConfigValidationTests(unittest.TestCase):
 
     def test_rejects_unsafe_service_name(self):
         config = valid_config()
-        config["global"]["service_name"] = "imago; shutdown now"
+        config["vms"][0]["services"][0]["name"] = "imago; shutdown now"
 
-        with self.assertRaisesRegex(monitor.ConfigError, "invalid systemd"):
+        with self.assertRaisesRegex(monitor.ConfigError, "name is invalid"):
             monitor.validate_config(config)
 
     def test_rejects_invalid_http_hook_url(self):
@@ -202,7 +209,7 @@ class ConfigValidationTests(unittest.TestCase):
 
     def test_rejects_unknown_log_activity_fields(self):
         config = valid_config()
-        config["vms"][0]["work_check"] = {
+        config["vms"][0]["services"][0]["work_check"] = {
             "type": "log_activity",
             "log_activity": {
                 "path": "/var/log/imago.log",
@@ -259,13 +266,6 @@ class ConfigValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(
             monitor.ConfigError, "start_retry_max_interval_seconds"
         ):
-            monitor.validate_config(config)
-
-    def test_validates_deprecated_restart_attempt_setting(self):
-        config = valid_config()
-        config["global"]["max_restart_attempts"] = 0
-
-        with self.assertRaisesRegex(monitor.ConfigError, "max_restart_attempts"):
             monitor.validate_config(config)
 
     def test_rejects_empty_recovery_reset_token(self):
@@ -398,53 +398,11 @@ class StateStoreTests(unittest.TestCase):
         self.assertTrue(vm_state["recovery_lockout"])
         self.assertTrue(vm_state["permanently_disabled"])
 
-    def test_migrates_legacy_name_to_stable_vm_key(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state_path = os.path.join(directory, "state.json")
-            store = StateStore(state_path)
-            store.update_vm_state("vm-one", recovery_lockout=True)
+    def test_vm_state_key_ignores_display_name(self):
+        config = valid_config()
+        renamed = {**config["vms"][0], "name": "renamed-vm"}
 
-            migrated = StateStore(state_path)
-            state = migrated.bind_vm_key(
-                "vm-one",
-                "azure:/subscriptions/sub/resourceGroups/rg/providers/"
-                "Microsoft.Compute/virtualMachines/vm-one",
-            )
-            all_state = migrated.all()
-
-        self.assertTrue(state["recovery_lockout"])
-        self.assertNotIn("vm-one", all_state)
-        self.assertEqual(len(all_state), 1)
-
-    def test_stable_vm_key_survives_display_name_change(self):
-        stable_key = (
-            "azure:/subscriptions/sub/resourceGroups/rg/providers/"
-            "Microsoft.Compute/virtualMachines/vm-one"
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            state_path = os.path.join(directory, "state.json")
-            original = StateStore(state_path)
-            original.bind_vm_key("vm-one", stable_key)
-            original.update_vm_state("vm-one", recovery_lockout=True)
-
-            renamed = StateStore(state_path)
-            state = renamed.bind_vm_key("renamed-vm", stable_key)
-
-        self.assertTrue(state["recovery_lockout"])
-
-    def test_conflicting_legacy_and_stable_vm_state_fails_closed(self):
-        stable_key = (
-            "azure:/subscriptions/sub/resourceGroups/rg/providers/"
-            "Microsoft.Compute/virtualMachines/vm-one"
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            state_path = os.path.join(directory, "state.json")
-            store = StateStore(state_path)
-            store.update_vm_state("vm-one", recovery_lockout=True)
-            store.update_vm_state(stable_key, recovery_lockout=False)
-
-            with self.assertRaisesRegex(StateStoreError, "Conflicting"):
-                store.bind_vm_key("vm-one", stable_key)
+        self.assertEqual(vm_state_key(renamed), vm_state_key(config["vms"][0]))
 
     def test_recovery_reservation_is_atomic_across_file_store_instances(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -456,21 +414,17 @@ class StateStoreTests(unittest.TestCase):
 
             self.assertTrue(
                 monitor._reserve_service_recovery(
-                    first,
-                    "vm-one",
+                    VmStateView(first, "vm-one"),
                     first_state,
                     "imago",
-                    False,
                     1000,
                 )
             )
             self.assertFalse(
                 monitor._reserve_service_recovery(
-                    second,
-                    "vm-one",
+                    VmStateView(second, "vm-one"),
                     second_state,
                     "imago",
-                    False,
                     1000,
                 )
             )
@@ -536,7 +490,7 @@ class StateStoreTests(unittest.TestCase):
             store = StateStore(os.path.join(directory, "state.json"))
             with patch("state_store.os.replace", side_effect=OSError("disk full")):
                 with self.assertRaisesRegex(StateStoreError, "Cannot save state"):
-                    store.update_vm_state("vm-one", restart_attempts=1)
+                    store.update_vm_state("vm-one", start_retry_attempts=1)
 
 
 class AdminCliTests(unittest.TestCase):
@@ -545,9 +499,13 @@ class AdminCliTests(unittest.TestCase):
             state_path = os.path.join(directory, "state.json")
             store = StateStore(state_path)
             store.update_vm_state(
-                "vm-one",
-                cloud_recovery_issued=True,
-                recovery_started_at=1000,
+                vm_state_key(valid_config()["vms"][0]),
+                service_states=imago_recovery(
+                    cloud_recovery_issued=True,
+                    recovery_started_at=1000,
+                    recovery_lockout=True,
+                    recovery_lockout_reason="failed twice",
+                )["service_states"],
                 recovery_lockout=True,
                 recovery_lockout_reason="failed twice",
             )
@@ -569,9 +527,8 @@ class AdminCliTests(unittest.TestCase):
                 vm_state_key(valid_config()["vms"][0])
             )
 
-        self.assertFalse(vm_state["cloud_recovery_issued"])
+        self.assertEqual(vm_state["service_states"], {})
         self.assertFalse(vm_state["recovery_lockout"])
-        self.assertIsNone(vm_state["recovery_started_at"])
 
     def test_enable_clears_idle_disable_and_recovery_lockout(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -619,15 +576,15 @@ class BlobStateStoreTests(unittest.TestCase):
                 "state.json",
                 Mock(),
             )
-            store.update_vm_state("vm-one", restart_attempts=1)
+            store.update_vm_state("vm-one", start_retry_attempts=1)
 
         upload_call = blob_client.upload_blob.call_args
         self.assertFalse(upload_call.kwargs["overwrite"])
-        self.assertIn(b'"restart_attempts": 1', upload_call.args[0])
+        self.assertIn(b'"start_retry_attempts": 1', upload_call.args[0])
 
     def test_updates_existing_blob_with_etag(self):
         downloader = Mock()
-        downloader.readall.return_value = b'{"vm-one": {"restart_attempts": 1}}'
+        downloader.readall.return_value = b'{"vm-one": {"start_retry_attempts": 1}}'
         downloader.properties = SimpleNamespace(etag='"old-etag"')
         blob_client = Mock()
         blob_client.download_blob.return_value = downloader
@@ -640,7 +597,7 @@ class BlobStateStoreTests(unittest.TestCase):
                 "state.json",
                 Mock(),
             )
-            store.update_vm_state("vm-one", restart_attempts=2)
+            store.update_vm_state("vm-one", start_retry_attempts=2)
 
         upload_call = blob_client.upload_blob.call_args
         self.assertTrue(upload_call.kwargs["overwrite"])
@@ -662,7 +619,7 @@ class BlobStateStoreTests(unittest.TestCase):
                 Mock(),
             )
             with self.assertRaisesRegex(StateStoreError, "changed concurrently"):
-                store.update_vm_state("vm-one", restart_attempts=1)
+                store.update_vm_state("vm-one", start_retry_attempts=1)
 
 
 class BlobConcurrencyTests(unittest.TestCase):
@@ -1059,9 +1016,6 @@ class HookFailureTests(unittest.TestCase):
 class FakeState:
     def __init__(self, initial=None):
         self.data = {
-            "restart_attempts": 0,
-            "cloud_recovery_issued": False,
-            "recovery_started_at": None,
             "recovery_lockout": False,
             "recovery_lockout_reason": None,
             "recovery_reset_token_hash": None,
@@ -1074,15 +1028,13 @@ class FakeState:
             "start_retry_last_attempt_at": None,
             "start_retry_error_code": None,
             "start_retry_error_message": None,
+            "service_states": {},
         }
         self.data.update(initial or {})
         self.updates = []
 
     def get_vm_state(self, _name):
         return dict(self.data)
-
-    def bind_vm_key(self, _legacy_name, _stable_key):
-        return self.get_vm_state(_stable_key)
 
     def update_vm_state(self, _name, **kwargs):
         self.data.update(kwargs)
@@ -1664,8 +1616,8 @@ class RuntimeSafetyTests(unittest.TestCase):
             )
 
         controller.stop.assert_not_called()
-        self.assertTrue(state.data["cloud_recovery_issued"])
-        self.assertEqual(state.data["recovery_started_at"], 1000)
+        self.assertTrue(imago_incident(state)["cloud_recovery_issued"])
+        self.assertEqual(imago_incident(state)["recovery_started_at"], 1000)
 
     def test_recovery_grant_is_persisted_before_restart_command(self):
         controller = Mock()
@@ -1673,8 +1625,8 @@ class RuntimeSafetyTests(unittest.TestCase):
         state = FakeState()
 
         def assert_grant_is_durable(_controller, _service_name):
-            self.assertTrue(state.data["cloud_recovery_issued"])
-            self.assertEqual(state.data["recovery_started_at"], 1234)
+            self.assertTrue(imago_incident(state)["cloud_recovery_issued"])
+            self.assertEqual(imago_incident(state)["recovery_started_at"], 1234)
             return True
 
         with (
@@ -1742,8 +1694,8 @@ class RuntimeSafetyTests(unittest.TestCase):
         check_service_state.assert_called_once_with(controller, "imago")
         restart_service.assert_called_once_with(controller, "imago")
         controller.stop.assert_not_called()
-        self.assertTrue(state.data["cloud_recovery_issued"])
-        self.assertEqual(state.data["recovery_started_at"], 1000)
+        self.assertTrue(imago_incident(state)["cloud_recovery_issued"])
+        self.assertEqual(imago_incident(state)["recovery_started_at"], 1000)
 
     def test_inactive_service_gets_one_cloud_recovery(self):
         controller = Mock()
@@ -1765,16 +1717,14 @@ class RuntimeSafetyTests(unittest.TestCase):
             )
 
         restart_service.assert_called_once_with(controller, "imago")
-        self.assertTrue(state.data["cloud_recovery_issued"])
-        self.assertEqual(state.data["recovery_started_at"], 1000)
+        self.assertTrue(imago_incident(state)["cloud_recovery_issued"])
+        self.assertEqual(imago_incident(state)["recovery_started_at"], 1000)
 
     def test_second_failed_state_locks_out_before_deallocation(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
         controller.stop.return_value = True
-        state = FakeState(
-            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
-        )
+        state = FakeState(imago_recovery(cloud_recovery_issued=True, recovery_started_at=1000))
 
         with (
             patch("monitor.VmController", return_value=controller),
@@ -1808,9 +1758,7 @@ class RuntimeSafetyTests(unittest.TestCase):
     def test_lockout_persistence_failure_prevents_deallocation(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
-        state = FakeState(
-            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
-        )
+        state = FakeState(imago_recovery(cloud_recovery_issued=True, recovery_started_at=1000))
         original_update = state.update_vm_state
 
         def fail_lockout(_name, **kwargs):
@@ -1842,7 +1790,11 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.stop.return_value = False
         state = FakeState(
             {
-                "cloud_recovery_issued": True,
+                **imago_recovery(
+                    cloud_recovery_issued=True,
+                    recovery_lockout=True,
+                    recovery_lockout_reason="still failed",
+                ),
                 "recovery_lockout": True,
                 "recovery_lockout_reason": "still failed",
             }
@@ -1869,7 +1821,11 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.get_power_state.return_value = PowerState("PowerState/running")
         state = FakeState(
             {
-                "cloud_recovery_issued": True,
+                **imago_recovery(
+                    cloud_recovery_issued=True,
+                    recovery_lockout=True,
+                    recovery_lockout_reason="still failed",
+                ),
                 "recovery_lockout": True,
                 "recovery_lockout_reason": "still failed",
             }
@@ -1922,9 +1878,7 @@ class RuntimeSafetyTests(unittest.TestCase):
     def test_active_service_clears_recovery_incident(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
-        state = FakeState(
-            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
-        )
+        state = FakeState(imago_recovery(cloud_recovery_issued=True, recovery_started_at=1000))
 
         with (
             patch("monitor.VmController", return_value=controller),
@@ -1940,8 +1894,8 @@ class RuntimeSafetyTests(unittest.TestCase):
                 state,
             )
 
-        self.assertFalse(state.data["cloud_recovery_issued"])
-        self.assertIsNone(state.data["recovery_started_at"])
+        self.assertFalse(imago_incident(state)["cloud_recovery_issued"])
+        self.assertIsNone(imago_incident(state)["recovery_started_at"])
 
     def test_active_recovery_preserves_applied_reset_token_hash(self):
         token_hash = monitor.hashlib.sha256(b"generation-2").hexdigest()
@@ -1949,8 +1903,7 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.get_power_state.return_value = PowerState("PowerState/running")
         state = FakeState(
             {
-                "cloud_recovery_issued": True,
-                "recovery_started_at": 1000,
+                **imago_recovery(cloud_recovery_issued=True, recovery_started_at=1000),
                 "recovery_reset_token_hash": token_hash,
             }
         )
@@ -1969,15 +1922,13 @@ class RuntimeSafetyTests(unittest.TestCase):
                 state,
             )
 
-        self.assertFalse(state.data["cloud_recovery_issued"])
+        self.assertFalse(imago_incident(state)["cloud_recovery_issued"])
         self.assertEqual(state.data["recovery_reset_token_hash"], token_hash)
 
     def test_unknown_service_state_never_locks_or_deallocates(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
-        state = FakeState(
-            {"cloud_recovery_issued": True, "recovery_started_at": 0}
-        )
+        state = FakeState(imago_recovery(cloud_recovery_issued=True, recovery_started_at=0))
 
         with (
             patch("monitor.VmController", return_value=controller),
@@ -1998,9 +1949,7 @@ class RuntimeSafetyTests(unittest.TestCase):
     def test_transitional_recovery_waits_before_timeout(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
-        state = FakeState(
-            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
-        )
+        state = FakeState(imago_recovery(cloud_recovery_issued=True, recovery_started_at=1000))
 
         with (
             patch("monitor.VmController", return_value=controller),
@@ -2022,9 +1971,7 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
         controller.stop.return_value = True
-        state = FakeState(
-            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
-        )
+        state = FakeState(imago_recovery(cloud_recovery_issued=True, recovery_started_at=1000))
 
         with (
             patch("monitor.VmController", return_value=controller),
@@ -2045,9 +1992,7 @@ class RuntimeSafetyTests(unittest.TestCase):
     def test_observation_only_suppresses_recovery_timeout_lockout(self):
         controller = Mock()
         controller.get_power_state.return_value = PowerState("PowerState/running")
-        state = FakeState(
-            {"cloud_recovery_issued": True, "recovery_started_at": 1000}
-        )
+        state = FakeState(imago_recovery(cloud_recovery_issued=True, recovery_started_at=1000))
         vm_config = dict(self.vm_config, observe_only=True)
 
         with (
@@ -2074,7 +2019,11 @@ class RuntimeSafetyTests(unittest.TestCase):
         controller.start.return_value = True
         state = FakeState(
             {
-                "cloud_recovery_issued": True,
+                **imago_recovery(
+                    cloud_recovery_issued=True,
+                    recovery_lockout=True,
+                    recovery_lockout_reason="failed",
+                ),
                 "recovery_lockout": True,
                 "recovery_lockout_reason": "failed",
             }
@@ -2095,7 +2044,7 @@ class RuntimeSafetyTests(unittest.TestCase):
             )
 
         self.assertFalse(state.data["recovery_lockout"])
-        self.assertFalse(state.data["cloud_recovery_issued"])
+        self.assertEqual(state.data["service_states"], {})
         self.assertIsNotNone(state.data["recovery_reset_token_hash"])
         controller.start.assert_called_once_with()
 
@@ -2125,29 +2074,6 @@ class RuntimeSafetyTests(unittest.TestCase):
 
         self.assertTrue(state.data["recovery_lockout"])
         controller.start.assert_not_called()
-
-    def test_legacy_restart_attempts_migrate_to_used_cloud_recovery(self):
-        controller = Mock()
-        controller.get_power_state.return_value = PowerState("PowerState/running")
-        controller.stop.return_value = True
-        state = FakeState({"restart_attempts": 2})
-
-        with (
-            patch("monitor.VmController", return_value=controller),
-            patch("monitor.check_service_state", return_value="active"),
-            patch("monitor.is_imago_working", return_value=True),
-            patch("monitor.time.time", return_value=2000),
-        ):
-            monitor.process_vm(
-                self.vm_config,
-                self.global_config,
-                self.credential_cache,
-                self.credentials,
-                state,
-            )
-
-        self.assertEqual(state.data["restart_attempts"], 0)
-        self.assertFalse(state.data["cloud_recovery_issued"])
 
     def test_restart_service_clears_limiter_and_queues_nonblocking_restart(self):
         controller = Mock()
@@ -2395,7 +2321,7 @@ class DeploymentParameterTests(unittest.TestCase):
         with open(path, encoding="utf-8") as source_file:
             return source_file.read()
 
-    def test_flex_template_omits_legacy_worker_runtime_setting(self):
+    def test_flex_template_sets_python_runtime_in_function_config(self):
         template = self._read_project_file("infra", "main.bicep")
 
         self.assertNotIn("FUNCTIONS_WORKER_RUNTIME:", template)

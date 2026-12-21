@@ -170,8 +170,8 @@ const JobRow = memo(function JobRow({
           seedvr2Enabled: enhancement?.seedvr2.enabled ?? false,
           seedvr2Resolution: enhancement?.seedvr2.resolution ?? 1,
           seedvr2MaxResolution: enhancement?.seedvr2.max_resolution ?? 1,
-          modelUpscaleEnabled: enhancement?.model_upscale?.enabled ?? false,
-          modelUpscaleResolution: enhancement?.model_upscale?.resolution ?? 4096,
+          modelUpscaleEnabled: enhancement?.model_upscale.enabled ?? false,
+          modelUpscaleResolution: enhancement?.model_upscale.resolution ?? 4096,
         })
       : null;
   const outputWidth =
@@ -214,13 +214,13 @@ const JobRow = memo(function JobRow({
   const model = effective?.model;
   const pipeline = enhancement
     ? [
-        enhancement.dlss5?.enabled && enhancement.dlss5.position === "before-upscale"
+        enhancement.dlss5.enabled && enhancement.dlss5.position === "before-upscale"
           ? "DLSS 5" : null,
         enhancement.tiled_redraw.enabled ? t("Tiled redraw") : null,
-        enhancement.model_upscale?.enabled ? t("Model upscale") : null,
+        enhancement.model_upscale.enabled ? t("Model upscale") : null,
         enhancement.seedvr2.enabled ? "SeedVR2" : null,
         enhancement.blend.enabled ? t("Blend") : null,
-        enhancement.dlss5?.enabled && enhancement.dlss5.position !== "before-upscale"
+        enhancement.dlss5.enabled && enhancement.dlss5.position !== "before-upscale"
           ? "DLSS 5" : null,
       ].filter(Boolean).join(" → ") || t("Base only")
     : null;

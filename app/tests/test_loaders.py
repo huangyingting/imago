@@ -44,19 +44,19 @@ def test_provisioned_girlslike_catalog_matches_all_pinned_weights():
     import yaml
 
     root = Path(__file__).resolve().parents[2] / "infra"
-    catalog = root / "lora-catalog" / "characters"
+    catalog = root / "lora-catalog" / "krea2" / "characters"
     collection = json.loads((catalog / ".imago-collection.json").read_text())
     metadata = json.loads((catalog / ".imago-metadata.json").read_text())
     models = yaml.safe_load((root / "models.yml").read_text())["comfyui_lora_assets"]
     items = {i["id"]: i for i in collection["items"] if i.get("category") == "GirlsLike"}
     hints = {i["id"]: i for i in metadata["items"]}
-    pinned = {i["destination"]: i for i in models if i.get("destination", "").startswith("loras/characters/girlslike-")}
+    pinned = {i["destination"]: i for i in models if i.get("destination", "").startswith("loras/krea2/characters/girlslike-")}
     assert len(items) == len(pinned) == 106
     assert set(items) <= set(hints)
     assert {"jang-wonyoung", "shin-yu-na", "shuhua", "yu-ji-min", "ayxuan", "zxt"} <= set(items)
     for identifier, item in items.items():
         hint = hints[identifier]
-        model = pinned[f"loras/characters/{item['path']}"]
+        model = pinned[f"loras/krea2/characters/{item['path']}"]
         assert model["sha256"] == hint["source"]["sha256"]
         assert 50_000_000 < model["size_bytes"] < 100_000_000
         assert model["url"].endswith(hint["source"]["original_filename"])
@@ -93,25 +93,6 @@ def test_model_root_expands_home(monkeypatch):
     monkeypatch.setenv("HOME", "/home/tester")
     assert Path(loaders.resolve_model("loras", "style.safetensors", "~/models")) == (
         Path("/home/tester/models/loras/style.safetensors")
-    )
-
-
-@pytest.mark.parametrize(
-    ("old", "new"),
-    [
-        (
-            "human-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
-            "image-controls/loraholic-nsfw-helper-slider__v1.0.0.safetensors",
-        ),
-        (
-            "authorized-styles/kreakult__v2.0.0.safetensors",
-            "styles/kreakult__v2.0.0.safetensors",
-        ),
-    ],
-)
-def test_queued_lora_path_alias_resolves_to_its_current_location(old, new):
-    assert loaders.resolve_model("loras", old, "/srv/models") == (
-        f"/srv/models/loras/{new}"
     )
 
 
@@ -287,7 +268,7 @@ def test_available_models_recursively_returns_relative_posix_ids(tmp_path):
 
 
 def test_available_lora_collections_loads_semantic_items(tmp_path):
-    collection = tmp_path / "loras" / "characters"
+    collection = tmp_path / "loras" / "krea2" / "characters"
     collection.mkdir(parents=True)
     filename = "girlslike-iu__v1.0.0.safetensors"
     (collection / filename).touch()
@@ -364,6 +345,7 @@ def test_available_lora_collections_loads_semantic_items(tmp_path):
         {
             "schema": 1,
             "id": "girlslike",
+            "family": "krea2",
             "label": "Characters",
             "category": "Characters",
             "kind": "character",
@@ -383,7 +365,7 @@ def test_available_lora_collections_loads_semantic_items(tmp_path):
                     "label": "IU",
                     "native_label": "아이유",
                     "path": (
-                        "characters/girlslike-iu__v1.0.0.safetensors"
+                        "krea2/characters/girlslike-iu__v1.0.0.safetensors"
                     ),
                     "version": "1.0.0",
                     "description": "IU character adapter.",
@@ -419,9 +401,9 @@ def test_available_lora_collections_loads_semantic_items(tmp_path):
             ],
         }
     ]
-    name = f"characters/{filename}"
+    name = f"krea2/characters/{filename}"
     assert loaders.lora_collection_kinds(
-        [name, "characters/missing__v1.0.0.safetensors", "../outside"],
+        [name, "krea2/characters/missing__v1.0.0.safetensors", "../outside"],
         str(tmp_path),
     ) == {name: "character"}
     assert loaders.lora_catalog_entries([name], str(tmp_path)) == {
@@ -465,7 +447,7 @@ def test_available_lora_collections_rejects_invalid_control_presentation(
     updates,
     message,
 ):
-    collection = tmp_path / "loras" / "controls"
+    collection = tmp_path / "loras" / "krea2" / "controls"
     collection.mkdir(parents=True)
     filename = "publisher-control__v1.0.0.safetensors"
     (collection / filename).touch()
@@ -504,7 +486,7 @@ def test_available_lora_collections_rejects_incomplete_metadata(
     tmp_path,
     caplog,
 ):
-    collection = tmp_path / "loras" / "styles"
+    collection = tmp_path / "loras" / "krea2" / "styles"
     collection.mkdir(parents=True)
     filename = "publisher-style__v1.0.0.safetensors"
     (collection / filename).touch()
@@ -548,7 +530,7 @@ def test_available_lora_collections_rejects_trigger_policy_without_words(
     tmp_path,
     caplog,
 ):
-    collection = tmp_path / "loras" / "styles"
+    collection = tmp_path / "loras" / "krea2" / "styles"
     collection.mkdir(parents=True)
     filename = "publisher-style__v1.0.0.safetensors"
     (collection / filename).touch()
@@ -598,7 +580,7 @@ def test_available_lora_collections_rejects_invalid_slider_manifest(
     tmp_path,
     caplog,
 ):
-    collection = tmp_path / "loras" / "controls"
+    collection = tmp_path / "loras" / "krea2" / "controls"
     collection.mkdir(parents=True)
     filename = "loraholic-detail__v1.0.0.safetensors"
     (collection / filename).touch()
@@ -630,7 +612,7 @@ def test_available_lora_collections_rejects_invalid_slider_manifest(
 
 
 def test_available_lora_collections_ignores_nested_manifests(tmp_path):
-    collection = tmp_path / "loras" / "characters" / "vendor"
+    collection = tmp_path / "loras" / "krea2" / "characters" / "vendor"
     collection.mkdir(parents=True)
     filename = "vendor-character__v1.0.0.safetensors"
     (collection / filename).touch()
@@ -1119,7 +1101,7 @@ def test_int8_embedded_marker_takes_precedence_over_header_metadata():
         ({"format": "int8_convrot"}, "layers must be an object"),
         ({"layers": []}, "layers must be an object"),
         ({"layers": {"layer": None}}, "must contain a JSON object"),
-        ({"layers": {"layer": {"format": "int8_tensorwise", "convrot": False}}},
+        ({"layers": {"layer": {"format": "int8_convrot", "convrot": False}}},
          "unsupported non-ConvRot INT8"),
         ({"layers": {"layer": {"format": "int8_unknown", "convrot": True}}},
          "unsupported INT8 format"),
@@ -1142,6 +1124,30 @@ def test_int8_header_metadata_rejects_invalid_or_missing_layer_config(payload, e
     }
     with pytest.raises(ValueError, match=error):
         extract_int8_convrot(state, metadata)
+
+
+def test_int8_tensorwise_scalar_scale_extracts_and_dequantizes_without_convrot():
+    from imago.int8 import dequantize_int8_convrot, extract_int8_convrot
+
+    raw_weight = torch.tensor([[10, -20, 30, -40], [5, -15, 25, -35]], dtype=torch.int8)
+    marker = torch.tensor(
+        list(json.dumps({"format": "int8_tensorwise"}).encode()),
+        dtype=torch.uint8,
+    )
+    cleaned, specs = extract_int8_convrot({
+        "layer.weight": raw_weight,
+        "layer.weight_scale": torch.tensor(0.25, dtype=torch.float32),
+        "layer.comfy_quant": marker,
+    })
+    assert set(cleaned) == {"layer.weight"}
+    spec = specs["layer.weight"]
+    assert spec.convrot is False
+    assert spec.group_size == 0
+    assert spec.scale.shape == (2,)
+    assert torch.allclose(spec.scale, torch.full((2,), 0.25))
+
+    dequantized = dequantize_int8_convrot(raw_weight, spec, torch.float32, "cpu")
+    assert torch.allclose(dequantized, raw_weight.float() * 0.25)
 
 
 @pytest.mark.parametrize("backend", ["convert", "kernel"])
@@ -1539,3 +1545,10 @@ def test_native_fp8_finalization_preserves_packed_buffer_dtypes(monkeypatch):
     assert model.layer.weight.dtype == torch.float8_e4m3fn
     assert model.layer.weight_scale.dtype == torch.float32
     assert model._uses_native_fp8
+
+
+def test_spandrel_dat_bf16_and_scunet_eager_fp16_policies():
+    assert "DAT" in loaders._BF16_UPSCALE_ARCHITECTURES
+    assert "ATD" not in loaders._BF16_UPSCALE_ARCHITECTURES
+    assert "SCUNet" in loaders._EAGER_RESTORATION_ARCHITECTURES
+

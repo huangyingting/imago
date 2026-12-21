@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "collection": "moss-human-controls",
+  "items": [
+    {
+      "id": "moss-breast-size",
+      "trigger_words": [],
+      "guidance": "Negative values: Smaller; positive values: Larger; recommended -5.0 to 6.0; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/3011309?modelVersionId=3422994",
+        "sha256": "949f3d1ee8fb6911150ec049a6f947911f4d5dab15177f7abf9b846ce7a59cd6",
+        "original_filename": "breast_size_slider-moss-v1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "胸部尺寸（MOSS）",
+          "description": "适用于 MOSS-Image 的双向胸部尺寸滑块，保持脸型与光影稳定。",
+          "category": "女性",
+          "guidance": "负值：更小；正值：更大；推荐范围 -5.0 至 6.0；0：关闭。",
+          "low_label": "更小",
+          "high_label": "更大"
+        }
+      }
+    },
+    {
+      "id": "moss-natural-breasts",
+      "trigger_words": [],
+      "guidance": "Positive values (0.4 to 0.7 recommended) add natural breast weight and gentle sag; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/3010783?modelVersionId=3416833",
+        "sha256": "0abaf55727cfb0104d7954fa62baaf94bd0a56fe116558c1b5233db5e66bd1c0",
+        "original_filename": "bust_shape_v5_000001000.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "自然胸型（MOSS）",
+          "description": "适用于 MOSS-Image 的自然下垂与真实胸型形态控制。",
+          "category": "女性",
+          "guidance": "正值（推荐 0.4 至 0.7）增强自然下垂感与真实形态；0：关闭。",
+          "low_label": "关闭",
+          "high_label": "更自然"
+        }
+      }
+    },
+    {
+      "id": "moss-weight",
+      "trigger_words": [],
+      "guidance": "Negative values: Slimmer; positive values: Fuller; recommended -1.5 to 1.5; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/3009566?modelVersionId=3415231",
+        "sha256": "2e3ac80379c2f65ff5b3cce2cf8ac1eaf6ddd924a87d4bcddfcd1238378e1421",
+        "original_filename": "weight_slider_moss_v5_100.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "体重（MOSS）",
+          "description": "适用于 MOSS-Image 的无偏色双向体型滑块。",
+          "category": "全局",
+          "guidance": "负值：更纤细；正值：更丰满；推荐范围 -1.5 至 1.5；0：关闭。",
+          "low_label": "更纤细",
+          "high_label": "更丰满"
+        }
+      }
+    },
+    {
+      "id": "moss-age",
+      "trigger_words": [],
+      "guidance": "Negative values: Younger; positive values: Older; recommended -1.0 to 1.0; 0: off.",
+      "source": {
+        "url": "https://civitai.com/models/3008912?modelVersionId=3414383",
+        "sha256": "b993b42d9e759975772d23fd37ccd613bbb5a5045f30171f11e748a46d752469",
+        "original_filename": "moss_age_silder_rank2.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "年龄（MOSS）",
+          "description": "适用于 MOSS-Image 的双向视觉年龄滑块。",
+          "category": "全局",
+          "guidance": "负值：更年轻；正值：更年长；推荐范围 -1.0 至 1.0；0：关闭。",
+          "low_label": "更年轻",
+          "high_label": "更年长"
+        }
+      }
+    },
+    {
+      "id": "moss-penis-aesthetic",
+      "trigger_words": [],
+      "guidance": "Positive values (0.5 to 0.8 recommended) refine male anatomy; 0: off; intended only for adult workflows.",
+      "source": {
+        "url": "https://civitai.com/models/3010462?modelVersionId=3416396",
+        "sha256": "98086f64d743b509ad51e39795735fbb9092e024deb1c71e6f6a3056afac3eb5",
+        "original_filename": "PenisLoraMossNoTriggerwords.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "男性器官美感（MOSS）",
+          "description": "适用于 MOSS-Image 的男性局部解剖美感增强控制。",
+          "category": "男性",
+          "guidance": "正值（推荐 0.5 至 0.8）增强局部写实美感；0：关闭；仅用于成人工作流。",
+          "low_label": "关闭",
+          "high_label": "更强"
+        }
+      }
+    },
+    {
+      "id": "moss-penetration-control",
+      "trigger_words": [],
+      "guidance": "Positive values (0.6 to 0.9 recommended) improve intimate pose alignment; 0: off; intended only for adult workflows.",
+      "source": {
+        "url": "https://civitai.com/models/2823421?modelVersionId=3437463",
+        "sha256": "24e312cc47280ef80e2d5cf35a17d57922e6889c9f924111885c3241fc03775d",
+        "original_filename": "MosspenetrationcontrolV4.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "亲密姿态控制（MOSS）",
+          "description": "适用于 MOSS-Image 的亲密姿势与接触对齐控制。",
+          "category": "女性",
+          "guidance": "正值（推荐 0.6 至 0.9）增强亲密交互对齐度；0：关闭；仅用于成人工作流。",
+          "low_label": "关闭",
+          "high_label": "更强"
+        }
+      }
+    },
+    {
+      "id": "moss-anal-assistant",
+      "trigger_words": [],
+      "guidance": "Positive values (0.6 to 1.0 recommended) assist anal anatomy alignment; 0: off; intended only for adult workflows.",
+      "source": {
+        "url": "https://civitai.com/models/3037721?modelVersionId=3452026",
+        "sha256": "1bc97ed70a554bda222758ead74f4aa71a90ce40f3fb826184a2f10f1c47e0b3",
+        "original_filename": "anal_assitant_V1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "肛门位置辅助（MOSS）",
+          "description": "适用于 MOSS-Image 的肛门姿态与局部结构对齐辅助控制。",
+          "category": "女性",
+          "guidance": "正值（推荐 0.6 至 1.0）增强局部对齐与细节；0：关闭；仅用于成人工作流。",
+          "low_label": "关闭",
+          "high_label": "更强"
+        }
+      }
+    }
+  ]
+}

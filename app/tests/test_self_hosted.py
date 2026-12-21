@@ -289,10 +289,10 @@ def test_enhancement_validation_rejects_non_1x_refiner(tmp_path, monkeypatch):
 
 def test_updating_default_recipe_refreshes_live_modes_and_output_format(tmp_path):
     cfg = config(tmp_path)
-    internal = Path(cfg.model_root) / "loras" / "_internal"
+    internal = Path(cfg.model_root) / "loras" / "_internal" / "krea2"
     internal.mkdir(parents=True, exist_ok=True)
     for name in (
-        "krea2-turbo-distill-4step__v1.0.0.safetensors",
+        "krea2-turbo-distill-4step__v1.1.0.safetensors",
         "krea2-turbo-sda__v1.0.0.safetensors",
     ):
         (internal / name).write_bytes(b"adapter")
@@ -347,7 +347,7 @@ def test_draft_promotion_strips_default_tiled_redraw_and_uses_default_format(tmp
                     "prompt": "same",
                     "promote": draft.job_id,
                     "params": {"seed": 123},
-                    "enhancement": {"preset": "tiled-redraw-seedvr2-blend", "revision": 1},
+                    "enhancement": {"preset": "tiled-redraw-seedvr2-blend", "revision": 2},
                 },
                 cfg,
             )
@@ -355,10 +355,10 @@ def test_draft_promotion_strips_default_tiled_redraw_and_uses_default_format(tmp
         # Cross-model refine (explicit independent refiner) + random redraw seed is allowed on promotion
         for rel in (
             "upscale_models/4x-UltraSharpV2_Lite.pth",
-            "diffusion_models/z_image_turbo_bf16.safetensors",
-            "text_encoders/qwen_3_4b.safetensors",
-            "text_encoders/qwen_3_4b_tokenizer.json",
-            "vae/ae.safetensors",
+            "diffusion_models/z_image/z-image-turbo__bf16.safetensors",
+            "text_encoders/qwen3-4b__bf16.safetensors",
+            "text_encoders/qwen3-4b.tokenizer.json",
+            "vae/flux1-ae__f32.safetensors",
         ):
             asset = Path(cfg.model_root) / rel
             asset.parent.mkdir(parents=True, exist_ok=True)
@@ -372,7 +372,7 @@ def test_draft_promotion_strips_default_tiled_redraw_and_uses_default_format(tmp
                     "preset": "custom",
                     "tiled_redraw": {
                         "enabled": True,
-                        "model": "z_image_turbo_bf16.safetensors",
+                        "model": "z_image/z-image-turbo__bf16.safetensors",
                         "upscale_by": 1.0,
                         "steps": 9,
                         "denoise": 0.35,
@@ -386,7 +386,7 @@ def test_draft_promotion_strips_default_tiled_redraw_and_uses_default_format(tmp
             cfg,
         )
         assert cross_promoted.config_snapshot["run_tiled_redraw"] is True
-        assert cross_promoted.config_snapshot["tiled_redraw_model_name"] == "z_image_turbo_bf16.safetensors"
+        assert cross_promoted.config_snapshot["tiled_redraw_model_name"] == "z_image/z-image-turbo__bf16.safetensors"
         assert cross_promoted.config_snapshot["run_color_match"] is True
         assert isinstance(cross_promoted.config_snapshot["tiled_redraw_seed"], int)
 

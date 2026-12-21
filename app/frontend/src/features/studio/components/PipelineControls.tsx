@@ -32,20 +32,91 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
       ? [{
           value: "",
           label: c("Same as base model"),
-          hint: backend?.display_name,
+          hint: backend?.model_label ?? backend?.display_name,
         }]
       : []),
-    ...Array.from(new Set([...refinementModels, ...(values.tiledRedrawModel ? [values.tiledRedrawModel] : [])])).map((value) => ({
-      value,
-      label: value,
-      hint: options?.model_backends?.[value]?.display_name,
-    })),
+    ...Array.from(new Set([...refinementModels, ...(values.tiledRedrawModel ? [values.tiledRedrawModel] : [])])).map((value) => {
+      const meta = options?.model_backends?.[value];
+      const fallbackLabel = value.split("/").pop() ?? value;
+      return {
+        value,
+        label: meta?.model_label || fallbackLabel,
+        hint: meta?.model_badge || meta?.display_name,
+        group: meta?.family_label,
+      };
+    }),
   ];
+  const refineModelId = values.tiledRedrawModel || values.model;
+  const refineBackend = options?.model_backends?.[refineModelId];
+  const refineSupportsLoras = Boolean(refineBackend && refineBackend.lora_formats.length > 0);
+  const refineLoraCandidates = refineSupportsLoras
+    ? (options?.lora_collections ?? []).flatMap((collection) => {
+        const families = refineBackend?.lora_families ?? [];
+        return collection.items
+          .filter((item) => {
+            if (families.length === 0) return true;
+            const compat = item.compatibility ?? {};
+            const declared: string[] = [];
+            for (const key of ["families", "base_models", "backends"] as const) {
+              const val = compat[key];
+              if (Array.isArray(val)) {
+                for (const entry of val) {
+                  if (typeof entry === "string") declared.push(entry);
+                }
+              }
+            }
+            const targets = declared.length > 0 ? declared : ["krea2"];
+            return targets.some((f) => families.includes(f));
+          })
+          .map((item) => ({
+            value: item.path,
+            label: item.label,
+            hint: collection.label,
+            group: collection.label,
+            defaultStrength: item.default_strength,
+          }));
+      })
+    : [];
+  const availableRefineLoraChoices = refineLoraCandidates.filter(
+    (item) => !values.tiledRedrawLoras.some((entry) => entry.name === item.value),
+  );
+  const addRefineLora = (path: string) => {
+    const match = refineLoraCandidates.find((item) => item.value === path);
+    if (!match) return;
+    onFields({
+      tiledRedrawLoras: [
+        ...values.tiledRedrawLoras,
+        { name: path, strength: match.defaultStrength, triggers: [] },
+      ],
+    });
+  };
+  const updateRefineLoraStrength = (index: number, raw: string) => {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return;
+    onFields({
+      tiledRedrawLoras: values.tiledRedrawLoras.map((entry, idx) =>
+        idx === index ? { ...entry, strength: parsed } : entry,
+      ),
+    });
+  };
+  const removeRefineLora = (index: number) => {
+    onFields({
+      tiledRedrawLoras: values.tiledRedrawLoras.filter((_, idx) => idx !== index),
+    });
+  };
   const selectRefineModel = (modelName: string) => {
     const targetModel = modelName || values.model;
-    const rd = options?.model_backends?.[targetModel]?.refine_defaults;
+    const nextBackend = options?.model_backends?.[targetModel];
+    const prevFamily = refineBackend?.family;
+    const nextFamily = nextBackend?.family;
+    const resetLoras =
+      !nextBackend?.lora_formats.length || (prevFamily && nextFamily && prevFamily !== nextFamily);
+    const rd = nextBackend?.refine_defaults;
     if (!rd) {
-      onChange("tiledRedrawModel", modelName);
+      onFields({
+        tiledRedrawModel: modelName,
+        ...(resetLoras ? { tiledRedrawLoras: [] } : {}),
+      });
       return;
     }
     const longestSide = Math.max(Number(values.width) || 0, Number(values.height) || 0);
@@ -54,6 +125,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
       : rd.upscale_by;
     onFields({
       tiledRedrawModel: modelName,
+      ...(resetLoras ? { tiledRedrawLoras: [] } : {}),
       tiledRedrawSteps: String(rd.steps),
       tiledRedrawDenoise: String(rd.denoise),
       tiledRedrawSampler: rd.sampler,
@@ -132,8 +204,12 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   );
   const number = (id: string, key: PipelineField, label: string, min: number, max: number, step: number) => field(id, key, label,
     <input id={id} type="number" min={min} max={max} step={step} value={String(values[key])} onChange={(event) => onChange(key, event.target.value)} onBlur={() => onBlur(key)} aria-invalid={Boolean(errorFor(key))} />);
-  const select = (id: string, key: PipelineField, label: string, items: { value: string; label: string; hint?: string }[], hint?: string) => field(id, key, label,
-    <Select id={id} compact value={String(values[key])} options={items} onChange={(value) => onChange(key, value)} invalid={Boolean(errorFor(key))} />, hint);
+  const select = (id: string, key: PipelineField, label: string, items: { value: string; label: string; hint?: string }[], hint?: string) => {
+    const raw = String(values[key]);
+    const effective = items.some((item) => item.value === raw) ? raw : (items[0]?.value ?? raw);
+    return field(id, key, label,
+      <Select id={id} compact value={effective} options={items} onChange={(value) => onChange(key, value)} invalid={Boolean(errorFor(key))} />, hint);
+  };
   const toggle = (id: string, key: "modelUpscaleEnabled" | "tiledRedrawEnabled" | "seedvr2Enabled" | "blendEnabled" | "colorMatchEnabled", label: string, hint?: string) => field(id, key, label,
     <label className="field__switch" htmlFor={id}><input id={id} type="checkbox" checked={values[key]} onChange={(event) => onStage(key, event.target.checked)} aria-invalid={Boolean(errorFor(key))} /><span>{c(values[key] ? "On" : "Off")}</span></label>, hint);
 
@@ -141,8 +217,10 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
 
   const baseW = Number(values.width);
   const baseH = Number(values.height);
-  const baseDim = Number.isFinite(baseW) && Number.isFinite(baseH) && baseW > 0 && baseH > 0
-    ? `${baseW}×${baseH}` : "";
+  const baseDim = values.editMode && values.editUseSourceSize
+    ? c("Match source")
+    : Number.isFinite(baseW) && Number.isFinite(baseH) && baseW > 0 && baseH > 0
+      ? `${baseW}×${baseH}` : "";
   const redrawSize = values.tiledRedrawEnabled
     ? expectedOutputSize({ ...values, seedvr2Enabled: false, modelUpscaleEnabled: false })
     : null;
@@ -226,7 +304,12 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         <Select
           id="tiled-redraw-refine-model"
           compact
-          value={values.tiledRedrawModel}
+          showHintInTrigger
+          value={
+            refinementChoices.some((item) => item.value === values.tiledRedrawModel)
+              ? values.tiledRedrawModel
+              : (refinementChoices[0]?.value ?? values.tiledRedrawModel)
+          }
           options={refinementChoices}
           onChange={selectRefineModel}
           invalid={Boolean(errorFor("tiledRedrawModel"))}
@@ -237,6 +320,54 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         <input id="tiled-redraw-denoise" className="slider" type="range" min="0" max="1" step="0.05" value={values.tiledRedrawDenoise} onChange={(event) => onChange("tiledRedrawDenoise", event.target.value)} onBlur={() => onBlur("tiledRedrawDenoise")} aria-invalid={Boolean(errorFor("tiledRedrawDenoise"))} />
         <output htmlFor="tiled-redraw-denoise">{Math.round(Number(values.tiledRedrawDenoise) * 100)}%</output>
       </div>, "Lower stays closer to the base image; higher redraws more texture and fine detail.")}
+      {refineSupportsLoras && (
+        <div id="tiled-redraw-loras" className="refine-loras">
+          {values.tiledRedrawLoras.length > 0 && (
+            <div className="refine-loras__list">
+              {values.tiledRedrawLoras.map((entry, index) => {
+                const match = refineLoraCandidates.find((item) => item.value === entry.name);
+                const label = match?.label ?? entry.name.split("/").pop()?.replace(/\.[^.]+$/, "") ?? entry.name;
+                return (
+                  <div className="refine-loras__item" key={entry.name}>
+                    <span className="refine-loras__name">{label}</span>
+                    <input
+                      type="number"
+                      className="refine-loras__strength"
+                      min="-4"
+                      max="4"
+                      step="0.05"
+                      aria-label={`${label} ${c("Strength")}`}
+                      value={entry.strength}
+                      onChange={(event) => updateRefineLoraStrength(index, event.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="button button--ghost button--sm"
+                      onClick={() => removeRefineLora(index)}
+                    >
+                      {c("Remove")}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {availableRefineLoraChoices.length > 0 && field(
+            "tiled-redraw-add-lora",
+            "tiledRedrawLoras",
+            "Refine LoRAs",
+            <Select
+              id="tiled-redraw-add-lora"
+              compact
+              value=""
+              placeholder={c("Add refine LoRA")}
+              options={availableRefineLoraChoices}
+              onChange={addRefineLora}
+            />,
+            "Attach independent LoRAs exclusively to the refine diffusion stage.",
+          )}
+        </div>
+      )}
       <StudioDisclosure
         id="tiled-redraw-settings" title={c("Advanced redraw settings")}
         forceOpen={hasError("tiledRedrawUpscaleModel", "tiledRedrawUpscaleBy", "tiledRedrawSteps", "tiledRedrawSampler", "tiledRedrawScheduler", "tiledRedrawTraversal", "tiledRedrawSeed")}
@@ -286,12 +417,28 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
     {available("seedvr2") && toggle("pipeline-seedvr2", "seedvr2Enabled", "SeedVR2", "AI diffusion super-resolution to 4K for rich, realistic textures.")}
     {values.seedvr2Enabled && <StudioDisclosure
       id="seedvr2-settings" title={c("SeedVR2 settings")}
-      forceOpen={hasError("seedvr2Model", "seedvr2Resolution", "seedvr2MaxResolution", "seedvr2ColorCorrection", "seedvr2Seed")}
+      forceOpen={hasError("seedvr2Model", "seedvr2Resolution", "seedvr2MaxResolution", "seedvr2ColorCorrection", "seedvr2Seed", "seedvr2Degrid")}
     >
       {select("seedvr2-model", "seedvr2Model", "SeedVR2 model", choices(enhancement?.seedvr2_models, values.seedvr2Model))}
       {number("seedvr2-resolution", "seedvr2Resolution", "Output longest side", 64, 4096, 1)}
       {number("seedvr2-max-resolution", "seedvr2MaxResolution", "Maximum resolution", 64, 4096, 1)}
       {select("seedvr2-color-correction", "seedvr2ColorCorrection", "Color correction", choices(enhancement?.color_corrections, values.seedvr2ColorCorrection))}
+      {field(
+        "seedvr2-degrid",
+        "seedvr2Degrid",
+        "SeedVR2 degrid",
+        <label className="field__switch" htmlFor="seedvr2-degrid">
+          <input
+            id="seedvr2-degrid"
+            type="checkbox"
+            checked={values.seedvr2Degrid}
+            onChange={(event) => onFields({ seedvr2Degrid: event.target.checked })}
+            aria-invalid={Boolean(errorFor("seedvr2Degrid"))}
+          />
+          <span>{c(values.seedvr2Degrid ? "On" : "Off")}</span>
+        </label>,
+        "Suppresses the subtle 2px micro-grid on 4K SeedVR2 and spatial upscaler outputs.",
+      )}
       {number("seedvr2-seed", "seedvr2Seed", "Seed", 0, 4294967295, 1)}
     </StudioDisclosure>}
     {available("blend") && toggle("pipeline-blend", "blendEnabled", "Final blend", "Mix a conventional upscaler into SeedVR2 to keep faces and edges crisp.")}
@@ -300,7 +447,12 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         <Select
           id="blend-preset"
           compact
-          value={matchedBlendPreset?.id ?? "__custom__"}
+          value={
+            matchedBlendPreset?.id ??
+            (blendPresetOptions.some((item) => item.value === "__custom__")
+              ? "__custom__"
+              : (blendPresetOptions[0]?.value ?? ""))
+          }
           options={blendPresetOptions}
           onChange={selectBlendPreset}
           invalid={Boolean(errorFor("blendUpscaleModel") || errorFor("blendRefinerModel"))}

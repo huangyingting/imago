@@ -22,6 +22,8 @@ export interface SelectOption {
   value: string;
   label: string;
   hint?: string;
+  /** Optional section header rendered when the group changes between adjacent options. */
+  group?: string;
   /** Shown before the label in both the trigger and the menu. */
   icon?: ReactNode;
 }
@@ -37,6 +39,7 @@ interface SelectProps {
   compact?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
+  showHintInTrigger?: boolean;
 }
 
 /**
@@ -54,6 +57,7 @@ export function Select({
   compact = false,
   disabled = false,
   ariaLabel,
+  showHintInTrigger = false,
 }: SelectProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -106,14 +110,18 @@ export function Select({
     menu.style.setProperty("--menu-control-font-size", style.fontSize);
     menu.style.setProperty("--menu-control-padding-block", style.paddingBlock);
     const rect = trigger.getBoundingClientRect();
+    const hasGroups = options.some((option) => Boolean(option.group));
+    const hasLongHints = options.some((option) => (option.hint?.length ?? 0) > 14);
+    const maxHeight = hasGroups || hasLongHints ? 340 : MENU_MAX_HEIGHT;
     const below = window.innerHeight - rect.bottom - 12;
     const above = rect.top - 12;
     const content =
-      menu.scrollHeight > 0 ? menu.scrollHeight + 12 : MENU_MAX_HEIGHT;
-    const wanted = Math.min(MENU_MAX_HEIGHT, content);
+      menu.scrollHeight > 0 ? menu.scrollHeight + 12 : maxHeight;
+    const wanted = Math.min(maxHeight, content);
     const up = below < wanted && above > below;
     const room = window.innerWidth - EDGE * 2;
-    const width = Math.min(room, Math.round(rect.width));
+    const minMenuWidth = hasGroups ? 288 : 0;
+    const width = Math.min(room, Math.max(Math.round(rect.width), minMenuWidth));
     let x = rect.left;
     if (x + width > window.innerWidth - EDGE) {
       x = rect.right - width;
@@ -127,10 +135,15 @@ export function Select({
     );
     menu.style.setProperty(
       "--menu-max",
-      `${Math.round(Math.max(132, Math.min(MENU_MAX_HEIGHT, up ? above : below)))}px`,
+      `${Math.round(Math.max(132, Math.min(maxHeight, up ? above : below)))}px`,
     );
     menu.dataset.placement = up ? "up" : "down";
-  }, []);
+    if (hasLongHints) {
+      menu.dataset.multilineHints = "true";
+    } else {
+      delete menu.dataset.multilineHints;
+    }
+  }, [options]);
 
   useEffect(() => {
     if (!open) {
@@ -180,7 +193,7 @@ export function Select({
 
   useLayoutEffect(() => {
     const menu = listRef.current;
-    const option = menu?.children.item(active);
+    const option = menu?.querySelector(`[id="${CSS.escape(`${listId}-${active}`)}"]`);
     if (!open || !menu || !(option instanceof HTMLElement)) return;
     // Scroll only the list, never the page or the inspector behind it.
     const top = option.offsetTop;
@@ -189,7 +202,7 @@ export function Select({
     else if (bottom > menu.scrollTop + menu.clientHeight) {
       menu.scrollTop = bottom - menu.clientHeight;
     }
-  }, [active, open]);
+  }, [active, listId, open]);
 
   const openAt = (index: number) => {
     setActive(Math.max(0, Math.min(options.length - 1, index)));
@@ -312,6 +325,9 @@ export function Select({
         >
           {selected ? selected.label : (placeholder ?? t("Select"))}
         </span>
+        {showHintInTrigger && selected?.hint && (
+          <small className="select__trigger-hint">{selected.hint}</small>
+        )}
         <ChevronDown size={16} aria-hidden="true" />
       </button>
 
@@ -326,28 +342,38 @@ export function Select({
             ref={listRef}
             onKeyDown={handleKeyDown}
           >
-            {options.map((option, index) => (
-              <li
-                key={option.value}
-                id={`${listId}-${index}`}
-                role="option"
-                aria-selected={option.value === value}
-                className={`select__option ${
-                  index === active ? "is-active" : ""
-                }`}
-                onMouseEnter={() => setActive(index)}
-                onClick={() => commit(index)}
-              >
-                {option.icon}
-                <span>
-                  <span className="select__label">{option.label}</span>
-                  {option.hint && <small>{option.hint}</small>}
-                </span>
-                {option.value === value && (
-                  <Check size={14} aria-hidden="true" />
-                )}
-              </li>
-            ))}
+            {options.map((option, index) => {
+              const prevGroup = index > 0 ? options[index - 1]?.group : undefined;
+              const showGroup = Boolean(option.group && option.group !== prevGroup);
+              return (
+                <li key={option.value} className="select__entry" role="presentation">
+                  {showGroup && (
+                    <div className="select__group" aria-hidden="true">
+                      {option.group}
+                    </div>
+                  )}
+                  <div
+                    id={`${listId}-${index}`}
+                    role="option"
+                    aria-selected={option.value === value}
+                    className={`select__option ${
+                      index === active ? "is-active" : ""
+                    }`}
+                    onMouseEnter={() => setActive(index)}
+                    onClick={() => commit(index)}
+                  >
+                    {option.icon}
+                    <span>
+                      <span className="select__label">{option.label}</span>
+                      {option.hint && <small>{option.hint}</small>}
+                    </span>
+                    {option.value === value && (
+                      <Check size={14} aria-hidden="true" />
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>,
           document.body,
         )}

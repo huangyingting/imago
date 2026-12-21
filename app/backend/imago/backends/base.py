@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol, runtime_checkable
 
 from torch import Tensor
@@ -80,10 +81,12 @@ class WorkflowOption:
     steps: int | None = None
     sampler: str | None = None
     scheduler: str | None = None
+    fixed_steps: bool = False
 
     def as_json(self) -> dict[str, Any]:
         return {"id": self.id, "label": self.label, "description": self.description,
-                "steps": self.steps, "sampler": self.sampler, "scheduler": self.scheduler}
+                "steps": self.steps, "sampler": self.sampler, "scheduler": self.scheduler,
+                "fixed_steps": self.fixed_steps}
 
 
 @dataclass(frozen=True)
@@ -118,9 +121,10 @@ class RefineDefaults:
     large_canvas_upscale_by: float = 1.0
     large_canvas_threshold: int = 1536
     color_match: bool = True
+    default_cfg: float | None = None
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        payload = {
             "steps": self.steps,
             "denoise": self.denoise,
             "sampler": self.sampler,
@@ -130,6 +134,9 @@ class RefineDefaults:
             "large_canvas_threshold": self.large_canvas_threshold,
             "color_match": self.color_match,
         }
+        if self.default_cfg is not None:
+            payload["default_cfg"] = self.default_cfg
+        return payload
 
 
 @dataclass(frozen=True)
@@ -143,6 +150,7 @@ class BackendDescriptor:
     guidance_modes: tuple[str, ...]
     latent_channels: int
     latent_downsample: int
+    latent_arch: str = ""
     max_references: Mapping[str, int] = field(default_factory=dict)
     lora_formats: tuple[str, ...] = ()
     output_alpha: bool = False
@@ -167,6 +175,30 @@ class BackendDescriptor:
     required_roles: tuple[str, ...] = ("dit",)
     render_stages: tuple[str, ...] = ("conditioning", "sample")
     refine_defaults: RefineDefaults | None = None
+    #: Negative prompt applied when a job switches to this backend without one.
+    default_negative_prompt: str = ""
+    #: ``(model, workflow) -> profile`` with ``profile_id``/``steps``/``cfg``/
+    #: ``sampler``/``scheduler`` for backends whose checkpoints carry their own
+    #: sampling defaults; ``None`` uses the descriptor defaults above.
+    sampling_profile: Callable[[str | None, str], Any] | None = field(
+        default=None, compare=False, repr=False,
+    )
+    #: Workflows ``sampling_profile`` accepts; their profiles' denoise
+    #: programs are the capabilities a checkpoint of this backend offers.
+    sampling_workflows: tuple[str, ...] = ("standard",)
+    #: Pin the resolved decode VAE in recipes and effective job parameters
+    #: even when the request did not choose one explicitly.
+    records_decode_vae: bool = False
+    #: Adapter roles the backend manages itself (validated as bundle assets,
+    #: not as user LoRAs).
+    builtin_adapter_roles: tuple[str, ...] = ()
+    #: Where an undeclared local checkpoint gets its other components:
+    #: ``"configured"`` (the service's text encoder / VAE settings) or
+    #: ``"template"`` (the family's first declared bundle).
+    local_finetune_assets: str = "template"
+    #: Whether undeclared local checkpoints of this family may resolve here.
+    #: Variants that need a specific adapter (e.g. 8-step DMD) opt out.
+    local_finetunes: bool = True
 
     def __post_init__(self) -> None:
         unknown_tasks = set(self.tasks) - TASKS
@@ -179,6 +211,8 @@ class BackendDescriptor:
             )
         if not self.backend_id or not self.family:
             raise ValueError("backend_id and family are required")
+        if self.local_finetune_assets not in {"configured", "template"}:
+            raise ValueError("local_finetune_assets must be 'configured' or 'template'")
 
     def supports(self, task: str) -> bool:
         return task in self.tasks
@@ -196,7 +230,9 @@ class BackendDescriptor:
             "latent": {
                 "channels": self.latent_channels,
                 "downsample": self.latent_downsample,
+                "arch": self.latent_arch,
             },
+            "latent_arch": self.latent_arch,
             "max_references": dict(self.max_references),
             "resolution": self.resolution.as_json(),
             "lora_formats": list(self.lora_formats),
@@ -222,6 +258,7 @@ class BackendDescriptor:
                 if self.refine_defaults is not None
                 else None
             ),
+            "default_negative_prompt": self.default_negative_prompt,
         }
 
 
@@ -253,12 +290,15 @@ class RenderInputs:
     tiled_redraw_cfg: float = 1.0
     edit_mode: str | None = None
     edit_strength: float = 1.0
+    edit_resolution: int | None = None
+    edit_use_source_size: bool = False
+    vae_degrid: bool = True
 
     @classmethod
     def from_config(cls, cfg: WorkflowConfig) -> RenderInputs:
         values = {name: getattr(cfg, name) for name in cls.__dataclass_fields__
                   if name != "conditioning" and hasattr(cfg, name)}
-        if values.get("workflow", "standard") == "standard" and getattr(cfg, "moss_workflow", "standard") != "standard":
+        if values.get("workflow", "standard") == "standard" and cfg.moss_workflow != "standard":
             values["workflow"] = cfg.moss_workflow
         for target, source in (("guidance_scale", "cfg"), ("sampler", "sampler_name")):
             if hasattr(cfg, source):
@@ -268,9 +308,8 @@ class RenderInputs:
 
 @dataclass(frozen=True)
 class RenderRequest:
-    """Typed single-pass inputs; cfg is retained only for legacy integrations."""
+    """Typed single-pass inputs."""
 
-    cfg: object | None
     plan: ExecutionPlan
     prompt: str
     width: int
@@ -280,6 +319,39 @@ class RenderRequest:
     subject_mask: Tensor | None = None
     edit_mask: Tensor | None = None
     inputs: RenderInputs = field(default_factory=RenderInputs)
+
+
+@dataclass(frozen=True)
+class RedrawRequest:
+    """Typed refinement/redraw input shared across every model backend."""
+
+    image: Tensor
+    conditioning: Any
+    negative: Any
+    upscale_model: Any
+    params: TiledRedrawParams
+    prompt: str = ""
+    negative_guidance_strength: float = 0.0
+    negative_guidance_steps: int = 5
+    vae_degrid: bool = True
+    upscale_degrid: bool = True
+
+
+@runtime_checkable
+class ModelRuntime(Protocol):
+    """Uniform runtime contract shared by every model family."""
+
+    def encode_prompt(self, prompt: str) -> Any:
+        """Encode a literal text prompt into backend-specific conditioning."""
+
+    def component_bytes(self, role: str) -> int:
+        """Return currently resident byte footprint of ``role``."""
+
+    def release_component(self, role: str) -> None:
+        """Evict a single resident component (``dit``, ``text_encoder``, ``vae``)."""
+
+    def release(self) -> None:
+        """Release all weights and caches held by this runtime."""
 
 
 @runtime_checkable
@@ -297,9 +369,39 @@ class RenderSession(Protocol):
 
 @runtime_checkable
 class ModelBackend(Protocol):
-    """One model family's runtime adapter."""
+    """One model family's unified runtime and planning adapter."""
 
     descriptor: BackendDescriptor
+
+    def capabilities(self) -> dict[str, Any]:
+        """Return capability contracts owned by this backend."""
+
+    def compile_render(self, cfg: Any) -> Any:
+        """Compile ``cfg`` into a backend-owned ``CompiledRender``."""
+
+    def validate_assets(self, model_root: str, bundle: Any) -> None:
+        """Verify that every required file for ``bundle`` is installed."""
+
+    def validate_lora(
+        self,
+        name: str,
+        model_root: str,
+        *,
+        model_path: str | Path | None = None,
+    ) -> Path:
+        """Validate a LoRA reference against this backend's compatibility rules."""
+
+    def installed_models(self, model_root: str) -> list[str]:
+        """List complete, compatible checkpoints this backend can render."""
+
+    def edit_canvas_dimensions(
+        self,
+        width: int,
+        height: int,
+        resolution: int | None,
+    ) -> tuple[int, int] | None:
+        """Output canvas for an edit that keeps the source size, or ``None``
+        when the backend renders edits at the requested size."""
 
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Any:
         """Return the cached resident runtime for ``plan``'s foundation."""
@@ -332,9 +434,7 @@ class RenderStages(Protocol):
 
 @runtime_checkable
 class RedrawBackend(Protocol):
-    def redraw(self, runtime: Any, image: Tensor, conditioning: Any, negative: Any,
-               upscale_model: Any, params: TiledRedrawParams, *, negative_guidance_strength: float,
-               negative_guidance_steps: int) -> Tensor: ...
+    def redraw(self, runtime: Any, request: RedrawRequest) -> Tensor: ...
 
 
 @runtime_checkable

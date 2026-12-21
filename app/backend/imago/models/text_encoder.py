@@ -22,7 +22,9 @@ from dataclasses import dataclass
 import torch
 import torch.nn.functional as F
 from safetensors.torch import load_file
-from transformers import Qwen2Tokenizer, Qwen2TokenizerFast
+# Imported from its submodule: resolving names through the lazy top-level
+# ``transformers`` module raced with other threads importing it at startup.
+from transformers.models.qwen2.tokenization_qwen2 import Qwen2Tokenizer
 
 from ..negative_prompt import (
     TokenWeight,
@@ -186,6 +188,73 @@ QWEN3VL_4B_CONFIG = {
     "vision_end_token_id": 151653,
     "vision_start_token_id": 151652,
 }
+
+
+QWEN_IMAGE21_SYSTEM_PROMPT = "Comprehend and analyze the provided prompt."
+QWEN_IMAGE21_TEMPLATE = (
+    f"<|im_start|>system\n{QWEN_IMAGE21_SYSTEM_PROMPT}<|im_end|>\n"
+    "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
+)
+
+# Qwen/Qwen3-VL-8B-Instruct config.json
+QWEN3VL_8B_CONFIG = {
+    "architectures": ["Qwen3VLForConditionalGeneration"],
+    "image_token_id": 151655,
+    "model_type": "qwen3_vl",
+    "text_config": {
+        "attention_bias": False,
+        "attention_dropout": 0.0,
+        "bos_token_id": 151643,
+        "eos_token_id": 151645,
+        "head_dim": 128,
+        "hidden_act": "silu",
+        "hidden_size": 4096,
+        "initializer_range": 0.02,
+        "intermediate_size": 12288,
+        "max_position_embeddings": 262144,
+        "model_type": "qwen3_vl_text",
+        "num_attention_heads": 32,
+        "num_hidden_layers": 36,
+        "num_key_value_heads": 8,
+        "rms_norm_eps": 1e-06,
+        "rope_scaling": {"mrope_interleaved": True, "mrope_section": [24, 20, 20], "rope_type": "default"},
+        "rope_theta": 5000000,
+        "tie_word_embeddings": False,
+        "use_cache": False,
+        "vocab_size": 151936,
+    },
+    "tie_word_embeddings": False,
+    "video_token_id": 151656,
+    "vision_config": {
+        "deepstack_visual_indexes": [8, 16, 24],
+        "depth": 27,
+        "hidden_act": "gelu_pytorch_tanh",
+        "hidden_size": 1152,
+        "in_channels": 3,
+        "initializer_range": 0.02,
+        "intermediate_size": 4304,
+        "model_type": "qwen3_vl",
+        "num_heads": 16,
+        "num_position_embeddings": 2304,
+        "out_hidden_size": 4096,
+        "patch_size": 16,
+        "spatial_merge_size": 2,
+        "temporal_patch_size": 2,
+    },
+    "vision_end_token_id": 151653,
+    "vision_start_token_id": 151652,
+}
+
+
+def qwen_image21_template(image_count: int) -> str:
+    """Build the Qwen-Image-2.1 chat template with ``<image1>...<imageN>`` slots."""
+    if image_count <= 0:
+        return QWEN_IMAGE21_TEMPLATE
+    refs = " ".join(
+        f"<image{index}>{VISION_START}{IMAGE_PAD}{VISION_END}"
+        for index in range(1, image_count + 1)
+    )
+    return QWEN_IMAGE21_TEMPLATE.replace("{}", refs + "{}", 1)
 
 
 def krea2_edit_template(image_count: int, system_prompt: str = "") -> str:
@@ -396,10 +465,11 @@ def multimodal_position_ids(
     return positions.unsqueeze(1)
 
 
-class Krea2TextEncoder(torch.nn.Module):
+class Qwen3VLTextEncoder(torch.nn.Module):
     def __init__(self, checkpoint: str, device="cuda", dtype=torch.bfloat16,
                  tap_layers=KREA2_TAP_LAYERS, keep_loaded: bool = True,
-                 fp8_backend: str = "auto", int8_backend: str = "auto"):
+                 fp8_backend: str = "auto", int8_backend: str = "auto",
+                 model_config: dict | None = None):
         super().__init__()
         from transformers import Qwen3VLConfig, Qwen3VLTextModel
 
@@ -410,7 +480,7 @@ class Krea2TextEncoder(torch.nn.Module):
         self._offset_tokenizer = None
         self.lm_head = None
         self.checkpoint = checkpoint
-        self.config = Qwen3VLConfig(**QWEN3VL_4B_CONFIG)
+        self.config = Qwen3VLConfig(**(model_config or QWEN3VL_4B_CONFIG))
         self._visual = None
         self._visual_on_device = False
         self._visual_lock = threading.Lock()
@@ -666,13 +736,16 @@ class Krea2TextEncoder(torch.nn.Module):
                     "Qwen vision weight mismatch: "
                     f"missing={missing[:5]} unexpected={unexpected[:5]}"
                 )
-            head_dim = (
-                self.config.vision_config.hidden_size
-                // self.config.vision_config.num_heads
-            )
-            visual.rotary_pos_emb = type(visual.rotary_pos_emb)(
-                head_dim // 2
-            )
+            if hasattr(visual, "rotary_emb"):
+                visual.rotary_emb = type(visual.rotary_emb)(self.config.vision_config)
+            elif hasattr(visual, "rotary_pos_emb"):
+                head_dim = (
+                    self.config.vision_config.hidden_size
+                    // self.config.vision_config.num_heads
+                )
+                visual.rotary_pos_emb = type(visual.rotary_pos_emb)(
+                    head_dim // 2
+                )
             meta = [
                 name
                 for name, tensor in (
@@ -737,7 +810,8 @@ class Krea2TextEncoder(torch.nn.Module):
     @property
     def offset_tokenizer(self):
         if self._offset_tokenizer is None:
-            self._offset_tokenizer = Qwen2TokenizerFast.from_pretrained(
+            # The tokenizers-backed class provides offset mappings.
+            self._offset_tokenizer = Qwen2Tokenizer.from_pretrained(
                 TOKENIZER_DIR
             )
         return self._offset_tokenizer
@@ -910,7 +984,11 @@ class Krea2TextEncoder(torch.nn.Module):
                     return cached
         patches, grid = prepare_grounding_image(image, grounding_px)
         patches = patches.to(self.device, dtype=next(visual.parameters()).dtype)
-        merged, deepstack = visual(patches, grid_thw=grid.to(self.device))
+        vis_out = visual(patches, grid_thw=grid.to(self.device))
+        if hasattr(vis_out, "pooler_output") and hasattr(vis_out, "deepstack_features"):
+            merged, deepstack = vis_out.pooler_output, vis_out.deepstack_features
+        else:
+            merged, deepstack = vis_out
         features = (merged, deepstack, grid)
         if reference_key is not None:
             def nbytes(entry):
@@ -1108,6 +1186,89 @@ class Krea2TextEncoder(torch.nn.Module):
                 self._template_end(prepared.tokens),
             )
         finally:
+            self.offload()
+
+    @torch.no_grad()
+    def encode_qwen_image21(
+        self,
+        prompt: str,
+        images: Sequence[torch.Tensor] = (),
+        *,
+        keep_vision: bool = False,
+        reference_keys: tuple[str, ...] | None = None,
+    ) -> tuple[torch.Tensor, list[int]]:
+        """Encode Qwen-Image-2.1 prompt + optional reference images.
+
+        Follows the Qwen-Image-2.1 text-encoder conditioning contract:
+        * Uses the last decoder layer output BEFORE final RMSNorm.
+        * Drops the system turn (everything before the second ``<|im_start|>``).
+        * Drops ``<|image_pad|>`` vision spans and records their splice indices
+          in ``image_slots`` so the DiT inserts reference VAE latents between
+          ``<|vision_start|>`` and ``<|vision_end|>``.
+        """
+        effective_prompt = prompt if prompt else " "
+        captured: list[torch.Tensor] = []
+
+        def _capture_last_layer(_module, _inputs, output):
+            hidden = output[0] if isinstance(output, tuple) else output
+            captured.append(hidden)
+
+        hook = self.model.layers[-1].register_forward_hook(_capture_last_layer)
+        try:
+            if not images:
+                self.to_device()
+                conversation = qwen_image21_template(0).format(effective_prompt)
+                tokens = self.tokenizer(conversation, add_special_tokens=False)["input_ids"]
+                input_ids = torch.tensor([tokens], dtype=torch.long, device=self.device)
+                self.model(
+                    input_ids=input_ids,
+                    attention_mask=torch.ones_like(input_ids),
+                    use_cache=False,
+                )
+            else:
+                conversation = qwen_image21_template(len(images)).format(effective_prompt)
+                prepared = self._prepare_multimodal_prompt(
+                    conversation,
+                    images,
+                    0,
+                    reference_keys=reference_keys,
+                )
+                tokens = prepared.tokens
+                self.model(
+                    input_ids=None,
+                    inputs_embeds=prepared.inputs_embeds,
+                    attention_mask=prepared.attention_mask,
+                    position_ids=prepared.position_ids,
+                    visual_pos_masks=prepared.visual_positions,
+                    deepstack_visual_embeds=prepared.deepstack_visual_embeds,
+                    use_cache=False,
+                )
+            if not captured:
+                raise RuntimeError("Qwen3-VL last decoder layer produced no output")
+            out = captured[-1]
+            im_starts = [i for i, tok in enumerate(tokens) if tok == IM_START]
+            keep = torch.ones(out.shape[1], dtype=torch.bool)
+            if len(im_starts) > 1:
+                keep[: im_starts[1]] = False
+
+            slots: list[int] = []
+            if images and not keep_vision:
+                image_token = self.config.image_token_id
+                i = 0
+                total = len(tokens)
+                while i < total:
+                    if tokens[i] == image_token:
+                        start = i
+                        while i < total and tokens[i] == image_token:
+                            i += 1
+                        keep[start:i] = False
+                        slots.append(int(keep[:start].sum()))
+                    else:
+                        i += 1
+
+            return out[:, keep.to(out.device)].contiguous(), slots
+        finally:
+            hook.remove()
             self.offload()
 
     @torch.no_grad()
@@ -1402,3 +1563,6 @@ class Krea2TextEncoder(torch.nn.Module):
         if not text:
             raise RuntimeError("Qwen returned an empty expanded prompt")
         return text
+
+
+Krea2TextEncoder = Qwen3VLTextEncoder

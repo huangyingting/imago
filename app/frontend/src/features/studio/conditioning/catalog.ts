@@ -7,6 +7,12 @@ import type {
 import { composerText } from "../text";
 
 const LORA_CATEGORY_ORDER = [
+  "Photography",
+  "Illustration",
+  "Effects",
+  "Sensitive photography",
+  "Sensitive illustration",
+  "Adult concepts",
   "Global",
   "Women",
   "Men",
@@ -23,6 +29,7 @@ export type LocalizedLoraItem = LoraCollectionItem & {
   categoryOrder?: string;
   topCategory?: string;
   topCategoryLabel?: string;
+  groupLabel?: string;
   collectionDescription?: string;
   collectionGuidance?: string;
   kind: LoraCollection["kind"];
@@ -38,6 +45,7 @@ export interface LocalizedLoraCatalog {
   items: LocalizedLoraItem[];
   itemsByPath: Map<string, LocalizedLoraItem>;
   characterItems: LocalizedLoraItem[];
+  stackableItems: LocalizedLoraItem[];
   controlItems: LocalizedLoraItem[];
   imageControlItems: LocalizedLoraItem[];
   styleItems: LocalizedLoraItem[];
@@ -105,16 +113,28 @@ export function createLocalizedLoraCatalog(
       category: translation?.category ?? collection.category,
       description: translation?.description ?? collection.description,
     };
-    return collection.items.map((item) => ({
-      ...localizedLoraItem(item, locale, translation?.guidance),
-      kind: collection.kind,
-      topCategory: collection.category ?? collection.label,
-      topCategoryLabel:
-        localizedCollection.category ?? localizedCollection.label,
-      collectionDescription: localizedCollection.description,
-      collectionGuidance: translation?.guidance,
-      categoryOrder: item.category ?? "Other",
-    }));
+    return collection.items.map((item) => {
+      const localized = localizedLoraItem(item, locale, translation?.guidance);
+      const topCategory = collection.category ?? collection.label;
+      const topCategoryLabel =
+        localizedCollection.category ?? localizedCollection.label;
+      const groupLabel =
+        topCategoryLabel &&
+        localized.category &&
+        localized.category !== topCategoryLabel
+          ? `${topCategoryLabel} · ${localized.category}`
+          : localized.category ?? topCategoryLabel;
+      return {
+        ...localized,
+        kind: collection.kind,
+        topCategory,
+        topCategoryLabel,
+        groupLabel,
+        collectionDescription: localizedCollection.description,
+        collectionGuidance: translation?.guidance,
+        categoryOrder: item.category ?? "Other",
+      };
+    });
   });
   const characterItems = items.filter((item) => item.kind === "character");
   const allControlItems = items.filter((item) => item.kind === "control");
@@ -125,6 +145,15 @@ export function createLocalizedLoraCatalog(
     (item) => item.topCategory !== "Image controls",
   );
   const styleItems = items.filter((item) => item.kind === "style");
+  const otherStackableItems = items.filter(
+    (item) => item.kind !== "character" && item.kind !== "style" && item.kind !== "control",
+  );
+  const stackableItems = [
+    ...groupLoraItems(styleItems, locale).flatMap((group) => group.items),
+    ...groupLoraItems(controlItems, locale).flatMap((group) => group.items),
+    ...groupLoraItems(imageControlItems, locale).flatMap((group) => group.items),
+    ...otherStackableItems,
+  ];
   const characterPaths = new Set(characterItems.map((item) => item.path));
   const imageControlPaths = new Set(
     imageControlItems.map((item) => item.path),
@@ -137,6 +166,7 @@ export function createLocalizedLoraCatalog(
     items,
     itemsByPath: new Map(items.map((item) => [item.path, item])),
     characterItems,
+    stackableItems,
     controlItems,
     imageControlItems,
     styleItems,

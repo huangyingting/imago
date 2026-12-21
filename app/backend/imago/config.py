@@ -26,7 +26,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import shutil
 import tomllib
 from dataclasses import dataclass
@@ -67,6 +66,7 @@ _RECIPE_PARAMETER_KEYS = {
     "moss_workflow": "moss-workflow",
     "model": "dit-model",
     "decode_vae": "decode-vae",
+    "vae_degrid": "vae-degrid",
     "negative_prompt": "negative-prompt",
     "negative_guidance_strength": "negative-guidance-strength",
     "negative_guidance_steps": "negative-guidance-steps",
@@ -82,6 +82,8 @@ _RECIPE_PARAMETER_KEYS = {
     "restoration_mode": "restoration-mode",
     "restoration_strength": "restoration-strength",
     "tonal_balance": "tonal-balance",
+    "prompt_style": "prompt-style",
+    "prompt_prefix": "prompt-prefix",
     "loras": "loras",
 }
 _RECIPE_OWNED_CONFIG_KEYS = frozenset(
@@ -107,6 +109,7 @@ _RECIPE_OWNED_CONFIG_KEYS = frozenset(
         "seedvr2-resolution",
         "seedvr2-max-resolution",
         "seedvr2-color-correction",
+        "seedvr2-degrid",
         "seedvr2-seed",
         "run-blend",
         "blend-upscale-model",
@@ -147,7 +150,6 @@ _TEMPLATE_HIDE: set[str] = {
     "tiled_redraw_seed",
     "seedvr2_seed",
     "anatomy_review",
-    "mcp_public_base_url",
 }
 _TEMPLATE_COMMENTED_DEFAULTS: set[str] = {"anatomy_review_instruction"}
 _PLACEHOLDERS: dict[str, Any] = {
@@ -192,6 +194,7 @@ _HELP_OVERRIDES = {
     "variation_mode": "Semantic composition intent; stable preserves the configured model behavior and explore uses the validated early-step SDA program",
     "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, controlnet, depth_anything, upscale_models, restoration_models, SEEDVR2, and optional DLSS5NR",
     "decode_vae_name": "VAE used only for final image decoding; encoding continues to use vae",
+    "vae_degrid": "Suppress the faint 2px Nyquist lattice produced by Wan/Qwen-Image VAE decoders before upscaling",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
     "edit_subject_image": "IDENTITY EDIT ONLY: subject image used for both clean VAE reference tokens and Qwen3-VL grounding; omitted disables edit mode",
     "edit_scene_image": "IDENTITY EDIT ONLY: optional scene image placed before the required subject reference",

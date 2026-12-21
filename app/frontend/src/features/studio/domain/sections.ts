@@ -7,18 +7,11 @@ export const STUDIO_SETTINGS_SECTIONS = [
     fields: [
       "performanceMode", "accelerationMode", "variationMode", "mossWorkflow", "model", "decodeVae",
       "dimensions", "width", "height",
-      "steps", "seed", "sampler", "scheduler", "cfg", "editMode", "editSource", "editMask", "editStrength",
+      "steps", "seed", "sampler", "scheduler", "cfg", "editMode", "editSource", "editReferences", "editMask", "editStrength", "editResolution", "editUseSourceSize",
     ],
   },
-  {
-    group: "guidance",
-    id: "settings-guidance",
-    fields: ["structureControl", "structureControlType", "structureControlMode", "structureControlStrength", "visualRelayMode", "visualRelaySourcePreset", "visualRelaySourcePrefix", "visualRelayTargetPreset", "visualRelayTargetPrefix"],
-  },
-  { group: "style", id: "settings-style", fields: ["styleReference", "loras"] },
+  { group: "style", id: "settings-style", fields: ["loras"] },
   { group: "character", id: "settings-character", fields: ["loras"] },
-  { group: "human", id: "settings-human", fields: ["loras"] },
-  { group: "image", id: "settings-image", fields: ["loras"] },
   { group: "negative", id: "settings-negative", fields: ["negativePrompt", "negativeGuidanceStrength", "negativeGuidanceSteps"] },
   { group: "checks", id: "settings-checks", fields: ["anatomyReview", "identity"] },
   {
@@ -32,6 +25,7 @@ export const STUDIO_SETTINGS_SECTIONS = [
       "modelUpscaleResolution",
       "tiledRedrawEnabled",
       "tiledRedrawModel",
+      "tiledRedrawLoras",
       "tiledRedrawUpscaleModel",
       "tiledRedrawUpscaleBy",
       "tiledRedrawSteps",
@@ -103,3 +97,6 @@ export const STUDIO_SETTINGS_FIELDS = Object.fromEntries(
 export const STUDIO_SECTION_ORDER = Object.fromEntries(
   STUDIO_SETTINGS_SECTIONS.map((section, order) => [section.id, order]),
 ) as Readonly<Record<string, number>>;
+
+/** The Studio workflow the current form settings select. */
+export type StudioWorkflowId = "text-to-image" | "image-edit" | "visual-guidance" | "remove-background";

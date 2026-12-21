@@ -22,96 +22,47 @@ class MossSamplingProfile:
     uncond_skip_end_percent: float
 
 
-OFFICIAL_MOSS_PROFILE = MossSamplingProfile(
-    profile_id="official-v2",
+MOSS_WORKFLOWS = ("standard", "fast")
+
+DEFAULT_MOSS_NEGATIVE_PROMPT = (
+    "Amputee, severed hands, severed feet, twisted arms, twisted legs, "
+    "multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, "
+    "worst quality, bad anatomy, watermark, jpeg artifacts"
+)
+
+UNIVERSAL_MOSS_PROFILE = MossSamplingProfile(
+    profile_id="universal",
     program_id="moss-image",
-    label="MOSS-Image-SFT",
-    steps=50,
+    label="MOSS Universal",
+    steps=25,
     fixed_steps=False,
     cfg=3.0,
-    sampler="euler",
-    scheduler="moss",
-    megapixels=1.0,
-    multiple=16,
-    uncond_skip_layers=(22,),
-    uncond_skip_start_percent=0.0,
-    uncond_skip_end_percent=1.0,
-)
-MOODY_V2_PROFILE = MossSamplingProfile(
-    profile_id="moody-v2",
-    program_id="moss-image-moody-v2",
-    label="Moody MOSS V2",
-    steps=25,
-    fixed_steps=True,
-    cfg=3.0,
-    sampler="euler",
+    sampler="er_sde",
     scheduler="beta",
-    megapixels=3.0,
+    megapixels=2.0,
     multiple=32,
     uncond_skip_layers=(),
     uncond_skip_start_percent=0.0,
     uncond_skip_end_percent=0.0,
 )
-PORNMASTER_V2_PROFILE = MossSamplingProfile(
-    profile_id="pornmaster-v2",
-    program_id="moss-image-pornmaster-v2",
-    label="PornMaster MOSS V2",
-    steps=25,
-    fixed_steps=True,
-    cfg=2.5,
+FAST_DMD_MOSS_PROFILE = MossSamplingProfile(
+    profile_id="fast-dmd",
+    program_id="moss-image-fast-dmd",
+    label="MOSS Fast (12-step DMD)",
+    steps=12,
+    fixed_steps=False,
+    cfg=3.0,
     sampler="er_sde",
     scheduler="simple",
-    megapixels=1.0,
-    multiple=16,
+    megapixels=1.5,
+    multiple=32,
     uncond_skip_layers=(22,),
     uncond_skip_start_percent=0.0,
     uncond_skip_end_percent=0.5,
 )
-TWO_PASS_MOSS_PROFILE = MossSamplingProfile(
-    profile_id="two-pass",
-    program_id="moss-image-two-pass",
-    label="MOSS two-pass",
-    steps=25,
-    fixed_steps=True,
-    cfg=3.0,
-    sampler="er_sde",
-    scheduler="beta",
-    megapixels=4.0,
-    multiple=32,
-    uncond_skip_layers=(),
-    uncond_skip_start_percent=0.0,
-    uncond_skip_end_percent=0.0,
-)
-
-_MOODY_V2_PREFIX = "moody-moss-mix-v4.1_00001__clean-"
-_PORNMASTER_V2_PREFIX = "pornmaster_moss_mix_v2_"
-
-
-def _filename(model: str | None) -> str:
-    return model.replace("\\", "/").rsplit("/", 1)[-1].casefold() if model else ""
-
-
-def is_moody_v2_model(model: str | None) -> bool:
-    filename = _filename(model)
-    return filename.startswith(_MOODY_V2_PREFIX) and filename.endswith(
-        (".safetensors", ".sft")
-    )
-
-
-def is_pornmaster_v2_model(model: str | None) -> bool:
-    filename = _filename(model)
-    return filename.startswith(_PORNMASTER_V2_PREFIX) and filename.endswith(
-        (".safetensors", ".sft")
-    )
-
-
-def standard_moss_profile(model: str | None) -> MossSamplingProfile:
-    if is_moody_v2_model(model):
-        return MOODY_V2_PROFILE
-    if is_pornmaster_v2_model(model):
-        return PORNMASTER_V2_PROFILE
-    return OFFICIAL_MOSS_PROFILE
 
 
 def moss_profile(model: str | None, workflow: str) -> MossSamplingProfile:
-    return TWO_PASS_MOSS_PROFILE if workflow == "two-pass" else standard_moss_profile(model)
+    """Sampling preset for a MOSS workflow; every MOSS checkpoint shares them."""
+    del model
+    return FAST_DMD_MOSS_PROFILE if workflow == "fast" else UNIVERSAL_MOSS_PROFILE

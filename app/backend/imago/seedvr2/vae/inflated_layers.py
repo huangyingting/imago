@@ -14,6 +14,7 @@
 
 from functools import partial
 from typing import Literal, Optional
+import torch.nn.functional as F
 from torch import Tensor
 from torch.nn import Conv3d
 
@@ -43,11 +44,50 @@ class InflatedCausalConv3d(Conv3d):
         self.temporal_padding = self.padding[0]
         self.memory_device = memory_device
         self.padding = (0, *self.padding[1:])  # Remove temporal pad to keep causal.
+        self._weight_2d_sum: Optional[Tensor] = None
+        self._weight_2d_version: Optional[int] = None
+
+    def _apply(self, fn, recurse=True):
+        self._weight_2d_sum = None
+        self._weight_2d_version = None
+        return super()._apply(fn, recurse=recurse)
+
+    def _still_frame_weight_2d(self) -> Tensor:
+        weight = self.weight
+        if self.kernel_size[0] == 1:
+            return weight[:, :, 0]
+        cached = self._weight_2d_sum
+        version = weight._version
+        if (
+            cached is None
+            or self._weight_2d_version != version
+            or cached.device != weight.device
+            or cached.dtype != weight.dtype
+        ):
+            cached = weight.float().sum(dim=2).to(weight.dtype).contiguous()
+            self._weight_2d_sum = cached
+            self._weight_2d_version = version
+        return cached
 
     def set_memory_device(self, memory_device: _memory_device_t):
         self.memory_device = memory_device
 
     def forward(self, input: Tensor, memory_state: MemoryState = MemoryState.DISABLED) -> Tensor:
+        if (
+            input.shape[2] == 1
+            and memory_state == MemoryState.DISABLED
+            and self.dilation[0] == 1
+            and 1 + 2 * self.temporal_padding == self.kernel_size[0]
+        ):
+            return F.conv2d(
+                input.squeeze(2),
+                self._still_frame_weight_2d(),
+                self.bias,
+                stride=self.stride[1:],
+                padding=self.padding[1:],
+                dilation=self.dilation[1:],
+                groups=self.groups,
+            ).unsqueeze(2)
         mem_size = self.stride[0] - self.kernel_size[0]
         if (self.memory is not None) and (memory_state == MemoryState.ACTIVE):
             input = extend_head(input, memory=self.memory)
@@ -71,6 +111,8 @@ class InflatedCausalConv3d(Conv3d):
     def _load_from_state_dict(
         self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
     ):
+        self._weight_2d_sum = None
+        self._weight_2d_version = None
         if self.inflation_mode != "none":
             state_dict = modify_state_dict(
                 self,

@@ -523,8 +523,8 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
     assert manifest["models"]["loras"] == [
         {
             "name": (
-                "_internal/"
-                "conradlocke-identity-edit__v1.2.0.safetensors"
+                "_internal/krea2/"
+                "conradlocke-identity-edit__v2.0.0.safetensors"
             ),
             "strength": 1.0,
             "triggers": [],
@@ -572,7 +572,7 @@ def test_generation_manifest_records_style_reference_provenance(tmp_path):
         "protocol": "ostris-krea2-style-reference",
         "adapter": {
             "name": (
-                "_internal/"
+                "_internal/krea2/"
                 "ostris-krea2-style-reference__v1.0.0.safetensors"
             ),
             "strength": 1.0,
@@ -653,45 +653,6 @@ def test_manifest_reader_returns_none_for_an_unrelated_image(tmp_path):
     assert metadata.read_generation_manifest(path) is None
 
 
-def test_manifest_reader_accepts_schema_3_metadata(tmp_path):
-    from PIL import Image, PngImagePlugin
-
-    schema3 = {
-        "schema": metadata.SCHEMA,
-        "schema_version": 3,
-        "base": {
-            "edit": {
-                "references": [],
-                "ref_boost": 1.0,
-                "ref_boost_a": 1.0,
-                "ref_boost_mask": None,
-            },
-        },
-    }
-    pnginfo = PngImagePlugin.PngInfo()
-    pnginfo.add_text(metadata.PNG_KEY, metadata.encode_manifest(schema3))
-    path = tmp_path / "schema-3.png"
-    Image.new("RGB", (8, 8)).save(path, pnginfo=pnginfo)
-
-    assert metadata.read_generation_manifest(path) == schema3
-
-
-def test_manifest_reader_accepts_schema_2_metadata(tmp_path):
-    from PIL import Image, PngImagePlugin
-
-    schema2 = {
-        "schema": metadata.SCHEMA,
-        "schema_version": 2,
-        "base": {"seed": 42},
-    }
-    pnginfo = PngImagePlugin.PngInfo()
-    pnginfo.add_text(metadata.PNG_KEY, metadata.encode_manifest(schema2))
-    path = tmp_path / "schema-2.png"
-    Image.new("RGB", (8, 8)).save(path, pnginfo=pnginfo)
-
-    assert metadata.read_generation_manifest(path) == schema2
-
-
 def test_a1111_parameters_format():
     meta = image_output.build_a1111_parameters(
         "pos",
@@ -723,7 +684,7 @@ def test_workflow_defaults_match_the_json():
     assert cfg.sampler_name == "er_sde" and cfg.scheduler == "simple"
     assert cfg.resolve_loras() == [
         (
-            "styles/"
+            "krea2/styles/"
             "krea2-atmospheric-photography__v1.0.0.safetensors",
             0.5,
         )
@@ -803,3 +764,42 @@ def test_config_dtype_choice(tmp_path):
     )
     cfg = config_from_args(parse_args(["--config", str(file)]))
     assert cfg.dtype is torch.float32
+
+
+def test_upscale_with_model_suppresses_2px_nyquist_lattice():
+    from imago import upscale
+
+    class CheckerboardUpscaler:
+        scale = 2
+        architecture = SimpleNamespace(name="RRDBNet")
+
+        def parameters(self):
+            return iter([torch.zeros(1, dtype=torch.float32)])
+
+        def to(self, *_args, **_kwargs):
+            return self
+
+        def __call__(self, x):
+            b, c, h, w = x.shape
+            hh, ww = h * 2, w * 2
+            yy = torch.arange(hh, device=x.device).view(1, 1, hh, 1)
+            xx = torch.arange(ww, device=x.device).view(1, 1, 1, ww)
+            lattice = torch.where(((xx + yy) % 2) == 0, 0.012, -0.012)
+            return torch.full((b, c, hh, ww), 0.5, device=x.device) + lattice
+
+    out = upscale.upscale_with_model(
+        CheckerboardUpscaler(),
+        torch.full((1, 16, 16, 3), 0.5),
+        device="cpu",
+    )
+    assert out.shape == (1, 32, 32, 3)
+    assert (out[:, 4:-4, 4:-4, :] - 0.5).abs().max().item() < 1e-6
+
+    raw = upscale.upscale_with_model(
+        CheckerboardUpscaler(),
+        torch.full((1, 16, 16, 3), 0.5),
+        device="cpu",
+        degrid=False,
+    )
+    assert (raw[:, 4:-4, 4:-4, :] - 0.5).abs().min().item() > 0.011
+

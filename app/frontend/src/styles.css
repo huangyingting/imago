@@ -1,4 +1,4 @@
-/* Krea2 Studio — an image lab in paper, graphite, and deep green.
+/* Imago Studio — an image lab in paper, graphite, and deep green.
    Flat work surfaces and fine rules keep the content in focus. Inter handles
    the interface, Space Mono is reserved for measurements and small indices,
    and a compact CJK subset covers interface text without delaying startup. */
@@ -49,7 +49,7 @@
 }
 
 @font-face {
-  font-family: "Krea2 CJK";
+  font-family: "Imago CJK";
   font-style: normal;
   font-display: swap;
   font-weight: 400 500;
@@ -59,7 +59,7 @@
 }
 
 @font-face {
-  font-family: "Krea2 CJK";
+  font-family: "Imago CJK";
   font-style: normal;
   font-display: swap;
   font-weight: 600 700;
@@ -71,7 +71,7 @@
 /* ------------------------------------------------------------------ tokens */
 
 :root {
-  --font-cjk: "Krea2 CJK", "PingFang SC", "Microsoft YaHei",
+  --font-cjk: "Imago CJK", "PingFang SC", "Microsoft YaHei",
     "Noto Sans CJK SC", "Source Han Sans SC";
   --font-sans: "Inter Variable", var(--font-cjk), ui-sans-serif, system-ui,
     -apple-system, "Segoe UI", sans-serif;
@@ -379,6 +379,12 @@ textarea:focus-visible {
 }
 
 /* ------------------------------------------------------------------- shell */
+
+/* Holds the layout while a code-split view loads on its first visit. */
+.view-loading {
+  flex: 1;
+  min-height: 60vh;
+}
 
 .app-shell {
   display: flex;
@@ -1218,8 +1224,11 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 8px 10px;
   background: var(--control-surface);
   border: 1px solid var(--line-strong);
@@ -1395,6 +1404,7 @@ textarea:focus-visible {
   max-height: var(--menu-max, 244px);
   margin: 0;
   padding: 5px;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
@@ -1424,6 +1434,25 @@ textarea:focus-visible {
   }
 }
 
+.select__entry {
+  list-style: none;
+}
+
+.select__group {
+  padding: 6px 10px 3px;
+  color: var(--muted);
+  font-size: var(--step-0);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.select__entry:not(:first-child) .select__group {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
 .select__option {
   display: flex;
   align-items: center;
@@ -1438,8 +1467,37 @@ textarea:focus-visible {
   display: flex;
   flex: 1;
   align-items: baseline;
+  justify-content: space-between;
   gap: 8px;
   min-width: 0;
+}
+
+.select__menu[data-multiline-hints] .select__option {
+  align-items: flex-start;
+}
+
+.select__menu[data-multiline-hints] .select__option > span:not(.ratio-glyph) {
+  display: grid;
+  gap: 2px;
+}
+
+.select__menu[data-compact] .select__label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.select__trigger-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-mono-ui);
+  font-weight: var(--weight-regular);
+  white-space: nowrap;
 }
 
 /* Framings read as a table: a fixed ratio column lines the pixel sizes up. */
@@ -1448,15 +1506,21 @@ textarea:focus-visible {
 }
 
 .select__option small {
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 45%;
   overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--font-size-mono-ui);
   font-weight: var(--weight-regular);
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.select__menu[data-multiline-hints] .select__option small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 .select__option svg {
@@ -1810,15 +1874,17 @@ textarea:focus-visible {
 }
 
 .recipe-bar {
-  display: grid;
-  grid-template-columns: auto minmax(160px, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   min-width: 0;
-  padding: 0 0 7px;
+  padding: 0 0 9px;
   border-bottom: 1px solid var(--line);
 }
 
+.recipe-bar__workflow,
+.recipe-bar__recipe,
 .recipe-bar__identity,
 .recipe-bar__picker,
 .recipe-bar__actions {
@@ -1826,28 +1892,46 @@ textarea:focus-visible {
   align-items: center;
 }
 
-.recipe-bar__identity {
-  gap: 7px;
+.recipe-bar__workflow {
+  gap: 8px;
+  flex: none;
+  padding-right: 12px;
+  border-right: 1px solid var(--line);
+}
+
+.recipe-bar__workflow .select {
+  width: 132px;
+}
+
+.recipe-bar__recipe {
+  gap: 8px;
+  flex: 1 1 260px;
   min-width: 0;
+}
+
+.recipe-bar__identity {
+  gap: 6px;
+  flex: none;
 }
 
 .recipe-bar__mark {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 24px;
+  width: 18px;
+  height: 22px;
   flex: none;
   color: var(--accent-ink);
 }
 
 .recipe-bar__identity > div {
-  display: grid;
-  gap: 1px;
+  display: flex;
+  align-items: center;
 }
 
 .recipe-bar__identity label {
-  font-size: var(--step-2);
+  font-size: var(--step-1);
   font-weight: var(--weight-semibold);
+  white-space: nowrap;
 }
 
 .recipe-bar__identity span {
@@ -1858,13 +1942,15 @@ textarea:focus-visible {
 }
 
 .recipe-bar__picker {
-  gap: 7px;
+  gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .recipe-bar__picker .select {
-  flex: 0 1 260px;
-  width: min(100%, 260px);
+  flex: 0 1 210px;
+  width: min(100%, 210px);
+  min-width: 140px;
 }
 
 .recipe-bar__picker .recipe-actions-menu {
@@ -1873,15 +1959,16 @@ textarea:focus-visible {
 
 .recipe-bar__state {
   flex: none;
-  padding: 3px 7px;
+  padding: 2px 7px;
   color: var(--teal);
   background: var(--teal-soft);
   border-radius: 999px;
   font-family: var(--font-mono);
   font-size: var(--font-size-mono-ui);
   font-weight: var(--weight-semibold);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .recipe-bar__state.is-dirty {
@@ -1895,10 +1982,10 @@ textarea:focus-visible {
 }
 
 .recipe-bar__actions {
+  margin-left: auto;
   justify-content: flex-end;
   gap: 6px;
-  min-width: 0;
-  flex-wrap: wrap;
+  flex: none;
 }
 
 .recipe-bar__actions .button--secondary {
@@ -2155,6 +2242,10 @@ textarea:focus-visible {
   column-gap: 8px;
 }
 
+.composer__rail .field--inline:has(> .field__switch) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .composer__rail .field__switch {
   justify-content: flex-end;
   padding-inline: 0;
@@ -2203,6 +2294,369 @@ textarea:focus-visible {
   font-size: var(--step-2);
   font-weight: var(--weight-semibold);
   letter-spacing: 0;
+}
+
+.composer__task-bar {
+  padding: 0 12px 10px;
+  flex: none;
+}
+
+.composer__task-bar .segmented {
+  width: 100%;
+}
+
+.composer__task-bar .segmented__option {
+  flex: 1;
+}
+
+.field--compact-prompt {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  gap: 5px;
+}
+
+.field--compact-prompt .prompt-input {
+  display: flex;
+}
+
+.field--compact-prompt .prompt-input textarea {
+  flex: 1;
+  min-height: 62px;
+  resize: none;
+  padding: 10px 14px 24px;
+  font-size: var(--step-2);
+  line-height: 1.5;
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.workflow-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  transition: border-color 0.14s var(--ease), background-color 0.14s var(--ease);
+}
+
+.workflow-canvas.is-dragging {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.workflow-canvas--cutout {
+  flex: 1;
+  min-height: 300px;
+}
+
+.workflow-canvas__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.workflow-canvas__title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--step-1);
+  font-weight: var(--weight-semibold);
+  color: var(--ink);
+}
+
+.workflow-canvas__badge,
+.workflow-canvas__count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-mono-ui);
+  font-weight: var(--weight-medium);
+}
+
+.workflow-canvas__upload-btn,
+.workflow-canvas__action-chip,
+.workflow-canvas__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--compact-control-height, 28px);
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+  background: var(--control-surface, var(--surface));
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--compact-control-font-size, var(--step-1));
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s var(--ease), background-color 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.workflow-canvas__upload-btn:hover,
+.workflow-canvas__action-chip:hover,
+.workflow-canvas__chip:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.workflow-canvas__chip {
+  height: 22px;
+  padding: 0 6px;
+  font-size: var(--step-0);
+}
+
+.workflow-canvas__dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+  min-height: 200px;
+  padding: 24px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--muted);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.14s var(--ease), background-color 0.14s var(--ease);
+}
+
+.workflow-canvas__dropzone:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.workflow-canvas__dropzone strong {
+  color: var(--ink);
+  font-size: var(--step-2);
+  font-weight: var(--weight-semibold);
+}
+
+.workflow-canvas__dropzone span {
+  max-width: 440px;
+  font-size: var(--step-1);
+  line-height: 1.5;
+}
+
+.workflow-canvas__dropzone--compact {
+  flex-direction: row;
+  flex: 0 0 auto;
+  min-height: 54px;
+  padding: 12px 16px;
+  text-align: left;
+  justify-content: flex-start;
+}
+
+.workflow-canvas__dropzone--compact span {
+  max-width: none;
+}
+
+.workflow-canvas__cutout-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 220px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-1);
+  background-image:
+    linear-gradient(45deg, var(--surface-2) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--surface-2) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--surface-2) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--surface-2) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  overflow: hidden;
+}
+
+.workflow-canvas__cutout-stage img {
+  max-width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  border-radius: var(--radius-xs);
+}
+
+.workflow-canvas__cutout-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.workflow-canvas__strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.workflow-canvas__card {
+  display: grid;
+  gap: 6px;
+  flex: 0 0 132px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--surface-1);
+}
+
+.workflow-canvas__card img {
+  width: 100%;
+  height: 84px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.workflow-canvas__card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: var(--step-0);
+}
+
+.workflow-canvas__card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.workflow-canvas__error {
+  margin: 0;
+  color: var(--hot);
+  font-size: var(--step-1);
+}
+
+.workflow-canvas__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.workflow-canvas__controls--flush {
+  padding-top: 0;
+  border-top: none;
+}
+
+.workflow-canvas__card--add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 118px;
+  border-style: dashed;
+  color: var(--muted);
+  font-size: var(--step-0);
+  text-align: center;
+  cursor: pointer;
+}
+
+.workflow-canvas__card--add:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.workflow-canvas__num {
+  width: 72px;
+  height: var(--compact-control-height, 28px);
+  padding: 0 8px;
+  font-size: var(--compact-control-font-size, var(--step-1));
+}
+
+.workflow-canvas__card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.guidance-canvas__prefixes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.guidance-canvas__prefix-field {
+  display: grid;
+  gap: 4px;
+}
+
+.guidance-canvas__prefix-field label {
+  font-size: var(--step-0);
+  color: var(--muted);
+}
+
+.guidance-canvas__prefix-field textarea {
+  width: 100%;
+  resize: vertical;
+  font-size: var(--step-0);
+  padding: 6px 8px;
+}
+
+.workflow-canvas__control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.workflow-canvas__control label {
+  color: var(--ink-soft);
+  font-size: var(--compact-control-font-size, var(--step-1));
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.workflow-canvas__control .select {
+  min-width: 104px;
+}
+
+.refine-loras {
+  display: grid;
+  gap: 8px;
+}
+
+.refine-loras__list {
+  display: grid;
+  gap: 6px;
+}
+
+.refine-loras__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 74px auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.refine-loras__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--compact-control-font-size, var(--step-1));
+  font-weight: var(--weight-medium);
+}
+
+.refine-loras__strength {
+  width: 100%;
 }
 
 .settings-phase-card {
@@ -2260,9 +2714,9 @@ textarea:focus-visible {
 .settings-section__toggle {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 8px;
   background: none;
   border: 0;
   color: var(--ink);
@@ -2313,7 +2767,7 @@ textarea:focus-visible {
 }
 
 .settings-section__body {
-  padding: 4px 10px 10px;
+  padding: 4px 8px 8px;
 }
 
 .composer__service-note {
@@ -2782,6 +3236,17 @@ textarea:focus-visible {
   gap: 8px;
 }
 
+.lora-row__bounds {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--step-0);
+  font-weight: var(--weight-regular);
+  line-height: 1.2;
+}
+
 /* --------------------------------------------------- grouped settings */
 
 .control-group {
@@ -2834,6 +3299,8 @@ textarea:focus-visible {
 
 .generation-settings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 6px;
 }
 
@@ -4748,10 +5215,17 @@ textarea:focus-visible {
 .image-detail__head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--panel-surface);
+}
+
+.image-detail__head > .icon-button {
+  flex: none;
+  width: 30px;
+  height: 30px;
 }
 
 .image-detail__headline {
@@ -4959,22 +5433,24 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 3px;
   min-width: 0;
   flex: 1;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .image-detail__tools .icon-button {
-  width: 34px;
-  height: 34px;
+  flex: none;
+  width: 30px;
+  height: 30px;
 }
 
 .image-detail__remix {
   width: auto;
-  min-width: 72px;
-  min-height: 34px;
-  padding-inline: 11px;
+  min-width: 0;
+  min-height: 30px;
+  padding-inline: 9px;
+  white-space: nowrap;
 }
 
 .image-detail__remix span {
@@ -5075,6 +5551,7 @@ textarea:focus-visible {
   grid-area: info;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--line);
   overflow: hidden;
@@ -6155,14 +6632,12 @@ textarea:focus-visible {
   .composer__rail .field.field--inline .field__switch,
   .advanced__toggle,
   .recipe-bar .button,
-  .labelling__actions .button,
   .gallery-discovery .segmented__option {
     min-height: 44px;
   }
 
   .lora-row .icon-button,
-  .gallery-discovery .icon-button,
-  .labelling__summary .field__info {
+  .gallery-discovery .icon-button {
     width: 44px;
     height: 44px;
   }
@@ -8728,302 +9203,6 @@ textarea:focus-visible {
   }
 }
 
-/* Anatomy labelling ------------------------------------------------------ */
-
-.labelling {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-width: var(--page-wide);
-  margin-inline: auto;
-}
-
-.labelling__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
-}
-
-.labelling__summary,
-.labelling__confirm {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.labelling__summary {
-  min-width: min(100%, 520px);
-  flex: 1;
-}
-
-.labelling__intro {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.labelling__intro h1 {
-  font-size: var(--step-4);
-  letter-spacing: -0.02em;
-}
-
-.labelling__intro p {
-  max-width: 58ch;
-  color: var(--muted);
-  font-size: var(--step-0);
-  line-height: 1.4;
-}
-
-.labelling__confirm {
-  flex-wrap: wrap;
-  font-size: var(--step-1);
-}
-
-.labelling__actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.labelling__stats {
-  display: grid;
-  gap: 3px;
-  padding-left: 10px;
-  border-left: 1px solid var(--line);
-  margin: 0;
-  font-size: var(--step-1);
-  color: var(--ink-soft);
-  flex: none;
-}
-
-.labelling__stats span {
-  color: var(--muted);
-  font-size: var(--step-0);
-}
-
-.labelling__error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  color: var(--hot);
-  font-size: 14px;
-}
-
-.labelling__empty {
-  margin: 32px 0;
-  text-align: center;
-  color: var(--ink-soft);
-}
-
-.labelling__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-@media (max-width: 430px) {
-  .labelling__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.labelling__cell {
-  position: relative;
-  margin: 0;
-}
-
-.labelling__tile {
-  position: relative;
-  display: block;
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  padding: 0;
-  overflow: hidden;
-  border: 2px solid transparent;
-  border-radius: 10px;
-  background: var(--surface-sunken, var(--surface));
-  cursor: pointer;
-}
-
-.labelling__tile img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  transition: opacity 120ms ease;
-}
-
-.labelling__tile:hover img {
-  opacity: 0.86;
-}
-
-.labelling__tile:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-/* Flagged tiles have to stay obvious while scanning a 64-tile grid, so the
-   marker is paired with a border and a wash rather than a badge alone. */
-.labelling__tile.is-flagged {
-  border-color: var(--hot);
-}
-
-.labelling__tile.is-flagged img {
-  opacity: 0.55;
-}
-
-.labelling__flag {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 1px solid var(--media-line);
-  border-radius: 999px;
-  background: var(--media-control);
-  color: var(--media-ink);
-  cursor: pointer;
-  box-shadow: var(--media-shadow);
-  backdrop-filter: blur(8px);
-  transition:
-    transform 120ms ease,
-    background 120ms ease,
-    border-color 120ms ease;
-}
-
-.labelling__flag:hover {
-  transform: scale(1.06);
-  background: var(--media-control-hover);
-}
-
-.labelling__flag:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.labelling__flag.is-flagged {
-  border-color: var(--hot);
-  background: var(--hot);
-}
-
-.labelling-preview {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  width: min(1280px, 100%);
-  height: min(94vh, 100%);
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-pop);
-  animation: dialog-in 0.22s var(--ease) backwards;
-}
-
-.labelling-preview__bar {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 12px 10px 16px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-2);
-}
-
-.labelling-preview__title {
-  min-width: 0;
-  flex: 1;
-}
-
-.labelling-preview__title h2 {
-  overflow: hidden;
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.labelling-preview__title p {
-  margin: 2px 0 0;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 0.62rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.labelling-preview__tools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-
-.labelling-preview__stage {
-  display: grid;
-  min-width: 0;
-  min-height: 0;
-  place-items: center;
-  overflow: auto;
-  padding: 12px;
-  background:
-    linear-gradient(
-      45deg,
-      color-mix(in srgb, var(--media-ink) 2.5%, transparent) 25%,
-      transparent 25%
-    ),
-    linear-gradient(
-      -45deg,
-      color-mix(in srgb, var(--media-ink) 2.5%, transparent) 25%,
-      transparent 25%
-    ),
-    var(--mat);
-  background-position:
-    0 0,
-    8px 8px;
-  background-size: 16px 16px;
-}
-
-.labelling-preview__image {
-  display: block;
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-}
-
-@media (max-width: 720px) {
-  .labelling-preview__bar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .labelling-preview__tools {
-    width: 100%;
-    flex-wrap: wrap;
-  }
-
-  .labelling-preview__tools .button {
-    flex: 1;
-  }
-}
-
 /* A finger is far less precise than a cursor, so the controls that were sized
    for a dense desktop rail get a usable target on touch. The desktop density
    is left alone: these only apply where there is no hover. */
@@ -9033,7 +9212,6 @@ textarea:focus-visible {
     padding-inline: 15px;
   }
 
-  .labelling__flag,
   .gallery-card__favorite {
     width: 36px;
     height: 36px;

@@ -1,0 +1,235 @@
+import type { Locale, Translate } from "../../../i18n";
+import type { Dispatch, SetStateAction } from "react";
+import { Settings2 } from "lucide-react";
+import { Select } from "../../../components/Select";
+import { SAMPLERS } from "../../../lib/generation";
+import type { ComparisonOptions, ComparisonSamplingProfile, Sampler, Scheduler } from "../../../types/api";
+import type { ComparisonPlannerMode } from "../domain";
+import { HelpTip } from "./HelpTip";
+
+interface ComparisonAdvancedSettingsProps {
+  kind: ComparisonPlannerMode;
+  locale: Locale;
+  options: ComparisonOptions | null;
+  overrideSampling: boolean;
+  sampler: string;
+  samplingProfile: ComparisonSamplingProfile;
+  scheduler: string;
+  setOverrideSampling: Dispatch<SetStateAction<boolean>>;
+  setSampler: Dispatch<SetStateAction<string>>;
+  setSamplingProfile: Dispatch<SetStateAction<ComparisonSamplingProfile>>;
+  setScheduler: Dispatch<SetStateAction<string>>;
+  setSize: Dispatch<SetStateAction<1024 | 2048>>;
+  setSteps: Dispatch<SetStateAction<number>>;
+  size: 1024 | 2048;
+  steps: number;
+  t: Translate;
+}
+
+/** Sampling profile, render size, and step overrides for a comparison. */
+export function ComparisonAdvancedSettings({
+  kind,
+  locale,
+  options,
+  overrideSampling,
+  sampler,
+  samplingProfile,
+  scheduler,
+  setOverrideSampling,
+  setSampler,
+  setSamplingProfile,
+  setScheduler,
+  setSize,
+  setSteps,
+  size,
+  steps,
+  t,
+}: ComparisonAdvancedSettingsProps) {
+  return (
+    <details className="comparison-advanced">
+      <summary>
+        <Settings2 size={15} aria-hidden="true" />
+        {t("Evaluation settings")}
+      </summary>
+      <div className="comparison-advanced__body">
+        {kind === "suite" && (
+          <div className="field">
+            <div className="field__label-row">
+              <label htmlFor="comparison-sampling">{t("Sampling coverage")}</label>
+              <HelpTip
+                label={t(
+                  "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.",
+                )}
+              />
+            </div>
+            <Select
+              id="comparison-sampling"
+              value={samplingProfile}
+              compact
+              onChange={(value) => {
+                const next = value as ComparisonSamplingProfile;
+                setSamplingProfile(next);
+                if (next === "robustness") {
+                  setOverrideSampling(false);
+                }
+              }}
+              options={[
+                { value: "canonical", label: t("Canonical profile") },
+                { value: "robustness", label: t("Sampling robustness") },
+              ]}
+            />
+          </div>
+        )}
+        {samplingProfile === "canonical" && (
+          <div className="comparison-switch-with-help">
+            <label className="field__switch">
+              <input
+                type="checkbox"
+                checked={overrideSampling}
+                onChange={(event) => setOverrideSampling(event.target.checked)}
+              />
+              <span>{t("Override profile sampling")}</span>
+            </label>
+            <HelpTip
+              label={t(
+                "Use custom sampler, scheduler, and steps instead of the profile defaults.",
+              )}
+            />
+          </div>
+        )}
+        {samplingProfile === "canonical" && overrideSampling && (
+          <>
+            <div className="field">
+              <div className="field__label-row">
+                <label htmlFor="comparison-sampling-preset">
+                  {t("Tested combination")}
+                </label>
+                <HelpTip
+                  label={t(
+                    "Choose a benchmarked Krea 2 combination, or set each value yourself.",
+                  )}
+                />
+              </div>
+              <Select
+                id="comparison-sampling-preset"
+                value={
+                  (options?.sampling_presets ?? []).find(
+                    (preset) =>
+                      preset.sampler === sampler
+                      && preset.scheduler === scheduler
+                      && preset.size === size,
+                  )?.id ?? "custom"
+                }
+                compact
+                onChange={(value) => {
+                  const preset = (options?.sampling_presets ?? []).find(
+                    (candidate) => candidate.id === value,
+                  );
+                  if (!preset) return;
+                  setSampler(preset.sampler);
+                  setScheduler(preset.scheduler);
+                  setSize(preset.size);
+                }}
+                options={[
+                  { value: "custom", label: t("Set manually") },
+                  ...(options?.sampling_presets ?? []).map((preset) => ({
+                    value: preset.id,
+                    label: locale === "zh-CN"
+                      ? preset.native_label
+                      : preset.label,
+                  })),
+                ]}
+              />
+              {(() => {
+                const preset = (options?.sampling_presets ?? []).find(
+                  (candidate) =>
+                    candidate.sampler === sampler
+                    && candidate.scheduler === scheduler
+                    && candidate.size === size,
+                );
+                return preset ? (
+                  <small className="field__hint">
+                    {locale === "zh-CN"
+                      ? preset.native_description
+                      : preset.description}
+                  </small>
+                ) : null;
+              })()}
+            </div>
+            <div className="comparison-advanced__pair">
+              <div className="field">
+                <div className="field__label-row">
+                  <label htmlFor="comparison-sampler">{t("Sampler")}</label>
+                  <HelpTip
+                    label={t("Sampler controls the denoising algorithm.")}
+                  />
+                </div>
+                <Select
+                  id="comparison-sampler"
+                  value={sampler}
+                  compact
+                  onChange={(value) => setSampler(value as Sampler)}
+                  options={SAMPLERS
+                    .map((value) => ({ value, label: value }))}
+                />
+              </div>
+              <div className="field">
+                <div className="field__label-row">
+                  <label htmlFor="comparison-scheduler">{t("Scheduler")}</label>
+                  <HelpTip
+                    label={t("Scheduler controls how noise changes across steps.")}
+                  />
+                </div>
+                <Select
+                  id="comparison-scheduler"
+                  value={scheduler}
+                  compact
+                  onChange={(value) => setScheduler(value as Scheduler)}
+                  options={(["beta", "simple", "normal", "sgm_uniform"] as Scheduler[])
+                    .map((value) => ({ value, label: value }))}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <div className="field__label-row">
+                <label htmlFor="comparison-steps">{t("Steps")}</label>
+                <HelpTip
+                  label={t("More steps can refine detail but take longer.")}
+                />
+              </div>
+              <input
+                id="comparison-steps"
+                type="number"
+                min={1}
+                max={100}
+                value={steps}
+                onChange={(event) => setSteps(Number(event.target.value))}
+              />
+            </div>
+          </>
+        )}
+        <div className="field">
+          <div className="field__label-row">
+            <label>{t("Image size")}</label>
+            <HelpTip
+              label={t("Every image in the comparison uses this size.")}
+            />
+          </div>
+          <div className="segmented">
+            {([1024, 2048] as const).map((value) => (
+              <button
+                type="button"
+                className={`segmented__option ${size === value ? "is-active" : ""}`}
+                aria-pressed={size === value}
+                onClick={() => setSize(value)}
+                key={value}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </details>
+  );
+}

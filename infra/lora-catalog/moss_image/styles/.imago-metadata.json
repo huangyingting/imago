@@ -1,0 +1,192 @@
+{
+  "schema": 1,
+  "collection": "moss-styles",
+  "items": [
+    {
+      "id": "moss-atmospheric-photography",
+      "trigger_words": [
+        "atmospheric photography"
+      ],
+      "trigger_policy": "optional",
+      "guidance": "Use strength 0.5 to 0.9 for moody atmospheric light, deeper shadows, and natural environmental contrast on MOSS-Image.",
+      "source": {
+        "url": "https://civitai.com/models/2775666?modelVersionId=3418379",
+        "sha256": "89e72cd1de6a5b01acefbeefe1f069ab0d7c0efb9e740d71858d272cda14026b",
+        "original_filename": "atmospheric photography.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "氛围摄影（MOSS）",
+          "description": "适用于 MOSS-Image 的氛围摄影视觉风格。",
+          "category": "摄影",
+          "guidance": "建议强度 0.5 至 0.9，强化光影层次、暗部纵深与环境色彩对比。"
+        }
+      }
+    },
+    {
+      "id": "moss-afterlight",
+      "trigger_words": [],
+      "guidance": "Use strength 0.6 to 0.9 for soft golden rim light and atmospheric cinema glow on MOSS-Image.",
+      "source": {
+        "url": "https://civitai.com/models/3016917?modelVersionId=3424873",
+        "sha256": "57d2a400af32a0afd9cd065c43ebeb6a0e44b153abaef0171ce6891b6b057d13",
+        "original_filename": "Moss-Afterlight-V1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Afterlight 黄金光影（MOSS）",
+          "description": "适用于 MOSS-Image 的柔和日落逆光与电影空气感风格。",
+          "category": "摄影",
+          "guidance": "建议强度 0.6 至 0.9，与电影前置词叠加效果极佳。"
+        }
+      }
+    },
+    {
+      "id": "moss-candid-iphone",
+      "trigger_words": [
+        "cndamiph"
+      ],
+      "trigger_policy": "optional",
+      "guidance": "Use strength 0.6 to 1.0 with optional trigger cndamiph for crisp authentic smartphone skin and texture realism.",
+      "source": {
+        "url": "https://civitai.com/models/3012015?modelVersionId=3418446",
+        "sha256": "d2161fcfd335d813e3d56ddfb2c9ef93e162ef32052a7fac96615c241065eefa",
+        "original_filename": "cndamiph_Candid_Amateur_iPhone_MOSS_v1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Candid iPhone 纪实（MOSS）",
+          "description": "适用于 MOSS-Image 的手机真实抓拍锐度与自然皮肤质感风格。",
+          "category": "摄影",
+          "guidance": "建议强度 0.6 至 1.0，可选触发词 cndamiph，突出真实细节与纪实光感。"
+        }
+      }
+    },
+    {
+      "id": "moss-nicegirls-ultrareal",
+      "trigger_words": [],
+      "guidance": "Use strength 0.6 to 0.9 for natural photorealistic portrait skin detail and facial clarity on MOSS-Image.",
+      "source": {
+        "url": "https://civitai.com/models/1862761?modelVersionId=3410486",
+        "sha256": "544264014d2712bc812c78920ae8480c8bfa0826736309d6b428ecce55783b5c",
+        "original_filename": "nicegirls_v2_moss.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "NiceGirls 超写实人像（MOSS）",
+          "description": "适用于 MOSS-Image 的自然写实人像与细腻肤质增强风格。",
+          "category": "摄影",
+          "guidance": "无需触发词，建议强度 0.6 至 0.9，自然提升五官与肤质还原度。"
+        }
+      }
+    },
+    {
+      "id": "moss-wanimal-style",
+      "trigger_words": [],
+      "guidance": "Use strength 0.6 to 1.0 for low-light editorial photography with cool shadows and warm practical lights on MOSS-Image; intended only for adult workflows.",
+      "source": {
+        "url": "https://civitai.com/models/2968565?modelVersionId=3430326",
+        "sha256": "b58282455c682665bee5a4c5894a81b46c8d9148cfa8fa76be2bccb91a0087dd",
+        "original_filename": "wanimal_style_moss_v1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Wanimal 摄影风格（MOSS）",
+          "description": "适用于 MOSS-Image 的冷暖低照度编辑人像风格。",
+          "category": "敏感摄影",
+          "guidance": "无需触发词，建议强度 0.6 至 1.0，仅用于明确成人工作流。"
+        }
+      }
+    },
+    {
+      "id": "moss-luna-atlantis",
+      "trigger_words": [],
+      "guidance": "Use strength 0.5 to 0.8 for soft natural light, delicate portrait mood, and quiet atmospheric interiors on MOSS-Image.",
+      "source": {
+        "url": "https://civitai.com/models/2953070?modelVersionId=3430201",
+        "sha256": "7bed3f5debcf2755a035327bd0ae1d4deefc5c858456f37eb7bc162c14c3fb33",
+        "original_filename": "luna_style_moss_v1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Luna Atlantis 摄影（MOSS）",
+          "description": "适用于 MOSS-Image 的柔和自然光与安静情绪人像摄影风格。",
+          "category": "摄影",
+          "guidance": "建议强度 0.5 至 0.8，营造柔和自然光影与细腻肖像氛围。"
+        }
+      }
+    },
+    {
+      "id": "moss-mysticxxx",
+      "trigger_words": [],
+      "guidance": "Use strength 0.7 to 1.0 for adult anatomy and pose fidelity on MOSS-Image with near-zero face or color drift.",
+      "source": {
+        "url": "https://civitai.com/models/3015391?modelVersionId=3422843",
+        "sha256": "e53282721e0217804a16be0f3d761138509d0a73614bf907745a8fd23cd35e00",
+        "original_filename": "MysticXXX-Moss-V1.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Mystic XXX（MOSS）",
+          "description": "适用于 MOSS-Image 的成人人体细节与姿势增强风格，几乎无偏色与脸型变化。",
+          "category": "敏感摄影",
+          "guidance": "无需触发词，建议强度 0.7 至 1.0，仅用于明确成人工作流。"
+        }
+      }
+    },
+    {
+      "id": "moss-better-nudes",
+      "trigger_words": [],
+      "guidance": "Use strength 0.6 to 1.0 for face-masked body detail enhancement on MOSS-Image without altering facial identity.",
+      "source": {
+        "url": "https://civitai.com/models/3008073?modelVersionId=3453190",
+        "sha256": "f8ec267052dfe73cedbe32f2d7a1a12c14b0fe85e28f7a5b9164136e54121346",
+        "original_filename": "moss_pussy_lora_v3.0.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Better Nudes v3（MOSS）",
+          "description": "适用于 MOSS-Image 的去脸化人体细节增强适配器，保留底模面部特征。",
+          "category": "敏感摄影",
+          "guidance": "无需触发词，建议强度 0.6 至 1.0，仅用于明确成人工作流。"
+        }
+      }
+    },
+    {
+      "id": "moss-amateur-nudes",
+      "trigger_words": [],
+      "guidance": "Use strength 0.6 to 1.0 for authentic candid amateur adult photography texture and micro-detail on MOSS-Image.",
+      "source": {
+        "url": "https://civitai.com/models/764517?modelVersionId=3417654",
+        "sha256": "049455a7db5a6c89c313977a87997ee48dd70838ec9c2c019aed9aaa79bfb632",
+        "original_filename": "Amateur_Nudes_MOSS-Image.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Amateur Nudes 素人写实（MOSS）",
+          "description": "适用于 MOSS-Image 的素人抓拍成人写实风格，细节锐利且肤质自然。",
+          "category": "敏感摄影",
+          "guidance": "无需触发词，建议强度 0.6 至 1.0，仅用于明确成人工作流。"
+        }
+      }
+    },
+    {
+      "id": "moss-bondage-gags-megapack",
+      "trigger_words": [],
+      "guidance": "Use strength 0.7 to 1.0 for bondage poses, restraints, and gag concepts on MOSS-Image; intended only for adult workflows.",
+      "source": {
+        "url": "https://civitai.com/models/3009470?modelVersionId=3415104",
+        "sha256": "22cc7ea6318474af59d34bc6225a3afc66c57006ca80fbe629ba5bb85f90c8ad",
+        "original_filename": "moss-bondageaio-000024.safetensors"
+      },
+      "translations": {
+        "zh-CN": {
+          "label": "Bondage & Gags 合集（MOSS）",
+          "description": "适用于 MOSS-Image 的束缚姿势、绳艺与口球概念合集适配器。",
+          "category": "敏感摄影",
+          "guidance": "无需触发词，建议强度 0.7 至 1.0，仅用于明确成人工作流。"
+        }
+      }
+    }
+  ]
+}

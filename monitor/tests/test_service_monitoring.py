@@ -53,7 +53,7 @@ class ServiceControlStoreTests(unittest.TestCase):
         self.assertEqual(updated["service_overrides"], {"imago": False, "other": True})
         self.assertEqual(updated["mode"], "managed")
         vm = {"services": [{"name": "imago"}, {"name": "new-configured"}]}
-        effective = monitored_services(vm, {}, updated["service_overrides"], True)
+        effective = monitored_services(vm, updated["service_overrides"], True)
         self.assertEqual([x["name"] for x in effective], ["other"])
         self.assertEqual(blob.upload_blob.call_count, 1)
 

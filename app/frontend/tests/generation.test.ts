@@ -16,6 +16,12 @@ import {
   validateGenerationForm,
   validateGenerationSettings,
 } from "../src/lib/generation";
+import {
+  KREA2_MODEL,
+  MOSS_DMD_MODEL,
+  MOSS_MODEL,
+  backendFor,
+} from "./backendFixtures";
 
 const COMPLETE_FORM = {
   ...INITIAL_GENERATION_FORM,
@@ -67,6 +73,7 @@ const EXPECTED_ENHANCEMENT = {
     max_resolution: 4096,
     color_correction: "lab",
     seed: 1234567892,
+    degrid: true,
   },
   blend: {
     enabled: true,
@@ -78,68 +85,30 @@ const EXPECTED_ENHANCEMENT = {
 };
 
 describe("MOSS generation settings", () => {
+  // Presets come from the service's published descriptions, never the UI.
+  const moss = backendFor(MOSS_MODEL);
+  const dmdBackend = backendFor(MOSS_DMD_MODEL);
   const form = {
-    ...COMPLETE_FORM, model: "moss_image_sft", decodeVae: "",
+    ...COMPLETE_FORM, model: MOSS_MODEL, decodeVae: "",
     steps: "50", cfg: "3", sampler: "euler" as const, scheduler: "moss" as const,
     width: "1024", height: "1024", loras: [],
   };
 
-  it("keeps two-pass explicit, validates its fixed program, and restores it from metadata and jobs", () => {
-    const values = {
-      ...form, prompt: "A geometric poster", model: "pornmasterMoss_v1.safetensors",
-      mossWorkflow: "two-pass" as const, steps: "25",
-      sampler: "er_sde" as const, scheduler: "beta" as const,
-    };
-    const result = validateGenerationForm(values);
+  it("clamps steps to each model's published range", () => {
+    expect(clampSteps(50, backendFor(KREA2_MODEL))).toBe(12);
+    expect(clampSteps(50, moss)).toBe(50);
+    expect(clampSteps(50, dmdBackend)).toBe(8);
+    // Without the service's description only the global bound applies.
+    expect(clampSteps(50)).toBe(50);
+    const result = validateGenerationForm({ ...form, prompt: "A poster" }, "en-US", { backend: moss });
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
-      moss_workflow: "two-pass", steps: 25, sampler: "er_sde", scheduler: "beta",
-    });
-    expect(validateGenerationForm({ ...values, height: "1040" }).errors.dimensions).toContain("32");
-    expect(validateGenerationForm({ ...values, steps: "50" }).errors.steps).toBeTruthy();
-    expect(validateGenerationForm({ ...values, model: "moss_image_sft_dmd" }).errors.mossWorkflow).toBeTruthy();
-    const remix = generationRemixFromMetadata({
-      prompt: { positive: values.prompt },
-      models: { diffusion: values.model, decode_vae: "moss_image_flux2" },
-      base: { steps: 25, sampler: "er_sde", scheduler: "beta", moss_image: { workflow: "two-pass" } },
-    }, "two-pass.png");
-    expect(remix?.values).toMatchObject({ mossWorkflow: "two-pass", steps: "25" });
-    expect(remix?.values).not.toHaveProperty("decodeVae");
-    const job: Job = {
-      id: "two-pass", state: "succeeded",
-      request: { prompt: values.prompt, params: {
-        model: values.model, moss_workflow: "two-pass", steps: 25,
-        sampler: "er_sde", scheduler: "beta",
-      } },
-      attempts: 1, created_at: "", started_at: null, finished_at: null,
-      result: { paths: [] }, error: null, url: "/v1/jobs/two-pass",
-    };
-    expect(generationRemixFromJob(job)?.values).toMatchObject({ mossWorkflow: "two-pass", steps: "25" });
-  });
-
-  it("preserves the official 50-step program without changing Krea limits", () => {
-    expect(clampSteps(50, "base.safetensors")).toBe(12);
-    expect(clampSteps(50, "moss_image_sft")).toBe(50);
-    expect(clampSteps(50, "moss_image_sft_dmd")).toBe(8);
-    const result = validateGenerationForm({ ...form, prompt: "A poster" });
-    expect(result.errors).toEqual({});
-    expect(result.payload?.params).toMatchObject({
-      model: "moss_image_sft", steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
+      model: MOSS_MODEL, steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
     });
     expect(result.payload?.params).not.toHaveProperty("decode_vae");
   });
 
-  it("retains MOSS settings when remixing saved metadata", () => {
-    const remix = generationRemixFromMetadata({
-      prompt: { positive: '{"summary":{"caption":"A poster"}}' },
-      models: { diffusion: "moss_image_sft", decode_vae: "moss_image_flux2" },
-      base: { steps: 50, cfg: 3, sampler: "euler", scheduler: "moss" },
-    }, "moss.png");
-    expect(remix?.values).toMatchObject({ steps: "50", model: "moss_image_sft", scheduler: "moss" });
-    expect(remix?.values).not.toHaveProperty("decodeVae");
-  });
-
-  it("preserves local MOSS checkpoint steps and shared VAE rules in image and job remixes", () => {
+  it("restores recorded settings verbatim from metadata and jobs", () => {
     const model = "custom_checkpoint.safetensors";
     const metadata = generationRemixFromMetadata({
       prompt: { positive: "A geometric poster" },
@@ -147,8 +116,10 @@ describe("MOSS generation settings", () => {
       models: { diffusion: model, decode_vae: "moss_image_flux2" },
       base: { steps: 50, cfg: 3, sampler: "euler", scheduler: "moss" },
     }, "poster.png");
-    expect(metadata?.values).toMatchObject({ model, steps: "50", cfg: "3", scheduler: "moss" });
-    expect(metadata?.values).not.toHaveProperty("decodeVae");
+    // The composer normalizes against the model's presets once it loads.
+    expect(metadata?.values).toMatchObject({
+      model, steps: "50", cfg: "3", scheduler: "moss", decodeVae: "moss_image_flux2",
+    });
     const job: Job = {
       id: "moss-remix", state: "succeeded", attempts: 1, created_at: "",
       started_at: null, finished_at: null, result: { paths: [] }, error: null,
@@ -168,7 +139,7 @@ describe("MOSS generation settings", () => {
       ...form, prompt: "A poster", anatomyReview: true,
       decodeVae: "qwen_image_vae.safetensors", width: "1016",
       performanceMode: "fast",
-    });
+    }, "en-US", { backend: moss });
     expect(result.payload).toBeNull();
     expect(result.errors).toHaveProperty("anatomyReview");
     expect(result.errors).toHaveProperty("decodeVae");
@@ -176,26 +147,27 @@ describe("MOSS generation settings", () => {
     expect(result.errors).toHaveProperty("performanceMode");
   });
 
-  it("retains the distilled eight-step program in remixes and validates no CFG", () => {
-    const dmd = { ...form, model: "moss_image_sft_dmd", steps: "8", cfg: "1", prompt: "A poster" };
-    expect(clampSteps(50, dmd.model)).toBe(8);
-    const result = validateGenerationForm(dmd);
+  it("validates the published distilled eight-step protocol", () => {
+    const dmd = { ...form, model: MOSS_DMD_MODEL, steps: "8", cfg: "1", prompt: "A poster" };
+    const context = { backend: dmdBackend };
+    const result = validateGenerationForm(dmd, "en-US", context);
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
       model: dmd.model, steps: 8, cfg: 1, negative_prompt: "",
     });
-    const invalid = validateGenerationForm({ ...dmd, steps: "50", cfg: "3", negativePrompt: "blur" });
+    const invalid = validateGenerationForm(
+      { ...dmd, steps: "50", cfg: "3", negativePrompt: "blur" }, "en-US", context,
+    );
     expect(invalid.payload).toBeNull();
     expect(invalid.errors).toHaveProperty("steps");
     expect(invalid.errors).toHaveProperty("cfg");
     expect(invalid.errors).toHaveProperty("negativePrompt");
     const remix = generationRemixFromMetadata({
       prompt: { positive: "A poster" },
-      models: { diffusion: dmd.model, decode_vae: "moss_image_flux2" },
+      models: { diffusion: dmd.model },
       base: { steps: 8, cfg: 1, sampler: "euler", scheduler: "moss" },
     }, "dmd.png");
     expect(remix?.values).toMatchObject({ steps: "8", cfg: "1", model: dmd.model });
-    expect(remix?.values).not.toHaveProperty("decodeVae");
   });
 });
 
@@ -807,6 +779,7 @@ describe("validateGenerationForm", () => {
         steps: 12,
         seed: MAX_UINT64,
         model: "moodyKrea2Mix_v50BF16.safetensors",
+        vae_degrid: true,
         negative_prompt: "text, watermark",
         cfg: 1,
         sampler: "er_sde",
@@ -819,6 +792,7 @@ describe("validateGenerationForm", () => {
         restoration_mode: "off",
         restoration_strength: 1,
         tonal_balance: false,
+        prompt_style: "off",
         visual_relay_mode: "fast",
         visual_relay_source_prefix:
           INITIAL_GENERATION_FORM.visualRelaySourcePrefix,
@@ -947,8 +921,9 @@ describe("validateGenerationForm", () => {
       width: "4096",
       height: "4104",
       steps: "101",
-    });
+    }, "en-US", { backend: backendFor(KREA2_MODEL) });
     expect(oversized.errors.dimensions).toMatch(/cannot exceed 4,096 px/i);
+    // Krea 2's published composer range.
     expect(oversized.errors.steps).toMatch(/between 6 and 12/i);
   });
 
@@ -1301,7 +1276,7 @@ describe("identity job reuse", () => {
     );
   });
 
-  it.each(["before-upscale", "final", undefined])("preserves DLSS order %s in Retry and Remix", (position) => {
+  it.each(["before-upscale", "final"])("preserves DLSS order %s in Retry and Remix", (position) => {
     const item = structuredClone(identityJob);
     item.request.enhancement = {
       ...EXPECTED_ENHANCEMENT,
@@ -1394,7 +1369,7 @@ describe("generationRemixFromMetadata", () => {
           sampler: "er_sde",
           scheduler: "simple",
           negative_guidance: {
-            strength: 0.35,
+            strength: 0,
             steps: 5,
           },
           anatomy_review: { enabled: true },
@@ -1425,7 +1400,8 @@ describe("generationRemixFromMetadata", () => {
         height: "768",
         // 18 is outside the composer's slider band, so it is clamped rather
         // than dropped or left unrepresentable.
-        steps: "12",
+        // Recorded steps stay verbatim; the composer clamps to the model's range.
+        steps: "18",
         seed: "18446744073709551615",
         cfg: "1",
         sampler: "er_sde",
@@ -1439,6 +1415,8 @@ describe("generationRemixFromMetadata", () => {
         restorationMode: "off",
         restorationStrength: "1",
         tonalBalance: true,
+        promptStyle: "off",
+        promptPrefix: "",
         visualRelayMode: "fidelity",
         visualRelaySourcePreset: "custom",
         visualRelaySourcePrefix: "A custom line-art source.",
@@ -1452,70 +1430,6 @@ describe("generationRemixFromMetadata", () => {
         ...remix?.values,
       }).errors,
     ).toEqual({});
-  });
-
-  it("normalizes imported Visual Relay settings that the runtime rejects", () => {
-    const remix = generationRemixFromMetadata(
-      {
-        prompt: { positive: "A quiet street" },
-        base: {
-          width: 4096,
-          height: 4096,
-          cfg: 1.5,
-          negative_guidance: { strength: 0.3, steps: 5 },
-          visual_relay: { mode: "fast" },
-        },
-        stages: {
-          tiled_redraw: {
-            enabled: true,
-            upscale_by: 2,
-            steps: 2,
-            denoise: 0.1,
-            sampler: "euler",
-            scheduler: "simple",
-            traversal: "checkerboard",
-            seed: 1,
-          },
-          color_match: {
-            enabled: true,
-            method: "hm-mkl-hm",
-            strength: 0.22,
-          },
-          seedvr2: {
-            enabled: false,
-            resolution: 4096,
-            max_resolution: 4096,
-            color_correction: "lab",
-            seed: 1,
-          },
-          blend: {
-            enabled: false,
-            factor: 0.4,
-            mode: "normal",
-          },
-        },
-        models: {
-          tiled_redraw_upscaler: "upscale.pth",
-          seedvr2_dit: "seedvr2.safetensors",
-          blend_upscaler: "upscale.pth",
-          blend_refiner: null,
-        },
-      },
-      "source.png",
-    );
-
-    expect(remix?.values).toMatchObject({
-      cfg: "1",
-      negativeGuidanceStrength: "0",
-      anatomyReview: false,
-      enhancementPreset: "custom",
-      enhancementRevision: "",
-      tiledRedrawEnabled: false,
-      colorMatchEnabled: false,
-      visualRelayMode: "fast",
-    });
-    expect(remix?.values).not.toHaveProperty("width");
-    expect(remix?.values).not.toHaveProperty("height");
   });
 
   it("omits invalid metadata values instead of creating an invalid form", () => {
@@ -1549,6 +1463,8 @@ describe("generationRemixFromMetadata", () => {
       restorationMode: "off",
       restorationStrength: "1",
       tonalBalance: false,
+      promptStyle: "off",
+      promptPrefix: "",
       visualRelayMode: "off",
     });
   });
@@ -1838,6 +1754,7 @@ describe("validateGenerationSettings", () => {
         height: 2048,
         steps: 8,
         model: "base.safetensors",
+        vae_degrid: true,
         negative_prompt: "",
         negative_guidance_strength: 0,
         negative_guidance_steps: 5,
@@ -1850,6 +1767,7 @@ describe("validateGenerationSettings", () => {
         restoration_mode: "off",
         restoration_strength: 1,
         tonal_balance: false,
+        prompt_style: "off",
         visual_relay_mode: "off",
         loras: [],
       },
@@ -1859,6 +1777,37 @@ describe("validateGenerationSettings", () => {
         format: "jpg",
       },
     });
+  });
+
+  it("submits independent vae_degrid and seedvr2.degrid toggles and omits vae_degrid for MOSS", () => {
+    const kreaResult = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet studio portrait",
+      vaeDegrid: false,
+      seedvr2Degrid: false,
+    });
+    expect(kreaResult.errors).toEqual({});
+    expect(kreaResult.payload?.params?.vae_degrid).toBe(false);
+    expect(kreaResult.payload?.enhancement?.seedvr2.degrid).toBe(false);
+
+    const mossResult = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet studio portrait",
+      model: "moss_image_sft",
+      decodeVae: "",
+      steps: "50",
+      cfg: "3",
+      sampler: "euler",
+      scheduler: "moss",
+      width: "1024",
+      height: "1024",
+      loras: [],
+      vaeDegrid: false,
+      seedvr2Degrid: false,
+    }, "en-US", { backend: backendFor(MOSS_MODEL) });
+    expect(mossResult.errors).toEqual({});
+    expect(mossResult.payload?.params).not.toHaveProperty("vae_degrid");
+    expect(mossResult.payload?.enhancement?.seedvr2.degrid).toBe(false);
   });
 
   it("ignores positive prompt length because recipes do not store prompts", () => {
@@ -1897,14 +1846,14 @@ describe("validateGenerationSettings", () => {
       height: "1024",
       loras: [],
       tiledRedrawEnabled: true,
-      tiledRedrawModel: "z_image_turbo_bf16.safetensors",
+      tiledRedrawModel: "z_image/z-image-turbo__bf16.safetensors",
       tiledRedrawSteps: "9",
       tiledRedrawDenoise: "0.35",
     });
 
     expect(result.errors).toEqual({});
     expect(result.payload?.enhancement?.tiled_redraw.model).toBe(
-      "z_image_turbo_bf16.safetensors",
+      "z_image/z-image-turbo__bf16.safetensors",
     );
   });
 
@@ -1933,5 +1882,62 @@ describe("validateGenerationSettings", () => {
     });
     expect(moss.errors).toEqual({});
     expect(moss.payload?.params?.acceleration_mode).toBe("turbo");
+  });
+
+  it("allows MOSS LoRAs on MOSS-Image-SFT and rejects them on MOSS DMD", () => {
+    const sft = validateGenerationSettings({
+      ...COMPLETE_FORM,
+      model: "moss_image/moss-moody-mix__v7.2-fp8.safetensors",
+      decodeVae: "flux2-vae__bf16.safetensors",
+      steps: "25",
+      cfg: "3",
+      sampler: "euler",
+      scheduler: "moss",
+      width: "1024",
+      height: "1024",
+      loras: [{
+        name: "moss_image/styles/moss-cinematic-photography__v1.0.0.safetensors",
+        strength: 0.8,
+        triggers: [],
+      }],
+    }, "en-US", backendFor(MOSS_MODEL));
+    expect(sft.errors).toEqual({});
+    expect(sft.settings?.params.loras).toEqual([
+      {
+        name: "moss_image/styles/moss-cinematic-photography__v1.0.0.safetensors",
+        strength: 0.8,
+        triggers: [],
+      },
+    ]);
+
+    const dmd = validateGenerationSettings({
+      ...COMPLETE_FORM,
+      model: "moss_image_sft_dmd",
+      decodeVae: "",
+      steps: "8",
+      cfg: "1",
+      sampler: "euler",
+      scheduler: "moss",
+      width: "1024",
+      height: "1024",
+      negativePrompt: "",
+      loras: [{
+        name: "moss_image/styles/moss-cinematic-photography__v1.0.0.safetensors",
+        strength: 0.8,
+        triggers: [],
+      }],
+    }, "en-US", backendFor(MOSS_DMD_MODEL));
+    expect(dmd.errors.loras).toContain("(8-step DMD) does not support");
+  });
+
+  it("serializes empty custom prompt_prefix explicitly so it overrides inherited prefixes", () => {
+    const result = validateGenerationSettings({
+      ...COMPLETE_FORM,
+      promptStyle: "custom",
+      promptPrefix: "   ",
+    });
+    expect(result.errors.promptPrefix).toBeUndefined();
+    expect(result.settings?.params?.prompt_style).toBe("custom");
+    expect(result.settings?.params?.prompt_prefix).toBe("");
   });
 });

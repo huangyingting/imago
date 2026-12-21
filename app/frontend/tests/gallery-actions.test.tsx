@@ -71,6 +71,7 @@ async function mount(
     images: catalog,
     next_cursor: null,
     total: catalog.length,
+    favorites: 0,
   });
   const harness = render(view(onNotify));
   await harness.act(async () => {

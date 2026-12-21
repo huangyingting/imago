@@ -64,6 +64,35 @@ class InflatedCausalConv3d(Conv3d):
         self.memory_device = memory_device
         self.padding = (0, *self.padding[1:])  # Remove temporal pad to keep causal.
         self.memory_limit = float("inf")
+        self._weight_2d_sum: Optional[Tensor] = None
+        self._weight_2d_version: Optional[int] = None
+
+    def _apply(self, fn, recurse=True):
+        self._weight_2d_sum = None
+        self._weight_2d_version = None
+        return super()._apply(fn, recurse=recurse)
+
+    def _load_from_state_dict(self, *args, **kwargs):
+        self._weight_2d_sum = None
+        self._weight_2d_version = None
+        return super()._load_from_state_dict(*args, **kwargs)
+
+    def _still_frame_weight_2d(self) -> Tensor:
+        weight = self.weight
+        if self.kernel_size[0] == 1:
+            return weight[:, :, 0]
+        cached = self._weight_2d_sum
+        version = weight._version
+        if (
+            cached is None
+            or self._weight_2d_version != version
+            or cached.device != weight.device
+            or cached.dtype != weight.dtype
+        ):
+            cached = weight.float().sum(dim=2).to(weight.dtype).contiguous()
+            self._weight_2d_sum = cached
+            self._weight_2d_version = version
+        return cached
 
     def set_memory_limit(self, value: float):
         self.memory_limit = value
@@ -181,6 +210,28 @@ class InflatedCausalConv3d(Conv3d):
         assert memory_state != MemoryState.UNSET
         if memory_state != MemoryState.ACTIVE:
             self.memory = None
+        # Still-image fast path: when T=1 and memory is disabled, replicate
+        # padding duplicates the single frame k_t times, so Conv3d over
+        # [x0, ..., x0] is mathematically equivalent to Conv2d with the
+        # temporal-summed kernel (3x fewer FLOPs, zero pad copy).
+        if (
+            torch.is_tensor(input)
+            and input.shape[2] == 1
+            and memory_state == MemoryState.DISABLED
+            and math.isinf(self.memory_limit)
+            and get_sequence_parallel_group() is None
+            and self.dilation[0] == 1
+            and 1 + 2 * self.temporal_padding == self.kernel_size[0]
+        ):
+            return F.conv2d(
+                input.squeeze(2),
+                self._still_frame_weight_2d(),
+                self.bias,
+                stride=self.stride[1:],
+                padding=self.padding[1:],
+                dilation=self.dilation[1:],
+                groups=self.groups,
+            ).unsqueeze(2)
         if (
             math.isinf(self.memory_limit)
             and torch.is_tensor(input)

@@ -26,9 +26,8 @@ def command_service_name(
     action_name: str,
     requested_service: str | None,
     vm_cfg: Dict[str, Any],
-    config: Dict[str, Any],
 ) -> str | None:
-    service_names = configured_service_names(vm_cfg, config.get("global", {}))
+    service_names = configured_service_names(vm_cfg)
     if action_name not in SERVICE_GUEST_ACTIONS:
         if requested_service is not None:
             raise ValueError(
@@ -57,13 +56,7 @@ def resolve_guest_action(
     service_name: str | None = None,
 ) -> Dict[str, Any] | None:
     """Return trusted script lines and timeout for a built-in or custom action."""
-    global_cfg = config.get("global", {})
-    selected_service = command_service_name(
-        action_name,
-        service_name,
-        vm_cfg,
-        config,
-    )
+    selected_service = command_service_name(action_name, service_name, vm_cfg)
     quoted_service = shlex.quote(selected_service) if selected_service else None
     builtins = {
         "service-status": {

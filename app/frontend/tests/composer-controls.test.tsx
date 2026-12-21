@@ -9,6 +9,7 @@ import {
   MAX_LORA_STRENGTH,
   MAX_PROMPT_LENGTH,
   type GenerationDraft,
+  INITIAL_OPTIONAL_STAGES,
 } from "../src/lib/generation";
 import type {
   ComposerOptions,
@@ -18,13 +19,21 @@ import type {
   Recipe,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
+import {
+  KREA2_MODEL,
+  MOSS_DMD_MODEL,
+  MOSS_MODEL,
+  backendLike,
+} from "./backendFixtures";
 import { render, type RenderHarness } from "./harness";
 
 const ENHANCEMENT: EnhancementSettings = {
+  ...INITIAL_OPTIONAL_STAGES,
   preset: "seedvr2-blend",
   revision: 1,
   tiled_redraw: {
     enabled: false,
+    model: null,
     upscale_model: "4xNomosWebPhoto_RealPLKSR.pth",
     upscale_by: 2,
     steps: 2,
@@ -42,6 +51,7 @@ const ENHANCEMENT: EnhancementSettings = {
     max_resolution: 4096,
     color_correction: "lab",
     seed: 1234567892,
+    degrid: true,
   },
   blend: {
     enabled: true,
@@ -485,6 +495,101 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
+  it("exposes Workflow selector, WorkflowCanvas for multi-image editing and cutout, and transparent PNG helper", async () => {
+    const model = "qwen_image/qwen-image-2.1__bf16.safetensors";
+    const harness = await mount({
+      ...DEFAULTS,
+      options: {
+        ...OPTIONS,
+        models: [...OPTIONS.models, model],
+        workflows: [
+          {
+            id: "text-to-image",
+            label: "Text to image",
+            description: "T2I",
+            canvas: "prompt",
+            allowed_families: ["krea2", "qwen_image"],
+            models: [...OPTIONS.models, model],
+            sections: ["generation", "upscale", "finishing", "delivery"],
+            edit_mode: null,
+            max_references: 0,
+            prompt_optional: false,
+            supports_alpha: true,
+            forces_png: false,
+            supports_refine: true,
+            supports_finishing: true,
+          },
+          {
+            id: "image-edit",
+            label: "Image edit",
+            description: "Multi-image editing",
+            canvas: "multi-reference-prompt",
+            allowed_families: ["qwen_image"],
+            models: [model],
+            sections: ["generation", "upscale", "finishing", "delivery"],
+            edit_mode: "instruction",
+            max_references: 10,
+            prompt_optional: false,
+            supports_alpha: true,
+            forces_png: false,
+            supports_refine: true,
+            supports_finishing: true,
+          },
+          {
+            id: "remove-background",
+            label: "Remove background",
+            description: "One-click RGBA PNG",
+            canvas: "single-source-cutout",
+            allowed_families: ["qwen_image"],
+            models: [model],
+            sections: ["generation", "delivery"],
+            edit_mode: "remove_background",
+            max_references: 1,
+            prompt_optional: true,
+            supports_alpha: true,
+            forces_png: true,
+            supports_refine: false,
+            supports_finishing: false,
+          },
+        ],
+        model_backends: {
+          [model]: {
+            ...mossBackend,
+            id: "qwen_image",
+            family: "qwen_image",
+            display_name: "Qwen Image 2.1",
+            edit_modes: ["instruction", "remove_background"],
+            edit_mask: false,
+            max_references: { edit: 10 },
+            output_alpha: true,
+          },
+        },
+      },
+    });
+    expect(harness.container.querySelector("#studio-workflow")).not.toBeNull();
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Image edit");
+    expect(harness.container.querySelector(".workflow-canvas")).not.toBeNull();
+    expect(harness.container.querySelector<HTMLInputElement>("#edit-source")?.multiple).toBe(true);
+    expect(harness.container.querySelector("#edit-resolution")).not.toBeNull();
+    expect(harness.container.querySelector("#edit-canvas-size")).not.toBeNull();
+    expect(harness.container.querySelector("#edit-transparent-png")).not.toBeNull();
+
+    // Switching to Remove background hides incompatible finishing sections & switches to single-source cutout.
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Remove background");
+    expect(harness.container.querySelector<HTMLInputElement>("#edit-source")?.multiple).toBe(false);
+    expect(harness.container.querySelector("#settings-upscale")).toBeNull();
+    expect(harness.container.querySelector("#settings-finishing")).toBeNull();
+
+    // Switching back to Text to image removes WorkflowCanvas and restores finishing sections.
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Text to image");
+    expect(harness.container.querySelector(".workflow-canvas")).toBeNull();
+    expect(harness.container.querySelector("#settings-upscale")).not.toBeNull();
+    harness.unmount();
+  });
+
   it("uses backend metadata for shared-library IDs rather than filename rules", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const model = "shared_poster_model";
@@ -520,7 +625,9 @@ describe("Composer model selection", () => {
         models: [...OPTIONS.models, model],
         model_backends: {
           [model]: {
-            ...mossBackend,
+            ...backendLike(MOSS_MODEL),
+            // As the service publishes a fixed-step checkpoint profile.
+            composer: { ...backendLike(MOSS_MODEL).composer!, fixed_steps: 25 },
             sampling_profile: "moody-v2",
             default_steps: 25,
             default_cfg: 3,
@@ -529,7 +636,7 @@ describe("Composer model selection", () => {
             fixed_steps: 25,
             schedulers: ["beta"],
             resolution: {
-              ...mossBackend.resolution,
+              ...backendLike(MOSS_MODEL).resolution,
               multiple: 32,
             },
             sizes: [
@@ -568,8 +675,6 @@ describe("Composer model selection", () => {
       scheduler: "beta",
       moss_workflow: "standard",
     });
-    await openMenu(harness, "moss-workflow");
-    await chooseOption(harness, "Two-pass (experimental)");
     await openMenu(harness, "moss-workflow");
     await chooseOption(harness, "Standard");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
@@ -636,7 +741,8 @@ describe("Composer model selection", () => {
         models: [...OPTIONS.models, model],
         model_backends: {
           [model]: {
-            ...mossBackend,
+            ...backendLike(MOSS_MODEL),
+            composer: { ...backendLike(MOSS_MODEL).composer!, fixed_steps: 25 },
             sampling_profile: "pornmaster-v2",
             default_steps: 25,
             default_cfg: 2.5,
@@ -681,11 +787,19 @@ describe("Composer model selection", () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
       ...DEFAULTS,
-      options: { ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"] },
+      options: {
+        ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"],
+        model_backends: {
+          "krea2-flux": backendLike(KREA2_MODEL),
+          "krea2-flux.safetensors": backendLike(KREA2_MODEL),
+          moss_image_sft: backendLike(MOSS_MODEL),
+          moss_image_sft_dmd: backendLike(MOSS_DMD_MODEL),
+        },
+      },
     });
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft_dmd");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("8");
@@ -701,34 +815,43 @@ describe("Composer model selection", () => {
 
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(false);
     expect(harness.container.querySelector("#settings-negative")).not.toBeNull();
+    expect(harness.container.querySelector<HTMLInputElement>("#negative-prompt")?.value).toContain("severed hands");
     harness.unmount();
   });
 
-  it("opts into a separate two-pass workflow and restores the standard program when switched back", async () => {
+  it("switches between Standard (25 steps) and Fast 12-step DMD MOSS workflows", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
       ...DEFAULTS,
-      options: { ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"] },
+      options: {
+        ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"],
+        model_backends: {
+          "krea2-flux": backendLike(KREA2_MODEL),
+          "krea2-flux.safetensors": backendLike(KREA2_MODEL),
+          moss_image_sft: backendLike(MOSS_MODEL),
+          moss_image_sft_dmd: backendLike(MOSS_DMD_MODEL),
+        },
+      },
     });
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
-    await openMenu(harness, "moss-workflow");
-    await chooseOption(harness, "Two-pass (experimental)");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(true);
+    await openMenu(harness, "moss-workflow");
+    await chooseOption(harness, "Fast · 12-step DMD");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("12");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(false);
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(false);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      moss_workflow: "two-pass", steps: 25, sampler: "er_sde", scheduler: "beta",
+      moss_workflow: "fast", steps: 12, sampler: "er_sde", scheduler: "simple",
     });
     await openMenu(harness, "moss-workflow");
-    await chooseOption(harness, "Standard");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    await chooseOption(harness, "Standard (25 steps)");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft_dmd");
     expect(harness.container.querySelector("#moss-workflow")).toBeNull();
@@ -739,17 +862,13 @@ describe("Composer model selection", () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const model = "moodyMossMixFreeDownload_v1025STEPSCFG3_fp8.safetensors";
     const workflowLabel = locale === "zh-CN" ? "MOSS 工作流" : "MOSS workflow";
-    const twoPassLabel = locale === "zh-CN" ? "两阶段（实验）" : "Two-pass (experimental)";
+    const fastLabel = locale === "zh-CN" ? "快速 · 12 步 DMD" : "Fast · 12-step DMD";
     const harness = await mount({
       ...DEFAULTS,
       options: {
         ...OPTIONS, models: [...OPTIONS.models, model],
         model_backends: {
-          [model]: {
-            ...mossBackend,
-            backend_params: [...mossBackend.backend_params, "moss_workflow"],
-            default_steps: 50, default_cfg: 3,
-          },
+          [model]: backendLike(MOSS_MODEL),
         },
       },
     }, false, locale);
@@ -764,23 +883,23 @@ describe("Composer model selection", () => {
     expect(framingField?.nextElementSibling).toBe(workflowField);
     expect(harness.container.querySelector('label[for="moss-workflow"]')?.textContent).toContain(workflowLabel);
     await openMenu(harness, "moss-workflow");
-    await chooseOption(harness, twoPassLabel);
+    await chooseOption(harness, fastLabel);
     await harness.act(() => {
       harness.container.querySelector<HTMLButtonElement>("#settings-generation .settings-section__toggle")?.click();
     });
     expect(harness.container.querySelector("#moss-workflow")).toBeNull();
-    expect(harness.container.querySelector("#settings-generation-heading")?.textContent).toContain(twoPassLabel);
+    expect(harness.container.querySelector("#settings-generation-heading")?.textContent).toContain(fastLabel);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      model, moss_workflow: "two-pass", steps: 25, cfg: 3, sampler: "er_sde", scheduler: "beta",
+      model, moss_workflow: "fast", steps: 12, cfg: 3, sampler: "er_sde", scheduler: "simple",
     });
     await harness.act(() => {
       harness.container.querySelector<HTMLButtonElement>("#settings-generation .settings-section__toggle")?.click();
     });
-    expect(harness.container.querySelector("#moss-workflow")?.textContent).toContain(twoPassLabel);
+    expect(harness.container.querySelector("#moss-workflow")?.textContent).toContain(fastLabel);
     await openMenu(harness, "moss-workflow");
-    await chooseOption(harness, locale === "zh-CN" ? "标准" : "Standard");
-    expect(harness.container.querySelector("#settings-generation-heading")?.textContent).not.toContain(twoPassLabel);
+    await chooseOption(harness, locale === "zh-CN" ? "标准（25 步推荐）" : "Standard (25 steps)");
+    expect(harness.container.querySelector("#settings-generation-heading")?.textContent).not.toContain(fastLabel);
     harness.unmount();
   });
 
@@ -788,24 +907,32 @@ describe("Composer model selection", () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const harness = await mount({
       ...DEFAULTS,
-      options: { ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft"] },
+      options: {
+        ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft"],
+        model_backends: {
+          "krea2-flux": backendLike(KREA2_MODEL),
+          "krea2-flux.safetensors": backendLike(KREA2_MODEL),
+          moss_image_sft: backendLike(MOSS_MODEL),
+        },
+      },
     });
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("50");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.max).toBe("100");
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
-    expect(harness.container.querySelector<HTMLButtonElement>("#scheduler")?.textContent).toContain("moss");
-    expect(harness.container.querySelector("#decode-vae")).toBeNull();
-    expect(harness.container.querySelector("#style-stack")).toBeNull();
+    expect(harness.container.querySelector<HTMLButtonElement>("#scheduler")?.textContent).toContain("beta");
+    // The decoder list is the service's compatible set for this model.
+    expect(harness.container.querySelector("#decode-vae")?.textContent).toContain("flux2-vae__bf16");
+    // MOSS-Image SFT publishes LoRA formats, so its own adapters are offered.
+    expect(harness.container.querySelector("#style-stack")).not.toBeNull();
     expect(harness.container.querySelector("#settings-checks")).toBeNull();
-    expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(true);
+    expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(false);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      model: "moss_image_sft", steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
-      loras: [], anatomy_review: false,
+      model: "moss_image_sft", steps: 25, cfg: 3, sampler: "er_sde", scheduler: "beta",
+      loras: [], anatomy_review: false, decode_vae: "flux2-vae__bf16.safetensors",
     });
-    expect(submit.mock.calls[0]?.[0]?.params).not.toHaveProperty("decode_vae");
     await openMenu(harness, "model");
     await chooseOption(harness, "krea2-flux");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("8");
@@ -930,33 +1057,34 @@ describe("Composer feature exposure", () => {
 
     expect(sections.slice(0, 3)).toEqual([
       "settings-generation-heading",
-      "settings-guidance-heading",
       "settings-style-heading",
+      "settings-negative-heading",
     ]);
     expect(
-      harness.container
-        .querySelector("#visual-guidance-enabled")
-        ?.closest("#settings-guidance-content"),
-    ).not.toBeNull();
+      harness.container.querySelector("#settings-guidance"),
+    ).toBeNull();
     harness.unmount();
   });
 
-  it("shows Visual guidance only for a compatible base model", async () => {
+  it("shows Visual guidance only on the left canvas when the Visual guidance workflow is selected", async () => {
     const harness = await mount();
 
     expect(
-      harness.container.querySelector("#visual-guidance-enabled"),
-    ).not.toBeNull();
-    await openMenu(harness, "model");
-    await chooseOption(harness, "turbo.safetensors");
-    expect(
-      harness.container.querySelector("#visual-guidance-enabled"),
+      harness.container.querySelector(".guidance-canvas"),
     ).toBeNull();
-    await openMenu(harness, "model");
-    await chooseOption(harness, "krea2-flux.safetensors");
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Visual guidance");
     expect(
-      harness.container.querySelector("#visual-guidance-enabled"),
+      harness.container.querySelector(".guidance-canvas"),
     ).not.toBeNull();
+    expect(
+      harness.container.querySelector("#settings-guidance"),
+    ).toBeNull();
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Text to image");
+    expect(
+      harness.container.querySelector(".guidance-canvas"),
+    ).toBeNull();
     harness.unmount();
   });
 
@@ -1066,17 +1194,16 @@ describe("Composer LoRA stack", () => {
     expect(document.documentElement.lang).toBe("zh-CN");
     expect(harness.container.querySelector(".button--generate")?.textContent)
       .toContain("生成");
-    const chineseControl = harness.container.querySelector(
-      "#human-control-hair-length",
-    )?.closest(".semantic-control");
-    expect(chineseControl?.textContent).toContain("头发长度");
-    expect(chineseControl?.textContent).toContain("-1.5");
-    expect(chineseControl?.textContent).toContain("+1.5");
-    expect(harness.container.textContent).toContain("面部与发型");
-    expect(
-      harness.container.querySelector("#settings-human-heading")?.textContent,
-    ).toContain("人物控制");
-    const chineseInfo = chineseControl?.querySelector<HTMLElement>(
+    expect(harness.container.querySelector("#settings-human")).toBeNull();
+    expect(harness.container.querySelector("#settings-image")).toBeNull();
+    await openMenu(harness, "style-add");
+    expect(menuOptions()).toContain("头发长度面部与发型");
+    await chooseOption(harness, "头发长度");
+    const chineseRow = rows(harness)[0];
+    expect(chineseRow?.textContent).toContain("头发长度");
+    expect(chineseRow?.textContent).toContain("更短");
+    expect(chineseRow?.textContent).toContain("更长");
+    const chineseInfo = chineseRow?.querySelector<HTMLElement>(
       '[aria-label="关于头发长度"]',
     );
     await harness.act(() => {
@@ -1093,14 +1220,11 @@ describe("Composer LoRA stack", () => {
     });
 
     expect(document.documentElement.lang).toBe("en-US");
-    const englishControl = harness.container.querySelector(
-      "#human-control-hair-length",
-    )?.closest(".semantic-control");
-    expect(englishControl?.textContent).toContain("Hair length");
-    expect(englishControl?.textContent).toContain("-1.5");
-    expect(englishControl?.textContent).toContain("+1.5");
-    expect(harness.container.textContent).toContain("Face & hair");
-    const englishInfo = englishControl?.querySelector<HTMLElement>(
+    const englishRow = rows(harness)[0];
+    expect(englishRow?.textContent).toContain("Hair length");
+    expect(englishRow?.textContent).toContain("Shorter");
+    expect(englishRow?.textContent).toContain("Longer");
+    const englishInfo = englishRow?.querySelector<HTMLElement>(
       '[aria-label="About Hair length"]',
     );
     await harness.act(() => {
@@ -1245,16 +1369,15 @@ describe("Composer LoRA stack", () => {
             Number(getComputedStyle(right).order),
         )
         .map((section) => section.getAttribute("aria-labelledby"))
-        .slice(0, 7),
+        .slice(0, 4),
     ).toEqual([
       "settings-generation-heading",
-      "settings-guidance-heading",
       "settings-style-heading",
       "settings-character-heading",
-      "settings-human-heading",
-      "settings-image-heading",
       "settings-negative-heading",
     ]);
+    expect(harness.container.querySelector("#settings-human")).toBeNull();
+    expect(harness.container.querySelector("#settings-image")).toBeNull();
     await openMenu(harness, "character");
     expect(menuOptions()).toContain("IULeejieun");
     await chooseOption(harness, "IU");
@@ -1270,34 +1393,32 @@ describe("Composer LoRA stack", () => {
     expect(
       harness.container.querySelector('output[for="character-weight"]')?.textContent,
     ).toBe("0.7");
-    const imageSlider = harness.container.querySelector<HTMLInputElement>(
-      "#image-control-brightness",
+
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "Hair length");
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "Brightness");
+    await openMenu(harness, "style-add");
+    await chooseOption(harness, "Atmospheric photography");
+
+    const hairSlider = harness.container.querySelector<HTMLInputElement>(
+      'input[aria-label="Hair length strength"]',
     );
-    expect(
-      harness.container.querySelector("#settings-image-heading")?.textContent,
-    ).toContain("Image");
+    expect(hairSlider?.min).toBe("-2.5");
+    expect(hairSlider?.max).toBe("2.5");
+    expect(hairSlider?.step).toBe("0.1");
+    expect(hairSlider?.value).toBe("0");
+    const brightnessSlider = harness.container.querySelector<HTMLInputElement>(
+      'input[aria-label="Brightness strength"]',
+    );
+    expect(brightnessSlider?.value).toBe("0");
     await harness.act(() => {
-      if (imageSlider) setNativeValue(imageSlider, "1");
+      if (brightnessSlider) setNativeValue(brightnessSlider, "1");
     });
-    const slider = harness.container.querySelector<HTMLInputElement>(
-      "#human-control-hair-length",
-    );
-    const controlRow = slider?.closest(".semantic-control");
-    expect(slider?.min).toBe("-1");
-    expect(slider?.max).toBe("1");
-    expect(slider?.step).toBe("0.1");
-    expect(controlRow?.textContent).toContain("-1");
-    expect(controlRow?.textContent).toContain("+1");
-    expect(
-      controlRow?.querySelector(".semantic-control__label")?.parentElement,
-    ).toBe(controlRow);
-    expect(slider?.parentElement).toBe(controlRow);
-    expect(
-      controlRow?.querySelector<HTMLOptionElement>(
-        'datalist option[value="0"]',
-      )?.label,
-    ).toBe("Neutral 0");
-    const controlInfo = controlRow?.querySelector<HTMLElement>(
+    const hairRow = hairSlider?.closest(".lora-row");
+    expect(hairRow?.textContent).toContain("Shorter");
+    expect(hairRow?.textContent).toContain("Longer");
+    const controlInfo = hairRow?.querySelector<HTMLElement>(
       '[aria-label="About Hair length"]',
     );
     expect(controlInfo).not.toBeNull();
@@ -1308,10 +1429,8 @@ describe("Composer LoRA stack", () => {
       "Negative values: Shorter; positive values: Longer; 0: off.",
     );
     await harness.act(() => {
-      if (slider) setNativeValue(slider, "0.6");
+      if (hairSlider) setNativeValue(hairSlider, "0.6");
     });
-    await openMenu(harness, "style-add");
-    await chooseOption(harness, "Atmospheric photography");
     await promptAndSubmit(harness);
 
     expect(submit.mock.calls[0]?.[0]?.params?.loras).toEqual([
@@ -1325,7 +1444,9 @@ describe("Composer LoRA stack", () => {
       "girlslike-iu__v1.0.0",
     );
     await harness.act(() => {
-      if (slider) setNativeValue(slider, "0");
+      hairRow
+        ?.querySelector<HTMLButtonElement>('[aria-label="Remove Hair length"]')
+        ?.click();
     });
     await promptAndSubmit(harness);
     expect(submit.mock.calls[1]?.[0]?.params?.loras).toEqual([
@@ -1336,19 +1457,14 @@ describe("Composer LoRA stack", () => {
     await openMenu(harness, "style-add");
     await chooseOption(harness, "Unapproved style");
     expect(harness.container.textContent).toContain("Unapproved style");
-    const styleReferenceToggle =
-      harness.container.querySelector<HTMLInputElement>(
-        "#style-reference-enabled",
-      )!;
-    await harness.act(() => styleReferenceToggle.click());
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Visual guidance");
     expect(
       harness.container.querySelector(
         "#settings-character-heading",
       )?.textContent,
     ).toContain("IU");
     expect(harness.container.querySelector("#style-stack")).not.toBeNull();
-    expect(harness.container.querySelector("#settings-human")).not.toBeNull();
-    expect(harness.container.querySelector("#settings-image")).not.toBeNull();
     expect(harness.container.querySelector<HTMLInputElement>("#character-weight")?.value)
       .toBe("0.7");
     await harness.act(() => setNativeValue(characterWeight, "0"));
@@ -1361,15 +1477,14 @@ describe("Composer LoRA stack", () => {
       "compatible Style, Human, or Image adapters can remain active",
     );
 
-    await harness.act(() => styleReferenceToggle.click());
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Text to image");
     expect(harness.container.querySelector("#style-stack")).not.toBeNull();
-    expect(harness.container.querySelector("#settings-human")).not.toBeNull();
-    expect(harness.container.querySelector("#settings-image")).not.toBeNull();
     expect(harness.container.textContent).toContain("Unapproved style");
     harness.unmount();
   });
 
-  it("shows common controls, reveals the rest per category, and unlocks extreme ranges", async () => {
+  it("unifies styles, human controls, and image controls into one grouped stackable picker", async () => {
     const control = (
       id: string,
       label: string,
@@ -1502,139 +1617,28 @@ describe("Composer LoRA stack", () => {
     };
     const harness = await mount(defaults);
 
-    const categories = [
-      ...harness.container.querySelectorAll(".semantic-controls__category"),
-    ].map((node) => node.textContent?.trim());
-    expect(categories).toEqual([
-      "Global",
-      "Women",
-      "Men",
-      "Global",
-      "Lighting & color",
-      "Detail",
-    ]);
-    expect(harness.container.textContent).not.toContain("Sensitive controls");
-    expect(harness.container.textContent).not.toContain(
-      "Sensitive image controls",
-    );
-    expect(
-      harness.container.querySelector("#human-control-head-size"),
-    ).not.toBeNull();
-    expect(
-      harness.container.querySelector("#human-control-anatomy"),
-    ).toBeNull();
-    expect(
-      harness.container.querySelector("#human-control-penis-size"),
-    ).toBeNull();
-    expect(
-      harness.container.querySelector("#image-control-detail"),
-    ).not.toBeNull();
+    expect(harness.container.querySelector("#settings-human")).toBeNull();
+    expect(harness.container.querySelector("#settings-image")).toBeNull();
     expect(
       harness.container.querySelector<HTMLInputElement>(
-        "#image-control-adult-detail",
+        'input[aria-label="Adult detail strength"]',
       )?.value,
     ).toBe("1");
     expect(
       harness.container.querySelector<HTMLInputElement>(
-        "#image-control-brightness",
+        'input[aria-label="Brightness strength"]',
       )?.value,
     ).toBe("0.5");
-    expect(harness.container.querySelector("#image-control-light")).toBeNull();
-
-    const globalSlider = harness.container.querySelector<HTMLInputElement>(
-      "#human-control-head-size",
-    );
-    expect(globalSlider?.min).toBe("-1");
-    expect(globalSlider?.max).toBe("1");
-    expect(globalSlider?.step).toBe("0.1");
-
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>(
-          '[role="switch"][aria-label="Show all: Women"]',
-        )
-        ?.click();
-    });
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    expect(harness.container.querySelector("#human-control-anatomy")).toBeNull();
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    expect(harness.container.querySelector('[role="switch"][aria-label="Show all: Women"]')?.getAttribute("aria-checked")).toBe("true");
-    const anatomySlider = harness.container.querySelector<HTMLInputElement>(
-      "#human-control-anatomy",
-    );
-    expect(anatomySlider).not.toBeNull();
-    await harness.act(() => {
-      if (anatomySlider) setNativeValue(anatomySlider, "0.5");
-      harness.container
-        .querySelector<HTMLButtonElement>(
-          '[role="switch"][aria-label="Show all: Women"]',
-        )
-        ?.click();
-    });
-    expect(
-      harness.container.querySelector("#human-control-anatomy"),
-    ).not.toBeNull();
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    expect(harness.container.querySelector('[role="switch"][aria-label="Show all: Women"]')?.getAttribute("aria-checked")).toBe("false");
-
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>(
-          '[role="switch"][aria-label="Show all: Men"]',
-        )
-        ?.click();
-    });
-    expect(
-      harness.container.querySelector("#human-control-penis-size"),
-    ).not.toBeNull();
-
-    const extremeSwitch = harness.container.querySelector<HTMLButtonElement>(
-      '[role="switch"][aria-label="Extreme range: Global"]',
-    );
-    expect(extremeSwitch?.getAttribute("aria-checked")).toBe("false");
-    await harness.act(() => {
-      extremeSwitch?.click();
-    });
-    expect(extremeSwitch?.getAttribute("aria-checked")).toBe("true");
-    const reopenedGlobalSlider = harness.container.querySelector<HTMLInputElement>("#human-control-head-size");
-    expect(reopenedGlobalSlider?.min).toBe("-2");
-    expect(reopenedGlobalSlider?.max).toBe("2");
-    expect(reopenedGlobalSlider?.classList).toContain(
-      "semantic-control__slider--extreme",
-    );
-    expect(reopenedGlobalSlider?.style.getPropertyValue("--recommended-start")).toBe(
-      "25%",
-    );
-    expect(reopenedGlobalSlider?.style.getPropertyValue("--recommended-end")).toBe(
-      "75%",
-    );
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-human-heading button")?.click());
-    expect(harness.container.querySelector('[role="switch"][aria-label="Extreme range: Global"]')?.getAttribute("aria-checked")).toBe("true");
-    expect(harness.container.querySelector<HTMLInputElement>("#human-control-head-size")?.min).toBe("-2");
-
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLButtonElement>(
-          '[role="switch"][aria-label="Show all: Lighting & color"]',
-        )
-        ?.click();
-    });
-    expect(
-      harness.container.querySelector("#image-control-light"),
-    ).not.toBeNull();
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-image-heading button")?.click());
-    expect(harness.container.querySelector("#image-control-light")).toBeNull();
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#settings-image-heading button")?.click());
-    expect(harness.container.querySelector('[role="switch"][aria-label="Show all: Lighting & color"]')?.getAttribute("aria-checked")).toBe("true");
-    expect(harness.container.querySelector("#image-control-light")).not.toBeNull();
 
     await openMenu(harness, "style-add");
-    expect(menuOptions()).toEqual([
-      "Photoreal detailPhotography",
-      "Adult helperAdult concepts",
-    ]);
+    const opts = menuOptions();
+    expect(opts).toContain("Photoreal detailPhotography");
+    expect(opts).toContain("Adult helperAdult concepts");
+    expect(opts).toContain("Head sizeGlobal");
+    expect(opts).toContain("AnatomyWomen");
+    expect(opts).toContain("Penis sizeMen");
+    expect(opts).toContain("LightLighting & color");
+    expect(opts).toContain("DetailDetail");
     await chooseOption(harness, "Photoreal detail");
     const styleInfo = harness.container.querySelector<HTMLElement>(
       '[aria-label="About Photoreal detail"]',
@@ -1645,16 +1649,16 @@ describe("Composer LoRA stack", () => {
     expect(document.querySelector(".tooltip")?.textContent).toBe(
       "Use strength 1.0.",
     );
-    expect(harness.container.querySelector("#sensitive-style-add")).toBeNull();
-    expect(harness.container.textContent).not.toContain("Sensitive styles");
     await openMenu(harness, "style-add");
-    expect(menuOptions()).toEqual(["Adult helperAdult concepts"]);
+    await chooseOption(harness, "Head size");
+    const headSlider = harness.container.querySelector<HTMLInputElement>(
+      'input[aria-label="Head size strength"]',
+    );
+    expect(headSlider?.min).toBe("-2");
+    expect(headSlider?.max).toBe("2");
+    expect(headSlider?.value).toBe("0");
+    expect(harness.container.querySelector("#sensitive-style-add")).toBeNull();
     harness.unmount();
-    const next = await mount(defaults);
-    expect(next.container.querySelector('[role="switch"][aria-label="Show all: Lighting & color"]')?.getAttribute("aria-checked")).toBe("true");
-    expect(next.container.querySelector("#image-control-light")).not.toBeNull();
-    expect(next.container.querySelector('[role="switch"][aria-label="Show all: Women"]')?.getAttribute("aria-checked")).toBe("false");
-    next.unmount();
   });
 
   it("keeps the selected required concept in its LoRA trigger bucket", async () => {
@@ -2301,7 +2305,7 @@ describe("Configuration sections", () => {
   it("localizes the compact DLSS placement selector", async () => {
     const defaults = structuredClone(DEFAULTS);
     defaults.enhancement!.dlss5 = {
-      enabled: true, position: "before-upscale", intensity: 0.5,
+      ...INITIAL_OPTIONAL_STAGES.dlss5, enabled: true, position: "before-upscale",
     };
     const harness = await mount(defaults, true, "zh-CN");
     expect(harness.container.querySelector("#dlss5-position")?.textContent).toContain("放大前");
@@ -2312,29 +2316,7 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
-  it("resets historical settings to bright natural without changing the pipeline", async () => {
-    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
-    const defaults = structuredClone(DEFAULTS);
-    defaults.enhancement!.dlss5 = { enabled: true, intensity: 1 };
-    const harness = await mount(defaults);
-    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1");
-    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-seed")?.value).toBe("generation");
-    await openMenu(harness, "dlss5-position");
-    await chooseOption(harness, "Before upscaling");
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#dlss5-bright-natural")?.click());
-    await promptAndSubmit(harness);
-    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
-      preset: "seedvr2-blend", seedvr2: { enabled: true }, blend: { enabled: true },
-      dlss5: {
-        position: "before-upscale",
-        enabled: true, intensity: 0.5, style: 0, tone: 1.5,
-        structure: 1, skin: -1, auto_mask: true, seed: 0,
-      },
-    });
-    harness.unmount();
-  });
-
-  it("snapshots new DLSS drafts and restores legacy drafts without changing their defaults", async () => {
+  it("snapshots DLSS drafts and restores them", async () => {
     const onDraftChange = vi.fn();
     const harness = await mount(DEFAULTS, true, "en-US", false, { onDraftChange });
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.click());
@@ -2353,17 +2335,6 @@ describe("Configuration sections", () => {
     expect(restored.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1.5");
     expect(restored.container.querySelector("#dlss5-position")?.textContent).toContain("Before upscaling");
     restored.unmount();
-    const legacy = await mount(DEFAULTS, true, "en-US", false, {
-      draft: {
-        recipeId: "",
-        values: { dlss5Enabled: true, dlss5Intensity: "0.8" },
-      },
-    });
-    expect(legacy.container.querySelector<HTMLInputElement>("#dlss5-intensity")?.value).toBe("0.8");
-    expect(legacy.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1");
-    expect(legacy.container.querySelector<HTMLInputElement>("#dlss5-seed")?.value).toBe("generation");
-    expect(legacy.container.querySelector("#dlss5-position")?.textContent).toContain("Final step (default)");
-    legacy.unmount();
   });
 
   it("selects model upscaling without enabling DLSS or losing independently selected settings", async () => {
@@ -2383,7 +2354,7 @@ describe("Configuration sections", () => {
         model_upscale: {
           enabled: true, model: "4xNomosWebPhoto_RealPLKSR.pth", resolution: 4096,
         },
-        dlss5: { enabled: false, intensity: 0.5 },
+        dlss5: { ...INITIAL_OPTIONAL_STAGES.dlss5 },
       },
     });
     const harness = await mount(defaults);
@@ -2433,18 +2404,12 @@ describe("Configuration sections", () => {
     const harness = await mount();
 
     expect(harness.container.querySelector("#color-match-enabled")).toBeNull();
-    const visualGuidance =
-      harness.container.querySelector<HTMLInputElement>(
-        "#visual-guidance-enabled",
-      );
-    expect(visualGuidance).not.toBeNull();
-    await harness.act(() => visualGuidance?.click());
-    expect(visualGuidance?.checked).toBe(true);
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Visual guidance");
+    expect(harness.container.querySelector(".guidance-canvas")).not.toBeNull();
     await openMenu(harness, "pipeline-preset");
     await chooseOption(harness, "Maximum detail");
-    expect(
-      harness.container.querySelector("#visual-guidance-enabled"),
-    ).toBeNull();
+    expect(harness.container.querySelector(".guidance-canvas")).toBeNull();
     expect(harness.container.querySelector("#tiled-redraw-enabled")).toBeNull();
     expect(
       harness.container.querySelector<HTMLInputElement>(
@@ -2798,11 +2763,8 @@ describe("Configuration sections", () => {
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
 
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLInputElement>("#visual-guidance-enabled")
-        ?.click();
-    });
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Visual guidance");
     await openMenu(harness, "visual-relay-mode");
     expect(menuOptions()).toEqual([
       "FastFaster. Preserves composition with a reference image and depth guidance.",
@@ -2813,7 +2775,7 @@ describe("Configuration sections", () => {
     expect(menuOptions()).toEqual([
       "Cinematic photographRealistic photo.",
       "Cinematic 3DDimensional character render.",
-      "CustomWrite custom target-medium instructions",
+      "Custom",
     ]);
     await chooseOption(harness, "Cinematic 3D");
 
@@ -2835,16 +2797,18 @@ describe("Configuration sections", () => {
       .mockResolvedValue({ job: {} } as never);
     const harness = await mount();
 
-    await harness.act(() => {
-      harness.container
-        .querySelector<HTMLInputElement>("#visual-guidance-enabled")
-        ?.click();
-    });
+    await openMenu(harness, "studio-workflow");
+    await chooseOption(harness, "Visual guidance");
     await openMenu(harness, "visual-relay-mode");
     await chooseOption(harness, "Fast");
     await openMenu(harness, "visual-relay-target-preset");
     await chooseOption(harness, "Cinematic 3D");
 
+    await harness.act(() => {
+      harness.container
+        .querySelector<HTMLButtonElement>("#guidance-relay-prefixes-toggle")
+        ?.click();
+    });
     const target = harness.container.querySelector<HTMLTextAreaElement>(
       "#visual-relay-target-prefix",
     );
@@ -3156,7 +3120,6 @@ describe("Composer rail density", () => {
       );
     expect(sections).toEqual([
       "Base generation",
-      "Visual guidance",
       "Style",
       "Negative prompt",
       "Generation checks",

@@ -46,15 +46,95 @@ def _compile_disabled() -> bool:
     return os.environ.get("TORCHDYNAMO_DISABLE") == "1"
 
 
+def _is_compile_error(exc: BaseException) -> bool:
+    """Return True when ``exc`` originates from TorchDynamo/Inductor/Triton compilation."""
+    if isinstance(exc, torch.cuda.OutOfMemoryError):
+        return False
+    mod = getattr(type(exc), "__module__", "") or ""
+    if mod.startswith(("torch._dynamo", "torch._inductor", "triton")):
+        return True
+    try:
+        from torch._dynamo.exc import TorchDynamoException
+
+        if isinstance(exc, TorchDynamoException):
+            return True
+    except Exception:
+        pass
+    try:
+        from torch._inductor.exc import InductorError
+
+        if isinstance(exc, InductorError):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+class _FallbackCompiledModule(torch.nn.Module):
+    """Module wrapper that falls back to eager execution if lazy torch.compile fails."""
+
+    def __init__(self, orig_mod: torch.nn.Module, compiled: torch.nn.Module):
+        super().__init__()
+        self._orig_mod = orig_mod
+        # Store outside nn.Module._modules so parameters()/state_dict() mirror orig_mod.
+        object.__setattr__(self, "_compiled", compiled)
+
+    def __getattr__(self, name: str):
+        try:
+            return super().__getattr__(name)
+        except AttributeError:
+            return getattr(self._orig_mod, name)
+
+    def forward(self, *args, **kwargs):
+        compiled = self.__dict__.get("_compiled")
+        if compiled is not None:
+            try:
+                return compiled(*args, **kwargs)
+            except Exception as exc:
+                if not _is_compile_error(exc):
+                    raise
+                logger.warning(
+                    "torch.compile failed during execution (%s); falling back to eager",
+                    exc,
+                )
+                object.__setattr__(self, "_compiled", None)
+        return self._orig_mod(*args, **kwargs)
+
+
+class _FallbackCompiledCallable:
+    """Callable wrapper that falls back to eager execution if lazy torch.compile fails."""
+
+    def __init__(self, orig_fn, compiled_fn):
+        self._orig_fn = orig_fn
+        self._compiled_fn = compiled_fn
+
+    def __call__(self, *args, **kwargs):
+        if self._compiled_fn is not None:
+            try:
+                return self._compiled_fn(*args, **kwargs)
+            except Exception as exc:
+                if not _is_compile_error(exc):
+                    raise
+                logger.warning(
+                    "torch.compile failed during execution (%s); falling back to eager",
+                    exc,
+                )
+                self._compiled_fn = None
+        return self._orig_fn(*args, **kwargs)
+
+
 def compile_module(module: M, **kwargs) -> M:
-    """``torch.compile`` ``module``, returning it unchanged if that is not possible."""
+    """``torch.compile`` ``module``, falling back to eager on compile-time or lazy execution errors."""
     if _compile_disabled() or not torch.cuda.is_available():
         return module
     try:
-        return torch.compile(module, **kwargs)
+        compiled = torch.compile(module, **kwargs)
     except Exception as exc:  # pragma: no cover - depends on the local toolchain
         logger.debug("torch.compile unavailable (%s), running eager", exc)
         return module
+    if isinstance(module, torch.nn.Module):
+        return _FallbackCompiledModule(module, compiled)  # type: ignore[return-value]
+    return _FallbackCompiledCallable(module, compiled)  # type: ignore[return-value]
 
 
 def compile_repeated_blocks(blocks: torch.nn.ModuleList) -> None:

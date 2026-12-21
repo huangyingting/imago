@@ -212,8 +212,7 @@ incident:
   "start_retry_interval_seconds": 900,
   "start_retry_max_interval_seconds": 1800,
   "recovery_timeout_seconds": 900,
-  "max_concurrent_vms": 1,
-  "service_name": "imago"
+  "max_concurrent_vms": 1
 }
 ```
 
@@ -224,7 +223,9 @@ starts when the Function reserves the cloud recovery and applies only to known
 non-active states such as `activating`, `inactive`, or `deactivating`. Time
 spent with an `unknown` result never triggers containment.
 
-Assign every VM to that credential. The checked-in example contains two VMs:
+Assign every VM to that credential. Every VM lists the systemd units to watch
+in `services`, each with its own `work_check`. The checked-in example contains
+two VMs:
 
 ```json
 "vms": [
@@ -235,7 +236,10 @@ Assign every VM to that credential. The checked-in example contains two VMs:
     "resource_group": "rg-imago-workers",
     "vm_name": "worker-one",
     "job_check": { "type": "always" },
-    "work_check": { "type": "systemd_only" }
+    "services": [
+      { "name": "imago", "work_check": { "type": "systemd_only" } },
+      { "name": "imago-api", "work_check": { "type": "systemd_only" } }
+    ]
   },
   {
     "name": "worker-two",
@@ -244,7 +248,9 @@ Assign every VM to that credential. The checked-in example contains two VMs:
     "resource_group": "rg-imago-workers",
     "vm_name": "worker-two",
     "job_check": { "type": "always" },
-    "work_check": { "type": "systemd_only" }
+    "services": [
+      { "name": "imago", "work_check": { "type": "systemd_only" } }
+    ]
   }
 ]
 ```
@@ -280,7 +286,7 @@ Entra tenant as the Function identity. Add another object to `vms` for every
 additional VM. `name` is a unique operator-facing alias, while `vm_name` must
 exactly match the Azure VM resource name. Durable state and controls use the
 normalized subscription/resource-group/VM resource ID, so changing an alias
-after migration does not discard containment state.
+does not discard containment state.
 
 If both VMs share a resource group, the role assignment is created once. If
 they use different resource groups or subscriptions, the deployment creates
@@ -547,11 +553,11 @@ Confirm:
 - a submitted guest action creates a record under `monitor-state/commands/`
 - a command is marked `dispatching` before RunCommand and reaches a terminal
   result without duplicating the VM's normal service probe in that cycle
-- the state contains the new incident fields (`cloud_recovery_issued`,
-  `recovery_started_at`, `recovery_lockout`, `recovery_lockout_reason`, and
-  `recovery_reset_token_hash`) after each VM is first processed
-- multi-service VMs persist independent incidents under `service_states`, and
-  `GET /api/v1/vms` reports the configured service names
+- each VM's state records `recovery_lockout`, `recovery_lockout_reason`, and
+  `recovery_reset_token_hash`, with one incident per service under
+  `service_states` (`cloud_recovery_issued`, `recovery_started_at`, and the
+  service's own lockout), and `GET /api/v1/vms` reports the configured
+  service names
 - after a retryable Spot allocation failure, the VM state records
   `start_retry_pending`, `start_retry_attempts`,
   `start_retry_last_attempt_at`, and the Azure error code; a successful start

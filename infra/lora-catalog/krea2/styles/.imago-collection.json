@@ -1,0 +1,341 @@
+{
+  "schema": 1,
+  "id": "styles",
+  "label": "Styles",
+  "kind": "style",
+  "selection": "multiple",
+  "description": "Visual style adapters that can be combined in order.",
+  "items": [
+    {
+      "id": "atmospheric-photography",
+      "label": "Atmospheric photography",
+      "path": "krea2-atmospheric-photography__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Atmospheric photography visual style.",
+      "category": "Photography",
+      "default_strength": 0.5,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "v0id",
+      "label": "V0id cinematic mood",
+      "path": "v0id-krea2__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Cinematic lighting, haze, glow, flare, contrast, and camera-angle styling.",
+      "category": "Photography",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 2,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "mjcn-style",
+      "label": "Midjourney Chinese Aesthetics",
+      "path": "mjcn-style__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Cinematic Chinese portrait, landscape, and poster aesthetics.",
+      "category": "Illustration",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 0.6,
+      "recommended_max_strength": 1,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "ray-cinematic-film",
+      "label": "Ray Cinematic Film",
+      "path": "ray-cinematic-film__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Restrained Kodak Vision3-inspired film color, practical-light depth, and cinematic composition.",
+      "category": "Photography",
+      "default_strength": 0.75,
+      "min_strength": 0,
+      "max_strength": 1.2,
+      "recommended_min_strength": 0.5,
+      "recommended_max_strength": 0.75,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "ray-fujifilm",
+      "label": "Ray Fujifilm",
+      "path": "ray-fujifilm__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Warm Japanese film photography palette, grain, realism, and stylization.",
+      "category": "Photography",
+      "default_strength": 0.75,
+      "min_strength": 0,
+      "max_strength": 1.2,
+      "recommended_min_strength": 0.5,
+      "recommended_max_strength": 0.75,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "krea2-midjourney",
+      "label": "KREA 2 Midjourney",
+      "path": "krea2-midjourney__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Cinematic Midjourney-inspired realism, lighting, and detail.",
+      "category": "Photography",
+      "default_strength": 0.7,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.4,
+      "recommended_max_strength": 0.8,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "kreafactory",
+      "label": "KreaFactory",
+      "path": "kreafactory__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Indigo paper, gold geometry, and refined painterly illustration.",
+      "category": "Illustration",
+      "default_strength": 0.75,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.5,
+      "recommended_max_strength": 0.9,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "redbook-portrait",
+      "label": "RedBook Portrait",
+      "path": "redbook-portrait__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Warm, polished RedBook-style lifestyle portrait photography.",
+      "category": "Photography",
+      "default_strength": 0.5,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 0.5,
+      "recommended_max_strength": 0.75,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "illustrator",
+      "label": "Illustrator",
+      "path": "krea2-illustrator__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Illustrator visual style.",
+      "category": "Illustration",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "mysticxxx",
+      "label": "Mystic XXX",
+      "path": "krea2-mysticxxx__v4.0.0.safetensors",
+      "version": "4.0.0",
+      "description": "Mystic XXX visual style.",
+      "category": "Adult concepts",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "snofs-krea",
+      "label": "SNOFS",
+      "path": "snofs-krea__v1.6.0.safetensors",
+      "version": "1.6.0",
+      "description": "SNOFS natural-language adult concept and texture adapter for Krea2.",
+      "category": "Adult concepts",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "bondage-gags-megapack",
+      "label": "Bondage & gags megapack",
+      "path": "bondage-gags-megapack-krea__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "General Krea2 adapter for bondage poses, restraints, and gag concepts.",
+      "category": "Adult concepts",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "wetness",
+      "label": "Wetness",
+      "path": "loraholic-wetness__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Loraholic's Krea2 wetness visual effect.",
+      "category": "Effects",
+      "default_strength": 1,
+      "min_strength": -2,
+      "max_strength": 2,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ],
+        "style_reference": true
+      }
+    },
+    {
+      "id": "filament-art",
+      "label": "Filament Art",
+      "path": "filament-art__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Interwoven-fiber transformation of people, animals, and objects.",
+      "category": "Effects",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.4,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "timboris",
+      "label": "Timboris Hand-Finished Matte",
+      "path": "timboris__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Hand-finished matte styling with visible cloth, wool, and timber texture.",
+      "category": "Effects",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "recommended_min_strength": 1,
+      "recommended_max_strength": 1.2,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "wanimal-style",
+      "label": "Wanimal Style",
+      "path": "wanimal-style__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Low-light editorial photography with cool shadows, warm practical lights, and a strong adult/nude-art bias.",
+      "category": "Sensitive photography",
+      "default_strength": 1,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "recommended_min_strength": 0.6,
+      "recommended_max_strength": 1,
+      "step": 0.05,
+      "default_visible": true,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    },
+    {
+      "id": "luna-atlantis",
+      "label": "Luna Atlantis Photography",
+      "path": "luna-atlantis__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Soft natural light, delicate portrait mood, and quiet atmospheric interiors.",
+      "category": "Photography",
+      "default_strength": 0.4,
+      "min_strength": 0,
+      "max_strength": 1,
+      "recommended_min_strength": 0.4,
+      "recommended_max_strength": 0.7,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "krea2"
+        ]
+      }
+    }
+  ],
+  "category": "Styles"
+}

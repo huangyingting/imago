@@ -291,7 +291,7 @@ def project_edit_sources(
     if not source_latents:
         raise ValueError("identity edit requires at least one source latent")
     batch_size = target_latent.shape[0]
-    compute_dtype = model.first.weight.dtype
+    compute_dtype = getattr(model.first, "input_dtype", None) or model.first.weight.dtype
     _, grid_height, grid_width = model.process_img(
         target_latent,
         padding_mode="replicate",
@@ -390,7 +390,7 @@ def prepare_edit(
             sources.target_tokens,
             sources.source_grids,
             device,
-            model.first.weight.dtype,
+            getattr(model.first, "input_dtype", None) or model.first.weight.dtype,
         )
 
     return PreparedEdit(

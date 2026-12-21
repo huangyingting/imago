@@ -1,0 +1,230 @@
+{
+  "schema": 1,
+  "id": "moss-styles",
+  "label": "MOSS Styles",
+  "kind": "style",
+  "selection": "multiple",
+  "description": "Visual style adapters for MOSS-Image-SFT models.",
+  "items": [
+    {
+      "id": "moss-atmospheric-photography",
+      "label": "Atmospheric photography",
+      "path": "moss-atmospheric-photography__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Atmospheric photography visual style for MOSS-Image.",
+      "category": "Photography",
+      "default_strength": 0.7,
+      "min_strength": 0,
+      "max_strength": 1.5,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-afterlight",
+      "label": "Afterlight golden light",
+      "path": "moss-afterlight__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Warm low-sun golden rim light, airy cinematic atmosphere, and clean skin rendering for MOSS-Image.",
+      "category": "Photography",
+      "default_strength": 0.7,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-candid-iphone",
+      "label": "Candid iPhone realism",
+      "path": "moss-candid-iphone__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Authentic smartphone candid sharpness, raw skin texture, and natural everyday light for MOSS-Image.",
+      "category": "Photography",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-nicegirls-ultrareal",
+      "label": "NiceGirls UltraReal",
+      "path": "moss-nicegirls-ultrareal__v2.0.0.safetensors",
+      "version": "2.0.0",
+      "description": "Photorealistic natural portrait skin detail and clean facial refinement for MOSS-Image.",
+      "category": "Photography",
+      "default_strength": 0.75,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-wanimal-style",
+      "label": "Wanimal Style",
+      "path": "moss-wanimal-style__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Low-light editorial photography with cool shadows, warm practical lights, and an adult/nude-art bias for MOSS-Image.",
+      "category": "Sensitive photography",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1.4,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "kohya_lora_unet",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-luna-atlantis",
+      "label": "Luna Atlantis Photography",
+      "path": "moss-luna-atlantis__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Soft natural light, delicate portrait mood, and quiet atmospheric interiors for MOSS-Image.",
+      "category": "Photography",
+      "default_strength": 0.6,
+      "min_strength": 0,
+      "max_strength": 1.2,
+      "step": 0.05,
+      "sensitive": false,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "kohya_lora_unet",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-mysticxxx",
+      "label": "Mystic XXX",
+      "path": "moss-mysticxxx__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "High-detail adult anatomy and pose fidelity enhancer for MOSS-Image with minimal style or color drift.",
+      "category": "Sensitive photography",
+      "default_strength": 0.85,
+      "min_strength": 0,
+      "max_strength": 1.3,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-better-nudes",
+      "label": "Better Nudes v3",
+      "path": "moss-better-nudes__v3.0.0.safetensors",
+      "version": "3.0.0",
+      "description": "Face-masked adult body and skin detail adapter for MOSS-Image that preserves base facial identity.",
+      "category": "Sensitive photography",
+      "default_strength": 0.75,
+      "min_strength": 0,
+      "max_strength": 1.2,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-amateur-nudes",
+      "label": "Amateur Nudes",
+      "path": "moss-amateur-nudes__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "Authentic candid amateur adult photography skin texture, sharp detail, and natural framing for MOSS-Image.",
+      "category": "Sensitive photography",
+      "default_strength": 0.75,
+      "min_strength": 0,
+      "max_strength": 1.3,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "peft_transformer",
+        "targets": [
+          "dit"
+        ]
+      }
+    },
+    {
+      "id": "moss-bondage-gags-megapack",
+      "label": "Bondage & Gags Megapack",
+      "path": "moss-bondage-gags-megapack__v1.0.0.safetensors",
+      "version": "1.0.0",
+      "description": "All-in-one bondage poses, rope/restraints, and gag adapter for MOSS-Image with minimal bleed on neutral scenes.",
+      "category": "Sensitive photography",
+      "default_strength": 0.8,
+      "min_strength": 0,
+      "max_strength": 1.3,
+      "step": 0.05,
+      "sensitive": true,
+      "compatibility": {
+        "base_models": [
+          "moss_image"
+        ],
+        "format": "kohya_lora_unet",
+        "targets": [
+          "dit"
+        ]
+      }
+    }
+  ]
+}

@@ -22,16 +22,6 @@ MODEL_DIRECTORY = "DLSS5NR"
 MODEL_NAME = "dlss5nr.safetensors"
 CONFIG_NAME = "config.json"
 POSITIONS = ("before-upscale", "final")
-LEGACY_CONTROLS = {
-    "position": "final",
-    "intensity": 1.0,
-    "style": 0,
-    "tone": 1.0,
-    "structure": 1.0,
-    "skin": -1.0,
-    "auto_mask": True,
-    "seed": "generation",
-}
 
 
 def require_models(model_root: str) -> tuple[str, str]:

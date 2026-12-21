@@ -6,9 +6,11 @@ import {
   FileJson2,
   Heart,
   ImageIcon,
+  ImagePlus,
   LoaderCircle,
   Maximize2,
   MessageSquareText,
+  Scissors,
   Sparkles,
   Trash2,
   X,
@@ -268,7 +270,55 @@ export function ImageDetailDrawer({
   const { locale, t } = useI18n();
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
   const [promoting, setPromoting] = useState(false);
+  const [sendingEdit, setSendingEdit] = useState<"instruction" | "remove_background" | null>(null);
   const [promoteMode, setPromoteMode] = useState<"default" | "seedvr2-blend" | "model-upscale" | "z-image-4k">("default");
+
+  const sendToEditWorkflow = async (mode: "instruction" | "remove_background") => {
+    if (!onRemix) return;
+    setSendingEdit(mode);
+    try {
+      const resp = await fetch(image.urls.image);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const file = new File(
+        [blob],
+        image.path.split("/").pop() || "source.png",
+        { type: blob.type || "image/png" },
+      );
+      const uploaded = await api.uploadEditReference(file, "source");
+      onRemix({
+        source: image.path,
+        values: {
+          prompt: "",
+          // Steps, CFG, sampler, and scheduler come from this model's
+          // published presets when the Studio loads it.
+          model: "qwen_image/qwen-image-2.1__bf16.safetensors",
+          editMode: mode,
+          editSource: uploaded.reference.id,
+          editReferences: [],
+          editResolution: "1024",
+          editUseSourceSize: true,
+          outputFormat: "png",
+          enhancementPreset: "base-only",
+          enhancementRevision: "1",
+          tiledRedrawEnabled: false,
+          colorMatchEnabled: false,
+          seedvr2Enabled: false,
+          blendEnabled: false,
+          modelUpscaleEnabled: false,
+          negativePrompt: "",
+        },
+      });
+    } catch (error) {
+      onNotify?.({
+        tone: "error",
+        title: t("Could not send image to Studio"),
+        description: errorMessage(error, locale),
+      });
+    } finally {
+      setSendingEdit(null);
+    }
+  };
   const [metadataLoading, setMetadataLoading] = useState(true);
   const [metadataMissing, setMetadataMissing] = useState(false);
   const [metadataError, setMetadataError] = useState<string | null>(null);
@@ -772,10 +822,10 @@ export function ImageDetailDrawer({
                                     model_upscale: { enabled: false },
                                     tiled_redraw: {
                                       enabled: true,
-                                      model: "z_image_turbo_bf16.safetensors",
+                                      // The service fills steps/denoise/sampler/scheduler
+                                      // from the refine model's published presets.
+                                      model: "z_image/z-image-turbo__bf16.safetensors",
                                       upscale_by: 1,
-                                      steps: 9,
-                                      denoise: 0.35,
                                       seed: "random",
                                     },
                                     color_match: { enabled: true },
@@ -807,6 +857,42 @@ export function ImageDetailDrawer({
                     <span>{t("Remix")}</span>
                   </button>
                 </Tooltip>
+              )}
+              {onRemix && (
+                <>
+                  <Tooltip label={t("Edit in Studio")} placement="bottom">
+                    <button
+                      type="button"
+                      className="icon-button icon-button--quiet"
+                      disabled={sendingEdit !== null}
+                      aria-busy={sendingEdit === "instruction"}
+                      aria-label={t("Edit in Studio")}
+                      onClick={() => void sendToEditWorkflow("instruction")}
+                    >
+                      {sendingEdit === "instruction" ? (
+                        <LoaderCircle className="spin" size={16} aria-hidden="true" />
+                      ) : (
+                        <ImagePlus size={16} aria-hidden="true" />
+                      )}
+                    </button>
+                  </Tooltip>
+                  <Tooltip label={t("Remove background")} placement="bottom">
+                    <button
+                      type="button"
+                      className="icon-button icon-button--quiet"
+                      disabled={sendingEdit !== null}
+                      aria-busy={sendingEdit === "remove_background"}
+                      aria-label={t("Remove background")}
+                      onClick={() => void sendToEditWorkflow("remove_background")}
+                    >
+                      {sendingEdit === "remove_background" ? (
+                        <LoaderCircle className="spin" size={16} aria-hidden="true" />
+                      ) : (
+                        <Scissors size={16} aria-hidden="true" />
+                      )}
+                    </button>
+                  </Tooltip>
+                </>
               )}
               {onToggleFavorite && (
                 <Tooltip

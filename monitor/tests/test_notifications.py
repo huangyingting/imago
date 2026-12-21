@@ -22,9 +22,6 @@ class FakeState:
     def __init__(self, data):
         self.data = data
 
-    def bind_vm_key(self, _legacy, _stable):
-        return self.data
-
     def get_vm_state(self, _name):
         return dict(self.data)
 

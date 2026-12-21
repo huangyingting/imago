@@ -191,15 +191,12 @@ require an explicitly added telemetry sink.
 
 ## Durable state model
 
-Each VM's normalized Azure resource ID is its top-level state key. Display-name
-changes retain containment state; conflicting records fail closed rather than
-choosing one.
-Missing fields receive the following defaults when read:
+Each VM's normalized Azure resource ID is its top-level state key, so
+display-name changes retain containment state. A VM seen for the first time
+starts from these defaults:
 
 | Field | Meaning |
 | --- | --- |
-| `cloud_recovery_issued` | The incident's one cloud recovery is consumed |
-| `recovery_started_at` | Unix timestamp for known non-active timeout evaluation |
 | `recovery_lockout` | Auto-start is blocked and containment is active |
 | `recovery_lockout_reason` | Operator-facing containment explanation |
 | `recovery_reset_token_hash` | SHA-256 of the last applied reset generation |
@@ -215,17 +212,21 @@ Missing fields receive the following defaults when read:
 | `control_generation_applied` | Last runtime-control generation completed |
 | `control_mode_applied` | Mode associated with that acknowledgement |
 | `control_applied_at` | Unix timestamp of acknowledgement |
-| `service_states` | Per-systemd-unit recovery incidents for multi-service VMs |
+| `service_states` | Per-systemd-unit recovery incidents |
+
+Each `service_states` entry records `cloud_recovery_issued` (the incident's one
+cloud recovery is consumed), `recovery_started_at` (Unix timestamp for known
+non-active timeout evaluation), and that service's `recovery_lockout` and
+`recovery_lockout_reason`.
 
 Service-recovery fields and VM-start-retry fields are separate. A successful
 service recovery does not imply anything about a future allocation failure,
 and a successful VM start clears start intent without manufacturing a service
 recovery.
 
-Legacy `service_name` configurations retain the original flat recovery fields.
-VMs configured with `services` store independent incidents in `service_states`;
-any terminal service incident also sets the aggregate VM lockout before
-deallocation. This keeps power containment unambiguous while allowing healthy
+Every VM lists its systemd units under `services` and stores independent
+incidents in `service_states`; any terminal service incident also sets the
+aggregate VM lockout before deallocation. This keeps power containment unambiguous while allowing healthy
 services to clear only their own incidents.
 
 ## State backends

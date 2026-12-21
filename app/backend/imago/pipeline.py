@@ -25,10 +25,10 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Krea2Models:
     model_root: str = loaders.DEFAULT_MODEL_ROOT
-    dit_model_name: str = "moodyKrea2Mix_v50BF16.safetensors"
-    text_encoder_model_name: str = "qwen3vl_4b_bf16.safetensors"
-    vae_name: str = "qwen_image_vae.safetensors"
-    decode_vae_name: str = "qwen_image_vae.safetensors"
+    dit_model_name: str = "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
+    text_encoder_model_name: str = "qwen3-vl-4b__bf16.safetensors"
+    vae_name: str = "qwen-image-16ch__bf16.safetensors"
+    decode_vae_name: str = "qwen-image-16ch__bf16.safetensors"
     loras: tuple[tuple[str, float], ...] = field(default_factory=tuple)
     runtime_loras: tuple[tuple[str, str, float], ...] = field(
         default_factory=tuple
@@ -38,15 +38,16 @@ class Krea2Models:
     fp8_backend: str = "auto"
     int8_backend: str = "auto"
     compile_blocks: bool = True
+    optimize_dit: bool = True
     acceleration_mode: str = "standard"
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "model_root", loaders.normalize_model_root(self.model_root))
         object.__setattr__(self, "loras", tuple(
-            (loaders.canonical_lora_name(name), strength) for name, strength in self.loras
+            (name, strength) for name, strength in self.loras
         ))
         object.__setattr__(self, "runtime_loras", tuple(
-            (adapter, loaders.canonical_lora_name(name), strength)
+            (adapter, name, strength)
             for adapter, name, strength in self.runtime_loras
         ))
 
@@ -76,7 +77,7 @@ class Krea2Models:
             self.model_root, self.dit_model_name, self.loras, self.device,
             self.runtime_loras,
             self.dtype, self.fp8_backend, self.int8_backend,
-            self.compile_blocks, self.acceleration_mode,
+            self.compile_blocks, self.optimize_dit, self.acceleration_mode,
         )
 
 
@@ -225,13 +226,14 @@ class Krea2Pipeline:
                     )
                 runtime_adapter_gates[adapter_id] = gate
             loaders.finalize_dit_quantization(dit)
-            with performance.PERFORMANCE.measure(
-                "model_load", "krea2:optimize", model=self.config.dit_model_name
-            ):
-                if hasattr(dit, "optimize_for_inference"):
-                    dit.optimize_for_inference(
-                        int8_turbo=self.config.acceleration_mode == "turbo",
-                    )
+            if self.config.optimize_dit:
+                with performance.PERFORMANCE.measure(
+                    "model_load", "krea2:optimize", model=self.config.dit_model_name
+                ):
+                    if hasattr(dit, "optimize_for_inference"):
+                        dit.optimize_for_inference(
+                            int8_turbo=self.config.acceleration_mode == "turbo",
+                        )
             # Compute-dtype and ConvRot INT8 (torch.ops.comfy_kitchen) weights
             # benefit from one reusable compiled graph across repeated blocks.
             # Marlin and Native FP8 currently graph-break inside their GEMMs.
@@ -316,6 +318,53 @@ class Krea2Pipeline:
                 self._prepared_contexts.clear()
                 self._frequency_cache.clear()
                 self._projected_source_cache.clear()
+
+    def component_bytes(self, role: str) -> int:
+        from .residency import tensor_bytes
+
+        direct = getattr(self, f"_{role}", None)
+        if direct is not None:
+            return tensor_bytes(direct)
+        if self._shared_models is not None and role in ("text_encoder", "vae", "decode_vae"):
+            key = getattr(self.config, f"{role}_key")
+            with self._shared_models._lock:
+                entry = self._shared_models._models.get(role)
+                if entry is not None and entry[0] == key:
+                    return tensor_bytes(entry[1])
+        return 0
+
+    def release_component(self, role: str) -> None:
+        if role == "dit":
+            self.release_dit()
+            return
+        if role == "text_encoder":
+            self.free_text_encoder()
+            return
+        if role in ("vae", "decode_vae"):
+            setattr(self, f"_{role}", None)
+            if self._shared_models is not None:
+                self._shared_models.discard(role, getattr(self.config, f"{role}_key"))
+            if role == "vae":
+                with self._sampler_cache_lock:
+                    self._edit_source_cache.clear()
+                    self._projected_source_cache.clear()
+            return
+        raise ValueError(f"unknown Krea 2 model component: {role}")
+
+    def release(self) -> None:
+        self.release_dit()
+        self.free_text_encoder()
+        self.release_component("vae")
+        self.release_component("decode_vae")
+        with self._sampler_cache_lock:
+            self._schedule_cache.clear()
+            self._prompt_cache.clear()
+            self._weighted_prompt_cache.clear()
+            self._grounded_cache.clear()
+            self._edit_source_cache.clear()
+            self._projected_source_cache.clear()
+            self._prepared_contexts.clear()
+            self._frequency_cache.clear()
 
     def inherit_conditioning(self, previous: Krea2Pipeline) -> None:
         """Carry model-independent inputs across a serialized DiT replacement."""
@@ -552,14 +601,17 @@ class Krea2Pipeline:
         return latent.squeeze(2).float()
 
     @torch.no_grad()
-    def vae_decode(self, latent: Tensor) -> Tensor:
+    def vae_decode(self, latent: Tensor, *, degrid: bool = True) -> Tensor:
         """Decode ``(B, 16, h, w)`` latents to BHWC pixels in ``[0, 1]``."""
         z = latent.to(self.device, self.dtype)
         if z.ndim == 4:
             z = z.unsqueeze(2)
         pixels = self.decode_vae.decode(z)
         pixels = torch.clamp((pixels.float() + 1.0) / 2.0, min=0.0, max=1.0)
-        return pixels.squeeze(2).movedim(1, -1).cpu()
+        pixels = pixels.squeeze(2)
+        if degrid:
+            pixels = vae_module.suppress_vae_nyquist_grid(pixels)
+        return pixels.movedim(1, -1).cpu()
 
     @staticmethod
     def _tensor_version(tensor: Tensor) -> int | None:

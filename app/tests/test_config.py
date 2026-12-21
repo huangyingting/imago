@@ -84,14 +84,16 @@ def test_toml_config_supplies_service_options(tmp_path):
     assert args.steps == 6
 
 
-def test_dlss_service_profile_and_toml_overrides(tmp_path):
+def test_dlss_toml_overrides(tmp_path):
     file = tmp_path / "dlss.toml"
     file.write_text(
         'config-schema = 3\n'
-        'pipeline-profile = "model-upscale-dlss5"\n'
+        'pipeline-profile = "fast"\n'
         'profile-revision = 1\n'
         'identity-edit = false\n'
         '[pipeline-overrides]\n'
+        'run-dlss5 = true\n'
+        'run-model-upscale = true\n'
         'dlss5-position = "before-upscale"\n'
         'dlss5-intensity = 0.6\n'
         'dlss5-style = 2\n'
@@ -450,16 +452,16 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
         "balanced",
     ]) == 0
 
-    migrated = tomllib.loads(file.read_text())
-    assert migrated["config-schema"] == 3
-    assert migrated["pipeline-profile"] == "balanced"
-    assert migrated["profile-revision"] == 1
-    assert migrated["media-dir"] == "kept-media"
-    assert migrated["log-level"] == "DEBUG"
-    assert "dit-model" not in migrated
-    assert "text-encoder-model" not in migrated
-    assert "steps" not in migrated
-    assert "run-tiled-redraw" not in migrated
+    applied = tomllib.loads(file.read_text())
+    assert applied["config-schema"] == 3
+    assert applied["pipeline-profile"] == "balanced"
+    assert applied["profile-revision"] == 1
+    assert applied["media-dir"] == "kept-media"
+    assert applied["log-level"] == "DEBUG"
+    assert "dit-model" not in applied
+    assert "text-encoder-model" not in applied
+    assert "steps" not in applied
+    assert "run-tiled-redraw" not in applied
     assert len(list(tmp_path.glob("imago.toml.bak.*"))) == 1
     assert parse_args(["--config", str(file)]).run_tiled_redraw is False
 
@@ -549,14 +551,14 @@ def test_service_profiles_are_canonical_and_composed(capsys):
     assert shown["settings"]["loras"] == [
         {
             "name": (
-                "styles/"
+                "krea2/styles/"
                 "krea2-atmospheric-photography__v1.0.0.safetensors"
             ),
             "strength": 0.5,
         }
     ]
     assert shown["identity_edit_layer"]["edit-lora"] == (
-        "_internal/conradlocke-identity-edit__v1.2.0.safetensors"
+        "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors"
     )
     assert shown["identity_edit_layer"]["edit-subject-boost"] == 1.0
     assert shown["identity_edit_layer"]["edit-scene-boost"] == 1.0
@@ -565,7 +567,7 @@ def test_service_profiles_are_canonical_and_composed(capsys):
     relay = json.loads(capsys.readouterr().out)
     assert relay["settings"]["visual-relay-mode"] == "fast"
     assert relay["settings"]["dit-model"] == (
-        "moodyKrea2Mix_v70BF16.safetensors"
+        "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
     )
     assert relay["settings"]["sampler"] == "er_sde"
     assert relay["settings"]["scheduler"] == "simple"
@@ -851,24 +853,6 @@ def test_toml_configures_loopback_http_service(tmp_path):
     assert cfg.service_mode is True
     assert cfg.api_host == "127.0.0.2"
     assert cfg.api_port == 9876
-
-
-def test_toml_accepts_legacy_unused_mcp_public_base_url(tmp_path):
-    file = tmp_path / "imago.toml"
-    _write_config(
-        file,
-        "service-mode = true\n"
-        'mcp-host = "127.0.0.2"\n'
-        "mcp-port = 9877\n"
-        'mcp-public-base-url = "http://legacy.example.com"\n',
-    )
-
-    cfg = config_from_args(parse_args(["--config", str(file)]))
-
-    assert cfg.mcp_enabled is True
-    assert cfg.mcp_host == "127.0.0.2"
-    assert cfg.mcp_port == 9877
-    assert not hasattr(cfg, "mcp_public_base_url")
 
 
 @pytest.mark.parametrize(
@@ -1390,7 +1374,7 @@ def test_deployment_marker_drains_only_the_old_worker(tmp_path, monkeypatch):
     assert not cli._shutdown_requested(None)
 
     marker.write_text(str(os.getpid()))
-    assert not cli._shutdown_requested(None)
+    assert cli._shutdown_requested(None)
 
     marker.write_text("malformed marker contents")
     assert cli._shutdown_requested(None)
@@ -1735,7 +1719,7 @@ def test_source_file_profile_replaces_recipe_pipeline_and_keeps_operations(
     assert result.pipeline_profile == "visual-relay-4k"
     assert result.profile_revision == 1
     assert result.visual_relay_mode == "fast"
-    assert result.dit_model_name == "moodyKrea2Mix_v70BF16.safetensors"
+    assert result.dit_model_name == "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
     assert result.steps == 8
     assert result.sampler_name == "er_sde"
     assert result.resolve_lora_entries() == []
@@ -1910,7 +1894,6 @@ def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
     assert resolved._generation_recipe_revision == (
         f"{selected.recipe_id}\0{selected.updated_at}"
     )
-    assert resolved._generation_recipe_uses_random_seed is False
     rendered = []
     monkeypatch.setattr(
         cli,

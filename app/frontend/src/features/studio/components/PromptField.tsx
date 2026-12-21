@@ -1,0 +1,301 @@
+import { Check, X } from "lucide-react";
+import type { ClipboardEvent, Dispatch, SetStateAction } from "react";
+import { Select } from "../../../components/Select";
+import { Tooltip } from "../../../components/Tooltip";
+import type { Locale } from "../../../i18n";
+import { formatBytes } from "../../../lib/format";
+import type {
+  GenerationDraft,
+  GenerationField,
+  GenerationFormValues,
+} from "../../../lib/generation";
+import type { ComposerOptions, LoraSelection, ServiceStatus } from "../../../types/api";
+import type { LocalizedLoraItem } from "../conditioning/catalog";
+import { MAX_MULTILINE_PROMPT_BYTES, type PromptQueuePlan } from "../domain/promptQueue";
+import type { ComposerTextParams } from "../text";
+import {
+  StudioField as Field,
+  studioControlDescription as controlDescription,
+} from "./StudioField";
+
+interface PromptFieldProps {
+  c: (key: string, params?: ComposerTextParams) => string;
+  draft: GenerationDraft | null;
+  draftOnly: boolean;
+  handlePromptPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
+  locale: Locale;
+  onQueueEachLineChange: ((enabled: boolean) => void) | undefined;
+  options: ComposerOptions | null;
+  promptError: string | undefined;
+  promptQueue: PromptQueuePlan;
+  promptQueueOverLimit: boolean;
+  queueEachLine: boolean;
+  setAttempted: Dispatch<SetStateAction<boolean>>;
+  setDraftOnly: Dispatch<SetStateAction<boolean>>;
+  setField: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
+  setLocalQueueEachLine: Dispatch<SetStateAction<boolean>>;
+  setLoraTriggers: (path: string, triggers: string[], triggerDisabled?: boolean) => void;
+  setSubmitError: Dispatch<SetStateAction<string | null>>;
+  status: ServiceStatus | null;
+  submitting: boolean;
+  touch: (field: GenerationField) => void;
+  triggerBuckets: { entry: LoraSelection; item: LocalizedLoraItem; }[];
+  values: GenerationFormValues;
+}
+
+/** Prompt editor with trigger chips, paste handling, and the prompt-queue toggle. */
+export function PromptField({
+  c,
+  draft,
+  draftOnly,
+  handlePromptPaste,
+  locale,
+  onQueueEachLineChange,
+  options,
+  promptError,
+  promptQueue,
+  promptQueueOverLimit,
+  queueEachLine,
+  setAttempted,
+  setDraftOnly,
+  setField,
+  setLocalQueueEachLine,
+  setLoraTriggers,
+  setSubmitError,
+  status,
+  submitting,
+  touch,
+  triggerBuckets,
+  values,
+}: PromptFieldProps) {
+  return (
+    <>
+      <Field
+        id="prompt"
+        label={
+          values.editMode === "remove_background"
+            ? c("Optional instruction")
+            : c("Prompt")
+        }
+        error={promptError}
+        className={
+          values.editMode === "remove_background"
+            ? "field--compact-prompt"
+            : "field--grow"
+        }
+        action={
+          triggerBuckets.length > 0 ? (
+            <div
+              className="prompt-trigger-buckets"
+              aria-label={c("Automatic LoRA triggers")}
+            >
+              {triggerBuckets.flatMap(({ entry, item }) => {
+                const available = item.trigger_words ?? [];
+                const active = entry.triggers.filter((trigger) =>
+                  available.includes(trigger),
+                );
+                if (item.trigger_policy === "required_one") {
+                  if (entry.trigger_disabled) {
+                    return [
+                      <Tooltip
+                        label={item.label}
+                        placement="top"
+                        key={entry.name}
+                      >
+                        <button
+                          type="button"
+                          className="prompt-trigger-restore"
+                          aria-label={c("Add trigger for {label}", {
+                            label: item.label,
+                          })}
+                          onClick={() =>
+                            setLoraTriggers(entry.name, [available[0]])
+                          }
+                        >
+                          {c("Add trigger")}
+                        </button>
+                      </Tooltip>,
+                    ];
+                  }
+                  return [
+                    available.length === 1 ? (
+                      <Tooltip
+                        label={item.label}
+                        placement="top"
+                        key={entry.name}
+                      >
+                        <button
+                          type="button"
+                          className="prompt-trigger-tag"
+                          aria-label={c("Remove trigger {trigger}", {
+                            trigger: available[0],
+                          })}
+                          onClick={() =>
+                            setLoraTriggers(entry.name, [], true)
+                          }
+                        >
+                          {available[0]}
+                          <X size={12} aria-hidden="true" />
+                        </button>
+                      </Tooltip>
+                    ) : (
+                      <Tooltip
+                        label={item.label}
+                        placement="top"
+                        key={entry.name}
+                      >
+                        <div className="prompt-trigger-required">
+                          <div className="prompt-trigger-select">
+                            <Select
+                              id={`prompt-trigger-${item.id}`}
+                              compact
+                              ariaLabel={c("Prompt concept for {label}", {
+                                label: item.label,
+                              })}
+                              value={active[0] ?? ""}
+                              placeholder={c("Required trigger")}
+                              onChange={(trigger) =>
+                                setLoraTriggers(entry.name, [trigger])
+                              }
+                              options={available.map((trigger) => ({
+                                value: trigger,
+                                label: trigger.split(",", 1)[0],
+                                hint: trigger,
+                              }))}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            className="prompt-trigger-remove"
+                            aria-label={c("Remove trigger for {label}", {
+                              label: item.label,
+                            })}
+                            onClick={() =>
+                              setLoraTriggers(entry.name, [], true)
+                            }
+                          >
+                            <X size={12} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </Tooltip>
+                    ),
+                  ];
+                }
+                return available.map((trigger) => {
+                  const enabled = active.includes(trigger);
+                  return (
+                    <Tooltip
+                      label={item.label}
+                      placement="top"
+                      key={`${entry.name}:${trigger}`}
+                    >
+                      <button
+                        type="button"
+                        className="prompt-trigger-chip"
+                        aria-pressed={enabled}
+                        aria-label={c(
+                          enabled
+                            ? "Disable {trigger}"
+                            : "Enable {trigger}",
+                          { trigger },
+                        )}
+                        onClick={() =>
+                          setLoraTriggers(
+                            entry.name,
+                            enabled
+                              ? entry.triggers.filter(
+                                  (candidate) => candidate !== trigger,
+                                )
+                              : [...entry.triggers, trigger],
+                          )
+                        }
+                      >
+                        {enabled && <Check size={12} aria-hidden="true" />}
+                        {trigger}
+                      </button>
+                    </Tooltip>
+                  );
+                });
+              })}
+            </div>
+          ) : undefined
+        }
+      >
+        <div className="prompt-input">
+          <textarea
+            id="prompt"
+            name="prompt"
+            rows={values.editMode === "remove_background" ? 2 : 6}
+            value={values.prompt}
+            onChange={(event) => setField("prompt", event.target.value)}
+            onPaste={handlePromptPaste}
+            onBlur={() => {
+              if (values.prompt.trim()) touch("prompt");
+            }}
+            placeholder={c(
+              values.editMode === "remove_background"
+                ? "Leave blank for default background removal, or add a custom instruction..."
+                : values.editMode === "instruction"
+                  ? "Describe how to edit <image1>, <image2>, e.g. keep the subject in <image1> and change the lighting..."
+                  : "A cinematic editorial portrait, soft window light, tactile fabrics, quiet confidence...",
+            )}
+            aria-invalid={Boolean(promptError)}
+            aria-describedby={controlDescription("prompt", promptError)}
+          />
+          <span className="prompt-input__count" aria-hidden="true">
+            {values.prompt.length.toLocaleString()}
+          </span>
+        </div>
+        {values.editMode !== "remove_background" && (
+        <div className="prompt-queue-control">
+          <label htmlFor="prompt-draft-only"><input id="prompt-draft-only" type="checkbox" checked={draftOnly} disabled={submitting} onChange={(event) => setDraftOnly(event.target.checked)} /><span>{c("Draft only")}</span></label>
+          <label htmlFor="prompt-queue-each-line">
+            <input
+              id="prompt-queue-each-line"
+              type="checkbox"
+              checked={queueEachLine}
+              disabled={submitting}
+              aria-describedby="prompt-queue-each-line-hint"
+              onChange={(event) => {
+                const enabled = event.target.checked;
+                setLocalQueueEachLine(enabled);
+                onQueueEachLineChange?.(enabled);
+                setAttempted(false);
+                setSubmitError(null);
+              }}
+            />
+            <span>{c("Queue each non-empty line separately")}</span>
+          </label>
+          {queueEachLine && (
+            <span
+              className={`prompt-queue-control__count ${
+                promptQueueOverLimit ? "is-error" : ""
+              }`.trim()}
+              role="status"
+            >
+              {promptQueueOverLimit
+                ? c("Over the 2 MB limit")
+                : c(
+                    promptQueue.prompts.length === 1
+                      ? "{count} prompt ready"
+                      : "{count} prompts ready",
+                    {
+                      count:
+                        promptQueue.prompts.length.toLocaleString(locale),
+                    },
+                  )}{" · "}
+              {formatBytes(promptQueue.totalBytes)} /{" "}
+              {formatBytes(MAX_MULTILINE_PROMPT_BYTES)}
+            </span>
+          )}
+          <span className="sr-only" id="prompt-queue-each-line-hint">
+            {c(
+              "Each line uses the same generation settings. Multiline mode accepts up to 2 MB total; each non-empty line remains limited to 32,768 characters.",
+            )}
+          </span>
+        </div>
+        )}
+      </Field>
+    </>
+  );
+}

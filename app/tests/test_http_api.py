@@ -737,7 +737,7 @@ def test_http_api_guards_managed_reference_submission_through_queue_commit(
     with SubmittedJobQueue(state) as jobs:
         references = IdentityReferenceStore(
             state,
-            jobs.active_identity_reference_ids,
+            jobs.active_reference_ids,
         )
         guarded = False
 
@@ -1820,7 +1820,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
     output = tmp_path / "output"
     job_output = tmp_path / "job-output"
     model_root = tmp_path / "models"
-    models = model_root / "diffusion_models"
+    models = model_root / "diffusion_models" / "krea2"
     models.mkdir(parents=True)
     for name in ("base.safetensors", "target.safetensors"):
         write_krea2_checkpoint(models / name)
@@ -1829,7 +1829,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         output_dir=str(output),
         job_output_dir=str(job_output),
         model_root=str(model_root),
-        dit_model_name="base.safetensors",
+        dit_model_name="krea2/base.safetensors",
         seed=100,
         width=1024,
         height=1024,
@@ -1850,7 +1850,10 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         base = f"http://{host}:{port}"
         request = {
             "kind": "suite",
-            "target_model": "target.safetensors",
+            "configurations": [
+                {"model": config.dit_model_name},
+                {"model": "krea2/target.safetensors"},
+            ],
             "template_id": "template.visual-content@1",
             "protocol": "quick",
             "sampling_profile": "robustness",
@@ -1998,8 +2001,8 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         listing = json.loads(body)
         assert code == HTTPStatus.OK
         assert listing["options"]["models"] == [
-            "base.safetensors",
-            "target.safetensors",
+            "krea2/base.safetensors",
+            "krea2/target.safetensors",
         ]
         assert {
             template["id"]
@@ -2038,7 +2041,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
                     "cases": {
                         first_case["id"]: {
                             "decision": "a",
-                            "preferred_variant_id": "candidate",
+                            "preferred_variant_id": "configuration-b",
                         }
                     },
                 }
@@ -2059,7 +2062,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
             "cases": {
                 first_case["id"]: {
                     "decision": "a",
-                    "defects": {"baseline": ["anatomy"]},
+                    "defects": {"configuration-a": ["anatomy"]},
                     "notes": "Check the first result.",
                 }
             },
@@ -2165,7 +2168,10 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
 
         large_request = {
             "kind": "suite",
-            "target_model": "target.safetensors",
+            "configurations": [
+                {"model": config.dit_model_name},
+                {"model": "krea2/target.safetensors"},
+            ],
             "template_id": "template.chinese-woman-poses@1",
             "protocol": "deep",
             "include_sensitive": True,
@@ -2860,7 +2866,7 @@ def _recipe_payload(name: str = "Portrait") -> dict:
             "width": 1376,
             "height": 2048,
             "steps": 10,
-            "model": "moodyKrea2Mix_v50BF16.safetensors",
+            "model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
             "negative_prompt": "",
             "negative_guidance_strength": 0,
             "negative_guidance_steps": 5,
@@ -3239,29 +3245,6 @@ def test_recipe_store_bootstraps_one_stable_original(tmp_path):
     assert resolved.steps == config.steps
 
 
-def test_recipe_store_migrates_decode_vae_from_existing_config(tmp_path):
-    state = tmp_path / "state"
-    config = WorkflowConfig(decode_vae_name="Wan2.1_VAE.pth")
-    store = RecipeStore(state, initial_config=config)
-    store.initialize(config)
-    path = state / "recipes.json"
-    payload = json.loads(path.read_text())
-    for recipe in payload["recipes"]:
-        recipe["params"].pop("decode_vae")
-    path.write_text(json.dumps(payload))
-
-    reopened = RecipeStore(state, initial_config=config)
-    reopened.initialize(config)
-
-    assert reopened.get_default().settings["params"]["decode_vae"] == (
-        "Wan2.1_VAE.pth"
-    )
-    persisted = json.loads(path.read_text())
-    assert {
-        recipe["params"]["decode_vae"] for recipe in persisted["recipes"]
-    } == {"Wan2.1_VAE.pth"}
-
-
 def test_recipe_store_rejects_missing_configured_original(tmp_path):
     state = tmp_path / "state"
     first = RecipeStore(state)
@@ -3445,7 +3428,6 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert config._generation_recipe_revision == (
             f"{selected['id']}\0{selected['updated_at']}"
         )
-        assert config._generation_recipe_uses_random_seed is True
         assert config.run_tonal_balance is True
         assert config.run_final_cleanup is True
         assert config.final_cleanup_strength == 0.55
@@ -3638,12 +3620,12 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     model_root = tmp_path / "models"
-    (model_root / "diffusion_models").mkdir(parents=True)
+    (model_root / "diffusion_models" / "krea2").mkdir(parents=True)
     (model_root / "loras").mkdir(parents=True)
     for name in ("beta.safetensors", "alpha.safetensors", "notes.txt"):
-        write_krea2_checkpoint(model_root / "diffusion_models" / name)
+        write_krea2_checkpoint(model_root / "diffusion_models" / "krea2" / name)
     (model_root / "vae").mkdir()
-    for name in ("qwen.safetensors", "Wan2.1_VAE.pth", "notes.txt"):
+    for name in ("qwen.safetensors", "wan2.1-vae__f16.pth", "notes.txt"):
         (model_root / "vae" / name).write_bytes(b"")
     (model_root / "upscale_models").mkdir()
     for name in (
@@ -3654,7 +3636,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         (model_root / "upscale_models" / name).write_bytes(b"")
     for name in ("grain.safetensors", "put_loras_here"):
         (model_root / "loras" / name).write_bytes(b"")
-    girlslike = model_root / "loras" / "characters"
+    girlslike = model_root / "loras" / "krea2" / "characters"
     girlslike.mkdir(parents=True)
     write_krea2_lora(girlslike / "girlslike-character__v1.0.0.safetensors")
     (girlslike / ".imago-collection.json").write_text(
@@ -3728,20 +3710,21 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     assert code == HTTPStatus.OK
     options = json.loads(body)["options"]
     # Only real weight files are offered, in a stable order.
-    assert options["models"] == ["alpha.safetensors", "beta.safetensors"]
+    assert options["models"] == ["krea2/alpha.safetensors", "krea2/beta.safetensors"]
     assert options["decode_vaes"] == [
         "qwen.safetensors",
-        "Wan2.1_VAE.pth",
+        "wan2.1-vae__f16.pth",
     ]
     defaults = json.loads(body)
     assert defaults["params"]["decode_vae"] == (
-        "qwen_image_vae.safetensors"
+        "qwen-image-16ch__bf16.safetensors"
     )
     assert "loras" not in options
     assert options["lora_collections"] == [
         {
             "schema": 1,
             "id": "girlslike",
+            "family": "krea2",
             "label": "Characters",
             "category": "Characters",
             "kind": "character",
@@ -3752,7 +3735,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
                     "id": "character",
                     "label": "Character",
                     "path": (
-                        "characters/girlslike-character__v1.0.0.safetensors"
+                        "krea2/characters/girlslike-character__v1.0.0.safetensors"
                     ),
                     "version": "1.0.0",
                     "description": "Named character adapter.",
@@ -4083,7 +4066,7 @@ def test_http_api_ignores_stale_deployment_marker(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     marker = tmp_path / "deploying"
-    marker.write_text("999999999")
+    marker.write_text("drain 999999999")
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
         HttpApiServer(
@@ -4301,7 +4284,7 @@ def test_http_api_describes_raw_image_uploads(tmp_path):
             description="A quiet blue room in soft morning light.",
             width=32,
             height=24,
-            model="qwen3vl_4b_bf16.safetensors",
+            model="qwen3-vl-4b__bf16.safetensors",
         )
 
     image = BytesIO()
@@ -4329,7 +4312,7 @@ def test_http_api_describes_raw_image_uploads(tmp_path):
     assert json.loads(body) == {
         "description": "A quiet blue room in soft morning light.",
         "image": {"width": 32, "height": 24},
-        "model": "qwen3vl_4b_bf16.safetensors",
+        "model": "qwen3-vl-4b__bf16.safetensors",
     }
 
 
@@ -4826,3 +4809,93 @@ def test_favorite_store_retries_after_a_transient_read_error(
     monkeypatch.setattr(Path, "read_text", read_text)
 
     assert reopened.contains("a" * 32)
+
+
+def test_runtime_status_begin_finalizing_is_atomic_with_request_cancel():
+    runtime = RuntimeStatus("source")
+    runtime.begin({"source": "submitted", "job_id": "job-1", "prompt": "hi"})
+    # Once finalizing begins, late cancel requests must be rejected
+    assert runtime.begin_finalizing("job-1") is True
+    assert runtime.request_cancel("job-1") is False
+
+    # Conversely, if cancel was already requested, begin_finalizing must return False
+    runtime.begin({"source": "submitted", "job_id": "job-2", "prompt": "hi"})
+    assert runtime.request_cancel("job-2") is True
+    assert runtime.begin_finalizing("job-2") is False
+
+
+def test_recipe_normalization_persists_empty_prompt_prefix_over_inherited_custom():
+    from imago.recipes import normalize_settings
+
+    inherited = WorkflowConfig(prompt_style="custom", prompt_prefix="Old custom prefix.")
+    raw = _recipe_payload()
+    settings = {k: raw[k] for k in ("params", "enhancement", "output")}
+    settings["params"] = {**settings["params"], "prompt_style": "custom", "prompt_prefix": ""}
+    normalized, parsed, _ = normalize_settings(settings, inherited)
+    assert normalized["params"]["prompt_prefix"] == ""
+    assert parsed.prompt_prefix == ""
+    assert parsed.apply_recipe(inherited, "test prompt").prompt_prefix == ""
+
+    settings_omitted = {k: raw[k] for k in ("params", "enhancement", "output")}
+    omitted_params = {**settings_omitted["params"], "prompt_style": "custom"}
+    omitted_params.pop("prompt_prefix", None)
+    settings_omitted["params"] = omitted_params
+    normalized2, parsed2, _ = normalize_settings(settings_omitted, inherited)
+    assert normalized2["params"]["prompt_prefix"] == ""
+    assert parsed2.apply_recipe(inherited, "test prompt").prompt_prefix == ""
+
+
+
+def test_http_api_compresses_and_revalidates_configuration_json(tmp_path):
+    import gzip
+
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    config = WorkflowConfig(
+        output_dir=str(tmp_path / "output"),
+        job_output_dir=str(tmp_path / "job-output"),
+    )
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer("127.0.0.1", 0, catalog, runtime, jobs, config) as server,
+    ):
+        host, port = server.address
+
+        def get(headers: dict[str, str]):
+            connection = HTTPConnection(host, port, timeout=5)
+            connection.request("GET", "/v1/defaults", headers=headers)
+            response = connection.getresponse()
+            body = response.read()
+            connection.close()
+            return response, body
+
+        plain, plain_body = get({})
+        assert plain.status == HTTPStatus.OK
+        assert plain.getheader("Content-Encoding") is None
+        assert plain.getheader("Vary") == "Accept-Encoding"
+        assert plain.getheader("Cache-Control") == "private, no-cache"
+        expected = json.loads(plain_body)
+
+        zipped, zipped_body = get({"Accept-Encoding": "gzip, deflate, br"})
+        assert zipped.status == HTTPStatus.OK
+        assert zipped.getheader("Content-Encoding") == "gzip"
+        assert json.loads(gzip.decompress(zipped_body)) == expected
+        assert zipped.getheader("ETag") != plain.getheader("ETag")
+
+        refused, _ = get({"Accept-Encoding": "gzip;q=0"})
+        assert refused.getheader("Content-Encoding") is None
+
+        unchanged, unchanged_body = get({
+            "Accept-Encoding": "gzip",
+            "If-None-Match": zipped.getheader("ETag"),
+        })
+        assert unchanged.status == HTTPStatus.NOT_MODIFIED
+        assert unchanged_body == b""
+
+
+def test_get_route_tables_resolve_to_handler_methods():
+    handler = http_api.ApiRequestHandler
+    names = [*handler._GET_ROUTES.values(), *(method for _match, method in handler._GET_PATTERNS)]
+    assert names
+    for name in names:
+        assert callable(getattr(handler, name, None)), name
