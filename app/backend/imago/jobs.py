@@ -878,11 +878,13 @@ class JobEnhancement:
             if redraw_defaults is not None
             else {}
         )
-        if tiled.get("model") and tiled["model"] != current.tiled_redraw.model:
+        if "model" in tiled and (tiled["model"] or None) != current.tiled_redraw.model:
             # LoRAs of the previous refine model's backend cannot load on
-            # another backend; an omitted list then means none.
+            # another backend; an omitted list then means none. An empty
+            # model means Refine reuses the main model.
             previous_refine = current.tiled_redraw.model or base.dit_model_name
-            if _refine_backend(base.model_root, tiled["model"]) != _refine_backend(
+            next_refine = tiled["model"] or base.dit_model_name
+            if _refine_backend(base.model_root, next_refine) != _refine_backend(
                 base.model_root, previous_refine
             ):
                 redraw_fallbacks = {**redraw_fallbacks, "loras": ()}

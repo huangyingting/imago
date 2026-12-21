@@ -907,15 +907,9 @@ def sample_er_sde(
     )
     old_denoised = None
     old_denoised_d = None
-    spectrum_bridge = kwargs.get("spectrum_bridge")
 
     for i in trange(len(sigmas) - 1, disable=disable):
-        if spectrum_bridge is not None and spectrum_bridge.should_forecast(i):
-            denoised = spectrum_bridge.forecast(i, er_lambdas[i])
-        else:
-            denoised = model(x, sigmas[i] * s_in)
-            if spectrum_bridge is not None:
-                spectrum_bridge.record_actual(i, er_lambdas[i], denoised)
+        denoised = model(x, sigmas[i] * s_in)
         if callback is not None:
             callback(i, sigmas[i], denoised)
         if zero_steps[i]:
