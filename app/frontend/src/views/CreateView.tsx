@@ -1,11 +1,6 @@
 import {
-  Check,
   CircleAlert,
-  ImagePlus,
-  Info,
-  LoaderCircle,
   Sparkles,
-  X,
 } from "lucide-react";
 import {
   memo,
@@ -30,7 +25,6 @@ import {
 import { Select } from "../components/Select";
 import { SettingsSection } from "../components/SettingsSection";
 import { FinishingControls } from "../features/studio/components/FinishingControls";
-import { PipelineControls } from "../features/studio/components/PipelineControls";
 import { StudioWorkbench } from "../features/studio/components/StudioWorkbench";
 import { StudioSettingsOrder } from "../features/studio/components/StudioSettingsOrder";
 import { GenerationControls } from "../features/studio/components/GenerationControls";
@@ -39,7 +33,6 @@ import {
   GuidanceCanvas,
   type GuidanceCanvasMode,
 } from "../features/studio/components/GuidanceCanvas";
-import { Tooltip } from "../components/Tooltip";
 import {
   StudioField as Field,
   studioControlDescription as controlDescription,
@@ -50,9 +43,7 @@ import {
 } from "../features/studio/conditioning/catalog";
 import { selectCharacterInStack } from "../features/studio/conditioning/stack";
 import {
-  initialLoraTriggers,
   loraMetadataHint,
-  styleOptionHint,
 } from "../features/studio/conditioning/triggers";
 import { RecipeBar } from "../features/studio/recipes/RecipeBar";
 import {
@@ -64,7 +55,7 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/generationSpec";
-import { composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, localizedImageError, matchingEnhancementType, matchingSize, remapFraming, sizeKey, visualRelayHint } from "../features/studio/domain/presentation";
+import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, localizedImageError, matchingEnhancementType, matchingSize, remapFraming, sizeKey } from "../features/studio/domain/presentation";
 import {
   MAX_MULTILINE_PROMPT_BYTES,
   planPromptQueue,
@@ -92,8 +83,6 @@ import {
   dlss5FormValues,
   restoreLegacyDlss5Draft,
   MAX_LORAS,
-  MAX_LORA_STRENGTH,
-  MAX_VISUAL_RELAY_PREFIX_LENGTH,
   OUTPUT_FORMATS,
   clampSteps,
   resolveBackendCapabilities,
@@ -118,14 +107,18 @@ import type {
   RecipeDraft,
   RecipesResponse,
   Job,
-  LoraCollectionItem,
   LoraSelection,
   PerformanceMode,
-  StructureControlMode,
   VariationMode,
   VisualRelayMode,
   ServiceStatus,
 } from "../types/api";
+import { UpscaleSettings } from "../features/studio/components/UpscaleSettings";
+import { StyleLoraSettings } from "../features/studio/components/StyleLoraSettings";
+import { PromptField } from "../features/studio/components/PromptField";
+import { NegativePromptSettings } from "../features/studio/components/NegativePromptSettings";
+import { ComposerFooter } from "../features/studio/components/ComposerFooter";
+import { CharacterSettings } from "../features/studio/components/CharacterSettings";
 
 interface CreateViewProps {
   status: ServiceStatus | null;
@@ -141,7 +134,6 @@ interface CreateViewProps {
   onQueueEachLineChange?: (enabled: boolean) => void;
 }
 
-const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";
 function CreateViewComponent({
   status,
   statusError,
@@ -462,10 +454,6 @@ function CreateViewComponent({
             )
         : [],
     [options, values.model, visualRelayModes],
-  );
-  const visualRelayFieldHint = useMemo(
-    () => visualRelayHint(locale),
-    [locale],
   );
   const visualRelayPresets = options?.visual_relay_presets;
   const selectedEnhancementPreset = matchingEnhancementType(options?.enhancement?.presets ?? [], values);
@@ -3062,232 +3050,30 @@ function CreateViewComponent({
             />
           )}
 
-          <Field
-            id="prompt"
-            label={
-              values.editMode === "remove_background"
-                ? c("Optional instruction")
-                : c("Prompt")
-            }
-            error={promptError}
-            className={
-              values.editMode === "remove_background"
-                ? "field--compact-prompt"
-                : "field--grow"
-            }
-            action={
-              triggerBuckets.length > 0 ? (
-                <div
-                  className="prompt-trigger-buckets"
-                  aria-label={c("Automatic LoRA triggers")}
-                >
-                  {triggerBuckets.flatMap(({ entry, item }) => {
-                    const available = item.trigger_words ?? [];
-                    const active = entry.triggers.filter((trigger) =>
-                      available.includes(trigger),
-                    );
-                    if (item.trigger_policy === "required_one") {
-                      if (entry.trigger_disabled) {
-                        return [
-                          <Tooltip
-                            label={item.label}
-                            placement="top"
-                            key={entry.name}
-                          >
-                            <button
-                              type="button"
-                              className="prompt-trigger-restore"
-                              aria-label={c("Add trigger for {label}", {
-                                label: item.label,
-                              })}
-                              onClick={() =>
-                                setLoraTriggers(entry.name, [available[0]])
-                              }
-                            >
-                              {c("Add trigger")}
-                            </button>
-                          </Tooltip>,
-                        ];
-                      }
-                      return [
-                        available.length === 1 ? (
-                          <Tooltip
-                            label={item.label}
-                            placement="top"
-                            key={entry.name}
-                          >
-                            <button
-                              type="button"
-                              className="prompt-trigger-tag"
-                              aria-label={c("Remove trigger {trigger}", {
-                                trigger: available[0],
-                              })}
-                              onClick={() =>
-                                setLoraTriggers(entry.name, [], true)
-                              }
-                            >
-                              {available[0]}
-                              <X size={12} aria-hidden="true" />
-                            </button>
-                          </Tooltip>
-                        ) : (
-                          <Tooltip
-                            label={item.label}
-                            placement="top"
-                            key={entry.name}
-                          >
-                            <div className="prompt-trigger-required">
-                              <div className="prompt-trigger-select">
-                                <Select
-                                  id={`prompt-trigger-${item.id}`}
-                                  compact
-                                  ariaLabel={c("Prompt concept for {label}", {
-                                    label: item.label,
-                                  })}
-                                  value={active[0] ?? ""}
-                                  placeholder={c("Required trigger")}
-                                  onChange={(trigger) =>
-                                    setLoraTriggers(entry.name, [trigger])
-                                  }
-                                  options={available.map((trigger) => ({
-                                    value: trigger,
-                                    label: trigger.split(",", 1)[0],
-                                    hint: trigger,
-                                  }))}
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                className="prompt-trigger-remove"
-                                aria-label={c("Remove trigger for {label}", {
-                                  label: item.label,
-                                })}
-                                onClick={() =>
-                                  setLoraTriggers(entry.name, [], true)
-                                }
-                              >
-                                <X size={12} aria-hidden="true" />
-                              </button>
-                            </div>
-                          </Tooltip>
-                        ),
-                      ];
-                    }
-                    return available.map((trigger) => {
-                      const enabled = active.includes(trigger);
-                      return (
-                        <Tooltip
-                          label={item.label}
-                          placement="top"
-                          key={`${entry.name}:${trigger}`}
-                        >
-                          <button
-                            type="button"
-                            className="prompt-trigger-chip"
-                            aria-pressed={enabled}
-                            aria-label={c(
-                              enabled
-                                ? "Disable {trigger}"
-                                : "Enable {trigger}",
-                              { trigger },
-                            )}
-                            onClick={() =>
-                              setLoraTriggers(
-                                entry.name,
-                                enabled
-                                  ? entry.triggers.filter(
-                                      (candidate) => candidate !== trigger,
-                                    )
-                                  : [...entry.triggers, trigger],
-                              )
-                            }
-                          >
-                            {enabled && <Check size={12} aria-hidden="true" />}
-                            {trigger}
-                          </button>
-                        </Tooltip>
-                      );
-                    });
-                  })}
-                </div>
-              ) : undefined
-            }
-          >
-            <div className="prompt-input">
-              <textarea
-                id="prompt"
-                name="prompt"
-                rows={values.editMode === "remove_background" ? 2 : 6}
-                value={values.prompt}
-                onChange={(event) => setField("prompt", event.target.value)}
-                onPaste={handlePromptPaste}
-                onBlur={() => {
-                  if (values.prompt.trim()) touch("prompt");
-                }}
-                placeholder={c(
-                  values.editMode === "remove_background"
-                    ? "Leave blank for default background removal, or add a custom instruction..."
-                    : values.editMode === "instruction"
-                      ? "Describe how to edit <image1>, <image2>, e.g. keep the subject in <image1> and change the lighting..."
-                      : "A cinematic editorial portrait, soft window light, tactile fabrics, quiet confidence...",
-                )}
-                aria-invalid={Boolean(promptError)}
-                aria-describedby={controlDescription("prompt", promptError)}
-              />
-              <span className="prompt-input__count" aria-hidden="true">
-                {values.prompt.length.toLocaleString()}
-              </span>
-            </div>
-            {values.editMode !== "remove_background" && (
-            <div className="prompt-queue-control">
-              <label htmlFor="prompt-draft-only"><input id="prompt-draft-only" type="checkbox" checked={draftOnly} disabled={submitting} onChange={(event) => setDraftOnly(event.target.checked)} /><span>{c("Draft only")}</span></label>
-              <label htmlFor="prompt-queue-each-line">
-                <input
-                  id="prompt-queue-each-line"
-                  type="checkbox"
-                  checked={queueEachLine}
-                  disabled={submitting}
-                  aria-describedby="prompt-queue-each-line-hint"
-                  onChange={(event) => {
-                    const enabled = event.target.checked;
-                    setLocalQueueEachLine(enabled);
-                    onQueueEachLineChange?.(enabled);
-                    setAttempted(false);
-                    setSubmitError(null);
-                  }}
-                />
-                <span>{c("Queue each non-empty line separately")}</span>
-              </label>
-              {queueEachLine && (
-                <span
-                  className={`prompt-queue-control__count ${
-                    promptQueueOverLimit ? "is-error" : ""
-                  }`.trim()}
-                  role="status"
-                >
-                  {promptQueueOverLimit
-                    ? c("Over the 2 MB limit")
-                    : c(
-                        promptQueue.prompts.length === 1
-                          ? "{count} prompt ready"
-                          : "{count} prompts ready",
-                        {
-                          count:
-                            promptQueue.prompts.length.toLocaleString(locale),
-                        },
-                      )}{" · "}
-                  {formatBytes(promptQueue.totalBytes)} /{" "}
-                  {formatBytes(MAX_MULTILINE_PROMPT_BYTES)}
-                </span>
-              )}
-              <span className="sr-only" id="prompt-queue-each-line-hint">
-                {c(
-                  "Each line uses the same generation settings. Multiline mode accepts up to 2 MB total; each non-empty line remains limited to 32,768 characters.",
-                )}
-              </span>
-            </div>
-            )}
-          </Field>
+          <PromptField
+            c={c}
+            draft={draft}
+            draftOnly={draftOnly}
+            handlePromptPaste={handlePromptPaste}
+            locale={locale}
+            onQueueEachLineChange={onQueueEachLineChange}
+            options={options}
+            promptError={promptError}
+            promptQueue={promptQueue}
+            promptQueueOverLimit={promptQueueOverLimit}
+            queueEachLine={queueEachLine}
+            setAttempted={setAttempted}
+            setDraftOnly={setDraftOnly}
+            setField={setField}
+            setLocalQueueEachLine={setLocalQueueEachLine}
+            setLoraTriggers={setLoraTriggers}
+            setSubmitError={setSubmitError}
+            status={status}
+            submitting={submitting}
+            touch={touch}
+            triggerBuckets={triggerBuckets}
+            values={values}
+          />
 
           {descriptionDialog.open && (
             <ImageDescriptionPanel
@@ -3338,104 +3124,25 @@ function CreateViewComponent({
             </div>
           ) : null}
 
-          <footer className="composer__footer">
-            <div className="composer__submit">
-              <div className="composer__primary-actions">
-                {activeWorkflowId !== "remove-background" && (
-                <button
-                  type="button"
-                  className="button button--secondary button--describe"
-                  aria-expanded={descriptionDialog.open}
-                  aria-controls="image-description"
-                  aria-busy={descriptionDialog.loading}
-                  onClick={() =>
-                    setDescriptionDialog((current) => ({
-                      ...current,
-                      open: true,
-                    }))
-                  }
-                >
-                  {descriptionDialog.loading ? (
-                    <LoaderCircle className="spin" size={15} aria-hidden="true" />
-                  ) : (
-                    <ImagePlus size={15} aria-hidden="true" />
-                  )}
-                  {c("Describe image")}
-                </button>
-                )}
-                {!queueEachLine && activeWorkflowId !== "remove-background" && (
-                  <div
-                    id="generation-repeat"
-                    className="segmented segmented--tight generation-repeat"
-                    role="group"
-                    aria-label={c("Repeat count")}
-                  >
-                    {([1, 2, 4, 8] as const).map((count) => (
-                      <button
-                        key={count}
-                        type="button"
-                        className={`segmented__option ${repeatCount === count ? "is-active" : ""}`}
-                        aria-pressed={repeatCount === count}
-                        disabled={submitting}
-                        onClick={() => setRepeatCount(count)}
-                      >
-                        ×{count}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <button
-                  type="submit"
-                  className="button button--primary button--generate"
-                  disabled={
-                    submitting ||
-                    structureUploadBusy ||
-                    styleReferenceUploadBusy ||
-                    anyEditUploadBusy ||
-                    defaults === null
-                  }
-                  aria-busy={
-                    submitting ||
-                    structureUploadBusy ||
-                    styleReferenceUploadBusy
-                  }
-                >
-                  {submitting ? (
-                    <LoaderCircle
-                      className="spin"
-                      size={15}
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Sparkles size={15} aria-hidden="true" />
-                  )}
-                  {queueEachLine
-                    ? promptQueueOverLimit
-                      ? c("Review prompt size")
-                      : c(
-                          promptQueue.prompts.length === 1
-                            ? "Queue {count} prompt"
-                            : "Queue {count} prompts",
-                          {
-                            count:
-                              promptQueue.prompts.length.toLocaleString(locale),
-                          },
-                        )
-                    : activeWorkflowId === "remove-background"
-                      ? c("Remove background")
-                      : repeatCount > 1
-                        ? c("Generate ×{count}", { count: repeatCount })
-                        : draftOnly
-                          ? c("Generate draft")
-                          : activeWorkflowId === "image-edit"
-                            ? c("Apply edit")
-                            : activeWorkflowId === "visual-guidance"
-                              ? c("Generate guided")
-                              : c("Generate")}
-                </button>
-              </div>
-            </div>
-          </footer>
+          <ComposerFooter
+            activeWorkflowId={activeWorkflowId}
+            anyEditUploadBusy={anyEditUploadBusy}
+            c={c}
+            defaults={defaults}
+            descriptionDialog={descriptionDialog}
+            draft={draft}
+            draftOnly={draftOnly}
+            locale={locale}
+            promptQueue={promptQueue}
+            promptQueueOverLimit={promptQueueOverLimit}
+            queueEachLine={queueEachLine}
+            repeatCount={repeatCount}
+            setDescriptionDialog={setDescriptionDialog}
+            setRepeatCount={setRepeatCount}
+            structureUploadBusy={structureUploadBusy}
+            styleReferenceUploadBusy={styleReferenceUploadBusy}
+            submitting={submitting}
+          />
         </section>
 
         <aside
@@ -3563,147 +3270,25 @@ function CreateViewComponent({
               </SettingsSection>
 
               {activeWorkflow?.supports_finishing !== false && (
-              <SettingsSection
-                id="settings-upscale"
-                title={c("Image pipeline")}
-                summary={imagePipelineSummary}
-                open={openSettings.has("upscale")}
-                onToggle={() => toggleSettings("upscale")}
-              >
-                <div className="advanced-grid">
-                  <Field
-                    id="pipeline-preset"
-                    label={c("Processing type")}
-                    inline
-                    error={displayedError("tiledRedrawEnabled")}
-                    hint={c(
-                      "Choose a processing type, then adjust its parameters.",
-                    )}
-                    className="field--wide"
-                  >
-                    <Select
-                      id="pipeline-preset"
-                      compact
-                      disabled={styleReferenceEnabled}
-                      value={selectedEnhancementPreset?.id ?? "custom"}
-                      invalid={Boolean(
-                        displayedError("tiledRedrawEnabled"),
-                      )}
-                      describedBy={controlDescription(
-                        "pipeline-preset",
-                        displayedError("tiledRedrawEnabled"),
-                      )}
-                      onChange={selectEnhancementPreset}
-                      options={[
-                        ...(!selectedEnhancementPreset
-                          ? [
-                              {
-                                value: "custom",
-                                label: c("Custom"),
-                                hint: c(
-                                  "This combination of stages has no named processing type.",
-                                ),
-                              },
-                            ]
-                          : []),
-                        ...(options?.enhancement?.presets ?? [])
-                          .filter((preset) => latentControlsAvailable || (options?.enhancement?.refinement_models?.length ?? 0) > 0 || !preset.settings.tiled_redraw.enabled).map(
-                          (preset) => ({
-                            value: preset.id,
-                            label: c(preset.label),
-                            hint: c(preset.description),
-                          }),
-                        ),
-                      ]}
-                    />
-                  </Field>
-                  <PipelineControls values={values} options={options} onChange={setEnhancementField} onFields={setEnhancementFields} onStage={setPipelineStage} onBlur={touch} errorFor={displayedError} text={c} />
-                  {values.modelUpscaleEnabled && (
-                    <>
-                      <Field
-                        id="model-upscale-model"
-                        label={c("Upscale model")}
-                        inline
-                        error={displayedError("modelUpscaleModel")}
-                        className="field--wide"
-                      >
-                        {(() => {
-                          const upscaleModelChoices =
-                            options?.enhancement?.upscale_model_options?.map(
-                              (model) => ({
-                                value: model.id,
-                                label: c(model.label),
-                                hint: model.description
-                                  ? c(model.description)
-                                  : undefined,
-                              }),
-                            ) ??
-                            (options?.enhancement?.upscale_models ?? []).map(
-                              (model) => ({ value: model, label: model }),
-                            );
-                          const effectiveUpscaleModel = upscaleModelChoices.some(
-                            (item) => item.value === values.modelUpscaleModel,
-                          )
-                            ? values.modelUpscaleModel
-                            : (upscaleModelChoices[0]?.value ?? values.modelUpscaleModel);
-                          return (
-                            <Select
-                              id="model-upscale-model"
-                              compact
-                              value={effectiveUpscaleModel}
-                              onChange={(value) =>
-                                setEnhancementField("modelUpscaleModel", value)
-                              }
-                              options={upscaleModelChoices}
-                              invalid={Boolean(
-                                displayedError("modelUpscaleModel"),
-                              )}
-                              describedBy={controlDescription(
-                                "model-upscale-model",
-                                displayedError("modelUpscaleModel"),
-                              )}
-                            />
-                          );
-                        })()}
-                      </Field>
-                      <Field
-                        id="model-upscale-resolution"
-                        label={c("Output longest side")}
-                        inline
-                        error={
-                          displayedError("modelUpscaleResolution") ??
-                          displayedError("modelUpscaleEnabled")
-                        }
-                        className="field--wide"
-                      >
-                        <input
-                          id="model-upscale-resolution"
-                          type="number"
-                          min="64"
-                          max="4096"
-                          step="1"
-                          value={values.modelUpscaleResolution}
-                          onChange={(event) =>
-                            setEnhancementField(
-                              "modelUpscaleResolution",
-                              event.target.value,
-                            )
-                          }
-                          onBlur={() => touch("modelUpscaleResolution")}
-                          aria-invalid={Boolean(
-                            displayedError("modelUpscaleResolution"),
-                          )}
-                          aria-describedby={controlDescription(
-                            "model-upscale-resolution",
-                            displayedError("modelUpscaleResolution") ??
-                              displayedError("modelUpscaleEnabled"),
-                          )}
-                        />
-                      </Field>
-                    </>
-                  )}
-                </div>
-              </SettingsSection>
+                <UpscaleSettings
+                  id="settings-upscale"
+                  activeWorkflow={activeWorkflow}
+                  c={c}
+                  displayedError={displayedError}
+                  imagePipelineSummary={imagePipelineSummary}
+                  latentControlsAvailable={latentControlsAvailable}
+                  openSettings={openSettings}
+                  options={options}
+                  selectEnhancementPreset={selectEnhancementPreset}
+                  selectedEnhancementPreset={selectedEnhancementPreset}
+                  setEnhancementField={setEnhancementField}
+                  setEnhancementFields={setEnhancementFields}
+                  setPipelineStage={setPipelineStage}
+                  styleReferenceEnabled={styleReferenceEnabled}
+                  toggleSettings={toggleSettings}
+                  touch={touch}
+                  values={values}
+                />
               )}
 
               {activeWorkflow?.supports_finishing !== false && (
@@ -3743,236 +3328,39 @@ function CreateViewComponent({
               )}
 
               {loraControlsAvailable && <>
-              <SettingsSection
-                  id="settings-style"
-                  title={c("Style")}
-                  summary={styleSummary}
-                  open={openSettings.has("style")}
-                  onToggle={() => toggleSettings("style")}
-                >
-                  <div className="advanced-grid">
-                    {(
-                      !styleReferenceEnabled ||
-                      activeStyleItems.length > 0 ||
-                      styleStack.length > 0
-                    ) && (
-                    <Field
-                      id="style-stack"
-                      label={c("Style stack")}
-                      optional
-                      groupLabel
-                      error={displayedError("loras")}
-                      hint={styleHint}
-                      className="field--wide"
-                    >
-                      <div
-                        className="lora-stack"
-                        id="style-stack"
-                        role="group"
-                        aria-labelledby="style-stack-label"
-                        tabIndex={-1}
-                        aria-invalid={Boolean(displayedError("loras"))}
-                        aria-describedby={controlDescription(
-                          "style-stack",
-                          displayedError("loras"),
-                          styleHint,
-                        )}
-                      >
-                        {styleStack.length === 0 && (
-                          <p className="lora-stack__empty">
-                            {c(
-                              "No visual style — the base checkpoint renders on its own.",
-                            )}
-                          </p>
-                        )}
-                        {styleStack.map((entry) => {
-                          const item = semanticItemsByPath.get(entry.name);
-                          const metadataHint = item?.guidance;
-                          return (
-                            <div className="lora-row" key={entry.name}>
-                              <div className="lora-row__head">
-                                {metadataHint ? (
-                                  <Tooltip label={metadataHint} placement="top">
-                                    <span
-                                      className="lora-row__name lora-row__name--hint"
-                                      tabIndex={0}
-                                      aria-label={c("About {label}", {
-                                        label: item?.label ?? entry.name,
-                                      })}
-                                    >
-                                      {item?.label ??
-                                        entry.name.replace(/\.[^.]+$/, "")}
-                                      <Info size={13} aria-hidden="true" />
-                                    </span>
-                                  </Tooltip>
-                                ) : (
-                                  <Tooltip label={entry.name} placement="top">
-                                    <span
-                                      className="lora-row__name"
-                                      tabIndex={0}
-                                    >
-                                      {item?.label ??
-                                        entry.name.replace(/\.[^.]+$/, "")}
-                                    </span>
-                                  </Tooltip>
-                                )}
-                                <span className="lora-row__strength">
-                                  {entry.strength.toFixed(2)}
-                                </span>
-                                <Tooltip
-                                  label={c("Remove {label}", {
-                                    label: item?.label ?? entry.name,
-                                  })}
-                                  placement="left"
-                                >
-                                  <button
-                                    type="button"
-                                    className="icon-button icon-button--quiet icon-button--danger"
-                                    aria-label={c("Remove {label}", {
-                                      label: item?.label ?? entry.name,
-                                    })}
-                                    onClick={() =>
-                                      setLoras((current) =>
-                                        current.filter(
-                                          (candidate) =>
-                                            candidate.name !== entry.name,
-                                        ),
-                                      )
-                                    }
-                                  >
-                                    <X size={15} aria-hidden="true" />
-                                  </button>
-                                </Tooltip>
-                              </div>
-                              <input
-                                className="slider"
-                                type="range"
-                                min={item?.min_strength ?? -MAX_LORA_STRENGTH}
-                                max={item?.max_strength ?? MAX_LORA_STRENGTH}
-                                step={item?.step ?? 0.05}
-                                value={entry.strength}
-                                aria-label={c("{label} strength", {
-                                  label: item?.label ?? entry.name,
-                                })}
-                                onChange={(event) => {
-                                  const strength = Number(event.target.value);
-                                  setLoras((current) =>
-                                    current.map((candidate) =>
-                                      candidate.name === entry.name
-                                        ? { ...candidate, strength }
-                                        : candidate,
-                                    ),
-                                  );
-                                }}
-                              />
-                              {item?.low_label && item?.high_label && (
-                                <div className="lora-row__bounds">
-                                  <span>{item.low_label}</span>
-                                  <span>{item.high_label}</span>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                        {unusedStyles.length > 0 &&
-                          stack.length < MAX_LORAS && (
-                            <Select
-                              id="style-add"
-                              compact
-                              ariaLabel={c("Add a style")}
-                              value=""
-                              placeholder={c("Add a style…")}
-                              onChange={(path) => {
-                                const selected = unusedStyles.find(
-                                  (item) => item.path === path,
-                                );
-                                if (selected) {
-                                  setLoras((current) => [
-                                    ...current,
-                                    {
-                                      name: selected.path,
-                                      strength: selected.default_strength,
-                                      triggers: initialLoraTriggers(selected),
-                                    },
-                                  ]);
-                                }
-                              }}
-                              options={unusedStyles.map((item) => ({
-                                value: item.path,
-                                label: item.label,
-                                group: item.groupLabel,
-                                hint: styleOptionHint(item, locale),
-                              }))}
-                            />
-                          )}
-                      </div>
-                    </Field>
-                    )}
-                  </div>
-                </SettingsSection>
+              <StyleLoraSettings
+                id="settings-style"
+                activeStyleItems={activeStyleItems}
+                c={c}
+                displayedError={displayedError}
+                locale={locale}
+                openSettings={openSettings}
+                options={options}
+                semanticItemsByPath={semanticItemsByPath}
+                setLoras={setLoras}
+                stack={stack}
+                styleHint={styleHint}
+                styleReferenceEnabled={styleReferenceEnabled}
+                styleStack={styleStack}
+                styleSummary={styleSummary}
+                toggleSettings={toggleSettings}
+                unusedStyles={unusedStyles}
+              />
               {characterItems.length > 0 && (
-                <SettingsSection
+                <CharacterSettings
                   id="settings-character"
-                  title={c("Character")}
-                  summary={characterSummary}
-                  open={openSettings.has("character")}
-                  onToggle={() => toggleSettings("character")}
-                >
-                  <div className="advanced-grid">
-                    <Field
-                      id="character"
-                      label={c("Character")}
-                      inline
-                      hint={characterHint}
-                      className="field--wide"
-                    >
-                      <Select
-                        id="character"
-                        compact
-                        value={selectedCharacter?.name ?? ""}
-                        placeholder={c("No character")}
-                        onChange={setCharacter}
-                        options={[
-                          { value: "", label: c("No character") },
-                          ...characterItems.map((item) => ({
-                            value: item.path,
-                            label: item.label,
-                            hint:
-                              item.trigger_words?.join(", ") ||
-                              item.native_label ||
-                              `v${item.version}`,
-                          })),
-                        ]}
-                      />
-                    </Field>
-                    {selectedCharacter && selectedCharacterItem && (
-                      <Field id="character-weight" label={c("Character weight")} inline>
-                        <div className="generation-settings__steps">
-                          <input
-                            id="character-weight"
-                            className="slider"
-                            type="range"
-                            min={selectedCharacterItem.min_strength}
-                            max={selectedCharacterItem.max_strength}
-                            step={selectedCharacterItem.step}
-                            value={selectedCharacter.strength}
-                            onChange={(event) => {
-                              const strength = Number(event.target.value);
-                              setLoras((current) => current.map((entry) =>
-                                entry.name === selectedCharacter.name
-                                  ? { ...entry, strength }
-                                  : entry
-                              ));
-                            }}
-                          />
-                          <output htmlFor="character-weight">
-                            {selectedCharacter.strength}
-                          </output>
-                        </div>
-                      </Field>
-                    )}
-                  </div>
-                </SettingsSection>
+                  c={c}
+                  characterHint={characterHint}
+                  characterItems={characterItems}
+                  characterSummary={characterSummary}
+                  openSettings={openSettings}
+                  options={options}
+                  selectedCharacter={selectedCharacter}
+                  selectedCharacterItem={selectedCharacterItem}
+                  setCharacter={setCharacter}
+                  setLoras={setLoras}
+                  toggleSettings={toggleSettings}
+                />
               )}
 
               </>}
@@ -3982,175 +3370,23 @@ function CreateViewComponent({
                   activeWorkflowId === "image-edit" &&
                   (Number(values.cfg) || 1) <= 1 &&
                   !values.negativePrompt.trim()
-                ) && (() => {
-                  const defaultNegGuard = selectedBackend?.default_negative_prompt ?? "";
-                  const negTrimmed = values.negativePrompt.trim();
-                  const guardEnabled = Boolean(
-                    defaultNegGuard &&
-                      (negTrimmed === defaultNegGuard ||
-                        negTrimmed.toLowerCase().includes("severed hands") ||
-                        negTrimmed.toLowerCase().includes("melted limbs")),
-                  );
-                  const toggleNegGuard = (enabled: boolean) => {
-                    if (!defaultNegGuard) return;
-                    if (enabled) {
-                      if (!negTrimmed) {
-                        setField("negativePrompt", defaultNegGuard);
-                      } else if (!guardEnabled) {
-                        setField("negativePrompt", `${defaultNegGuard}, ${negTrimmed}`);
-                      }
-                    } else {
-                      if (negTrimmed === defaultNegGuard) {
-                        setField("negativePrompt", "");
-                      } else {
-                        const stripped = negTrimmed
-                          .replace(defaultNegGuard, "")
-                          .replace(/^[,\s]+|[,\s]+$/g, "");
-                        setField("negativePrompt", stripped);
-                      }
-                    }
-                  };
-                  const negSummary = defaultNegGuard
-                    ? `${c(guardEnabled ? "Built-in filter on" : negTrimmed ? "Prompt set" : "No negative prompt")} · CFG ${values.cfg}`
-                    : `${c(negTrimmed ? "Prompt set" : "No negative prompt")} · ${guidanceSummary}`;
-                  return (
-              <SettingsSection
+                ) && (
+              <NegativePromptSettings
                 id="settings-negative"
-                title={c("Negative prompt")}
-                summary={negSummary}
-                open={openSettings.has("negative")}
-                onToggle={() => toggleSettings("negative")}
-              >
-                  <div className="advanced-grid">
-                    {defaultNegGuard && (
-                      <Field
-                        id="moss-negative-guard"
-                        label={c("Built-in anatomy filter")}
-                        inline
-                        className="field--wide"
-                        hint={c(
-                          "Applies tested anti-distortion negative terms automatically on MOSS CFG runs (zero extra render time).",
-                        )}
-                      >
-                        <label className="field__switch" htmlFor="moss-negative-guard">
-                          <input
-                            id="moss-negative-guard"
-                            type="checkbox"
-                            checked={guardEnabled}
-                            onChange={(event) => toggleNegGuard(event.target.checked)}
-                          />
-                          <span>{c(guardEnabled ? "On" : "Off")}</span>
-                        </label>
-                      </Field>
-                    )}
-                    <Field
-                      id="negative-prompt"
-                      label={c("Content to avoid")}
-                      optional
-                      error={displayedError("negativePrompt")}
-                      className="field--wide"
-                    >
-                      <input
-                        id="negative-prompt"
-                        type="text"
-                        value={values.negativePrompt.replace(/[\r\n]+/g, ", ")}
-                        onChange={(event) =>
-                          setField("negativePrompt", event.target.value)
-                        }
-                        onFocus={prefillNegativePrompt}
-                        onBlur={() => touch("negativePrompt")}
-                        onPaste={handleNegativePromptPaste}
-                        placeholder={defaultNegGuard || c(NEGATIVE_PROMPT_SUGGESTION)}
-                        aria-invalid={Boolean(displayedError("negativePrompt"))}
-                        aria-describedby={controlDescription(
-                          "negative-prompt",
-                          displayedError("negativePrompt"),
-                        )}
-                      />
-                    </Field>
-
-                    {negativeGuidanceAvailable && (
-                    <>
-                    <Field
-                      id="negative-guidance-strength"
-                      label={c("Negative guidance strength")}
-                      inline
-                      error={displayedError("negativeGuidanceStrength")}
-                      hint={c(
-                        "Negative guidance strength, 0–1. Values above zero require a negative prompt.",
-                      )}
-                    >
-                      <input
-                        id="negative-guidance-strength"
-                        disabled={!negativeGuidanceAvailable}
-                        type="number"
-                        inputMode="decimal"
-                        min="0"
-                        max="1"
-                        step="0.05"
-                        value={values.negativeGuidanceStrength}
-                        onChange={(event) =>
-                          setField(
-                            "negativeGuidanceStrength",
-                            event.target.value,
-                          )
-                        }
-                        onBlur={() => touch("negativeGuidanceStrength")}
-                        placeholder={c("Required")}
-                        aria-invalid={Boolean(
-                          displayedError("negativeGuidanceStrength"),
-                        )}
-                        aria-describedby={controlDescription(
-                          "negative-guidance-strength",
-                          displayedError("negativeGuidanceStrength"),
-                          c(
-                            "Range 0–1. Values above zero require a negative prompt.",
-                          ),
-                        )}
-                      />
-                    </Field>
-
-                    <Field
-                      id="negative-guidance-steps"
-                      label={c("Steps using negative guidance")}
-                      inline
-                      error={displayedError("negativeGuidanceSteps")}
-                      hint={c(
-                        "How many leading sampling steps evaluate negative guidance.",
-                      )}
-                    >
-                      <input
-                        id="negative-guidance-steps"
-                        disabled={!negativeGuidanceAvailable}
-                        type="number"
-                        inputMode="numeric"
-                        min="1"
-                        max="100"
-                        step="1"
-                        value={values.negativeGuidanceSteps}
-                        onChange={(event) =>
-                          setField("negativeGuidanceSteps", event.target.value)
-                        }
-                        onBlur={() => touch("negativeGuidanceSteps")}
-                        placeholder={c("Required")}
-                        aria-invalid={Boolean(
-                          displayedError("negativeGuidanceSteps"),
-                        )}
-                        aria-describedby={controlDescription(
-                          "negative-guidance-steps",
-                          displayedError("negativeGuidanceSteps"),
-                          c(
-                            "How many leading sampling steps evaluate negative guidance.",
-                          ),
-                        )}
-                      />
-                    </Field>
-                    </>
-                    )}
-                  </div>
-              </SettingsSection>
-                  );
-                })()}
+                c={c}
+                displayedError={displayedError}
+                guidanceSummary={guidanceSummary}
+                handleNegativePromptPaste={handleNegativePromptPaste}
+                negativeGuidanceAvailable={negativeGuidanceAvailable}
+                openSettings={openSettings}
+                prefillNegativePrompt={prefillNegativePrompt}
+                selectedBackend={selectedBackend}
+                setField={setField}
+                toggleSettings={toggleSettings}
+                touch={touch}
+                values={values}
+              />
+                )}
 
               {anatomyReviewAvailable && <SettingsSection
                 id="settings-checks"
