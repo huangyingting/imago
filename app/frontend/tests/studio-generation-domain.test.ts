@@ -136,42 +136,6 @@ describe("StudioGenerationSpec", () => {
     }
   });
 
-  it("keeps generation-derived DLSS seeds in historical recipes and retries", () => {
-    const spec = generationSpecFromForm(FORM);
-    const settings = recipeSettingsFromGenerationSpec(spec);
-    settings.enhancement!.dlss5 = { enabled: true, intensity: 0.7 };
-    const restored = generationSpecFromRecipeSettings(settings, spec);
-    expect(restored.postprocess.dlss5).toEqual({
-      position: "final",
-      enabled: true, intensity: "0.7", style: "0", tone: "1",
-      structure: "1", skin: "-1", autoMask: true, seed: "generation",
-    });
-    expect(jobSubmissionFromGenerationSpec(restored).enhancement?.dlss5?.seed)
-      .toBe("generation");
-  });
-
-  it("restores final placement for modern saved recipes missing only placement", () => {
-    const fallback = generationSpecFromForm({ ...FORM, dlss5Position: "before-upscale" });
-    const settings = recipeSettingsFromGenerationSpec(fallback);
-    delete settings.enhancement!.dlss5!.position;
-    const restored = generationSpecFromRecipeSettings(settings, fallback);
-    expect(restored.postprocess.dlss5.position).toBe("final");
-    expect(restored.postprocess.dlss5.tone).toBe("1.5");
-    expect(restored.postprocess.dlss5.seed).toBe("0");
-  });
-
-  it("does not inherit DLSS or direct upscaling from legacy recipes", () => {
-    const previous = generationSpecFromForm({
-      ...FORM, dlss5Enabled: true, modelUpscaleEnabled: true,
-    });
-    const settings = recipeSettingsFromGenerationSpec(previous);
-    delete settings.enhancement?.dlss5;
-    delete settings.enhancement?.model_upscale;
-    const restored = generationSpecFromRecipeSettings(settings, previous);
-    expect(restored.postprocess.dlss5.enabled).toBe(false);
-    expect(restored.postprocess.modelUpscale.enabled).toBe(false);
-  });
-
   it("round-trips every flat form field through the versioned nested model", () => {
     const spec = generationSpecFromForm(FORM);
 

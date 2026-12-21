@@ -34,6 +34,7 @@ export {
   dlss5FormValues,
   expectedOutputSize,
   INITIAL_GENERATION_FORM,
+  INITIAL_OPTIONAL_STAGES,
   generationFormFromEnhancement,
   type GenerationFormValues,
   type GenerationField,
