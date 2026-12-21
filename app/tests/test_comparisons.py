@@ -379,7 +379,9 @@ def test_provisioned_evaluation_sidecars_reference_supported_profiles():
         / "infra"
         / "lora-catalog"
     )
-    for sidecar in catalog.glob("*/.imago-evaluation.json"):
+    sidecars = sorted(catalog.glob("*/*/.imago-evaluation.json"))
+    assert sidecars, f"no evaluation sidecars under {catalog}"
+    for sidecar in sidecars:
         payload = json.loads(sidecar.read_text(encoding="utf-8"))
         contracts = [payload.get("defaults", {}), *payload.get("items", [])]
         for contract in contracts:

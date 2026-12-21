@@ -301,6 +301,14 @@ export function ImageDetailDrawer({
           // Steps, CFG, sampler, and scheduler come from this model's
           // published presets when the Studio loads it.
           model,
+          // Features of the default recipe's model do not carry over to
+          // the edit model (mirrors the Studio's model-switch reset).
+          loras: [],
+          negativeGuidanceStrength: "0",
+          anatomyReview: false,
+          performanceMode: "standard",
+          variationMode: "stable",
+          visualRelayMode: "off",
           editMode: mode,
           editSource: uploaded.reference.id,
           editReferences: [],

@@ -3830,6 +3830,7 @@ class HttpApiServer:
             "tiled_redraw_traversal",
             "tiled_redraw_seed",
             "tiled_redraw_model_name",
+            "tiled_redraw_loras",
             "run_tiled_redraw",
             "run_color_match",
             "color_match_method",

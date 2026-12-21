@@ -1142,6 +1142,15 @@ export function validateGenerationSettings(
     // Prompts are not persisted in recipes, so they must never block saving
     // an otherwise reusable settings snapshot.
     prompt: "recipe settings",
+    // Edit inputs are transient uploads, never stored in recipes either.
+    ...(values.editMode
+      ? {
+          editSource: values.editSource || "recipe-source",
+          ...(values.editMode === "inpaint" && !values.editMask
+            ? { editMask: "recipe-mask" }
+            : {}),
+        }
+      : {}),
   }, locale, { backend });
   const errors = { ...validation.errors };
   delete errors.prompt;

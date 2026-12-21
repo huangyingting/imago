@@ -812,6 +812,7 @@ function CreateViewComponent({
       }
     },
     [
+      c,
       defaults?.params.decode_vae,
       deploymentSizes,
       options?.enhancement?.presets,
