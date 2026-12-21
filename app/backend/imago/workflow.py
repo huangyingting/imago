@@ -1814,7 +1814,6 @@ def _run_workflow(config: WorkflowConfig | None = None,
     session = backend.prepare_render(
         pipe,
         RenderRequest(
-            cfg=cfg,
             plan=plan,
             prompt=prompt,
             width=width,

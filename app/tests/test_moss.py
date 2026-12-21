@@ -6,14 +6,13 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
-from imago import http_api, loaders, workflow
+from imago import loaders, workflow
 from imago.backends.configuration import RuntimeEnvironment
 from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
 from imago.bundles import declared_bundle
 from imago.jobs import InvalidJobRequest, JobParameters
 from imago.metadata import build_generation_manifest
 from imago.models.moss_image import MOSSImageTransformer, moss_sigmas
-from imago.moss_profiles import is_moody_v2_model, is_pornmaster_v2_model
 from imago.planning import resolve_execution_plan
 from imago.recipes import InvalidRecipeRequest, RecipeStore, normalize_settings
 from imago.validation import validate_models, validate_settings
@@ -517,51 +516,6 @@ def single_file_checkpoint(path, *, fused=True, quantized=False, fp8=None, prefi
     return model
 
 
-def test_moody_v2_profile_is_filename_specific_and_keeps_other_finetunes_official(shared_bundle):
-    assert is_moody_v2_model(MOODY_V2_NAME)
-    assert is_moody_v2_model(
-        r"converted\moss_image/moss-moody-mix__v4.1-int8_convrot.safetensors"
-    )
-    assert not is_moody_v2_model("custom_checkpoint.safetensors")
-
-    path = shared_bundle.parents[1] / MOODY_V2_NAME
-    single_file_checkpoint(path, shared=True)
-    cfg = moss_config(
-        model_root=str(shared_bundle.parents[2]),
-        dit_model_name=MOODY_V2_NAME,
-        steps=25,
-        sampler_name="er_sde",
-        scheduler="beta",
-        width=1_440,
-        height=1_440,
-    )
-    plan = resolve_execution_plan(cfg)
-    assert plan.render.denoise.program_id == "moss-image"
-    assert (
-        plan.render.denoise.steps,
-        plan.render.denoise.sampler,
-        plan.render.denoise.scheduler,
-    ) == (25, "er_sde", "beta")
-    manifest = build_generation_manifest(
-        cfg, cfg.prompt, 1_440, 1_440, execution_plan=plan,
-    )
-    assert manifest["base"]["moss_image"]["sampling_profile"] == "universal"
-    assert manifest["base"]["moss_image"]["uncond_skip_layers"] == []
-
-    options = http_api._composer_options(cfg)
-    backend = options["model_backends"][MOODY_V2_NAME]
-    assert (
-        backend["sampling_profile"],
-        backend["default_steps"],
-        backend["default_sampler"],
-        backend["default_scheduler"],
-        backend["fixed_steps"],
-        backend["resolution"]["multiple"],
-    ) == ("universal", 25, "er_sde", "beta", None, 16)
-    square = next(item for item in backend["sizes"] if item["ratio"] == "1:1")
-    assert (square["width"], square["height"]) == (1_440, 1_440)
-
-
 @pytest.mark.parametrize(
     ("updates", "message"),
     [
@@ -586,44 +540,6 @@ def test_moody_v2_rejects_settings_from_the_official_moss_profile(
     )
     with pytest.raises(ValueError, match=message):
         resolve_execution_plan(replace(cfg, **updates))
-
-
-def test_selecting_moody_v2_applies_its_defaults_and_restores_them_after_two_pass(shared_bundle):
-    path = shared_bundle.parents[1] / MOODY_V2_NAME
-    single_file_checkpoint(path, shared=True)
-    base = moss_config(model_root=str(shared_bundle.parents[2]), steps=50, sampler_name="euler", scheduler="moss")
-    selected = JobParameters(model=MOODY_V2_NAME).apply_recipe(base, "portrait")
-    assert (
-        selected.steps,
-        selected.cfg,
-        selected.sampler_name,
-        selected.scheduler,
-    ) == (50, 3, "euler", "moss")
-    two_pass = JobParameters(moss_workflow="two-pass").apply_recipe(
-        selected, "portrait",
-    )
-    assert (
-        two_pass.steps,
-        two_pass.sampler_name,
-        two_pass.scheduler,
-    ) == (25, "er_sde", "simple")
-    fast = JobParameters(moss_workflow="fast").apply_recipe(
-        selected, "portrait",
-    )
-    assert (
-        fast.steps,
-        fast.cfg,
-        fast.sampler_name,
-        fast.scheduler,
-    ) == (12, 3.0, "er_sde", "simple")
-    restored = JobParameters(moss_workflow="standard").apply_recipe(
-        fast, "portrait",
-    )
-    assert (
-        restored.steps,
-        restored.sampler_name,
-        restored.scheduler,
-    ) == (25, "er_sde", "beta")
 
 
 def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle):
@@ -665,56 +581,6 @@ def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle)
     assert calls[2][0] == pytest.approx(998.1868, abs=1e-3)
     assert calls[3][0] == pytest.approx(998.1868, abs=1e-3)
     assert {skip_layers for _timestep, skip_layers in calls} == {()}
-
-
-def test_pornmaster_v2_profile_matches_easy_t2i_workflow(shared_bundle):
-    assert is_pornmaster_v2_model(PORNMASTER_V2_NAME)
-    assert is_pornmaster_v2_model(
-        r"moss\moss_image/moss-pornmaster__v2-int8_convrot.safetensors"
-    )
-    assert not is_pornmaster_v2_model("pornmasterKrea2_v25Turbo_bf16.safetensors")
-
-    path = shared_bundle.parents[1] / PORNMASTER_V2_NAME
-    single_file_checkpoint(path, quantized=True, shared=True)
-    cfg = moss_config(
-        model_root=str(shared_bundle.parents[2]),
-        dit_model_name=PORNMASTER_V2_NAME,
-        steps=25,
-        cfg=2.5,
-        sampler_name="er_sde",
-        scheduler="simple",
-        width=832,
-        height=1_248,
-    )
-    plan = resolve_execution_plan(cfg)
-    assert plan.render.denoise.program_id == "moss-image"
-    assert (
-        plan.render.denoise.steps,
-        plan.render.denoise.cfg,
-        plan.render.denoise.sampler,
-        plan.render.denoise.scheduler,
-    ) == (25, 2.5, "er_sde", "simple")
-    manifest = build_generation_manifest(
-        cfg, cfg.prompt, 832, 1_248, execution_plan=plan,
-    )
-    protocol = manifest["base"]["moss_image"]
-    assert protocol["sampling_profile"] == "universal"
-    assert protocol["uncond_skip_layers"] == []
-
-    backend = http_api._composer_options(cfg)["model_backends"][PORNMASTER_V2_NAME]
-    assert (
-        backend["sampling_profile"],
-        backend["default_steps"],
-        backend["default_cfg"],
-        backend["default_sampler"],
-        backend["default_scheduler"],
-        backend["fixed_steps"],
-        backend["resolution"]["multiple"],
-    ) == ("universal", 25, 3.0, "er_sde", "beta", None, 16)
-    assert "finish.tiled-redraw" in backend["capabilities"]
-    assert "refine" in backend["tasks"]
-    portrait = next(item for item in backend["sizes"] if item["ratio"] == "2:3")
-    assert (portrait["width"], portrait["height"]) == (1_184, 1_760)
 
 
 @pytest.mark.parametrize(

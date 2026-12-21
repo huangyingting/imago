@@ -200,6 +200,7 @@ describe("GalleryView focus", () => {
         }),
       ],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     const resolve = vi.spyOn(api, "resolveImage").mockResolvedValue({
       image: job,
@@ -263,6 +264,7 @@ describe("GalleryView focus", () => {
     vi.spyOn(api, "images").mockResolvedValue({
       images: [first, second, third],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     vi.spyOn(api, "generationData").mockResolvedValue({});
     const remove = vi.spyOn(api, "deleteImage").mockResolvedValue();
@@ -327,6 +329,7 @@ describe("GalleryView focus", () => {
     vi.spyOn(api, "images").mockResolvedValue({
       images: [first, second],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     vi.spyOn(api, "generationData").mockResolvedValue({});
     const remove = vi.spyOn(api, "deleteImage").mockResolvedValue();
@@ -377,8 +380,8 @@ describe("GalleryView focus", () => {
       revision: "rev-replacement",
     });
     vi.spyOn(api, "images")
-      .mockResolvedValueOnce({ images: [original], next_cursor: null })
-      .mockResolvedValueOnce({ images: [replacement], next_cursor: null });
+      .mockResolvedValueOnce({ images: [original], next_cursor: null, total: 0, favorites: 0 })
+      .mockResolvedValueOnce({ images: [replacement], next_cursor: null, total: 0, favorites: 0 });
     const metadata = vi.spyOn(api, "generationData").mockResolvedValue({});
 
     const harness = render(
@@ -427,6 +430,7 @@ describe("GalleryView focus", () => {
     vi.spyOn(api, "images").mockResolvedValue({
       images: [makeImage()],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
 
     const harness = render(

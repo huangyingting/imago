@@ -503,66 +503,20 @@ class SourceQueue:
             "source_files",
             "source_prompts",
             "source_prompt_completions",
-            "queue_prompts",
-            "completed_prompts",
         }
         if version == 0 and application_tables:
             raise SourceQueueSchemaError(
                 f"unversioned source queue schema in {self.path}; "
                 "remove the development state database and restart"
             )
-        if version not in {0, 2, 3, 4, 5, 6, 7, self._SCHEMA_VERSION}:
+        if version not in {0, self._SCHEMA_VERSION}:
             raise SourceQueueSchemaError(
                 f"unsupported source queue schema {version} in {self.path}; "
                 f"expected {self._SCHEMA_VERSION}"
             )
         self._db.execute("BEGIN")
         try:
-            if version == 2:
-                self._migrate_v2()
-            if version in {2, 3}:
-                self._db.execute(
-                    "ALTER TABLE source_prompts "
-                    "ADD COLUMN pending INTEGER NOT NULL DEFAULT 1"
-                )
-                self._db.execute(
-                    """
-                    UPDATE source_prompts SET pending = 0
-                    WHERE prompt_id IN (
-                        SELECT prompt_id FROM source_prompt_completions
-                    )
-                    """
-                )
-            if version in {2, 3, 4}:
-                self._db.execute(
-                    "ALTER TABLE source_files ADD COLUMN profile_name TEXT"
-                )
-                self._db.execute(
-                    "ALTER TABLE source_files "
-                    "ADD COLUMN profile_revision INTEGER"
-                )
-                self._db.execute(
-                    """
-                    UPDATE source_files
-                    SET mtime_ns = -1, ends_newline = 0
-                    """
-                )
-            if version in {2, 3, 4, 5}:
-                columns = {
-                    row["name"]
-                    for row in self._db.execute(
-                        "PRAGMA table_info(source_prompts)"
-                    )
-                }
-                if "rejected_error" not in columns:
-                    self._db.execute(
-                        "ALTER TABLE source_prompts "
-                        "ADD COLUMN rejected_error TEXT"
-                    )
             self._create_schema()
-            columns = {row["name"] for row in self._db.execute("PRAGMA table_info(source_prompts)")}
-            if "queued_at" not in columns:
-                self._db.execute("ALTER TABLE source_prompts ADD COLUMN queued_at INTEGER")
             self._retry_table_ready = self._db.execute(
                 "SELECT 1 FROM sqlite_master WHERE name = 'source_prompt_retries'"
             ).fetchone() is not None
@@ -571,18 +525,6 @@ class SourceQueue:
         except BaseException:
             self._db.rollback()
             raise
-
-    def _migrate_v2(self) -> None:
-        self._db.execute("DROP INDEX IF EXISTS queue_prompts_pending")
-        self._db.execute(
-            "ALTER TABLE queue_prompts RENAME TO source_prompts"
-        )
-        self._db.execute(
-            """
-            ALTER TABLE completed_prompts
-            RENAME TO source_prompt_completions
-            """
-        )
 
     def _create_schema(self) -> None:
         self._db.execute(
@@ -1751,8 +1693,7 @@ class ThemeProgress:
     def __init__(self, state_dir: str | os.PathLike, theme: str,
                  seeds: dict[str, int],
                  system_prompt: str = EXPANSION_SYSTEM_PROMPT,
-                 *, generation_revision: str | None = None,
-                 migrate_revisionless: bool = False):
+                 *, generation_revision: str | None = None):
         self.path = Path(state_dir).expanduser() / THEME_PROGRESS_NAME
         self.path.parent.mkdir(parents=True, exist_ok=True)
         identity = (
@@ -1783,38 +1724,6 @@ class ThemeProgress:
             }
 
         entry = self.state["themes"].get(self.key)
-        if entry is None and generation_revision is not None:
-            legacy_identity = (
-                theme
-                if system_prompt == EXPANSION_SYSTEM_PROMPT
-                else f"{theme}\0{system_prompt}"
-            )
-            legacy_key = blake2b(
-                legacy_identity.encode(),
-                digest_size=16,
-            ).hexdigest()
-            legacy_entry = self.state["themes"].get(legacy_key)
-            if (
-                isinstance(legacy_entry, dict)
-                and legacy_entry.get("theme") == theme
-                and legacy_entry.get(
-                    "system_prompt",
-                    EXPANSION_SYSTEM_PROMPT,
-                )
-                == system_prompt
-                and legacy_entry.get("generation_revision") is None
-                and (
-                    migrate_revisionless
-                    or legacy_entry.get("seeds") == dict(seeds)
-                )
-            ):
-                entry = {
-                    **legacy_entry,
-                    "generation_revision": generation_revision,
-                }
-                del self.state["themes"][legacy_key]
-                self.state["themes"][self.key] = entry
-                self._write()
         if entry is None:
             entry = {
                 "theme": theme,
@@ -1827,7 +1736,7 @@ class ThemeProgress:
             self._write()
         elif entry.get("theme") != theme:
             raise ThemeProgressError(f"theme digest collision in {self.path}")
-        elif entry.get("system_prompt", EXPANSION_SYSTEM_PROMPT) != system_prompt:
+        elif entry.get("system_prompt") != system_prompt:
             raise ThemeProgressError(f"theme system prompt mismatch in {self.path}")
         elif entry.get("generation_revision") != generation_revision:
             raise ThemeProgressError(f"theme recipe revision mismatch in {self.path}")
@@ -1876,10 +1785,7 @@ class ThemeProgress:
     def reset_all_revisions(self) -> int:
         """Reset every recipe revision for this theme and system prompt."""
         theme = self.entry["theme"]
-        system_prompt = self.entry.get(
-            "system_prompt",
-            EXPANSION_SYSTEM_PROMPT,
-        )
+        system_prompt = self.entry.get("system_prompt")
         matching: list[tuple[str, int]] = []
         for key, entry in self.state["themes"].items():
             if not isinstance(entry, dict):
@@ -1888,11 +1794,7 @@ class ThemeProgress:
                 )
             if (
                 entry.get("theme") != theme
-                or entry.get(
-                    "system_prompt",
-                    EXPANSION_SYSTEM_PROMPT,
-                )
-                != system_prompt
+                or entry.get("system_prompt") != system_prompt
             ):
                 continue
             next_index = entry.get("next_index")

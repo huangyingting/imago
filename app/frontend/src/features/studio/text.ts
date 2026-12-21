@@ -137,7 +137,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "MOSS workflow": "MOSS 工作流",
   "Standard (25 steps)": "标准（25 步推荐）",
   "Fast · 12-step DMD": "快速 · 12 步 DMD",
-  "MOSS two-pass": "MOSS 两阶段",
   "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。",
   "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).": "MOSS 通用设定：25 步，CFG 3，ER-SDE，beta 调度，2 MP（全 MOSS 模型通用）。",
   "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.": "快速 12 步 DMD：自动启用内置 DMD LoRA（0.50），CFG 3，ER-SDE，simple 调度（底图约 4.5s）；搭配人物 LoRA 时可调高至 16-20 步。",

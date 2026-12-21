@@ -23,7 +23,7 @@ from typing import Any, Literal
 import torch
 from safetensors import SafetensorError
 
-from . import dlss5 as dlss5_runtime, loaders, restoration, visual_relay
+from . import loaders, restoration, visual_relay
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import (
@@ -129,19 +129,6 @@ _DTYPES = {
     "float16": torch.float16,
     "float32": torch.float32,
 }
-
-
-def _uses_legacy_snapshot_semantics(
-    schema_version: int | None,
-) -> bool:
-    return schema_version not in {
-        11,
-        12,
-        13,
-        14,
-        15,
-        JOB_REQUEST_SCHEMA_VERSION,
-    }
 
 
 class InvalidJobRequest(ValueError):
@@ -2015,16 +2002,10 @@ def _snapshot_config(cfg: WorkflowConfig) -> dict[str, Any]:
     return snapshot
 
 
-def _restore_config(
-    snapshot: object,
-    *,
-    legacy: bool = False,
-) -> WorkflowConfig:
+def _restore_config(snapshot: object) -> WorkflowConfig:
     if not isinstance(snapshot, dict):
         raise SubmittedJobSchemaError("invalid submitted-job config snapshot")
     values = dict(snapshot)
-    for control, default in dlss5_runtime.LEGACY_CONTROLS.items():
-        values.setdefault(f"dlss5_{control}", default)
     unknown = set(values) - {field.name for field in fields(WorkflowConfig)}
     if unknown:
         raise SubmittedJobSchemaError(
@@ -2079,15 +2060,6 @@ def _restore_config(
             buckets.append(LoraTriggerBucket(name, tuple(triggers)))
         values["lora_trigger_buckets"] = tuple(buckets)
         defaults = WorkflowConfig()
-        if legacy:
-            if not values.get(
-                "run_tiled_redraw",
-                defaults.run_tiled_redraw,
-            ):
-                values["run_color_match"] = False
-            if not values.get("run_seedvr2", defaults.run_seedvr2):
-                values["run_blend"] = False
-        values["config_schema"] = defaults.config_schema
         cfg = replace(
             defaults,
             **values,
@@ -2124,7 +2096,6 @@ class SubmittedJob:
     finished_at: int | None
     result_paths: tuple[str, ...]
     error: str | None
-    request_schema_version: int | None = None
     edit: JobImageEdit | None = None
     timings: dict[str, float] | None = None
 
@@ -2181,12 +2152,7 @@ class SubmittedJob:
                 request["promote"] = self.config_snapshot["promote_job_id"]
             cfg: WorkflowConfig | None = None
             try:
-                cfg = _restore_config(
-                    self.config_snapshot,
-                    legacy=_uses_legacy_snapshot_semantics(
-                        self.request_schema_version
-                    ),
-                )
+                cfg = _restore_config(self.config_snapshot)
             except SubmittedJobSchemaError:
                 if self.state not in {"succeeded", "failed", "cancelled"}:
                     raise
@@ -2222,14 +2188,10 @@ class SubmittedJob:
         return response
 
     def render_config(self, base: WorkflowConfig) -> WorkflowConfig:
-        """Return the immutable submitted render config, or upgrade a v1 job."""
+        """Return the immutable submitted render config; a job submitted to an
+        unconfigured service applies its parameters to ``base``."""
         if self.config_snapshot is not None:
-            snapshot = _restore_config(
-                self.config_snapshot,
-                legacy=_uses_legacy_snapshot_semantics(
-                    self.request_schema_version
-                ),
-            )
+            snapshot = _restore_config(self.config_snapshot)
             return replace(
                 snapshot,
                 prompt=self.prompt,
@@ -2256,21 +2218,8 @@ class SubmittedJob:
                     device=base.device,
                 ),
             )
-        legacy_base = (
-            replace(
-                base,
-                run_final_cleanup=False,
-                run_tonal_balance=False,
-                prompt_style="off",
-                prompt_prefix="",
-            )
-            if _uses_legacy_snapshot_semantics(
-                self.request_schema_version
-            )
-            else base
-        )
         return self.parameters.apply(
-            legacy_base,
+            base,
             self.prompt,
             self.output_subdir,
         )
@@ -2522,11 +2471,6 @@ class SubmittedJobQueue:
                         if isinstance(image, str)
                     )
         return reference_ids
-
-    def active_identity_reference_ids(self) -> set[str]:
-        """Backward-compatible alias for the shared managed-reference store."""
-
-        return self.active_reference_ids()
 
     def submit(
         self,
@@ -2958,7 +2902,6 @@ class SubmittedJobQueue:
                         finished_at=None,
                         result_paths=(),
                         error=None,
-                        request_schema_version=JOB_REQUEST_SCHEMA_VERSION,
                         edit=item.edit,
                     )
                 )
@@ -3176,115 +3119,6 @@ class SubmittedJobQueue:
                 if job.output_subdir == output_subdir:
                     return job
         return None
-
-    def queued_with_output_subdir(
-        self,
-        output_subdir: str,
-    ) -> tuple[SubmittedJob, ...]:
-        """Return queued jobs routed to an exact output subdirectory."""
-
-        with self._lock:
-            rows = self._db.execute(
-                """
-                SELECT *
-                FROM submitted_jobs
-                WHERE state = 'queued'
-                ORDER BY sequence
-                """
-            )
-            return tuple(
-                job
-                for row in rows
-                if (job := self._record(row)).output_subdir == output_subdir
-            )
-
-    def transfer_queued_to(
-        self,
-        target: SubmittedJobQueue,
-        job_id: str,
-        *,
-        output_subdir: str,
-    ) -> SubmittedJob | None:
-        """Idempotently move one queued job to another queue database."""
-
-        if target is self:
-            raise ValueError("job transfer requires a different target queue")
-        normalized_subdir, _format = normalize_job_output(
-            {"subdir": output_subdir},
-            allow_reserved_output=True,
-        )
-        inserted = False
-        removed: SubmittedJob | None = None
-        with JOB_DISPATCH_LOCK, self._lock, target._lock:
-            row = self._db.execute(
-                """
-                SELECT *
-                FROM submitted_jobs
-                WHERE job_id = ? AND state = 'queued'
-                """,
-                (job_id,),
-            ).fetchone()
-            if row is None:
-                return None
-            removed = self._record(row)
-            request = json.loads(row["request_json"])
-            raw_output = request.get("output")
-            output = {"subdir": normalized_subdir}
-            if isinstance(raw_output, dict) and raw_output.get("format"):
-                output["format"] = raw_output["format"]
-            request["output"] = output
-            request_json = json.dumps(
-                request,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-            existing = target._db.execute(
-                "SELECT request_json FROM submitted_jobs WHERE job_id = ?",
-                (job_id,),
-            ).fetchone()
-            if existing is None:
-                with target._db:
-                    target._db.execute(
-                        """
-                        INSERT INTO submitted_jobs(
-                            job_id, request_json, state, attempts, created_at
-                        ) VALUES (?, ?, 'queued', ?, ?)
-                        """,
-                        (
-                            job_id,
-                            request_json,
-                            int(row["attempts"]),
-                            int(row["created_at"]),
-                        ),
-                    )
-                inserted = True
-            elif str(existing["request_json"]) != request_json:
-                raise RuntimeError(
-                    f"target queue contains conflicting job {job_id}"
-                )
-            with self._db:
-                cursor = self._db.execute(
-                    """
-                    DELETE FROM submitted_jobs
-                    WHERE job_id = ? AND state = 'queued'
-                    """,
-                    (job_id,),
-                )
-                if cursor.rowcount != 1:
-                    raise RuntimeError(
-                        f"submitted job {job_id} is no longer queued"
-                    )
-            self._sync_available_locked()
-            target._sync_available_locked()
-        self._counts_changed(1, queued=-1)
-        if inserted:
-            target._counts_changed(1, queued=1)
-        moved = target.get(job_id)
-        self._notify_change("cancelled", removed)
-        if inserted:
-            target._notify_worker()
-            target._notify_change("queued", moved)
-        return moved
 
     def claim_next(self) -> SubmittedJob | None:
         with JOB_DISPATCH_LOCK, self._lock:
@@ -3515,55 +3349,18 @@ class SubmittedJobQueue:
                 f"unknown submitted-job request field: {sorted(unknown)[0]}"
             )
         schema_version = request.get("schema_version")
-        if schema_version not in {
-            None,
-            2,
-            3,
-            4,
-            5,
-            6,
-            7,
-            8,
-            9,
-            10,
-            11,
-            12,
-            13,
-            14,
-            15,
-            JOB_REQUEST_SCHEMA_VERSION,
-        }:
+        if schema_version != JOB_REQUEST_SCHEMA_VERSION:
             raise SubmittedJobSchemaError(
                 f"unsupported submitted-job request schema {schema_version}"
             )
         raw_parameters = request.get("params")
-        if (
-            schema_version != JOB_REQUEST_SCHEMA_VERSION
-            and isinstance(raw_parameters, dict)
-        ):
-            raw_loras = raw_parameters.get("loras")
-            if isinstance(raw_loras, list):
-                raw_parameters = dict(raw_parameters)
-                raw_parameters["loras"] = [
-                    (
-                        {**item, "triggers": []}
-                        if isinstance(item, dict) and "triggers" not in item
-                        else item
-                    )
-                    for item in raw_loras
-                ]
         parameters = JobParameters.from_json(raw_parameters)
         config_snapshot = request.get("config")
         terminal_state = row["state"] in {"succeeded", "failed", "cancelled"}
         if request.get("enhancement") is not None:
             if config_snapshot is not None:
                 try:
-                    base = _restore_config(
-                        config_snapshot,
-                        legacy=_uses_legacy_snapshot_semantics(
-                            schema_version
-                        ),
-                    )
+                    base = _restore_config(config_snapshot)
                 except SubmittedJobSchemaError:
                     if not terminal_state:
                         raise
@@ -3574,10 +3371,7 @@ class SubmittedJobQueue:
                 request.get("enhancement"),
                 base,
             )
-        elif (
-            config_snapshot is not None
-            and not _uses_legacy_snapshot_semantics(schema_version)
-        ):
+        elif config_snapshot is not None:
             try:
                 enhancement = JobEnhancement.from_config(
                     _restore_config(config_snapshot)
@@ -3633,7 +3427,6 @@ class SubmittedJobQueue:
                 else ()
             ),
             error=row["error"],
-            request_schema_version=schema_version,
             edit=JobImageEdit.from_json(request.get("edit")),
             timings=(dict(result["timings"]) if result is not None and isinstance(result.get("timings"), dict) else None),
         )

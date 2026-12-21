@@ -150,7 +150,6 @@ _TEMPLATE_HIDE: set[str] = {
     "tiled_redraw_seed",
     "seedvr2_seed",
     "anatomy_review",
-    "mcp_public_base_url",
 }
 _TEMPLATE_COMMENTED_DEFAULTS: set[str] = {"anatomy_review_instruction"}
 _PLACEHOLDERS: dict[str, Any] = {

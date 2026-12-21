@@ -19,7 +19,6 @@ import {
   MAX_STEPS,
   MAX_STRUCTURE_CONTROL_STRENGTH,
   MAX_UINT64,
-  MAX_VISUAL_RELAY_PIXELS,
   MAX_VISUAL_RELAY_PREFIX_LENGTH,
   MIN_STRUCTURE_CONTROL_STRENGTH,
   OUTPUT_FORMATS,
@@ -135,37 +134,6 @@ function compatibleLoras(value: unknown): LoraSelection[] | null {
   return validateLoras(value, {});
 }
 
-function normalizeImportedVisualRelayCompatibility(
-  values: Partial<GenerationFormValues>,
-): Partial<GenerationFormValues> {
-  if (
-    values.visualRelayMode === undefined ||
-    values.visualRelayMode === "off"
-  ) {
-    return values;
-  }
-  const normalized: Partial<GenerationFormValues> = {
-    ...values,
-    cfg: "1",
-    negativeGuidanceStrength: "0",
-    anatomyReview: false,
-  };
-  if (
-    Number(normalized.width) * Number(normalized.height) >
-    MAX_VISUAL_RELAY_PIXELS
-  ) {
-    delete normalized.width;
-    delete normalized.height;
-  }
-  if (values.tiledRedrawEnabled) {
-    normalized.enhancementPreset = "custom";
-    normalized.enhancementRevision = "";
-    normalized.tiledRedrawEnabled = false;
-    normalized.colorMatchEnabled = false;
-  }
-  return normalized;
-}
-
 /**
  * Converts portable image metadata into safe composer overrides.
  *
@@ -197,7 +165,7 @@ export function generationRemixFromMetadata(
 
   const values: Partial<GenerationFormValues> = {
     prompt: positive,
-    mossWorkflow: isRecord(base?.moss_image) && (base.moss_image.workflow === "two-pass" || base.moss_image.workflow === "fast")
+    mossWorkflow: isRecord(base?.moss_image) && base.moss_image.workflow === "fast"
       ? (base.moss_image.workflow as MossWorkflow)
       : "standard",
     modelUpscaleEnabled: false,
@@ -550,7 +518,7 @@ export function generationRemixFromMetadata(
 
   return {
     source,
-    values: normalizeImportedVisualRelayCompatibility(values),
+    values,
     ...(styleReferenceData?.enabled === true &&
     styleReferenceRecords.length >= 1 &&
     styleReferenceRecords.length <= 2
@@ -854,7 +822,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   }
   return {
     source: `job ${job.id.slice(0, 8)}`,
-    values: normalizeImportedVisualRelayCompatibility(values),
+    values,
     identity: identity
       ? {
           subject: {

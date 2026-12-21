@@ -1,4 +1,4 @@
-"""Comfy-compatible MOSS flow grid for the opt-in two-pass workflow."""
+"""MOSS flow-matching sigma grid (shift 5)."""
 
 import torch
 

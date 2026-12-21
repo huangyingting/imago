@@ -488,8 +488,8 @@ export function validateGenerationForm(
   const acceptsMossWorkflow = policy?.workflow_param === "moss_workflow";
   if (policy?.workflow_param === "workflow" && values.workflow) params.workflow = values.workflow;
   else if (acceptsMossWorkflow) params.moss_workflow = values.mossWorkflow;
-  if ((values.mossWorkflow === "two-pass" || values.mossWorkflow === "fast") && !acceptsMossWorkflow) {
-    errors.mossWorkflow = "MOSS two-pass requires a MOSS SFT model.";
+  if (values.mossWorkflow === "fast" && !acceptsMossWorkflow) {
+    errors.mossWorkflow = "MOSS Fast requires a MOSS SFT model.";
   }
   if (policy?.workflow_param === "workflow" && values.workflow && !workflowOption) errors.mossWorkflow = "Choose a supported workflow.";
   if (
@@ -1068,7 +1068,7 @@ export function validateGenerationForm(
     if (context.styleReferenceEnabled && !b.tasks.includes("style_reference")) {
       errors.styleReference = unsupported;
     }
-    const multiple = workflowOption?.multiple ?? b.resolution.multiple;
+    const multiple = b.resolution.multiple;
     const usingSourceCanvas = Boolean(values.editMode && values.editUseSourceSize);
     if (!usingSourceCanvas && multiple > 1 && (Number(values.width) % multiple || Number(values.height) % multiple)) {
       errors.dimensions = `${b.display_name} dimensions must be multiples of ${multiple}.`;

@@ -258,27 +258,6 @@ MOSS_IMAGE_CAPABILITIES = {
         allowed_conditioning=("text",),
         allows_creative_adapters=True,
     ),
-    "denoise.moss-image-moody-v2": CapabilityContract(
-        "denoise.moss-image-moody-v2", 1, "denoise",
-        "Moody MOSS V2 Euler/beta sampling with full-model CFG",
-        allowed_conditioning=("text",),
-        exact_sampler="euler", exact_scheduler="beta", exact_steps=25,
-        allows_creative_adapters=True,
-    ),
-    "denoise.moss-image-pornmaster-v2": CapabilityContract(
-        "denoise.moss-image-pornmaster-v2", 1, "denoise",
-        "PornMaster MOSS V2 ER-SDE/simple with early negative layer-22 skipping",
-        allowed_conditioning=("text",),
-        exact_sampler="er_sde", exact_scheduler="simple", exact_steps=25,
-        allows_creative_adapters=True,
-    ),
-    "denoise.moss-image-two-pass": CapabilityContract(
-        "denoise.moss-image-two-pass", 1, "denoise",
-        "MOSS V5 ER-SDE coarse generation and 1.5x latent refinement",
-        allowed_conditioning=("text",),
-        exact_sampler="er_sde", exact_scheduler="simple", exact_steps=25,
-        allows_creative_adapters=True,
-    ),
     "finish.tiled-redraw": KREA2_CAPABILITIES["finish.tiled-redraw"],
     "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
     **SHARED_FINISH_CAPABILITIES,
@@ -296,9 +275,6 @@ MOSS_IMAGE_DMD_CAPABILITIES = {
             "finish.color-match",
             "denoise.moss-image",
             "denoise.moss-image-fast-dmd",
-            "denoise.moss-image-moody-v2",
-            "denoise.moss-image-pornmaster-v2",
-            "denoise.moss-image-two-pass",
         }
     },
     "denoise.moss-image-dmd-8": CapabilityContract(
@@ -529,31 +505,6 @@ class GuidancePlan:
 
 
 @dataclass(frozen=True)
-class DenoisePassPlan:
-    """An explicitly sized, independently noised partial denoising pass."""
-
-    pass_id: str
-    width: int
-    height: int
-    sampler: str
-    scheduler: str
-    steps: int
-    start_step: int
-    end_step: int
-    seed_offset: int = 0
-    force_full_denoise: bool = True
-
-    def as_json(self) -> dict[str, Any]:
-        return {
-            "id": self.pass_id, "width": self.width, "height": self.height,
-            "sampler": self.sampler, "scheduler": self.scheduler,
-            "steps": self.steps, "start_step": self.start_step,
-            "end_step": self.end_step, "seed_offset": self.seed_offset,
-            "force_full_denoise": self.force_full_denoise,
-        }
-
-
-@dataclass(frozen=True)
 class DenoiseProgram:
     """One immutable schedule split into contiguous adapter phases."""
 
@@ -565,7 +516,6 @@ class DenoiseProgram:
     cfg: float
     phases: tuple[DenoisePhase, ...]
     guidance: GuidancePlan = field(default_factory=GuidancePlan)
-    passes: tuple[DenoisePassPlan, ...] = ()
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -577,7 +527,6 @@ class DenoiseProgram:
             "cfg": self.cfg,
             "guidance": self.guidance.as_json(),
             "phases": [phase.as_json() for phase in self.phases],
-            **({"passes": [item.as_json() for item in self.passes]} if self.passes else {}),
         }
 
 

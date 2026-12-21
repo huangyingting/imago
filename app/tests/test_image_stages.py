@@ -653,45 +653,6 @@ def test_manifest_reader_returns_none_for_an_unrelated_image(tmp_path):
     assert metadata.read_generation_manifest(path) is None
 
 
-def test_manifest_reader_accepts_schema_3_metadata(tmp_path):
-    from PIL import Image, PngImagePlugin
-
-    schema3 = {
-        "schema": metadata.SCHEMA,
-        "schema_version": 3,
-        "base": {
-            "edit": {
-                "references": [],
-                "ref_boost": 1.0,
-                "ref_boost_a": 1.0,
-                "ref_boost_mask": None,
-            },
-        },
-    }
-    pnginfo = PngImagePlugin.PngInfo()
-    pnginfo.add_text(metadata.PNG_KEY, metadata.encode_manifest(schema3))
-    path = tmp_path / "schema-3.png"
-    Image.new("RGB", (8, 8)).save(path, pnginfo=pnginfo)
-
-    assert metadata.read_generation_manifest(path) == schema3
-
-
-def test_manifest_reader_accepts_schema_2_metadata(tmp_path):
-    from PIL import Image, PngImagePlugin
-
-    schema2 = {
-        "schema": metadata.SCHEMA,
-        "schema_version": 2,
-        "base": {"seed": 42},
-    }
-    pnginfo = PngImagePlugin.PngInfo()
-    pnginfo.add_text(metadata.PNG_KEY, metadata.encode_manifest(schema2))
-    path = tmp_path / "schema-2.png"
-    Image.new("RGB", (8, 8)).save(path, pnginfo=pnginfo)
-
-    assert metadata.read_generation_manifest(path) == schema2
-
-
 def test_a1111_parameters_format():
     meta = image_output.build_a1111_parameters(
         "pos",

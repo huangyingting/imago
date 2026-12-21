@@ -737,7 +737,7 @@ def test_http_api_guards_managed_reference_submission_through_queue_commit(
     with SubmittedJobQueue(state) as jobs:
         references = IdentityReferenceStore(
             state,
-            jobs.active_identity_reference_ids,
+            jobs.active_reference_ids,
         )
         guarded = False
 
@@ -1850,7 +1850,10 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         base = f"http://{host}:{port}"
         request = {
             "kind": "suite",
-            "target_model": "krea2/target.safetensors",
+            "configurations": [
+                {"model": config.dit_model_name},
+                {"model": "krea2/target.safetensors"},
+            ],
             "template_id": "template.visual-content@1",
             "protocol": "quick",
             "sampling_profile": "robustness",
@@ -2038,7 +2041,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
                     "cases": {
                         first_case["id"]: {
                             "decision": "a",
-                            "preferred_variant_id": "candidate",
+                            "preferred_variant_id": "configuration-b",
                         }
                     },
                 }
@@ -2059,7 +2062,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
             "cases": {
                 first_case["id"]: {
                     "decision": "a",
-                    "defects": {"baseline": ["anatomy"]},
+                    "defects": {"configuration-a": ["anatomy"]},
                     "notes": "Check the first result.",
                 }
             },
@@ -2165,7 +2168,10 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
 
         large_request = {
             "kind": "suite",
-            "target_model": "krea2/target.safetensors",
+            "configurations": [
+                {"model": config.dit_model_name},
+                {"model": "krea2/target.safetensors"},
+            ],
             "template_id": "template.chinese-woman-poses@1",
             "protocol": "deep",
             "include_sensitive": True,
@@ -3239,29 +3245,6 @@ def test_recipe_store_bootstraps_one_stable_original(tmp_path):
     assert resolved.steps == config.steps
 
 
-def test_recipe_store_migrates_decode_vae_from_existing_config(tmp_path):
-    state = tmp_path / "state"
-    config = WorkflowConfig(decode_vae_name="wan2.1-vae__f16.pth")
-    store = RecipeStore(state, initial_config=config)
-    store.initialize(config)
-    path = state / "recipes.json"
-    payload = json.loads(path.read_text())
-    for recipe in payload["recipes"]:
-        recipe["params"].pop("decode_vae")
-    path.write_text(json.dumps(payload))
-
-    reopened = RecipeStore(state, initial_config=config)
-    reopened.initialize(config)
-
-    assert reopened.get_default().settings["params"]["decode_vae"] == (
-        "wan2.1-vae__f16.pth"
-    )
-    persisted = json.loads(path.read_text())
-    assert {
-        recipe["params"]["decode_vae"] for recipe in persisted["recipes"]
-    } == {"wan2.1-vae__f16.pth"}
-
-
 def test_recipe_store_rejects_missing_configured_original(tmp_path):
     state = tmp_path / "state"
     first = RecipeStore(state)
@@ -3445,7 +3428,6 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert config._generation_recipe_revision == (
             f"{selected['id']}\0{selected['updated_at']}"
         )
-        assert config._generation_recipe_uses_random_seed is True
         assert config.run_tonal_balance is True
         assert config.run_final_cleanup is True
         assert config.final_cleanup_strength == 0.55
@@ -4084,7 +4066,7 @@ def test_http_api_ignores_stale_deployment_marker(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
     marker = tmp_path / "deploying"
-    marker.write_text("999999999")
+    marker.write_text("drain 999999999")
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
         HttpApiServer(

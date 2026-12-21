@@ -869,7 +869,7 @@ describe("studio shell", () => {
   });
 
   it("preserves prompt edits through Gallery navigation and a page remount", async () => {
-    vi.spyOn(api, "images").mockResolvedValue({ images: [], next_cursor: null });
+    vi.spyOn(api, "images").mockResolvedValue({ images: [], next_cursor: null, total: 0, favorites: 0 });
     let harness = await mount();
     await harness.act(() => {
       harness.container.querySelector<HTMLButtonElement>(".advanced__toggle")?.click();
@@ -911,6 +911,7 @@ describe("studio shell", () => {
     vi.spyOn(api, "images").mockResolvedValue({
       images: [],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     const submit = vi.spyOn(api, "submitJob")
       .mockImplementation(async () => ({
@@ -999,6 +1000,7 @@ describe("studio shell", () => {
     vi.spyOn(api, "images").mockResolvedValue({
       images: [],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     const resolve = vi.spyOn(api, "resolveImage").mockResolvedValue({ image });
     vi.spyOn(api, "generationData").mockResolvedValue({});
@@ -1059,8 +1061,8 @@ describe("studio shell", () => {
     const stale = galleryImage("stale", "stale.jpg");
     const current = galleryImage("new", "new.jpg");
     const images = vi.spyOn(api, "images")
-      .mockResolvedValueOnce({ images: [stale], next_cursor: null })
-      .mockResolvedValueOnce({ images: [current], next_cursor: null });
+      .mockResolvedValueOnce({ images: [stale], next_cursor: null, total: 0, favorites: 0 })
+      .mockResolvedValueOnce({ images: [current], next_cursor: null, total: 0, favorites: 0 });
     const harness = await mount();
 
     expect(harness.container.textContent).toContain("stale.jpg");
@@ -1089,8 +1091,8 @@ describe("studio shell", () => {
     const first = galleryImage("first", "first.jpg");
     const second = galleryImage("second", "second.jpg");
     vi.spyOn(api, "images")
-      .mockResolvedValueOnce({ images: [first, second], next_cursor: null })
-      .mockResolvedValueOnce({ images: [second], next_cursor: null });
+      .mockResolvedValueOnce({ images: [first, second], next_cursor: null, total: 0, favorites: 0 })
+      .mockResolvedValueOnce({ images: [second], next_cursor: null, total: 0, favorites: 0 });
     vi.spyOn(api, "generationData").mockResolvedValue({});
     const harness = await mount();
     await harness.act(async () => {
@@ -1120,6 +1122,7 @@ describe("studio shell", () => {
     const images = vi.spyOn(api, "images").mockResolvedValue({
       images: [image],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     const harness = await mount();
     expect(images).toHaveBeenCalledTimes(1);
@@ -1169,6 +1172,7 @@ describe("studio shell", () => {
     vi.spyOn(api, "images").mockResolvedValue({
       images: [image],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     const harness = await mount();
     const initialReads = pathReads;
@@ -1190,6 +1194,7 @@ describe("studio shell", () => {
     vi.spyOn(api, "images").mockResolvedValue({
       images: [image],
       next_cursor: null,
+      total: 0, favorites: 0,
     });
     vi.spyOn(api, "generationData").mockResolvedValue({
       prompt: {

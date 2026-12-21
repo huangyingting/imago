@@ -2,7 +2,7 @@
 
 Krea 2 LoRAs use native keys
 (``diffusion_model.<module>.lora_A/lora_B.weight``), official diffusers module
-names (``transformer.<module>.lora_A/lora_B.weight``), or legacy
+names (``transformer.<module>.lora_A/lora_B.weight``), or Kohya
 ``lora_unet_<module_with_underscores>`` keys. All layouts are normalized to the
 local DiT before application. Their on-disk floating dtype is retained when
 the target device supports it. Without an ``alpha`` tensor, the update is::
@@ -121,13 +121,13 @@ def apply_lora(
         for mod_name, mod in model.named_modules()
         if mod_name and hasattr(mod, "add_adapter") and hasattr(mod, "input_dtype")
     }
-    legacy_targets: dict[str, str] = {}
+    kohya_targets: dict[str, str] = {}
     for name in params:
         if name.endswith(".weight"):
             base = name.removesuffix(".weight")
-            legacy_targets[f"lora_unet_{base.replace('.', '_')}"] = base
+            kohya_targets[f"lora_unet_{base.replace('.', '_')}"] = base
     for base in quantized_modules:
-        legacy_targets[f"lora_unet_{base.replace('.', '_')}"] = base
+        kohya_targets[f"lora_unet_{base.replace('.', '_')}"] = base
     patched = 0
     unmatched: list[str] = []
 
@@ -136,7 +136,7 @@ def apply_lora(
         for suffix, slot in ADAPTER_SUFFIXES:
             if key.endswith(suffix):
                 source = key[: -len(suffix)]
-                base = legacy_targets.get(
+                base = kohya_targets.get(
                     source,
                     _normalize_target(source, key_prefix),
                 )

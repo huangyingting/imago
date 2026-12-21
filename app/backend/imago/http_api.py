@@ -3848,11 +3848,6 @@ class HttpApiServer:
         revision = getattr(resolved, "_generation_recipe_revision", None)
         if revision is not None:
             self.job_config._generation_recipe_revision = revision
-        self.job_config._generation_recipe_uses_random_seed = getattr(
-            resolved,
-            "_generation_recipe_uses_random_seed",
-            False,
-        )
 
     def _comparison_options_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
         return self._comparison_options_cache.get(cfg)
@@ -3927,13 +3922,6 @@ class HttpApiServer:
         include_cases: bool,
     ) -> dict[str, Any]:
         payload = deepcopy(run)
-        if not isinstance(payload.get("target_loras"), list):
-            legacy_target = payload.pop("target_lora", None)
-            payload["target_loras"] = (
-                [legacy_target]
-                if isinstance(legacy_target, dict)
-                else []
-            )
         states: list[str] = []
         completed = 0
         for case in payload["cases"]:
