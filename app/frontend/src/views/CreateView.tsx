@@ -744,6 +744,8 @@ function CreateViewComponent({
             ...(latestValuesRef.current.editMode && !nextBackend?.edit_modes?.includes(latestValuesRef.current.editMode)
               ? { editMode: "", editSource: "", editReferences: [], editMask: "", editResolution: "", editUseSourceSize: false } : {}),
             ...(sameLoraFamily ? {} : { loras: [] }),
+            // Refine LoRAs follow the main model when Refine reuses it.
+            ...(sameLoraFamily || latestValuesRef.current.tiledRedrawModel ? {} : { tiledRedrawLoras: [] }),
             decodeVae: nextDecodeVae,
             negativeGuidanceStrength: "0", anatomyReview: false,
             visualRelayMode: "off",
