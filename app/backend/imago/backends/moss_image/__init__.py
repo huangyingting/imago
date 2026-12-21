@@ -18,8 +18,9 @@ from torch import Tensor, nn
 from ... import accel, loaders, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
+from ...sampling import seeded_noise
 from ...model_layout import DEFAULT_MOSS_INT8_TEXT_ENCODER
-from ...memory_admission import GIB, weights_reservation
+from ...memory_admission import GIB, batch_activation_bytes, weights_reservation
 from ...moss_profiles import moss_profile
 from ...residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from ..base import RedrawRequest, RenderRequest, StageTimer
@@ -447,6 +448,11 @@ def _load_int8_qwen35_text_encoder(
     return model.to(device).eval().requires_grad_(False)
 
 
+def _item_sigma(sigma: Tensor, index: int) -> Tensor:
+    """Sigma for one batch item; samplers pass one value per image."""
+    return sigma[index : index + 1] if sigma.ndim and sigma.shape[0] > 1 else sigma
+
+
 class MossRuntime:
     def __init__(self, models: MossModels):
         self.models = models
@@ -591,9 +597,8 @@ class MossRuntime:
             raise ValueError("MOSS DMD requires 8 steps, CFG 1, and no negative conditioning")
         if cfg != 1 and negative is None:
             raise ValueError("MOSS CFG requires negative conditioning")
-        positive = positive.expand(batch_size, -1, -1)
-        if negative is not None:
-            negative = negative.expand(batch_size, -1, -1)
+        # Conditioning stays at batch 1: the denoiser runs one image at a time
+        # (see velocity below).
         model_sampling = MossFlowSampling()
         sigma_start = model_sampling.percent_to_sigma(uncond_skip_start_percent)
         sigma_end = model_sampling.percent_to_sigma(uncond_skip_end_percent)
@@ -609,6 +614,14 @@ class MossRuntime:
         prepared_cache: dict[str, tuple[Tensor, Tensor] | None] = {}
 
         def velocity(latent: Tensor, sigma: Tensor) -> Tensor:
+            if latent.shape[0] > 1:
+                # One image per DiT call: the compiled DiT specializes batch 1
+                # and a batched graph rounds differently, which made images
+                # drift from their single renders (batching gained only ~3%).
+                return torch.cat([
+                    velocity(latent[i : i + 1], _item_sigma(sigma, i))
+                    for i in range(latent.shape[0])
+                ])
             dit = self.dit
             if "pos" not in prepared_cache:
                 prepare = getattr(dit, "prepare_conditioning", None)
@@ -643,9 +656,8 @@ class MossRuntime:
                 prediction = uncond + cfg * (prediction - uncond)
             return prediction
 
-        noise = torch.randn(
-            (batch_size, 128, height // 16, width // 16),
-            generator=torch.Generator("cpu").manual_seed(seed), dtype=torch.float32,
+        noise = seeded_noise(
+            (batch_size, 128, height // 16, width // 16), seed
         ).to(self.models.device)
         if scheduler == "moss":
             sigmas = moss_sigmas(steps)
@@ -714,8 +726,11 @@ class MossRuntime:
         z = z.reshape(b, c // 4, 2, 2, h, w).permute(0, 1, 4, 2, 5, 3).reshape(b, c // 4, 2 * h, 2 * w)
         if z.is_cuda:
             z = z.contiguous(memory_format=torch.channels_last)
-        image = vae.decode(z, return_dict=False)[0]
-        return ((image.float().clamp(-1, 1) + 1) / 2).movedim(1, -1).cpu()
+        # One item at a time: VAE activations grow with the batch, throughput does not.
+        return torch.cat([
+            ((vae.decode(item, return_dict=False)[0].float().clamp(-1, 1) + 1) / 2).movedim(1, -1).cpu()
+            for item in z.split(1)
+        ])
 
     @torch.inference_mode()
     def _refine_single_frame(
@@ -747,12 +762,18 @@ class MossRuntime:
 
         dit = self.dit
         prepare = getattr(dit, "prepare_conditioning", None)
-        pos_batch = positive.expand(image.shape[0], -1, -1)
-        neg_batch = negative.expand(image.shape[0], -1, -1) if negative is not None and cfg != 1.0 else None
+        pos_batch = positive
+        neg_batch = negative if negative is not None and cfg != 1.0 else None
         pos_prepared = prepare(pos_batch, height // 16, width // 16) if callable(prepare) else None
         neg_prepared = prepare(neg_batch, height // 16, width // 16) if callable(prepare) and neg_batch is not None else None
 
         def velocity(x: Tensor, sigma: Tensor) -> Tensor:
+            if x.shape[0] > 1:
+                # One image per DiT call, as in sample_latent.
+                return torch.cat([
+                    velocity(x[i : i + 1], _item_sigma(sigma, i))
+                    for i in range(x.shape[0])
+                ])
             pred = (
                 dit(x, sigma * 1000, pos_batch, prepared=pos_prepared).float()
                 if pos_prepared is not None
@@ -767,11 +788,7 @@ class MossRuntime:
                 pred = uncond + cfg * (pred - uncond)
             return pred
 
-        noise = torch.randn(
-            latent.shape,
-            generator=torch.Generator("cpu").manual_seed(seed),
-            dtype=torch.float32,
-        ).to(self.models.device)
+        noise = seeded_noise(latent.shape, seed).to(self.models.device)
         refined = sampling.sample(velocity, noise, latent, sigmas, sampler, model_sampling, seed=seed)
         return self.decode(refined)
 
@@ -1067,10 +1084,6 @@ class MossBackend:
             files.append(Path(normalize_model_root(environment.model_root)) / "loras" / adapter.model)
         return tuple(dict.fromkeys(files))
 
-    def image_working_bytes(self, request: WorkflowConfig, plan: ExecutionPlan) -> int:
-        width, height = request.resolve_size()
-        del plan
-        return width * height * request.batch_size * 1024
 
     def memory_reservation(
         self, environment: RuntimeEnvironment, cfg: WorkflowConfig, plan: ExecutionPlan,
@@ -1086,7 +1099,12 @@ class MossBackend:
             self.descriptor.backend_id, environment,
             tuple(("model", path) for path in assets if path not in fp32_files),
             element_bytes=torch.empty((), dtype=models.dtype).element_size(),
-            activation_bytes=2 * GIB + self.image_working_bytes(cfg, plan) * 4,
+            # The DiT and VAE run one image at a time, so further batch images
+            # add only their latents (measured peak flat from batch 1 to 6).
+            activation_bytes=batch_activation_bytes(
+                *cfg.resolve_size(), cfg.batch_size,
+                base=2 * GIB, first_per_pixel=4096, extra_per_pixel=256,
+            ),
             signature=(models, cfg.resolve_size(), cfg.batch_size, plan.render.denoise),
             keep_foreign=True,
         )

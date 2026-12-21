@@ -6,7 +6,7 @@ import logging
 import os
 import socket
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
@@ -206,13 +206,16 @@ def save_image_batch(
     extension: str = "jpg",
     quality: int = 100,
     time_format: str = "%Y-%m-%d-%H%M%S",
-    metadata: str | None = None,
+    metadata: str | Sequence[str] | None = None,
     counter: int = 0,
     *,
     generation_manifest: Mapping[str, Any] | None = None,
     image_stage: str = "final",
 ) -> list[str]:
-    """Save a BHWC image batch with portable parameters and generation metadata."""
+    """Save a BHWC image batch with portable parameters and generation metadata.
+
+    ``metadata`` is one parameters string for every image, or one per image.
+    """
     target_dir, basename = resolve_output_target(
         output_dir,
         filename,
@@ -243,6 +246,7 @@ def save_image_batch(
             )
             collision += 1
         image_file = tensor_to_pil(image, index)
+        parameters = metadata if metadata is None or isinstance(metadata, str) else metadata[index]
         image_manifest = None
         manifest_text = None
         if generation_manifest is not None:
@@ -268,8 +272,8 @@ def save_image_batch(
                 from PIL.PngImagePlugin import PngInfo
 
                 info = PngInfo()
-                if metadata:
-                    info.add_text("parameters", metadata)
+                if parameters:
+                    info.add_text("parameters", parameters)
                 if manifest_text:
                     info.add_itxt(
                         image_metadata.PNG_KEY,
@@ -292,11 +296,11 @@ def save_image_batch(
                     "optimize": True,
                     "quality": quality,
                 }
-                if metadata or manifest_text:
+                if parameters or manifest_text:
                     save_options["exif"] = (
-                        _jpeg_exif(image_manifest, metadata)
+                        _jpeg_exif(image_manifest, parameters)
                         if image_format == "JPEG"
-                        else _build_exif(manifest_text, metadata)
+                        else _build_exif(manifest_text, parameters)
                     )
                 image_file.save(
                     temporary,

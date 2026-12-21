@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Callable
+from typing import Callable, Sequence
 
 import torch
 import torchsde
@@ -149,26 +149,47 @@ def calculate_sigmas(model_sampling: FlowModelSampling, scheduler: str, steps: i
 
 # --- noise --------------------------------------------------------------------------
 
+def item_seed(seed: int, index: int) -> int:
+    """Seed of batch item ``index``: every image in a batch equals the single
+    image rendered with its own seed, so each one can be reproduced alone."""
+    return seed if index == 0 else (seed + index) % (1 << 64)
+
+
+def seeded_noise(shape: Sequence[int], seed: int) -> Tensor:
+    """Deterministic CPU float32 noise; batch item ``i`` is drawn from ``seed + i``."""
+    item_shape = (1, *shape[1:])
+    return torch.cat([
+        torch.randn(
+            item_shape, dtype=torch.float32,
+            generator=torch.Generator("cpu").manual_seed(item_seed(seed, index)),
+        )
+        for index in range(shape[0])
+    ])
+
+
 def prepare_noise(latent_image: Tensor, seed: int) -> Tensor:
-    """Create deterministic CPU float32 noise from a manual seed."""
-    generator = torch.manual_seed(seed)
-    return torch.randn(
-        latent_image.size(), dtype=torch.float32, layout=latent_image.layout,
-        generator=generator, device="cpu",
-    ).to(dtype=latent_image.dtype)
+    """Create deterministic CPU float32 noise from a manual seed (per batch item)."""
+    return seeded_noise(latent_image.shape, seed).to(dtype=latent_image.dtype)
 
 
 def default_noise_sampler(x: Tensor, seed: int | None = None):
-    if seed is not None:
-        if x.device == torch.device("cpu"):
-            seed += 1
-        generator = torch.Generator(device=x.device)
-        generator.manual_seed(seed % (1 << 64))
-    else:
-        generator = None
-    return lambda sigma, sigma_next: torch.randn(
-        x.size(), dtype=x.dtype, layout=x.layout, device=x.device, generator=generator
-    )
+    if seed is None:
+        return lambda sigma, sigma_next: torch.randn(
+            x.size(), dtype=x.dtype, layout=x.layout, device=x.device
+        )
+    if x.device == torch.device("cpu"):
+        seed += 1
+    generators = [
+        torch.Generator(device=x.device).manual_seed(item_seed(seed, index) % (1 << 64))
+        for index in range(x.shape[0])
+    ]
+    item_shape = (1, *x.shape[1:])
+    return lambda sigma, sigma_next: torch.cat([
+        torch.randn(
+            item_shape, dtype=x.dtype, layout=x.layout, device=x.device, generator=generator
+        )
+        for generator in generators
+    ])
 
 
 class _BrownianTreeNoiseSampler:
@@ -187,17 +208,18 @@ class _BrownianTreeNoiseSampler:
         end = sigma_max.detach().to(
             device=x.device, dtype=torch.float32
         )
-        entropy = (
-            seed
-            if seed is not None
-            else int(torch.randint(0, 2**63 - 1, ()).item())
-        )
-        self._tree = torchsde.BrownianTree(
-            start,
-            torch.zeros_like(x),
-            end,
-            entropy=entropy,
-        )
+        if seed is None:
+            seed = int(torch.randint(0, 2**63 - 1, ()).item())
+        # One tree per batch item, seeded like the item's initial noise.
+        self._trees = [
+            torchsde.BrownianTree(
+                start,
+                torch.zeros_like(x[index : index + 1]),
+                end,
+                entropy=item_seed(seed, index),
+            )
+            for index in range(x.shape[0])
+        ]
 
     def __call__(self, sigma: Tensor, sigma_next: Tensor) -> Tensor:
         start = sigma.to(dtype=torch.float32)
@@ -206,7 +228,7 @@ class _BrownianTreeNoiseSampler:
         if float(start.detach()) > float(end.detach()):
             start, end = end, start
             sign = -1.0
-        increment = self._tree(start, end)
+        increment = torch.cat([tree(start, end) for tree in self._trees])
         return increment * sign / (end - start).abs().sqrt()
 
 

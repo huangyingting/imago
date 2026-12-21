@@ -118,6 +118,10 @@ def normalize_settings(
     raw_params = value.get("params", {})
     if not isinstance(raw_params, dict):
         raise InvalidRecipeRequest("params must be a JSON object")
+    if "batch_size" in raw_params:
+        raise InvalidRecipeRequest(
+            "params.batch_size belongs to a job, not a recipe"
+        )
     missing = REQUIRED_RECIPE_PARAMS - raw_params.keys()
     if missing:
         raise InvalidRecipeRequest(

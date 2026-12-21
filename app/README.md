@@ -993,11 +993,19 @@ queue completion still waits for every output to be saved.
 JPEG/WebP metadata is included in the initial encode rather than inserted by
 rereading and rewriting the completed image.
 
-`batch-size=N` creates one independent latent per requested image: one prompt
-produces N different deterministic images. Krea2 samples the latent batch
-together, tiled redraw processes corresponding tiles together, and SeedVR2
-batches VAE work while preserving independent image trajectories. The saver
-writes `_00`, `_01`, … suffixes.
+`batch-size=N` (or a job's `params.batch_size`) renders N images of one prompt
+in one job. Image `i` draws its initial noise, every sampler step's noise, and
+its tiled-redraw noise from `seed + i`, and its saved parameters and generation
+manifest record that seed, so any image of a batch can be remixed on its own.
+Krea 2, Qwen Image 2.1, and MOSS denoise one image at a time, so every image
+runs the same compiled batch-1 graph as a single render and is bit-identical to
+it; batched sampling rounded differently (compiled graphs, low-rank LoRA GEMMs,
+turbo INT8) and gained at most ~5%, because one image already saturates an
+H100. Z-Image samples the batch together for its ~13% gain at 1024x1024; its
+images match their single renders in composition (28–40 dB PSNR) but not
+bit-for-bit. VAEs decode one image at a time because their memory grows with
+the batch while their throughput does not. A batch therefore mainly shares one
+prompt encoding and one model load across its images. The saver writes `_00`, `_01`, … suffixes.
 
 ### Conditioning diversity and prompt adherence
 
@@ -2506,6 +2514,7 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `variation_mode` | `stable` or `explore`; Explore requires Standard, no creative LoRAs or references, and gates SDA to the first two of eight Euler/simple steps |
 | `width`, `height` | Supplied together, multiples of 8, each at most 4096, base image at most 16,777,216 pixels |
 | `steps` | Integer from 1 through 100 |
+| `batch_size` | Integer from 1 through 8: images rendered together from this prompt, seeds `seed` … `seed + n − 1`; defaults to the service's `batch-size`. Not accepted with drafts, Visual Relay, structure control, or Style Reference, and not stored in recipes |
 | `model` | Existing model ID under `diffusion_models`, not a path |
 | `loras` | Ordered array of at most 16 `{"name", "strength", "triggers", "trigger_disabled"}` objects; each name is an existing ID under `loras`, strength is finite with magnitude at most 10, and `triggers` is that LoRA's validated string bucket. `required_one` metadata requires exactly one published trigger unless the object explicitly supplies `triggers: []` with `trigger_disabled: true`; `optional` accepts an explicit subset. A top-level empty array disables every inherited adapter. |
 | `negative_prompt` | String up to 32,768 characters; an empty string clears the service default |

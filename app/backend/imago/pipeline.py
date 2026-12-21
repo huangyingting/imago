@@ -602,16 +602,24 @@ class Krea2Pipeline:
 
     @torch.no_grad()
     def vae_decode(self, latent: Tensor, *, degrid: bool = True) -> Tensor:
-        """Decode ``(B, 16, h, w)`` latents to BHWC pixels in ``[0, 1]``."""
+        """Decode ``(B, 16, h, w)`` latents to BHWC pixels in ``[0, 1]``.
+
+        Items decode one at a time: VAE activation memory grows with the
+        batch, its throughput does not (a 2048x2048 batch of four ran out of
+        memory decoding together).
+        """
         z = latent.to(self.device, self.dtype)
         if z.ndim == 4:
             z = z.unsqueeze(2)
-        pixels = self.decode_vae.decode(z)
-        pixels = torch.clamp((pixels.float() + 1.0) / 2.0, min=0.0, max=1.0)
-        pixels = pixels.squeeze(2)
-        if degrid:
-            pixels = vae_module.suppress_vae_nyquist_grid(pixels)
-        return pixels.movedim(1, -1).cpu()
+        images = []
+        for item in z.split(1):
+            pixels = self.decode_vae.decode(item)
+            pixels = torch.clamp((pixels.float() + 1.0) / 2.0, min=0.0, max=1.0)
+            pixels = pixels.squeeze(2)
+            if degrid:
+                pixels = vae_module.suppress_vae_nyquist_grid(pixels)
+            images.append(pixels.movedim(1, -1).cpu())
+        return torch.cat(images)
 
     @staticmethod
     def _tensor_version(tensor: Tensor) -> int | None:
@@ -1070,6 +1078,34 @@ class Krea2Pipeline:
         runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
     ) -> Tensor:
         """Sample a latent batch; known empty/non-empty inputs can skip a device sync."""
+        batch = latent.shape[0]
+        if batch > 1:
+            # One image per sampling run, seeded seed + i: each runs the same
+            # compiled batch-1 graph as a single render, so it is bit-identical
+            # to one. Batched sampling gained at most ~4% on an H100, where one
+            # image already saturates the GPU.
+            def item(value: Tensor | None, index: int) -> Tensor | None:
+                if value is not None and value.shape[0] == batch:
+                    return value[index : index + 1]
+                return value
+
+            return torch.cat([
+                self.sample(
+                    item(cond, index), latent[index : index + 1],
+                    sampling.item_seed(seed, index), steps, cfg,
+                    sampler_name=sampler_name, scheduler=scheduler, denoise=denoise,
+                    start_step=start_step, last_step=last_step,
+                    force_full_denoise=force_full_denoise, add_noise=add_noise,
+                    disable_pbar=disable_pbar, latent_is_empty=latent_is_empty,
+                    prompt_adherence_strength=prompt_adherence_strength,
+                    prompt_adherence_text_scale=prompt_adherence_text_scale,
+                    negative_cond=item(negative_cond, index),
+                    negative_guidance_strength=negative_guidance_strength,
+                    negative_guidance_steps=negative_guidance_steps,
+                    runtime_adapter_windows=runtime_adapter_windows,
+                )
+                for index in range(batch)
+            ])
         self._validate_guidance_settings(
             cfg,
             negative_cond,

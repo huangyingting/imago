@@ -18,7 +18,7 @@ from torch import Tensor
 from .. import accel, image_ops, loaders, performance, sampling, upscale
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
-from ..memory_admission import GIB, weights_reservation
+from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
 from ..models.qwen_image21 import (
     QwenImage21Transformer2DModel,
     prefix_kv_cache,
@@ -402,7 +402,8 @@ class QwenImageRuntime:
     ) -> Tensor:
         """Decode normalized 64-ch latent -> BHWC float32 [0, 1] (RGBA if transparent or requested, else RGB)."""
         z = process_latent_out(latent.to(self.models.device, dtype=self.models.dtype)).unsqueeze(2)
-        decoded = self._decode_latent(z).squeeze(2)  # (B, 4, H, W)
+        # One item at a time: VAE activations grow with the batch, throughput does not.
+        decoded = torch.cat([self._decode_latent(item) for item in z.split(1)]).squeeze(2)  # (B, 4, H, W)
         rgba_bchw = (decoded.float() * 0.5 + 0.5).clamp_(0.0, 1.0)
         rgb = suppress_vae_nyquist_grid(rgba_bchw[:, :3]) if degrid else rgba_bchw[:, :3]
         if preserve_alpha or float(rgba_bchw[:, 3].min().item()) < _OPAQUE_ALPHA_THRESHOLD:
@@ -459,6 +460,28 @@ class QwenImageRuntime:
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
     ) -> Tensor:
+        batch = init_latent.shape[0] if init_latent is not None else batch_size
+        if batch > 1:
+            # One image per sampling run, seeded seed + i: each runs the same
+            # compiled batch-1 graph as a single render (turbo's batched INT8
+            # rounded differently), and batching gained at most ~5% on an H100.
+            def item(value: Tensor | None, index: int) -> Tensor | None:
+                if value is not None and value.shape[0] == batch:
+                    return value[index : index + 1]
+                return value
+
+            return torch.cat([
+                self.sample_latent(
+                    item(positive, index), negative=item(negative, index),
+                    ref_latents=ref_latents, image_slots=image_slots,
+                    negative_image_slots=negative_image_slots,
+                    width=width, height=height, steps=steps, cfg=cfg,
+                    sampler_name=sampler_name, scheduler=scheduler,
+                    seed=sampling.item_seed(seed, index), batch_size=1,
+                    init_latent=item(init_latent, index), denoise=denoise,
+                )
+                for index in range(batch)
+            ])
         accel.tune_backends()
         dit = self.dit
         device = self.models.device
@@ -774,8 +797,14 @@ class QwenImageBackend:
         cfg: Any,
         plan: ExecutionPlan,
     ) -> MemoryReservation | None:
-        del cfg
         models = model_config(environment, plan)
+        width, height = cfg.resolve_size()
+        # Measured peaks: 34.6 GiB at 1024x1024 and 54.3 GiB at 2048x2048 (the
+        # 64-channel VAE decode dominates); each further batch image ~0.1 GiB.
+        activations = max(4 * GIB, batch_activation_bytes(
+            width, height, cfg.batch_size,
+            base=GIB, first_per_pixel=5120, extra_per_pixel=128,
+        ))
         res = weights_reservation(
             BACKEND_ID,
             environment,
@@ -785,13 +814,16 @@ class QwenImageBackend:
                 ("vae", models.vae),
             ),
             element_bytes=2,
-            activation_bytes=4 * GIB,
+            activation_bytes=activations,
             signature=(
                 models.dit.name,
                 models.text_encoder.name,
                 models.vae.name,
                 str(models.dtype),
                 models.acceleration_mode,
+                width,
+                height,
+                cfg.batch_size,
             ),
         )
         if res is not None and models.acceleration_mode == "turbo" and models.dit.is_file():

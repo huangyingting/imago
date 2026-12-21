@@ -209,6 +209,40 @@ def test_prepare_noise_is_cpu_generated_and_batch_wise():
     assert torch.equal(batch[:1], single)
 
 
+def test_batch_noise_matches_each_items_own_seed():
+    """Item i of a batch is the noise a single render with seed + i draws, so
+    each batch image is reproducible alone; batch 1 keeps its historical noise."""
+    seed = 1099257494857840
+    batch = sampling.prepare_noise(torch.zeros(4, 16, 4, 4), seed)
+    for index in range(4):
+        alone = sampling.prepare_noise(torch.zeros(1, 16, 4, 4), seed + index)
+        assert torch.equal(batch[index : index + 1], alone)
+    legacy = torch.randn(
+        (1, 16, 4, 4), dtype=torch.float32, generator=torch.manual_seed(seed)
+    )
+    assert torch.equal(sampling.prepare_noise(torch.zeros(1, 16, 4, 4), seed), legacy)
+
+
+@pytest.mark.parametrize("brownian", [False, True])
+def test_step_noise_matches_each_items_own_seed(brownian):
+    x = torch.zeros(3, 4, 4, 4)
+
+    def draws(latent, seed):
+        if brownian:
+            sampler = sampling._BrownianTreeNoiseSampler(
+                latent, torch.tensor(0.1), torch.tensor(1.0), seed
+            )
+            return [sampler(torch.tensor(1.0), torch.tensor(0.5)) for _ in range(2)]
+        sampler = sampling.default_noise_sampler(latent, seed=seed)
+        return [sampler(None, None) for _ in range(2)]
+
+    batch = draws(x, 11)
+    for index in range(3):
+        alone = draws(torch.zeros(1, 4, 4, 4), 11 + index)
+        for step in range(2):
+            torch.testing.assert_close(batch[step][index : index + 1], alone[step])
+
+
 # --- samplers -------------------------------------------------------------------------
 
 def test_euler_matches_an_analytic_denoiser():

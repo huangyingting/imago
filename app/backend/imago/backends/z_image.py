@@ -19,7 +19,7 @@ from torch import Tensor
 from .. import accel, image_ops, loaders, performance, upscale
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
-from ..memory_admission import GIB, weights_reservation
+from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
 from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
@@ -758,8 +758,8 @@ class ZImageBackend:
         cfg: Any,
         plan: ExecutionPlan,
     ) -> MemoryReservation | None:
-        del cfg
         models = model_config(environment, plan)
+        width, height = cfg.resolve_size()
         return weights_reservation(
             BACKEND_ID,
             environment,
@@ -769,12 +769,19 @@ class ZImageBackend:
                 ("vae", models.vae),
             ),
             element_bytes=2,
-            activation_bytes=3 * GIB,
+            # Measured: each further batch image adds ~1.75 GiB at 1024 and
+            # 2048 alike (the pipeline decodes the whole batch together).
+            activation_bytes=batch_activation_bytes(
+                width, height, cfg.batch_size, base=3 * GIB, extra_per_image=2 * GIB,
+            ),
             signature=(
                 models.dit.name,
                 models.text_encoder.name,
                 models.vae.name,
                 str(models.dtype),
+                width,
+                height,
+                cfg.batch_size,
             ),
         )
 
