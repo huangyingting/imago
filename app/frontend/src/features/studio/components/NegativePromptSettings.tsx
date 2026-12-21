@@ -3,7 +3,10 @@ import { SettingsSection } from "../../../components/SettingsSection";
 import type { GenerationField, GenerationFormValues } from "../../../lib/generation";
 import type { StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
-import { StudioField as Field, studioControlDescription as controlDescription } from "./StudioField";
+import {
+  StudioField as Field,
+  studioControlDescription as controlDescription,
+} from "./StudioField";
 
 import type { ModelBackend } from "../../../types/api";
 import { NEGATIVE_PROMPT_SUGGESTION } from "../domain/presentation";

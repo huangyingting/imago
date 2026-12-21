@@ -9,8 +9,32 @@ import type {
   ModelBackend,
 } from "../../types/api";
 import type { Locale } from "../../i18n";
-import { MAX_DIMENSION, MAX_LORAS, MAX_LORA_STRENGTH, MAX_PIXELS, MAX_PROMPT_LENGTH, MAX_STEPS, MAX_STRUCTURE_CONTROL_STRENGTH, MAX_UINT64, MAX_VISUAL_RELAY_PIXELS, MAX_VISUAL_RELAY_PREFIX_LENGTH, MIN_STRUCTURE_CONTROL_STRENGTH, OUTPUT_FORMATS, RESTORATION_MODES, composerWorkflow, isFixedProtocol } from "./capabilities";
-import { expectedOutputSize, type GenerationErrors, type GenerationField, type GenerationFormValues, type GenerationSettingsValidation, type GenerationValidation, type GenerationValidationContext } from "./form";
+import {
+  MAX_DIMENSION,
+  MAX_LORAS,
+  MAX_LORA_STRENGTH,
+  MAX_PIXELS,
+  MAX_PROMPT_LENGTH,
+  MAX_STEPS,
+  MAX_STRUCTURE_CONTROL_STRENGTH,
+  MAX_UINT64,
+  MAX_VISUAL_RELAY_PIXELS,
+  MAX_VISUAL_RELAY_PREFIX_LENGTH,
+  MIN_STRUCTURE_CONTROL_STRENGTH,
+  OUTPUT_FORMATS,
+  RESTORATION_MODES,
+  composerWorkflow,
+  isFixedProtocol,
+} from "./capabilities";
+import {
+  expectedOutputSize,
+  type GenerationErrors,
+  type GenerationField,
+  type GenerationFormValues,
+  type GenerationSettingsValidation,
+  type GenerationValidation,
+  type GenerationValidationContext,
+} from "./form";
 import { compatibleModel, compatibleVisualRelayMode } from "./remix";
 import { localizeGenerationErrors } from "./errors";
 

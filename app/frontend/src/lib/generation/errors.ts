@@ -1,5 +1,13 @@
 import type { Locale } from "../../i18n";
-import { MAX_COMPOSER_STEPS, MAX_DIMENSION, MAX_LORAS, MAX_LORA_STRENGTH, MAX_PROMPT_LENGTH, MAX_VISUAL_RELAY_PREFIX_LENGTH, MIN_COMPOSER_STEPS } from "./capabilities";
+import {
+  MAX_COMPOSER_STEPS,
+  MAX_DIMENSION,
+  MAX_LORAS,
+  MAX_LORA_STRENGTH,
+  MAX_PROMPT_LENGTH,
+  MAX_VISUAL_RELAY_PREFIX_LENGTH,
+  MIN_COMPOSER_STEPS,
+} from "./capabilities";
 import type { GenerationErrors } from "./form";
 
 const ZH_GENERATION_ERRORS: Record<string, string> = {
