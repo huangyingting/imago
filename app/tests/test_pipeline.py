@@ -1009,6 +1009,40 @@ def test_suppress_vae_nyquist_grid_eliminates_2px_lattice_and_preserves_edges():
     assert torch.equal(suppress_vae_nyquist_grid(tiny), tiny)
 
 
+def test_suppress_vae_nyquist_grid_passes_clean_images_through_untouched():
+    from imago.models.vae import suppress_vae_nyquist_grid
+
+    generator = torch.Generator().manual_seed(0)
+    # Fine texture with energy in the notch band but no phase-locked lattice.
+    detailed = torch.nn.functional.avg_pool2d(
+        torch.rand((2, 3, 260, 260), generator=generator), 5, stride=1,
+    ) * 0.6 + 0.2
+    assert torch.equal(suppress_vae_nyquist_grid(detailed), detailed)
+
+
+def test_suppress_vae_nyquist_grid_removes_a_lattice_over_texture_with_auto_limit():
+    from imago.models.vae import (
+        NYQUIST_GRID_FLOOR,
+        _lattice_amplitude,
+        suppress_vae_nyquist_grid,
+    )
+
+    generator = torch.Generator().manual_seed(1)
+    h = w = 96
+    y = torch.arange(h).view(1, 1, h, 1)
+    x = torch.arange(w).view(1, 1, 1, w)
+    smooth = torch.nn.functional.avg_pool2d(
+        torch.rand((1, 3, h + 8, w + 8), generator=generator), 9, stride=1,
+    ) * 0.6 + 0.2
+    lattice = torch.where(((x + y) % 2) == 0, 2 / 255, -2 / 255)
+    gridded = smooth + lattice
+    cleaned = suppress_vae_nyquist_grid(gridded)
+    interior = (slice(None), slice(None), slice(8, -8), slice(8, -8))
+    # The phase-locked lattice is gone; only incoherent texture was touched.
+    assert _lattice_amplitude((gridded - smooth)[interior]).item() > 3.9 / 255
+    assert _lattice_amplitude((cleaned - smooth)[interior]).item() < NYQUIST_GRID_FLOOR
+
+
 def test_krea2_vae_decode_suppresses_2px_checkerboard():
     class CheckerboardVAE:
         def decode(self, z):
