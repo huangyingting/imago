@@ -4909,3 +4909,11 @@ def test_http_api_compresses_and_revalidates_configuration_json(tmp_path):
         })
         assert unchanged.status == HTTPStatus.NOT_MODIFIED
         assert unchanged_body == b""
+
+
+def test_get_route_tables_resolve_to_handler_methods():
+    handler = http_api.ApiRequestHandler
+    names = [*handler._GET_ROUTES.values(), *(method for _match, method in handler._GET_PATTERNS)]
+    assert names
+    for name in names:
+        assert callable(getattr(handler, name, None)), name
