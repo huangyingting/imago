@@ -680,3 +680,11 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
     assert saved_settings["enhancement"]["tiled_redraw"]["seed"] == "random"
     assert saved_settings["enhancement"]["tiled_redraw"]["model"] == "z_image/z-image-turbo__bf16.safetensors"
 
+
+
+def test_recipes_do_not_store_a_batch_size():
+    """How many images to render is per job; a recipe describes one image."""
+    from imago import recipes
+
+    with pytest.raises(recipes.InvalidRecipeRequest, match="batch_size belongs to a job"):
+        recipes.normalize_settings({"params": {"batch_size": 4}})

@@ -35,6 +35,7 @@ from . import (
     performance,
     resolution,
     restoration,
+    sampling,
     tonal_balance,
     tiled_redraw,
     upscale,
@@ -2174,10 +2175,14 @@ def _save_workflow(output: _WorkflowOutput) -> None:
     width, height = cfg.resolve_size()
     # Serialize filename allocation through publication, outside GPU ownership.
     with _OUTPUT_LOCK, _Timer(result.timings, "save", model=cfg.dit_model_name, width=width, height=height, batch=cfg.batch_size):
-        meta = image_output.build_a1111_parameters(
-            result.prompt, cfg.negative_prompt, cfg.steps, cfg.sampler_name, cfg.cfg,
-            cfg.seed, width, height, cfg.dit_model_name,
-        )
+        # Each image records the seed it was rendered from (see sampling.item_seed).
+        meta = [
+            image_output.build_a1111_parameters(
+                result.prompt, cfg.negative_prompt, cfg.steps, cfg.sampler_name, cfg.cfg,
+                sampling.item_seed(cfg.seed, index), width, height, cfg.dit_model_name,
+            )
+            for index in range(result.image.shape[0])
+        ]
         manifest = metadata.build_generation_manifest(
             cfg, result.prompt, width, height,
             execution_plan=output.plan,

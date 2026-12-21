@@ -972,6 +972,8 @@ def _resolve_comparison_sampling(kind: Any, profile: Any, sweep_target: Any, val
     common_params = {
         "width": width,
         "height": height,
+        # One image per case, whatever the service's batch size.
+        "batch_size": 1,
         "performance_mode": "standard",
         "variation_mode": "stable",
         "steps": steps,

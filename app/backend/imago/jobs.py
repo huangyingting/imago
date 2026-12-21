@@ -71,6 +71,8 @@ MAX_JOB_ATTEMPTS = 3
 MAX_JOB_DIMENSION = 4_096
 MAX_JOB_PIXELS = 16_777_216
 MAX_JOB_STEPS = 100
+#: Images one job may render together from one prompt (seeds seed .. seed + n - 1).
+MAX_JOB_BATCH_SIZE = 8
 MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
@@ -101,6 +103,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "width",
         "height",
         "steps",
+        "batch_size",
         "model",
         "decode_vae",
         "vae_degrid",
@@ -1075,6 +1078,7 @@ class JobParameters:
     width: int | None = None
     height: int | None = None
     steps: int | None = None
+    batch_size: int | None = None
     model: str | None = None
     decode_vae: str | None = None
     vae_degrid: bool | None = None
@@ -1181,6 +1185,13 @@ class JobParameters:
                     f"params.steps must be between 1 and {MAX_JOB_STEPS}"
                 )
             normalized["steps"] = steps
+        if "batch_size" in value:
+            batch_size = _integer(value["batch_size"], "batch_size")
+            if not 1 <= batch_size <= MAX_JOB_BATCH_SIZE:
+                raise InvalidJobRequest(
+                    f"params.batch_size must be between 1 and {MAX_JOB_BATCH_SIZE}"
+                )
+            normalized["batch_size"] = batch_size
         if "model" in value:
             normalized["model"] = _model_id(value["model"], "params.model", max_parts=2)
         if "decode_vae" in value:
@@ -1489,6 +1500,7 @@ class JobParameters:
             "width",
             "height",
             "steps",
+            "batch_size",
             "negative_prompt",
             "negative_guidance_strength",
             "negative_guidance_steps",

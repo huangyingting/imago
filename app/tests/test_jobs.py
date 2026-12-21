@@ -865,6 +865,32 @@ def test_job_can_enable_neutral_tonal_balancing():
     assert parameters.as_json()["tonal_balance"] is True
 
 
+def test_job_can_request_a_batch_of_images_from_one_prompt():
+    parameters = JobParameters.from_json({"batch_size": 6})
+
+    rendered = parameters.apply_recipe(WorkflowConfig(), "six lighthouses")
+
+    assert rendered.batch_size == 6
+    assert parameters.as_json()["batch_size"] == 6
+    # Omitted means the service's configured batch size.
+    assert JobParameters.from_json({}).apply_recipe(
+        WorkflowConfig(batch_size=2), "two"
+    ).batch_size == 2
+
+
+@pytest.mark.parametrize("value", [0, 9, True, "4"])
+def test_job_batch_size_is_bounded(value):
+    with pytest.raises(InvalidJobRequest, match="batch_size"):
+        JobParameters.from_json({"batch_size": value})
+
+
+def test_job_batch_rejects_single_image_workflows():
+    with pytest.raises(InvalidJobRequest, match="batch-size=1"):
+        JobParameters.from_json(
+            {"batch_size": 4, "visual_relay_mode": "fast"}
+        ).apply_recipe(WorkflowConfig(), "relay")
+
+
 def test_job_can_select_a_decode_only_vae(tmp_path):
     model_root = tmp_path / "models"
     decoder = model_root / "vae" / "wan2.1-vae__f16.pth"

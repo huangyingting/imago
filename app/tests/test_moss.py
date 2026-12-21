@@ -1084,15 +1084,21 @@ def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(shared_bundle):
     pipe._vae = SimpleNamespace(
         bn=SimpleNamespace(running_var=torch.zeros(128), running_mean=torch.zeros(128)),
         config=SimpleNamespace(batch_norm_eps=1),
-        decode=lambda z, **kwargs: (captured.append(z) or torch.zeros(2, 3, 48, 32),),
+        decode=lambda z, **kwargs: (captured.append(z) or torch.zeros(z.shape[0], 3, 48, 32),),
     )
     cond = torch.zeros(1, 3, 16)
     output = pipe.sample(cond, cond, width=32, height=48, seed=42, steps=2, cfg=3, batch_size=2)
-    noise = torch.randn(2, 128, 3, 2, generator=torch.Generator("cpu").manual_seed(42))
-    torch.testing.assert_close(captured[0], torch.nn.functional.pixel_shuffle(noise - 4, 2))
+    # Item i draws its noise from seed + i and decodes on its own.
+    noise = torch.cat([
+        torch.randn(1, 128, 3, 2, generator=torch.Generator("cpu").manual_seed(seed))
+        for seed in (42, 43)
+    ])
+    assert [tuple(z.shape) for z in captured] == [(1, 32, 6, 4)] * 2
+    torch.testing.assert_close(torch.cat(captured), torch.nn.functional.pixel_shuffle(noise - 4, 2))
     assert output.dtype == torch.float32
-    assert [call[2] for call in calls] == [(), (22,), (), (22,)]
-    assert all(call[0] == torch.float32 and call[3] == 2 for call in calls)
+    # Each step runs both images through the DiT one at a time (cond, uncond).
+    assert [call[2] for call in calls] == [(), (22,)] * 4
+    assert all(call[0] == torch.float32 and call[3] == 1 for call in calls)
     assert calls[0][1] == 1000
 
 

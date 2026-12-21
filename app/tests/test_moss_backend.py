@@ -44,7 +44,8 @@ def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch
     calls = []
 
     def dit(latent, timestep, conditioning, *, skip_layers=()):
-        assert latent.shape[0] == conditioning.shape[0] == batch_size
+        # One image per DiT call, so batch items match their single renders.
+        assert latent.shape[0] == conditioning.shape[0] == 1
         calls.append(skip_layers)
         return torch.full_like(latent, 1 if skip_layers else 2)
 
@@ -52,9 +53,11 @@ def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch
         config = SimpleNamespace(batch_norm_eps=1)
         bn = SimpleNamespace(running_var=torch.zeros(128), running_mean=torch.zeros(128))
 
+        latents = []
+
         def decode(self, latent, *, return_dict):
-            self.latent = latent
-            return (torch.zeros(batch_size, 3, 32, 32),)
+            self.latents.append(latent)
+            return (torch.zeros(latent.shape[0], 3, 32, 32),)
 
     pipe._dit, pipe._vae = dit, VAE()
     conditioning = torch.zeros(1, 3, 16)
@@ -63,13 +66,19 @@ def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch
         width=32, height=32, steps=cfg.steps, cfg=cfg.cfg, seed=42,
         batch_size=batch_size,
     )
-    noise = torch.randn(
-        batch_size, 128, 2, 2,
-        generator=torch.Generator("cpu").manual_seed(42), dtype=torch.float32,
-    )
+    # Batch 1 is the official noise; item i of a batch draws from seed + i so
+    # it reproduces alone, and each item decodes on its own.
+    noise = torch.cat([
+        torch.randn(
+            1, 128, 2, 2,
+            generator=torch.Generator("cpu").manual_seed(42 + index), dtype=torch.float32,
+        )
+        for index in range(batch_size)
+    ])
     expected = torch.nn.functional.pixel_shuffle(noise - (2 if dmd else 4), 2)
-    torch.testing.assert_close(pipe._vae.latent, expected)
-    assert calls == ([()] * 8 if dmd else [(), (22,)])
+    assert [latent.shape[0] for latent in pipe._vae.latents] == [1] * batch_size
+    torch.testing.assert_close(torch.cat(pipe._vae.latents), expected)
+    assert calls == ([()] * 8 * batch_size if dmd else [(), (22,)] * batch_size)
     assert images.shape == (batch_size, 32, 32, 3)
     assert images.dtype == torch.float32 and torch.all(images == 0.5)
 
