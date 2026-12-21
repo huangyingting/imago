@@ -165,7 +165,13 @@ export function useStudioSubmission({
           if (editUploadSeqRef.current[kind] !== seq) return;
           uploaded.push(response.reference.id);
         }
-        const combined = [...existing, ...uploaded];
+        // Merge with the references present now, not before the uploads:
+        // the user may have removed one while the batch was uploading.
+        const current = [
+          ...(latestValuesRef.current.editSource ? [latestValuesRef.current.editSource] : []),
+          ...(latestValuesRef.current.editReferences ?? []),
+        ];
+        const combined = [...current, ...uploaded].slice(0, maxEditRefs);
         dispatchForm({
           type: "patch-fields",
           values: {

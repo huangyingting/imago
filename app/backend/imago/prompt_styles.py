@@ -181,6 +181,10 @@ PROMPT_STYLE_CHOICES: frozenset[str] = frozenset(
 
 
 def validate_prompt_style(style_id: str, custom_prefix: str = "") -> None:
+    if not isinstance(style_id, str):
+        raise ValueError("prompt_style must be a string")
+    if not isinstance(custom_prefix, str):
+        raise ValueError("prompt_prefix must be a string")
     if style_id not in PROMPT_STYLE_CHOICES:
         choices = ", ".join(sorted(PROMPT_STYLE_CHOICES))
         raise ValueError(f"prompt_style must be one of: {choices}")

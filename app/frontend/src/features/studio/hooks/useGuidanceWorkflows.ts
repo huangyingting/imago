@@ -136,6 +136,10 @@ export function useGuidanceWorkflows({
       target && target.models.length > 0 && !target.models.includes(currentModel),
     );
     if (needsModelSwitch && target) {
+      // The Style Reference snapshot belongs to the previous model; restoring
+      // it when guidance turns off below would overwrite the new model's presets.
+      styleReferenceRestoreRef.current = null;
+      styleReferenceGuidanceRestoreRef.current = null;
       setField("model", target.models[0]);
     }
     if (workflowId === "text-to-image") {

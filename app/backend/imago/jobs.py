@@ -1356,11 +1356,14 @@ class JobParameters:
             "prompt_seed": None,
         }
         from .backends.registry import descriptor_for
-        from .bundles import backend_for_model
+        from .bundles import BundleError, backend_for_model
 
         selected_model = self.model or base.dit_model_name
-        current_backend = backend_for_model(base.model_root, base.dit_model_name)
-        selected_backend = backend_for_model(base.model_root, selected_model)
+        try:
+            current_backend = backend_for_model(base.model_root, base.dit_model_name)
+            selected_backend = backend_for_model(base.model_root, selected_model)
+        except BundleError as exc:
+            raise InvalidJobRequest(str(exc)) from exc
         sampling_profile = descriptor_for(selected_backend).sampling_profile
         # Checkpoints of one backend may carry different sampling defaults.
         profile_changed = (
