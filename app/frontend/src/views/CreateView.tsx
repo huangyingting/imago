@@ -158,6 +158,9 @@ function CreateViewComponent({
   const initialDraft = initialDraftRef.current;
   const initialOverrides =
     initialRemix?.values ?? initialDraft?.values ?? {};
+  // Set when a visual-guidance recipe is applied; the guidance source is
+  // chosen after that recipe's values render (see useGuidanceWorkflows).
+  const guidanceAfterRecipeRef = useRef(false);
   const restoredSeedRef = useRef(
     initialOverrides.seed && initialOverrides.seed !== "random"
       ? initialOverrides.seed
@@ -1364,6 +1367,7 @@ function CreateViewComponent({
     activeWorkflowId,
     c,
     defaultRecipeId,
+    guidanceAfterRecipeRef,
     defaults,
     dispatchForm,
     formForRecipe,
@@ -1428,6 +1432,8 @@ function CreateViewComponent({
     activeWorkflowId,
     applyRecipe,
     defaultRecipeId,
+    guidanceAfterRecipeRef,
+    hasUnsavedRecipeChanges,
     dispatchForm,
     generatedVisualRelayModes,
     lastVisualGuidanceSourceRef,

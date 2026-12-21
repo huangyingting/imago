@@ -52,6 +52,7 @@ from .output_paths import (
     comparison_run_id_from_subdir,
 )
 from .events import (
+    DEFAULT_MAX_SUBSCRIBERS,
     EventHub,
 )
 from .favorites import FavoriteStore
@@ -157,7 +158,7 @@ MAX_COMPARISON_REVIEW_REQUEST_BYTES = 512 * 1024
 # can plausibly curate in one pass rather than to the whole catalog.
 MAX_BULK_IMAGE_IDS = 500
 MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
-MAX_EVENT_STREAMS = 8
+MAX_EVENT_STREAMS = DEFAULT_MAX_SUBSCRIBERS
 EVENT_HEARTBEAT_SECONDS = 15.0
 HTTP_SOCKET_TIMEOUT_SECONDS = 120.0
 EVENT_RETRY_MS = 3_000
@@ -3002,7 +3003,9 @@ class HandlerCore(BaseHTTPRequestHandler):
                 "image_not_found",
                 "image no longer exists",
             )
-        except ConnectionError:
+        except (ConnectionError, TimeoutError):
+            # A stalled client: the base handler logs it and closes the
+            # connection; writing an error after a partial body would not help.
             raise
         except OSError as exc:
             logger.exception("image API request failed")

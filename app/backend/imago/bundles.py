@@ -420,11 +420,13 @@ def backend_for_model(model_root: str, model: str | None) -> str:
         if model == bundle.model:
             return bundle.backend
     family = checkpoint_family(model_root, model)
-    if family and (
+    if family and not (
         Path(normalize_model_root(model_root)) / "diffusion_models" / model
-    ).is_file():
+    ).is_dir():
         # A standalone finetune resolves to the one variant that accepts
         # local finetunes (e.g. MOSS SFT, never an implicit DMD adapter).
+        # A missing file resolves the same way so stored jobs naming a
+        # deleted finetune still load and fail at render time.
         finetune = _finetune_backends(family)
         if len(finetune) == 1:
             return finetune[0]

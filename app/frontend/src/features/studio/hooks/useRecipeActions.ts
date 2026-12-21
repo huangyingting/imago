@@ -32,6 +32,7 @@ export interface UseRecipeActionsInputs {
   dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
   formForRecipe: (recipe: Recipe, baseDefaults?: GenerationDefaults | null) => GenerationFormValues;
   formRef: RefObject<HTMLFormElement | null>;
+  guidanceAfterRecipeRef: RefObject<boolean>;
   hasUnsavedRecipeChanges: boolean;
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
   lastVisualRelayModeRef: RefObject<"fast" | "fidelity">;
@@ -93,6 +94,7 @@ export function useRecipeActions({
   dispatchForm,
   formForRecipe,
   formRef,
+  guidanceAfterRecipeRef,
   hasUnsavedRecipeChanges,
   lastVisualGuidanceSourceRef,
   lastVisualRelayModeRef,
@@ -229,6 +231,9 @@ export function useRecipeActions({
     } else if (recipe.workflow === "visual-guidance") {
       recipeValues.editMode = "";
     }
+    // A visual-guidance recipe with Visual Relay off would otherwise leave
+    // every guidance source off and lose its workflow.
+    guidanceAfterRecipeRef.current = recipe.workflow === "visual-guidance";
     dispatchForm({ type: "apply-recipe", values: recipeValues });
     setTouched(new Set());
     setAttempted(false);
