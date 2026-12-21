@@ -9,6 +9,7 @@ import type {
   ImageRecord,
   Job,
   JobCounts,
+  Recipe,
   ServiceStatus,
 } from "../src/types/api";
 import { overlay, render } from "./harness";
@@ -719,6 +720,40 @@ describe("studio shell", () => {
     expect(
       harness.container.querySelector("#structure-control-mode")?.textContent,
     ).toContain("High fidelity");
+    harness.unmount();
+  });
+
+  it("keeps Visual guidance selected when its recipe has Visual Relay off", async () => {
+    const recipe = (id: string, workflow: string): Recipe => ({
+      id,
+      name: id,
+      description: "",
+      workflow,
+      params: { ...DEFAULTS.params, visual_relay_mode: "off" },
+      output: { subdir: DEFAULTS.output.subdir, format: DEFAULTS.output.format },
+      created_at: "2026-09-01T00:00:00Z",
+      updated_at: "2026-09-01T00:00:00Z",
+    } as Recipe);
+    const recipes = [recipe("default", "text-to-image"), recipe("guided", "visual-guidance")];
+    vi.spyOn(api, "recipes").mockResolvedValue({
+      recipes,
+      total: recipes.length,
+      default_recipe_id: "default",
+      original_recipe_id: "default",
+    });
+
+    const harness = await mount();
+    await harness.act(() =>
+      harness.container.querySelector<HTMLButtonElement>("#studio-workflow")?.click()
+    );
+    const opt = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((el) => el.textContent?.includes("Visual guidance"));
+    await harness.act(() => opt?.click());
+
+    expect(harness.container.querySelector(".guidance-canvas")).not.toBeNull();
+    expect(harness.container.querySelector("#studio-workflow")?.textContent).toContain(
+      "Visual guidance",
+    );
     harness.unmount();
   });
 

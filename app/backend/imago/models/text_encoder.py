@@ -975,7 +975,9 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         grounding_px: int,
         reference_key: str | None,
     ):
-        key = (reference_key, grounding_px, str(self.device), self.dtype)
+        # The image shape is part of the key: callers may resize the same
+        # source (e.g. Qwen edit resolution) and grounding_px=0 keeps that size.
+        key = (reference_key, grounding_px, tuple(image.shape), str(self.device), self.dtype)
         if reference_key is not None:
             with self._visual_features_lock:
                 cached = self._visual_features.get(key)

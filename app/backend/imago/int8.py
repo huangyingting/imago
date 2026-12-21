@@ -445,8 +445,10 @@ class ConvRotInt8Linear(nn.Module):
                 ]
             )
         else:
-            self._merged_down = None
-            self._merged_up = None
+            # Registered (not plain attributes) so a later add_adapter can
+            # re-register them with merged tensors.
+            self.register_buffer("_merged_down", None, persistent=False)
+            self.register_buffer("_merged_up", None, persistent=False)
             self._extra_adapters = self.adapters
 
     def add_adapter(self, adapter: nn.Module) -> None:

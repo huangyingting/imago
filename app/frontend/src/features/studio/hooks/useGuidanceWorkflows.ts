@@ -1,5 +1,5 @@
 import type { StudioFormEvent } from "../state/studioFormReducer";
-import type { ActionDispatch, Dispatch, RefObject, SetStateAction } from "react";
+import { useEffect, useRef, type ActionDispatch, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { ActiveVisualGuidanceSource, GenerationFormValues, VisualGuidanceSource } from "../../../lib/generation";
 import type {
   ComposerChoiceOption,
@@ -88,6 +88,23 @@ export function useGuidanceWorkflows({
   visualGuidanceSource,
   visualRelayModes,
 }: UseGuidanceWorkflowsInputs) {
+  // Set when a visual-guidance recipe was applied; the guidance source is
+  // chosen after that recipe's values render, since applyGuidanceMode reads them.
+  const guidanceAfterRecipeRef = useRef(false);
+
+  const preferredGuidanceMode = (): GuidanceCanvasMode =>
+    structureReference && structureControlCapability?.available
+      ? "depth"
+      : lastVisualGuidanceSourceRef.current === "reference" && structureControlCapability?.available
+        ? "depth"
+        : styleReferenceAvailable
+          ? "style"
+          : visualRelayModes.some(isActiveVisualRelayMode)
+            ? "relay"
+            : structureControlCapability?.available
+              ? "depth"
+              : "style";
+
   const selectStudioWorkflow = (workflowId: string) => {
     if (workflowId === activeWorkflowId) return;
     const target = studioWorkflows.find((wf) => wf.id === workflowId);
@@ -101,6 +118,9 @@ export function useGuidanceWorkflows({
 
     if (preferredRecipe) {
       applyRecipe(preferredRecipe.id, false);
+      // A recipe with Visual Relay off would otherwise leave every guidance
+      // source off, and the workflow selector would snap back.
+      guidanceAfterRecipeRef.current = workflowId === "visual-guidance";
       return;
     }
 
@@ -151,19 +171,7 @@ export function useGuidanceWorkflows({
         type: "patch-fields",
         values: { editMode: "" },
       });
-      const preferred: GuidanceCanvasMode =
-        structureReference && structureControlCapability?.available
-          ? "depth"
-          : lastVisualGuidanceSourceRef.current === "reference" && structureControlCapability?.available
-            ? "depth"
-            : styleReferenceAvailable
-              ? "style"
-              : visualRelayModes.some(isActiveVisualRelayMode)
-                ? "relay"
-                : structureControlCapability?.available
-                  ? "depth"
-                  : "style";
-      applyGuidanceMode(preferred);
+      applyGuidanceMode(preferredGuidanceMode());
     }
     setSubmitError(null);
   };
@@ -264,6 +272,14 @@ export function useGuidanceWorkflows({
       });
     }
   };
+
+  useEffect(() => {
+    if (!guidanceAfterRecipeRef.current) return;
+    guidanceAfterRecipeRef.current = false;
+    if (activeWorkflowId !== "visual-guidance") {
+      applyGuidanceMode(preferredGuidanceMode());
+    }
+  });
 
   return {
     applyGuidanceMode,
