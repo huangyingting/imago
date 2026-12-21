@@ -22,7 +22,9 @@ from dataclasses import dataclass
 import torch
 import torch.nn.functional as F
 from safetensors.torch import load_file
-from transformers import Qwen2Tokenizer, Qwen2TokenizerFast
+# Imported from its submodule: resolving names through the lazy top-level
+# ``transformers`` module raced with other threads importing it at startup.
+from transformers.models.qwen2.tokenization_qwen2 import Qwen2Tokenizer
 
 from ..negative_prompt import (
     TokenWeight,
@@ -808,7 +810,8 @@ class Qwen3VLTextEncoder(torch.nn.Module):
     @property
     def offset_tokenizer(self):
         if self._offset_tokenizer is None:
-            self._offset_tokenizer = Qwen2TokenizerFast.from_pretrained(
+            # The tokenizers-backed class provides offset mappings.
+            self._offset_tokenizer = Qwen2Tokenizer.from_pretrained(
                 TOKENIZER_DIR
             )
         return self._offset_tokenizer
