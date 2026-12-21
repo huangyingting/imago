@@ -291,8 +291,8 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     if descriptor.local_finetune_assets == "configured":
         # An undeclared checkpoint makes no completeness promise: only the
         # checkpoint is required here and preflight reports the rest.
-        te_name = getattr(cfg, "text_encoder_model_name", "qwen3-vl-4b__bf16.safetensors")
-        vae_name = getattr(cfg, "vae_name", "qwen-image-16ch__bf16.safetensors")
+        te_name = cfg.text_encoder_model_name
+        vae_name = cfg.vae_name
         components += [
             BundleComponent(
                 "text_encoder",

@@ -298,7 +298,7 @@ class RenderInputs:
     def from_config(cls, cfg: WorkflowConfig) -> RenderInputs:
         values = {name: getattr(cfg, name) for name in cls.__dataclass_fields__
                   if name != "conditioning" and hasattr(cfg, name)}
-        if values.get("workflow", "standard") == "standard" and getattr(cfg, "moss_workflow", "standard") != "standard":
+        if values.get("workflow", "standard") == "standard" and cfg.moss_workflow != "standard":
             values["workflow"] = cfg.moss_workflow
         for target, source in (("guidance_scale", "cfg"), ("sampler", "sampler_name")):
             if hasattr(cfg, source):

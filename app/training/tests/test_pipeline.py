@@ -639,7 +639,7 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse(config.preparation["enabled"])
         self.assertEqual(config.maximum_images, 20)
 
-    def test_legacy_config_without_preparation_remains_manual(self):
+    def test_config_without_preparation_section_stays_manual(self):
         text = self.config_path.read_text(encoding="utf-8")
         start = text.index("[preparation]\n")
         end = text.index("[dataset]\n", start)

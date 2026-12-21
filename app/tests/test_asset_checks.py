@@ -10,7 +10,7 @@ from model_fixtures import (
     write_model_root,
     write_weight_shapes,
 )
-from imago import compatibility, loaders
+from imago import asset_checks, loaders
 from imago.comparisons import comparison_options
 from imago.jobs import InvalidJobRequest, SubmittedJobQueue
 from imago.workflow import WorkflowConfig
@@ -22,7 +22,7 @@ def test_krea2_recognition_uses_headers_not_names_or_weight_data(tmp_path, prefi
         tmp_path / "unrelated-name.safetensors",
         {prefix + key: shape for key, shape in KREA2_SHAPES.items()},
     )
-    assert compatibility.krea2_checkpoint_shapes(path)["first.weight"] == (6144, 64)
+    assert asset_checks.krea2_checkpoint_shapes(path)["first.weight"] == (6144, 64)
 
 
 @pytest.mark.parametrize("shapes", [
@@ -34,12 +34,12 @@ def test_krea2_recognition_uses_headers_not_names_or_weight_data(tmp_path, prefi
 def test_foreign_unknown_and_wrong_shapes_are_not_assumed_krea2(tmp_path, shapes):
     path = write_weight_shapes(tmp_path / "krea2.safetensors", shapes)
     with pytest.raises(ValueError, match="Krea2"):
-        compatibility.krea2_checkpoint_shapes(path)
+        asset_checks.krea2_checkpoint_shapes(path)
 
 
 def test_header_cache_invalidates_replaced_weights_with_same_size_and_mtime(tmp_path):
     path = write_krea2_checkpoint(tmp_path / "model.safetensors")
-    assert compatibility.krea2_checkpoint_shapes(path)
+    assert asset_checks.krea2_checkpoint_shapes(path)
     original = path.stat()
     replacement = tmp_path / "new.safetensors"
     with replacement.open("wb") as handle:
@@ -47,13 +47,13 @@ def test_header_cache_invalidates_replaced_weights_with_same_size_and_mtime(tmp_
     os.utime(replacement, ns=(original.st_atime_ns, original.st_mtime_ns))
     replacement.replace(path)
     with pytest.raises(ValueError, match="unreadable safetensors"):
-        compatibility.krea2_checkpoint_shapes(path)
+        asset_checks.krea2_checkpoint_shapes(path)
 
 
 def test_catalog_does_not_offer_a_container_the_dit_loader_cannot_read(tmp_path):
     path = write_krea2_checkpoint(tmp_path / "model.pth")
     with pytest.raises(ValueError, match="safetensors container"):
-        compatibility.krea2_checkpoint_shapes(path)
+        asset_checks.krea2_checkpoint_shapes(path)
 
 
 @pytest.mark.parametrize(("source", "down", "up"), [
@@ -67,7 +67,7 @@ def test_recognizes_all_supported_lora_key_layouts(tmp_path, source, down, up):
         source + up: (6144, 2),
         source + ".alpha": (),
     })
-    compatibility.validate_krea2_lora(path)
+    asset_checks.validate_krea2_lora(path)
 
 
 def test_recognizes_supported_full_matrix_lokr(tmp_path):
@@ -75,7 +75,7 @@ def test_recognizes_supported_full_matrix_lokr(tmp_path):
         "diffusion_model.first.lokr_w1": (64, 8),
         "diffusion_model.first.lokr_w2": (96, 8),
     })
-    compatibility.validate_krea2_lora(path)
+    asset_checks.validate_krea2_lora(path)
 
 
 @pytest.mark.parametrize("declaration", [
@@ -91,7 +91,7 @@ def test_recognizes_supported_full_matrix_lokr(tmp_path):
 ])
 def test_explicit_incompatible_or_malformed_metadata_is_rejected(declaration):
     with pytest.raises(ValueError, match="Krea2|krea2"):
-        compatibility.validate_lora_metadata(declaration)
+        asset_checks.validate_lora_metadata(declaration)
 
 
 @pytest.mark.parametrize("shapes", [
@@ -111,7 +111,7 @@ def test_explicit_incompatible_or_malformed_metadata_is_rejected(declaration):
 def test_rejects_empty_partial_foreign_and_mixed_adapters(tmp_path, shapes):
     path = write_weight_shapes(tmp_path / "krea2-adapter.safetensors", shapes)
     with pytest.raises(ValueError, match="Krea2|LoRA"):
-        compatibility.validate_krea2_lora(path)
+        asset_checks.validate_krea2_lora(path)
 
 
 def _mixed_collection(root):

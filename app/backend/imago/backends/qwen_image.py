@@ -190,8 +190,8 @@ def compile_render(cfg: WorkflowConfig) -> CompiledRender:
     from ..planning import DenoisePhase, DenoiseProgram, GuidancePlan
 
     validate_settings(cfg)
-    editing = bool(getattr(cfg, "edit_source_image", None))
-    extra_refs = tuple(getattr(cfg, "edit_reference_images", ()) or ())
+    editing = bool(cfg.edit_source_image)
+    extra_refs = tuple(cfg.edit_reference_images)
     roles = (
         ("source", *(f"reference-{i}" for i in range(2, len(extra_refs) + 2)))
         if editing

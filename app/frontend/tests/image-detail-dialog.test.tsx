@@ -187,7 +187,7 @@ describe("Image detail dialog", () => {
         style_reference: {
           enabled: true,
           protocol: "ostris-krea2-style-reference",
-          references: [{ name: "legacy-reference.png", sha256: "sha" }],
+          references: [{ name: "reference.png", sha256: "sha" }],
         },
       },
     });

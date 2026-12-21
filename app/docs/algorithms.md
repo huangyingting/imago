@@ -968,10 +968,10 @@ PNG stores text chunks and uses lossless compression level 1. JPEG and WebP
 store parameters in EXIF `UserComment` and JSON in EXIF `ImageDescription`.
 JPEG and WebP honor configured quality.
 
-The schema-3 run manifest records all pixel-affecting settings. Edit references
-are keyed by `subject` and `scene`; their independent boosts and the subject
-boost mask use the same role names. Existing schema-3 manifests with ordered
-references remain readable. Reference and mask identifiers hash exact loaded
+The generation manifest (schema 16) records all pixel-affecting settings; only
+that version is read back for Remix. Edit references are keyed by `subject` and
+`scene`; their independent boosts and the subject boost mask use the same role
+names. Reference and mask identifiers hash exact loaded
 bytes rather than only paths. Each file adds stage name, batch index,
 dimensions, and actual format.
 

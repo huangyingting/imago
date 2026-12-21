@@ -32,7 +32,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
 
-from . import accel, compatibility
+from . import accel, asset_checks
 from .int8 import ConvRotSpec
 from .models.dit import Krea2Config, SingleStreamDiT
 from .models.vae import WanVAE
@@ -235,13 +235,12 @@ def available_krea2_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
 
 def installed_bundle_models(backend: Any, model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
     """Models of ``backend`` whose declared or local bundles are complete."""
-    from types import SimpleNamespace
-
     from .bundles import installed_bundles
+    from .workflow import WorkflowConfig
 
     models = []
     for bundle in installed_bundles(
-        SimpleNamespace(model_root=model_root), backend.descriptor.backend_id,
+        WorkflowConfig(model_root=model_root), backend.descriptor.backend_id,
     ):
         try:
             if missing := bundle.missing(model_root):
@@ -266,14 +265,13 @@ def available_generation_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[st
 
 
 def require_generation_model(name: str, model_root: str = DEFAULT_MODEL_ROOT) -> str:
-    from types import SimpleNamespace
-
     from .backends.registry import get_backend
     from .bundles import backend_for_model, resolve_bundle
+    from .workflow import WorkflowConfig
 
     backend_id = backend_for_model(model_root, name)
     backend = get_backend(backend_id)
-    bundle = resolve_bundle(SimpleNamespace(model_root=model_root), name, backend_id)
+    bundle = resolve_bundle(WorkflowConfig(model_root=model_root), name, backend_id)
     backend.validate_assets(model_root, bundle)
     return resolve_model("diffusion_models", bundle.component("dit").name, model_root)
 
@@ -757,7 +755,7 @@ def available_lora_collections(
             collection = _load_lora_collection(manifest, lora_root)
             collection["family"] = family_name
             for item in collection["items"]:
-                declared = compatibility.lora_declared_families(item)
+                declared = asset_checks.lora_declared_families(item)
                 if family_name not in declared:
                     raise ValueError(
                         f"item {item['id']!r} in loras/{family_name}/ must declare family {family_name!r}"
@@ -832,8 +830,8 @@ def available_krea2_lora_collections(
         items = []
         for item in collection["items"]:
             try:
-                compatibility.validate_lora_metadata(item)
-                compatibility.validate_krea2_lora(
+                asset_checks.validate_lora_metadata(item)
+                asset_checks.validate_krea2_lora(
                     resolve_model("loras", item["path"], model_root),
                 )
             except (OSError, ValueError) as exc:
@@ -854,16 +852,16 @@ def available_supported_lora_collections(
         items = []
         for item in collection["items"]:
             try:
-                families = compatibility.lora_declared_families(item)
+                families = asset_checks.lora_declared_families(item)
                 lora_path = resolve_model("loras", item["path"], model_root)
                 matched_any = False
                 if "krea2" in families:
-                    compatibility.validate_lora_metadata(item, required_family="krea2")
-                    compatibility.validate_krea2_lora(lora_path)
+                    asset_checks.validate_lora_metadata(item, required_family="krea2")
+                    asset_checks.validate_krea2_lora(lora_path)
                     matched_any = True
                 if "moss_image" in families:
-                    compatibility.validate_lora_metadata(item, required_family="moss_image")
-                    compatibility.validate_moss_lora(lora_path)
+                    asset_checks.validate_lora_metadata(item, required_family="moss_image")
+                    asset_checks.validate_moss_lora(lora_path)
                     matched_any = True
                 if not matched_any:
                     raise ValueError(f"unsupported LoRA families: {families}")
@@ -891,7 +889,7 @@ def _require_family_lora(name: str, model_root: str, family: str) -> str:
         collection = _shared_lora_collection(manifest, lora_root)
         for item in collection["items"]:
             if lora_root / item["path"] == model_path_in_catalog:
-                compatibility.validate_lora_metadata(item, required_family=family)
+                asset_checks.validate_lora_metadata(item, required_family=family)
                 break
     return path
 
@@ -901,7 +899,7 @@ def require_moss_lora(
     model_root: str = DEFAULT_MODEL_ROOT,
 ) -> str:
     path = _require_family_lora(name, model_root, "moss_image")
-    compatibility.validate_moss_lora(path)
+    asset_checks.validate_moss_lora(path)
     return path
 
 
@@ -946,7 +944,7 @@ def require_krea2_model(
     name: str, model_root: str = DEFAULT_MODEL_ROOT,
 ) -> str:
     path = require_model("diffusion_models", name, model_root, "Krea 2 checkpoint")
-    compatibility.krea2_checkpoint_shapes(path)
+    asset_checks.krea2_checkpoint_shapes(path)
     return path
 
 
@@ -958,10 +956,10 @@ def require_krea2_lora(
 ) -> str:
     path = _require_family_lora(name, model_root, "krea2")
     targets = (
-        compatibility.krea2_checkpoint_shapes(model_path)
+        asset_checks.krea2_checkpoint_shapes(model_path)
         if model_path is not None else None
     )
-    compatibility.validate_krea2_lora(path, targets)
+    asset_checks.validate_krea2_lora(path, targets)
     return path
 
 

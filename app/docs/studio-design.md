@@ -26,7 +26,7 @@ Use `StudioWorkbench` for the shell, `StudioField` for labels/errors/hints, `Stu
 - The inspector remembers expanded advanced controls and each Human/Image category's Show all and Extreme range switches in this browser. These are display preferences, not generation settings; selected adapters remain visible even when Show all is off.
 - `Program v2` is the immutable backend plan: render and finish nodes share one graph and explicit external ports. The API returns it with `program_graph`. Model selection stays in the inspector; the model catalog API is diagnostic and is not a duplicate selector.
 - `/v1/program/preview` is an explicit API for structural preview without enqueueing. Studio does not automatically preview or render a processing-flow panel; generation remains the only primary action.
-- Recipes and durable jobs remain compatible. New stage controls should map to typed program fields rather than adding ad-hoc flags to the shell.
+- Stored data has no compatibility shims: when a recipe or job format changes, the job queues are reset (queued jobs resubmitted, completed jobs dropped) instead of adding readers for old shapes. New stage controls should map to typed program fields rather than adding ad-hoc flags to the shell.
 
 ## Extension checklist
 

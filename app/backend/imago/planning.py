@@ -576,9 +576,8 @@ class FoundationPlan:
             "runtime_adapters": [
                 adapter.as_json() for adapter in self.runtime_adapters
             ],
+            "acceleration_mode": self.acceleration_mode,
         }
-        if self.acceleration_mode != "standard":
-            payload["acceleration_mode"] = self.acceleration_mode
         return payload
 
 
@@ -768,14 +767,14 @@ def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str
         runtime_adapters=compiled.runtime_adapters,
         backend_id=backend_id,
         bundle_id=bundle_id,
-        acceleration_mode=getattr(cfg, "acceleration_mode", "standard"),
+        acceleration_mode=cfg.acceleration_mode,
     )
 
 
 def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
     from .bundles import backend_for_model
 
-    redraw_model = getattr(cfg, "tiled_redraw_model_name", None)
+    redraw_model = cfg.tiled_redraw_model_name
     redraw_backend = (
         backend_for_model(cfg.model_root, redraw_model)
         if redraw_model
@@ -923,7 +922,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     )
     from .moss_profiles import MOSS_WORKFLOWS
 
-    moss_workflow = getattr(cfg, "moss_workflow", "standard")
+    moss_workflow = cfg.moss_workflow
     if moss_workflow not in MOSS_WORKFLOWS:
         choices = ", ".join(MOSS_WORKFLOWS)
         raise ValueError(f"moss-workflow must be one of: {choices}")
@@ -965,7 +964,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
             cfg.performance_mode,
             cfg.variation_mode,
             roles,
-            "edit" if getattr(cfg, "edit_source_image", None) else "text_to_image",
+            "edit" if cfg.edit_source_image else "text_to_image",
         ),
         render=RenderPlan(
             strategy,

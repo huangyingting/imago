@@ -22,7 +22,7 @@ def _is_supported_flux2_vae(name: str | None) -> bool:
 def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
     from ..descriptors import MOSS_IMAGE_DESCRIPTOR
 
-    external_refiner = bool(getattr(cfg, "tiled_redraw_model_name", None))
+    external_refiner = bool(cfg.tiled_redraw_model_name)
     unsupported = {
         "LoRAs": dmd and any(strength for _, strength in cfg.loras),
         "Identity Edit": cfg.edit_enabled,

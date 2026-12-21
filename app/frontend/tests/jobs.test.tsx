@@ -84,7 +84,7 @@ describe("queue live updates", () => {
     harness.unmount();
   });
 
-  it("reports a failed current-contract endpoint without legacy per-job fanout", async () => {
+  it("reports a failed jobs endpoint without per-job fanout", async () => {
     vi.spyOn(api, "jobs").mockRejectedValue(new ApiError("Missing", { status: 404, code: "not_found" }));
     const single = vi.spyOn(api, "job");
     const harness = render(<QueuePanel acceptedJobs={[job()]} revision={0} live status={null}

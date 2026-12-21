@@ -671,7 +671,7 @@ maximum_tokens = 160
 [training]
 backend = {toml_string(backend)}
 # OneTrainer generates the fixed GirlsLike recipe documented in README.md:
-# factor 24, constant 3e-4 LR, Automagic3, INT_W8A8, and BF16. The legacy
+# factor 24, constant 3e-4 LR, Automagic3, INT_W8A8, and BF16. The
 # factor/LR/optimizer/precision knobs below configure only the Fizgig fallback;
 # seed and minimum_free_vram_gib are shared by both backends.
 lokr_factor = 8
