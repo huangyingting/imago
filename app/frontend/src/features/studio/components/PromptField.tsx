@@ -3,11 +3,18 @@ import { Check, X } from "lucide-react";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
 import { formatBytes } from "../../../lib/format";
-import type { GenerationDraft, GenerationField, GenerationFormValues } from "../../../lib/generation";
+import type {
+  GenerationDraft,
+  GenerationField,
+  GenerationFormValues,
+} from "../../../lib/generation";
 import type { ComposerOptions, LoraSelection, ServiceStatus } from "../../../types/api";
 import { MAX_MULTILINE_PROMPT_BYTES, type PromptQueuePlan } from "../domain/promptQueue";
 import type { ComposerTextParams } from "../text";
-import { StudioField as Field, studioControlDescription as controlDescription } from "./StudioField";
+import {
+  StudioField as Field,
+  studioControlDescription as controlDescription,
+} from "./StudioField";
 
 import type { LocalizedLoraItem } from "../conditioning/catalog";
 import type { Locale } from "../../../i18n";

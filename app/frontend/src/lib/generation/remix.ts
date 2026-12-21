@@ -12,8 +12,28 @@ import type {
   Scheduler,
   MossWorkflow,
 } from "../../types/api";
-import { MAX_DIMENSION, MAX_PIXELS, MAX_PROMPT_LENGTH, MAX_STEPS, MAX_STRUCTURE_CONTROL_STRENGTH, MAX_UINT64, MAX_VISUAL_RELAY_PIXELS, MAX_VISUAL_RELAY_PREFIX_LENGTH, MIN_STRUCTURE_CONTROL_STRENGTH, OUTPUT_FORMATS, RESTORATION_MODES, SAMPLERS, SCHEDULERS, VISUAL_RELAY_MODES } from "./capabilities";
-import { INITIAL_GENERATION_FORM, generationFormFromEnhancement, type GenerationFormValues, type GenerationRemix } from "./form";
+import {
+  MAX_DIMENSION,
+  MAX_PIXELS,
+  MAX_PROMPT_LENGTH,
+  MAX_STEPS,
+  MAX_STRUCTURE_CONTROL_STRENGTH,
+  MAX_UINT64,
+  MAX_VISUAL_RELAY_PIXELS,
+  MAX_VISUAL_RELAY_PREFIX_LENGTH,
+  MIN_STRUCTURE_CONTROL_STRENGTH,
+  OUTPUT_FORMATS,
+  RESTORATION_MODES,
+  SAMPLERS,
+  SCHEDULERS,
+  VISUAL_RELAY_MODES,
+} from "./capabilities";
+import {
+  INITIAL_GENERATION_FORM,
+  generationFormFromEnhancement,
+  type GenerationFormValues,
+  type GenerationRemix,
+} from "./form";
 import { validateLoras } from "./validation";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
