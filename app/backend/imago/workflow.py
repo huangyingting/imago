@@ -1647,18 +1647,117 @@ def _run_cross_model_redraw(
         del refine_pipe, refine_cond, refine_neg
 
 
+# Loaded subject, scene, and mask inputs, then optional style references and
+# source-edit references.
+_WorkflowInputs = (
+    tuple[LoadedInput | None, LoadedInput | None, LoadedInput | None]
+    | tuple[
+        LoadedInput | None,
+        LoadedInput | None,
+        LoadedInput | None,
+        tuple[LoadedInput, ...],
+    ]
+    | tuple[
+        LoadedInput | None,
+        LoadedInput | None,
+        LoadedInput | None,
+        tuple[LoadedInput, ...],
+        tuple[LoadedInput, ...],
+    ]
+)
+
+
+def _tiled_redraw_params(
+    cfg: WorkflowConfig,
+    width: int,
+    height: int,
+) -> tiled_redraw.TiledRedrawParams:
+    """Tiled-redraw settings for a ``width`` x ``height`` input."""
+    return tiled_redraw.TiledRedrawParams(
+        upscale_by=cfg.tiled_redraw_upscale_by,
+        seed=cfg.tiled_redraw_seed,
+        steps=cfg.tiled_redraw_steps,
+        cfg=cfg.tiled_redraw_cfg,
+        sampler_name=cfg.tiled_redraw_sampler_name,
+        scheduler=cfg.tiled_redraw_scheduler,
+        denoise=cfg.tiled_redraw_denoise,
+        order=cfg.tiled_redraw_traversal,
+        tile_width=tiled_redraw.calculate_tile_dimension(
+            width,
+            cfg.tiled_redraw_upscale_by,
+            cfg.tiled_redraw_tile_padding,
+        ),
+        tile_height=tiled_redraw.calculate_tile_dimension(
+            height,
+            cfg.tiled_redraw_upscale_by,
+            cfg.tiled_redraw_tile_padding,
+        ),
+        mask_blur=cfg.tiled_redraw_mask_blur,
+        tile_padding=cfg.tiled_redraw_tile_padding,
+        force_uniform_tiles=cfg.tiled_redraw_force_uniform_tiles,
+    )
+
+
+def _run_promotion(
+    cfg: WorkflowConfig,
+    plan: ExecutionPlan,
+    say: Callable[[str], None],
+    timings: dict[str, float],
+    width: int,
+    height: int,
+) -> _WorkflowOutput:
+    """Finish a saved draft base without re-sampling it. Only a cross-model
+    refine may redraw it; same-model redraw needs the original conditioning."""
+    finish_ids = {stage.stage_id for stage in plan.finish}
+    if (cfg.run_tiled_redraw or cfg.run_color_match) and not (
+        cfg.run_tiled_redraw and cfg.tiled_redraw_model_name
+    ):
+        raise ValueError("promotion cannot rerun tiled redraw or color matching")
+    with _stage(timings, "load_base", cfg, width, height):
+        with Image.open(cfg.promote_image) as source:
+            base = image_ops.pil_to_tensor(source)
+    if image_dimensions(base)[:2] != (width, height):
+        raise ValueError("draft base dimensions do not match the original job")
+    stages = {"base": base}
+    rendered_prompt = cfg.resolve_effective_prompt()
+    finishing_input = _run_dlss5(cfg, base, stages, timings, say, width, height, position="before-upscale")
+    if "tiled-redraw" in finish_ids and cfg.tiled_redraw_model_name:
+        say(f"[3/8] Cross-model refine ({cfg.tiled_redraw_model_name})")
+        with _stage(timings, "tiled_redraw", cfg, width, height):
+            upscale_model = _cached_upscale_model(
+                cfg.upscale_model_name, cfg.device, cfg.model_root
+            )
+            params = _tiled_redraw_params(cfg, width, height)
+            upscaled = _run_cross_model_redraw(
+                cfg,
+                finishing_input,
+                rendered_prompt,
+                upscale_model,
+                params,
+                width,
+                height,
+            )
+            gc.collect()
+            torch.cuda.empty_cache()
+        stages["tiled_redraw"] = upscaled
+        if "color-match" in finish_ids:
+            say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
+            with _stage(timings, "color_match", cfg, width, height):
+                matched = color_match.color_match(
+                    finishing_input, upscaled, cfg.color_match_method, cfg.color_match_strength
+                )
+        else:
+            matched = upscaled
+        stages["color_match"] = matched
+        finishing_input = matched
+    final = _run_nondiffusion_enhancements(cfg, plan, finishing_input, stages, timings, say, width, height)
+    out_w, out_h, _ = image_dimensions(final)
+    return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, {}, None, rendered_prompt)
+
+
 def _run_workflow(config: WorkflowConfig | None = None,
                   progress: Callable[[str], None] | None = None, *,
-                  inputs: tuple[
-                      LoadedInput | None,
-                      LoadedInput | None,
-                      LoadedInput | None,
-                      tuple[LoadedInput, ...],
-                  ] | tuple[
-                      LoadedInput | None,
-                      LoadedInput | None,
-                      LoadedInput | None,
-                  ],
+                  inputs: _WorkflowInputs,
                   ) -> _WorkflowOutput:
     """Execute the pipeline and return the final image plus intermediates."""
     cfg = config or WorkflowConfig()
@@ -1686,70 +1785,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     width, height = cfg.resolve_size()
     say(f"base resolution: {width}x{height}")
     if cfg.promote_image:
-        if (cfg.run_tiled_redraw or cfg.run_color_match) and not (
-            cfg.run_tiled_redraw and cfg.tiled_redraw_model_name
-        ):
-            raise ValueError("promotion cannot rerun tiled redraw or color matching")
-        with _stage(timings, "load_base", cfg, width, height):
-            with Image.open(cfg.promote_image) as source:
-                base = image_ops.pil_to_tensor(source)
-        if image_dimensions(base)[:2] != (width, height):
-            raise ValueError("draft base dimensions do not match the original job")
-        stages = {"base": base}
-        rendered_prompt = cfg.resolve_effective_prompt()
-        finishing_input = _run_dlss5(cfg, base, stages, timings, say, width, height, position="before-upscale")
-        if "tiled-redraw" in finish_ids and cfg.tiled_redraw_model_name:
-            tile_w = tiled_redraw.calculate_tile_dimension(
-                width, cfg.tiled_redraw_upscale_by, cfg.tiled_redraw_tile_padding
-            )
-            tile_h = tiled_redraw.calculate_tile_dimension(
-                height, cfg.tiled_redraw_upscale_by, cfg.tiled_redraw_tile_padding
-            )
-            say(f"[3/8] Cross-model refine ({cfg.tiled_redraw_model_name})")
-            with _stage(timings, "tiled_redraw", cfg, width, height):
-                upscale_model = _cached_upscale_model(
-                    cfg.upscale_model_name, cfg.device, cfg.model_root
-                )
-                params = tiled_redraw.TiledRedrawParams(
-                    upscale_by=cfg.tiled_redraw_upscale_by,
-                    seed=cfg.tiled_redraw_seed,
-                    steps=cfg.tiled_redraw_steps,
-                    cfg=cfg.tiled_redraw_cfg,
-                    sampler_name=cfg.tiled_redraw_sampler_name,
-                    scheduler=cfg.tiled_redraw_scheduler,
-                    denoise=cfg.tiled_redraw_denoise,
-                    order=cfg.tiled_redraw_traversal,
-                    tile_width=tile_w,
-                    tile_height=tile_h,
-                    mask_blur=cfg.tiled_redraw_mask_blur,
-                    tile_padding=cfg.tiled_redraw_tile_padding,
-                    force_uniform_tiles=cfg.tiled_redraw_force_uniform_tiles,
-                )
-                upscaled = _run_cross_model_redraw(
-                    cfg,
-                    finishing_input,
-                    rendered_prompt,
-                    upscale_model,
-                    params,
-                    width,
-                    height,
-                )
-                gc.collect()
-                torch.cuda.empty_cache()
-            stages["tiled_redraw"] = upscaled
-            if "color-match" in finish_ids:
-                say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
-                with _stage(timings, "color_match", cfg, width, height):
-                    matched = color_match.color_match(
-                        finishing_input, upscaled, cfg.color_match_method, cfg.color_match_strength
-                    )
-            else:
-                matched = upscaled
-            stages["color_match"] = matched
-            finishing_input = matched
-        final = _run_nondiffusion_enhancements(cfg, plan, finishing_input, stages, timings, say, width, height)
-        out_w, out_h, _ = image_dimensions(final)
-        return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, {}, None, rendered_prompt)
+        return _run_promotion(cfg, plan, say, timings, width, height)
     if plan.render.strategy == "structure-control":
         return _run_structure_control_workflow(
             cfg,
@@ -1771,6 +1807,130 @@ def _run_workflow(config: WorkflowConfig | None = None,
 
     backend = resolve_backend(plan)
     pipe = _cached_pipeline(cfg, plan)
+    refs = _resolve_render_references(cfg, inputs)
+
+    prompt = cfg.resolve_effective_prompt()
+    say(f"prompt: {prompt[:80]}{'...' if len(prompt) > 80 else ''}")
+    session = backend.prepare_render(
+        pipe,
+        RenderRequest(
+            cfg=cfg,
+            plan=plan,
+            prompt=prompt,
+            width=width,
+            height=height,
+            references=refs.tensors,
+            reference_keys=refs.cache_keys,
+            subject_mask=refs.subject_mask,
+            edit_mask=refs.edit_mask,
+            inputs=replace(RenderInputs.from_config(cfg), conditioning=plan.render.conditioning.protocol),
+        ),
+        stage=lambda name: _stage(timings, name, cfg, width, height),
+        say=say,
+    )
+    rendered_prompt = session.rendered_prompt
+    render_stages = {node.stage_id for node in plan.program_graph.nodes if node.node_id.startswith("render:")}
+    def _sample_base(seed: int) -> Tensor:
+        if {"sampling", "decode"} <= render_stages and isinstance(session, RenderStages) and getattr(session, "split_stages", True):
+            with _stage(timings, "sampling", cfg, width, height):
+                latent = session.sample_latent(seed)
+            with _stage(timings, "decode", cfg, width, height):
+                return session.decode(latent)
+        if {"sampling", "decode"} <= render_stages and getattr(session, "split_stages", True) and not isinstance(session, RenderStages):
+            raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement declared render stages")
+        return session.sample(seed)
+
+    base, seed, verdicts = _sample_reviewed_base(
+        cfg, plan, pipe, _sample_base, say, timings, width, height,
+    )
+    cfg = replace(cfg, seed=seed)
+    stages["base"] = base
+    finishing_input = _run_dlss5(
+        cfg, base, stages, timings, say, width, height, position="before-upscale",
+    )
+
+    # Split off alpha channel before RGB-only finishing stages (tiled redraw,
+    # ColorMatch, upscalers, SeedVR2) and re-attach after resizing at the end.
+    finishing_rgb, base_alpha = _split_alpha(finishing_input)
+
+    if "tiled-redraw" in finish_ids:
+        upscaled = _run_tiled_redraw(
+            cfg,
+            backend,
+            pipe,
+            session,
+            finishing_rgb,
+            say,
+            timings,
+            width,
+            height,
+        )
+    else:
+        say("[3/8] Tiled redraw skipped")
+        upscaled = finishing_rgb
+    stages["tiled_redraw"] = upscaled
+
+    if "color-match" in finish_ids:
+        say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
+        with _stage(timings, "color_match", cfg, width, height):
+            matched = color_match.color_match(
+                finishing_rgb, upscaled, cfg.color_match_method, cfg.color_match_strength
+            )
+    else:
+        say("[4/8] ColorMatch skipped")
+        matched = upscaled
+    stages["color_match"] = matched
+
+    # Release temporary diffusion allocations; resident weights stay cached.
+    del pipe
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    matched_rgb = matched
+    if base_alpha is None:
+        matched_rgb, base_alpha = _split_alpha(matched)
+
+    final = _run_nondiffusion_enhancements(
+        cfg,
+        plan,
+        matched_rgb,
+        stages,
+        timings,
+        say,
+        width,
+        height,
+    )
+    if base_alpha is not None:
+        final = _reattach_alpha(final, base_alpha)
+    final, base, stages = _images_to_cpu(final, base, stages)
+    out_w, out_h, _ = image_dimensions(final)
+    return _WorkflowOutput(
+        WorkflowResult(
+            image=final, base_image=base, prompt=prompt, width=out_w, height=out_h,
+            stages=stages, timings=timings, seed=seed,
+            anatomy_verdicts=verdicts,
+        ),
+        cfg, plan, refs.ids, refs.edit_mask_id, rendered_prompt,
+    )
+
+
+@dataclass(frozen=True)
+class _RenderReferences:
+    """Reference images in the order the backend conditions on them, with
+    their provenance IDs for the manifest."""
+
+    tensors: tuple[Tensor, ...]
+    cache_keys: tuple[str, ...]
+    ids: dict[str, Any]
+    subject_mask: Tensor | None
+    edit_mask: Tensor | None
+    edit_mask_id: dict[str, str] | None
+
+
+def _resolve_render_references(
+    cfg: WorkflowConfig,
+    inputs: _WorkflowInputs,
+) -> _RenderReferences:
     loaded_subject, loaded_scene, loaded_mask = inputs[:3]
     loaded_style_references = inputs[3] if len(inputs) >= 4 else ()
     loaded_edit_references = inputs[4] if len(inputs) >= 5 else ()
@@ -1827,40 +1987,33 @@ def _run_workflow(config: WorkflowConfig | None = None,
     if cfg.edit_enabled and cfg.edit_subject_boost_mask:
         subject_mask = loaded_mask.tensor
         edit_mask_id = loaded_mask.identifier
-
-    prompt = cfg.resolve_effective_prompt()
-    say(f"prompt: {prompt[:80]}{'...' if len(prompt) > 80 else ''}")
-    session = backend.prepare_render(
-        pipe,
-        RenderRequest(
-            cfg=cfg,
-            plan=plan,
-            prompt=prompt,
-            width=width,
-            height=height,
-            references=tuple(references),
-            reference_keys=reference_cache_keys,
-            subject_mask=subject_mask,
-            edit_mask=loaded_mask.tensor if cfg.edit_mask_image and loaded_mask is not None else None,
-            inputs=replace(RenderInputs.from_config(cfg), conditioning=plan.render.conditioning.protocol),
+    return _RenderReferences(
+        tensors=tuple(references),
+        cache_keys=reference_cache_keys,
+        ids=reference_ids,
+        subject_mask=subject_mask,
+        edit_mask=(
+            loaded_mask.tensor
+            if cfg.edit_mask_image and loaded_mask is not None
+            else None
         ),
-        stage=lambda name: _stage(timings, name, cfg, width, height),
-        say=say,
+        edit_mask_id=edit_mask_id,
     )
-    rendered_prompt = session.rendered_prompt
-    cond = session.conditioning
-    negative_cond = session.negative_conditioning
-    render_stages = {node.stage_id for node in plan.program_graph.nodes if node.node_id.startswith("render:")}
-    def _sample_base(seed: int) -> Tensor:
-        if {"sampling", "decode"} <= render_stages and isinstance(session, RenderStages) and getattr(session, "split_stages", True):
-            with _stage(timings, "sampling", cfg, width, height):
-                latent = session.sample_latent(seed)
-            with _stage(timings, "decode", cfg, width, height):
-                return session.decode(latent)
-        if {"sampling", "decode"} <= render_stages and getattr(session, "split_stages", True) and not isinstance(session, RenderStages):
-            raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement declared render stages")
-        return session.sample(seed)
 
+
+def _sample_reviewed_base(
+    cfg: WorkflowConfig,
+    plan: ExecutionPlan,
+    pipe: Any,
+    sample_base: Callable[[int], Tensor],
+    say: Callable[[str], None],
+    timings: dict[str, float],
+    width: int,
+    height: int,
+) -> tuple[Tensor, int, list[AnatomyVerdict]]:
+    """Sample the base image, resampling with retry seeds while the anatomy
+    gate (when planned) flags it. Returns the kept image, its seed, and every
+    verdict."""
     review = (
         cfg.resolve_anatomy_review()
         if any(gate.gate_id == "anatomy" for gate in plan.reviews)
@@ -1871,7 +2024,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     seed = cfg.seed
 
     for attempt in range(1, attempts + 1):
-        # Retries reuse the conditioning computed above: only the noise seed
+        # Retries reuse the prepared conditioning: only the noise seed
         # differs, so a rejected render costs one sampling pass, not a re-encode.
         seed = anatomy.retry_seed(cfg.seed, attempt - 1)
         suffix = f" (retry {attempt}/{attempts})" if attempt > 1 else ""
@@ -1880,7 +2033,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
             f"(seed {seed}){suffix}"
         )
         with _stage(timings, "base_sample", cfg, width, height):
-            base = _sample_base(seed)
+            base = sample_base(seed)
         if review is None:
             break
 
@@ -1902,150 +2055,99 @@ def _run_workflow(config: WorkflowConfig | None = None,
         if review.on_reject == "abort":
             raise AnatomyReviewRejected(verdicts)
         say(f"[2/8] anatomy review kept the last of {attempts} flagged attempts")
+    return base, seed, verdicts
 
-    cfg = replace(cfg, seed=seed)
-    stages["base"] = base
-    finishing_input = _run_dlss5(
-        cfg, base, stages, timings, say, width, height, position="before-upscale",
+
+def _run_tiled_redraw(
+    cfg: WorkflowConfig,
+    backend: Any,
+    pipe: Any,
+    session: Any,
+    finishing_rgb: Tensor,
+    say: Callable[[str], None],
+    timings: dict[str, float],
+    width: int,
+    height: int,
+) -> Tensor:
+    """Upscale and redraw the base in tiles, with the render's own conditioning
+    or, for another checkpoint or LoRA stack, an independent refine pass."""
+    bw, bh, _ = image_dimensions(finishing_rgb)
+    params = _tiled_redraw_params(cfg, bw, bh)
+    say(
+        f"[3/8] Tiled redraw x{cfg.tiled_redraw_upscale_by} "
+        f"(tiles {params.tile_width}x{params.tile_height}, {cfg.tiled_redraw_traversal}, "
+        f"seed {cfg.tiled_redraw_seed})"
     )
-
-    # Split off alpha channel before RGB-only finishing stages (tiled redraw,
-    # ColorMatch, upscalers, SeedVR2) and re-attach after resizing at the end.
-    base_alpha: Tensor | None = None
-    if finishing_input.ndim == 4 and finishing_input.shape[-1] == 4:
-        base_alpha = finishing_input[..., 3:4].detach().cpu()
-        finishing_rgb = finishing_input[..., :3].contiguous()
-    else:
-        finishing_rgb = finishing_input
-
-    if "tiled-redraw" in finish_ids:
-        bw, bh, _ = image_dimensions(finishing_rgb)
-        tile_w = tiled_redraw.calculate_tile_dimension(
-            bw,
-            cfg.tiled_redraw_upscale_by,
-            cfg.tiled_redraw_tile_padding,
+    with _stage(timings, "tiled_redraw", cfg, width, height):
+        upscale_model = _cached_upscale_model(
+            cfg.upscale_model_name, cfg.device, cfg.model_root
         )
-        tile_h = tiled_redraw.calculate_tile_dimension(
-            bh,
-            cfg.tiled_redraw_upscale_by,
-            cfg.tiled_redraw_tile_padding,
+        redraw_model = cfg.tiled_redraw_model_name
+        use_independent_refine = bool(
+            (redraw_model and redraw_model != cfg.dit_model_name)
+            or cfg.tiled_redraw_loras
         )
-        say(
-            f"[3/8] Tiled redraw x{cfg.tiled_redraw_upscale_by} "
-            f"(tiles {tile_w}x{tile_h}, {cfg.tiled_redraw_traversal}, "
-            f"seed {cfg.tiled_redraw_seed})"
-        )
-        with _stage(timings, "tiled_redraw", cfg, width, height):
-            upscale_model = _cached_upscale_model(
-                cfg.upscale_model_name, cfg.device, cfg.model_root
+        if use_independent_refine:
+            upscaled = _run_cross_model_redraw(
+                cfg,
+                finishing_rgb,
+                session.rendered_prompt,
+                upscale_model,
+                params,
+                width,
+                height,
             )
-            params = tiled_redraw.TiledRedrawParams(
-                upscale_by=cfg.tiled_redraw_upscale_by,
-                seed=cfg.tiled_redraw_seed,
-                steps=cfg.tiled_redraw_steps,
-                cfg=cfg.tiled_redraw_cfg,
-                sampler_name=cfg.tiled_redraw_sampler_name,
-                scheduler=cfg.tiled_redraw_scheduler,
-                denoise=cfg.tiled_redraw_denoise,
-                order=cfg.tiled_redraw_traversal,
-                tile_width=tile_w,
-                tile_height=tile_h,
-                mask_blur=cfg.tiled_redraw_mask_blur,
-                tile_padding=cfg.tiled_redraw_tile_padding,
-                force_uniform_tiles=cfg.tiled_redraw_force_uniform_tiles,
+        else:
+            if not isinstance(backend, RedrawBackend):
+                raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement tiled redraw")
+            upscaled = backend.redraw(
+                pipe,
+                RedrawRequest(
+                    image=finishing_rgb,
+                    conditioning=session.conditioning,
+                    negative=session.negative_conditioning,
+                    upscale_model=upscale_model,
+                    params=params,
+                    prompt=session.rendered_prompt,
+                    negative_guidance_strength=cfg.negative_guidance_strength,
+                    negative_guidance_steps=cfg.negative_guidance_steps,
+                    vae_degrid=cfg.vae_degrid,
+                    upscale_degrid=cfg.seedvr2.degrid,
+                ),
             )
-            redraw_model = cfg.tiled_redraw_model_name
-            use_independent_refine = bool(
-                (redraw_model and redraw_model != cfg.dit_model_name)
-                or cfg.tiled_redraw_loras
-            )
-            if use_independent_refine:
-                upscaled = _run_cross_model_redraw(
-                    cfg,
-                    finishing_rgb,
-                    rendered_prompt,
-                    upscale_model,
-                    params,
-                    width,
-                    height,
-                )
-            else:
-                if not isinstance(backend, RedrawBackend):
-                    raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement tiled redraw")
-                upscaled = backend.redraw(
-                    pipe,
-                    RedrawRequest(
-                        image=finishing_rgb,
-                        conditioning=cond,
-                        negative=negative_cond,
-                        upscale_model=upscale_model,
-                        params=params,
-                        prompt=rendered_prompt,
-                        negative_guidance_strength=cfg.negative_guidance_strength,
-                        negative_guidance_steps=cfg.negative_guidance_steps,
-                        vae_degrid=cfg.vae_degrid,
-                        upscale_degrid=cfg.seedvr2.degrid,
-                    ),
-                )
-            gc.collect()
-            torch.cuda.empty_cache()
-    else:
-        say("[3/8] Tiled redraw skipped")
-        upscaled = finishing_rgb
-    stages["tiled_redraw"] = upscaled
+        gc.collect()
+        torch.cuda.empty_cache()
+    return upscaled
 
-    if "color-match" in finish_ids:
-        say(f"[4/8] ColorMatch {cfg.color_match_method} @ {cfg.color_match_strength}")
-        with _stage(timings, "color_match", cfg, width, height):
-            matched = color_match.color_match(
-                finishing_rgb, upscaled, cfg.color_match_method, cfg.color_match_strength
-            )
-    else:
-        say("[4/8] ColorMatch skipped")
-        matched = upscaled
-    stages["color_match"] = matched
 
-    # Release temporary diffusion allocations; resident weights stay cached.
-    del pipe
-    gc.collect()
-    torch.cuda.empty_cache()
+def _split_alpha(image: Tensor) -> tuple[Tensor, Tensor | None]:
+    """RGB view of a BHWC image plus its alpha on the CPU, if it has one."""
+    if image.ndim == 4 and image.shape[-1] == 4:
+        return image[..., :3].contiguous(), image[..., 3:4].detach().cpu()
+    return image, None
 
-    if base_alpha is None and matched.ndim == 4 and matched.shape[-1] == 4:
-        base_alpha = matched[..., 3:4].detach().cpu()
-        matched_rgb = matched[..., :3].contiguous()
-    else:
-        matched_rgb = matched
 
-    final = _run_nondiffusion_enhancements(
-        cfg,
-        plan,
-        matched_rgb,
-        stages,
-        timings,
-        say,
-        width,
-        height,
-    )
-    if base_alpha is not None:
-        alpha = base_alpha.to(device=final.device, dtype=final.dtype)
-        if alpha.shape[1:3] != final.shape[1:3]:
-            alpha = image_ops.resize_bhwc(alpha, "lanczos", final.shape[2], final.shape[1])
-        final = torch.cat([final[..., :3], alpha.clamp(0.0, 1.0)], dim=-1)
+def _reattach_alpha(final: Tensor, alpha: Tensor) -> Tensor:
+    alpha = alpha.to(device=final.device, dtype=final.dtype)
+    if alpha.shape[1:3] != final.shape[1:3]:
+        alpha = image_ops.resize_bhwc(alpha, "lanczos", final.shape[2], final.shape[1])
+    return torch.cat([final[..., :3], alpha.clamp(0.0, 1.0)], dim=-1)
 
+
+def _images_to_cpu(
+    final: Tensor,
+    base: Tensor,
+    stages: dict[str, Tensor],
+) -> tuple[Tensor, Tensor, dict[str, Tensor]]:
+    """Copy result images to the CPU once each; stages often alias one tensor."""
     cpu_images = {}
     for img in (final, base, *stages.values()):
         if id(img) not in cpu_images:
             cpu_images[id(img)] = img.cpu()
-    final, base = cpu_images[id(final)], cpu_images[id(base)]
-    stages = {name: cpu_images[id(img)] for name, img in stages.items()}
-    out_w, out_h, _ = image_dimensions(final)
-    return _WorkflowOutput(
-        WorkflowResult(
-            image=final, base_image=base, prompt=prompt, width=out_w, height=out_h,
-            stages=stages, timings=timings, seed=seed,
-            anatomy_verdicts=verdicts,
-        ),
-        cfg, plan, reference_ids, edit_mask_id, rendered_prompt,
+    return (
+        cpu_images[id(final)],
+        cpu_images[id(base)],
+        {name: cpu_images[id(img)] for name, img in stages.items()},
     )
 
 
