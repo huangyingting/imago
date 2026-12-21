@@ -9,6 +9,7 @@ import {
   MAX_LORA_STRENGTH,
   MAX_PROMPT_LENGTH,
   type GenerationDraft,
+  INITIAL_OPTIONAL_STAGES,
 } from "../src/lib/generation";
 import type {
   ComposerOptions,
@@ -27,10 +28,12 @@ import {
 import { render, type RenderHarness } from "./harness";
 
 const ENHANCEMENT: EnhancementSettings = {
+  ...INITIAL_OPTIONAL_STAGES,
   preset: "seedvr2-blend",
   revision: 1,
   tiled_redraw: {
     enabled: false,
+    model: null,
     upscale_model: "4xNomosWebPhoto_RealPLKSR.pth",
     upscale_by: 2,
     steps: 2,
@@ -48,6 +51,7 @@ const ENHANCEMENT: EnhancementSettings = {
     max_resolution: 4096,
     color_correction: "lab",
     seed: 1234567892,
+    degrid: true,
   },
   blend: {
     enabled: true,
@@ -2303,7 +2307,7 @@ describe("Configuration sections", () => {
   it("localizes the compact DLSS placement selector", async () => {
     const defaults = structuredClone(DEFAULTS);
     defaults.enhancement!.dlss5 = {
-      enabled: true, position: "before-upscale", intensity: 0.5,
+      ...INITIAL_OPTIONAL_STAGES.dlss5, enabled: true, position: "before-upscale",
     };
     const harness = await mount(defaults, true, "zh-CN");
     expect(harness.container.querySelector("#dlss5-position")?.textContent).toContain("放大前");
@@ -2311,28 +2315,6 @@ describe("Configuration sections", () => {
     await openMenu(harness, "dlss5-position");
     await chooseOption(harness, "最后处理（默认）");
     expect(harness.container.querySelector("#dlss5-position")?.textContent).toContain("最后处理");
-    harness.unmount();
-  });
-
-  it("resets historical settings to bright natural without changing the pipeline", async () => {
-    const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
-    const defaults = structuredClone(DEFAULTS);
-    defaults.enhancement!.dlss5 = { enabled: true, intensity: 1 };
-    const harness = await mount(defaults);
-    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1");
-    expect(harness.container.querySelector<HTMLInputElement>("#dlss5-seed")?.value).toBe("generation");
-    await openMenu(harness, "dlss5-position");
-    await chooseOption(harness, "Before upscaling");
-    await harness.act(() => harness.container.querySelector<HTMLButtonElement>("#dlss5-bright-natural")?.click());
-    await promptAndSubmit(harness);
-    expect(submit.mock.calls[0]?.[0]?.enhancement).toMatchObject({
-      preset: "seedvr2-blend", seedvr2: { enabled: true }, blend: { enabled: true },
-      dlss5: {
-        position: "before-upscale",
-        enabled: true, intensity: 0.5, style: 0, tone: 1.5,
-        structure: 1, skin: -1, auto_mask: true, seed: 0,
-      },
-    });
     harness.unmount();
   });
 
@@ -2374,7 +2356,7 @@ describe("Configuration sections", () => {
         model_upscale: {
           enabled: true, model: "4xNomosWebPhoto_RealPLKSR.pth", resolution: 4096,
         },
-        dlss5: { enabled: false, intensity: 0.5 },
+        dlss5: { ...INITIAL_OPTIONAL_STAGES.dlss5 },
       },
     });
     const harness = await mount(defaults);

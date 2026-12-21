@@ -396,7 +396,7 @@ function enhancementFromSpec(
       : {}),
     tiled_redraw: {
       enabled: postprocess.tiledRedraw.enabled,
-      ...(postprocess.tiledRedraw.model ? { model: postprocess.tiledRedraw.model } : {}),
+      model: postprocess.tiledRedraw.model || null,
       ...(postprocess.tiledRedraw.loras && postprocess.tiledRedraw.loras.length > 0
         ? { loras: structuredClone(postprocess.tiledRedraw.loras) }
         : {}),

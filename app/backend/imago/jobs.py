@@ -2150,41 +2150,35 @@ class SubmittedJob:
                 request["draft"] = True
             if self.config_snapshot.get("promote_job_id"):
                 request["promote"] = self.config_snapshot["promote_job_id"]
-            cfg: WorkflowConfig | None = None
-            try:
-                cfg = _restore_config(self.config_snapshot)
-            except SubmittedJobSchemaError:
-                if self.state not in {"succeeded", "failed", "cancelled"}:
-                    raise
-            if cfg is not None:
-                base_width, base_height = cfg.resolve_size()
-                output_width, output_height = expected_output_dimensions(
-                    base_width,
-                    base_height,
-                    tiled_redraw_enabled=cfg.run_tiled_redraw,
-                    tiled_redraw_upscale_by=cfg.tiled_redraw_upscale_by,
-                    seedvr2_enabled=cfg.run_seedvr2,
-                    seedvr2_resolution=cfg.seedvr2.resolution,
-                    seedvr2_max_resolution=cfg.seedvr2.max_resolution,
-                    model_upscale_enabled=cfg.run_model_upscale,
-                    model_upscale_resolution=cfg.model_upscale_resolution,
-                )
-                plan = resolve_execution_plan(cfg)
-                response["program"] = {
-                    "version": PROGRAM_SCHEMA, "fingerprint": plan.fingerprint,
-                    "backend": plan.render.foundation.backend_id, "bundle": plan.render.foundation.bundle_id,
-                    "stages": [node.stage_id for node in plan.program_graph.ordered()],
-                }
-                response["effective"] = {
-                    "params": JobParameters.effective_json(cfg),
-                    "enhancement": JobEnhancement.from_config(cfg).as_json(),
-                    "output": {
-                        "subdir": self.output_subdir,
-                        "format": cfg.extension,
-                        "width": output_width,
-                        "height": output_height,
-                    },
-                }
+            cfg = _restore_config(self.config_snapshot)
+            base_width, base_height = cfg.resolve_size()
+            output_width, output_height = expected_output_dimensions(
+                base_width,
+                base_height,
+                tiled_redraw_enabled=cfg.run_tiled_redraw,
+                tiled_redraw_upscale_by=cfg.tiled_redraw_upscale_by,
+                seedvr2_enabled=cfg.run_seedvr2,
+                seedvr2_resolution=cfg.seedvr2.resolution,
+                seedvr2_max_resolution=cfg.seedvr2.max_resolution,
+                model_upscale_enabled=cfg.run_model_upscale,
+                model_upscale_resolution=cfg.model_upscale_resolution,
+            )
+            plan = resolve_execution_plan(cfg)
+            response["program"] = {
+                "version": PROGRAM_SCHEMA, "fingerprint": plan.fingerprint,
+                "backend": plan.render.foundation.backend_id, "bundle": plan.render.foundation.bundle_id,
+                "stages": [node.stage_id for node in plan.program_graph.ordered()],
+            }
+            response["effective"] = {
+                "params": JobParameters.effective_json(cfg),
+                "enhancement": JobEnhancement.from_config(cfg).as_json(),
+                "output": {
+                    "subdir": self.output_subdir,
+                    "format": cfg.extension,
+                    "width": output_width,
+                    "height": output_height,
+                },
+            }
         return response
 
     def render_config(self, base: WorkflowConfig) -> WorkflowConfig:
@@ -3356,30 +3350,20 @@ class SubmittedJobQueue:
         raw_parameters = request.get("params")
         parameters = JobParameters.from_json(raw_parameters)
         config_snapshot = request.get("config")
-        terminal_state = row["state"] in {"succeeded", "failed", "cancelled"}
         if request.get("enhancement") is not None:
-            if config_snapshot is not None:
-                try:
-                    base = _restore_config(config_snapshot)
-                except SubmittedJobSchemaError:
-                    if not terminal_state:
-                        raise
-                    base = WorkflowConfig()
-            else:
-                base = WorkflowConfig()
+            base = (
+                _restore_config(config_snapshot)
+                if config_snapshot is not None
+                else WorkflowConfig()
+            )
             enhancement = JobEnhancement.from_json(
                 request.get("enhancement"),
                 base,
             )
         elif config_snapshot is not None:
-            try:
-                enhancement = JobEnhancement.from_config(
-                    _restore_config(config_snapshot)
-                )
-            except SubmittedJobSchemaError:
-                if not terminal_state:
-                    raise
-                enhancement = None
+            enhancement = JobEnhancement.from_config(
+                _restore_config(config_snapshot)
+            )
         else:
             enhancement = None
         identity = JobIdentityReferences.from_json(request.get("identity"))
