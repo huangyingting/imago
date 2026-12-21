@@ -34,7 +34,6 @@ from .planning import (
     resolve_execution_plan,
 )
 from .profiles import (
-    DEFAULT_ENHANCEMENT_PRESET,
     enhancement_preset_names,
     get_enhancement_preset,
     resolve_enhancement_preset,

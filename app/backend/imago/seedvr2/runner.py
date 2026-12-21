@@ -23,7 +23,7 @@ from torchvision.transforms import Compose, Lambda, Normalize
 from ..models.vae import DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT, suppress_vae_nyquist_grid
 from .color_fix import apply_color_correction
 from .config import load_config
-from .infer import FP8_BACKENDS, VideoDiffusionInfer
+from .infer import FP8_BACKENDS as FP8_BACKENDS, VideoDiffusionInfer
 from .parallel import ensure_model_device, get_device
 from .seed import set_seed
 from .transforms.divisible_crop import DivisibleCrop
