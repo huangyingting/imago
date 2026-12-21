@@ -36,9 +36,9 @@ export default defineConfig({
           }
           return undefined;
         },
-        entryFileNames: "assets/[name]-[hash].js",
-        chunkFileNames: "assets/[name]-[hash].js",
-        assetFileNames: "assets/[name]-[hash][extname]",
+        entryFileNames: "assets/[name]-[hash:10].js",
+        chunkFileNames: "assets/[name]-[hash:10].js",
+        assetFileNames: "assets/[name]-[hash:10][extname]",
       },
     },
   },
