@@ -1096,3 +1096,44 @@ def test_qwen_image_decode_vae_degrids_rgb_only_without_touching_alpha():
     # Alpha channel untouched (still +/-0.015 around 0.5)
     assert (decoded[:, 4:-4, 4:-4, 3] - 0.5).abs().min().item() > 0.014
 
+
+
+def _pointwise_decode(latent):
+    """A VAE stand-in whose output depends only on each latent pixel."""
+    pixels = latent[:, :3].repeat_interleave(8, dim=-2).repeat_interleave(8, dim=-1)
+    return torch.tanh(pixels)
+
+
+def test_tiled_decode_matches_untiled_and_bounds_tile_size():
+    from imago.models import vae as vae_module
+
+    z = torch.randn(1, 16, 1, 300, 170)
+    seen = []
+
+    def decode(latent):
+        seen.append(tuple(latent.shape[-2:]))
+        return _pointwise_decode(latent)
+
+    tiled = vae_module.decode_tiled(decode, z, scale=8, tile=128, overlap=32)
+
+    torch.testing.assert_close(tiled, _pointwise_decode(z))
+    assert max(h for h, _ in seen) <= 128 and max(w for _, w in seen) <= 128
+    assert len(seen) > 1
+
+
+def test_krea_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatch):
+    from imago.models import vae as vae_module
+
+    pipeline = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
+    vae = RecordingVAE()
+    pipeline._vae = vae
+    calls = []
+    monkeypatch.setattr(vae_module, "free_device_memory", lambda _device: 1024)
+    monkeypatch.setattr(
+        vae_module, "decode_tiled",
+        lambda decode, latent, scale: calls.append(tuple(latent.shape)) or decode(latent),
+    )
+
+    pipeline.vae_decode(torch.zeros(2, 16, 4, 6), degrid=False)
+
+    assert calls == [(1, 16, 1, 4, 6)] * 2

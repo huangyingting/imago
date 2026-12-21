@@ -505,3 +505,43 @@ def test_batch_activation_estimate_charges_the_decode_peak_once():
     assert single == 2 * GIB + 2048 * 2048 * 1536
     assert six - single == 5 * 2048 * 2048 * 128
     assert batch_activation_bytes(1024, 1024, 4, base=3 * GIB, extra_per_image=2 * GIB) == 9 * GIB
+
+
+def test_z_image_decodes_pipeline_latents_per_image_without_vae_retiling():
+    """Pipeline latents are unscaled, decoded one image at a time with the
+    VAE's own tiling suspended, and mapped from [-1, 1] to BHWC [0, 1]."""
+    from types import SimpleNamespace
+
+    import torch
+
+    class VAE:
+        config = SimpleNamespace(scaling_factor=2.0, shift_factor=0.5)
+        dtype = torch.float32
+
+        def __init__(self):
+            self.use_tiling = True
+            self.calls = []
+
+        def disable_tiling(self):
+            self.use_tiling = False
+
+        def enable_tiling(self):
+            self.use_tiling = True
+
+        def decode(self, latent, return_dict):
+            self.calls.append((tuple(latent.shape), self.use_tiling))
+            pixels = latent[:, :3].repeat_interleave(8, dim=-2).repeat_interleave(8, dim=-1)
+            return (pixels.clamp(-1, 1),)
+
+    runtime = ZImageRuntime.__new__(ZImageRuntime)
+    runtime.models = SimpleNamespace(device="cpu")
+    runtime._vae = vae = VAE()
+    latents = torch.full((2, 16, 4, 6), 1.0)
+
+    images = runtime.decode_latents(latents)
+
+    assert images.shape == (2, 32, 48, 3)
+    # (1 / 2 + 0.5) = 1.0 in [-1, 1] -> 1.0 after mapping to [0, 1].
+    torch.testing.assert_close(images, torch.ones_like(images))
+    assert vae.calls == [((1, 16, 4, 6), False)] * 2
+    assert vae.use_tiling is True
