@@ -21,7 +21,6 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
 
-from .. import accel
 from ..int8 import (
     ConvRotInt8Linear,
     device_supports_int8,
@@ -522,8 +521,6 @@ class QwenImage21Transformer2DModel(nn.Module):
             if device_supports_int8_attention(param.device, dtype):
                 for block in self.transformer_blocks:
                     block.attn._use_int8_attention = True
-        for block in self.transformer_blocks:
-            block.forward_cached = accel.compile_module(block.forward_cached, dynamic=True)
         return converted
 
     def build_sequence(
