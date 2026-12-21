@@ -146,6 +146,41 @@ def load_checkpoint_state(path: str, dtype=None, device="cpu", preserve_float8=F
     return state
 
 
+#: Measured SeedVR2 VAE working set per 1088x1088 tile on H100 (41.8 GiB peak
+#: at 4 tiles vs 30.7 GiB at 2), rounded up; scales with tile area.
+VAE_TILE_WORKING_BYTES = 6 * 1024**3
+VAE_TILE_REFERENCE_PIXELS = 1088 * 1088
+#: Headroom left for allocator fragmentation and concurrent stages.
+VAE_TILE_RESERVE_BYTES = 4 * 1024**3
+#: Largest tile batch measured to help; bigger batches only add memory.
+VAE_MAX_TILE_BATCH = 4
+
+
+def adaptive_tile_batch_size(device: torch.device, tile_size: Tuple[int, int]) -> int:
+    """Largest power-of-two tile batch that fits in currently free VRAM.
+
+    Free memory, not total memory, decides: an 80 GB A100 holding the base
+    DiT may have less room than the same card running SeedVR2 alone.
+    """
+    if device.type != "cuda" or not torch.cuda.is_available():
+        return 1
+    try:
+        free, _total = torch.cuda.mem_get_info(device)
+        free += torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
+    except (AssertionError, RuntimeError):
+        return 1
+    per_tile = VAE_TILE_WORKING_BYTES * max(
+        1.0, tile_size[0] * tile_size[1] / VAE_TILE_REFERENCE_PIXELS,
+    )
+    batch = 1
+    while (
+        batch * 2 <= VAE_MAX_TILE_BATCH
+        and batch * 2 * per_tile + VAE_TILE_RESERVE_BYTES <= free
+    ):
+        batch *= 2
+    return batch
+
+
 class VideoDiffusionInfer():
     def __init__(self, config: DictConfig, device: str | torch.device | None = None):
         self.config = config
@@ -153,18 +188,44 @@ class VideoDiffusionInfer():
         #: ``((tile_h, tile_w), (overlap_h, overlap_w))`` for spatial VAE tiling
         #: ``None`` keeps whole-frame behaviour.
         self.vae_tiling: Optional[Tuple[Tuple[int, int], Tuple[int, int]]] = None
-        self.vae_tile_batch_size: int = 1
+        #: Tiles per VAE call; ``None`` sizes the batch from free VRAM.
+        self.vae_tile_batch_size: Optional[int] = 1
 
     def _tiling_kwargs(self) -> dict:
         if self.vae_tiling is None:
             return {}
         size, overlap = self.vae_tiling
+        batch = self.vae_tile_batch_size
+        if batch is None:
+            batch = adaptive_tile_batch_size(self.device, size)
         return {
             "tiled": True,
             "tile_size": size,
             "tile_overlap": overlap,
-            "tile_batch_size": self.vae_tile_batch_size,
+            "tile_batch_size": batch,
         }
+
+    def _run_tiled(self, call, tiling: dict):
+        """Run a tiled VAE call, halving the tile batch after a CUDA OOM.
+
+        The adaptive batch is sized from free memory, but A100s and H100s
+        share VRAM with other resident models, so a concurrent allocation can
+        still exhaust it; a smaller batch gives identical results.
+        """
+        while True:
+            try:
+                return call(**tiling)
+            except torch.cuda.OutOfMemoryError:
+                batch = int(tiling.get("tile_batch_size") or 1)
+                if batch <= 1:
+                    raise
+                tiling = {**tiling, "tile_batch_size": batch // 2}
+                self.clear_vae_temporal_caches()
+                torch.cuda.empty_cache()
+                get_logger(__name__).warning(
+                    "SeedVR2 VAE ran out of memory; retrying with %d tiles per batch",
+                    tiling["tile_batch_size"],
+                )
 
     def get_condition(self, latent: Tensor, latent_blur: Tensor, task: str) -> Tensor:
         t, h, w, c = latent.shape
@@ -500,11 +561,14 @@ class VideoDiffusionInfer():
                 vae_dtype = next(self.vae.parameters()).dtype
                 with torch.autocast(device.type, vae_dtype,
                                     enabled=vae_dtype != sample.dtype):
+                    encoded = self._run_tiled(
+                        lambda **kwargs: self.vae.encode(sample, **kwargs), tiling,
+                    )
                     if use_sample:
-                        latent = self.vae.encode(sample, **tiling).latent
+                        latent = encoded.latent
                     else:
                         # Deterministic vae encode, only used for i2v inference
-                        latent = self.vae.encode(sample, **tiling).posterior.mode().squeeze(2)
+                        latent = encoded.posterior.mode().squeeze(2)
                 latent = latent.unsqueeze(2) if latent.ndim == 4 else latent
                 latent = latent.movedim(1, -1)
                 latent = (latent - shift) * scale
@@ -546,7 +610,9 @@ class VideoDiffusionInfer():
                 latent = latent / scale + shift
                 latent = latent.movedim(-1, 1)
                 latent = latent.squeeze(2)
-                sample = self.vae.decode(latent, **tiling).sample
+                sample = self._run_tiled(
+                    lambda **kwargs: self.vae.decode(latent, **kwargs), tiling,
+                ).sample
                 if hasattr(self.vae, "postprocess"):
                     sample = self.vae.postprocess(sample)
                 samples.append(sample)

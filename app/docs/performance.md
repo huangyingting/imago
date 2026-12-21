@@ -162,6 +162,18 @@ baselines.
   outperforms cross-model tiled redraw + SeedVR2 in both speed and color/detail
   fidelity.
 
+### 5.3 SeedVR2 VAE tile batching adapts to free VRAM (`seedvr2/infer.py`)
+- At `2048² → 4096²` on H100 the SeedVR2 stage is `7.9 s`: VAE encode `1.73 s`,
+  DiT `2.49 s`, VAE decode `3.53 s`. The VAE, not the DiT, dominates.
+- Batching 4 tiles per VAE call instead of 2 cuts the stage to `7.56 s`
+  (`−4.3%`) with output parity at the run-to-run noise floor (`59.8 dB`), but
+  raises peak memory from `30.7` to `41.8 GiB` (~`5.6 GiB` per 1088² tile).
+- The tile batch is therefore sized at each encode/decode from **free** VRAM
+  (`adaptive_tile_batch_size`: 4/2/1 tiles, `4 GiB` reserve), not total VRAM:
+  an A100 that also holds the base DiT falls back to fewer tiles
+  automatically. A CUDA OOM halves the batch and retries, which gives
+  identical results. `vae_tile_batch_size` still pins a fixed value.
+
 ---
 
 ## 6. Empirically rejected anti-patterns (do not re-introduce)
@@ -173,6 +185,13 @@ baselines.
 | **Two-pass MOSS 4 MP base sampling** | Softer detail, slower than 2 MP + SeedVR2 | Coarse-to-fine latent upscaling blurs fine skin pores and fabrics compared to 2.0 MP native + `SeedVR2 + Blend`. |
 | **8-step MOSS DMD at `strength=1.0`** | Fast (~3 s) but blurry and flat | Full distillation strength discards fine textures; semi-distilled `12 steps @ 0.50` retains sharp realism. |
 | **SM80 `int8_attention` on H100 (SM90)** | Slower than native BF16 SDPA | Tuned specifically for Ampere/Ada; Hopper cuDNN WGMMA BF16 SDPA wins in both latency and precision. |
+| **Whole-block `torch.compile` of the SeedVR2 DiT** | >30 min of CPU-side retracing with the GPU idle; never finished | Blocks call the RoPE `lru_cache` (`get_axial_freqs`) and mutate a Python `Cache`, so Dynamo retraces endlessly. Compiling only the tensor submodules (`mlp`, norms) works but saves just `0.11 s` (`0.5%`) for ~`4 s` of cold compile — not worth it. |
+| **`torch.compile` of SeedVR2 VAE `ResnetBlock3D`s** | `7.56 s → 9.21 s` (**22% slower**), `148 s` cold compile | Inductor's conv3d + GroupNorm graphs lose to cuDNN eager kernels. |
+| **`channels_last_3d` SeedVR2 VAE** | `7.90 s → 10.84 s` (**37% slower**) | cuDNN's 3D convolutions are faster in the default NCDHW layout here. |
+| **2112 px SeedVR2 VAE tiles** (2×2 grid) | `8.73 s`, slower than 1088 px tiles; `45 dB` PSNR vs baseline | Larger tiles are slower per pixel and visibly change the output. |
+| **Raising SeedVR2 VAE `conv_max_mem` to 16 GiB** | `7.90 s → 7.86 s` (noise) | Convolutions are not split at the default 4 GiB budget for 1088² tiles. |
+| **Removing workflow `gc.collect()` / `empty_cache()`** | `18.71 s → 18.38 s` end to end (`−0.34 s`) but **+2.6 GiB** peak reserved | The earlier `1.2–2.0 s` estimate did not hold; the memory cost is the wrong trade on A100s that keep several models resident. |
+| **FlashAttention-3 for Krea 2 / SeedVR2** | Not installed: attention is `22%` of GPU time and already runs cuDNN's Hopper WGMMA flash kernel | FA3-class kernels are already in use on H100 (best case `~0.4–0.8 s`), and FA3 does not run on A100. |
 | **MOSS `register_forward_hook` LoRAs under `torch.compile`** | Partial-layer LoRA delta dropped from `4.51%` to `0.53%` | TorchDynamo drops Python forward hooks when layers differ in hook presence (e.g., LoRAs skipping layer 22). Always use `_AdaptedLinear` / native `self.adapters`. |
 
 ---
@@ -184,7 +203,7 @@ baselines.
 | Krea 2 BF16 (Moody V7.0) | `1024 × 1280`, 24 steps | `~9.9 s` | Compiled blocks + QKV/SwiGLU fusion |
 | Krea 2 INT8 ConvRot (Moody V8) | `1024 × 1280`, 24 steps | `~8.5 s` | 14.1 GB VRAM, fused W8A8 |
 | Krea 2 INT8 Tensorwise (V8 Premium) | `1024 × 1280`, 24 steps | `~7.6 s` | Native W8A8 (`convrot=False`) |
-| Krea 2 4K production (`SeedVR2 + Blend`) | `2048² → 4096²`, 8 steps | `~20.0 s` | `10.5 s` sample + `7.9 s` SeedVR2 + `0.9 s` blend |
+| Krea 2 4K production (`SeedVR2 + Blend`) | `2048² → 4096²`, 8 steps | `~18.7 s` | `9.9 s` sample + `7.6 s` SeedVR2 (adaptive 4-tile VAE) + `0.8 s` blend |
 | MOSS-Image FP8/INT8 universal | `1184 × 1760` (2 MP), 25 steps | `~11–13 s` | Compiled blocks + INT8 Qwen3.5-9B + prompt cache |
 | MOSS-Image Fast 12-step DMD | `1184 × 1760` (2 MP), 12 steps | `~4.5 s` | Internal DMD LoRA @ `0.50` + user LoRAs |
 | Qwen-Image-2.1 BF16 | `1024 × 1024`, 15 steps | `~4.8 s` | Compiled blocks + `PrefixKVCache` (1.18× vs eager) |
@@ -193,13 +212,18 @@ baselines.
 
 ## 8. High-value next optimization opportunities
 
-1. **Compile SeedVR2 DiT blocks:** SeedVR2 accounts for ~40% of 4K production
-   time (`7.9 s` p50); compiling its repeated blocks and trimming redundant
-   `torch.cuda.empty_cache()` calls in `workflow.py` is the largest remaining
-   end-to-end win (`~1.2–2.0 s/image`).
-2. **Hopper FlashAttention-3 / SageAttention:** Worth evaluating specifically
-   for SM90 long-sequence DiT blocks (`2048 × 2048` / `2.0 MP`).
-3. **Asynchronous image encoding & disk save:** Overlap JPEG/PNG/EXIF encoding
-   (`~0.34 s`) with the next queued job's prompt encoding.
-4. **Native pre-quantized FP8/INT8 loading for Qwen-Image-2.1:** Eliminates
+Measured on H100 for a production `2048² → 4096²` Krea 2 job (`18.7 s` warm):
+INT8 GEMMs take `48%` of GPU time, attention `22%` (already cuDNN Hopper
+flash), elementwise kernels `11%`, and VAE convolutions only `3%`; the GPU is
+busy `97%` of the time between jobs. Kernel-level tuning is close to
+exhausted, so the remaining levers change precision or work and need a visual
+quality review:
+
+1. **SeedVR2 FP8 DiT weights** (`seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16`):
+   halves DiT VRAM (`16.5 → 8.5 GB`), which matters most on A100s, and may
+   shorten the `2.5 s` DiT pass with native FP8 on H100.
+2. **Native pre-quantized FP8/INT8 loading for Qwen-Image-2.1:** Eliminates
    load-time dynamic quantization overhead and halves DiT VRAM.
+
+Asynchronous output encoding/saving is already in place (`OutputWriter`
+overlaps each save with the next render).

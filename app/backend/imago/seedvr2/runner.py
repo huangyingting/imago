@@ -68,6 +68,7 @@ class SeedVR2Config:
     #: 4:3 uses 12 tiles instead of 20 while keeping raised-cosine blending.
     vae_tile: int = 1088
     vae_tile_overlap: int = 64
+    #: Tiles per VAE call; ``None`` adapts to free VRAM (A100/H100 safe).
     vae_tile_batch_size: Optional[int] = None
 
     def config_path(self) -> Path:
@@ -132,18 +133,6 @@ def _vae_memory_limit(
     return limit
 
 
-def _default_tile_batch_size(device: torch.device) -> int:
-    """Batch same-shape VAE tiles on 40+ GiB GPUs (A100/H100)."""
-    if device.type == "cuda" and torch.cuda.is_available():
-        try:
-            total_bytes = torch.cuda.get_device_properties(device).total_memory
-        except (AssertionError, RuntimeError):
-            total_bytes = 0
-        if total_bytes >= 40 * (1024 ** 3):
-            return 2
-    return 1
-
-
 class SeedVR2Upscaler:
     """Loads the SeedVR2 DiT + VAE once and upscales images with it."""
 
@@ -159,10 +148,11 @@ class SeedVR2Upscaler:
 
     def _configure_runtime(self, runner: VideoDiffusionInfer) -> None:
         cfg = self.cfg
+        # ``None`` lets each encode/decode size the batch from free VRAM.
         tile_batch_size = (
             max(1, int(cfg.vae_tile_batch_size))
             if cfg.vae_tile_batch_size is not None
-            else _default_tile_batch_size(self.device)
+            else None
         )
         settings = (
             cfg.cfg_scale, cfg.cfg_rescale, cfg.sample_steps,
