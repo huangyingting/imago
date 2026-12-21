@@ -20,7 +20,6 @@ except ImportError:  # pragma: no cover - local service runtime is Linux
 
 
 COMMAND_SCHEMA_VERSION = 2
-LEGACY_COMMAND_SCHEMA_VERSION = 1
 COMMAND_STATUSES = frozenset(
     {
         "pending",
@@ -174,23 +173,14 @@ def _valid_command_id(command_id: Any) -> str:
 def validate_command_record(record: Any, source: str) -> Dict[str, Any]:
     if not isinstance(record, dict):
         raise CommandValidationError(f"{source} must contain a JSON object")
-    schema_version = record.get("schema_version")
-    if schema_version not in {
-        LEGACY_COMMAND_SCHEMA_VERSION,
-        COMMAND_SCHEMA_VERSION,
-    }:
+    if record.get("schema_version") != COMMAND_SCHEMA_VERSION:
         raise CommandValidationError(
-            f"{source}.schema_version must be "
-            f"{LEGACY_COMMAND_SCHEMA_VERSION} or {COMMAND_SCHEMA_VERSION}"
+            f"{source}.schema_version must be {COMMAND_SCHEMA_VERSION}"
         )
-    vm_resource_id = (
-        None
-        if schema_version == LEGACY_COMMAND_SCHEMA_VERSION
-        else _required_text(
-            record.get("vm_resource_id"),
-            f"{source}.vm_resource_id",
-            maximum_length=1024,
-        )
+    vm_resource_id = _required_text(
+        record.get("vm_resource_id"),
+        f"{source}.vm_resource_id",
+        maximum_length=1024,
     )
 
     status = record.get("status")
@@ -217,12 +207,8 @@ def validate_command_record(record: Any, source: str) -> Dict[str, Any]:
     )
     stdout = str(record.get("stdout") or "")
     stderr = str(record.get("stderr") or "")
-    stdout_truncated = record.get(
-        "stdout_truncated", len(stdout) > _MAX_OUTPUT_LENGTH
-    )
-    stderr_truncated = record.get(
-        "stderr_truncated", len(stderr) > _MAX_OUTPUT_LENGTH
-    )
+    stdout_truncated = record.get("stdout_truncated")
+    stderr_truncated = record.get("stderr_truncated")
     if not isinstance(stdout_truncated, bool) or not isinstance(
         stderr_truncated, bool
     ):
@@ -258,7 +244,7 @@ def validate_command_record(record: Any, source: str) -> Dict[str, Any]:
         )
 
     return {
-        "schema_version": schema_version,
+        "schema_version": COMMAND_SCHEMA_VERSION,
         "id": _valid_command_id(record.get("id")),
         "vm_name": _required_text(
             record.get("vm_name"), f"{source}.vm_name", maximum_length=200

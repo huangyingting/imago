@@ -1,4 +1,4 @@
-"""Normalize legacy and multi-service monitor configuration."""
+"""Service and VM identity helpers for monitor configuration."""
 from __future__ import annotations
 
 import re
@@ -34,37 +34,12 @@ def vm_state_key(vm_cfg: Dict[str, Any]) -> str:
     return f"azure:{azure_vm_resource_id(vm_cfg)}"
 
 
-def configured_services(
-    vm_cfg: Dict[str, Any],
-    global_cfg: Dict[str, Any],
-) -> list[Dict[str, Any]]:
-    configured = vm_cfg.get("services")
-    if configured is not None:
-        return configured
-    return [
-        {
-            "name": vm_cfg.get(
-                "service_name",
-                global_cfg.get("service_name", "imago"),
-            ),
-            "work_check": vm_cfg.get("work_check", {"type": "systemd_only"}),
-        }
-    ]
-
-
-def configured_service_names(
-    vm_cfg: Dict[str, Any],
-    global_cfg: Dict[str, Any],
-) -> list[str]:
-    return [
-        service["name"]
-        for service in configured_services(vm_cfg, global_cfg)
-    ]
+def configured_service_names(vm_cfg: Dict[str, Any]) -> list[str]:
+    return [service["name"] for service in vm_cfg["services"]]
 
 
 def monitored_services(
     vm_cfg: Dict[str, Any],
-    global_cfg: Dict[str, Any],
     overrides: Dict[str, bool] | None = None,
     service_set_managed: bool = False,
 ) -> list[Dict[str, Any]]:
@@ -72,7 +47,7 @@ def monitored_services(
     overrides = overrides or {}
     default_enabled = not service_set_managed and vm_cfg.get("monitor_service", True)
     services = [
-        service for service in configured_services(vm_cfg, global_cfg)
+        service for service in vm_cfg["services"]
         if overrides.get(canonical_service_name(service["name"]), default_enabled)
     ]
     known = {canonical_service_name(service["name"]) for service in services}

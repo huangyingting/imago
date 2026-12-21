@@ -17,7 +17,7 @@ from file_control_store import FileControlStore
 from function_app import management_list_vms
 from management import ManagementError, ManagementService
 from management_auth import LocalPermissions, authorize, function_roles
-from monitor import load_config, load_local_controls
+from monitor import load_config
 from service_config import vm_state_key
 from state_store import StateStore
 from test_management_api import valid_config
@@ -45,17 +45,6 @@ class ManagementContractTests(unittest.TestCase):
     def service(self):
         return ManagementService(self.config, self.store(), StateStore(self.config["global"]["state_file"]),
                                  owner="local", takes_effect="next poll")
-
-    def test_local_legacy_control_and_state_are_bound_before_listing(self):
-        legacy = {"mode": "suspended", "desired_power": None, "reason": "old",
-                  "generation": 4, "requested_at": "2026-12-19T00:00:00Z", "requested_by": "old"}
-        (self.root / "control.json").write_text(json.dumps({"schema_version": 1, "vms": {"vm-one": legacy}}))
-        (self.root / "state.json").write_text(json.dumps({"vm-one": {"recovery_lockout": True}}))
-        snapshot = load_local_controls(self.config)
-        self.assertEqual(snapshot["vm-one"]["generation"], 4)
-        self.assertNotIn("vm-one", json.loads((self.root / "control.json").read_text())["vms"])
-        self.assertEqual(self.service().list_vms()["vms"][0]["state"]["recovery_lockout"], True)
-        self.assertNotIn("vm-one", json.loads((self.root / "state.json").read_text()))
 
     def test_expected_generation_conflicts_but_identical_retry_is_idempotent(self):
         store = self.store()

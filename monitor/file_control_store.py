@@ -94,11 +94,6 @@ class FileControlStore(BlobControlStore):
             self._data = self._load()
             return super().all()
 
-    def bind_vm_key(self, legacy_key: str, stable_key: str) -> None:
-        with self._file_locked():
-            self._data = self._load()
-            super().bind_vm_key(legacy_key, stable_key)
-
     def set_vm_control(self, vm_name: str, **kwargs: Any) -> dict[str, Any]:
         with self._file_locked():
             self._data = self._load()
