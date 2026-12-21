@@ -389,6 +389,10 @@ export interface WorkflowOption {
   sampler?: string | null;
   scheduler?: string | null;
   fixed_steps?: boolean;
+  /** Accepted but not offered in the composer (legacy workflows). */
+  hidden?: boolean;
+  /** Canvas alignment this workflow requires, when stricter than the model's. */
+  multiple?: number | null;
 }
 
 export interface ModelComposerPolicy {

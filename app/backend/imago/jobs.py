@@ -519,6 +519,19 @@ def _apply_enhancement_values(
     )
 
 
+def _refine_defaults(model_root: str, model: object) -> Any:
+    """``RefineDefaults`` published by ``model``'s backend, if any."""
+    from .backends.registry import descriptor_for
+    from .bundles import BundleError, backend_for_model
+
+    if not isinstance(model, str):
+        return None
+    try:
+        return descriptor_for(backend_for_model(model_root, model)).refine_defaults
+    except (BundleError, ValueError):
+        return None
+
+
 @dataclass(frozen=True)
 class JobTiledRedraw:
     enabled: bool
@@ -810,6 +823,13 @@ class JobEnhancement:
         )
 
         current = cls.from_config(configured)
+        # A newly named refine model brings its own published refine presets
+        # for whatever the request leaves out.
+        redraw_defaults = (
+            _refine_defaults(base.model_root, tiled["model"])
+            if tiled.get("model") and tiled["model"] != current.tiled_redraw.model
+            else None
+        )
         normalized = cls(
             preset=preset,
             revision=revision,
@@ -922,28 +942,40 @@ class JobEnhancement:
                         tiled["steps"],
                         "enhancement.tiled_redraw.steps",
                     )
-                    if "steps" in tiled else current.tiled_redraw.steps
+                    if "steps" in tiled
+                    else redraw_defaults.steps
+                    if redraw_defaults is not None
+                    else current.tiled_redraw.steps
                 ),
                 sampler=(
                     _text(
                         tiled["sampler"],
                         "enhancement.tiled_redraw.sampler",
                     )
-                    if "sampler" in tiled else current.tiled_redraw.sampler
+                    if "sampler" in tiled
+                    else redraw_defaults.sampler
+                    if redraw_defaults is not None
+                    else current.tiled_redraw.sampler
                 ),
                 scheduler=(
                     _text(
                         tiled["scheduler"],
                         "enhancement.tiled_redraw.scheduler",
                     )
-                    if "scheduler" in tiled else current.tiled_redraw.scheduler
+                    if "scheduler" in tiled
+                    else redraw_defaults.scheduler
+                    if redraw_defaults is not None
+                    else current.tiled_redraw.scheduler
                 ),
                 denoise=(
                     _number(
                         tiled["denoise"],
                         "enhancement.tiled_redraw.denoise",
                     )
-                    if "denoise" in tiled else current.tiled_redraw.denoise
+                    if "denoise" in tiled
+                    else redraw_defaults.denoise
+                    if redraw_defaults is not None
+                    else current.tiled_redraw.denoise
                 ),
                 traversal=(
                     _text(

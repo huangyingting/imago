@@ -470,3 +470,25 @@ def test_moss_descriptor_owns_profiles_and_negative_prompt():
     assert not MOSS_IMAGE_DMD_DESCRIPTOR.local_finetunes
     assert MOSS_IMAGE_DMD_DESCRIPTOR.sampling_profile is None
     assert MOSS_IMAGE_DMD_DESCRIPTOR.default_negative_prompt == ""
+
+
+def test_named_refine_model_fills_its_published_refine_presets():
+    from imago.backends.descriptors import Z_IMAGE_DESCRIPTOR
+    from imago.jobs import JobEnhancement
+    from imago.workflow import WorkflowConfig
+
+    defaults = Z_IMAGE_DESCRIPTOR.refine_defaults
+    enhancement = JobEnhancement.from_json(
+        {"tiled_redraw": {"enabled": True, "model": "z_image/z-image-turbo__bf16.safetensors", "upscale_by": 1}},
+        WorkflowConfig(),
+    )
+    redraw = enhancement.tiled_redraw
+    assert (redraw.steps, redraw.denoise, redraw.sampler, redraw.scheduler) == (
+        defaults.steps, defaults.denoise, defaults.sampler, defaults.scheduler,
+    )
+    # Explicit values still win.
+    explicit = JobEnhancement.from_json(
+        {"tiled_redraw": {"enabled": True, "model": "z_image/z-image-turbo__bf16.safetensors", "steps": 4}},
+        WorkflowConfig(),
+    )
+    assert explicit.tiled_redraw.steps == 4

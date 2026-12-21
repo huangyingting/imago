@@ -75,7 +75,7 @@ def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
             allowed = ", ".join(MOSS_IMAGE_DESCRIPTOR.schedulers)
             raise ValueError(f"MOSS-Image-SFT scheduler must be one of: {allowed}")
     width, height = cfg.resolve_size()
-    multiple = 32 if cfg.moss_workflow == "two-pass" else 16
+    multiple = profile.canvas_multiple
     if width % multiple or height % multiple:
         raise ValueError(
             f"{profile.label} dimensions must be multiples of {multiple}"

@@ -81,7 +81,9 @@ describe("StudioGenerationSpec", () => {
     const standard = generationSpecFromForm({
       ...form, mossWorkflow: "standard", sampler: "euler", scheduler: "moss", steps: "50",
     });
-    expect(jobSubmissionFromGenerationSpec(standard).params?.moss_workflow).toBe("standard");
+    // Standard is the service's default for MOSS models; only explicit
+    // workflow choices travel.
+    expect(jobSubmissionFromGenerationSpec(standard).params).not.toHaveProperty("moss_workflow");
   });
 
   it.each(["before-upscale", "final"])("round-trips %s DLSS through jobs and named recipes", (position) => {

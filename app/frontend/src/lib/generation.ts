@@ -51,17 +51,15 @@ export const DEFAULT_COMPOSER_STEPS = 8;
 export const MAX_LORAS = 16;
 export const MAX_LORA_STRENGTH = 10;
 
-export function isMossModel(model: string): boolean {
-  return model === "moss_image_sft" || model.startsWith("moss_image/") || isMossDmdModel(model);
-}
 
-export function isMossDmdModel(model: string): boolean {
-  return model === "moss_image_sft_dmd";
-}
-
+/** UI capabilities read from the server's description of the selected
+ * model. Without one, every control stays available and the service, which
+ * owns all per-model presets, validates the submission. */
 export interface BackendCapabilities {
-  isMoss: boolean;
-  isMossDmd: boolean;
+  /** The backend accepts MOSS workflows (``moss_workflow``). */
+  usesMossWorkflow: boolean;
+  /** A distilled protocol: one fixed step count and no CFG. */
+  fixedProtocol: boolean;
   supportsRefine: boolean;
   supportsLoras: boolean;
   supportsCfg: boolean;
@@ -74,59 +72,64 @@ export interface BackendCapabilities {
   usesFullStepRange: boolean;
 }
 
-export function resolveBackendCapabilities(
-  model: string,
-  backend?: ModelBackend,
-): BackendCapabilities {
-  const isMoss = backend ? backend.family === "moss_image" : isMossModel(model);
-  const isMossDmd = backend
-    ? backend.family === "moss_image" && backend.variant === "dmd"
-    : isMossDmdModel(model);
+/** A distilled protocol: one fixed step count and no classifier-free guidance. */
+export function isFixedProtocol(backend: ModelBackend): boolean {
+  const fixed = backend.composer?.fixed_steps ?? backend.fixed_steps;
+  return Boolean(fixed) && !backend.guidance_modes.includes("cfg");
+}
+
+export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapabilities {
+  if (!backend) {
+    return {
+      usesMossWorkflow: false,
+      fixedProtocol: false,
+      supportsRefine: true,
+      supportsLoras: true,
+      supportsCfg: true,
+      supportsNegativeGuidance: true,
+      supportsAnatomyReview: true,
+      supportsDecodeVae: true,
+      supportsVaeDegrid: true,
+      supportsFast: true,
+      supportsExplore: true,
+      usesFullStepRange: true,
+    };
+  }
   return {
-    isMoss,
-    isMossDmd,
-    supportsRefine: backend ? backend.tasks.includes("refine") : !isMoss,
-    supportsLoras: backend ? backend.lora_formats.length > 0 : !isMoss,
-    supportsCfg: backend ? backend.guidance_modes.includes("cfg") : !isMossDmd,
-    supportsNegativeGuidance: backend
-      ? backend.guidance_modes.includes("krea2_negative")
-      : !isMoss,
-    supportsAnatomyReview: backend
-      ? backend.capabilities.includes("review.anatomy")
-      : !isMoss,
-    supportsDecodeVae: backend
-      ? backend.backend_params.includes("decode_vae")
-      : !isMoss,
-    supportsVaeDegrid: backend
-      ? backend.backend_params.includes("vae_degrid")
-      : !isMoss,
-    supportsFast: backend
-      ? backend.capabilities.includes("denoise.fast-4")
-      : !isMoss,
-    supportsExplore: backend
-      ? backend.capabilities.includes("denoise.explore-8")
-      : !isMoss,
-    usesFullStepRange: backend?.composer
+    usesMossWorkflow: backend.composer?.workflow_param === "moss_workflow",
+    fixedProtocol: isFixedProtocol(backend),
+    supportsRefine: backend.tasks.includes("refine"),
+    supportsLoras: backend.lora_formats.length > 0,
+    supportsCfg: backend.guidance_modes.includes("cfg"),
+    supportsNegativeGuidance: backend.guidance_modes.includes("krea2_negative"),
+    supportsAnatomyReview: backend.capabilities.includes("review.anatomy"),
+    supportsDecodeVae: backend.backend_params.includes("decode_vae"),
+    supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
+    supportsFast: backend.capabilities.includes("denoise.fast-4"),
+    supportsExplore: backend.capabilities.includes("denoise.explore-8"),
+    usesFullStepRange: backend.composer
       ? backend.composer.steps_max > MAX_COMPOSER_STEPS
-      : backend
-        ? !backend.capabilities.includes("denoise.fast-4")
-        : isMoss,
+      : !backend.capabilities.includes("denoise.fast-4"),
   };
 }
 
-export function clampSteps(value: number, model = "", backend?: ModelBackend, scheduler?: Scheduler, workflow: MossWorkflow = "standard"): number {
+/** A composer workflow preset, including hidden (legacy) ones. */
+export function composerWorkflow(backend: ModelBackend | undefined, workflowId: string | undefined) {
+  return backend?.composer?.workflows.find((item) => item.id === workflowId);
+}
+
+/** Clamp steps to the selected model's published range. Without a server
+ * description only the global bound applies. */
+export function clampSteps(value: number, backend?: ModelBackend, workflow: string = "standard"): number {
   const policy = backend?.composer;
-  const option = policy?.workflows.find((item) => item.id === workflow);
+  const option = composerWorkflow(backend, workflow);
   if (option?.fixed_steps && option.steps != null) return option.steps;
-  if (!backend && workflow === "two-pass") return 25;
-  const fixed = policy ? policy.fixed_steps : backend ? backend.fixed_steps : isMossDmdModel(model) ? 8 : undefined;
+  const fixed = policy ? policy.fixed_steps : backend?.fixed_steps;
   if (fixed != null) return fixed;
-  const fullRange = policy ? policy.steps_max > MAX_COMPOSER_STEPS : backend
-    ? !backend.capabilities.includes("denoise.fast-4")
-    : isMossModel(model) || scheduler === "moss";
   if (!Number.isFinite(value)) {
-    return option?.steps ?? backend?.default_steps ?? (fullRange ? 25 : DEFAULT_COMPOSER_STEPS);
+    return option?.steps ?? backend?.default_steps ?? DEFAULT_COMPOSER_STEPS;
   }
+  const fullRange = resolveBackendCapabilities(backend).usesFullStepRange;
   return Math.min(
     policy?.steps_max ?? (fullRange ? MAX_STEPS : MAX_COMPOSER_STEPS),
     Math.max(policy?.steps_min ?? (fullRange ? 1 : MIN_COMPOSER_STEPS), Math.round(value)),
@@ -865,28 +868,11 @@ export function generationRemixFromMetadata(
     values.model = model;
   }
   const metadataPlan = isRecord(data.execution_plan) ? data.execution_plan : null;
-  const metadataRender = isRecord(metadataPlan?.render) ? metadataPlan.render : null;
-  const metadataFoundation = isRecord(metadataRender?.foundation) ? metadataRender.foundation : null;
-  const metadataBackend = typeof metadataFoundation?.backend === "string"
-    ? metadataFoundation.backend
-    : typeof metadataFoundation?.backend_id === "string"
-      ? metadataFoundation.backend_id
-      : null;
-  const usesFullStepMetadata = metadataBackend !== null
-    ? metadataBackend !== "krea2"
-    : isMossModel(model ?? "") || base?.scheduler === "moss" || values.mossWorkflow === "two-pass" || values.mossWorkflow === "fast" || /moss|z_image/i.test(model ?? "");
-
+  // Recorded values are restored verbatim; the composer re-applies the
+  // selected model's published presets once the model list is loaded.
   const steps = compatibleInteger(base?.steps, 1, MAX_STEPS);
   if (steps !== null) {
-    values.steps = String(
-      usesFullStepMetadata
-        ? steps
-        : clampSteps(
-            steps, model ?? "", undefined,
-            base?.scheduler === "moss" ? "moss" : undefined,
-            values.mossWorkflow,
-          ),
-    );
+    values.steps = String(steps);
   }
   const seed = compatibleSeed(base?.seed);
   if (seed !== null) {
@@ -907,13 +893,7 @@ export function generationRemixFromMetadata(
   }
 
   const decodeVae = compatibleModel(models?.decode_vae);
-  if (
-    decodeVae !== null &&
-    (
-      !usesFullStepMetadata ||
-      (decodeVae.toLowerCase().startsWith("flux2-vae") && decodeVae.toLowerCase().endsWith(".safetensors"))
-    )
-  ) {
+  if (decodeVae !== null) {
     values.decodeVae = decodeVae;
   }
   if (typeof base?.vae_degrid === "boolean") {
@@ -1416,24 +1396,13 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     values.model = model;
   }
   const scheduler = requested?.scheduler ?? effective?.scheduler;
-  const usesFullStepJob = job.program?.backend !== undefined
-    ? job.program.backend !== "krea2"
-    : isMossModel(model ?? "") || scheduler === "moss" || values.mossWorkflow === "two-pass" || values.mossWorkflow === "fast" || /moss|z_image/i.test(model ?? "");
   const steps = compatibleInteger(
     requested?.steps ?? effective?.steps,
     1,
     MAX_STEPS,
   );
   if (steps !== null) {
-    values.steps = String(
-      usesFullStepJob
-        ? steps
-        : clampSteps(
-            steps, model ?? "", undefined,
-            scheduler === "moss" ? "moss" : undefined,
-            values.mossWorkflow,
-          ),
-    );
+    values.steps = String(steps);
   }
   const seed = compatibleSeed(requested?.seed ?? effective?.seed);
   if (seed !== null) {
@@ -1453,13 +1422,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const decodeVae = compatibleModel(
     requested?.decode_vae ?? effective?.decode_vae,
   );
-  if (
-    decodeVae !== null &&
-    (
-      !usesFullStepJob ||
-      (decodeVae.toLowerCase().startsWith("flux2-vae") && decodeVae.toLowerCase().endsWith(".safetensors"))
-    )
-  ) {
+  if (decodeVae !== null) {
     values.decodeVae = decodeVae;
   }
   const vaeDegrid = requested?.vae_degrid ?? effective?.vae_degrid;
@@ -2203,12 +2166,9 @@ export function validateGenerationForm(
   locale: Locale = "en-US",
   context: GenerationValidationContext = {},
 ): GenerationValidation {
-  const moss = context.backend
-    ? context.backend.family === "moss_image"
-    : isMossModel(values.model) || values.mossWorkflow === "two-pass" || values.mossWorkflow === "fast";
-  const dmd = context.backend
-    ? context.backend.family === "moss_image" && context.backend.variant === "dmd"
-    : isMossDmdModel(values.model);
+  // Every family rule below reads descriptor fields; ``backend`` is the
+  // service's description, or a name-based stand-in before it loads.
+  const backend = context.backend;
   const errors: GenerationErrors = {};
   const prompt = values.prompt.trim();
   const params: NonNullable<JobSubmission["params"]> = {};
@@ -2223,13 +2183,14 @@ export function validateGenerationForm(
   params.performance_mode = values.performanceMode;
   params.acceleration_mode = values.accelerationMode;
   params.variation_mode = values.variationMode;
-  const twoPass = values.mossWorkflow === "two-pass";
-  const fastMoss = values.mossWorkflow === "fast";
-  const policy = context.backend?.composer;
-  const workflowOption = policy?.workflows.find((item) => item.id === (values.workflow ?? values.mossWorkflow));
+  const policy = backend?.composer;
+  const workflowOption = composerWorkflow(backend, values.workflow ?? values.mossWorkflow);
+  const acceptsMossWorkflow = policy?.workflow_param === "moss_workflow";
   if (policy?.workflow_param === "workflow" && values.workflow) params.workflow = values.workflow;
-  else if (moss && !dmd) params.moss_workflow = values.mossWorkflow;
-  if ((twoPass || fastMoss) && (!moss || dmd)) errors.mossWorkflow = "MOSS two-pass requires a MOSS SFT model.";
+  else if (acceptsMossWorkflow) params.moss_workflow = values.mossWorkflow;
+  if ((values.mossWorkflow === "two-pass" || values.mossWorkflow === "fast") && !acceptsMossWorkflow) {
+    errors.mossWorkflow = "MOSS two-pass requires a MOSS SFT model.";
+  }
   if (policy?.workflow_param === "workflow" && values.workflow && !workflowOption) errors.mossWorkflow = "Choose a supported workflow.";
   if (
     values.performanceMode === "fast" &&
@@ -2284,10 +2245,12 @@ export function validateGenerationForm(
     );
     if (steps !== null) {
       const fixedWorkflowSteps = workflowOption?.fixed_steps ? workflowOption.steps : undefined;
+      // Ranges are published per model; without a description only the
+      // global bound applies and the service validates the rest.
       const minimumSteps = fixedWorkflowSteps ?? (policy ? policy.fixed_steps ?? (values.performanceMode === "fast" ? 4 : policy.steps_min) :
-        twoPass ? 25 : context.backend?.fixed_steps ?? (dmd ? 8 : moss ? 1 : values.performanceMode === "fast" ? 4 : MIN_COMPOSER_STEPS));
+        backend?.fixed_steps ?? 1);
       const maximumSteps = fixedWorkflowSteps ?? (policy ? policy.fixed_steps ?? policy.steps_max :
-        twoPass ? 25 : context.backend?.fixed_steps ?? (dmd ? 8 : moss ? MAX_STEPS : MAX_COMPOSER_STEPS));
+        backend?.fixed_steps ?? MAX_STEPS);
       if (steps < minimumSteps || steps > maximumSteps) {
         errors.steps =
           `Steps must be between ${minimumSteps} and ` +
@@ -2341,10 +2304,8 @@ export function validateGenerationForm(
   }
   const decodeVae = values.decodeVae?.trim() ?? "";
   if (decodeVae) {
-    if (context.backend && !context.backend.backend_params.includes("decode_vae")) {
-      errors.decodeVae = `${context.backend.display_name} does not support a separate decode VAE.`;
-    } else if (moss && !decodeVae.toLowerCase().includes("flux2")) {
-      errors.decodeVae = "MOSS-Image-SFT uses a FLUX.2 VAE.";
+    if (backend && !backend.backend_params.includes("decode_vae")) {
+      errors.decodeVae = `${backend.display_name} does not support a separate decode VAE.`;
     } else if (
       decodeVae.length > 255 ||
       decodeVae === "." ||
@@ -2354,24 +2315,22 @@ export function validateGenerationForm(
     ) {
       errors.decodeVae = "Use a checkpoint ID or filename, not a path.";
     } else if (
-      context.backend?.decode_vaes &&
-      context.backend.decode_vaes.length > 0 &&
-      !context.backend.decode_vaes.includes(decodeVae)
+      // The service lists the decode VAEs compatible with this model.
+      backend?.decode_vaes &&
+      !backend.decode_vaes.includes(decodeVae)
     ) {
-      errors.decodeVae = `${context.backend.display_name} does not support this decode VAE.`;
+      errors.decodeVae = `${backend.display_name} does not support this decode VAE.`;
     } else {
       params.decode_vae = decodeVae;
     }
   }
-  const vaeDegridSupported = context.backend
-    ? context.backend.backend_params.includes("vae_degrid")
-    : !moss;
-  if (vaeDegridSupported) {
+  if (backend ? backend.backend_params.includes("vae_degrid") : true) {
     params.vae_degrid = values.vaeDegrid;
   }
-  if (dmd) {
-    const protocol = "MOSS DMD requires 8 steps and CFG 1, without negative prompts.";
-    if (Number(values.steps) !== 8) errors.steps = protocol;
+  if (backend && isFixedProtocol(backend)) {
+    const fixedSteps = backend.composer?.fixed_steps ?? backend.fixed_steps;
+    const protocol = `${backend.display_name} requires ${fixedSteps} steps and CFG 1, without negative prompts.`;
+    if (Number(values.steps) !== fixedSteps) errors.steps = protocol;
     if (Number(values.cfg) !== 1) errors.cfg = protocol;
     if (values.negativePrompt.trim()) errors.negativePrompt = protocol;
   }
@@ -2764,55 +2723,26 @@ export function validateGenerationForm(
     errors.outputFormat = "Choose PNG, JPEG, or WebP.";
   }
   const enhancement = validateEnhancement(values, errors);
-  if (moss) {
-    const unsupported = "MOSS-Image-SFT does not support Krea-only features.";
-    const mossSupportsLoras = context.backend
-      ? context.backend.lora_formats.length > 0
-      : !isMossDmdModel(values.model);
-    const mossSupportsRedraw = context.backend
-      ? context.backend.capabilities.includes("finish.tiled-redraw")
-      : !dmd;
-    const expectedSampler = twoPass ? "er_sde" : context.backend?.default_sampler ?? (dmd ? "euler" : "er_sde");
-    const expectedScheduler = twoPass ? "simple" : context.backend?.default_scheduler ?? (dmd ? "moss" : "beta");
-    const allowedSamplers = !twoPass && context.backend?.samplers.length
-      ? context.backend.samplers
-      : dmd ? ["euler"] : twoPass ? ["er_sde"] : ["er_sde", "euler"];
-    const allowedSchedulers = !twoPass && context.backend?.schedulers.length
-      ? context.backend.schedulers
-      : dmd ? ["moss"] : twoPass ? ["simple"] : ["beta", "simple", "moss"];
-    if (values.performanceMode !== "standard") errors.performanceMode = unsupported;
-    if (values.variationMode !== "stable") errors.variationMode = unsupported;
-    if (!allowedSamplers.includes(values.sampler)) errors.sampler = unsupported;
-    if (!allowedSchedulers.includes(values.scheduler)) errors.scheduler = unsupported;
-    if (!mossSupportsLoras && values.loras.some((entry) => entry.strength !== 0)) errors.loras = unsupported;
-    if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim() && !mossSupportsRedraw) errors.tiledRedrawEnabled = unsupported;
-    if (values.anatomyReview) errors.anatomyReview = unsupported;
-    if (Number(values.negativeGuidanceStrength) !== 0) errors.negativeGuidanceStrength = unsupported;
-    if (values.visualRelayMode !== "off") errors.visualRelayMode = unsupported;
-    if (context.identityEnabled) errors.identity = unsupported;
-    if (context.structureControlReference) errors.structureControl = unsupported;
-    if (context.styleReferenceEnabled) errors.styleReference = unsupported;
-    const multiple = context.backend?.resolution.multiple ?? (twoPass ? 32 : 16);
-    if (Number(values.width) % multiple || Number(values.height) % multiple) {
-      errors.dimensions = `MOSS-Image-SFT dimensions must be multiples of ${multiple}.`;
-    }
-  } else if (context.backend && context.backend.family !== "krea2") {
-    const b = context.backend;
+  if (backend) {
+    const b = backend;
     const unsupported = `${b.display_name} does not support this feature.`;
+    // A fixed workflow pins its own sampler and scheduler.
+    const samplers = workflowOption?.fixed_steps && workflowOption.sampler ? [workflowOption.sampler] : b.samplers;
+    const schedulers = workflowOption?.fixed_steps && workflowOption.scheduler ? [workflowOption.scheduler] : b.schedulers;
     if (values.performanceMode !== "standard" && !b.capabilities.includes("denoise.fast-4")) {
       errors.performanceMode = unsupported;
     }
     if (values.variationMode !== "stable" && !b.capabilities.includes("denoise.explore-8")) {
       errors.variationMode = unsupported;
     }
-    if (b.samplers.length > 0 && !b.samplers.includes(values.sampler)) {
+    if (samplers.length > 0 && !samplers.includes(values.sampler)) {
       errors.sampler = unsupported;
     }
-    if (b.schedulers.length > 0 && !b.schedulers.includes(values.scheduler)) {
+    if (schedulers.length > 0 && !schedulers.includes(values.scheduler)) {
       errors.scheduler = unsupported;
     }
     if (!b.guidance_modes.includes("cfg") && Number(values.cfg) !== 1) {
-      errors.cfg = `${b.display_name} requires CFG 1.`;
+      errors.cfg ??= `${b.display_name} requires CFG 1.`;
     }
     if (b.lora_formats.length === 0 && values.loras.some((entry) => entry.strength !== 0)) {
       errors.loras = unsupported;
@@ -2838,7 +2768,7 @@ export function validateGenerationForm(
     if (context.styleReferenceEnabled && !b.tasks.includes("style_reference")) {
       errors.styleReference = unsupported;
     }
-    const multiple = b.resolution.multiple;
+    const multiple = workflowOption?.multiple ?? b.resolution.multiple;
     const usingSourceCanvas = Boolean(values.editMode && values.editUseSourceSize);
     if (!usingSourceCanvas && multiple > 1 && (Number(values.width) % multiple || Number(values.height) % multiple)) {
       errors.dimensions = `${b.display_name} dimensions must be multiples of ${multiple}.`;

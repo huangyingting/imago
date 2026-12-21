@@ -8,6 +8,7 @@ import {
   INITIAL_GENERATION_FORM,
   type GenerationFormValues,
 } from "../src/lib/generation";
+import { KREA2_MODEL, MOSS_MODEL, QWEN_MODEL, backendFor } from "./backendFixtures";
 
 describe("studioFormReducer", () => {
   it("hydrates defaults without losing rapid draft edits", () => {
@@ -78,5 +79,43 @@ describe("studioFormReducer", () => {
 
     expect(updated.values.loras).toEqual(updated.overrides.loras);
     expect(synced.overrides).toEqual(synced.values);
+  });
+});
+
+describe("hydration applies the service's per-model presets", () => {
+  it("starts a remixed model from its published presets and range", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const qwen = backendFor(QWEN_MODEL);
+    const moss = backendFor(MOSS_MODEL);
+    const defaults = { ...INITIAL_GENERATION_FORM, model: KREA2_MODEL, steps: "8", cfg: "1" };
+    const modelBackends = { [KREA2_MODEL]: krea, [QWEN_MODEL]: qwen, [MOSS_MODEL]: moss };
+
+    // A remix that only names Qwen gets Qwen's published sampling presets.
+    const qwenState = studioFormReducer(
+      initialStudioFormState({ model: QWEN_MODEL }),
+      { type: "hydrate-defaults", values: defaults, modelBackends },
+    );
+    expect(qwenState.values).toMatchObject({
+      model: QWEN_MODEL,
+      steps: String(qwen.default_steps),
+      cfg: String(qwen.default_cfg),
+      sampler: qwen.default_sampler,
+      scheduler: qwen.default_scheduler,
+    });
+
+    // Recorded steps are clamped to the model's range; incompatible decoders drop.
+    const kreaState = studioFormReducer(
+      initialStudioFormState({ model: KREA2_MODEL, steps: "50", decodeVae: "flux2-vae__bf16.safetensors" }),
+      { type: "hydrate-defaults", values: defaults, modelBackends },
+    );
+    expect(kreaState.values.steps).toBe("12");
+    expect(kreaState.values.decodeVae).toBe("");
+
+    // Explicit remixed values win over presets.
+    const mossState = studioFormReducer(
+      initialStudioFormState({ model: MOSS_MODEL, steps: "50", sampler: "euler" }),
+      { type: "hydrate-defaults", values: defaults, modelBackends },
+    );
+    expect(mossState.values).toMatchObject({ steps: "50", sampler: "euler", scheduler: moss.default_scheduler });
   });
 });
