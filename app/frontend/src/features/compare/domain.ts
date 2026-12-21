@@ -17,6 +17,12 @@ import type {
 } from "../../types/api";
 import { REVIEW_HARD_FAILURE_DEFECTS } from "./components/ReviewPanel";
 
+/** A request to open one comparison run, e.g. from a job notification. */
+export interface ComparisonFocus {
+  runId: string;
+  token: number;
+}
+
 export const ACTIVE_POLL_MS = 2_500;
 export const PREVIEW_DELAY_MS = 80;
 const SELECTED_COMPARISON_STORAGE_KEY = "imago-studio:selected-comparison";

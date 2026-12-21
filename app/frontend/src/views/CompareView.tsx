@@ -1,27 +1,19 @@
 import {
   CircleAlert,
-  Copy,
   Download,
   Ellipsis,
   GitCompareArrows,
   LayoutTemplate,
   LoaderCircle,
-  Minus,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
   Play,
-  Plus,
-  RefreshCw,
   RotateCcw,
-  Search,
-  Settings2,
   SlidersHorizontal,
   Trash2,
-  X,
 } from "lucide-react";
 import {
-  type KeyboardEvent as ReactKeyboardEvent,
   memo,
   useCallback,
   useEffect,
@@ -29,57 +21,40 @@ import {
   useRef,
   useState,
 } from "react";
-import { Modal } from "../components/Modal";
-import { Select } from "../components/Select";
+
 import { Tooltip } from "../components/Tooltip";
-import { ConfigurationEditor } from "../features/compare/components/ConfigurationEditor";
+
 import { FullscreenResult } from "../features/compare/components/FullscreenResult";
-import { HelpTip } from "../features/compare/components/HelpTip";
+
 import { ResultGrid } from "../features/compare/components/ResultGrid";
 import { ReviewPanel } from "../features/compare/components/ReviewPanel";
 import { ReviewSummaryLine } from "../features/compare/components/ReviewSummaryLine";
 import {
-  ACTIVE_POLL_MS,
   type AdditionalConfigurationDraft,
   type ComparisonLoraDraft,
   type ComparisonPlannerMode,
   PREVIEW_DELAY_MS,
   type SelectedComparisonResult,
-  categoryLabel,
   comparisonSearchText,
   comparisonWarningMessage,
-  configurationBadge,
   configurationLabel,
-  coverageAxisLabel,
   differenceVariableLabel,
   emptyReview,
-  formatRunDate,
-  formatStrength,
-  localizedPurpose,
-  persistComparisonId,
-  promptLabel,
-  promptPeopleLabel,
   protocolLabel,
   readStoredComparisonId,
   requiredConcepts,
   runConfigurations,
-  runSummary,
   stateLabel,
-  targetLabel,
-  templateDescription,
   visibleComparisonWarnings,
 } from "../features/compare/domain";
 import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
-import { ApiError, api, errorMessage } from "../lib/api";
+import { api, errorMessage } from "../lib/api";
 import { fileName } from "../lib/format";
-import { SAMPLERS } from "../lib/generation";
-import { isEditableTarget } from "../lib/keyboard";
+
 import type {
-  ComparisonCase,
   ComparisonExportFormat,
-  ComparisonLoraTarget,
   ComparisonOptions,
   ComparisonPlan,
   ComparisonPrompt,
@@ -87,18 +62,26 @@ import type {
   ComparisonRun,
   ComparisonRunSummary,
   ComparisonSamplingProfile,
-  ComparisonSubmission,
   ComparisonSuite,
   ComparisonSweepMode,
-  ComparisonVariant,
   Sampler,
   Scheduler,
 } from "../types/api";
+import { useComparisonRunActions } from "../features/compare/hooks/useComparisonRunActions";
+import { useApplyRunSettings } from "../features/compare/hooks/useApplyRunSettings";
+import { useComparisonConfigurations } from "../features/compare/hooks/useComparisonConfigurations";
+import { useComparisonDraft } from "../features/compare/hooks/useComparisonDraft";
+import { useComparisonNavigation } from "../features/compare/hooks/useComparisonNavigation";
 
-export interface ComparisonFocus {
-  runId: string;
-  token: number;
-}
+import type { ComparisonFocus } from "../features/compare/domain";
+import { SweepPlanner } from "../features/compare/components/SweepPlanner";
+import { SuitePlanner } from "../features/compare/components/SuitePlanner";
+import { ComparisonRunDialogs } from "../features/compare/components/ComparisonRunDialogs";
+import { ComparisonPreviewPanel } from "../features/compare/components/ComparisonPreviewPanel";
+import { ComparisonHistory } from "../features/compare/components/ComparisonHistory";
+import { ComparisonAdvancedSettings } from "../features/compare/components/ComparisonAdvancedSettings";
+
+export type { ComparisonFocus };
 
 interface CompareViewProps {
   onNotify: (input: NotificationInput) => void;
@@ -219,263 +202,51 @@ function CompareViewComponent({
     restoreSidebarFocusRef.current = restoreFocus;
     setSidebarOpen(false);
   }, []);
-  const handleSidebarKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLElement>) => {
-      if (
-        event.key !== "Escape"
-        || event.defaultPrevented
-        || isEditableTarget(event.target)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      closeSidebar(true);
-    },
-    [closeSidebar],
-  );
-  const handleSidebarTabKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-      let next: "new" | "recent" | null = null;
-      if (event.key === "Home") next = "new";
-      if (event.key === "End") next = "recent";
-      if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-        next = sidebarTab === "new" ? "recent" : "new";
-      }
-      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-        next = sidebarTab === "new" ? "recent" : "new";
-      }
-      if (!next) return;
-      event.preventDefault();
-      setSidebarTab(next);
-      window.requestAnimationFrame(() => {
-        document.getElementById(`comparison-tab-${next}`)?.focus({
-          preventScroll: true,
-        });
-      });
-    },
-    [sidebarTab],
-  );
-
-  const selectRun = useCallback((id: string | null) => {
-    const currentId = selectedRunIdRef.current;
-    if (currentId !== id) {
-      if (
-        currentId
-        && reviewDirtyRef.current
-        && reviewRef.current?.run_id === currentId
-      ) {
-        reviewDraftsRef.current.set(currentId, reviewRef.current);
-      }
-      const draft = id ? reviewDraftsRef.current.get(id) ?? null : null;
-      setLoadError(null);
-      setRunMenuOpen(false);
-      setRunAction(null);
-      reviewRef.current = draft;
-      reviewDirtyRef.current = draft !== null;
-      setReview(draft);
-      setReviewDirty(draft !== null);
-      setReviewError(null);
-    }
-    selectedRunIdRef.current = id;
-    setSelectedRunId(id);
-    persistComparisonId(id);
-  }, []);
-
-  useEffect(() => {
-    if (
-      sidebarOpen
-      || selectedResult
-      || !restoreSidebarFocusRef.current
-    ) {
-      return;
-    }
-    restoreSidebarFocusRef.current = false;
-    sidebarToggleRef.current?.focus({ preventScroll: true });
-  }, [selectedResult, sidebarOpen]);
-
-  useEffect(() => {
-    if (!focus) return;
-    selectRun(focus.runId);
-    setSelectedResult(null);
-    closeSidebar(true);
-    onFocusHandled?.(focus.token);
-  }, [closeSidebar, focus, onFocusHandled, selectRun]);
-
-  const loadIndex = useCallback(
-    async (signal?: AbortSignal) => {
-      const response = await api.comparisons(signal);
-      setOptions(response.options);
-      setRuns(response.runs);
-      const current = selectedRunIdRef.current;
-      selectRun(
-        current && response.runs.some((item) => item.id === current)
-          ? current
-          : (response.runs[0]?.id ?? null),
-      );
-      setLoadError(null);
-      return response;
-    },
-    [selectRun],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    loadIndex(controller.signal)
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          setLoadError(errorMessage(error, locale));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [loadIndex, locale]);
-
-  useEffect(() => {
-    if (!options) return;
-    const preferred = options.models.includes(baseModel)
-      ? baseModel
-      : options.default_model;
-    const resolvedBase = options.models.includes(preferred)
-      ? preferred
-      : (options.models[0] ?? "");
-    setBaseModel(resolvedBase);
-    setTargetModel((current) =>
-      options.models.includes(current)
-        ? current
-        : (
-          options.models.find((model) => model !== resolvedBase)
-          ?? resolvedBase
-        ),
-    );
-    setAdditionalConfigurations((current) =>
-      current.map((configuration) => ({
-        ...configuration,
-        model: options.models.includes(configuration.model)
-          ? configuration.model
-          : resolvedBase,
-      }))
-    );
-    setTemplateId((current) =>
-      options.templates.some((template) => template.id === current)
-        ? current
-        : (options.templates[0]?.id ?? "")
-    );
-    setSweepScenarioId((current) =>
-      options.scenarios.some((scenario) => scenario.id === current)
-        ? current
-        : (options.scenarios[0]?.id ?? "")
-    );
-    setSweepLoraId((current) =>
-      options.loras.some(
-        (target) =>
-          target.id === current && target.evaluation.status !== "invalid",
-      )
-        ? current
-        : (
-          options.loras.find(
-            (target) => target.evaluation.status !== "invalid",
-          )?.id ?? ""
-        )
-    );
-  }, [baseModel, options]);
-
-  useEffect(() => {
-    setSuiteSeedBatches((current) =>
-      Math.min(maxSuiteSeedBatches, Math.max(1, current)) as 1 | 2 | 3 | 4
-    );
-  }, [maxSuiteSeedBatches]);
-
-  useEffect(() => {
-    if (!selectedRunId) {
-      setRun(null);
-      return;
-    }
-    setRun((current) =>
-      current?.id === selectedRunId ? current : null
-    );
-    let timer: number | undefined;
-    let stopped = false;
-    let controller = new AbortController();
-    const refresh = async () => {
-      try {
-        const response = await api.comparison(
-          selectedRunId,
-          controller.signal,
-        );
-        if (stopped) return;
-        const detailedRun = response.run;
-        setRun((current) => {
-          const heldReview = (
-            reviewRef.current?.run_id === detailedRun.id
-            && reviewRef.current.revision
-              > (detailedRun.review?.revision ?? -1)
-          )
-            ? reviewRef.current
-            : null;
-          const heldSummary = (
-            current?.id === detailedRun.id
-            && (current.review_summary?.revision ?? -1)
-              > (detailedRun.review_summary?.revision ?? -1)
-          )
-            ? current.review_summary
-            : null;
-          return heldReview || heldSummary
-            ? {
-                ...detailedRun,
-                review: heldReview ?? detailedRun.review,
-                review_summary: heldSummary ?? detailedRun.review_summary,
-              }
-            : detailedRun;
-        });
-        setLoadError(null);
-        setRuns((current) => {
-          let summary = runSummary(detailedRun);
-          const retained = current.find((item) => item.id === summary.id);
-          if (
-            retained?.review_summary
-            && retained.review_summary.revision
-              > (summary.review_summary?.revision ?? -1)
-          ) {
-            summary = {
-              ...summary,
-              review_summary: retained.review_summary,
-            };
-          }
-          return current.some((item) => item.id === summary.id)
-            ? current.map((item) =>
-                item.id === summary.id ? summary : item
-              )
-            : [summary, ...current];
-        });
-        if (
-          detailedRun.progress.state === "queued"
-          || detailedRun.progress.state === "running"
-        ) {
-          timer = window.setTimeout(() => {
-            controller = new AbortController();
-            void refresh();
-          }, ACTIVE_POLL_MS);
-        }
-      } catch (error) {
-        if (!controller.signal.aborted && !stopped) {
-          setLoadError(errorMessage(error, locale));
-          timer = window.setTimeout(() => {
-            controller = new AbortController();
-            void refresh();
-          }, ACTIVE_POLL_MS);
-        }
-      }
-    };
-    void refresh();
-    return () => {
-      stopped = true;
-      controller.abort();
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, [detailRefreshVersion, locale, selectedRunId]);
+  const {
+    handleSidebarKeyDown,
+    handleSidebarTabKeyDown,
+    loadIndex,
+    selectRun,
+  } = useComparisonNavigation({
+    baseModel,
+    closeSidebar,
+    detailRefreshVersion,
+    focus,
+    locale,
+    maxSuiteSeedBatches,
+    onFocusHandled,
+    options,
+    restoreSidebarFocusRef,
+    reviewDirtyRef,
+    reviewDraftsRef,
+    reviewRef,
+    selectedResult,
+    selectedRunId,
+    selectedRunIdRef,
+    setAdditionalConfigurations,
+    setBaseModel,
+    setLoadError,
+    setLoading,
+    setOptions,
+    setReview,
+    setReviewDirty,
+    setReviewError,
+    setRun,
+    setRunAction,
+    setRunMenuOpen,
+    setRuns,
+    setSelectedResult,
+    setSelectedRunId,
+    setSidebarTab,
+    setSuiteSeedBatches,
+    setSweepLoraId,
+    setSweepScenarioId,
+    setTargetModel,
+    setTemplateId,
+    sidebarOpen,
+    sidebarTab,
+    sidebarToggleRef,
+  });
 
   useEffect(() => {
     if (!run || reviewDirty) return;
@@ -677,123 +448,17 @@ function CompareViewComponent({
     model: string,
     loras: ComparisonLoraDraft[],
   ) => JSON.stringify([model, loras]);
-  const suiteConfigurations = useMemo(
-    () => [
-      {
-        key: "baseline",
-        model: baseModel,
-        loras: baseLoras,
-      },
-      ...(includeTargetConfiguration
-        ? [{
-            key: "candidate",
-            model: targetModel,
-            loras: targetLoras,
-          }]
-        : []),
-      ...additionalConfigurations,
-    ],
-    [
-      additionalConfigurations,
-      baseLoras,
-      baseModel,
-      includeTargetConfiguration,
-      targetLoras,
-      targetModel,
-    ],
-  );
-  const configurationSignatures = suiteConfigurations.map(
-    (configuration) =>
-      configurationSignature(configuration.model, configuration.loras),
-  );
-  const configurationsDiffer =
-    new Set(configurationSignatures).size === configurationSignatures.length;
-
-  const draft = useMemo<ComparisonSubmission | null>(() => {
-    if (
-      !options
-      || !baseModel
-      || (sensitiveRequired && !sensitiveOptIn)
-    ) {
-      return null;
-    }
-    const renderSettings = {
-      sampling_profile:
-        kind === "suite" ? samplingProfile : ("canonical" as const),
-      width: size,
-      height: size,
-      include_sensitive: includeSensitive,
-      ...(overrideSampling ? { sampler, scheduler, steps } : {}),
-    };
-    if (kind === "suite") {
-      if (
-        !templateId
-        || !configurationsDiffer
-        || suiteConfigurations.some((configuration) => !configuration.model)
-      ) {
-        return null;
-      }
-      const suiteSettings = {
-        ...renderSettings,
-        kind,
-        protocol,
-        seed_batches: suiteSeedBatches,
-        ...(strictAttribution ? { strict_attribution: true } : {}),
-        template_id: templateId,
-      };
-      return {
-        ...suiteSettings,
-        configurations: suiteConfigurations.map((configuration) => ({
-          model: configuration.model,
-          loras: configuration.loras,
-        })),
-      };
-    }
-    if (
-      !sweepTarget
-      || baseLoras.some((selection) => selection.id === sweepTarget.id)
-      || (sweepPromptMode === "builtin"
-        ? !sweepScenario
-        : !sweepPrompt.trim())
-    ) {
-      return null;
-    }
-    if (
-      sweepMode === "trigger-isolation"
-      && !sweepTarget.trigger_words.includes(triggerWord)
-    ) {
-      return null;
-    }
-    const sweepCommon = {
-      ...renderSettings,
-      kind,
-      base_model: baseModel,
-      base_loras: baseLoras,
-      sweep_lora: sweepTarget.id,
-      ...(sweepPromptMode === "builtin"
-        ? { scenario_ids: [sweepScenario!.id] }
-        : { prompt: sweepPrompt.trim() }),
-      seed_batches: sweepBatches,
-    };
-    return sweepMode === "trigger-isolation"
-      ? {
-          ...sweepCommon,
-          sweep_mode: "trigger-isolation",
-          trigger_strength: triggerStrength,
-          trigger_word: triggerWord,
-        }
-      : {
-          ...sweepCommon,
-          sweep_mode: "strength",
-          strength_start: sweepStart,
-          strength_end: sweepEnd,
-          strength_step: sweepStep,
-        };
-  }, [
+  const {
+    configurationsDiffer,
+    draft,
+    draftKey,
+  } = useComparisonDraft({
+    additionalConfigurations,
     baseLoras,
     baseModel,
-    configurationsDiffer,
+    configurationSignature,
     includeSensitive,
+    includeTargetConfiguration,
     kind,
     options,
     overrideSampling,
@@ -806,27 +471,22 @@ function CompareViewComponent({
     size,
     steps,
     strictAttribution,
-    suiteConfigurations,
     suiteSeedBatches,
     sweepBatches,
     sweepEnd,
+    sweepMode,
     sweepPrompt,
     sweepPromptMode,
     sweepScenario,
-    sweepMode,
     sweepStart,
     sweepStep,
     sweepTarget,
-    triggerStrength,
-    triggerWord,
     targetLoras,
     targetModel,
     templateId,
-  ]);
-  const draftKey = useMemo(
-    () => draft ? JSON.stringify(draft) : null,
-    [draft],
-  );
+    triggerStrength,
+    triggerWord,
+  });
   const filteredRuns = useMemo(() => {
     const terms = historyQuery
       .trim()
@@ -872,264 +532,82 @@ function CompareViewComponent({
     };
   }, [draft, draftKey, locale]);
 
-  const selectBaseModel = (value: string) => {
-    setBaseModel(value);
-  };
+  const {
+    addSuiteConfiguration,
+    copyBaseLoras,
+    currentSelectedResult,
+    openResult,
+    removeLastSuiteConfiguration,
+    removeTargetConfiguration,
+    selectBaseModel,
+    selectKind,
+    updateAdditionalConfiguration,
+  } = useComparisonConfigurations({
+    additionalConfigurations,
+    baseLoras,
+    baseModel,
+    includeTargetConfiguration,
+    kind,
+    maxConfigurations,
+    nextConfigurationKeyRef,
+    run,
+    selectedResult,
+    setAdditionalConfigurations,
+    setBaseModel,
+    setIncludeTargetConfiguration,
+    setKind,
+    setSamplingProfile,
+    setSelectedResult,
+    setSensitiveOptIn,
+    setTargetLoras,
+    setTargetModel,
+    suiteConfigurationCount,
+  });
 
-  const copyBaseLoras = () =>
-    baseLoras.map((selection) => ({ ...selection }));
-
-  const addSuiteConfiguration = () => {
-    if (suiteConfigurationCount >= maxConfigurations) return;
-    if (!includeTargetConfiguration) {
-      setTargetModel(baseModel);
-      setTargetLoras(copyBaseLoras());
-      setIncludeTargetConfiguration(true);
-      return;
-    }
-    setAdditionalConfigurations((current) => [
-      ...current,
-      {
-        key: `configuration-${nextConfigurationKeyRef.current++}`,
-        model: baseModel,
-        loras: copyBaseLoras(),
-      },
-    ]);
-  };
-
-  const removeTargetConfiguration = () => {
-    const [next, ...remaining] = additionalConfigurations;
-    if (next) {
-      setTargetModel(next.model);
-      setTargetLoras(next.loras);
-      setAdditionalConfigurations(remaining);
-      return;
-    }
-    setIncludeTargetConfiguration(false);
-  };
-
-  const removeLastSuiteConfiguration = () => {
-    if (additionalConfigurations.length > 0) {
-      setAdditionalConfigurations((current) => current.slice(0, -1));
-      return;
-    }
-    if (includeTargetConfiguration) {
-      setIncludeTargetConfiguration(false);
-    }
-  };
-
-  const updateAdditionalConfiguration = (
-    index: number,
-    update: (
-      configuration: AdditionalConfigurationDraft,
-    ) => AdditionalConfigurationDraft,
-  ) => {
-    setAdditionalConfigurations((current) =>
-      current.map((configuration, configurationIndex) =>
-        configurationIndex === index
-          ? update(configuration)
-          : configuration
-      )
-    );
-  };
-
-  const selectKind = (value: ComparisonPlannerMode) => {
-    if (value === kind) return;
-    setKind(value);
-    setSensitiveOptIn(false);
-    if (value === "sweep") {
-      setSamplingProfile("canonical");
-    }
-  };
-
-  const openResult = useCallback((
-    variant: ComparisonVariant,
-    item: ComparisonCase,
-    caseIndex: number,
-    variantIndex: number,
-  ) => {
-    setSelectedResult({ variant, item, caseIndex, variantIndex });
-  }, []);
-  const availableResults = useMemo(
-    () =>
-      run?.cases.flatMap((item, caseIndex) =>
-        item.variants.flatMap((variant, variantIndex) =>
-          variant.image
-            ? [{ variant, item, caseIndex, variantIndex }]
-            : [],
-        ),
-      ) ?? [],
-    [run],
-  );
-  const selectedResultIndex = selectedResult
-    ? availableResults.findIndex(
-        ({ item, variant }) =>
-          item.id === selectedResult.item.id
-          && variant.id === selectedResult.variant.id,
-      )
-    : -1;
-  const currentSelectedResult =
-    selectedResultIndex >= 0
-      ? availableResults[selectedResultIndex]
-      : selectedResult;
-
-  const useRunSettings = () => {
-    if (!run || !options) return;
-    const storedConfigurations =
-      run.kind === "suite" ? runConfigurations(run) : [];
-    if (
-      !options.models.includes(run.base_model)
-      || storedConfigurations.some(
-        (configuration) => !options.models.includes(configuration.model),
-      )
-    ) {
-      onNotify({
-        tone: "error",
-        title: t("One or more models are no longer installed."),
-      });
-      return;
-    }
-    const resolveLoras = (
-      selections: ComparisonRun["target_loras"],
-    ): ComparisonLoraDraft[] | null => {
-      const resolved = selections.map((selection) => ({
-        selection,
-        target: options.loras.find(
-          (target) =>
-            target.id === selection.id
-            && target.evaluation.status !== "invalid",
-        ),
-      }));
-      if (resolved.some(({ target }) => !target)) return null;
-      return resolved.map(({ selection, target }) => ({
-        id: selection.id,
-        strength: selection.strengths?.[0]
-          ?? target!.default_strength,
-      }));
-    };
-    const resolvedBaseLoras = resolveLoras(run.base_loras);
-    if (!resolvedBaseLoras) {
-      onNotify({
-        tone: "error",
-        title: t("One or more LoRAs are no longer installed."),
-      });
-      return;
-    }
-    if (run.kind === "sweep") {
-      const sweep = run.sweep;
-      const target = sweep
-        ? options.loras.find(
-          (item) =>
-            item.id === sweep.lora_id
-            && item.evaluation.status !== "invalid",
-        )
-        : null;
-      if (!sweep || !target) {
-        onNotify({
-          tone: "error",
-          title: t("One or more LoRAs are no longer installed."),
-        });
-        return;
-      }
-      setKind("sweep");
-      setStrictAttribution(false);
-      setBaseLoras(resolvedBaseLoras);
-      lastSweepTargetRef.current = target.id;
-      lastPromptTargetRef.current = target.id;
-      setSweepLoraId(target.id);
-      setSweepBatches(sweep.seed_batches);
-      const restoredTrigger = sweep.trigger_word
-        && target.trigger_words.includes(sweep.trigger_word)
-        ? sweep.trigger_word
-        : (target.trigger_words[0] ?? "");
-      setSweepMode(
-        sweep.mode === "trigger-isolation" && restoredTrigger
-          ? "trigger-isolation"
-          : "strength",
-      );
-      setSweepStart(sweep.strength_start ?? target.recommended_min_strength);
-      setSweepEnd(sweep.strength_end ?? target.recommended_max_strength);
-      setSweepStep(sweep.strength_step ?? target.strength_step);
-      setTriggerStrength(sweep.trigger_strength ?? target.default_strength);
-      setTriggerWord(restoredTrigger);
-      if (sweep.prompt_source === "scenario" && sweep.scenario_id) {
-        setSweepPromptMode("builtin");
-        setSweepScenarioId(sweep.scenario_id);
-      } else {
-        setSweepPromptMode("custom");
-        setSweepPrompt(sweep.prompt ?? "");
-      }
-    } else {
-      if (!storedConfigurations.length) {
-        onNotify({
-          tone: "error",
-          title: t("One or more models are no longer installed."),
-        });
-        return;
-      }
-      const restoredConfigurations = storedConfigurations.map(
-        (configuration) => ({
-          configuration,
-          loras: resolveLoras(configuration.loras),
-        }),
-      );
-      if (
-        restoredConfigurations.some(({ loras }) => !loras)
-        || !run.template_id
-        || !options.templates.some(
-          (template) => template.id === run.template_id,
-        )
-      ) {
-        onNotify({
-          tone: "error",
-          title: t("This comparison template is no longer available."),
-        });
-        return;
-      }
-      setKind("suite");
-      setTemplateId(run.template_id);
-      setStrictAttribution(Boolean(run.strict_attribution));
-      setSuiteSeedBatches(
-        Math.min(
-          maxSuiteSeedBatches,
-          Math.max(1, run.seed_batches ?? 1),
-        ) as 1 | 2 | 3 | 4,
-      );
-      const [restoredBase, restoredTarget, ...restoredAdditional] =
-        restoredConfigurations;
-      setBaseModel(restoredBase!.configuration.model);
-      setBaseLoras(restoredBase!.loras!);
-      setIncludeTargetConfiguration(Boolean(restoredTarget));
-      if (restoredTarget) {
-        setTargetModel(restoredTarget.configuration.model);
-        setTargetLoras(restoredTarget.loras!);
-      }
-      setAdditionalConfigurations(
-        restoredAdditional.map(({ configuration, loras }, index) => ({
-          key: `restored-${nextConfigurationKeyRef.current++}-${index}`,
-          model: configuration.model,
-          loras: loras!,
-        })),
-      );
-    }
-    if (run.kind === "sweep") setBaseModel(run.base_model);
-    setProtocol(run.protocol ?? run.suite);
-    setSamplingProfile(run.sampling_profile);
-    setSize(run.width === 2048 && run.height === 2048 ? 2048 : 1024);
-    setSteps(run.steps);
-    const firstCase = run.cases[0];
-    if (run.sampling_profile === "canonical" && firstCase) {
-      setSampler(firstCase.sampler);
-      setScheduler(firstCase.scheduler);
-      setOverrideSampling(true);
-    } else {
-      setOverrideSampling(false);
-    }
-    setSensitiveOptIn(run.include_sensitive);
-    setRunMenuOpen(false);
-    setSidebarTab("new");
-    setSidebarOpen(true);
-  };
+  const {
+    useRunSettings,
+  } = useApplyRunSettings({
+    lastPromptTargetRef,
+    lastSweepTargetRef,
+    maxSuiteSeedBatches,
+    nextConfigurationKeyRef,
+    onNotify,
+    options,
+    run,
+    setAdditionalConfigurations,
+    setBaseLoras,
+    setBaseModel,
+    setIncludeTargetConfiguration,
+    setKind,
+    setOverrideSampling,
+    setProtocol,
+    setRunMenuOpen,
+    setSampler,
+    setSamplingProfile,
+    setScheduler,
+    setSensitiveOptIn,
+    setSidebarOpen,
+    setSidebarTab,
+    setSize,
+    setSteps,
+    setStrictAttribution,
+    setSuiteSeedBatches,
+    setSweepBatches,
+    setSweepEnd,
+    setSweepLoraId,
+    setSweepMode,
+    setSweepPrompt,
+    setSweepPromptMode,
+    setSweepScenarioId,
+    setSweepStart,
+    setSweepStep,
+    setTargetLoras,
+    setTargetModel,
+    setTemplateId,
+    setTriggerStrength,
+    setTriggerWord,
+    t,
+  });
 
   const openRenameRun = () => {
     if (!run) return;
@@ -1139,342 +617,93 @@ function CompareViewComponent({
     setRunAction("rename");
   };
 
-  const renameRun = async () => {
-    if (!run || !runName.trim()) return;
-    setRunBusy(true);
-    setRunActionError(null);
-    try {
-      const response = await api.renameComparison(run.id, runName.trim());
-      setRun(response.run);
-      setRuns((current) =>
-        current.map((item) =>
-          item.id === response.run.id ? runSummary(response.run) : item
-        )
-      );
-      setRunAction(null);
-      onNotify({
-        tone: "success",
-        title: t("Comparison renamed"),
-      });
-    } catch (error) {
-      setRunActionError(errorMessage(error, locale));
-    } finally {
-      setRunBusy(false);
-    }
-  };
-
-  const deleteRun = async () => {
-    if (!run) return;
-    setRunBusy(true);
-    setRunActionError(null);
-    try {
-      await api.deleteComparison(run.id);
-      const remaining = runs.filter((item) => item.id !== run.id);
-      reviewDraftsRef.current.delete(run.id);
-      reviewRef.current = null;
-      reviewDirtyRef.current = false;
-      setReview(null);
-      setReviewDirty(false);
-      setRuns(remaining);
-      setRun(null);
-      selectRun(remaining[0]?.id ?? null);
-      setRunAction(null);
-      onNotify({
-        tone: "success",
-        title: t("Comparison deleted"),
-      });
-    } catch (error) {
-      setRunActionError(errorMessage(error, locale));
-    } finally {
-      setRunBusy(false);
-    }
-  };
-
-  const refreshIndex = async () => {
-    setRefreshing(true);
-    try {
-      await loadIndex();
-    } catch (error) {
-      setLoadError(errorMessage(error, locale));
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const retryLoad = () => {
-    if (selectedRunId) {
-      setLoadError(null);
-      setDetailRefreshVersion((version) => version + 1);
-      return;
-    }
-    void refreshIndex();
-  };
-
-  const submit = async () => {
-    if (
-      !draft
-      || !draftKey
-      || previewDraftKey !== draftKey
-      || !preview?.fingerprint
-    ) {
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const response = await api.createComparison({
-        ...draft,
-        preview_fingerprint: preview.fingerprint,
-      });
-      setRun(response.run);
-      selectRun(response.run.id);
-      setRuns((current) => [
-        runSummary(response.run),
-        ...current.filter((item) => item.id !== response.run.id),
-      ]);
-      closeSidebar(true);
-      onNotify({
-        key: `comparison:${response.run.id}`,
-        priority: -1,
-        tone: "success",
-        title: t("Comparison queued"),
-      });
-    } catch (error) {
-      onNotify({
-        tone: "error",
-        title: t("Could not queue comparison"),
-        description: errorMessage(error, locale),
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const changeReview = (next: ComparisonReview) => {
-    reviewRef.current = next;
-    reviewDirtyRef.current = true;
-    setReview(next);
-    setReviewDirty(true);
-    setReviewError(null);
-  };
-
-  const saveReview = async () => {
-    if (!displayedRun || !review || reviewSaving) return;
-    const savedRunId = displayedRun.id;
-    setReviewSaving(true);
-    setReviewError(null);
-    try {
-      const response = await api.saveComparisonReview(savedRunId, {
-        expected_revision: review.revision,
-        blind: review.blind,
-        cases: review.cases,
-        overall: review.overall,
-        notes: review.notes,
-      });
-      reviewDraftsRef.current.delete(savedRunId);
-      if (selectedRunIdRef.current === savedRunId) {
-        reviewRef.current = response.review;
-        reviewDirtyRef.current = false;
-        setReview(response.review);
-        setReviewDirty(false);
-      }
-      setRun((current) =>
-        current?.id === savedRunId
-          ? {
-              ...current,
-              review: response.review,
-              review_summary: response.review_summary,
-            }
-          : current
-      );
-      setRuns((current) =>
-        current.map((item) =>
-          item.id === savedRunId
-            ? {
-                ...item,
-                review_summary: response.review_summary,
-              }
-            : item
-        )
-      );
-      onNotify({ tone: "success", title: t("Review saved") });
-    } catch (error) {
-      if (selectedRunIdRef.current === savedRunId) {
-        if (error instanceof ApiError && error.status === 409) {
-          setReviewError(t("This review changed elsewhere. Reload the run before saving again."));
-        } else {
-          setReviewError(errorMessage(error, locale));
-        }
-      } else {
-        onNotify({
-          tone: "error",
-          title: t("Could not save review"),
-          description: errorMessage(error, locale),
-        });
-      }
-    } finally {
-      setReviewSaving(false);
-    }
-  };
-
-  const downloadExport = async (format: ComparisonExportFormat) => {
-    if (!displayedRun || exporting) return;
-    setExporting(format);
-    try {
-      const blob = await api.exportComparison(displayedRun.id, format);
-      const href = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.download = `${displayedRun.name.replace(/[^\p{L}\p{N}._-]+/gu, "-") || "comparison"}.${
-        format === "json" ? "json" : "md"
-      }`;
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
-    } catch (error) {
-      onNotify({
-        tone: "error",
-        title: t("Could not download comparison"),
-        description: errorMessage(error, locale),
-      });
-    } finally {
-      setExporting(null);
-    }
-  };
-
-  const supportedProtocols = kind === "suite"
-    ? (
-      selectedTemplate?.protocols
-      ?? (["quick", "standard", "deep"] as ComparisonSuite[])
-    )
-    : (["quick"] as ComparisonSuite[]);
-  useEffect(() => {
-    if (
-      kind === "suite"
-      && supportedProtocols.length
-      && !supportedProtocols.includes(protocol)
-    ) {
-      setProtocol(supportedProtocols[0]);
-    }
-  }, [kind, protocol, supportedProtocols]);
-  const stackStrengthsValid = (
-    selections: ComparisonLoraDraft[],
-    targets: ComparisonLoraTarget[],
-  ) =>
-    targets.length === selections.length
-    && targets.every((target, index) => {
-      const candidate = selections[index]?.strength;
-      return (
-        Number.isFinite(candidate)
-        && candidate !== 0
-        && candidate >= target.min_strength
-        && candidate <= target.max_strength
-      );
-    });
-  const sweepStrengths = useMemo(() => {
-    if (
-      !Number.isFinite(sweepStart)
-      || !Number.isFinite(sweepEnd)
-      || !Number.isFinite(sweepStep)
-      || sweepStep <= 0
-      || sweepStart > sweepEnd
-    ) {
-      return [];
-    }
-    const values = [0];
-    for (
-      let value = sweepStart, count = 0;
-      value <= sweepEnd + 1e-9 && count <= 100;
-      value += sweepStep, count += 1
-    ) {
-      const rounded = Number(value.toFixed(6));
-      if (rounded !== 0 && !values.includes(rounded)) values.push(rounded);
-    }
-    return values;
-  }, [sweepEnd, sweepStart, sweepStep]);
-  const sweepStrengthsValid = Boolean(
-    sweepTarget
-    && sweepStrengths.length > 1
-    && sweepStrengths.length - 1 <= (options?.limits.max_sweep_strengths ?? 0)
-    && sweepStrengths.slice(1).every(
-      (strength) =>
-        strength >= sweepTarget.min_strength
-        && strength <= sweepTarget.max_strength,
-    )
-    && Number.isInteger(sweepBatches)
-    && sweepBatches >= 1
-    && sweepBatches <= (options?.limits.max_sweep_batches ?? 0),
-  );
-  const triggerIsolationValid = Boolean(
-    sweepTarget
-    && Number.isFinite(triggerStrength)
-    && triggerStrength >= sweepTarget.min_strength
-    && triggerStrength <= sweepTarget.max_strength
-    && sweepTarget.trigger_words.length > 0
-    && sweepTarget.trigger_words.includes(triggerWord)
-    && Number.isInteger(sweepBatches)
-    && sweepBatches >= 1
-    && sweepBatches <= (options?.limits.max_sweep_batches ?? 0),
-  );
-  const estimatedRenderCount = kind === "suite"
-    ? (
-      selectedTemplate?.budgets[protocol] ?? 0
-    ) * suiteConfigurationCount * suiteSeedBatches
-    : (sweepMode === "trigger-isolation" ? 3 : sweepStrengths.length)
-      * sweepBatches;
-  const withinRenderBudget =
-    estimatedRenderCount <= (options?.limits.max_renders ?? 0);
-  const canSubmit = Boolean(
-    draft
-    && preview?.fingerprint
-    && previewDraftKey === draftKey
-    && !previewError
-    && (!sensitiveRequired || includeSensitive)
-    && selectedBaseTargets.every(
-      (target) => target.evaluation.status !== "invalid",
-    )
-    && selectedTargets.every(
-      (target) => target.evaluation.status !== "invalid",
-    )
-    && stackStrengthsValid(baseLoras, selectedBaseTargets)
-    && (
-      kind === "suite"
-        ? (
-          configurationsDiffer
-          && suiteConfigurationCount <= maxConfigurations
-          && suiteSeedBatches <= maxSuiteSeedBatches
-          && (!strictAttribution || suiteConfigurationCount >= 2)
-          && (
-            !includeTargetConfiguration
-            || stackStrengthsValid(
-              targetLoras,
-              selectedTargetConfigurationTargets,
-            )
-          )
-          && additionalConfigurations.every(
-            (configuration, index) =>
-              stackStrengthsValid(
-                configuration.loras,
-                additionalConfigurationTargets[index] ?? [],
-              ),
-          )
-        )
-        : (
-          sweepMode === "trigger-isolation"
-            ? triggerIsolationValid
-            : sweepStrengthsValid
-        )
-    )
-    && withinRenderBudget
-    && (
-      !overrideSampling
-      || (Number.isInteger(steps) && steps >= 1 && steps <= 100)
-    ),
-  );
-  const displayedRun = run?.id === selectedRunId ? run : null;
-  const runLoading = selectedRunId !== null
-    && displayedRun === null
-    && loadError === null;
+  const {
+    canSubmit,
+    changeReview,
+    deleteRun,
+    displayedRun,
+    downloadExport,
+    estimatedRenderCount,
+    refreshIndex,
+    renameRun,
+    retryLoad,
+    runLoading,
+    saveReview,
+    stackStrengthsValid,
+    submit,
+    supportedProtocols,
+    sweepStrengths,
+    withinRenderBudget,
+  } = useComparisonRunActions({
+    additionalConfigurationTargets,
+    additionalConfigurations,
+    baseLoras,
+    closeSidebar,
+    configurationsDiffer,
+    draft,
+    draftKey,
+    exporting,
+    includeSensitive,
+    includeTargetConfiguration,
+    kind,
+    loadError,
+    loadIndex,
+    locale,
+    maxConfigurations,
+    maxSuiteSeedBatches,
+    onNotify,
+    options,
+    overrideSampling,
+    preview,
+    previewDraftKey,
+    previewError,
+    protocol,
+    review,
+    reviewDirtyRef,
+    reviewDraftsRef,
+    reviewRef,
+    reviewSaving,
+    run,
+    runName,
+    runs,
+    selectRun,
+    selectedBaseTargets,
+    selectedRunId,
+    selectedRunIdRef,
+    selectedTargetConfigurationTargets,
+    selectedTargets,
+    selectedTemplate,
+    sensitiveRequired,
+    setDetailRefreshVersion,
+    setExporting,
+    setLoadError,
+    setProtocol,
+    setRefreshing,
+    setReview,
+    setReviewDirty,
+    setReviewError,
+    setReviewSaving,
+    setRun,
+    setRunAction,
+    setRunActionError,
+    setRunBusy,
+    setRuns,
+    setSubmitting,
+    steps,
+    strictAttribution,
+    suiteConfigurationCount,
+    suiteSeedBatches,
+    sweepBatches,
+    sweepEnd,
+    sweepMode,
+    sweepStart,
+    sweepStep,
+    sweepTarget,
+    t,
+    targetLoras,
+    triggerStrength,
+    triggerWord,
+  });
   const displayedTarget = displayedRun
     ? displayedRun.kind === "suite"
       ? runConfigurations(displayedRun)
@@ -1771,612 +1000,81 @@ function CompareViewComponent({
             </div>
 
             {kind === "suite" ? (
-              <>
-                <section className="comparison-workflow-section">
-                  <header>
-                    <span>
-                      <b>1</b>
-                      <strong>{t("Choose a prompt template")}</strong>
-                    </span>
-                    <HelpTip
-                      label={t(
-                        "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.",
-                      )}
-                    />
-                  </header>
-                  <div className="field">
-                    <Select
-                      id="comparison-template"
-                      value={templateId}
-                      onChange={setTemplateId}
-                      compact
-                      options={(options?.templates ?? []).map((template) => ({
-                        value: template.id,
-                        label: locale === "zh-CN"
-                          ? template.native_label
-                          : template.label,
-                        hint: templateDescription(template.id, t),
-                      }))}
-                    />
-                    {selectedTemplate && (
-                      <p className="field__hint">
-                        {templateDescription(selectedTemplate.id, t)}
-                      </p>
-                    )}
-                  </div>
-                  <div className="field">
-                    <div className="field__label-row">
-                      <label>{t("Evaluation depth")}</label>
-                      <small>
-                        {selectedTemplate?.budgets[protocol] ?? 0}
-                        {" "}{t("prompts")}
-                      </small>
-                    </div>
-                    <div className="segmented comparison-planner__suite">
-                      {(["quick", "standard", "deep"] as ComparisonSuite[]).map(
-                        (value) => (
-                          <button
-                            type="button"
-                            className={`segmented__option ${protocol === value ? "is-active" : ""}`}
-                            aria-pressed={protocol === value}
-                            disabled={!supportedProtocols.includes(value)}
-                            onClick={() => setProtocol(value)}
-                            key={value}
-                          >
-                            {protocolLabel(value, t)}
-                            <small>
-                              {selectedTemplate?.budgets[value] ?? 0}
-                            </small>
-                          </button>
-                        ),
-                      )}
-                    </div>
-                    <label className="comparison-seed-batches" htmlFor="comparison-suite-seed-batches">
-                      <span>
-                        <strong>{t("Seed batches")}</strong>
-                        <small>
-                          {t(
-                            "Repeat every planned configuration group with another matched seed.",
-                          )}
-                        </small>
-                      </span>
-                      <input
-                        id="comparison-suite-seed-batches"
-                        type="number"
-                        min={1}
-                        max={maxSuiteSeedBatches}
-                        step={1}
-                        value={suiteSeedBatches}
-                        onChange={(event) =>
-                          setSuiteSeedBatches(
-                            Math.min(
-                              maxSuiteSeedBatches,
-                              Math.max(1, Number(event.target.value)),
-                            ) as 1 | 2 | 3 | 4,
-                          )
-                        }
-                      />
-                    </label>
-                  </div>
-                </section>
-                <section className="comparison-workflow-section">
-                  <header>
-                    <span>
-                      <b>2</b>
-                      <strong>{t("Build configurations")}</strong>
-                    </span>
-                    <span>{t("{count} / {max} renders", {
-                      count: estimatedRenderCount,
-                      max: options?.limits.max_renders ?? 64,
-                    })}</span>
-                  </header>
-                  <div className="comparison-configuration-count">
-                    <span>
-                      <strong>{t("Configuration count")}</strong>
-                      <small>
-                        {t(
-                          suiteConfigurationCount === 1
-                            ? "Capability evaluation"
-                            : "Configuration comparison",
-                        )}
-                      </small>
-                    </span>
-                    <div
-                      className="comparison-configuration-count__stepper"
-                      role="group"
-                      aria-label={t("Configuration count")}
-                    >
-                      <Tooltip
-                        label={t("Remove last configuration")}
-                        placement="top"
-                      >
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label={t("Remove last configuration")}
-                          disabled={suiteConfigurationCount <= 1}
-                          onClick={removeLastSuiteConfiguration}
-                        >
-                          <Minus size={15} aria-hidden="true" />
-                        </button>
-                      </Tooltip>
-                      <output aria-live="polite">
-                        {suiteConfigurationCount}
-                      </output>
-                      <Tooltip label={t("Add configuration")} placement="top">
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label={t("Add configuration")}
-                          disabled={suiteConfigurationCount >= maxConfigurations}
-                          onClick={addSuiteConfiguration}
-                        >
-                          <Plus size={15} aria-hidden="true" />
-                        </button>
-                      </Tooltip>
-                    </div>
-                  </div>
-                  <ConfigurationEditor
-                    id="comparison-baseline"
-                    title={t(
-                      suiteConfigurationCount === 1
-                        ? "Capability configuration"
-                        : "Baseline configuration",
-                    )}
-                    badge="A"
-                    model={baseModel}
-                    models={options?.models ?? []}
-                    loras={baseLoras}
-                    availableLoras={options?.loras ?? []}
-                    maxLoras={options?.limits.max_lora_stack ?? 4}
-                    onModelChange={selectBaseModel}
-                    onLorasChange={setBaseLoras}
-                  />
-                  {includeTargetConfiguration && (
-                    <>
-                      <div className="comparison-config-divider">
-                        <span>{t("versus")}</span>
-                        <button
-                          type="button"
-                          className="button button--secondary button--small"
-                          onClick={() => {
-                            setTargetModel(baseModel);
-                            setTargetLoras(copyBaseLoras());
-                          }}
-                        >
-                          <Copy size={13} aria-hidden="true" />
-                          {t("Copy baseline")}
-                        </button>
-                      </div>
-                      <ConfigurationEditor
-                        id="comparison-candidate"
-                        title={t("Candidate configuration")}
-                        badge="B"
-                        model={targetModel}
-                        models={options?.models ?? []}
-                        loras={targetLoras}
-                        availableLoras={options?.loras ?? []}
-                        maxLoras={options?.limits.max_lora_stack ?? 4}
-                        onModelChange={setTargetModel}
-                        onLorasChange={setTargetLoras}
-                        onRemove={removeTargetConfiguration}
-                      />
-                    </>
-                  )}
-                  {additionalConfigurations.map((configuration, index) => {
-                    const badge = configurationBadge(index + 2);
-                    return (
-                      <div
-                        className="comparison-additional-config"
-                        key={configuration.key}
-                      >
-                        <div className="comparison-config-divider">
-                          <span>{t("versus")}</span>
-                          <button
-                            type="button"
-                            className="button button--secondary button--small"
-                            onClick={() =>
-                              updateAdditionalConfiguration(
-                                index,
-                                (current) => ({
-                                  ...current,
-                                  model: baseModel,
-                                  loras: copyBaseLoras(),
-                                }),
-                              )
-                            }
-                          >
-                            <Copy size={13} aria-hidden="true" />
-                            {t("Copy baseline")}
-                          </button>
-                        </div>
-                        <ConfigurationEditor
-                          id={`comparison-configuration-${index + 3}`}
-                          title={t("Configuration {label}", { label: badge })}
-                          badge={badge}
-                          model={configuration.model}
-                          models={options?.models ?? []}
-                          loras={configuration.loras}
-                          availableLoras={options?.loras ?? []}
-                          maxLoras={options?.limits.max_lora_stack ?? 4}
-                          onModelChange={(model) =>
-                            updateAdditionalConfiguration(
-                              index,
-                              (current) => ({ ...current, model }),
-                            )
-                          }
-                          onLorasChange={(loras) =>
-                            updateAdditionalConfiguration(
-                              index,
-                              (current) => ({ ...current, loras }),
-                            )
-                          }
-                          onRemove={() =>
-                            setAdditionalConfigurations((current) =>
-                              current.filter(
-                                (_, configurationIndex) =>
-                                  configurationIndex !== index,
-                              )
-                            )
-                          }
-                        />
-                      </div>
-                    );
-                  })}
-                  {!configurationsDiffer && (
-                    <p className="comparison-inline-notice">
-                      <CircleAlert size={14} aria-hidden="true" />
-                      {t("Every configuration must use a unique model and LoRA stack.")}
-                    </p>
-                  )}
-                  {suiteConfigurationCount >= 2 && (
-                    <>
-                      <label className="comparison-strict-attribution">
-                        <input
-                          type="checkbox"
-                          checked={strictAttribution}
-                          onChange={(event) =>
-                            setStrictAttribution(event.target.checked)
-                          }
-                        />
-                        <span>
-                          <strong>{t("Require one meaningful change")}</strong>
-                          <small>
-                            {t(
-                              "Require every alternative to differ from configuration A in exactly one meaningful way.",
-                            )}
-                          </small>
-                        </span>
-                      </label>
-                      {strictAttribution && (
-                        <p className="comparison-attribution-warning" role="alert">
-                          <CircleAlert size={14} aria-hidden="true" />
-                          <span>
-                            <strong>{t("Strict attribution is on")}</strong>
-                            {t("Preview must find exactly one meaningful change.")}
-                          </span>
-                        </p>
-                      )}
-                    </>
-                  )}
-                </section>
-              </>
+              <SuitePlanner
+                addSuiteConfiguration={addSuiteConfiguration}
+                additionalConfigurations={additionalConfigurations}
+                baseLoras={baseLoras}
+                baseModel={baseModel}
+                configurationsDiffer={configurationsDiffer}
+                copyBaseLoras={copyBaseLoras}
+                estimatedRenderCount={estimatedRenderCount}
+                includeTargetConfiguration={includeTargetConfiguration}
+                locale={locale}
+                maxConfigurations={maxConfigurations}
+                maxSuiteSeedBatches={maxSuiteSeedBatches}
+                options={options}
+                protocol={protocol}
+                removeLastSuiteConfiguration={removeLastSuiteConfiguration}
+                removeTargetConfiguration={removeTargetConfiguration}
+                selectBaseModel={selectBaseModel}
+                selectedTemplate={selectedTemplate}
+                setAdditionalConfigurations={setAdditionalConfigurations}
+                setBaseLoras={setBaseLoras}
+                setProtocol={setProtocol}
+                setStrictAttribution={setStrictAttribution}
+                setSuiteSeedBatches={setSuiteSeedBatches}
+                setTargetLoras={setTargetLoras}
+                setTargetModel={setTargetModel}
+                setTemplateId={setTemplateId}
+                size={size}
+                strictAttribution={strictAttribution}
+                suiteConfigurationCount={suiteConfigurationCount}
+                suiteSeedBatches={suiteSeedBatches}
+                supportedProtocols={supportedProtocols}
+                t={t}
+                targetLoras={targetLoras}
+                targetModel={targetModel}
+                templateId={templateId}
+                updateAdditionalConfiguration={updateAdditionalConfiguration}
+              />
             ) : (
-              <>
-                <section className="comparison-workflow-section">
-                  <header>
-                    <span>
-                      <b>1</b>
-                      <strong>{t("Build the fixed configuration")}</strong>
-                    </span>
-                  </header>
-                  <ConfigurationEditor
-                    id="comparison-sweep-base"
-                    title={t("Base configuration")}
-                    badge="A"
-                    model={baseModel}
-                    models={options?.models ?? []}
-                    loras={baseLoras}
-                    availableLoras={
-                      (options?.loras ?? []).filter(
-                        (target) => target.id !== sweepLoraId,
-                      )
-                    }
-                    maxLoras={options?.limits.max_lora_stack ?? 4}
-                    onModelChange={selectBaseModel}
-                    onLorasChange={setBaseLoras}
-                  />
-                  <div className="field comparison-sweep-target">
-                    <div className="field__label-row">
-                      <label htmlFor="comparison-sweep-lora">
-                        {t("Swept LoRA")}
-                      </label>
-                      <HelpTip
-                        label={t(
-                          "This LoRA is rendered once while off, then at every strength in the schedule.",
-                        )}
-                      />
-                    </div>
-                    <Select
-                      id="comparison-sweep-lora"
-                      value={sweepLoraId}
-                      onChange={setSweepLoraId}
-                      compact
-                      options={(options?.loras ?? [])
-                        .filter(
-                          (target) =>
-                            target.evaluation.status !== "invalid"
-                            && !baseLoras.some(
-                              (selection) => selection.id === target.id,
-                            ),
-                        )
-                        .map((target) => ({
-                          value: target.id,
-                          label: targetLabel(target, locale),
-                          hint: categoryLabel(target.category, t),
-                        }))}
-                    />
-                    {sweepTarget && (
-                      <p className="field__hint">
-                        {t("Published range {min}–{max}; recommended {recommendedMin}–{recommendedMax}", {
-                          min: formatStrength(sweepTarget.min_strength, locale),
-                          max: formatStrength(sweepTarget.max_strength, locale),
-                          recommendedMin: formatStrength(
-                            sweepTarget.recommended_min_strength,
-                            locale,
-                          ),
-                          recommendedMax: formatStrength(
-                            sweepTarget.recommended_max_strength,
-                            locale,
-                          ),
-                        })}
-                      </p>
-                    )}
-                  </div>
-                  <div
-                    className="segmented"
-                    role="group"
-                    aria-label={t("Sweep mode")}
-                  >
-                    {(["strength", "trigger-isolation"] as ComparisonSweepMode[]).map(
-                      (value) => (
-                        <button
-                          type="button"
-                          className={`segmented__option ${
-                            sweepMode === value ? "is-active" : ""
-                          }`}
-                          aria-pressed={sweepMode === value}
-                          disabled={
-                            value === "trigger-isolation"
-                            && !(sweepTarget?.trigger_words.length)
-                          }
-                          onClick={() => setSweepMode(value)}
-                          key={value}
-                        >
-                          {value === "strength"
-                            ? t("Strength range")
-                            : t("Trigger isolation")}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                  {sweepMode === "trigger-isolation" && (
-                    <p className="field__hint">
-                      {t("Compare LoRA off, LoRA on without its trigger, and LoRA on with its trigger.")}
-                    </p>
-                  )}
-                  {sweepTarget && sweepTarget.trigger_words.length === 0 && (
-                    <p className="field__hint">
-                      {t("Trigger isolation needs a published trigger word.")}
-                    </p>
-                  )}
-                </section>
-                <section className="comparison-workflow-section">
-                  <header>
-                    <span>
-                      <b>2</b>
-                      <strong>{t("Choose one prompt")}</strong>
-                    </span>
-                  </header>
-                  <div
-                    className="segmented"
-                    role="group"
-                    aria-label={t("Prompt source")}
-                  >
-                    {(["builtin", "custom"] as const).map((value) => (
-                      <button
-                        type="button"
-                        className={`segmented__option ${sweepPromptMode === value ? "is-active" : ""}`}
-                        aria-pressed={sweepPromptMode === value}
-                        onClick={() => {
-                          setSweepPromptMode(value);
-                          if (value === "builtin") {
-                            const recommended = sweepPromptOptions.find(
-                              (item) => item.recommendation === "recommended",
-                            ) ?? sweepPromptOptions.find(
-                              (item) => item.recommendation === "compatible",
-                            );
-                            if (recommended) {
-                              setSweepScenarioId(recommended.scenario.id);
-                            }
-                          }
-                        }}
-                        key={value}
-                      >
-                        {value === "builtin"
-                          ? t("Built-in prompt")
-                          : t("Custom prompt")}
-                      </button>
-                    ))}
-                  </div>
-                  {sweepPromptMode === "builtin" ? (
-                    <div className="field">
-                      <Select
-                        id="comparison-sweep-scenario"
-                        value={sweepScenarioId}
-                        onChange={setSweepScenarioId}
-                        compact
-                        options={sweepPromptOptions.map((item) => ({
-                          value: item.scenario.id,
-                          label: promptLabel(item.scenario, locale),
-                          hint: `${
-                            item.recommendation === "recommended"
-                              ? t("Recommended")
-                              : item.recommendation === "compatible"
-                                ? t("Compatible")
-                                : t("Other")
-                          } · ${promptPeopleLabel(item.scenario.people, t)} · ${
-                            item.scenario.sensitive
-                              ? t("Adult")
-                              : item.scenario.language.toUpperCase()
-                          }`,
-                        }))}
-                      />
-                      {sweepScenario && (
-                        <p className="field__hint">
-                          {locale === "zh-CN"
-                            ? sweepScenario.purpose_zh
-                            : sweepScenario.purpose}
-                        </p>
-                      )}
-                      {sweepRequiredConcepts.length > 0 && (
-                        <div className="comparison-required-concepts">
-                          <strong>{t("Required prompt concepts")}</strong>
-                          <span>{sweepRequiredConcepts.join(" · ")}</span>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="field">
-                      <label htmlFor="comparison-sweep-prompt">
-                        {t("Custom prompt")}
-                      </label>
-                      <textarea
-                        id="comparison-sweep-prompt"
-                        rows={4}
-                        maxLength={2_000}
-                        value={sweepPrompt}
-                        onChange={(event) => setSweepPrompt(event.target.value)}
-                        placeholder={t("Describe the single scene to repeat at every strength.")}
-                      />
-                      {sweepRequiredConcepts.length > 0 && (
-                        <div className="comparison-required-concepts">
-                          <strong>{t("Added to the effective prompt")}</strong>
-                          <span>{sweepRequiredConcepts.join(" · ")}</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </section>
-                <section className="comparison-workflow-section">
-                  <header>
-                    <span>
-                      <b>3</b>
-                      <strong>
-                        {sweepMode === "strength"
-                          ? t("Set the strength schedule")
-                          : t("Set trigger isolation")}
-                      </strong>
-                    </span>
-                    <span>{t("{count} / {max} renders", {
-                      count: estimatedRenderCount,
-                      max: options?.limits.max_renders ?? 64,
-                    })}</span>
-                  </header>
-                  {sweepMode === "strength" ? (
-                    <>
-                      <div className="comparison-sweep-grid">
-                        {[
-                          ["start", t("Start"), sweepStart, setSweepStart],
-                          ["end", t("End"), sweepEnd, setSweepEnd],
-                          ["step", t("Step"), sweepStep, setSweepStep],
-                          ["batches", t("Seed batches"), sweepBatches, setSweepBatches],
-                        ].map(([id, label, value, setter]) => (
-                          <label key={id as string}>
-                            <span>{label as string}</span>
-                            <input
-                              type="number"
-                              min={id === "batches" ? 1 : undefined}
-                              max={
-                                id === "batches"
-                                  ? options?.limits.max_sweep_batches
-                                  : undefined
-                              }
-                              step={id === "batches" ? 1 : "any"}
-                              value={value as number}
-                              onChange={(event) =>
-                                (setter as (value: number) => void)(
-                                  Number(event.target.value),
-                                )
-                              }
-                            />
-                          </label>
-                        ))}
-                      </div>
-                      <div
-                        className="comparison-sweep-schedule"
-                        aria-label={t("Strength schedule")}
-                      >
-                        {sweepStrengths.map((strength) => (
-                          <span key={strength}>
-                            {strength === 0
-                              ? t("Off · 0")
-                              : formatStrength(strength, locale)}
-                          </span>
-                        ))}
-                      </div>
-                    </>
-                  ) : (
-                    <div className="comparison-trigger-grid">
-                      <label>
-                        <span>{t("Trigger strength")}</span>
-                        <input
-                          type="number"
-                          min={sweepTarget?.min_strength}
-                          max={sweepTarget?.max_strength}
-                          step={sweepTarget?.strength_step ?? "any"}
-                          value={triggerStrength}
-                          onChange={(event) =>
-                            setTriggerStrength(Number(event.target.value))
-                          }
-                        />
-                      </label>
-                      <label>
-                        <span>{t("Trigger word")}</span>
-                        <Select
-                          id="comparison-trigger-word"
-                          value={triggerWord}
-                          onChange={setTriggerWord}
-                          compact
-                          disabled={!sweepTarget?.trigger_words.length}
-                          options={(sweepTarget?.trigger_words ?? []).map((word) => ({
-                            value: word,
-                            label: word,
-                          }))}
-                        />
-                      </label>
-                      <label>
-                        <span>{t("Seed batches")}</span>
-                        <input
-                          type="number"
-                          min={1}
-                          max={options?.limits.max_sweep_batches}
-                          step={1}
-                          value={sweepBatches}
-                          onChange={(event) => setSweepBatches(Number(event.target.value))}
-                        />
-                      </label>
-                    </div>
-                  )}
-                  <p className="field__hint">
-                    {t(
-                      sweepMode === "strength"
-                        ? "Each seed batch repeats the full schedule with one matched seed."
-                        : "Each seed batch repeats all three trigger-isolation variants with one matched seed.",
-                    )}
-                  </p>
-                </section>
-              </>
+              <SweepPlanner
+                baseLoras={baseLoras}
+                baseModel={baseModel}
+                estimatedRenderCount={estimatedRenderCount}
+                locale={locale}
+                options={options}
+                selectBaseModel={selectBaseModel}
+                setBaseLoras={setBaseLoras}
+                setSweepBatches={setSweepBatches}
+                setSweepEnd={setSweepEnd}
+                setSweepLoraId={setSweepLoraId}
+                setSweepMode={setSweepMode}
+                setSweepPrompt={setSweepPrompt}
+                setSweepPromptMode={setSweepPromptMode}
+                setSweepScenarioId={setSweepScenarioId}
+                setSweepStart={setSweepStart}
+                setSweepStep={setSweepStep}
+                setTriggerStrength={setTriggerStrength}
+                setTriggerWord={setTriggerWord}
+                sweepBatches={sweepBatches}
+                sweepEnd={sweepEnd}
+                sweepLoraId={sweepLoraId}
+                sweepMode={sweepMode}
+                sweepPrompt={sweepPrompt}
+                sweepPromptMode={sweepPromptMode}
+                sweepPromptOptions={sweepPromptOptions}
+                sweepRequiredConcepts={sweepRequiredConcepts}
+                sweepScenario={sweepScenario}
+                sweepScenarioId={sweepScenarioId}
+                sweepStart={sweepStart}
+                sweepStep={sweepStep}
+                sweepStrengths={sweepStrengths}
+                sweepTarget={sweepTarget}
+                t={t}
+                triggerStrength={triggerStrength}
+                triggerWord={triggerWord}
+              />
             )}
 
             {!withinRenderBudget && (
@@ -2408,440 +1106,43 @@ function CompareViewComponent({
               </label>
             )}
 
-            {(previewing || preview || previewError) && (
-              <div
-                className="comparison-profile"
-                data-status={
-                  !stackStrengthsValid(baseLoras, selectedBaseTargets)
-                  || (
-                    kind === "suite"
-                    && (
-                      (
-                        includeTargetConfiguration
-                        && !stackStrengthsValid(
-                          targetLoras,
-                          selectedTargetConfigurationTargets,
-                        )
-                      )
-                      || additionalConfigurations.some(
-                        (configuration, index) =>
-                          !stackStrengthsValid(
-                            configuration.loras,
-                            additionalConfigurationTargets[index] ?? [],
-                          ),
-                      )
-                    )
-                  )
-                    ? "invalid"
-                    : undefined
-                }
-              >
-                {previewing ? (
-                  <span>
-                    <LoaderCircle className="spin" size={14} aria-hidden="true" />
-                    {t("Building evaluation plan…")}
-                  </span>
-                ) : preview ? (
-                  <>
-                    <strong>
-                      {locale === "zh-CN"
-                        ? preview.profile?.native_label
-                        : preview.profile?.label}
-                    </strong>
-                    <span>
-                      {preview.cases.length} {t("scenarios")}
-                      {" · "}
-                      {preview.render_count} {t("renders")}
-                      {" · "}
-                      {((preview.pixel_count ?? 0) / 1_000_000).toFixed(1)} MP
-                    </span>
-                    <small>
-                      {t("Coverage")}: {
-                        Object.entries(preview.coverage?.axes ?? {})
-                          .filter(([, values]) => values.length > 1)
-                          .map(
-                            ([axis, values]) =>
-                              `${coverageAxisLabel(axis, locale)} ${values.length}`,
-                          )
-                          .join(" · ")
-                      }
-                    </small>
-                    {(
-                      preview.differences?.length
-                        ? preview.differences
-                        : preview.difference
-                          ? [preview.difference]
-                          : []
-                    ).filter(
-                      (difference) => difference.status === "multiple",
-                    ).map((difference, index) => (
-                      <p
-                        className="comparison-attribution-warning"
-                        role="alert"
-                        key={index}
-                      >
-                        <CircleAlert size={14} aria-hidden="true" />
-                        <span>
-                          <strong>
-                            {"configuration_label" in difference
-                              ? `${difference.configuration_label}: `
-                              : ""}
-                            {t("Multiple variables changed")}
-                          </strong>
-                          {t("Results cannot be attributed to one change alone.")}{" "}
-                          {difference.variables
-                            .map((variable) =>
-                              differenceVariableLabel(variable, t)
-                            )
-                            .join(" · ")}
-                        </span>
-                      </p>
-                    ))}
-                    {visibleComparisonWarnings(
-                      preview.difference,
-                      preview.warnings,
-                    ).map((warning) => (
-                      <p className="comparison-plan-warning" key={warning.code}>
-                        <CircleAlert size={13} aria-hidden="true" />
-                        <span>{comparisonWarningMessage(warning, t)}</span>
-                      </p>
-                    ))}
-                    <details className="comparison-profile__details">
-                      <summary>{t("Plan details")}</summary>
-                      <dl>
-                        <div>
-                          <dt>{t("Profile")}</dt>
-                          <dd>
-                            {protocolLabel(
-                              preview.protocol ?? preview.suite,
-                              t,
-                            )}
-                          </dd>
-                        </div>
-                        {(
-                          preview.configurations?.some(
-                            (configuration) => configuration.loras.length > 0,
-                          )
-                          || preview.target_loras.length > 0
-                        ) && (
-                          <div>
-                            <dt>{t("Strengths")}</dt>
-                            <dd>
-                              {(preview.configurations?.length
-                                ? preview.configurations.flatMap(
-                                    (configuration, configurationIndex) =>
-                                      configuration.loras.map((target) => ({
-                                        configurationIndex,
-                                        target,
-                                      })),
-                                  )
-                                : preview.target_loras.map((target) => ({
-                                    configurationIndex: 1,
-                                    target,
-                                  }))
-                              ).map(({ configurationIndex, target }) => (
-                                <span
-                                  key={`${configurationIndex}:${target.id}`}
-                                >
-                                  {configurationBadge(configurationIndex)}
-                                  {" · "}
-                                  {targetLabel(target, locale)}{" "}
-                                  {(target.strengths ?? [])
-                                    .map((strength) =>
-                                      formatStrength(strength, locale)
-                                    )
-                                    .join(" / ")}
-                                </span>
-                              ))}
-                            </dd>
-                          </div>
-                        )}
-                        <div>
-                          <dt>{t("Sampling")}</dt>
-                          <dd>
-                            {preview.sampling_profile === "canonical"
-                              ? t("Canonical profile")
-                              : t("Sampling robustness")}{" "}
-                            · {preview.steps}{" "}
-                            {t("steps")} · {preview.width} × {preview.height}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>{t("Fixed variables")}</dt>
-                          <dd>
-                            {t(
-                              kind === "sweep"
-                                ? "Prompt, seed, model, fixed LoRAs, size, steps, and sampling stay matched across strengths."
-                                : "Prompt, seed, size, steps, and sampling stay matched within every configuration group.",
-                            )}
-                          </dd>
-                        </div>
-                      </dl>
-                      <div className="comparison-profile__axes">
-                        {Object.entries(preview.coverage?.axes ?? {}).map(
-                          ([axis, values]) => (
-                            <span key={axis}>
-                              <b>{coverageAxisLabel(axis, locale)}</b>
-                              {values.length} {locale === "zh-CN" ? "类" : "types"}
-                            </span>
-                          ),
-                        )}
-                      </div>
-                      <div className="comparison-plan-cases">
-                        <strong>{t("Planned cases")}</strong>
-                        {preview.cases.map((item, index) => (
-                          <details key={item.id}>
-                            <summary>
-                              <span>
-                                {String(index + 1).padStart(2, "0")} ·{" "}
-                                {promptLabel(item.prompt, locale)}
-                              </span>
-                              <small>
-                                {t("seed {seed}", { seed: String(item.seed) })}
-                                {item.seed_batch ? ` · ${t("Batch {count}", {
-                                  count: item.seed_batch,
-                                })}` : ""}
-                              </small>
-                            </summary>
-                            <div>
-                              <p>{localizedPurpose(item, locale)}</p>
-                              {(item.checks ?? item.prompt.checks).length > 0 && (
-                                <p>
-                                  <b>{t("Checks")}:</b>{" "}
-                                  {(item.checks ?? item.prompt.checks).join(" · ")}
-                                </p>
-                              )}
-                              <p>
-                                <b>{t("Sampling")}:</b>{" "}
-                                {item.sampler}/{item.scheduler} · {preview.steps}{" "}
-                                {t("steps")}
-                              </p>
-                              <p>
-                                <b>{t("Variants")}:</b>{" "}
-                                {item.variants.map((variant) => variant.label).join(" · ")}
-                              </p>
-                              {item.prompt.evaluation_concepts?.length ? (
-                                <p>
-                                  <b>{t("Required prompt concepts")}:</b>{" "}
-                                  {item.prompt.evaluation_concepts.join(" · ")}
-                                </p>
-                              ) : null}
-                              {item.variants.some((variant) => variant.effective_prompt) && (
-                                <div className="comparison-plan-effective-prompts">
-                                  <b>{t("Effective prompt additions")}</b>
-                                  {item.variants.flatMap((variant) =>
-                                    variant.effective_prompt
-                                    && variant.effective_prompt !== item.prompt.prompt
-                                      ? [(
-                                          <span key={variant.id}>
-                                            <strong>{variant.label}:</strong>{" "}
-                                            {variant.effective_prompt}
-                                          </span>
-                                        )]
-                                      : []
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </details>
-                        ))}
-                      </div>
-                    </details>
-                  </>
-                ) : previewError ? (
-                  <>
-                    <strong>{t("Evaluation plan unavailable")}</strong>
-                    <small>{previewError}</small>
-                  </>
-                ) : null}
-              </div>
-            )}
+            <ComparisonPreviewPanel
+              additionalConfigurationTargets={additionalConfigurationTargets}
+              additionalConfigurations={additionalConfigurations}
+              baseLoras={baseLoras}
+              includeTargetConfiguration={includeTargetConfiguration}
+              kind={kind}
+              locale={locale}
+              preview={preview}
+              previewError={previewError}
+              previewing={previewing}
+              selectedBaseTargets={selectedBaseTargets}
+              selectedTargetConfigurationTargets={selectedTargetConfigurationTargets}
+              size={size}
+              stackStrengthsValid={stackStrengthsValid}
+              steps={steps}
+              t={t}
+              targetLoras={targetLoras}
+            />
 
-            <details className="comparison-advanced">
-              <summary>
-                <Settings2 size={15} aria-hidden="true" />
-                {t("Evaluation settings")}
-              </summary>
-              <div className="comparison-advanced__body">
-                {kind === "suite" && (
-                  <div className="field">
-                    <div className="field__label-row">
-                      <label htmlFor="comparison-sampling">{t("Sampling coverage")}</label>
-                      <HelpTip
-                        label={t(
-                          "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.",
-                        )}
-                      />
-                    </div>
-                    <Select
-                      id="comparison-sampling"
-                      value={samplingProfile}
-                      compact
-                      onChange={(value) => {
-                        const next = value as ComparisonSamplingProfile;
-                        setSamplingProfile(next);
-                        if (next === "robustness") {
-                          setOverrideSampling(false);
-                        }
-                      }}
-                      options={[
-                        { value: "canonical", label: t("Canonical profile") },
-                        { value: "robustness", label: t("Sampling robustness") },
-                      ]}
-                    />
-                  </div>
-                )}
-                {samplingProfile === "canonical" && (
-                  <div className="comparison-switch-with-help">
-                    <label className="field__switch">
-                      <input
-                        type="checkbox"
-                        checked={overrideSampling}
-                        onChange={(event) => setOverrideSampling(event.target.checked)}
-                      />
-                      <span>{t("Override profile sampling")}</span>
-                    </label>
-                    <HelpTip
-                      label={t(
-                        "Use custom sampler, scheduler, and steps instead of the profile defaults.",
-                      )}
-                    />
-                  </div>
-                )}
-                {samplingProfile === "canonical" && overrideSampling && (
-                  <>
-                    <div className="field">
-                      <div className="field__label-row">
-                        <label htmlFor="comparison-sampling-preset">
-                          {t("Tested combination")}
-                        </label>
-                        <HelpTip
-                          label={t(
-                            "Choose a benchmarked Krea 2 combination, or set each value yourself.",
-                          )}
-                        />
-                      </div>
-                      <Select
-                        id="comparison-sampling-preset"
-                        value={
-                          (options?.sampling_presets ?? []).find(
-                            (preset) =>
-                              preset.sampler === sampler
-                              && preset.scheduler === scheduler
-                              && preset.size === size,
-                          )?.id ?? "custom"
-                        }
-                        compact
-                        onChange={(value) => {
-                          const preset = (options?.sampling_presets ?? []).find(
-                            (candidate) => candidate.id === value,
-                          );
-                          if (!preset) return;
-                          setSampler(preset.sampler);
-                          setScheduler(preset.scheduler);
-                          setSize(preset.size);
-                        }}
-                        options={[
-                          { value: "custom", label: t("Set manually") },
-                          ...(options?.sampling_presets ?? []).map((preset) => ({
-                            value: preset.id,
-                            label: locale === "zh-CN"
-                              ? preset.native_label
-                              : preset.label,
-                          })),
-                        ]}
-                      />
-                      {(() => {
-                        const preset = (options?.sampling_presets ?? []).find(
-                          (candidate) =>
-                            candidate.sampler === sampler
-                            && candidate.scheduler === scheduler
-                            && candidate.size === size,
-                        );
-                        return preset ? (
-                          <small className="field__hint">
-                            {locale === "zh-CN"
-                              ? preset.native_description
-                              : preset.description}
-                          </small>
-                        ) : null;
-                      })()}
-                    </div>
-                    <div className="comparison-advanced__pair">
-                      <div className="field">
-                        <div className="field__label-row">
-                          <label htmlFor="comparison-sampler">{t("Sampler")}</label>
-                          <HelpTip
-                            label={t("Sampler controls the denoising algorithm.")}
-                          />
-                        </div>
-                        <Select
-                          id="comparison-sampler"
-                          value={sampler}
-                          compact
-                          onChange={(value) => setSampler(value as Sampler)}
-                          options={SAMPLERS
-                            .map((value) => ({ value, label: value }))}
-                        />
-                      </div>
-                      <div className="field">
-                        <div className="field__label-row">
-                          <label htmlFor="comparison-scheduler">{t("Scheduler")}</label>
-                          <HelpTip
-                            label={t("Scheduler controls how noise changes across steps.")}
-                          />
-                        </div>
-                        <Select
-                          id="comparison-scheduler"
-                          value={scheduler}
-                          compact
-                          onChange={(value) => setScheduler(value as Scheduler)}
-                          options={(["beta", "simple", "normal", "sgm_uniform"] as Scheduler[])
-                            .map((value) => ({ value, label: value }))}
-                        />
-                      </div>
-                    </div>
-                    <div className="field">
-                      <div className="field__label-row">
-                        <label htmlFor="comparison-steps">{t("Steps")}</label>
-                        <HelpTip
-                          label={t("More steps can refine detail but take longer.")}
-                        />
-                      </div>
-                      <input
-                        id="comparison-steps"
-                        type="number"
-                        min={1}
-                        max={100}
-                        value={steps}
-                        onChange={(event) => setSteps(Number(event.target.value))}
-                      />
-                    </div>
-                  </>
-                )}
-                <div className="field">
-                  <div className="field__label-row">
-                    <label>{t("Image size")}</label>
-                    <HelpTip
-                      label={t("Every image in the comparison uses this size.")}
-                    />
-                  </div>
-                  <div className="segmented">
-                    {([1024, 2048] as const).map((value) => (
-                      <button
-                        type="button"
-                        className={`segmented__option ${size === value ? "is-active" : ""}`}
-                        aria-pressed={size === value}
-                        onClick={() => setSize(value)}
-                        key={value}
-                      >
-                        {value}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </details>
+            <ComparisonAdvancedSettings
+              kind={kind}
+              locale={locale}
+              options={options}
+              overrideSampling={overrideSampling}
+              sampler={sampler}
+              samplingProfile={samplingProfile}
+              scheduler={scheduler}
+              setOverrideSampling={setOverrideSampling}
+              setSampler={setSampler}
+              setSamplingProfile={setSamplingProfile}
+              setScheduler={setScheduler}
+              setSize={setSize}
+              setSteps={setSteps}
+              size={size}
+              steps={steps}
+              t={t}
+            />
           </div>
 
           <footer className="comparison-planner__footer">
@@ -2869,230 +1170,41 @@ function CompareViewComponent({
           </footer>
         </section>
           ) : (
-        <section
-          id="comparison-panel-recent"
-          className="comparison-history"
-          role="tabpanel"
-          aria-labelledby="comparison-tab-recent"
-        >
-          <header>
-            <h2 id="comparison-history-title">{t("Comparison history")}</h2>
-            <Tooltip label={t("Refresh comparisons")} placement="left">
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t("Refresh comparisons")}
-                disabled={refreshing}
-                aria-busy={refreshing}
-                onClick={() => void refreshIndex()}
-              >
-                <RefreshCw
-                  className={refreshing ? "spin" : undefined}
-                  size={15}
-                  aria-hidden="true"
-                />
-              </button>
-            </Tooltip>
-          </header>
-          <label className="comparison-history__search">
-            <Search size={14} aria-hidden="true" />
-            <span className="sr-only">{t("Search comparisons")}</span>
-            <input
-              type="search"
-              value={historyQuery}
-              onChange={(event) => setHistoryQuery(event.target.value)}
-              placeholder={t("Search comparisons")}
-            />
-            {historyQuery ? (
-              <Tooltip label={t("Clear comparison search")} placement="left">
-                <button
-                  type="button"
-                  aria-label={t("Clear comparison search")}
-                  onClick={() => setHistoryQuery("")}
-                >
-                  <X size={13} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            ) : null}
-          </label>
-          <p className="comparison-history__count" aria-live="polite">
-            {t("{visible} of {total} comparisons", {
-              visible: filteredRuns.length,
-              total: runs.length,
-            })}
-          </p>
-          <div
-            className="comparison-history__list"
-            data-scroll-region="comparison-list"
-          >
-            {runs.length ? (
-              <>
-                {filteredRuns.map((item) => (
-                  <button
-                    type="button"
-                    className={item.id === selectedRunId ? "is-active" : ""}
-                    aria-current={
-                      item.id === selectedRunId ? "true" : undefined
-                    }
-                    onClick={() => {
-                      selectRun(item.id);
-                      closeSidebar(true);
-                    }}
-                    key={item.id}
-                  >
-                    <span>
-                      <strong>{item.name}</strong>
-                      <small>
-                        {categoryLabel(item.category, t)} ·{" "}
-                        {protocolLabel(item.protocol ?? item.suite, t)} ·{" "}
-                        {formatRunDate(item.created_at, locale)}
-                      </small>
-                      <small>
-                        {item.kind === "suite"
-                          ? runConfigurations(item).length === 1
-                            ? configurationLabel(
-                                item.base_model,
-                                item.base_loras,
-                                locale,
-                              )
-                            : t("{count} configurations", {
-                                count: runConfigurations(item).length,
-                              })
-                          : fileName(item.sweep?.lora_id ?? "")}{" "}
-                        ·{" "}
-                        {item.progress.completed}/{item.progress.total}
-                      </small>
-                      {item.review_summary && (
-                        <ReviewSummaryLine
-                          summary={item.review_summary}
-                          totalCases={item.case_count}
-                          compact
-                        />
-                      )}
-                    </span>
-                    <i data-state={item.progress.state}>
-                      {stateLabel(item.progress.state, t)}
-                    </i>
-                  </button>
-                ))}
-                {!filteredRuns.length ? (
-                  <div className="comparison-history__empty">
-                    <Search size={18} aria-hidden="true" />
-                    <span>{t("No comparisons match your search.")}</span>
-                  </div>
-                ) : null}
-              </>
-            ) : (
-              <p className="comparison-history__empty">
-                {t("No comparisons yet.")}
-              </p>
-            )}
-          </div>
-        </section>
+        <ComparisonHistory
+          closeSidebar={closeSidebar}
+          filteredRuns={filteredRuns}
+          historyQuery={historyQuery}
+          locale={locale}
+          refreshIndex={refreshIndex}
+          refreshing={refreshing}
+          runs={runs}
+          selectRun={selectRun}
+          selectedRunId={selectedRunId}
+          setHistoryQuery={setHistoryQuery}
+          size={size}
+          t={t}
+        />
           )}
         </aside>
       )}
 
-      {displayedRun && runAction === "rename" && (
-        <Modal
-          title={t("Rename comparison")}
-          onClose={() => setRunAction(null)}
-          closeLabel={t("Cancel")}
-          closeDisabled={runBusy}
-          initialFocusRef={runNameRef}
-          className="comparison-run-dialog"
-        >
-          <form
-            className="comparison-run-dialog__body"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void renameRun();
-            }}
-          >
-            <label htmlFor="comparison-run-name">{t("Comparison name")}</label>
-            <input
-              id="comparison-run-name"
-              ref={runNameRef}
-              value={runName}
-              maxLength={80}
-              onChange={(event) => setRunName(event.target.value)}
-            />
-            {runActionError && (
-              <p className="field__error">{runActionError}</p>
-            )}
-            <footer>
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={runBusy}
-                onClick={() => setRunAction(null)}
-              >
-                {t("Cancel")}
-              </button>
-              <button
-                type="submit"
-                className="button button--primary"
-                disabled={runBusy || !runName.trim()}
-                aria-busy={runBusy}
-              >
-                {runBusy ? (
-                  <LoaderCircle className="spin" size={15} aria-hidden="true" />
-                ) : (
-                  <Pencil size={15} aria-hidden="true" />
-                )}
-                {t("Rename")}
-              </button>
-            </footer>
-          </form>
-        </Modal>
-      )}
-
-      {displayedRun && runAction === "delete" && (
-        <Modal
-          title={t("Delete comparison")}
-          onClose={() => setRunAction(null)}
-          closeLabel={t("Keep")}
-          closeDisabled={runBusy}
-          className="comparison-run-dialog"
-          initialFocusRef={deleteRunKeepRef}
-        >
-          <div className="comparison-run-dialog__body">
-            <p>
-              {t("Delete this comparison and all of its WebP results?")}
-            </p>
-            <strong>{displayedRun.name}</strong>
-            <small>{t("This cannot be undone.")}</small>
-            {runActionError && (
-              <p className="field__error">{runActionError}</p>
-            )}
-            <footer>
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={runBusy}
-                onClick={() => setRunAction(null)}
-                ref={deleteRunKeepRef}
-              >
-                {t("Keep")}
-              </button>
-              <button
-                type="button"
-                className="button button--danger"
-                disabled={runBusy}
-                aria-busy={runBusy}
-                onClick={() => void deleteRun()}
-              >
-                {runBusy ? (
-                  <LoaderCircle className="spin" size={15} aria-hidden="true" />
-                ) : (
-                  <Trash2 size={15} aria-hidden="true" />
-                )}
-                {t("Delete")}
-              </button>
-            </footer>
-          </div>
-        </Modal>
-      )}
+      <ComparisonRunDialogs
+        deleteRun={deleteRun}
+        deleteRunKeepRef={deleteRunKeepRef}
+        displayedRun={displayedRun}
+        renameRun={renameRun}
+        run={run}
+        runAction={runAction}
+        runActionError={runActionError}
+        runBusy={runBusy}
+        runName={runName}
+        runNameRef={runNameRef}
+        setRunAction={setRunAction}
+        setRunName={setRunName}
+        size={size}
+        submit={submit}
+        t={t}
+      />
 
       <section
         className="comparison__results"
