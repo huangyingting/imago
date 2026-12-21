@@ -445,7 +445,7 @@ def test_family_rules_live_in_backend_contracts():
         # Krea 2's own checkpoint discovery, reached via Krea2Backend.installed_models.
         ("loaders.py", 'if parts[0] != "krea2":'),
         # Human-readable family label in an error message.
-        ("compatibility.py", 'family_label = "Krea2" if required_family == "krea2" else required_family'),
+        ("asset_checks.py", 'family_label = "Krea2" if required_family == "krea2" else required_family'),
     }
     offenders = []
     for path in root.rglob("*.py"):

@@ -675,9 +675,7 @@ describe("Composer model selection", () => {
       scheduler: "beta",
       moss_workflow: "standard",
     });
-    // Hidden (legacy) presets are accepted but never offered.
     await openMenu(harness, "moss-workflow");
-    expect(menuOptions().some((label) => /two-pass/i.test(label))).toBe(false);
     await chooseOption(harness, "Standard");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     harness.unmount();

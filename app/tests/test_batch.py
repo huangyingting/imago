@@ -36,37 +36,6 @@ def _remove_v4_indexes(db):
     db.execute("ALTER TABLE source_files DROP COLUMN profile_revision")
 
 
-def _legacy_v2_source_database(state):
-    current = state / batch.SOURCE_QUEUE_DATABASE_NAME
-    db = sqlite3.connect(current)
-    try:
-        _remove_v4_indexes(db)
-        db.execute("DROP INDEX source_prompts_pending")
-        db.execute(
-            "ALTER TABLE source_prompts RENAME TO queue_prompts"
-        )
-        db.execute(
-            """
-            ALTER TABLE source_prompt_completions
-            RENAME TO completed_prompts
-            """
-        )
-        db.execute(
-            """
-            CREATE INDEX queue_prompts_pending
-            ON queue_prompts (
-                source_id, active, file_id, line_number, prompt_id
-            )
-            """
-        )
-        db.execute("PRAGMA user_version=2")
-        db.commit()
-        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    finally:
-        db.close()
-    return current
-
-
 def test_iter_prompts_skips_blank_and_comment_lines(tmp_path):
     f = tmp_path / "a.txt"
     f.write_text("first\n\n# a comment\n  second  \n")
@@ -209,7 +178,7 @@ def test_source_queue_accepts_an_explicit_file_with_any_extension(tmp_path):
         assert queue.counts() == (1, 0, 1)
 
 
-def test_source_queue_rejects_unversioned_schema_for_future_migration(tmp_path):
+def test_source_queue_rejects_an_unversioned_schema(tmp_path):
     source = tmp_path / "prompts.txt"
     source.write_text("one\n")
     state = tmp_path / "state"
@@ -973,13 +942,13 @@ def test_theme_progress_tracks_recipe_revisions_independently(tmp_path):
     ).next_index == 1
 
 
-def test_theme_progress_does_not_migrate_mismatched_legacy_seeds(tmp_path):
-    legacy = batch.ThemeProgress(
+def test_theme_progress_keys_each_generation_revision_separately(tmp_path):
+    unrevisioned = batch.ThemeProgress(
         tmp_path,
         "ocean",
         {"base": 1, "tiled_redraw": 2, "seedvr2": 3},
     )
-    legacy.mark_completed(0)
+    unrevisioned.mark_completed(0)
 
     current = batch.ThemeProgress(
         tmp_path,
@@ -989,7 +958,7 @@ def test_theme_progress_does_not_migrate_mismatched_legacy_seeds(tmp_path):
     )
 
     assert current.next_index == 0
-    assert legacy.key in current.state["themes"]
+    assert unrevisioned.key in current.state["themes"]
 
 
 def test_theme_progress_rejects_out_of_order_completion(tmp_path):
