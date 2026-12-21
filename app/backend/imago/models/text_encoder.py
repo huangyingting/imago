@@ -534,6 +534,11 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         text_scales = checkpoint_state.fp8_scales
         uses_float8 = checkpoint_state.kind == "fp8"
         converted_bytes = checkpoint_state.converted_nbytes(dtype)
+        selected_int8_backend = (
+            resolve_int8_backend(int8_backend, self.device, dtype)
+            if text_int8_specs
+            else None
+        )
         native_auto = (
             uses_float8
             and fp8_backend == "auto"
@@ -549,7 +554,10 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         reservation = (
             try_reserve_conversion(self.device, converted_bytes)
             if (
-                (checkpoint_state.kind == "int8" and int8_backend == "auto")
+                (
+                    selected_int8_backend == "convert"
+                    and int8_backend == "auto"
+                )
                 or (
                     uses_float8
                     and fp8_backend == "auto"
@@ -560,15 +568,8 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         )
         self._conversion_reservation = reservation
         if text_int8_specs:
-            backend = (
-                "convert"
-                if reservation is not None
-                else resolve_int8_backend(
-                    int8_backend,
-                    self.device,
-                    dtype,
-                )
-            )
+            assert selected_int8_backend is not None
+            backend = selected_int8_backend
         else:
             backend = (
                 "convert"
