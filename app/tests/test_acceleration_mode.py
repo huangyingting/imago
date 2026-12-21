@@ -323,9 +323,15 @@ def test_seedvr2_adaptive_tile_batch_follows_free_memory(monkeypatch):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _d=None: 0)
     monkeypatch.setattr(torch.cuda, "memory_allocated", lambda _d=None: 0)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: (9, 0))
     for free_gib, expected in ((60, 4), (20, 2), (12, 1), (2, 1)):
         monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _d=None, f=free_gib: (f * gib, 96 * gib))
         assert infer.adaptive_tile_batch_size(device, (1088, 1088)) == expected
+    # Ampere is slower with 4 tiles, so A100s cap at 2 even with free memory.
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: (8, 0))
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _d=None: (60 * gib, 80 * gib))
+    assert infer.adaptive_tile_batch_size(device, (1088, 1088)) == 2
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d=None: (9, 0))
     # Larger tiles cost proportionally more memory per tile.
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _d=None: (30 * gib, 96 * gib))
     assert infer.adaptive_tile_batch_size(device, (2176, 2176)) == 1
