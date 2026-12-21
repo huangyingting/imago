@@ -20,6 +20,9 @@ class MossSamplingProfile:
     uncond_skip_layers: tuple[int, ...]
     uncond_skip_start_percent: float
     uncond_skip_end_percent: float
+    #: Width/height alignment a render must satisfy; two-pass halves the
+    #: canvas for its coarse pass. (``multiple`` aligns framing presets.)
+    canvas_multiple: int = 16
 
 
 MOSS_WORKFLOWS = ("standard", "fast", "two-pass")
@@ -105,6 +108,7 @@ TWO_PASS_MOSS_PROFILE = MossSamplingProfile(
     uncond_skip_layers=(),
     uncond_skip_start_percent=0.0,
     uncond_skip_end_percent=0.0,
+    canvas_multiple=32,
 )
 
 _MOODY_V2_PREFIXES = ("moss-moody-mix__", "moss-moody-")

@@ -264,18 +264,29 @@ def composer_for_model(descriptor: BackendDescriptor, model: str) -> dict:
         "moody-v2": "Moody MOSS V2: 25 steps, CFG 3, Euler, beta schedule, 3 MP.",
         "pornmaster-v2": "PornMaster MOSS V2: 25 steps, CFG 2.5, ER-SDE, simple schedule, 1 MP.",
     }
-    workflows = tuple(
-        replace(
-            option,
-            steps=profile.steps,
-            sampler=profile.sampler,
-            scheduler=profile.scheduler,
-            fixed_steps=profile.fixed_steps,
+    # Every workflow preset comes from the model's sampling profile, so the
+    # composer never restates steps, samplers, or schedulers per model.
+    listed = {option.id: option for option in policy.workflows}
+    workflows = []
+    for workflow_id in descriptor.sampling_workflows:
+        workflow_profile = descriptor.sampling_profile(model, workflow_id)
+        option = listed.get(workflow_id) or WorkflowOption(
+            workflow_id, workflow_profile.label, hidden=True,
         )
-        if option.id == "standard"
-        else option
-        for option in policy.workflows
-    )
+        canvas_multiple = getattr(workflow_profile, "canvas_multiple", None)
+        workflows.append(replace(
+            option,
+            steps=workflow_profile.steps,
+            sampler=workflow_profile.sampler,
+            scheduler=workflow_profile.scheduler,
+            fixed_steps=workflow_profile.fixed_steps,
+            multiple=(
+                canvas_multiple
+                if canvas_multiple and canvas_multiple != descriptor.resolution.multiple
+                else None
+            ),
+        ))
+    workflows = tuple(workflows)
     return replace(
         policy,
         fixed_steps=profile.steps if profile.fixed_steps else None,

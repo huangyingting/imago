@@ -1,6 +1,5 @@
 import {
   clampSteps,
-  isMossModel,
   generationFormFromEnhancement,
   type GenerationFormValues,
 } from "../../../lib/generation";
@@ -61,16 +60,9 @@ function resolveHydratedDecodeVae(
     return params.decode_vae;
   }
   if (!fallback) return "";
-  if (allowed.length > 0) {
+  // The server lists the decode VAEs compatible with the selected model.
+  if (backend) {
     return allowed.includes(fallback) ? fallback : "";
-  }
-  if (
-    isMossModel(params.model) ||
-    params.scheduler === "moss" ||
-    params.moss_workflow === "two-pass" ||
-    params.moss_workflow === "fast"
-  ) {
-    return fallback.toLowerCase().includes("flux2") ? fallback : "";
   }
   return fallback;
 }
@@ -98,9 +90,7 @@ export function formFromDefaults(
     seed: String(params.seed),
     steps: String(
       params.performance_mode === "fast" ? 4 : clampSteps(
-        params.steps, params.model,
-        defaults.options.model_backends?.[params.model], params.scheduler,
-        params.moss_workflow,
+        params.steps, backend, params.moss_workflow,
       ),
     ),
     model: params.model,
@@ -173,7 +163,7 @@ export function formFromRecipe(
     width: String(params.width),
     height: String(params.height),
     steps: String(
-      params.performance_mode === "fast" ? 4 : clampSteps(params.steps, params.model, backend, params.scheduler, params.moss_workflow),
+      params.performance_mode === "fast" ? 4 : clampSteps(params.steps, backend, params.moss_workflow),
     ),
     seed: String(params.seed),
     model: params.model,

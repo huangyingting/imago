@@ -41,54 +41,48 @@ export function GenerationControls({
   onVariationChange, onRandomizeSeed, onBlur, errorFor, framing, text: c,
 }: Props) {
   const backend = options?.model_backends?.[values.model];
-  const caps = resolveBackendCapabilities(values.model, backend);
-  const moss = caps.isMoss;
-  const dmd = caps.isMossDmd;
+  const caps = resolveBackendCapabilities(backend);
   const policy = backend?.composer;
-  const workflowOptions = policy?.workflows ?? (moss && !dmd ? [
-    { id: "standard", label: "Standard (25 steps)", description: "", steps: 25, sampler: "er_sde" as const, scheduler: "beta" as const, fixed_steps: false },
-    { id: "fast", label: "Fast · 12-step DMD", description: "", steps: 12, sampler: "er_sde" as const, scheduler: "simple" as const, fixed_steps: false },
-  ] : []);
+  // Every per-model preset (workflows, steps, samplers, schedulers) is
+  // published by the server; hidden presets are accepted but not offered.
+  const allWorkflows = policy?.workflows ?? [];
+  const workflowOptions = allWorkflows.filter((item) => !item.hidden);
   const activeWorkflowId =
-    values.workflow && workflowOptions.some((item) => item.id === values.workflow)
+    values.workflow && allWorkflows.some((item) => item.id === values.workflow)
       ? values.workflow
-      : values.mossWorkflow && workflowOptions.some((item) => item.id === values.mossWorkflow)
+      : values.mossWorkflow && allWorkflows.some((item) => item.id === values.mossWorkflow)
         ? values.mossWorkflow
         : (workflowOptions[0]?.id ?? "standard");
-  const workflow = workflowOptions.find((item) => item.id === activeWorkflowId);
-  const twoPass = moss && !dmd && values.mossWorkflow === "two-pass";
-  const fastMoss = moss && !dmd && activeWorkflowId === "fast";
-  const fixedSteps = workflow?.fixed_steps
-    ? workflow.steps
-    : (policy ? policy.fixed_steps : backend ? backend.fixed_steps : dmd ? 8 : undefined);
+  const workflow = allWorkflows.find((item) => item.id === activeWorkflowId);
+  const protocolSteps = policy ? policy.fixed_steps : backend?.fixed_steps;
+  const fixedSteps = workflow?.fixed_steps ? workflow.steps : protocolSteps;
   const fullStepRange = caps.usesFullStepRange;
   const fastAvailable = caps.supportsFast;
   const exploreAvailable = caps.supportsExplore;
   const cfgAvailable = caps.supportsCfg;
   const decodeVaeAvailable = caps.supportsDecodeVae;
   const vaeDegridAvailable = caps.supportsVaeDegrid;
-  const samplers = workflow?.fixed_steps && workflow.sampler ? [workflow.sampler] : backend?.samplers ?? (moss ? ["er_sde", "euler"] : SAMPLERS);
-  const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? (moss ? ["beta", "simple", "moss"] : SCHEDULERS.filter((scheduler) => scheduler !== "moss"));
+  const samplers = workflow?.fixed_steps && workflow.sampler ? [workflow.sampler] : backend?.samplers ?? SAMPLERS;
+  const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? SCHEDULERS.filter((scheduler) => scheduler !== "moss");
   const effectiveSampler = samplers.includes(values.sampler) ? values.sampler : (samplers[0] ?? values.sampler);
   const effectiveScheduler = schedulers.includes(values.scheduler) ? values.scheduler : (schedulers[0] ?? values.scheduler);
   const fixedMode = values.performanceMode === "fast" ? "Fast"
     : values.variationMode === "explore" ? "Explore" : null;
   const steps = fixedMode === "Fast" ? 4 : fixedMode === "Explore" ? 8
-    : clampSteps(Number(values.steps) || (backend?.default_steps ?? (moss ? 25 : DEFAULT_COMPOSER_STEPS)), values.model, backend, undefined, activeWorkflowId);
+    : clampSteps(Number(values.steps) || (backend?.default_steps ?? DEFAULT_COMPOSER_STEPS), backend, activeWorkflowId);
   const minimumSteps = fixedSteps ?? (fixedMode === "Fast" ? 4 : policy?.steps_min ?? (fullStepRange ? 1 : MIN_COMPOSER_STEPS));
   const maximumSteps = fixedSteps ?? (policy?.steps_max ?? (fullStepRange ? MAX_STEPS : MAX_COMPOSER_STEPS));
   const samplingLocked = fixedMode !== null || fixedSteps != null;
+  // A fixed workflow preset pins steps and samplers; only a fixed model
+  // protocol (e.g. distilled DMD) or a fixed mode also pins CFG.
+  const cfgLocked = fixedMode !== null || protocolSteps != null;
   const modelChoices = allowedModels && allowedModels.length > 0
     ? allowedModels
     : (options?.models ?? []);
   const effectiveModel = modelChoices.includes(values.model) ? values.model : (modelChoices[0] ?? values.model);
   const rawDecodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
   const decodeVaeChoices =
-    backend?.decode_vaes && backend.decode_vaes.length > 0
-      ? backend.decode_vaes
-      : backend?.family === "moss_image"
-        ? rawDecodeVaeChoices.filter((name) => name.toLowerCase().includes("flux2"))
-        : rawDecodeVaeChoices;
+    backend ? backend.decode_vaes ?? [] : rawDecodeVaeChoices;
   const effectiveDecodeVae =
     values.decodeVae && decodeVaeChoices.includes(values.decodeVae)
       ? values.decodeVae
@@ -100,9 +94,6 @@ export function GenerationControls({
     : c("Filename or model ID only; paths are not accepted.");
   const stepsHint = policy && (policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
     ? c(policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
-    : fastMoss ? c("Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.")
-    : dmd ? c("MOSS DMD: 8 steps, no CFG, Euler, shift 5.")
-    : moss ? c("MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).")
     : fixedMode
     ? c("{mode} uses a fixed sampling program.", { mode: c(fixedMode) })
     : styleReferenceEnabled
@@ -356,7 +347,7 @@ export function GenerationControls({
         >
           <input
             id="cfg" type="number" inputMode="decimal" min={backend?.minimum_cfg ?? 0.01} step="0.1"
-            disabled={(samplingLocked && !twoPass) || styleReferenceEnabled || !cfgAvailable}
+            disabled={cfgLocked || styleReferenceEnabled || !cfgAvailable}
             value={values.cfg}
             onChange={(event) => onFieldChange("cfg", event.target.value)}
             onBlur={() => onBlur("cfg")}

@@ -429,6 +429,72 @@ class _ModelLibraryCache:
             return deepcopy(self._value)
 
 
+def model_backend_payload(
+    model: str,
+    backend_id: str,
+    *,
+    decode_vaes: list[str] = (),
+    declared_name: str | None = None,
+) -> dict[str, Any]:
+    """Everything the Studio knows about one checkpoint: its backend
+    descriptor plus the presets (steps, samplers, schedulers, workflows) of
+    the checkpoint's own sampling profile. The UI never restates these."""
+    from .backends.descriptors import composer_for_model
+    from .backends.registry import descriptor_for
+    from .model_layout import FAMILY_LABELS, filter_decode_vaes, parse_checkpoint_display
+    from .planning import capabilities_for
+
+    descriptor = descriptor_for(backend_id)
+    contracts = capabilities_for(backend_id)
+    sampling_profile = descriptor.sampling_profile
+    profile = sampling_profile(model, "standard") if sampling_profile else None
+    if profile is not None:
+        # A checkpoint offers the denoise programs of its own profiles.
+        selected_denoise = {
+            f"denoise.{sampling_profile(model, workflow).program_id}"
+            for workflow in descriptor.sampling_workflows
+        }
+        contracts = {
+            capability_id: contract
+            for capability_id, contract in contracts.items()
+            if contract.slot != "denoise" or capability_id in selected_denoise
+        }
+    exact_steps = {
+        contract.exact_steps for contract in contracts.values()
+        if contract.slot == "denoise"
+    }
+    model_label, model_badge = parse_checkpoint_display(
+        model,
+        family=descriptor.family,
+        declared_name=declared_name,
+    )
+    payload = {
+        **descriptor.as_json(),
+        "model_label": model_label,
+        "model_badge": model_badge,
+        "family_label": FAMILY_LABELS.get(descriptor.family, descriptor.display_name),
+        "decode_vaes": (
+            filter_decode_vaes(list(decode_vaes), descriptor.latent_arch)
+            if "decode_vae" in descriptor.backend_params and descriptor.latent_arch
+            else []
+        ),
+        "composer": composer_for_model(descriptor, model),
+        "capabilities": list(contracts),
+        "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
+    }
+    if profile is not None:
+        payload.update(
+            sampling_profile=profile.profile_id,
+            default_steps=profile.steps,
+            default_cfg=profile.cfg,
+            default_sampler=profile.sampler,
+            default_scheduler=profile.scheduler,
+            fixed_steps=profile.steps if profile.fixed_steps else None,
+            sizes=megapixel_aspect_ratio_presets(profile.megapixels, profile.multiple),
+        )
+    return payload
+
+
 def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     """Describe what this deployment can actually offer a composer.
 
@@ -486,74 +552,20 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     except OSError:
         seedvr2_models = []
     diffusion_models = available_generation_models(cfg.model_root)
-    from .backends.descriptors import composer_for_model
-    from .backends.registry import descriptor_for
     from .bundles import backend_for_model, declared_bundles
-    from .model_layout import (
-        FAMILY_LABELS,
-        FAMILY_ORDER,
-        filter_decode_vaes,
-        parse_checkpoint_display,
-    )
-    from .planning import capabilities_for
+    from .model_layout import FAMILY_ORDER
 
     declared_names = {bundle.model: bundle.name for bundle in declared_bundles()}
     decode_vaes = available_models("vae", cfg.model_root)
-    model_backends = {}
-    for model in diffusion_models:
-        backend_id = backend_for_model(cfg.model_root, model)
-        contracts = capabilities_for(backend_id)
-        sampling_profile = descriptor_for(backend_id).sampling_profile
-        profile = sampling_profile(model, "standard") if sampling_profile else None
-        if profile is not None:
-            # A checkpoint offers the denoise programs of its own profiles.
-            selected_denoise = {
-                f"denoise.{sampling_profile(model, workflow).program_id}"
-                for workflow in descriptor_for(backend_id).sampling_workflows
-            }
-            contracts = {
-                capability_id: contract
-                for capability_id, contract in contracts.items()
-                if contract.slot != "denoise" or capability_id in selected_denoise
-            }
-        exact_steps = {
-            contract.exact_steps for contract in contracts.values()
-            if contract.slot == "denoise"
-        }
-        descriptor = descriptor_for(backend_id)
-        model_label, model_badge = parse_checkpoint_display(
+    model_backends = {
+        model: model_backend_payload(
             model,
-            family=descriptor.family,
+            backend_for_model(cfg.model_root, model),
+            decode_vaes=decode_vaes,
             declared_name=declared_names.get(model),
         )
-        model_decode_vaes = (
-            filter_decode_vaes(decode_vaes, descriptor.latent_arch)
-            if "decode_vae" in descriptor.backend_params and descriptor.latent_arch
-            else []
-        )
-        model_backend = {
-            **descriptor.as_json(),
-            "model_label": model_label,
-            "model_badge": model_badge,
-            "family_label": FAMILY_LABELS.get(descriptor.family, descriptor.display_name),
-            "decode_vaes": model_decode_vaes,
-            "composer": composer_for_model(descriptor, model),
-            "capabilities": list(contracts),
-            "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
-        }
-        if profile is not None:
-            model_backend.update(
-                sampling_profile=profile.profile_id,
-                default_steps=profile.steps,
-                default_cfg=profile.cfg,
-                default_sampler=profile.sampler,
-                default_scheduler=profile.scheduler,
-            )
-            model_backend["fixed_steps"] = profile.steps if profile.fixed_steps else None
-            model_backend["sizes"] = megapixel_aspect_ratio_presets(
-                profile.megapixels, profile.multiple,
-            )
-        model_backends[model] = model_backend
+        for model in diffusion_models
+    }
     diffusion_models = sorted(
         diffusion_models,
         key=lambda m: (

@@ -1,6 +1,5 @@
 import {
   generationFormFromEnhancement,
-  isMossModel,
   type GenerationFormValues,
 } from "../../../lib/generation";
 import type {
@@ -466,8 +465,10 @@ export function jobSubmissionFromGenerationSpec(
       performance_mode: spec.mode.performance,
       acceleration_mode: spec.mode.acceleration ?? "standard",
       variation_mode: spec.mode.variation,
-      ...(spec.render.mossWorkflow === "two-pass" || spec.render.mossWorkflow === "fast" || spec.render.sampling.scheduler === "moss" || isMossModel(spec.render.model)
-        ? { moss_workflow: spec.render.mossWorkflow ?? "standard" } : {}),
+      // The service applies each model's own presets; only an explicit
+      // workflow choice needs to travel.
+      ...(spec.render.mossWorkflow && spec.render.mossWorkflow !== "standard"
+        ? { moss_workflow: spec.render.mossWorkflow } : {}),
       ...(spec.render.workflow && spec.render.workflow !== "standard" ? { workflow: spec.render.workflow } : {}),
       width: Number(spec.canvas.width),
       height: Number(spec.canvas.height),
@@ -476,7 +477,7 @@ export function jobSubmissionFromGenerationSpec(
       ...(spec.render.decodeVae?.trim()
         ? { decode_vae: spec.render.decodeVae.trim() }
         : {}),
-      ...(!isMossModel(spec.render.model) && spec.render.vaeDegrid !== undefined
+      ...(spec.render.vaeDegrid !== undefined
         ? { vae_degrid: spec.render.vaeDegrid }
         : {}),
       negative_prompt: spec.prompt.negative.trim(),

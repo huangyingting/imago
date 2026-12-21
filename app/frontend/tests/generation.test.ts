@@ -16,6 +16,12 @@ import {
   validateGenerationForm,
   validateGenerationSettings,
 } from "../src/lib/generation";
+import {
+  KREA2_MODEL,
+  MOSS_DMD_MODEL,
+  MOSS_MODEL,
+  backendFor,
+} from "./backendFixtures";
 
 const COMPLETE_FORM = {
   ...INITIAL_GENERATION_FORM,
@@ -79,53 +85,51 @@ const EXPECTED_ENHANCEMENT = {
 };
 
 describe("MOSS generation settings", () => {
+  // Presets come from the service's published descriptions, never the UI.
+  const moss = backendFor(MOSS_MODEL);
+  const dmdBackend = backendFor(MOSS_DMD_MODEL);
   const form = {
-    ...COMPLETE_FORM, model: "moss_image_sft", decodeVae: "",
+    ...COMPLETE_FORM, model: MOSS_MODEL, decodeVae: "",
     steps: "50", cfg: "3", sampler: "euler" as const, scheduler: "moss" as const,
     width: "1024", height: "1024", loras: [],
   };
 
-  it("keeps two-pass explicit, validates its fixed program, and restores it from metadata and jobs", () => {
+  it("validates the hidden two-pass preset the service publishes and restores it verbatim", () => {
     const values = {
       ...form, prompt: "A geometric poster", model: "pornmasterMoss_v1.safetensors",
       mossWorkflow: "two-pass" as const, steps: "25",
       sampler: "er_sde" as const, scheduler: "simple" as const,
     };
-    const result = validateGenerationForm(values);
+    const context = { backend: moss };
+    const result = validateGenerationForm(values, "en-US", context);
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
       moss_workflow: "two-pass", steps: 25, sampler: "er_sde", scheduler: "simple",
     });
-    expect(validateGenerationForm({ ...values, height: "1040" }).errors.dimensions).toContain("32");
-    expect(validateGenerationForm({ ...values, steps: "50" }).errors.steps).toBeTruthy();
-    expect(validateGenerationForm({ ...values, model: "moss_image_sft_dmd" }).errors.mossWorkflow).toBeTruthy();
+    expect(validateGenerationForm({ ...values, height: "1040" }, "en-US", context).errors.dimensions).toContain("32");
+    expect(validateGenerationForm({ ...values, steps: "50" }, "en-US", context).errors.steps).toBeTruthy();
+    expect(validateGenerationForm({ ...values, sampler: "euler" }, "en-US", context).errors.sampler).toBeTruthy();
+    expect(validateGenerationForm(
+      { ...values, model: MOSS_DMD_MODEL }, "en-US", { backend: dmdBackend },
+    ).errors.mossWorkflow).toBeTruthy();
     // Fast 12-step DMD allows flexible steps and native self-refine
     const fastResult = validateGenerationForm({
       ...form, prompt: "A geometric poster", model: "moss_image/moss-pornmaster__v2-int8_convrot.safetensors",
       mossWorkflow: "fast" as const, steps: "16",
       sampler: "er_sde" as const, scheduler: "simple" as const,
       tiledRedrawEnabled: true, tiledRedrawModel: "",
-    });
+    }, "en-US", context);
     expect(fastResult.errors).toEqual({});
     expect(fastResult.payload?.params).toMatchObject({
       moss_workflow: "fast", steps: 16, sampler: "er_sde", scheduler: "simple",
     });
     const remix = generationRemixFromMetadata({
       prompt: { positive: values.prompt },
-      models: { diffusion: values.model, decode_vae: "moss_image_flux2" },
+      models: { diffusion: values.model, decode_vae: "flux2-vae__moss-slim-f32.safetensors" },
       base: { steps: 25, sampler: "er_sde", scheduler: "simple", moss_image: { workflow: "two-pass" } },
     }, "two-pass.png");
-    expect(remix?.values).toMatchObject({ mossWorkflow: "two-pass", steps: "25" });
-    expect(remix?.values).not.toHaveProperty("decodeVae");
-    const fastRemix = generationRemixFromMetadata({
-      prompt: { positive: values.prompt },
-      models: { diffusion: "moss_image/moss-pornmaster__v2-int8_convrot.safetensors", decode_vae: "flux2-vae__moss-slim-f32.safetensors" },
-      base: { steps: 16, sampler: "er_sde", scheduler: "simple", moss_image: { workflow: "fast" } },
-    }, "fast.png");
-    expect(fastRemix?.values).toMatchObject({
-      mossWorkflow: "fast",
-      steps: "16",
-      decodeVae: "flux2-vae__moss-slim-f32.safetensors",
+    expect(remix?.values).toMatchObject({
+      mossWorkflow: "two-pass", steps: "25", decodeVae: "flux2-vae__moss-slim-f32.safetensors",
     });
     const job: Job = {
       id: "two-pass", state: "succeeded",
@@ -139,29 +143,21 @@ describe("MOSS generation settings", () => {
     expect(generationRemixFromJob(job)?.values).toMatchObject({ mossWorkflow: "two-pass", steps: "25" });
   });
 
-  it("preserves the official 50-step program without changing Krea limits", () => {
-    expect(clampSteps(50, "base.safetensors")).toBe(12);
-    expect(clampSteps(50, "moss_image_sft")).toBe(50);
-    expect(clampSteps(50, "moss_image_sft_dmd")).toBe(8);
-    const result = validateGenerationForm({ ...form, prompt: "A poster" });
+  it("clamps steps to each model's published range", () => {
+    expect(clampSteps(50, backendFor(KREA2_MODEL))).toBe(12);
+    expect(clampSteps(50, moss)).toBe(50);
+    expect(clampSteps(50, dmdBackend)).toBe(8);
+    // Without the service's description only the global bound applies.
+    expect(clampSteps(50)).toBe(50);
+    const result = validateGenerationForm({ ...form, prompt: "A poster" }, "en-US", { backend: moss });
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
-      model: "moss_image_sft", steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
+      model: MOSS_MODEL, steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
     });
     expect(result.payload?.params).not.toHaveProperty("decode_vae");
   });
 
-  it("retains MOSS settings when remixing saved metadata", () => {
-    const remix = generationRemixFromMetadata({
-      prompt: { positive: '{"summary":{"caption":"A poster"}}' },
-      models: { diffusion: "moss_image_sft", decode_vae: "moss_image_flux2" },
-      base: { steps: 50, cfg: 3, sampler: "euler", scheduler: "moss" },
-    }, "moss.png");
-    expect(remix?.values).toMatchObject({ steps: "50", model: "moss_image_sft", scheduler: "moss" });
-    expect(remix?.values).not.toHaveProperty("decodeVae");
-  });
-
-  it("preserves local MOSS checkpoint steps and shared VAE rules in image and job remixes", () => {
+  it("restores recorded settings verbatim from metadata and jobs", () => {
     const model = "custom_checkpoint.safetensors";
     const metadata = generationRemixFromMetadata({
       prompt: { positive: "A geometric poster" },
@@ -169,8 +165,10 @@ describe("MOSS generation settings", () => {
       models: { diffusion: model, decode_vae: "moss_image_flux2" },
       base: { steps: 50, cfg: 3, sampler: "euler", scheduler: "moss" },
     }, "poster.png");
-    expect(metadata?.values).toMatchObject({ model, steps: "50", cfg: "3", scheduler: "moss" });
-    expect(metadata?.values).not.toHaveProperty("decodeVae");
+    // The composer normalizes against the model's presets once it loads.
+    expect(metadata?.values).toMatchObject({
+      model, steps: "50", cfg: "3", scheduler: "moss", decodeVae: "moss_image_flux2",
+    });
     const job: Job = {
       id: "moss-remix", state: "succeeded", attempts: 1, created_at: "",
       started_at: null, finished_at: null, result: { paths: [] }, error: null,
@@ -190,7 +188,7 @@ describe("MOSS generation settings", () => {
       ...form, prompt: "A poster", anatomyReview: true,
       decodeVae: "qwen_image_vae.safetensors", width: "1016",
       performanceMode: "fast",
-    });
+    }, "en-US", { backend: moss });
     expect(result.payload).toBeNull();
     expect(result.errors).toHaveProperty("anatomyReview");
     expect(result.errors).toHaveProperty("decodeVae");
@@ -198,26 +196,27 @@ describe("MOSS generation settings", () => {
     expect(result.errors).toHaveProperty("performanceMode");
   });
 
-  it("retains the distilled eight-step program in remixes and validates no CFG", () => {
-    const dmd = { ...form, model: "moss_image_sft_dmd", steps: "8", cfg: "1", prompt: "A poster" };
-    expect(clampSteps(50, dmd.model)).toBe(8);
-    const result = validateGenerationForm(dmd);
+  it("validates the published distilled eight-step protocol", () => {
+    const dmd = { ...form, model: MOSS_DMD_MODEL, steps: "8", cfg: "1", prompt: "A poster" };
+    const context = { backend: dmdBackend };
+    const result = validateGenerationForm(dmd, "en-US", context);
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
       model: dmd.model, steps: 8, cfg: 1, negative_prompt: "",
     });
-    const invalid = validateGenerationForm({ ...dmd, steps: "50", cfg: "3", negativePrompt: "blur" });
+    const invalid = validateGenerationForm(
+      { ...dmd, steps: "50", cfg: "3", negativePrompt: "blur" }, "en-US", context,
+    );
     expect(invalid.payload).toBeNull();
     expect(invalid.errors).toHaveProperty("steps");
     expect(invalid.errors).toHaveProperty("cfg");
     expect(invalid.errors).toHaveProperty("negativePrompt");
     const remix = generationRemixFromMetadata({
       prompt: { positive: "A poster" },
-      models: { diffusion: dmd.model, decode_vae: "moss_image_flux2" },
+      models: { diffusion: dmd.model },
       base: { steps: 8, cfg: 1, sampler: "euler", scheduler: "moss" },
     }, "dmd.png");
     expect(remix?.values).toMatchObject({ steps: "8", cfg: "1", model: dmd.model });
-    expect(remix?.values).not.toHaveProperty("decodeVae");
   });
 });
 
@@ -971,8 +970,9 @@ describe("validateGenerationForm", () => {
       width: "4096",
       height: "4104",
       steps: "101",
-    });
+    }, "en-US", { backend: backendFor(KREA2_MODEL) });
     expect(oversized.errors.dimensions).toMatch(/cannot exceed 4,096 px/i);
+    // Krea 2's published composer range.
     expect(oversized.errors.steps).toMatch(/between 6 and 12/i);
   });
 
@@ -1449,7 +1449,8 @@ describe("generationRemixFromMetadata", () => {
         height: "768",
         // 18 is outside the composer's slider band, so it is clamped rather
         // than dropped or left unrepresentable.
-        steps: "12",
+        // Recorded steps stay verbatim; the composer clamps to the model's range.
+        steps: "18",
         seed: "18446744073709551615",
         cfg: "1",
         sampler: "er_sde",
@@ -1916,7 +1917,7 @@ describe("validateGenerationSettings", () => {
       loras: [],
       vaeDegrid: false,
       seedvr2Degrid: false,
-    });
+    }, "en-US", { backend: backendFor(MOSS_MODEL) });
     expect(mossResult.errors).toEqual({});
     expect(mossResult.payload?.params).not.toHaveProperty("vae_degrid");
     expect(mossResult.payload?.enhancement?.seedvr2.degrid).toBe(false);
@@ -1958,14 +1959,14 @@ describe("validateGenerationSettings", () => {
       height: "1024",
       loras: [],
       tiledRedrawEnabled: true,
-      tiledRedrawModel: "z_image_turbo_bf16.safetensors",
+      tiledRedrawModel: "z_image/z-image-turbo__bf16.safetensors",
       tiledRedrawSteps: "9",
       tiledRedrawDenoise: "0.35",
     });
 
     expect(result.errors).toEqual({});
     expect(result.payload?.enhancement?.tiled_redraw.model).toBe(
-      "z_image_turbo_bf16.safetensors",
+      "z_image/z-image-turbo__bf16.safetensors",
     );
   });
 
@@ -2000,7 +2001,7 @@ describe("validateGenerationSettings", () => {
     const sft = validateGenerationSettings({
       ...COMPLETE_FORM,
       model: "moss_image/moss-moody-mix__v7.2-fp8.safetensors",
-      decodeVae: "flux2-vae__f32.safetensors",
+      decodeVae: "flux2-vae__bf16.safetensors",
       steps: "25",
       cfg: "3",
       sampler: "euler",
@@ -2012,7 +2013,7 @@ describe("validateGenerationSettings", () => {
         strength: 0.8,
         triggers: [],
       }],
-    });
+    }, "en-US", backendFor(MOSS_MODEL));
     expect(sft.errors).toEqual({});
     expect(sft.settings?.params.loras).toEqual([
       {
@@ -2038,8 +2039,8 @@ describe("validateGenerationSettings", () => {
         strength: 0.8,
         triggers: [],
       }],
-    });
-    expect(dmd.errors.loras).toContain("MOSS-Image-SFT");
+    }, "en-US", backendFor(MOSS_DMD_MODEL));
+    expect(dmd.errors.loras).toContain("(8-step DMD) does not support");
   });
 
   it("serializes empty custom prompt_prefix explicitly so it overrides inherited prefixes", () => {
