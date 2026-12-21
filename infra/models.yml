@@ -115,6 +115,12 @@ model_bundles:
 # accepted only after its exact byte size and SHA-256 have been verified.
 comfyui_obsolete_lora_directories:
   - loras/authorized-styles
+  # Pre-family layout; these LoRAs now live under loras/<family>/.
+  - loras/styles
+  - loras/characters
+  - loras/human-controls
+  - loras/image-controls
+  - loras/independent-characters
 
 comfyui_model_assets:
   - name: MOSS SFT transformer config
