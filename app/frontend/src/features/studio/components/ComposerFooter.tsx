@@ -1,14 +1,15 @@
 import { ImagePlus, LoaderCircle, Sparkles } from "lucide-react";
+import type { Dispatch, SetStateAction } from "react";
 import type { ImageDescriptionSession } from "../../../components/ImageDescriptionPanel";
+import type { Locale } from "../../../i18n";
 import type { GenerationDraft } from "../../../lib/generation";
 import type { GenerationDefaults } from "../../../types/api";
+import type { PromptQueuePlan } from "../domain/promptQueue";
+import type { StudioWorkflowId } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
 
-import type { PromptQueuePlan } from "../domain/promptQueue";
-import type { Locale } from "../../../i18n";
-import type { Dispatch, SetStateAction } from "react";
 interface ComposerFooterProps {
-  activeWorkflowId: "remove-background" | "image-edit" | "visual-guidance" | "text-to-image";
+  activeWorkflowId: StudioWorkflowId;
   anyEditUploadBusy: boolean;
   c: (key: string, params?: ComposerTextParams) => string;
   defaults: GenerationDefaults | null;

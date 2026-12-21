@@ -5,9 +5,6 @@ import {
 import {
   memo,
   type ChangeEvent,
-  type ClipboardEvent,
-  type FormEvent,
-  type KeyboardEvent,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -31,7 +28,6 @@ import { GenerationControls } from "../features/studio/components/GenerationCont
 import { WorkflowCanvas } from "../features/studio/components/WorkflowCanvas";
 import {
   GuidanceCanvas,
-  type GuidanceCanvasMode,
 } from "../features/studio/components/GuidanceCanvas";
 import {
   StudioField as Field,
@@ -55,7 +51,7 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/generationSpec";
-import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, localizedImageError, matchingEnhancementType, matchingSize, remapFraming, sizeKey } from "../features/studio/domain/presentation";
+import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, remapFraming, sizeKey } from "../features/studio/domain/presentation";
 import {
   MAX_MULTILINE_PROMPT_BYTES,
   planPromptQueue,
@@ -63,9 +59,9 @@ import {
 import {
   formFromDefaults,
   formFromRecipe,
-  matchingVisualRelayPreset,
 } from "../features/studio/domain/hydration";
 import {
+  type StudioWorkflowId,
   STUDIO_SETTINGS_FIELDS,
   STUDIO_SETTINGS_GROUPS,
   type StudioSettingsGroup,
@@ -75,8 +71,7 @@ import {
   studioFormReducer,
 } from "../features/studio/state/studioFormReducer";
 import { api, errorMessage } from "../lib/api";
-import { fileName, formatBytes } from "../lib/format";
-import { clipboardImage, descriptionImageError } from "../lib/imageDescription";
+import { fileName } from "../lib/format";
 import {
   DEFAULT_COMPOSER_STEPS,
   INITIAL_GENERATION_FORM,
@@ -87,7 +82,6 @@ import {
   resolveBackendCapabilities,
   composerWorkflow,
   expectedOutputSize,
-  generationFormFromEnhancement,
   type GenerationErrors,
   type GenerationDraft,
   type GenerationField,
@@ -103,12 +97,9 @@ import type {
   GenerationDefaults,
   IdentityReference,
   Recipe,
-  RecipeDraft,
   RecipesResponse,
   Job,
   LoraSelection,
-  PerformanceMode,
-  VariationMode,
   VisualRelayMode,
   ServiceStatus,
 } from "../types/api";
@@ -118,6 +109,15 @@ import { PromptField } from "../features/studio/components/PromptField";
 import { NegativePromptSettings } from "../features/studio/components/NegativePromptSettings";
 import { ComposerFooter } from "../features/studio/components/ComposerFooter";
 import { CharacterSettings } from "../features/studio/components/CharacterSettings";
+import { useStudioSubmission } from "../features/studio/hooks/useStudioSubmission";
+import { useRecipeActions } from "../features/studio/hooks/useRecipeActions";
+import { useImageDescriptionActions } from "../features/studio/hooks/useImageDescriptionActions";
+import { useEnhancementActions } from "../features/studio/hooks/useEnhancementActions";
+import { useVisualRelayActions } from "../features/studio/hooks/useVisualRelayActions";
+import { useStructureReference } from "../features/studio/hooks/useStructureReference";
+import { useSamplingModes } from "../features/studio/hooks/useSamplingModes";
+import { useStyleReferences } from "../features/studio/hooks/useStyleReferences";
+import { useGuidanceWorkflows } from "../features/studio/hooks/useGuidanceWorkflows";
 
 interface CreateViewProps {
   status: ServiceStatus | null;
@@ -821,301 +821,46 @@ function CreateViewComponent({
     ],
   );
 
-  const setStyleReferenceMode = useCallback(
-    (enabled: boolean) => {
-      if (enabled) {
-        if (!styleReferenceAvailable) {
-          setStyleReferenceUploadError(
-            c("Style Reference is unavailable on this worker."),
-          );
-          return;
-        }
-        styleReferenceRestoreRef.current = {
-          performanceMode: values.performanceMode,
-          variationMode: values.variationMode,
-          steps: values.steps,
-          cfg: values.cfg,
-          negativeGuidanceStrength: values.negativeGuidanceStrength,
-          anatomyReview: values.anatomyReview,
-          visualRelayMode: values.visualRelayMode,
-          loras: values.loras,
-          enhancementPreset: values.enhancementPreset,
-          enhancementRevision: values.enhancementRevision,
-          tiledRedrawEnabled: values.tiledRedrawEnabled,
-          colorMatchEnabled: values.colorMatchEnabled,
-        };
-        styleReferenceGuidanceRestoreRef.current = visualGuidanceSource;
-        dispatchForm({
-          type: "patch-fields",
-          values: {
-            performanceMode: "standard",
-            variationMode: "stable",
-            steps: "8",
-            cfg: "1",
-            negativeGuidanceStrength: "0",
-            anatomyReview: false,
-            visualRelayMode: "off",
-            loras: values.loras.filter(({ name }) =>
-              styleReferenceCompatiblePaths.has(name)
-            ),
-            ...(values.tiledRedrawEnabled
-              ? enhancementTypeFields(options?.enhancement?.presets ?? [], {
-                  ...values, tiledRedrawEnabled: false, colorMatchEnabled: false,
-                })
-              : {}),
-            tiledRedrawEnabled: false,
-            colorMatchEnabled: false,
-          },
-        });
-        setVisualGuidanceSource("off");
-      } else {
-        if (styleReferenceRestoreRef.current) {
-          dispatchForm({
-            type: "patch-fields",
-            values: styleReferenceRestoreRef.current,
-          });
-        }
-        if (styleReferenceGuidanceRestoreRef.current !== null) {
-          setVisualGuidanceSource(
-            styleReferenceGuidanceRestoreRef.current,
-          );
-        }
-        styleReferenceRestoreRef.current = null;
-        styleReferenceGuidanceRestoreRef.current = null;
-      }
-      setStyleReferenceEnabled(enabled);
-      setStyleReferenceUploadError(null);
-      setSubmitError(null);
-    },
-    [
-      c,
-      options?.enhancement?.presets,
-      styleReferenceAvailable,
-      styleReferenceCompatiblePaths,
-      values,
-      visualGuidanceSource,
-    ],
-  );
+  const {
+    removeStyleReference,
+    setStyleReferenceMode,
+    setStyleReferencePreviewAvailable,
+    swapStyleReferences,
+    uploadStyleReference,
+  } = useStyleReferences({
+    c,
+    dispatchForm,
+    options,
+    setStyleReferenceEnabled,
+    setStyleReferenceUploadBusy,
+    setStyleReferenceUploadError,
+    setStyleReferences,
+    setSubmitError,
+    setTouched,
+    setUnavailableStyleReferenceIds,
+    setVisualGuidanceSource,
+    styleReferenceAvailable,
+    styleReferenceCapability,
+    styleReferenceCompatiblePaths,
+    styleReferenceEnabled,
+    styleReferenceGuidanceRestoreRef,
+    styleReferenceRestoreRef,
+    styleReferences,
+    values,
+    visualGuidanceSource,
+  });
 
-  const uploadStyleReference = async (
-    event: ChangeEvent<HTMLInputElement>,
-    replaceIndex?: number,
-  ) => {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (!file) return;
-    if (!styleReferenceCapability?.available) {
-      setStyleReferenceUploadError(
-        c("Style Reference is unavailable on this worker."),
-      );
-      return;
-    }
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-      setStyleReferenceUploadError(
-        c("Choose a PNG, JPEG, or WebP image."),
-      );
-      return;
-    }
-    if (file.size > styleReferenceCapability.max_upload_bytes) {
-      setStyleReferenceUploadError(
-        c("Image must be at most {size}.", {
-          size: formatBytes(styleReferenceCapability.max_upload_bytes),
-        }),
-      );
-      return;
-    }
-    if (replaceIndex === undefined && styleReferences.length >= 2) {
-      setStyleReferenceUploadError(
-        c("Style Reference accepts at most two images."),
-      );
-      return;
-    }
-    setStyleReferenceUploadBusy(true);
-    setStyleReferenceUploadError(null);
-    try {
-      const response = await api.uploadStyleReference(file);
-      if (
-        styleReferences.some(
-          (reference, index) =>
-            index !== replaceIndex &&
-            reference.id === response.reference.id,
-        )
-      ) {
-        setStyleReferenceUploadError(
-          c("Choose a different second reference image."),
-        );
-        return;
-      }
-      setStyleReferences((current) => {
-        if (replaceIndex === undefined) {
-          return [...current, response.reference].slice(0, 2);
-        }
-        return current.map((reference, index) =>
-          index === replaceIndex ? response.reference : reference
-        );
-      });
-      if (!styleReferenceEnabled) {
-        setStyleReferenceMode(true);
-      }
-      setTouched((current) => {
-        const next = new Set(current);
-        next.delete("styleReference");
-        return next;
-      });
-    } catch (error) {
-      setStyleReferenceUploadError(errorMessage(error));
-    } finally {
-      setStyleReferenceUploadBusy(false);
-    }
-  };
-
-  const removeStyleReference = (index: number) => {
-    setStyleReferences((current) =>
-      current.filter((_reference, candidate) => candidate !== index)
-    );
-    setStyleReferenceUploadError(null);
-    setSubmitError(null);
-  };
-
-  const setStyleReferencePreviewAvailable = useCallback(
-    (referenceId: string, available: boolean) => {
-      setUnavailableStyleReferenceIds((current) => {
-        const unavailable = current.has(referenceId);
-        if (
-          (available && !unavailable) ||
-          (!available && unavailable)
-        ) {
-          return current;
-        }
-        const next = new Set(current);
-        if (available) {
-          next.delete(referenceId);
-        } else {
-          next.add(referenceId);
-        }
-        return next;
-      });
-    },
-    [],
-  );
-
-  const swapStyleReferences = () => {
-    setStyleReferences((current) =>
-      current.length === 2 ? [current[1], current[0]] : current
-    );
-    setSubmitError(null);
-  };
-
-  const restoreStandardModes = useCallback(() => {
-    dispatchForm({
-      type: "patch-fields",
-      values: {
-        performanceMode: "standard",
-        variationMode: "stable",
-        ...standardSamplingRef.current,
-      },
-    });
-    setSubmitError(null);
-  }, []);
-
-  const selectPerformanceMode = useCallback(
-    (mode: PerformanceMode) => {
-      if (
-        mode === "fast" &&
-        values.performanceMode === "standard" &&
-        values.variationMode === "stable"
-      ) {
-        standardSamplingRef.current = {
-          steps: values.steps,
-          cfg: values.cfg,
-          sampler: values.sampler,
-          scheduler: values.scheduler,
-        };
-      }
-      dispatchForm({
-        type: "patch-fields",
-        values: mode === "fast"
-          ? {
-              performanceMode: "fast",
-              variationMode: "stable",
-              steps: "4",
-              cfg: "1",
-              sampler: "euler",
-              scheduler: "simple",
-              negativeGuidanceStrength: "0",
-              visualRelayMode: "off",
-            }
-          : {
-              performanceMode: "standard",
-              ...(values.performanceMode === "fast"
-                ? standardSamplingRef.current
-                : {}),
-            },
-      });
-      if (mode === "fast") {
-        setVisualGuidanceSource("off");
-      }
-      setSubmitError(null);
-    },
-    [
-      values.cfg,
-      values.performanceMode,
-      values.sampler,
-      values.scheduler,
-      values.steps,
-      values.variationMode,
-    ],
-  );
-
-  const selectVariationMode = useCallback(
-    (mode: VariationMode) => {
-      if (
-        mode === "explore" &&
-        values.performanceMode === "standard" &&
-        values.variationMode === "stable"
-      ) {
-        standardSamplingRef.current = {
-          steps: values.steps,
-          cfg: values.cfg,
-          sampler: values.sampler,
-          scheduler: values.scheduler,
-        };
-      }
-      dispatchForm({
-        type: "patch-fields",
-        values: mode === "explore"
-          ? {
-              performanceMode: "standard",
-              variationMode: "explore",
-              steps: "8",
-              cfg: "1",
-              sampler: "euler",
-              scheduler: "simple",
-              negativeGuidanceStrength: "0",
-              visualRelayMode: "off",
-              loras: [],
-            }
-          : {
-              variationMode: "stable",
-              ...(values.variationMode === "explore"
-                ? standardSamplingRef.current
-                : {}),
-            },
-      });
-      if (mode === "explore") {
-        setVisualGuidanceSource("off");
-      }
-      setSubmitError(null);
-    },
-    [
-      values.cfg,
-      values.performanceMode,
-      values.sampler,
-      values.scheduler,
-      values.steps,
-      values.variationMode,
-    ],
-  );
+  const {
+    restoreStandardModes,
+    selectPerformanceMode,
+    selectVariationMode,
+  } = useSamplingModes({
+    dispatchForm,
+    setSubmitError,
+    setVisualGuidanceSource,
+    standardSamplingRef,
+    values,
+  });
 
   useEffect(() => {
     if (values.visualRelayMode === "off") return;
@@ -1224,253 +969,50 @@ function CreateViewComponent({
     visualGuidanceSource,
   ]);
 
-  const uploadStructureReference = async (
-    event: ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (!file) return;
-    const capability = options?.structure_control;
-    if (!capability?.available) {
-      setStructureUploadError(
-        c("Structure reference is unavailable on this worker."),
-      );
-      return;
-    }
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-      setStructureUploadError(c("Choose a PNG, JPEG, or WebP image."));
-      return;
-    }
-    if (file.size > capability.max_upload_bytes) {
-      setStructureUploadError(
-        c("Image must be at most {size}.", {
-          size: formatBytes(capability.max_upload_bytes),
-        }),
-      );
-      return;
-    }
-    setStructureUploadBusy(true);
-    setStructureUploadError(null);
-    try {
-      const response = await api.uploadStructureReference(file);
-      setStructureReference(response.reference);
-      const currentValues = latestValuesRef.current;
-      const currentGuidanceSource =
-        latestVisualGuidanceSourceRef.current;
-      const referenceStillAvailable = (
-        capability.modes ?? [{
-          id: "fast" as const,
-          label: "Fast",
-          description: "",
-          available: true,
-          compatible_models: capability.compatible_models,
-        }]
-      ).some(
-        (mode) =>
-          mode.available !== false &&
-          mode.compatible_models.includes(currentValues.model),
-      );
-      if (
-        currentValues.tiledRedrawEnabled ||
-        !referenceStillAvailable
-      ) {
-        if (currentGuidanceSource === "reference") {
-          setVisualGuidanceSource("off");
-          setField("visualRelayMode", "off");
-        }
-        return;
-      }
-      if (
-        currentGuidanceSource !== "reference" ||
-        currentValues.visualRelayMode !== "off"
-      ) {
-        return;
-      }
-      lastVisualGuidanceSourceRef.current = "reference";
-      setField(
-        "structureControlType",
-        capability.default_type,
-      );
-      setField(
-        "structureControlMode",
-        capability.default_mode ?? "fast",
-      );
-      setField("visualRelayMode", "off");
-      setTouched((current) => {
-        const next = new Set(current);
-        next.delete("structureControl");
-        return next;
-      });
-      setSubmitError(null);
-    } catch (error) {
-      setStructureUploadError(errorMessage(error));
-    } finally {
-      setStructureUploadBusy(false);
-    }
-  };
+  const {
+    removeStructureReference,
+    uploadStructureReference,
+  } = useStructureReference({
+    c,
+    lastVisualGuidanceSourceRef,
+    latestValuesRef,
+    latestVisualGuidanceSourceRef,
+    options,
+    setField,
+    setStructureReference,
+    setStructureUploadBusy,
+    setStructureUploadError,
+    setSubmitError,
+    setTouched,
+    setVisualGuidanceSource,
+  });
 
-  const removeStructureReference = () => {
-    setStructureReference(null);
-    setStructureUploadError(null);
-    setSubmitError(null);
-  };
+  const {
+    customizeVisualRelayPrefix,
+    preferredVisualRelayMode,
+    selectVisualRelayPreset,
+  } = useVisualRelayActions({
+    dispatchForm,
+    generatedVisualRelayModes,
+    lastVisualRelayModeRef,
+    setSubmitError,
+    visualRelayPresets,
+  });
 
-  const preferredVisualRelayMode = ():
-    | Exclude<VisualRelayMode, "off">
-    | null => {
-    const preferred = generatedVisualRelayModes.find(
-      (mode) => mode.id === lastVisualRelayModeRef.current,
-    );
-    return preferred?.id ?? generatedVisualRelayModes[0]?.id ?? null;
-  };
-
-  const selectVisualRelayPreset = (
-    stage: "source" | "target",
-    presetId: string,
-  ) => {
-    const preset = visualRelayPresets?.[stage].find(
-      (entry) => entry.id === presetId,
-    );
-    const updates: Partial<GenerationFormValues> = stage === "source"
-      ? {
-          visualRelaySourcePreset: presetId,
-          ...(preset ? { visualRelaySourcePrefix: preset.prefix } : {}),
-        }
-      : {
-          visualRelayTargetPreset: presetId,
-          ...(preset ? { visualRelayTargetPrefix: preset.prefix } : {}),
-        };
-    dispatchForm({ type: "patch-fields", values: updates });
-    setSubmitError(null);
-  };
-
-  const customizeVisualRelayPrefix = (
-    stage: "source" | "target",
-    prefix: string,
-  ) => {
-    const updates: Partial<GenerationFormValues> = stage === "source"
-      ? {
-          visualRelaySourcePreset: matchingVisualRelayPreset(
-            prefix,
-            visualRelayPresets?.source,
-          ),
-          visualRelaySourcePrefix: prefix,
-        }
-      : {
-          visualRelayTargetPreset: matchingVisualRelayPreset(
-            prefix,
-            visualRelayPresets?.target,
-          ),
-          visualRelayTargetPrefix: prefix,
-        };
-    dispatchForm({ type: "patch-fields", values: updates });
-    setSubmitError(null);
-  };
-
-  const refineDefaultsPatch = (
-    modelName: string,
-    width: string,
-    height: string,
-  ): Partial<GenerationFormValues> => {
-    const rd = options?.model_backends?.[modelName]?.refine_defaults;
-    if (!rd) return {};
-    const longestSide = Math.max(Number(width) || 0, Number(height) || 0);
-    const upscaleBy = longestSide >= rd.large_canvas_threshold
-      ? rd.large_canvas_upscale_by
-      : rd.upscale_by;
-    return {
-      tiledRedrawSteps: String(rd.steps),
-      tiledRedrawDenoise: String(rd.denoise),
-      tiledRedrawSampler: rd.sampler,
-      tiledRedrawScheduler: rd.scheduler,
-      tiledRedrawUpscaleBy: String(upscaleBy),
-      colorMatchEnabled: rd.color_match,
-    };
-  };
-
-  const selectEnhancementPreset = (presetId: string) => {
-    const preset = options?.enhancement?.presets.find(
-      (entry) => entry.id === presetId,
-    );
-    if (!preset) return;
-    // A model's own framing presets win over an enhancement preset's sizes.
-    const targetSizes = selectedBackend?.sizes ?? preset.sizes ?? standardSizes;
-    let next = remapFraming(
-      {
-        ...values,
-        ...generationFormFromEnhancement(preset.settings),
-        ...dlss5FormValues(values),
-      },
-      sizes,
-      targetSizes,
-    );
-    if (next.tiledRedrawEnabled) {
-      const nativeRedraw = !selectedBackend || selectedBackend.capabilities.includes("finish.tiled-redraw");
-      const refinementModels = options?.enhancement?.refinement_models ?? [];
-      if (!nativeRedraw && !next.tiledRedrawModel && refinementModels.length > 0) {
-        const picked = refinementModels[0];
-        next = {
-          ...next,
-          tiledRedrawModel: picked,
-          ...refineDefaultsPatch(picked, next.width, next.height),
-        };
-      } else if (nativeRedraw && !next.tiledRedrawModel && selectedBackend?.refine_defaults) {
-        next = {
-          ...next,
-          ...refineDefaultsPatch(next.model, next.width, next.height),
-        };
-      }
-    }
-    dispatchForm({ type: "replace-values", values: next });
-    setSubmitError(null);
-  };
-
-  const setColorMatchEnabled = (enabled: boolean) => {
-    setEnhancementFields({ colorMatchEnabled: enabled });
-  };
-
-  const setEnhancementFields = (updates: Partial<GenerationFormValues>) => {
-    const next = { ...values, ...updates };
-    dispatchForm({ type: "patch-fields", values: {
-      ...updates,
-      ...enhancementTypeFields(options?.enhancement?.presets ?? [], next),
-    } });
-    setSubmitError(null);
-  };
-
-  const setEnhancementField = <K extends keyof GenerationFormValues,>(field: K, value: GenerationFormValues[K]) => {
-    setEnhancementFields({ [field]: value });
-  };
-
-  const setPipelineStage = (stage: "modelUpscaleEnabled" | "tiledRedrawEnabled" | "seedvr2Enabled" | "blendEnabled" | "colorMatchEnabled", enabled: boolean) => {
-    if (stage === "colorMatchEnabled") {
-      setColorMatchEnabled(enabled);
-      return;
-    }
-    const updates: Partial<GenerationFormValues> = { [stage]: enabled };
-    if (stage === "modelUpscaleEnabled" && enabled) {
-      Object.assign(updates, { tiledRedrawEnabled: false, colorMatchEnabled: false, seedvr2Enabled: false, blendEnabled: false });
-    } else if (enabled && ["tiledRedrawEnabled", "seedvr2Enabled", "blendEnabled"].includes(stage)) {
-      updates.modelUpscaleEnabled = false;
-    }
-    if (stage === "tiledRedrawEnabled" && enabled && !values.tiledRedrawModel) {
-      const nativeRedraw = !selectedBackend || selectedBackend.capabilities.includes("finish.tiled-redraw");
-      const refinementModels = options?.enhancement?.refinement_models ?? [];
-      if (!nativeRedraw && refinementModels.length > 0) {
-        const picked = refinementModels[0];
-        Object.assign(updates, {
-          tiledRedrawModel: picked,
-          ...refineDefaultsPatch(picked, values.width, values.height),
-        });
-      } else if (nativeRedraw && selectedBackend?.refine_defaults) {
-        Object.assign(updates, refineDefaultsPatch(values.model, values.width, values.height));
-      }
-    }
-    if (stage === "tiledRedrawEnabled" && !enabled) updates.colorMatchEnabled = false;
-    if (stage === "seedvr2Enabled" && !enabled) updates.blendEnabled = false;
-    if (stage === "blendEnabled" && enabled) updates.seedvr2Enabled = true;
-    setEnhancementFields(updates);
-  };
+  const {
+    selectEnhancementPreset,
+    setEnhancementField,
+    setEnhancementFields,
+    setPipelineStage,
+  } = useEnhancementActions({
+    dispatchForm,
+    options,
+    selectedBackend,
+    setSubmitError,
+    sizes,
+    standardSizes,
+    values,
+  });
 
   const prefillNegativePrompt = useCallback(() => {
     if (
@@ -1500,103 +1042,20 @@ function CreateViewComponent({
     });
   };
 
-  const describeFile = async (file: File) => {
-    const validationError = localizedImageError(descriptionImageError(file), t);
-    if (validationError) {
-      descriptionRequestRef.current += 1;
-      descriptionAbortRef.current?.abort();
-      setDescriptionDialog({
-        open: true,
-        file: null,
-        description: "",
-        loading: false,
-        error: validationError,
-      });
-      return;
-    }
-
-    const request = descriptionRequestRef.current + 1;
-    descriptionRequestRef.current = request;
-    descriptionAbortRef.current?.abort();
-    const controller = new AbortController();
-    descriptionAbortRef.current = controller;
-    setDescriptionDialog({
-      open: true,
-      file,
-      description: "",
-      loading: true,
-      error: null,
-    });
-    try {
-      const response = await api.describeImage(file, controller.signal);
-      if (descriptionRequestRef.current !== request || controller.signal.aborted) {
-        return;
-      }
-      setDescriptionDialog((current) => ({
-        ...current,
-        description: response.description,
-        loading: false,
-      }));
-    } catch (error) {
-      if (descriptionRequestRef.current !== request || controller.signal.aborted) {
-        return;
-      }
-      setDescriptionDialog((current) => ({
-        ...current,
-        loading: false,
-        error: errorMessage(error),
-      }));
-    }
-  };
-
-  const handlePromptPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const file = clipboardImage(event.clipboardData);
-    if (!file) {
-      return;
-    }
-    event.preventDefault();
-    if (descriptionDialog.loading) {
-      setDescriptionDialog((current) => ({ ...current, open: true }));
-      return;
-    }
-    void describeFile(file);
-  };
-
-  const handleNegativePromptPaste = (
-    event: ClipboardEvent<HTMLInputElement>,
-  ) => {
-    const text = event.clipboardData.getData("text/plain");
-    if (!/[\r\n]/.test(text)) return;
-    event.preventDefault();
-    const input = event.currentTarget;
-    input.setRangeText(
-      text.replace(/[\r\n]+/g, ", "),
-      input.selectionStart ?? input.value.length,
-      input.selectionEnd ?? input.value.length,
-      "end",
-    );
-    setField("negativePrompt", input.value);
-  };
-
-  const useImageDescription = () => {
-    const description = descriptionDialog.description.trim();
-    if (!description) {
-      return;
-    }
-    setField("prompt", description);
-    descriptionRequestRef.current += 1;
-    descriptionAbortRef.current?.abort();
-    setDescriptionDialog({
-      open: false,
-      file: null,
-      description: "",
-      loading: false,
-      error: null,
-    });
-    window.requestAnimationFrame(() => {
-      formRef.current?.querySelector<HTMLTextAreaElement>("#prompt")?.focus();
-    });
-  };
+  const {
+    describeFile,
+    handleNegativePromptPaste,
+    handlePromptPaste,
+    useImageDescription,
+  } = useImageDescriptionActions({
+    descriptionAbortRef,
+    descriptionDialog,
+    descriptionRequestRef,
+    formRef,
+    setDescriptionDialog,
+    setField,
+    t,
+  });
 
   const selectSize = (key: string) => {
     const preset = sizes.find(
@@ -1717,7 +1176,7 @@ function CreateViewComponent({
   const formForRecipe = (
     recipe: Recipe,
     baseDefaults: GenerationDefaults | null = defaults,
-  ) => ({
+  ): GenerationFormValues => ({
     ...formFromRecipe(
       baseDefaults
         ? formFromDefaults(INITIAL_GENERATION_FORM, baseDefaults)
@@ -1861,7 +1320,7 @@ function CreateViewComponent({
     }
     return list;
   }, [options]);
-  const activeWorkflowId =
+  const activeWorkflowId: StudioWorkflowId =
     values.editMode === "remove_background"
       ? "remove-background"
       : values.editMode
@@ -1870,183 +1329,6 @@ function CreateViewComponent({
           ? "visual-guidance"
           : "text-to-image";
   const activeWorkflow = studioWorkflows.find((wf) => wf.id === activeWorkflowId) ?? null;
-
-  const selectStudioWorkflow = (workflowId: string) => {
-    if (workflowId === activeWorkflowId) return;
-    const target = studioWorkflows.find((wf) => wf.id === workflowId);
-    const matchingRecipes = recipes.filter(
-      (recipe) => (recipe.workflow ?? "text-to-image") === workflowId,
-    );
-    const preferredRecipe =
-      matchingRecipes.find((recipe) => recipe.id === defaultRecipeId) ??
-      matchingRecipes[0] ??
-      null;
-
-    if (preferredRecipe) {
-      applyRecipe(preferredRecipe.id, false);
-      return;
-    }
-
-    // No saved recipe exists for this workflow yet: detach from the previous
-    // workflow's recipe so switching workflows never marks e.g. KREA2 as Modified.
-    setSelectedRecipeId("");
-    setRecipeMenuOpen(false);
-    setConfirmingRecipeAction(null);
-    setPendingRecipeId(null);
-
-    const currentModel = latestValuesRef.current.model;
-    const needsModelSwitch = Boolean(
-      target && target.models.length > 0 && !target.models.includes(currentModel),
-    );
-    if (needsModelSwitch && target) {
-      setField("model", target.models[0]);
-    }
-    if (workflowId === "text-to-image") {
-      applyGuidanceMode("off");
-      dispatchForm({
-        type: "patch-fields",
-        values: { editMode: "" },
-      });
-    } else if (workflowId === "image-edit" || workflowId === "remove-background") {
-      applyGuidanceMode("off");
-      const editMode = workflowId === "remove-background" ? "remove_background" : "instruction";
-      dispatchForm({
-        type: "patch-fields",
-        values: {
-          editMode,
-          visualRelayMode: "off",
-          editUseSourceSize: true,
-          editResolution: "1024",
-          outputFormat: "png",
-          // Clean starter defaults for edit/cutout: do not inherit heavy 4K upscaling from T2I recipes.
-          enhancementPreset: "base-only",
-          enhancementRevision: "1",
-          tiledRedrawEnabled: false,
-          colorMatchEnabled: false,
-          seedvr2Enabled: false,
-          blendEnabled: false,
-          modelUpscaleEnabled: false,
-          negativePrompt: "",
-        },
-      });
-    } else if (workflowId === "visual-guidance") {
-      dispatchForm({
-        type: "patch-fields",
-        values: { editMode: "" },
-      });
-      const preferred: GuidanceCanvasMode =
-        structureReference && structureControlCapability?.available
-          ? "depth"
-          : lastVisualGuidanceSourceRef.current === "reference" && structureControlCapability?.available
-            ? "depth"
-            : styleReferenceAvailable
-              ? "style"
-              : visualRelayModes.some(isActiveVisualRelayMode)
-                ? "relay"
-                : structureControlCapability?.available
-                  ? "depth"
-                  : "style";
-      applyGuidanceMode(preferred);
-    }
-    setSubmitError(null);
-  };
-
-  const guidanceCanvasMode: GuidanceCanvasMode = styleReferenceEnabled
-    ? "style"
-    : visualGuidanceSource === "reference"
-      ? "depth"
-      : "relay";
-
-  // Single state transition for all visual guidance modes (off | style | depth | relay).
-  const applyGuidanceMode = (nextMode: "off" | GuidanceCanvasMode) => {
-    setStructureUploadError(null);
-    setStyleReferenceUploadError(null);
-    setSubmitError(null);
-
-    if (nextMode === "off") {
-      if (visualGuidanceSource !== "off") {
-        lastVisualGuidanceSourceRef.current = visualGuidanceSource;
-      }
-      if (values.visualRelayMode !== "off") {
-        lastVisualRelayModeRef.current = values.visualRelayMode;
-      }
-      if (styleReferenceEnabled) {
-        setStyleReferenceMode(false);
-      }
-      setVisualGuidanceSource("off");
-      dispatchForm({ type: "patch-fields", values: { visualRelayMode: "off" } });
-      return;
-    }
-
-    const restoreSuspendedLoras: Partial<GenerationFormValues> =
-      styleReferenceEnabled && styleReferenceRestoreRef.current
-        ? { loras: styleReferenceRestoreRef.current.loras }
-        : {};
-    if (nextMode !== "style" && styleReferenceEnabled) {
-      styleReferenceRestoreRef.current = null;
-      styleReferenceGuidanceRestoreRef.current = null;
-    }
-
-    const clearConflicting = latestValuesRef.current.tiledRedrawEnabled ||
-      latestValuesRef.current.anatomyReview ||
-      Number(latestValuesRef.current.negativeGuidanceStrength) > 0;
-    const conflictPatch: Partial<GenerationFormValues> = clearConflicting
-      ? {
-          tiledRedrawEnabled: false,
-          colorMatchEnabled: false,
-          anatomyReview: false,
-          negativeGuidanceStrength: "0",
-          ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
-            ...latestValuesRef.current,
-            tiledRedrawEnabled: false,
-            colorMatchEnabled: false,
-          }),
-        }
-      : {};
-
-    if (nextMode === "style") {
-      if (visualGuidanceSource !== "off") {
-        lastVisualGuidanceSourceRef.current = visualGuidanceSource;
-      }
-      setVisualGuidanceSource("off");
-      dispatchForm({
-        type: "patch-fields",
-        values: { ...conflictPatch, visualRelayMode: "off" },
-      });
-      setStyleReferenceMode(true);
-    } else if (nextMode === "depth") {
-      setStyleReferenceEnabled(false);
-      const compatibleModel = !structureControlSourceAvailable
-        ? structureControlCapability?.compatible_models?.[0]
-        : undefined;
-      if (compatibleModel) {
-        setField("model", compatibleModel);
-      }
-      lastVisualGuidanceSourceRef.current = "reference";
-      setVisualGuidanceSource("reference");
-      dispatchForm({
-        type: "patch-fields",
-        values: { ...restoreSuspendedLoras, ...conflictPatch, visualRelayMode: "off" },
-      });
-    } else {
-      setStyleReferenceEnabled(false);
-      const activeRelayModes = visualRelayModes.filter(isActiveVisualRelayMode);
-      const compatibleModel = generatedVisualRelayModes.length === 0
-        ? activeRelayModes.find((m) => m.compatible_models?.length)?.compatible_models?.[0]
-        : undefined;
-      if (compatibleModel) {
-        setField("model", compatibleModel);
-      }
-      lastVisualGuidanceSourceRef.current = "generated";
-      setVisualGuidanceSource("generated");
-      const modeId = preferredVisualRelayMode() ?? activeRelayModes[0]?.id ?? "fast";
-      lastVisualRelayModeRef.current = modeId;
-      dispatchForm({
-        type: "patch-fields",
-        values: { ...restoreSuspendedLoras, ...conflictPatch, visualRelayMode: modeId },
-      });
-    }
-  };
 
   const uploadStyleFile = async (file: File, replaceIndex?: number) => {
     const fakeEvent = {
@@ -2062,460 +1344,120 @@ function CreateViewComponent({
     await uploadStructureReference(fakeEvent);
   };
 
-  const recipeDraft = (
-    name: string,
-    description: string,
-  ): RecipeDraft | null => {
-    if (!settingsValidation.settings) {
-      leaveRecipeDialogsForInvalidSettings();
-      return null;
-    }
-    return {
-      name,
-      description,
-      workflow: activeWorkflowId,
-      ...settingsValidation.settings,
-    };
-  };
+  const {
+    applyRecipe,
+    cancelRecipeSwitch,
+    closeRecipeEditor,
+    closeRecipeManagementDialog,
+    createRecipe,
+    deleteRecipe,
+    discardAndSwitchRecipe,
+    openRecipeEditor,
+    requestRecipeSelection,
+    returnToRecipeSwitch,
+    saveAndSwitchRecipe,
+    saveRecipeOnEnter,
+    setAsDefault,
+    updateRecipe,
+  } = useRecipeActions({
+    activeWorkflowId,
+    c,
+    defaultRecipeId,
+    defaults,
+    dispatchForm,
+    formForRecipe,
+    formRef,
+    hasUnsavedRecipeChanges,
+    lastVisualGuidanceSourceRef,
+    lastVisualRelayModeRef,
+    latestValuesRef,
+    leaveRecipeDialogsForInvalidSettings,
+    onNotify,
+    options,
+    originalRecipeId,
+    pendingRecipeId,
+    recipeBusy,
+    recipeDataReady,
+    recipeDescription,
+    recipeDirty,
+    recipeDisplayName,
+    recipeEditorReturnTargetRef,
+    recipeMenuButtonRef,
+    recipeName,
+    recipeSelectionEstablishedRef,
+    recipeSwitchCancelRef,
+    recipes,
+    restoreRecipeFocusRef,
+    restoredSeedRef,
+    revealSettingsErrors,
+    selectedRecipe,
+    selectedRecipeId,
+    setAttempted,
+    setConfirmingRecipeAction,
+    setDefaultRecipeId,
+    setDefaults,
+    setOptions,
+    setOriginalRecipeId,
+    setPendingRecipeId,
+    setRecipeBusy,
+    setRecipeDescription,
+    setRecipeEditorOpen,
+    setRecipeError,
+    setRecipeMenuOpen,
+    setRecipeName,
+    setRecipes,
+    setSelectedRecipeId,
+    setStructureReference,
+    setStyleReferenceEnabled,
+    setSubmitError,
+    setSwitchCopyEditorOpen,
+    setTouched,
+    setVisualGuidanceSource,
+    settingsValidation,
+    structureReference,
+    values,
+    visualRelayPresets,
+  });
 
-  const restoreRecipeSelectorFocus = () => {
-    window.requestAnimationFrame(() => {
-      formRef.current
-        ?.querySelector<HTMLButtonElement>("#generation-recipe")
-        ?.focus({ preventScroll: true });
-    });
-  };
-
-  const restoreRecipeMenuFocus = () => {
-    window.requestAnimationFrame(() => {
-      recipeMenuButtonRef.current?.focus({ preventScroll: true });
-    });
-  };
-
-  const applyRecipe = (recipeId: string, restoreFocus = false) => {
-    const recipe = recipes.find((item) => item.id === recipeId);
-    if (!recipe) return;
-    const defaultDecodeVae = defaults
-      ? formFromDefaults(INITIAL_GENERATION_FORM, defaults).decodeVae
-      : undefined;
-    recipeSelectionEstablishedRef.current = true;
-    setSelectedRecipeId(recipeId);
-    setConfirmingRecipeAction(null);
-    setPendingRecipeId(null);
-    setSwitchCopyEditorOpen(false);
-    setRecipeMenuOpen(false);
-    setRecipeError(null);
-    const recipeValues = {
-      ...formFromRecipe(
-        latestValuesRef.current,
-        recipe,
-        visualRelayPresets,
-        defaultDecodeVae,
-        options?.model_backends?.[recipe.params.model],
-      ),
-      ...(recipe.id === originalRecipeId &&
-      restoredSeedRef.current !== null
-        ? { seed: restoredSeedRef.current }
-        : {}),
-    };
-    if (
-      recipeValues.performanceMode !== "standard" ||
-      recipeValues.variationMode !== "stable"
-    ) {
-      setVisualGuidanceSource("off");
-      setStructureReference(null);
-    } else if (recipeValues.visualRelayMode !== "off") {
-      lastVisualRelayModeRef.current = recipeValues.visualRelayMode;
-      lastVisualGuidanceSourceRef.current = "generated";
-      setVisualGuidanceSource("generated");
-      setStructureReference(null);
-    } else if (!structureReference) {
-      setVisualGuidanceSource("off");
-    }
-    if (recipe.workflow === "image-edit") {
-      setStyleReferenceEnabled(false);
-      recipeValues.editMode = "instruction";
-    } else if (recipe.workflow === "remove-background") {
-      setStyleReferenceEnabled(false);
-      recipeValues.editMode = "remove_background";
-      recipeValues.outputFormat = "png";
-    } else if (recipe.workflow === "text-to-image") {
-      setStyleReferenceEnabled(false);
-      setVisualGuidanceSource("off");
-      setStructureReference(null);
-      recipeValues.editMode = "";
-    }
-    dispatchForm({ type: "apply-recipe", values: recipeValues });
-    setTouched(new Set());
-    setAttempted(false);
-    setSubmitError(null);
-    if (restoreFocus) {
-      restoreRecipeSelectorFocus();
-    }
-  };
-
-  const requestRecipeSelection = (recipeId: string) => {
-    if (
-      recipeBusy ||
-      !recipeDataReady ||
-      recipeId === selectedRecipeId
-    ) {
-      return;
-    }
-    if (hasUnsavedRecipeChanges) {
-      setPendingRecipeId(recipeId);
-      setConfirmingRecipeAction("switch");
-      setRecipeError(null);
-      return;
-    }
-    applyRecipe(recipeId);
-  };
-
-  const openRecipeEditor = (
-    continuePendingSwitch = false,
-    returnTarget: "save" | "more" = "save",
-  ) => {
-    if (!settingsValidation.settings) {
-      if (continuePendingSwitch) {
-        leaveRecipeDialogsForInvalidSettings();
-      } else {
-        revealSettingsErrors();
-      }
-      return;
-    }
-    setRecipeError(null);
-    setRecipeMenuOpen(false);
-    setRecipeName(
-      selectedRecipe
-        ? c("{name} copy", {
-            name: recipeDisplayName(selectedRecipe).slice(0, 75),
-          })
-        : "",
-    );
-    setRecipeDescription(selectedRecipe?.description ?? "");
-    if (continuePendingSwitch) {
-      setSwitchCopyEditorOpen(true);
-    } else {
-      recipeEditorReturnTargetRef.current = returnTarget;
-      setRecipeEditorOpen(true);
-      setConfirmingRecipeAction(null);
-      setPendingRecipeId(null);
-    }
-  };
-
-  const createRecipe = async (name: string, description: string) => {
-    if (!recipeDataReady) {
-      return;
-    }
-    const draft = recipeDraft(name, description);
-    if (!draft) {
-      return;
-    }
-    const submittedValues = canonicalRecipeFingerprint(values);
-    setRecipeBusy(true);
-    setRecipeError(null);
-    try {
-      const switchTargetId = pendingRecipeId;
-      const response = await api.createRecipe(draft);
-      setRecipes((current) =>
-        [...current, response.recipe].sort((left, right) =>
-          left.name.localeCompare(right.name),
-        ),
-      );
-      setSwitchCopyEditorOpen(false);
-      if (switchTargetId) {
-        if (
-          canonicalRecipeFingerprint(latestValuesRef.current) ===
-          submittedValues
-        ) {
-          applyRecipe(switchTargetId, true);
-        } else {
-          recipeSelectionEstablishedRef.current = true;
-          setSelectedRecipeId(response.recipe.id);
-          setConfirmingRecipeAction("switch");
-          restoreRecipeSelectorFocus();
-        }
-        restoreRecipeFocusRef.current = false;
-      } else {
-        if (
-          canonicalRecipeFingerprint(latestValuesRef.current) ===
-          submittedValues
-        ) {
-          dispatchForm({
-            type: "replace-values",
-            values: {
-              ...formForRecipe(response.recipe),
-              prompt: latestValuesRef.current.prompt,
-              editMode: latestValuesRef.current.editMode,
-              editSource: latestValuesRef.current.editSource,
-              editReferences: latestValuesRef.current.editReferences,
-              editMask: latestValuesRef.current.editMask,
-              editStrength: latestValuesRef.current.editStrength,
-              editResolution: latestValuesRef.current.editResolution,
-              editUseSourceSize: latestValuesRef.current.editUseSourceSize,
-            },
-          });
-        } else {
-          dispatchForm({ type: "sync-overrides" });
-        }
-        recipeSelectionEstablishedRef.current = true;
-        setSelectedRecipeId(response.recipe.id);
-        recipeEditorReturnTargetRef.current = "more";
-        restoreRecipeFocusRef.current = true;
-      }
-      setRecipeEditorOpen(false);
-      setRecipeName("");
-      setRecipeDescription("");
-      onNotify({
-        tone: "success",
-        title: c("Recipe saved"),
-      });
-    } catch (error) {
-      setRecipeError(errorMessage(error));
-    } finally {
-      setRecipeBusy(false);
-    }
-  };
-
-  const saveRecipeOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) {
-      return;
-    }
-    event.preventDefault();
-    if (recipeBusy || !recipeName.trim()) {
-      return;
-    }
-    void createRecipe(recipeName.trim(), recipeDescription.trim());
-  };
-
-  const closeRecipeEditor = () => {
-    const restoreSelectorFocus = pendingRecipeId !== null;
-    restoreRecipeFocusRef.current = !restoreSelectorFocus;
-    setRecipeEditorOpen(false);
-    setRecipeError(null);
-    setPendingRecipeId(null);
-    setConfirmingRecipeAction(null);
-    if (restoreSelectorFocus) {
-      restoreRecipeSelectorFocus();
-    }
-  };
-
-  const updateRecipe = async (reconcile = true): Promise<boolean> => {
-    if (
-      !recipeDataReady ||
-      !selectedRecipe ||
-      selectedRecipe.id === originalRecipeId
-    ) {
-      return false;
-    }
-    const draft = recipeDraft(
-      selectedRecipe.name,
-      selectedRecipe.description,
-    );
-    if (!draft) {
-      return false;
-    }
-    const submittedValues = canonicalRecipeFingerprint(values);
-    setRecipeBusy(true);
-    try {
-      const response = await api.updateRecipe(selectedRecipe.id, draft);
-      const nextDefaults =
-        response.recipe.id === defaultRecipeId && defaults
-          ? {
-              ...defaults,
-              params: response.recipe.params,
-              enhancement: response.recipe.enhancement,
-              output: {
-                ...defaults.output,
-                subdir: response.recipe.output.subdir,
-                format:
-                  response.recipe.output.format ?? defaults.output.format,
-              },
-            }
-          : defaults;
-      setRecipes((current) =>
-        current.map((item) =>
-          item.id === response.recipe.id ? response.recipe : item,
-        ),
-      );
-      if (response.recipe.id === defaultRecipeId) {
-        setDefaults((current) =>
-          current
-            ? {
-                ...current,
-                params: response.recipe.params,
-                enhancement: response.recipe.enhancement,
-                output: {
-                  ...current.output,
-                  subdir: response.recipe.output.subdir,
-                  format:
-                    response.recipe.output.format ?? current.output.format,
-                },
-              }
-            : current,
-        );
-      }
-      if (
-        reconcile &&
-        canonicalRecipeFingerprint(latestValuesRef.current) === submittedValues
-      ) {
-        dispatchForm({
-          type: "replace-values",
-          values: {
-            ...formForRecipe(response.recipe, nextDefaults),
-            prompt: latestValuesRef.current.prompt,
-            editMode: latestValuesRef.current.editMode,
-            editSource: latestValuesRef.current.editSource,
-            editReferences: latestValuesRef.current.editReferences,
-            editMask: latestValuesRef.current.editMask,
-            editStrength: latestValuesRef.current.editStrength,
-            editResolution: latestValuesRef.current.editResolution,
-            editUseSourceSize: latestValuesRef.current.editUseSourceSize,
-          },
-        });
-      }
-      onNotify({
-        tone: "success",
-        title: c("Recipe updated"),
-      });
-      return true;
-    } catch (error) {
-      onNotify({
-        tone: "error",
-        title: c("Could not update recipe"),
-        description: errorMessage(error),
-      });
-      return false;
-    } finally {
-      setRecipeBusy(false);
-    }
-  };
-
-  const saveAndSwitchRecipe = async () => {
-    const targetId = pendingRecipeId;
-    const submittedValues = canonicalRecipeFingerprint(values);
-    if (!targetId || !(await updateRecipe(false))) {
-      return;
-    }
-    if (
-      canonicalRecipeFingerprint(latestValuesRef.current) !== submittedValues
-    ) {
-      return;
-    }
-    applyRecipe(targetId, true);
-  };
-
-  const discardAndSwitchRecipe = () => {
-    if (!pendingRecipeId) {
-      return;
-    }
-    applyRecipe(pendingRecipeId, true);
-  };
-
-  const cancelRecipeSwitch = () => {
-    setPendingRecipeId(null);
-    setConfirmingRecipeAction(null);
-    setSwitchCopyEditorOpen(false);
-    setRecipeError(null);
-  };
-
-  const closeRecipeManagementDialog = () => {
-    if (recipeBusy) {
-      return;
-    }
-    setConfirmingRecipeAction(null);
-    restoreRecipeMenuFocus();
-  };
-
-  const returnToRecipeSwitch = () => {
-    setSwitchCopyEditorOpen(false);
-    setRecipeError(null);
-    window.requestAnimationFrame(() => {
-      recipeSwitchCancelRef.current?.focus({ preventScroll: true });
-    });
-  };
-
-  const deleteRecipe = async () => {
-    if (
-      !recipeDataReady ||
-      !selectedRecipe ||
-      selectedRecipe.id === originalRecipeId ||
-      selectedRecipe.id === defaultRecipeId
-    ) {
-      return;
-    }
-    setRecipeBusy(true);
-    try {
-      const deletedRecipe = selectedRecipe;
-      const nextRecipes = recipes.filter(
-        (item) => item.id !== deletedRecipe.id,
-      );
-      await api.deleteRecipe(selectedRecipe.id);
-      const currentSnapshot = canonicalRecipeFingerprint(
-        latestValuesRef.current,
-      );
-      const matchingRecipe =
-        nextRecipes.find(
-          (recipe) =>
-            recipe.id === defaultRecipeId &&
-            canonicalRecipeFingerprint(formForRecipe(recipe)) ===
-              currentSnapshot,
-        ) ??
-        nextRecipes.find(
-          (recipe) =>
-            canonicalRecipeFingerprint(formForRecipe(recipe)) ===
-              currentSnapshot,
-        ) ??
-        null;
-      setRecipes(nextRecipes);
-      recipeSelectionEstablishedRef.current = true;
-      setSelectedRecipeId(matchingRecipe?.id ?? "");
-      setConfirmingRecipeAction(null);
-      setRecipeMenuOpen(false);
-      restoreRecipeSelectorFocus();
-      onNotify({
-        tone: "success",
-        title: c("Recipe deleted"),
-      });
-    } catch (error) {
-      onNotify({
-        tone: "error",
-        title: c("Could not delete recipe"),
-        description: errorMessage(error),
-      });
-    } finally {
-      setRecipeBusy(false);
-    }
-  };
-
-  const setAsDefault = async () => {
-    if (!recipeDataReady || !selectedRecipe || recipeDirty) {
-      return;
-    }
-    setRecipeBusy(true);
-    try {
-      const response = await api.setDefaultRecipe(selectedRecipe.id);
-      setDefaults(response);
-      setOptions(response.options);
-      setDefaultRecipeId(response.default_recipe_id);
-      setOriginalRecipeId(response.original_recipe_id);
-      setSelectedRecipeId(response.default_recipe_id);
-      setConfirmingRecipeAction(null);
-      restoreRecipeMenuFocus();
-      onNotify({
-        tone: "success",
-        title: c("Default recipe changed"),
-      });
-    } catch (error) {
-      onNotify({
-        tone: "error",
-        title: c("Could not change default recipe"),
-        description: errorMessage(error),
-      });
-    } finally {
-      setRecipeBusy(false);
-    }
-  };
+  const {
+    applyGuidanceMode,
+    guidanceCanvasMode,
+    selectStudioWorkflow,
+  } = useGuidanceWorkflows({
+    activeWorkflowId,
+    applyRecipe,
+    defaultRecipeId,
+    dispatchForm,
+    generatedVisualRelayModes,
+    lastVisualGuidanceSourceRef,
+    lastVisualRelayModeRef,
+    latestValuesRef,
+    options,
+    preferredVisualRelayMode,
+    recipes,
+    setConfirmingRecipeAction,
+    setField,
+    setPendingRecipeId,
+    setRecipeMenuOpen,
+    setSelectedRecipeId,
+    setStructureUploadError,
+    setStyleReferenceEnabled,
+    setStyleReferenceMode,
+    setStyleReferenceUploadError,
+    setSubmitError,
+    setVisualGuidanceSource,
+    structureControlCapability,
+    structureControlSourceAvailable,
+    structureReference,
+    studioWorkflows,
+    styleReferenceAvailable,
+    styleReferenceEnabled,
+    styleReferenceGuidanceRestoreRef,
+    styleReferenceRestoreRef,
+    values,
+    visualGuidanceSource,
+    visualRelayModes,
+  });
 
   const maxEditRefs = selectedBackend?.max_references?.edit ?? 1;
   const multiEditRefsEnabled = maxEditRefs > 1 && values.editMode !== "remove_background";
@@ -2524,255 +1466,51 @@ function CreateViewComponent({
     ...(multiEditRefsEnabled ? (values.editReferences ?? []) : []),
   ];
 
-  const handleEditModeChange = (mode: string) => {
-    const nextPatch: Partial<GenerationFormValues> = { editMode: mode };
-    if (mode === "remove_background" && selectedBackend?.output_alpha) {
-      nextPatch.outputFormat = "png";
-    }
-    if (mode && (maxEditRefs > 1 || selectedBackend?.output_alpha)) {
-      if (values.editUseSourceSize === undefined) {
-        nextPatch.editUseSourceSize = true;
-      }
-      if (!values.editResolution) {
-        nextPatch.editResolution = "1024";
-      }
-    }
-    dispatchForm({ type: "patch-fields", values: nextPatch });
-    setSubmitError(null);
-  };
-
-  const insertEditTag = (tag: string) => {
-    const current = latestValuesRef.current.prompt;
-    const trimmed = current.trimEnd();
-    const next = trimmed ? `${trimmed} ${tag} ` : `${tag} `;
-    setField("prompt", next);
-  };
-
-  const removeEditRef = (index: number) => {
-    const current = [
-      ...(latestValuesRef.current.editSource ? [latestValuesRef.current.editSource] : []),
-      ...(latestValuesRef.current.editReferences ?? []),
-    ];
-    current.splice(index, 1);
-    dispatchForm({
-      type: "patch-fields",
-      values: {
-        editSource: current[0] ?? "",
-        editReferences: current.slice(1),
-      },
-    });
-  };
-
-  const uploadEdit = async (
-    files: FileList | File | null | undefined,
-    kind: "source" | "mask",
-  ) => {
-    const list = !files
-      ? []
-      : files instanceof File
-        ? [files]
-        : Array.from(files);
-    if (list.length === 0) return;
-    const seq = editUploadSeqRef.current[kind] + 1;
-    editUploadSeqRef.current[kind] = seq;
-    setEditUploadBusy((current) => ({ ...current, [kind]: true }));
-    try {
-      if (kind === "mask" || !multiEditRefsEnabled) {
-        const response = await api.uploadEditReference(list[0], kind);
-        if (editUploadSeqRef.current[kind] !== seq) return;
-        setField(kind === "source" ? "editSource" : "editMask", response.reference.id);
-      } else {
-        const existing = [
-          ...(latestValuesRef.current.editSource ? [latestValuesRef.current.editSource] : []),
-          ...(latestValuesRef.current.editReferences ?? []),
-        ];
-        const remaining = Math.max(0, maxEditRefs - existing.length);
-        const batch = list.slice(0, remaining);
-        const uploaded: string[] = [];
-        for (const file of batch) {
-          const response = await api.uploadEditReference(file, "source");
-          if (editUploadSeqRef.current[kind] !== seq) return;
-          uploaded.push(response.reference.id);
-        }
-        const combined = [...existing, ...uploaded];
-        dispatchForm({
-          type: "patch-fields",
-          values: {
-            editSource: combined[0] ?? "",
-            editReferences: combined.slice(1),
-          },
-        });
-      }
-    } catch (error) {
-      if (editUploadSeqRef.current[kind] !== seq) return;
-      setSubmitError(errorMessage(error));
-    } finally {
-      if (editUploadSeqRef.current[kind] === seq) {
-        setEditUploadBusy((current) => ({ ...current, [kind]: false }));
-      }
-    }
-  };
-
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (structureUploadBusy || styleReferenceUploadBusy || anyEditUploadBusy) {
-      return;
-    }
-    if (styleReferenceEnabled && styleReferences.length === 0) {
-      setStyleReferenceUploadError(
-        c("Add one or two Style Reference images."),
-      );
-      setOpenSettings((current) => new Set(current).add("style"));
-      window.requestAnimationFrame(() => {
-        formRef.current
-          ?.querySelector<HTMLInputElement>("#style-reference-add")
-          ?.focus();
-      });
-      return;
-    }
-    if (
-      visualGuidanceSource === "reference" &&
-      !structureReference
-    ) {
-      setStructureUploadError(
-        c("Upload a reference image before generating."),
-      );
-      setOpenSettings((current) => new Set(current).add("upscale"));
-      window.requestAnimationFrame(() => {
-        formRef.current
-          ?.querySelector<HTMLInputElement>("#structure-reference")
-          ?.focus();
-      });
-      return;
-    }
-    setAttempted(true);
-    setSubmitError(null);
-    const nextPlan = planPromptQueue(values, queueEachLine, locale, {
-      backend: selectedBackend,
-      identityEnabled: false,
-      structureControlAvailable,
-      structureControlReference: activeStructureReference,
-      styleReferenceAvailable,
-      styleReferenceEnabled,
-      styleReferences,
-      unavailableStyleReferenceIds,
-      characterPaths: styleReferenceCharacterPaths,
-      styleReferenceCompatiblePaths,
-    });
-    if (nextPlan.payloads.length === 0) {
-      revealInvalidSettings(nextPlan.validation.errors);
-      window.requestAnimationFrame(() => {
-        const invalid = formRef.current?.querySelector<HTMLElement>(
-          '[aria-invalid="true"]',
-        );
-        invalid?.focus();
-      });
-      return;
-    }
-    setSubmitting(true);
-    if (!queueEachLine) {
-      let queuedCount = 0;
-      try {
-        const basePayload = nextPlan.payloads[0];
-        const count = repeatCount;
-        let lastJob: Job | null = null;
-        for (let index = 0; index < count; index += 1) {
-          const itemPayload = count > 1 && basePayload.params
-            ? { ...basePayload, params: { ...basePayload.params, seed: "random" as const } }
-            : basePayload;
-          const response = await api.submitJob(
-            draftOnly ? { ...itemPayload, draft: true, enhancement: undefined } : itemPayload,
-          );
-          queuedCount += 1;
-          lastJob = response.job;
-          onAccepted(response.job);
-        }
-        onNotify({
-          key: count === 1 && lastJob ? `job:${lastJob.id}` : undefined,
-          tone: "success",
-          title:
-            queuedCount === 1
-              ? c("Queued for generation")
-              : c("Queued {count} renders", { count: queuedCount.toLocaleString(locale) }),
-        });
-      } catch (error) {
-        const message = errorMessage(error);
-        const detail =
-          queuedCount > 0
-            ? `${c("Queued {count} renders", { count: queuedCount.toLocaleString(locale) })} · ${message}`
-            : message;
-        setSubmitError(detail);
-        onNotify({
-          tone: "error",
-          title: c("Could not queue that prompt"),
-          description: detail,
-        });
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
-
-    const failures: Array<{ line: number; error: unknown }> = [];
-    let queued = 0;
-    for (const [index, payload] of nextPlan.payloads.entries()) {
-      try {
-        const response = await api.submitJob(draftOnly ? {...payload, draft:true, enhancement:undefined} : payload);
-        queued += 1;
-        onAccepted(response.job);
-      } catch (error) {
-        failures.push({
-          line: nextPlan.sourceLines[index] ?? index + 1,
-          error,
-        });
-      }
-    }
-    if (failures.length === 0) {
-      onNotify({
-        tone: "success",
-        title: c(
-          queued === 1
-            ? "Queued {count} prompt"
-            : "Queued {count} prompts",
-          { count: queued.toLocaleString(locale) },
-        ),
-      });
-    } else {
-      const firstError = errorMessage(failures[0].error);
-      const failedLines = failures
-        .map(({ line }) => line.toLocaleString(locale))
-        .join(", ");
-      const lineDetail = c(
-        failures.length === 1
-          ? "Failed line {lines}: {error}"
-          : "Failed lines {lines}: {error}",
-        { lines: failedLines, error: firstError },
-      );
-      const failureDetail = c(
-        failures.length === 1
-          ? "{count} prompt could not be queued. {error}"
-          : "{count} prompts could not be queued. {error}",
-        {
-          count: failures.length.toLocaleString(locale),
-          error: lineDetail,
-        },
-      );
-      const title = queued > 0
-        ? c("Queued {queued} of {total} prompts", {
-            queued: queued.toLocaleString(locale),
-            total: nextPlan.payloads.length.toLocaleString(locale),
-          })
-        : c("Could not queue these prompts");
-      const message = queued > 0 ? `${title}. ${failureDetail}` : lineDetail;
-      setSubmitError(message);
-      onNotify({
-        tone: "error",
-        title,
-        description: queued > 0 ? failureDetail : lineDetail,
-      });
-    }
-    setSubmitting(false);
-  };
+  const {
+    handleEditModeChange,
+    handleSubmit,
+    insertEditTag,
+    removeEditRef,
+    uploadEdit,
+  } = useStudioSubmission({
+    activeStructureReference,
+    anyEditUploadBusy,
+    c,
+    dispatchForm,
+    draftOnly,
+    editUploadSeqRef,
+    formRef,
+    latestValuesRef,
+    locale,
+    maxEditRefs,
+    multiEditRefsEnabled,
+    onAccepted,
+    onNotify,
+    queueEachLine,
+    repeatCount,
+    revealInvalidSettings,
+    selectedBackend,
+    setAttempted,
+    setEditUploadBusy,
+    setField,
+    setOpenSettings,
+    setStructureUploadError,
+    setStyleReferenceUploadError,
+    setSubmitError,
+    setSubmitting,
+    structureControlAvailable,
+    structureReference,
+    structureUploadBusy,
+    styleReferenceAvailable,
+    styleReferenceCharacterPaths,
+    styleReferenceCompatiblePaths,
+    styleReferenceEnabled,
+    styleReferenceUploadBusy,
+    styleReferences,
+    unavailableStyleReferenceIds,
+    values,
+    visualGuidanceSource,
+  });
 
   const dimensionsError =
     displayedError("dimensions") ??

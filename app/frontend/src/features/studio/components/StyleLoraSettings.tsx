@@ -2,8 +2,10 @@ import { Info, X } from "lucide-react";
 import { Select } from "../../../components/Select";
 import { SettingsSection } from "../../../components/SettingsSection";
 import { Tooltip } from "../../../components/Tooltip";
+import type { Locale } from "../../../i18n";
 import { type GenerationField, MAX_LORAS, MAX_LORA_STRENGTH } from "../../../lib/generation";
 import type { ComposerOptions, LoraSelection } from "../../../types/api";
+import type { LocalizedLoraItem } from "../conditioning/catalog";
 import { initialLoraTriggers, styleOptionHint } from "../conditioning/triggers";
 import type { StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
@@ -12,8 +14,6 @@ import {
   studioControlDescription as controlDescription,
 } from "./StudioField";
 
-import type { LocalizedLoraItem } from "../conditioning/catalog";
-import type { Locale } from "../../../i18n";
 interface StyleLoraSettingsProps {
   /** DOM id of the section; StudioSettingsOrder groups sections by it. */
   id: string;

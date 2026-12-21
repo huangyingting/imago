@@ -1,6 +1,8 @@
 import type { ClipboardEvent } from "react";
 import { SettingsSection } from "../../../components/SettingsSection";
 import type { GenerationField, GenerationFormValues } from "../../../lib/generation";
+import type { ModelBackend } from "../../../types/api";
+import { NEGATIVE_PROMPT_SUGGESTION } from "../domain/presentation";
 import type { StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
 import {
@@ -8,8 +10,6 @@ import {
   studioControlDescription as controlDescription,
 } from "./StudioField";
 
-import type { ModelBackend } from "../../../types/api";
-import { NEGATIVE_PROMPT_SUGGESTION } from "../domain/presentation";
 interface NegativePromptSettingsProps {
   /** DOM id of the section; StudioSettingsOrder groups sections by it. */
   id: string;

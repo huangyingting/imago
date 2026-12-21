@@ -1,7 +1,8 @@
-import type { ClipboardEvent, Dispatch, SetStateAction } from "react";
 import { Check, X } from "lucide-react";
+import type { ClipboardEvent, Dispatch, SetStateAction } from "react";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
+import type { Locale } from "../../../i18n";
 import { formatBytes } from "../../../lib/format";
 import type {
   GenerationDraft,
@@ -9,6 +10,7 @@ import type {
   GenerationFormValues,
 } from "../../../lib/generation";
 import type { ComposerOptions, LoraSelection, ServiceStatus } from "../../../types/api";
+import type { LocalizedLoraItem } from "../conditioning/catalog";
 import { MAX_MULTILINE_PROMPT_BYTES, type PromptQueuePlan } from "../domain/promptQueue";
 import type { ComposerTextParams } from "../text";
 import {
@@ -16,8 +18,6 @@ import {
   studioControlDescription as controlDescription,
 } from "./StudioField";
 
-import type { LocalizedLoraItem } from "../conditioning/catalog";
-import type { Locale } from "../../../i18n";
 interface PromptFieldProps {
   c: (key: string, params?: ComposerTextParams) => string;
   draft: GenerationDraft | null;
