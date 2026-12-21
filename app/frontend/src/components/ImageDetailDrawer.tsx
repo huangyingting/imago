@@ -841,6 +841,9 @@ export function ImageDetailDrawer({
                                       // The service fills steps/denoise/sampler/scheduler
                                       // from the refine model's published presets.
                                       model: "z_image/z-image-turbo__bf16.safetensors",
+                                      // Z-Image takes no LoRAs; do not inherit the
+                                      // default recipe's Refine LoRAs.
+                                      loras: [],
                                       upscale_by: 1,
                                       seed: "random",
                                     },
