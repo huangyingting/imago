@@ -93,12 +93,15 @@ def test_redraw_request_defaults_keep_non_krea2_backends_clean():
     assert req.upscale_degrid is True
 
 
-def test_krea2_memory_reservation_matches_geometry_aware_render_reservation(tmp_path):
+def test_krea2_memory_reservation_matches_geometry_aware_render_reservation(tmp_path, monkeypatch):
     import torch
     from safetensors.torch import save_file
     from imago import memory_admission
     from imago.backends.configuration import RuntimeEnvironment
     from imago.workflow import WorkflowConfig
+
+    # Reservations are only planned for CUDA; the arithmetic needs no GPU.
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
 
     for rel in (
         "diffusion_models/krea2/krea2-moody-mix__v7.0-bf16.safetensors",
