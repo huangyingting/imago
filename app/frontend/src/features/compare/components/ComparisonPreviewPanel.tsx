@@ -1,0 +1,296 @@
+import type { Locale, Translate } from "../../../i18n";
+import { CircleAlert, LoaderCircle } from "lucide-react";
+import type { ComparisonLoraTarget, ComparisonPlan } from "../../../types/api";
+import { type AdditionalConfigurationDraft, type ComparisonLoraDraft, type ComparisonPlannerMode, comparisonWarningMessage, configurationBadge, coverageAxisLabel, differenceVariableLabel, formatStrength, localizedPurpose, promptLabel, protocolLabel, targetLabel, visibleComparisonWarnings } from "../domain";
+
+interface ComparisonPreviewPanelProps {
+  additionalConfigurationTargets: ComparisonLoraTarget[][];
+  additionalConfigurations: AdditionalConfigurationDraft[];
+  baseLoras: ComparisonLoraDraft[];
+  includeTargetConfiguration: boolean;
+  kind: ComparisonPlannerMode;
+  locale: Locale;
+  preview: ComparisonPlan | null;
+  previewError: string | null;
+  previewing: boolean;
+  selectedBaseTargets: ComparisonLoraTarget[];
+  selectedTargetConfigurationTargets: ComparisonLoraTarget[];
+  size: 1024 | 2048;
+  stackStrengthsValid: (selections: ComparisonLoraDraft[], targets: ComparisonLoraTarget[]) => boolean;
+  steps: number;
+  t: Translate;
+  targetLoras: ComparisonLoraDraft[];
+}
+
+/** Resolved plan preview: coverage, differences, warnings, and render budget. */
+export function ComparisonPreviewPanel({
+  additionalConfigurationTargets,
+  additionalConfigurations,
+  baseLoras,
+  includeTargetConfiguration,
+  kind,
+  locale,
+  preview,
+  previewError,
+  previewing,
+  selectedBaseTargets,
+  selectedTargetConfigurationTargets,
+  size,
+  stackStrengthsValid,
+  steps,
+  t,
+  targetLoras,
+}: ComparisonPreviewPanelProps) {
+  return (
+    <>
+      {(previewing || preview || previewError) && (
+        <div
+          className="comparison-profile"
+          data-status={
+            !stackStrengthsValid(baseLoras, selectedBaseTargets)
+            || (
+              kind === "suite"
+              && (
+                (
+                  includeTargetConfiguration
+                  && !stackStrengthsValid(
+                    targetLoras,
+                    selectedTargetConfigurationTargets,
+                  )
+                )
+                || additionalConfigurations.some(
+                  (configuration, index) =>
+                    !stackStrengthsValid(
+                      configuration.loras,
+                      additionalConfigurationTargets[index] ?? [],
+                    ),
+                )
+              )
+            )
+              ? "invalid"
+              : undefined
+          }
+        >
+          {previewing ? (
+            <span>
+              <LoaderCircle className="spin" size={14} aria-hidden="true" />
+              {t("Building evaluation plan…")}
+            </span>
+          ) : preview ? (
+            <>
+              <strong>
+                {locale === "zh-CN"
+                  ? preview.profile?.native_label
+                  : preview.profile?.label}
+              </strong>
+              <span>
+                {preview.cases.length} {t("scenarios")}
+                {" · "}
+                {preview.render_count} {t("renders")}
+                {" · "}
+                {((preview.pixel_count ?? 0) / 1_000_000).toFixed(1)} MP
+              </span>
+              <small>
+                {t("Coverage")}: {
+                  Object.entries(preview.coverage?.axes ?? {})
+                    .filter(([, values]) => values.length > 1)
+                    .map(
+                      ([axis, values]) =>
+                        `${coverageAxisLabel(axis, locale)} ${values.length}`,
+                    )
+                    .join(" · ")
+                }
+              </small>
+              {(
+                preview.differences?.length
+                  ? preview.differences
+                  : preview.difference
+                    ? [preview.difference]
+                    : []
+              ).filter(
+                (difference) => difference.status === "multiple",
+              ).map((difference, index) => (
+                <p
+                  className="comparison-attribution-warning"
+                  role="alert"
+                  key={index}
+                >
+                  <CircleAlert size={14} aria-hidden="true" />
+                  <span>
+                    <strong>
+                      {"configuration_label" in difference
+                        ? `${difference.configuration_label}: `
+                        : ""}
+                      {t("Multiple variables changed")}
+                    </strong>
+                    {t("Results cannot be attributed to one change alone.")}{" "}
+                    {difference.variables
+                      .map((variable) =>
+                        differenceVariableLabel(variable, t)
+                      )
+                      .join(" · ")}
+                  </span>
+                </p>
+              ))}
+              {visibleComparisonWarnings(
+                preview.difference,
+                preview.warnings,
+              ).map((warning) => (
+                <p className="comparison-plan-warning" key={warning.code}>
+                  <CircleAlert size={13} aria-hidden="true" />
+                  <span>{comparisonWarningMessage(warning, t)}</span>
+                </p>
+              ))}
+              <details className="comparison-profile__details">
+                <summary>{t("Plan details")}</summary>
+                <dl>
+                  <div>
+                    <dt>{t("Profile")}</dt>
+                    <dd>
+                      {protocolLabel(
+                        preview.protocol ?? preview.suite,
+                        t,
+                      )}
+                    </dd>
+                  </div>
+                  {(
+                    preview.configurations?.some(
+                      (configuration) => configuration.loras.length > 0,
+                    )
+                    || preview.target_loras.length > 0
+                  ) && (
+                    <div>
+                      <dt>{t("Strengths")}</dt>
+                      <dd>
+                        {(preview.configurations?.length
+                          ? preview.configurations.flatMap(
+                              (configuration, configurationIndex) =>
+                                configuration.loras.map((target) => ({
+                                  configurationIndex,
+                                  target,
+                                })),
+                            )
+                          : preview.target_loras.map((target) => ({
+                              configurationIndex: 1,
+                              target,
+                            }))
+                        ).map(({ configurationIndex, target }) => (
+                          <span
+                            key={`${configurationIndex}:${target.id}`}
+                          >
+                            {configurationBadge(configurationIndex)}
+                            {" · "}
+                            {targetLabel(target, locale)}{" "}
+                            {(target.strengths ?? [])
+                              .map((strength) =>
+                                formatStrength(strength, locale)
+                              )
+                              .join(" / ")}
+                          </span>
+                        ))}
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>{t("Sampling")}</dt>
+                    <dd>
+                      {preview.sampling_profile === "canonical"
+                        ? t("Canonical profile")
+                        : t("Sampling robustness")}{" "}
+                      · {preview.steps}{" "}
+                      {t("steps")} · {preview.width} × {preview.height}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t("Fixed variables")}</dt>
+                    <dd>
+                      {t(
+                        kind === "sweep"
+                          ? "Prompt, seed, model, fixed LoRAs, size, steps, and sampling stay matched across strengths."
+                          : "Prompt, seed, size, steps, and sampling stay matched within every configuration group.",
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+                <div className="comparison-profile__axes">
+                  {Object.entries(preview.coverage?.axes ?? {}).map(
+                    ([axis, values]) => (
+                      <span key={axis}>
+                        <b>{coverageAxisLabel(axis, locale)}</b>
+                        {values.length} {locale === "zh-CN" ? "类" : "types"}
+                      </span>
+                    ),
+                  )}
+                </div>
+                <div className="comparison-plan-cases">
+                  <strong>{t("Planned cases")}</strong>
+                  {preview.cases.map((item, index) => (
+                    <details key={item.id}>
+                      <summary>
+                        <span>
+                          {String(index + 1).padStart(2, "0")} ·{" "}
+                          {promptLabel(item.prompt, locale)}
+                        </span>
+                        <small>
+                          {t("seed {seed}", { seed: String(item.seed) })}
+                          {item.seed_batch ? ` · ${t("Batch {count}", {
+                            count: item.seed_batch,
+                          })}` : ""}
+                        </small>
+                      </summary>
+                      <div>
+                        <p>{localizedPurpose(item, locale)}</p>
+                        {(item.checks ?? item.prompt.checks).length > 0 && (
+                          <p>
+                            <b>{t("Checks")}:</b>{" "}
+                            {(item.checks ?? item.prompt.checks).join(" · ")}
+                          </p>
+                        )}
+                        <p>
+                          <b>{t("Sampling")}:</b>{" "}
+                          {item.sampler}/{item.scheduler} · {preview.steps}{" "}
+                          {t("steps")}
+                        </p>
+                        <p>
+                          <b>{t("Variants")}:</b>{" "}
+                          {item.variants.map((variant) => variant.label).join(" · ")}
+                        </p>
+                        {item.prompt.evaluation_concepts?.length ? (
+                          <p>
+                            <b>{t("Required prompt concepts")}:</b>{" "}
+                            {item.prompt.evaluation_concepts.join(" · ")}
+                          </p>
+                        ) : null}
+                        {item.variants.some((variant) => variant.effective_prompt) && (
+                          <div className="comparison-plan-effective-prompts">
+                            <b>{t("Effective prompt additions")}</b>
+                            {item.variants.flatMap((variant) =>
+                              variant.effective_prompt
+                              && variant.effective_prompt !== item.prompt.prompt
+                                ? [(
+                                    <span key={variant.id}>
+                                      <strong>{variant.label}:</strong>{" "}
+                                      {variant.effective_prompt}
+                                    </span>
+                                  )]
+                                : []
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </details>
+            </>
+          ) : previewError ? (
+            <>
+              <strong>{t("Evaluation plan unavailable")}</strong>
+              <small>{previewError}</small>
+            </>
+          ) : null}
+        </div>
+      )}
+    </>
+  );
+}

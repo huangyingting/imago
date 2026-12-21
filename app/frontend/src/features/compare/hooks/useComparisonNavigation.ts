@@ -1,0 +1,373 @@
+import type { Locale } from "../../../i18n";
+import type { ComparisonFocus } from "../domain";
+import {
+  type Dispatch,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+} from "react";
+import { api, errorMessage } from "../../../lib/api";
+import { isEditableTarget } from "../../../lib/keyboard";
+import type {
+  ComparisonOptions,
+  ComparisonReview,
+  ComparisonRun,
+  ComparisonRunSummary,
+} from "../../../types/api";
+import {
+  ACTIVE_POLL_MS,
+  type AdditionalConfigurationDraft,
+  type SelectedComparisonResult,
+  persistComparisonId,
+  runSummary,
+} from "../domain";
+
+export interface UseComparisonNavigationInputs {
+  baseModel: string;
+  closeSidebar: (restoreFocus?: boolean) => void;
+  detailRefreshVersion: number;
+  focus: ComparisonFocus | null | undefined;
+  locale: Locale;
+  maxSuiteSeedBatches: number;
+  onFocusHandled: ((token: number) => void) | undefined;
+  options: ComparisonOptions | null;
+  restoreSidebarFocusRef: RefObject<boolean>;
+  reviewDirtyRef: RefObject<boolean>;
+  reviewDraftsRef: RefObject<Map<string, ComparisonReview>>;
+  reviewRef: RefObject<ComparisonReview | null>;
+  selectedResult: SelectedComparisonResult | null;
+  selectedRunId: string | null;
+  selectedRunIdRef: RefObject<string | null>;
+  setAdditionalConfigurations: Dispatch<SetStateAction<AdditionalConfigurationDraft[]>>;
+  setBaseModel: Dispatch<SetStateAction<string>>;
+  setLoadError: Dispatch<SetStateAction<string | null>>;
+  setLoading: Dispatch<SetStateAction<boolean>>;
+  setOptions: Dispatch<SetStateAction<ComparisonOptions | null>>;
+  setReview: Dispatch<SetStateAction<ComparisonReview | null>>;
+  setReviewDirty: Dispatch<SetStateAction<boolean>>;
+  setReviewError: Dispatch<SetStateAction<string | null>>;
+  setRun: Dispatch<SetStateAction<ComparisonRun | null>>;
+  setRunAction: Dispatch<SetStateAction<"rename" | "delete" | null>>;
+  setRunMenuOpen: Dispatch<SetStateAction<boolean>>;
+  setRuns: Dispatch<SetStateAction<ComparisonRunSummary[]>>;
+  setSelectedResult: Dispatch<SetStateAction<SelectedComparisonResult | null>>;
+  setSelectedRunId: Dispatch<SetStateAction<string | null>>;
+  setSidebarTab: Dispatch<SetStateAction<"new" | "recent">>;
+  setSuiteSeedBatches: Dispatch<SetStateAction<2 | 1 | 3 | 4>>;
+  setSweepLoraId: Dispatch<SetStateAction<string>>;
+  setSweepScenarioId: Dispatch<SetStateAction<string>>;
+  setTargetModel: Dispatch<SetStateAction<string>>;
+  setTemplateId: Dispatch<SetStateAction<string>>;
+  sidebarOpen: boolean;
+  sidebarTab: "new" | "recent";
+  sidebarToggleRef: RefObject<HTMLButtonElement | null>;
+}
+
+/** Sidebar keyboard navigation, run selection, and run index loading. */
+export function useComparisonNavigation({
+  baseModel,
+  closeSidebar,
+  detailRefreshVersion,
+  focus,
+  locale,
+  maxSuiteSeedBatches,
+  onFocusHandled,
+  options,
+  restoreSidebarFocusRef,
+  reviewDirtyRef,
+  reviewDraftsRef,
+  reviewRef,
+  selectedResult,
+  selectedRunId,
+  selectedRunIdRef,
+  setAdditionalConfigurations,
+  setBaseModel,
+  setLoadError,
+  setLoading,
+  setOptions,
+  setReview,
+  setReviewDirty,
+  setReviewError,
+  setRun,
+  setRunAction,
+  setRunMenuOpen,
+  setRuns,
+  setSelectedResult,
+  setSelectedRunId,
+  setSidebarTab,
+  setSuiteSeedBatches,
+  setSweepLoraId,
+  setSweepScenarioId,
+  setTargetModel,
+  setTemplateId,
+  sidebarOpen,
+  sidebarTab,
+  sidebarToggleRef,
+}: UseComparisonNavigationInputs) {
+  const handleSidebarKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLElement>) => {
+      if (
+        event.key !== "Escape"
+        || event.defaultPrevented
+        || isEditableTarget(event.target)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      closeSidebar(true);
+    },
+    [closeSidebar],
+  );
+  const handleSidebarTabKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+      let next: "new" | "recent" | null = null;
+      if (event.key === "Home") next = "new";
+      if (event.key === "End") next = "recent";
+      if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        next = sidebarTab === "new" ? "recent" : "new";
+      }
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        next = sidebarTab === "new" ? "recent" : "new";
+      }
+      if (!next) return;
+      event.preventDefault();
+      setSidebarTab(next);
+      window.requestAnimationFrame(() => {
+        document.getElementById(`comparison-tab-${next}`)?.focus({
+          preventScroll: true,
+        });
+      });
+    },
+    [sidebarTab],
+  );
+
+  const selectRun = useCallback((id: string | null) => {
+    const currentId = selectedRunIdRef.current;
+    if (currentId !== id) {
+      if (
+        currentId
+        && reviewDirtyRef.current
+        && reviewRef.current?.run_id === currentId
+      ) {
+        reviewDraftsRef.current.set(currentId, reviewRef.current);
+      }
+      const draft = id ? reviewDraftsRef.current.get(id) ?? null : null;
+      setLoadError(null);
+      setRunMenuOpen(false);
+      setRunAction(null);
+      reviewRef.current = draft;
+      reviewDirtyRef.current = draft !== null;
+      setReview(draft);
+      setReviewDirty(draft !== null);
+      setReviewError(null);
+    }
+    selectedRunIdRef.current = id;
+    setSelectedRunId(id);
+    persistComparisonId(id);
+  }, []);
+
+  useEffect(() => {
+    if (
+      sidebarOpen
+      || selectedResult
+      || !restoreSidebarFocusRef.current
+    ) {
+      return;
+    }
+    restoreSidebarFocusRef.current = false;
+    sidebarToggleRef.current?.focus({ preventScroll: true });
+  }, [selectedResult, sidebarOpen]);
+
+  useEffect(() => {
+    if (!focus) return;
+    selectRun(focus.runId);
+    setSelectedResult(null);
+    closeSidebar(true);
+    onFocusHandled?.(focus.token);
+  }, [closeSidebar, focus, onFocusHandled, selectRun]);
+
+  const loadIndex = useCallback(
+    async (signal?: AbortSignal) => {
+      const response = await api.comparisons(signal);
+      setOptions(response.options);
+      setRuns(response.runs);
+      const current = selectedRunIdRef.current;
+      selectRun(
+        current && response.runs.some((item) => item.id === current)
+          ? current
+          : (response.runs[0]?.id ?? null),
+      );
+      setLoadError(null);
+      return response;
+    },
+    [selectRun],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadIndex(controller.signal)
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setLoadError(errorMessage(error, locale));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [loadIndex, locale]);
+
+  useEffect(() => {
+    if (!options) return;
+    const preferred = options.models.includes(baseModel)
+      ? baseModel
+      : options.default_model;
+    const resolvedBase = options.models.includes(preferred)
+      ? preferred
+      : (options.models[0] ?? "");
+    setBaseModel(resolvedBase);
+    setTargetModel((current) =>
+      options.models.includes(current)
+        ? current
+        : (
+          options.models.find((model) => model !== resolvedBase)
+          ?? resolvedBase
+        ),
+    );
+    setAdditionalConfigurations((current) =>
+      current.map((configuration) => ({
+        ...configuration,
+        model: options.models.includes(configuration.model)
+          ? configuration.model
+          : resolvedBase,
+      }))
+    );
+    setTemplateId((current) =>
+      options.templates.some((template) => template.id === current)
+        ? current
+        : (options.templates[0]?.id ?? "")
+    );
+    setSweepScenarioId((current) =>
+      options.scenarios.some((scenario) => scenario.id === current)
+        ? current
+        : (options.scenarios[0]?.id ?? "")
+    );
+    setSweepLoraId((current) =>
+      options.loras.some(
+        (target) =>
+          target.id === current && target.evaluation.status !== "invalid",
+      )
+        ? current
+        : (
+          options.loras.find(
+            (target) => target.evaluation.status !== "invalid",
+          )?.id ?? ""
+        )
+    );
+  }, [baseModel, options]);
+
+  useEffect(() => {
+    setSuiteSeedBatches((current) =>
+      Math.min(maxSuiteSeedBatches, Math.max(1, current)) as 1 | 2 | 3 | 4
+    );
+  }, [maxSuiteSeedBatches]);
+
+  useEffect(() => {
+    if (!selectedRunId) {
+      setRun(null);
+      return;
+    }
+    setRun((current) =>
+      current?.id === selectedRunId ? current : null
+    );
+    let timer: number | undefined;
+    let stopped = false;
+    let controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const response = await api.comparison(
+          selectedRunId,
+          controller.signal,
+        );
+        if (stopped) return;
+        const detailedRun = response.run;
+        setRun((current) => {
+          const heldReview = (
+            reviewRef.current?.run_id === detailedRun.id
+            && reviewRef.current.revision
+              > (detailedRun.review?.revision ?? -1)
+          )
+            ? reviewRef.current
+            : null;
+          const heldSummary = (
+            current?.id === detailedRun.id
+            && (current.review_summary?.revision ?? -1)
+              > (detailedRun.review_summary?.revision ?? -1)
+          )
+            ? current.review_summary
+            : null;
+          return heldReview || heldSummary
+            ? {
+                ...detailedRun,
+                review: heldReview ?? detailedRun.review,
+                review_summary: heldSummary ?? detailedRun.review_summary,
+              }
+            : detailedRun;
+        });
+        setLoadError(null);
+        setRuns((current) => {
+          let summary = runSummary(detailedRun);
+          const retained = current.find((item) => item.id === summary.id);
+          if (
+            retained?.review_summary
+            && retained.review_summary.revision
+              > (summary.review_summary?.revision ?? -1)
+          ) {
+            summary = {
+              ...summary,
+              review_summary: retained.review_summary,
+            };
+          }
+          return current.some((item) => item.id === summary.id)
+            ? current.map((item) =>
+                item.id === summary.id ? summary : item
+              )
+            : [summary, ...current];
+        });
+        if (
+          detailedRun.progress.state === "queued"
+          || detailedRun.progress.state === "running"
+        ) {
+          timer = window.setTimeout(() => {
+            controller = new AbortController();
+            void refresh();
+          }, ACTIVE_POLL_MS);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted && !stopped) {
+          setLoadError(errorMessage(error, locale));
+          timer = window.setTimeout(() => {
+            controller = new AbortController();
+            void refresh();
+          }, ACTIVE_POLL_MS);
+        }
+      }
+    };
+    void refresh();
+    return () => {
+      stopped = true;
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [detailRefreshVersion, locale, selectedRunId]);
+
+  return {
+    handleSidebarKeyDown,
+    handleSidebarTabKeyDown,
+    loadIndex,
+    selectRun,
+  };
+}

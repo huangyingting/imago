@@ -1,0 +1,255 @@
+import {
+  type ActionDispatch,
+  type ChangeEvent,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+} from "react";
+import { api, errorMessage } from "../../../lib/api";
+import { formatBytes } from "../../../lib/format";
+import type { GenerationField, GenerationFormValues, VisualGuidanceSource } from "../../../lib/generation";
+import type { ComposerOptions, IdentityReference } from "../../../types/api";
+import { enhancementTypeFields } from "../domain/presentation";
+import type { StudioFormEvent } from "../state/studioFormReducer";
+import type { ComposerTextParams } from "../text";
+
+export interface UseStyleReferencesInputs {
+  c: (key: string, params?: ComposerTextParams) => string;
+  dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
+  options: ComposerOptions | null;
+  setStyleReferenceEnabled: Dispatch<SetStateAction<boolean>>;
+  setStyleReferenceUploadBusy: Dispatch<SetStateAction<boolean>>;
+  setStyleReferenceUploadError: Dispatch<SetStateAction<string | null>>;
+  setStyleReferences: Dispatch<SetStateAction<IdentityReference[]>>;
+  setSubmitError: Dispatch<SetStateAction<string | null>>;
+  setTouched: Dispatch<SetStateAction<Set<GenerationField>>>;
+  setUnavailableStyleReferenceIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
+  setVisualGuidanceSource: Dispatch<SetStateAction<VisualGuidanceSource>>;
+  styleReferenceAvailable: boolean;
+  styleReferenceCapability: { available: boolean; min_images: number; max_images: number; max_upload_bytes: number; } | undefined;
+  styleReferenceCompatiblePaths: Set<string>;
+  styleReferenceEnabled: boolean;
+  styleReferenceGuidanceRestoreRef: RefObject<VisualGuidanceSource | null>;
+  styleReferenceRestoreRef: RefObject<Partial<GenerationFormValues> | null>;
+  styleReferences: IdentityReference[];
+  values: GenerationFormValues;
+  visualGuidanceSource: VisualGuidanceSource;
+}
+
+/** Style Reference mode, uploads, preview availability, removal, and ordering. */
+export function useStyleReferences({
+  c,
+  dispatchForm,
+  options,
+  setStyleReferenceEnabled,
+  setStyleReferenceUploadBusy,
+  setStyleReferenceUploadError,
+  setStyleReferences,
+  setSubmitError,
+  setTouched,
+  setUnavailableStyleReferenceIds,
+  setVisualGuidanceSource,
+  styleReferenceAvailable,
+  styleReferenceCapability,
+  styleReferenceCompatiblePaths,
+  styleReferenceEnabled,
+  styleReferenceGuidanceRestoreRef,
+  styleReferenceRestoreRef,
+  styleReferences,
+  values,
+  visualGuidanceSource,
+}: UseStyleReferencesInputs) {
+  const setStyleReferenceMode = useCallback(
+    (enabled: boolean) => {
+      if (enabled) {
+        if (!styleReferenceAvailable) {
+          setStyleReferenceUploadError(
+            c("Style Reference is unavailable on this worker."),
+          );
+          return;
+        }
+        styleReferenceRestoreRef.current = {
+          performanceMode: values.performanceMode,
+          variationMode: values.variationMode,
+          steps: values.steps,
+          cfg: values.cfg,
+          negativeGuidanceStrength: values.negativeGuidanceStrength,
+          anatomyReview: values.anatomyReview,
+          visualRelayMode: values.visualRelayMode,
+          loras: values.loras,
+          enhancementPreset: values.enhancementPreset,
+          enhancementRevision: values.enhancementRevision,
+          tiledRedrawEnabled: values.tiledRedrawEnabled,
+          colorMatchEnabled: values.colorMatchEnabled,
+        };
+        styleReferenceGuidanceRestoreRef.current = visualGuidanceSource;
+        dispatchForm({
+          type: "patch-fields",
+          values: {
+            performanceMode: "standard",
+            variationMode: "stable",
+            steps: "8",
+            cfg: "1",
+            negativeGuidanceStrength: "0",
+            anatomyReview: false,
+            visualRelayMode: "off",
+            loras: values.loras.filter(({ name }) =>
+              styleReferenceCompatiblePaths.has(name)
+            ),
+            ...(values.tiledRedrawEnabled
+              ? enhancementTypeFields(options?.enhancement?.presets ?? [], {
+                  ...values, tiledRedrawEnabled: false, colorMatchEnabled: false,
+                })
+              : {}),
+            tiledRedrawEnabled: false,
+            colorMatchEnabled: false,
+          },
+        });
+        setVisualGuidanceSource("off");
+      } else {
+        if (styleReferenceRestoreRef.current) {
+          dispatchForm({
+            type: "patch-fields",
+            values: styleReferenceRestoreRef.current,
+          });
+        }
+        if (styleReferenceGuidanceRestoreRef.current !== null) {
+          setVisualGuidanceSource(
+            styleReferenceGuidanceRestoreRef.current,
+          );
+        }
+        styleReferenceRestoreRef.current = null;
+        styleReferenceGuidanceRestoreRef.current = null;
+      }
+      setStyleReferenceEnabled(enabled);
+      setStyleReferenceUploadError(null);
+      setSubmitError(null);
+    },
+    [
+      c,
+      options?.enhancement?.presets,
+      styleReferenceAvailable,
+      styleReferenceCompatiblePaths,
+      values,
+      visualGuidanceSource,
+    ],
+  );
+
+  const uploadStyleReference = async (
+    event: ChangeEvent<HTMLInputElement>,
+    replaceIndex?: number,
+  ) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (!styleReferenceCapability?.available) {
+      setStyleReferenceUploadError(
+        c("Style Reference is unavailable on this worker."),
+      );
+      return;
+    }
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setStyleReferenceUploadError(
+        c("Choose a PNG, JPEG, or WebP image."),
+      );
+      return;
+    }
+    if (file.size > styleReferenceCapability.max_upload_bytes) {
+      setStyleReferenceUploadError(
+        c("Image must be at most {size}.", {
+          size: formatBytes(styleReferenceCapability.max_upload_bytes),
+        }),
+      );
+      return;
+    }
+    if (replaceIndex === undefined && styleReferences.length >= 2) {
+      setStyleReferenceUploadError(
+        c("Style Reference accepts at most two images."),
+      );
+      return;
+    }
+    setStyleReferenceUploadBusy(true);
+    setStyleReferenceUploadError(null);
+    try {
+      const response = await api.uploadStyleReference(file);
+      if (
+        styleReferences.some(
+          (reference, index) =>
+            index !== replaceIndex &&
+            reference.id === response.reference.id,
+        )
+      ) {
+        setStyleReferenceUploadError(
+          c("Choose a different second reference image."),
+        );
+        return;
+      }
+      setStyleReferences((current) => {
+        if (replaceIndex === undefined) {
+          return [...current, response.reference].slice(0, 2);
+        }
+        return current.map((reference, index) =>
+          index === replaceIndex ? response.reference : reference
+        );
+      });
+      if (!styleReferenceEnabled) {
+        setStyleReferenceMode(true);
+      }
+      setTouched((current) => {
+        const next = new Set(current);
+        next.delete("styleReference");
+        return next;
+      });
+    } catch (error) {
+      setStyleReferenceUploadError(errorMessage(error));
+    } finally {
+      setStyleReferenceUploadBusy(false);
+    }
+  };
+
+  const removeStyleReference = (index: number) => {
+    setStyleReferences((current) =>
+      current.filter((_reference, candidate) => candidate !== index)
+    );
+    setStyleReferenceUploadError(null);
+    setSubmitError(null);
+  };
+
+  const setStyleReferencePreviewAvailable = useCallback(
+    (referenceId: string, available: boolean) => {
+      setUnavailableStyleReferenceIds((current) => {
+        const unavailable = current.has(referenceId);
+        if (
+          (available && !unavailable) ||
+          (!available && unavailable)
+        ) {
+          return current;
+        }
+        const next = new Set(current);
+        if (available) {
+          next.delete(referenceId);
+        } else {
+          next.add(referenceId);
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const swapStyleReferences = () => {
+    setStyleReferences((current) =>
+      current.length === 2 ? [current[1], current[0]] : current
+    );
+    setSubmitError(null);
+  };
+
+  return {
+    removeStyleReference,
+    setStyleReferenceMode,
+    setStyleReferencePreviewAvailable,
+    swapStyleReferences,
+    uploadStyleReference,
+  };
+}
