@@ -15,7 +15,6 @@ import uuid
 from command_store import CommandStoreError, FileCommandStore
 from management import ManagementError, ManagementService
 from monitor import ConfigError, load_config
-from service_config import vm_state_key
 from state_store import StateStore, StateStoreError
 
 
@@ -45,12 +44,6 @@ def main() -> int:
         help="Clear a service-recovery incident and allow auto-start",
     )
     p_unlock.add_argument("vm_name")
-
-    p_reset = sub.add_parser(
-        "reset-attempts",
-        help="Deprecated alias for unlock-recovery",
-    )
-    p_reset.add_argument("vm_name")
 
     p_command = sub.add_parser("command", help="Manage one-shot guest commands")
     command_sub = p_command.add_subparsers(dest="command_cmd", required=True)
@@ -128,8 +121,6 @@ def main() -> int:
     try:
         config = load_config(args.config)
         store = StateStore(args.state_file)
-        for vm_cfg in config["vms"]:
-            store.bind_vm_key(vm_cfg["name"], vm_state_key(vm_cfg))
     except (ConfigError, StateStoreError, OSError, ValueError) as exc:
         print(f"State error: {exc}")
         return 2
@@ -151,10 +142,8 @@ def main() -> int:
         print(f"Re-enabled auto-start and cleared recovery lockout for {args.vm_name}")
         return 0
 
-    if args.cmd in {"unlock-recovery", "reset-attempts"}:
+    if args.cmd == "unlock-recovery":
         ManagementService(config, None, store, owner="local", takes_effect="next poll").reset(args.vm_name, "unlock-recovery")
-        if args.cmd == "reset-attempts":
-            print("Warning: reset-attempts is deprecated; use unlock-recovery")
         print(f"Cleared service recovery lockout for {args.vm_name}")
         return 0
 

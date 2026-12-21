@@ -26,7 +26,6 @@ import watch
 def config(root: Path):
     return {
         "global": {
-            "service_name": "imago",
             "state_file": str(root / "state.json"),
             "control_file": str(root / "control.json"),
         },
@@ -39,6 +38,7 @@ def config(root: Path):
                 "resource_group": "rg",
                 "vm_name": "local",
                 "job_check": {"type": "always"},
+                "services": [{"name": "imago"}],
             }
         ],
     }

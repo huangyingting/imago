@@ -224,10 +224,13 @@ The monitor does not:
 - provide retained application telemetry by default; or
 - cross Microsoft Entra tenant boundaries with one managed identity.
 
-## Compatibility and change policy
+## Stored data and change policy
 
-State fields are additive and records receive missing defaults at read time.
-Upgrades preserve existing recovery grants and do not grant an extra restart.
+State, control, and command records are read only in their current schema
+(commands are schema 2, controls schema 1). There are no readers for older
+shapes, key migrations, or field back-fills. When a stored format changes,
+reset the affected state Blob or file instead, after confirming that no VM is
+locked out or mid-recovery.
 
 Changes to action ordering, state clearing, error classification, hook
 semantics, or retry timing are safety-sensitive. They should include regression

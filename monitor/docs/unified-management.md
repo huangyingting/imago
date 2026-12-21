@@ -9,8 +9,8 @@ The gateway CLI defaults to that endpoint when `--function-url` is omitted;
 the systemd unit can still pass an explicit URL for a controlled deployment.
 
 The gateway's Unix socket has no Internet listener. By default, access to it
-grants all management operations for compatibility; configure a permission
-policy for restricted operators. The Function key is read from a systemd
+grants all management operations; configure a permission policy for
+restricted operators. The Function key is read from a systemd
 encrypted credential and is never returned by the API.
 
 ## Ownership and availability
@@ -98,13 +98,12 @@ For the gateway, set `IMAGO_GATEWAY_PERMISSIONS_FILE` to a JSON policy, or pass
 {"default":[],"users":{"0":["admin"]},"groups":{"monitor-readers":["read"],"monitor-operators":["control","guest-execute"]}}
 ```
 
-An absent policy retains compatibility: the Unix socket group is trusted for
-all operations. With a policy, only explicitly granted roles apply; the gateway
+Without a policy, the Unix socket group is trusted for all operations. With a policy, only explicitly granted roles apply; the gateway
 looks up peer UID/GID and supplementary groups. The socket itself must still
 be restricted to the trusted group.
 
-The Function retains Function-key authentication by default for compatibility;
-that key is privileged and must not be handed to read-only users. To enforce
+The Function uses Function-key authentication by default; that key is
+privileged and must not be handed to read-only users. To enforce
 Entra permissions, configure an API app registration with app roles named
 `monitor.read`, `monitor.control`, `monitor.guest-read`,
 `monitor.guest-execute`, `monitor.notifications`, or `monitor.admin`. Enable

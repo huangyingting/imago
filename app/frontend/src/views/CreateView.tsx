@@ -50,7 +50,7 @@ import { useDismissiblePopover } from "../hooks/useDismissiblePopover";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
-import { canonicalRecipeFingerprint } from "../features/studio/domain/generationSpec";
+import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
 import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, remapFraming, sizeKey } from "../features/studio/domain/presentation";
 import {
   MAX_MULTILINE_PROMPT_BYTES,

@@ -314,7 +314,8 @@ class ActionsTests(unittest.TestCase):
             "global": {"control_file": str(root / "control.json"), "state_file": str(root / "state.json")},
             "credentials": {"local": {"auth_type": "managed_identity"}},
             "vms": [{"name": "AGSEA", "credential": "local", "subscription_id": "s",
-                     "resource_group": "g", "vm_name": "AGSEA", "job_check": {"type": "always"}}],
+                     "resource_group": "g", "vm_name": "AGSEA", "job_check": {"type": "always"},
+                     "services": [{"name": "imago"}]}],
         }
         path = root / "config.yaml"
         path.write_text(yaml.safe_dump(config))
@@ -402,7 +403,6 @@ class ActionsTests(unittest.TestCase):
             watch.process_local("AGSEA", record, state, {})
             self.assertEqual(record["phase"], "requested")
             runtime = StateStore(config["global"]["state_file"])
-            runtime.bind_vm_key("AGSEA", key)
             runtime.update_vm_state(key, control_generation_applied=1,
                                     control_mode_applied="suspended",
                                     last_power_state="PowerState/deallocated")

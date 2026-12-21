@@ -40,7 +40,6 @@ def valid_config():
         "global": {
             "poll_interval_seconds": 300,
             "recovery_timeout_seconds": 900,
-            "service_name": "imago",
         },
         "credentials": {
             "local": {
@@ -55,7 +54,7 @@ def valid_config():
                 "resource_group": "rg-one",
                 "vm_name": "azure-vm-one",
                 "job_check": {"type": "always"},
-                "work_check": {"type": "systemd_only"},
+                "services": [{"name": "imago", "work_check": {"type": "systemd_only"}}],
             }
         ],
     }
@@ -85,9 +84,6 @@ class FakeState:
 
     def get_vm_state(self, _name):
         return dict(self.data)
-
-    def bind_vm_key(self, _legacy_name, _stable_key):
-        return self.get_vm_state(_stable_key)
 
     def update_vm_state(self, _name, **kwargs):
         self.data.update(kwargs)
@@ -164,65 +160,6 @@ class BlobControlStoreTests(unittest.TestCase):
         upload_call = blob_client.upload_blob.call_args
         self.assertTrue(upload_call.kwargs["overwrite"])
         self.assertEqual(upload_call.kwargs["etag"], '"old-etag"')
-
-    def test_migrates_legacy_control_to_stable_vm_key(self):
-        downloader = Mock()
-        downloader.readall.return_value = json.dumps(
-            {
-                "schema_version": 1,
-                "vms": {"vm-one": control_record()},
-            }
-        ).encode()
-        downloader.properties = SimpleNamespace(etag='"old-etag"')
-        blob_client = Mock()
-        blob_client.download_blob.return_value = downloader
-        blob_client.upload_blob.return_value = {"etag": '"new-etag"'}
-
-        stable_key = vm_state_key(valid_config()["vms"][0])
-        with patch("control_store.BlobClient", return_value=blob_client):
-            store = BlobControlStore(
-                "https://state.blob.core.windows.net",
-                "monitor-state",
-                "control.json",
-                Mock(),
-            )
-            store.bind_vm_key("vm-one", stable_key)
-
-        self.assertEqual(store.get_vm_control(stable_key), control_record())
-        self.assertEqual(store.get_vm_control("vm-one"), default_vm_control())
-        payload = json.loads(blob_client.upload_blob.call_args.args[0])
-        self.assertIn(stable_key, payload["vms"])
-        self.assertNotIn("vm-one", payload["vms"])
-
-    def test_conflicting_legacy_and_stable_controls_fail_closed(self):
-        stable_key = vm_state_key(valid_config()["vms"][0])
-        legacy = control_record()
-        stable = {**legacy, "generation": legacy["generation"] + 1}
-        downloader = Mock()
-        downloader.readall.return_value = json.dumps(
-            {
-                "schema_version": 1,
-                "vms": {
-                    "vm-one": legacy,
-                    stable_key: stable,
-                },
-            }
-        ).encode()
-        downloader.properties = SimpleNamespace(etag='"old-etag"')
-        blob_client = Mock()
-        blob_client.download_blob.return_value = downloader
-
-        with patch("control_store.BlobClient", return_value=blob_client):
-            store = BlobControlStore(
-                "https://state.blob.core.windows.net",
-                "monitor-state",
-                "control.json",
-                Mock(),
-            )
-            with self.assertRaisesRegex(ControlStoreError, "Conflicting"):
-                store.bind_vm_key("vm-one", stable_key)
-
-        blob_client.upload_blob.assert_not_called()
 
     def test_identical_control_is_idempotent(self):
         downloader = Mock()
@@ -769,7 +706,6 @@ class ManagementApiTests(unittest.TestCase):
     def test_multi_service_command_requires_service_target(self):
         config = valid_config()
         vm = config["vms"][0]
-        vm.pop("work_check")
         vm["services"] = [{"name": "service-one"}, {"name": "service-two"}]
         vm["allowed_guest_actions"] = ["service-status"]
         request = self.request(
@@ -786,7 +722,6 @@ class ManagementApiTests(unittest.TestCase):
     def test_multi_service_command_persists_selected_service(self):
         config = valid_config()
         vm = config["vms"][0]
-        vm.pop("work_check")
         vm["services"] = [{"name": "service-one"}, {"name": "service-two"}]
         vm["allowed_guest_actions"] = ["service-status"]
         store = Mock()

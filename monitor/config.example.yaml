@@ -23,7 +23,6 @@ global:
   #   marker_dir: /var/lib/imago-monitor/notifications
   recovery_timeout_seconds: 900    # max time to remain non-active after the one cloud recovery
   max_concurrent_vms: 4            # monitor independent VMs in parallel
-  service_name: imago              # systemd unit name to watch on each VM
   # Command used to talk to a VM without SSH / opening network ports.
   # "run-command" uses Azure VM RunCommand (via the VM agent) which works
   # across tenants/subscriptions as long as the credential below has the
@@ -32,7 +31,7 @@ global:
 
 # Built-in actions are service-status, service-restart,
 # system-summary, gpu-summary, and process-summary. They are implemented by
-# the monitor and safely derive the VM's validated service_name.
+# the monitor and target one of the VM's validated services.
 #
 # Optional custom actions remain reviewed, deployment-controlled scripts.
 # API/CLI requests name an action; they never provide arbitrary shell text.
@@ -140,14 +139,17 @@ vms:
       # http: "http://internal-queue/api/vm1/has-job"        # 200 = has job
       # file: "/var/lib/app/vm1.pending"                   # file exists = has job
 
-    # How to decide whether imago is *really* working (beyond systemd "active").
+    # The systemd units to watch. Each work_check decides whether that
+    # service is *really* working (beyond systemd "active").
     # type: systemd_only | command | log_activity
-    work_check:
-      type: systemd_only
-      # command: "imago-healthcheck --quiet"     # run on the VM via run-command; exit 0 = healthy/working
-      # log_activity:
-      #   path: /var/log/app/worker.log
-      #   max_idle_seconds: 900                  # no new lines within this window => not working
+    services:
+      - name: imago
+        work_check:
+          type: systemd_only
+          # command: "imago-healthcheck --quiet"     # run on the VM via run-command; exit 0 = healthy/working
+          # log_activity:
+          #   path: /var/log/app/worker.log
+          #   max_idle_seconds: 900                  # no new lines within this window => not working
 
   - name: vm2
     credential: tenant-b
@@ -157,8 +159,7 @@ vms:
     job_check:
       type: file
       file: /var/lib/app/vm2.pending
-    # Use services instead of service_name/work_check when one VM hosts
-    # multiple critical systemd units.
+    # One VM can host multiple critical systemd units.
     services:
       - name: imago
         work_check:

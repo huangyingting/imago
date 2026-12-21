@@ -110,8 +110,8 @@ Set `monitor_service: false` on a VM for power-only monitoring. The monitor
 will start that VM whenever `job_check` reports pending work, but will not
 inspect, restart, or stop its guest service.
 
-For multiple systemd services on one VM, replace the VM-level `service_name`
-and `work_check` with `services`:
+Each VM lists the systemd units to watch under `services`, each with its own
+`work_check`:
 
 ```yaml
 services:
@@ -192,7 +192,7 @@ See [Azure Functions deployment](AZURE_FUNCTION_DEPLOYMENT.md) for commands and
 security guidance.
 
 API `observe` is stricter than configured `observe_only: true`. The latter is
-a backward-compatible commissioning mode that may still perform a job-gated
+a commissioning mode that may still perform a job-gated
 start. API `observe` suppresses starts as well.
 
 ## Setup
@@ -410,8 +410,8 @@ reuse it if the first attempt's outcome is uncertain.
 
 Built-in actions are `service-status`, `service-restart`,
 `system-summary`, `gpu-summary`, and `process-summary`. Service actions safely
-derive each VM's validated `service_name`, so the same names work for any
-monitored systemd service. Optional static scripts can also be defined under
+target one of the VM's configured `services` (required when the VM has more
+than one), so the same names work for any monitored systemd service. Optional static scripts can also be defined under
 top-level `guest_actions`. Every action must be explicitly enabled per VM with
 `allowed_guest_actions`, and requests cannot provide shell text.
 
@@ -477,10 +477,10 @@ a stopped VM may be started in the same poll that applies the changed token.
 The configured local JSON file, or the Function's Blob state, persists these
 per-VM fields:
 
-- `cloud_recovery_issued` — the incident's single cloud recovery is consumed.
-- `service_states` — independent recovery incidents keyed by systemd unit when
-  the VM uses `services`.
-- `recovery_started_at` — Unix timestamp used for recovery timeout evaluation.
+- `service_states` — independent recovery incidents keyed by systemd unit.
+  Each records `cloud_recovery_issued` (the incident's single cloud recovery is
+  consumed), `recovery_started_at` (Unix timestamp used for recovery timeout
+  evaluation), and the service's own lockout.
 - `recovery_lockout` and `recovery_lockout_reason` — block auto-start and record
   why containment occurred.
 - `recovery_reset_token_hash` — last operator reset generation applied.

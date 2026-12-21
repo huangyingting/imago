@@ -224,8 +224,7 @@ class ContainmentNotifier:
         """Send new containment alerts and re-arm markers after recovery."""
         for vm in config["vms"]:
             vm_key = vm_state_key(vm)
-            state.bind_vm_key(vm["name"], vm_key)
-            vm_state = state.get_vm_state(vm["name"])
+            vm_state = state.get_vm_state(vm_key)
             incidents = {
                 "recovery_lockout": (
                     bool(vm_state.get("recovery_lockout")),

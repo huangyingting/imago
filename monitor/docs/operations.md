@@ -234,7 +234,8 @@ Each configured VM should have a top-level object. Pay attention to:
 
 - `recovery_lockout` and its reason;
 - `permanently_disabled` and its reason;
-- `cloud_recovery_issued` and `recovery_started_at`;
+- each `service_states` entry's `cloud_recovery_issued` and
+  `recovery_started_at`;
 - `start_retry_pending`, attempts, timestamp, and error code; and
 - last observed power state.
 
@@ -265,7 +266,7 @@ five-minute start-limit interval, burst 5, and an empty `OnFailure`.
 | --- | --- | --- |
 | `OverconstrainedAllocationRequest` with pending retry | Spot capacity unavailable; safe intent retained | Wait for capped backoff or change VM capacity strategy |
 | Start retry absent after authorization failure | Error is not classified safe to retry | Correct RBAC/configuration, then allow a new job-gated start |
-| `cloud_recovery_issued=true` | The incident's one cloud restart is consumed | Inspect later service state; do not manually cause duplicate cloud recovery |
+| `service_states.<unit>.cloud_recovery_issued=true` | The incident's one cloud restart is consumed | Inspect later service state; do not manually cause duplicate cloud recovery |
 | `recovery_lockout=true` | Cloud recovery failed or timed out | Repair service/VM, then perform explicit reset |
 | `permanently_disabled=true` | Active service conclusively failed useful-work check | Fix workload signal, then explicitly enable |
 | Unknown power state without start intent | Azure state is indeterminate | Investigate Azure/VM agent; monitor intentionally does nothing |
@@ -345,7 +346,7 @@ For stricter runtime inspection, API `observe` suppresses job-gated starts as
 well as all recovery and power mutations. It also preserves an existing
 recovery incident instead of clearing it when service becomes active. This is
 the preferred temporary operator mode; configured `observe_only` remains the
-deployment-level, backward-compatible commissioning behavior.
+deployment-level commissioning behavior.
 
 ## Authentication operations
 
@@ -388,11 +389,12 @@ change record.
 
 ## Rollback
 
-A code rollback must consider state compatibility, not only package content.
-Before rollback:
+A code rollback must consider the stored format, not only package content.
+Records are read only in their current schema, so rolling back across a
+stored-format change means resetting that state. Before rollback:
 
 1. preserve the current state Blob or local state file;
-2. confirm the older code understands every state field or safely ignores it;
+2. confirm the target revision uses the same stored format, or plan the reset;
 3. keep recovery lockout and permanent-disable fields intact;
 4. avoid rolling back to code that lacks durable start intent after a pending
    allocation failure; and

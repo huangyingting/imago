@@ -3,7 +3,6 @@
     "poll_interval_seconds": 600,
     "recovery_timeout_seconds": 900,
     "max_concurrent_vms": 1,
-    "service_name": "imago",
     "log_level": "INFO"
   },
   "credentials": {

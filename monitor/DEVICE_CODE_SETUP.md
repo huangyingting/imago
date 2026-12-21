@@ -90,8 +90,10 @@ vms:
     vm_name: "vm-a"
     job_check:
       type: always
-    work_check:
-      type: systemd_only
+    services:
+      - name: imago
+        work_check:
+          type: systemd_only
 
   - name: account-one-vm-b
     credential: account-one
@@ -100,8 +102,10 @@ vms:
     vm_name: "vm-b"
     job_check:
       type: always
-    work_check:
-      type: systemd_only
+    services:
+      - name: imago
+        work_check:
+          type: systemd_only
 
   - name: account-two-vm-c
     credential: account-two
@@ -110,8 +114,10 @@ vms:
     vm_name: "vm-c"
     job_check:
       type: always
-    work_check:
-      type: systemd_only
+    services:
+      - name: imago
+        work_check:
+          type: systemd_only
 ```
 
 Repeat the VM block for the remaining subscriptions and VMs. The signed-in

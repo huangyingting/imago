@@ -6,7 +6,6 @@
     "recovery_timeout_seconds": 900,
     "command_ttl_seconds": 3600,
     "command_retention_seconds": 604800,
-    "service_name": "imago",
     "log_level": "INFO"
   },
   "guest_actions": {
@@ -66,9 +65,14 @@
       "job_check": {
         "type": "always"
       },
-      "work_check": {
-        "type": "systemd_only"
-      }
+      "services": [
+        {
+          "name": "imago",
+          "work_check": {
+            "type": "systemd_only"
+          }
+        }
+      ]
     }
   ]
 }

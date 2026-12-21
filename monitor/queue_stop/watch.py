@@ -202,7 +202,6 @@ def local_inventory(path: Path = CONFIG) -> dict[str, dict[str, Any]]:
             raise ValueError(f"duplicate local VM {name}")
         seen.add(name)
         if controls is not None:
-            controls.bind_vm_key(name, vm_state_key(vm))
             control = controls.get_vm_control(vm_state_key(vm))
         else:
             control = {}
@@ -214,8 +213,7 @@ def local_inventory(path: Path = CONFIG) -> dict[str, dict[str, Any]]:
         names = [
             canonical_service_name(service["name"])
             for service in monitored_services(
-                vm, global_cfg, control.get("service_overrides"),
-                control.get("service_set_managed", False),
+                vm, control.get("service_overrides"), control.get("service_set_managed", False),
             )
         ]
         if "imago" in names:
@@ -399,16 +397,13 @@ def process_local(
         raise RuntimeError("local monitor control_file is required for queue shutdown")
     controls = FileControlStore(control_path)
     key = vm_state_key(vm)
-    controls.bind_vm_key(name, key)
     service = ManagementService(config, controls, lambda: StateStore(
         global_cfg.get("state_file", "/var/lib/imago-monitor/state.json")),
         owner="local", takes_effect="next poll")
     def current() -> dict[str, Any]:
         return controls.get_vm_control(key)
     def applied(control: dict[str, Any]) -> bool:
-        runtime = service.state
-        runtime.bind_vm_key(name, key)
-        state_vm = runtime.get_vm_state(key)
+        state_vm = service.state.get_vm_state(key)
         return (state_vm.get("control_generation_applied") == control.get("generation")
                 and state_vm.get("control_mode_applied") == "suspended"
                 and state_vm.get("last_power_state") == "PowerState/deallocated")
