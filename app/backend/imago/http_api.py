@@ -406,6 +406,29 @@ def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple
     return tuple(sorted(signature))
 
 
+class _ModelLibraryCache:
+    """Rebuild an expensive per-config value only when the model library changes.
+
+    The key is the config plus a cheap stat signature of the model library,
+    so installing or editing checkpoints, LoRAs, or their sidecars refreshes
+    it. Callers receive private copies.
+    """
+
+    def __init__(self, build: Callable[[WorkflowConfig], dict[str, Any]]):
+        self._build = build
+        self._lock = threading.Lock()
+        self._key: tuple | None = None
+        self._value: dict[str, Any] | None = None
+
+    def get(self, cfg: WorkflowConfig) -> dict[str, Any]:
+        key = (repr(cfg), _composer_model_signature(cfg.model_root, cfg.seedvr2.model_dir))
+        with self._lock:
+            if key != self._key or self._value is None:
+                self._value = self._build(cfg)
+                self._key = key
+            return deepcopy(self._value)
+
+
 def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     """Describe what this deployment can actually offer a composer.
 
@@ -2527,12 +2550,12 @@ class HttpApiServer:
         )
         self.config_valid = dict(config_valid or {})
         self._defaults_lock = threading.RLock()
-        self._composer_lock = threading.Lock()
-        self._composer_key: tuple | None = None
-        self._composer_cached: dict[str, Any] | None = None
-        self._comparison_options_lock = threading.Lock()
-        self._comparison_options_key: tuple | None = None
-        self._comparison_options_cached: dict[str, Any] | None = None
+        # Late-bound lambdas keep the module-level builders patchable.
+        self._composer_cache = _ModelLibraryCache(lambda cfg: _composer_options(cfg))
+        # Comparison targets validate every checkpoint and LoRA header.
+        self._comparison_options_cache = _ModelLibraryCache(
+            lambda cfg: comparison_options(cfg),
+        )
         self._comparison_delete_lock = threading.Lock()
         if self.job_config is not None:
             self.job_config._generation_defaults_lock = self._defaults_lock
@@ -2815,13 +2838,7 @@ class HttpApiServer:
         )
 
     def _comparison_options_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
-        """Comparison targets validate every checkpoint and LoRA header."""
-        key = (repr(cfg), _composer_model_signature(cfg.model_root, cfg.seedvr2.model_dir))
-        with self._comparison_options_lock:
-            if key != self._comparison_options_key or self._comparison_options_cached is None:
-                self._comparison_options_cached = comparison_options(cfg)
-                self._comparison_options_key = key
-            return deepcopy(self._comparison_options_cached)
+        return self._comparison_options_cache.get(cfg)
 
     def _warm_composer_options(self) -> None:
         try:
@@ -2832,15 +2849,7 @@ class HttpApiServer:
             logger.warning("could not pre-build composer options", exc_info=True)
 
     def _composer_options_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
-        signature = _composer_model_signature(cfg.model_root, cfg.seedvr2.model_dir)
-        key = (repr(cfg), signature)
-        with self._composer_lock:
-            if key == self._composer_key and self._composer_cached is not None:
-                return deepcopy(self._composer_cached)
-            options = _composer_options(cfg)
-            self._composer_key = key
-            self._composer_cached = options
-            return deepcopy(options)
+        return self._composer_cache.get(cfg)
 
     def _generation_defaults_payload(self, *, include_options: bool = True) -> dict[str, Any]:
         if self.job_config is None:
