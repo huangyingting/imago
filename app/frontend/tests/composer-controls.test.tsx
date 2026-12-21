@@ -2336,7 +2336,7 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
-  it("snapshots new DLSS drafts and restores legacy drafts without changing their defaults", async () => {
+  it("snapshots DLSS drafts and restores them", async () => {
     const onDraftChange = vi.fn();
     const harness = await mount(DEFAULTS, true, "en-US", false, { onDraftChange });
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.click());
@@ -2355,17 +2355,6 @@ describe("Configuration sections", () => {
     expect(restored.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1.5");
     expect(restored.container.querySelector("#dlss5-position")?.textContent).toContain("Before upscaling");
     restored.unmount();
-    const legacy = await mount(DEFAULTS, true, "en-US", false, {
-      draft: {
-        recipeId: "",
-        values: { dlss5Enabled: true, dlss5Intensity: "0.8" },
-      },
-    });
-    expect(legacy.container.querySelector<HTMLInputElement>("#dlss5-intensity")?.value).toBe("0.8");
-    expect(legacy.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1");
-    expect(legacy.container.querySelector<HTMLInputElement>("#dlss5-seed")?.value).toBe("generation");
-    expect(legacy.container.querySelector("#dlss5-position")?.textContent).toContain("Final step (default)");
-    legacy.unmount();
   });
 
   it("selects model upscaling without enabling DLSS or losing independently selected settings", async () => {

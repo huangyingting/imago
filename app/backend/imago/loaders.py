@@ -40,9 +40,7 @@ from .quantization import CheckpointState
 
 logger = logging.getLogger(__name__)
 
-COMFY_MODEL_ROOT = "/data/ComfyUI/models"
-ALTERNATE_MODEL_ROOT = "/data/imago/models"
-DEFAULT_MODEL_ROOT = os.environ.get("IMAGO_MODEL_ROOT", COMFY_MODEL_ROOT)
+DEFAULT_MODEL_ROOT = os.environ.get("IMAGO_MODEL_ROOT", "/data/ComfyUI/models")
 
 
 @dataclass(frozen=True)
@@ -107,22 +105,14 @@ def normalize_model_root(model_root: str) -> str:
     return os.path.normpath(root)
 
 
-def canonical_lora_name(name: str) -> str:
-    return name
-
-
 def resolve_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT) -> str:
-    """Resolve an asset relative to the owned root, including legacy root aliases."""
+    """Resolve an asset name relative to ``model_root/kind``; absolute paths
+    are used as given."""
     if not isinstance(name, str) or not name:
         raise ValueError("model name must be a non-empty path")
     name = os.path.expanduser(name)
     root = normalize_model_root(model_root)
     if os.path.isabs(name):
-        for alias in (COMFY_MODEL_ROOT, ALTERNATE_MODEL_ROOT):
-            if name.startswith(alias + os.sep):
-                relative = os.path.relpath(name, alias)
-                if relative.split(os.sep, 1)[0] == kind:
-                    return os.path.join(root, relative)
         return name
     return os.path.join(root, kind, name)
 

@@ -39,7 +39,6 @@ class EnhancementPreset:
     label: str
     description: str
     values: dict[str, Any]
-    listed: bool = True
     base_profile: str | None = None
 
 
@@ -176,61 +175,6 @@ _IDENTITY_EDIT = {
 }
 
 _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
-    "moss-image-pornmaster-v2": {
-        1: BaseProfile(
-            name="moss-image-pornmaster-v2",
-            revision=1,
-            description="PornMaster MOSS V2 easy T2I 25-step compatibility recipe",
-            values={
-                **_BASE_VALUES,
-                "dit-model": "moss_image/moss-pornmaster__v2-int8_convrot.safetensors",
-                "megapixels": 1.0,
-                "multiple-of": 16,
-                "steps": 25,
-                "cfg": 2.5,
-                "sampler": "er_sde",
-                "scheduler": "simple",
-                "loras": [],
-            },
-        ),
-    },
-    "moss-image-moody-v2": {
-        1: BaseProfile(
-            name="moss-image-moody-v2",
-            revision=1,
-            description="Moody MOSS Mix single-pass compatibility recipe",
-            values={
-                **_BASE_VALUES,
-                "dit-model": "moss_image/moss-moody-mix__v7.2-fp8.safetensors",
-                "megapixels": 2.0,
-                "multiple-of": 32,
-                "steps": 25,
-                "cfg": 3.0,
-                "sampler": "er_sde",
-                "scheduler": "beta",
-                "loras": [],
-            },
-        ),
-    },
-    "moss-image-sft-two-pass": {
-        1: BaseProfile(
-            name="moss-image-sft-two-pass",
-            revision=1,
-            description="Experimental two-pass MOSS V5 ER-SDE with 1.5x latent refinement",
-            values={
-                **_BASE_VALUES,
-                "dit-model": "moss_image_sft",
-                "moss-workflow": "two-pass",
-                "megapixels": 4.0,
-                "multiple-of": 32,
-                "steps": 25,
-                "cfg": 3.0,
-                "sampler": "er_sde",
-                "scheduler": "simple",
-                "loras": [],
-            },
-        ),
-    },
     "moss-image-sft-dmd": {
         1: BaseProfile(
             name="moss-image-sft-dmd",
@@ -314,34 +258,6 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
             values=_enhancement(**{"run-model-upscale": True}),
         ),
     },
-    "model-upscale-dlss5": {
-        1: EnhancementPreset(
-            name="model-upscale-dlss5",
-            revision=1,
-            label="Model upscale + DLSS 5",
-            description="Upscale directly to 4K, then enhance with DLSS5NR",
-            listed=False,
-            values=_enhancement(
-                **{
-                    "run-model-upscale": True,
-                    "run-dlss5": True,
-                    "dlss5-intensity": 1.0,
-                    "dlss5-tone": 1.0,
-                    "dlss5-seed": "generation",
-                },
-            ),
-        ),
-        2: EnhancementPreset(
-            name="model-upscale-dlss5",
-            revision=2,
-            label="Model upscale + DLSS 5",
-            description="Upscale directly to 4K, then enhance with DLSS5NR",
-            listed=False,
-            values=_enhancement(
-                **{"run-model-upscale": True, "run-dlss5": True},
-            ),
-        ),
-    },
     "base-only": {
         1: EnhancementPreset(
             name="base-only",
@@ -372,14 +288,6 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
         ),
     },
     "tiled-redraw": {
-        1: EnhancementPreset(
-            name="tiled-redraw",
-            revision=1,
-            label="Tiled redraw",
-            description="Use the native tiled redraw stage",
-            values=_enhancement(**{"run-tiled-redraw": True}),
-            listed=False,
-        ),
         2: EnhancementPreset(
             name="tiled-redraw",
             revision=2,
@@ -395,23 +303,6 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
         ),
     },
     "tiled-redraw-seedvr2-blend": {
-        1: EnhancementPreset(
-            name="tiled-redraw-seedvr2-blend",
-            revision=1,
-            label="Legacy maximum detail",
-            description=(
-                "Tiled redraw, ColorMatch, SeedVR2, then conventional blend"
-            ),
-            values=_enhancement(
-                **{
-                    "run-tiled-redraw": True,
-                    "run-color-match": True,
-                    "run-seedvr2": True,
-                    "run-blend": True,
-                },
-            ),
-            listed=False,
-        ),
         2: EnhancementPreset(
             name="tiled-redraw-seedvr2-blend",
             revision=2,
@@ -431,55 +322,9 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
             base_profile=ORIGINAL_WORKFLOW_BASE_PROFILE,
         ),
     },
-    "tiled-redraw-color-match": {
-        1: EnhancementPreset(
-            name="tiled-redraw-color-match",
-            revision=1,
-            label="Maximum detail",
-            description="2x tiled redraw, then ColorMatch",
-            values=_enhancement(
-                **{
-                    "run-tiled-redraw": True,
-                    "run-color-match": True,
-                },
-            ),
-            listed=False,
-        ),
-    },
-    # Submitted schema-3 jobs can reference this hidden preset by id. Keep the
-    # exact revision until the durable job queue no longer accepts that schema.
-    "compat-tiled-redraw-seedvr2-blend": {
-        1: EnhancementPreset(
-            name="compat-tiled-redraw-seedvr2-blend",
-            revision=1,
-            label="Legacy tiled redraw + SeedVR2 + Blend",
-            description=(
-                "Schema-3 compatibility settings without ColorMatch"
-            ),
-            values=_enhancement(
-                **{
-                    "run-tiled-redraw": True,
-                    "run-seedvr2": True,
-                    "run-blend": True,
-                },
-            ),
-            listed=False,
-        ),
-    },
 }
 
 _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
-    "moss-image-sft-two-pass": {
-        1: ServiceProfile(
-            name="moss-image-sft-two-pass",
-            revision=1,
-            description="Experimental two-pass MOSS with shared 4K SeedVR2 and blend",
-            base_profile="moss-image-sft-two-pass",
-            base_revision=1,
-            enhancement_preset="seedvr2-blend",
-            enhancement_revision=1,
-        ),
-    },
     "moss-image-sft-dmd": {
         1: ServiceProfile(
             name="moss-image-sft-dmd",
@@ -500,26 +345,6 @@ _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
             base_revision=1,
             enhancement_preset="base-only",
             enhancement_revision=1,
-        ),
-    },
-    "model-upscale-dlss5": {
-        1: ServiceProfile(
-            name="model-upscale-dlss5",
-            revision=1,
-            description="Base generation with direct model upscale and final DLSS5NR",
-            base_profile=DEFAULT_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset="model-upscale-dlss5",
-            enhancement_revision=1,
-        ),
-        2: ServiceProfile(
-            name="model-upscale-dlss5",
-            revision=2,
-            description="Base generation with direct upscale and bright-natural DLSS5NR",
-            base_profile=DEFAULT_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset="model-upscale-dlss5",
-            enhancement_revision=2,
         ),
     },
     "visual-relay": {
@@ -573,29 +398,6 @@ _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
         ),
     },
     "maximum-detail": {
-        1: ServiceProfile(
-            name="maximum-detail",
-            revision=1,
-            description=(
-                "Base generation with tiled redraw, ColorMatch, SeedVR2, "
-                "and final detail blend"
-            ),
-            base_profile=DEFAULT_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset="tiled-redraw-seedvr2-blend",
-            enhancement_revision=1,
-        ),
-        2: ServiceProfile(
-            name="maximum-detail",
-            revision=2,
-            description=(
-                "Base generation with 2x tiled redraw and ColorMatch"
-            ),
-            base_profile=DEFAULT_BASE_PROFILE,
-            base_revision=1,
-            enhancement_preset="tiled-redraw-color-match",
-            enhancement_revision=1,
-        ),
         3: ServiceProfile(
             name="maximum-detail",
             revision=3,
@@ -634,11 +436,7 @@ def _get_revision(
 
 
 def enhancement_preset_names() -> tuple[str, ...]:
-    return tuple(
-        name
-        for name in _ENHANCEMENT_PRESETS
-        if get_enhancement_preset(name).listed
-    )
+    return tuple(_ENHANCEMENT_PRESETS)
 
 
 def service_profile_names() -> tuple[str, ...]:

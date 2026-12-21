@@ -28,7 +28,7 @@ from ..descriptors import MOSS_IMAGE_DESCRIPTOR, MOSS_IMAGE_DMD_DESCRIPTOR
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from ...planning import DenoisePassPlan, ExecutionPlan
+    from ...planning import ExecutionPlan
     from ...workflow import WorkflowConfig
 
 
@@ -578,7 +578,6 @@ class MossRuntime:
         uncond_skip_layers: tuple[int, ...] = (22,),
         uncond_skip_start_percent: float = 0.0,
         uncond_skip_end_percent: float = 1.0,
-        passes: tuple[DenoisePassPlan, ...] = (),
     ) -> Tensor:
         from ...models.moss_image import moss_sigmas
         from .sampling import MossFlowSampling
@@ -590,87 +589,82 @@ class MossRuntime:
         positive = positive.expand(batch_size, -1, -1)
         if negative is not None:
             negative = negative.expand(batch_size, -1, -1)
-        if passes:
-            if self.models.dmd:
-                raise ValueError("MOSS DMD does not support two-pass sampling")
-            noise = self._sample_passes(positive, negative, cfg, seed, batch_size, passes)
-        else:
-            model_sampling = MossFlowSampling()
-            sigma_start = model_sampling.percent_to_sigma(uncond_skip_start_percent)
-            sigma_end = model_sampling.percent_to_sigma(uncond_skip_end_percent)
+        model_sampling = MossFlowSampling()
+        sigma_start = model_sampling.percent_to_sigma(uncond_skip_start_percent)
+        sigma_end = model_sampling.percent_to_sigma(uncond_skip_end_percent)
 
-            def skip_layers_for(sigma: Tensor) -> tuple[int, ...]:
-                if not uncond_skip_layers:
-                    return ()
-                if uncond_skip_start_percent <= 0 and uncond_skip_end_percent >= 1:
-                    return uncond_skip_layers
-                value = float(sigma.reshape(-1)[0].detach().cpu())
-                return uncond_skip_layers if sigma_end <= value <= sigma_start else ()
+        def skip_layers_for(sigma: Tensor) -> tuple[int, ...]:
+            if not uncond_skip_layers:
+                return ()
+            if uncond_skip_start_percent <= 0 and uncond_skip_end_percent >= 1:
+                return uncond_skip_layers
+            value = float(sigma.reshape(-1)[0].detach().cpu())
+            return uncond_skip_layers if sigma_end <= value <= sigma_start else ()
 
-            prepared_cache: dict[str, tuple[Tensor, Tensor] | None] = {}
+        prepared_cache: dict[str, tuple[Tensor, Tensor] | None] = {}
 
-            def velocity(latent: Tensor, sigma: Tensor) -> Tensor:
-                dit = self.dit
-                if "pos" not in prepared_cache:
-                    prepare = getattr(dit, "prepare_conditioning", None)
-                    prepared_cache["pos"] = (
-                        prepare(positive, height // 16, width // 16)
-                        if callable(prepare) else None
-                    )
-                    prepared_cache["neg"] = (
-                        prepare(negative, height // 16, width // 16)
-                        if callable(prepare) and cfg != 1 and negative is not None else None
-                    )
-                pos_prepared = prepared_cache["pos"]
-                if pos_prepared is not None:
-                    prediction = dit(
-                        latent, sigma * 1000, positive, prepared=pos_prepared,
+        def velocity(latent: Tensor, sigma: Tensor) -> Tensor:
+            dit = self.dit
+            if "pos" not in prepared_cache:
+                prepare = getattr(dit, "prepare_conditioning", None)
+                prepared_cache["pos"] = (
+                    prepare(positive, height // 16, width // 16)
+                    if callable(prepare) else None
+                )
+                prepared_cache["neg"] = (
+                    prepare(negative, height // 16, width // 16)
+                    if callable(prepare) and cfg != 1 and negative is not None else None
+                )
+            pos_prepared = prepared_cache["pos"]
+            if pos_prepared is not None:
+                prediction = dit(
+                    latent, sigma * 1000, positive, prepared=pos_prepared,
+                ).float()
+            else:
+                prediction = dit(latent, sigma * 1000, positive).float()
+            if cfg != 1:
+                neg_prepared = prepared_cache["neg"]
+                if neg_prepared is not None:
+                    uncond = dit(
+                        latent, sigma * 1000, negative,
+                        skip_layers=skip_layers_for(sigma),
+                        prepared=neg_prepared,
                     ).float()
                 else:
-                    prediction = dit(latent, sigma * 1000, positive).float()
-                if cfg != 1:
-                    neg_prepared = prepared_cache["neg"]
-                    if neg_prepared is not None:
-                        uncond = dit(
-                            latent, sigma * 1000, negative,
-                            skip_layers=skip_layers_for(sigma),
-                            prepared=neg_prepared,
-                        ).float()
-                    else:
-                        uncond = dit(
-                            latent, sigma * 1000, negative,
-                            skip_layers=skip_layers_for(sigma),
-                        ).float()
-                    prediction = uncond + cfg * (prediction - uncond)
-                return prediction
+                    uncond = dit(
+                        latent, sigma * 1000, negative,
+                        skip_layers=skip_layers_for(sigma),
+                    ).float()
+                prediction = uncond + cfg * (prediction - uncond)
+            return prediction
 
-            noise = torch.randn(
-                (batch_size, 128, height // 16, width // 16),
-                generator=torch.Generator("cpu").manual_seed(seed), dtype=torch.float32,
-            ).to(self.models.device)
-            if scheduler == "moss":
-                sigmas = moss_sigmas(steps)
-            elif scheduler in {"beta", "simple"}:
-                from ... import sampling
+        noise = torch.randn(
+            (batch_size, 128, height // 16, width // 16),
+            generator=torch.Generator("cpu").manual_seed(seed), dtype=torch.float32,
+        ).to(self.models.device)
+        if scheduler == "moss":
+            sigmas = moss_sigmas(steps)
+        elif scheduler in {"beta", "simple"}:
+            from ... import sampling
 
-                sigmas = sampling.calculate_sigmas(MossFlowSampling(), scheduler, steps)
-            else:
-                raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
-            sigmas = sigmas.to(self.models.device)
-            if sampler == "euler":
-                for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
-                    noise = noise + (next_sigma - sigma) * velocity(noise, sigma)
-            else:
-                from ... import sampling
+            sigmas = sampling.calculate_sigmas(MossFlowSampling(), scheduler, steps)
+        else:
+            raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
+        sigmas = sigmas.to(self.models.device)
+        if sampler == "euler":
+            for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
+                noise = noise + (next_sigma - sigma) * velocity(noise, sigma)
+        else:
+            from ... import sampling
 
-                # Run full ER-SDE steps without solver-space linear extrapolation:
-                # ER-SDE is a 3rd-order stochastic solver whose 2nd/3rd finite
-                # differences overshoot on extrapolated denoised estimates and
-                # distort fine anatomy (e.g. PornMaster MOSS V2).
-                noise = sampling.sample(
-                    velocity, noise, torch.zeros_like(noise), sigmas, sampler,
-                    model_sampling, seed=seed,
-                )
+            # Run full ER-SDE steps without solver-space linear extrapolation:
+            # ER-SDE is a 3rd-order stochastic solver whose 2nd/3rd finite
+            # differences overshoot on extrapolated denoised estimates and
+            # distort fine anatomy (e.g. PornMaster MOSS V2).
+            noise = sampling.sample(
+                velocity, noise, torch.zeros_like(noise), sigmas, sampler,
+                model_sampling, seed=seed,
+            )
         return noise
 
     @torch.inference_mode()
@@ -888,75 +882,6 @@ class MossRuntime:
                 tile_idx += 1
         return (acc / wsum.clamp_min(1e-6)).clamp(0.0, 1.0)
 
-    @torch.inference_mode()
-    def _sample_passes(
-        self, positive: Tensor, negative: Tensor | None, cfg: float,
-        seed: int, batch_size: int, passes: tuple[DenoisePassPlan, ...],
-    ) -> Tensor:
-        from torch.nn import functional as F
-
-        from ... import sampling
-        from .sampling import MossFlowSampling
-
-        model_sampling = MossFlowSampling()
-        latent = None
-
-        for item in passes:
-            size = (item.height // 16, item.width // 16)
-            prepared_cache: dict[str, tuple[Tensor, Tensor] | None] = {}
-
-            def velocity(x, sigma, _size=size, _cache=prepared_cache):
-                dit = self.dit
-                if "pos" not in _cache:
-                    prepare = getattr(dit, "prepare_conditioning", None)
-                    _cache["pos"] = (
-                        prepare(positive, _size[0], _size[1])
-                        if callable(prepare) else None
-                    )
-                    _cache["neg"] = (
-                        prepare(negative, _size[0], _size[1])
-                        if callable(prepare) and cfg != 1 and negative is not None else None
-                    )
-                pos_prepared = _cache["pos"]
-                if pos_prepared is not None:
-                    prediction = dit(x, sigma * 1000, positive, prepared=pos_prepared).float()
-                else:
-                    prediction = dit(x, sigma * 1000, positive).float()
-                if cfg != 1:
-                    neg_prepared = _cache["neg"]
-                    if neg_prepared is not None:
-                        uncond = dit(x, sigma * 1000, negative, prepared=neg_prepared).float()
-                    else:
-                        uncond = dit(x, sigma * 1000, negative).float()
-                    prediction = uncond + cfg * (prediction - uncond)
-                return prediction
-            if latent is None:
-                latent = torch.zeros(batch_size, 128, *size, device=self.models.device)
-            else:
-                latent = F.interpolate(latent, size=size, mode="bicubic", align_corners=False)
-            pass_seed = (seed + item.seed_offset) % (1 << 64)
-            noise = torch.randn(
-                latent.shape, generator=torch.Generator("cpu").manual_seed(pass_seed),
-                dtype=torch.float32,
-            ).to(self.models.device)
-            sigmas = sampling.slice_sigmas(
-                sampling.calculate_sigmas(model_sampling, item.scheduler, item.steps),
-                item.start_step, item.end_step, item.force_full_denoise,
-            )
-            num_pass_steps = len(sigmas) - 1
-            logger.info(
-                "MOSS two-pass %s: %d steps @ %dx%d, %s/%s, seed=%d",
-                item.pass_id, num_pass_steps, item.width, item.height,
-                item.sampler, item.scheduler, pass_seed,
-            )
-            latent = sampling.sample(
-                velocity, noise, latent, sigmas, item.sampler, model_sampling,
-                seed=pass_seed,
-            )
-        if latent is None:
-            raise ValueError("MOSS two-pass sampling requires planned denoising passes")
-        return latent
-
     def component_bytes(self, role: str) -> int:
         return tensor_bytes(getattr(self, f"_{role}"))
 
@@ -989,7 +914,6 @@ class MossRenderSession:
     uncond_skip_layers: tuple[int, ...] = (22,)
     uncond_skip_start_percent: float = 0.0
     uncond_skip_end_percent: float = 1.0
-    passes: tuple[DenoisePassPlan, ...] = ()
     split_stages: bool = True
 
     def sample(self, seed: int) -> Tensor:
@@ -998,8 +922,7 @@ class MossRenderSession:
         return self.runtime.sample(self.conditioning, self.negative_conditioning, width=self.width,
             height=self.height, steps=self.steps, cfg=self.cfg, seed=seed, batch_size=self.batch_size,
             sampler=self.sampler, scheduler=self.scheduler, uncond_skip_layers=self.uncond_skip_layers,
-            uncond_skip_start_percent=self.uncond_skip_start_percent, uncond_skip_end_percent=self.uncond_skip_end_percent,
-            passes=self.passes)
+            uncond_skip_start_percent=self.uncond_skip_start_percent, uncond_skip_end_percent=self.uncond_skip_end_percent)
 
     def decode(self, latent: Tensor) -> Tensor:
         return self.runtime.decode(latent)
@@ -1014,7 +937,6 @@ class MossRenderSession:
             uncond_skip_layers=self.uncond_skip_layers,
             uncond_skip_start_percent=self.uncond_skip_start_percent,
             uncond_skip_end_percent=self.uncond_skip_end_percent,
-            passes=self.passes,
         )
 
 
@@ -1070,7 +992,7 @@ class MossBackend:
         profile = moss_profile(model, cfg.moss_workflow)
         skip_layers = (
             ()
-            if self.descriptor.variant == "dmd" or cfg.moss_workflow == "two-pass"
+            if self.descriptor.variant == "dmd"
             else profile.uncond_skip_layers
         )
         protocol = {
@@ -1086,19 +1008,9 @@ class MossBackend:
             "vae_dtype": "float32",
             "workflow": cfg.moss_workflow,
             "sampling_profile": (
-                "dmd"
-                if self.descriptor.variant == "dmd"
-                else "two-pass"
-                if cfg.moss_workflow == "two-pass"
-                else profile.profile_id
+                "dmd" if self.descriptor.variant == "dmd" else profile.profile_id
             ),
         }
-        if cfg.moss_workflow == "two-pass":
-            from ...planning import resolve_execution_plan
-
-            denoise = (plan or resolve_execution_plan(cfg)).render.denoise
-            protocol["passes"] = [item.as_json() for item in denoise.passes]
-            protocol["latent_upscale"] = {"method": "bicubic", "scale": 1.5}
         if self.descriptor.variant == "dmd" or cfg.moss_workflow == "fast":
             from ...bundles import template_bundle
 
@@ -1147,7 +1059,8 @@ class MossBackend:
 
     def image_working_bytes(self, request: WorkflowConfig, plan: ExecutionPlan) -> int:
         width, height = request.resolve_size()
-        return width * height * request.batch_size * (1280 if plan.render.denoise.passes else 1024)
+        del plan
+        return width * height * request.batch_size * 1024
 
     def memory_reservation(
         self, environment: RuntimeEnvironment, cfg: WorkflowConfig, plan: ExecutionPlan,
@@ -1317,7 +1230,6 @@ class MossBackend:
             uncond_skip_layers=profile.uncond_skip_layers,
             uncond_skip_start_percent=profile.uncond_skip_start_percent,
             uncond_skip_end_percent=profile.uncond_skip_end_percent,
-            passes=denoise.passes,
             split_stages=getattr(type(runtime), "sample", None) is MossRuntime.sample,
         )
 

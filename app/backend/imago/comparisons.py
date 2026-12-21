@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 COMPARISON_STORE_VERSION = 2
-READABLE_COMPARISON_STORE_VERSIONS = frozenset({1, 2})
 COMPARISON_REVIEW_VERSION = 1
 MAX_COMPARISON_RUNS = 200
 MAX_COMPARISON_NAME = 80
@@ -1024,8 +1023,6 @@ def _parse_comparison_selection(
     shared_fields = {
         "name",
         "kind",
-        "base_model",
-        "base_loras",
         "include_sensitive",
         "sampling_profile",
         "sampler",
@@ -1038,8 +1035,6 @@ def _parse_comparison_selection(
     kind_fields = (
         {
             "configurations",
-            "target_model",
-            "target_loras",
             "template_id",
             "protocol",
             "scenario_ids",
@@ -1048,6 +1043,8 @@ def _parse_comparison_selection(
         }
         if kind == "suite"
         else {
+            "base_model",
+            "base_loras",
             "sweep_lora",
             "sweep_mode",
             "prompt",
@@ -1071,16 +1068,9 @@ def _parse_comparison_selection(
 
     models = available_krea2_models(cfg.model_root)
     published = {target["id"]: target for target in _lora_targets(cfg)}
-    raw_configurations = (
-        value.get("configurations")
-        if kind == "suite"
-        else None
-    )
-    suite_configurations: list[dict[str, Any]] = []
-    if raw_configurations is not None:
+    if kind == "suite":
         suite_configurations = _explicit_configurations(
-            value,
-            raw_configurations,
+            value.get("configurations"),
             models,
             published,
             include_sensitive=include_sensitive,
@@ -1121,11 +1111,7 @@ def _parse_comparison_selection(
         fields.update(
             _suite_selection(
                 value,
-                models,
-                published,
                 include_sensitive=include_sensitive,
-                base_model=base_model,
-                base_stack=base_stack,
                 suite_configurations=suite_configurations,
             )
         )
@@ -1174,7 +1160,6 @@ def _parse_comparison_selection(
 
 
 def _explicit_configurations(
-    value: dict[str, Any],
     raw_configurations: Any,
     models: Any,
     published: dict[str, dict[str, Any]],
@@ -1183,17 +1168,6 @@ def _explicit_configurations(
 ) -> list[dict[str, Any]]:
     """Validate a suite's explicit ``configurations`` list (configuration A first)."""
     suite_configurations: list[dict[str, Any]] = []
-    conflicting = {
-        "base_model",
-        "base_loras",
-        "target_model",
-        "target_loras",
-    } & set(value)
-    if conflicting:
-        raise InvalidComparisonRequest(
-            "configurations cannot be combined with legacy field "
-            f"{sorted(conflicting)[0]}"
-        )
     if (
         not isinstance(raw_configurations, list)
         or not raw_configurations
@@ -1256,16 +1230,12 @@ def _explicit_configurations(
 
 def _suite_selection(
     value: dict[str, Any],
-    models: Any,
-    published: dict[str, dict[str, Any]],
     *,
     include_sensitive: bool,
-    base_model: str,
-    base_stack: list[dict[str, Any]],
     suite_configurations: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Selection fields of a template-matrix suite: configurations, template
-    scenarios, and seed batches. Legacy requests name a base and a target."""
+    scenarios, and seed batches."""
     scenario_ids: list[str] | None = None
     strict_attribution = value.get("strict_attribution", False)
     if not isinstance(strict_attribution, bool):
@@ -1286,59 +1256,16 @@ def _suite_selection(
         raise InvalidComparisonRequest(
             "protocol is not available for the selected template"
         )
-    if not suite_configurations:
-        target_model = value.get("target_model", base_model)
-        if target_model not in models:
-            raise InvalidComparisonRequest(
-                f"target model {target_model!r} is not installed"
-            )
-        target_stack = _fixed_lora_stack(
-            value.get("target_loras"),
-            "target_loras",
-            published,
-            include_sensitive=include_sensitive,
-        )
-        baseline_signature = (
-            base_model,
-            tuple(
-                (target["id"], target["_fixed_strength"])
-                for target in base_stack
-            ),
-        )
-        candidate_signature = (
-            target_model,
-            tuple(
-                (target["id"], target["_fixed_strength"])
-                for target in target_stack
-            ),
-        )
-        if baseline_signature == candidate_signature:
-            raise InvalidComparisonRequest(
-                "baseline and candidate configurations must differ"
-            )
-        suite_configurations = [
-            {
-                "id": "baseline",
-                "model": base_model,
-                "stack": base_stack,
-            },
-            {
-                "id": "candidate",
-                "model": target_model,
-                "stack": target_stack,
-            },
-        ]
-    else:
-        target_model = (
-            suite_configurations[1]["model"]
-            if len(suite_configurations) > 1
-            else None
-        )
-        target_stack = (
-            suite_configurations[1]["stack"]
-            if len(suite_configurations) > 1
-            else []
-        )
+    target_model = (
+        suite_configurations[1]["model"]
+        if len(suite_configurations) > 1
+        else None
+    )
+    target_stack = (
+        suite_configurations[1]["stack"]
+        if len(suite_configurations) > 1
+        else []
+    )
     if strict_attribution and len(suite_configurations) < 2:
         raise InvalidComparisonRequest(
             "strict_attribution requires at least two configurations"
@@ -1390,7 +1317,6 @@ def _suite_selection(
         )
     )
     return {
-        "suite_configurations": suite_configurations,
         "strict_attribution": strict_attribution,
         "profile": profile,
         "protocol": protocol,
@@ -2286,84 +2212,6 @@ def attach_job_ids(
     return attached
 
 
-def normalize_comparison_run(run: dict[str, Any]) -> dict[str, Any]:
-    """Fill additive defaults without rewriting a retained run."""
-
-    normalized = json.loads(json.dumps(run))
-    normalized.setdefault("warnings", [])
-    if normalized.get("kind") == "suite":
-        normalized.setdefault("seed_batches", 1)
-        normalized.setdefault("strict_attribution", False)
-        if (
-            "configurations" not in normalized
-            and isinstance(normalized.get("base_model"), str)
-        ):
-            configurations = [
-                {
-                    "id": "baseline",
-                    "label": _configuration_label(
-                        normalized["base_model"],
-                        normalized.get("base_loras", []),
-                    ),
-                    "model": normalized["base_model"],
-                    "loras": normalized.get("base_loras", []),
-                }
-            ]
-            if normalized.get("target_model") is not None:
-                configurations.append(
-                    {
-                        "id": "candidate",
-                        "label": _configuration_label(
-                            normalized["target_model"],
-                            normalized.get("target_loras", []),
-                        ),
-                        "model": normalized["target_model"],
-                        "loras": normalized.get("target_loras", []),
-                    }
-                )
-            normalized["configurations"] = configurations
-        if (
-            "differences" not in normalized
-            and normalized.get("target_model") is not None
-            and isinstance(normalized.get("difference"), dict)
-        ):
-            candidate = normalized["configurations"][1]
-            normalized["differences"] = [
-                {
-                    "configuration_id": candidate["id"],
-                    "configuration_label": candidate["label"],
-                    **normalized["difference"],
-                }
-            ]
-        normalized.setdefault("differences", [])
-    sweep = normalized.get("sweep")
-    if isinstance(sweep, dict):
-        sweep.setdefault("mode", "strength")
-    if (
-        normalized.get("fingerprint")
-        and isinstance(normalized.get("cases"), list)
-        and not any(
-            isinstance(case, dict)
-            and (
-                "review_pair" in case
-                or "review_order" in case
-            )
-            for case in normalized["cases"]
-        )
-    ):
-        _assign_review_pairs(
-            normalized["cases"],
-            kind=str(normalized.get("kind", "")),
-            sweep_mode=(
-                str(sweep.get("mode", "strength"))
-                if isinstance(sweep, dict)
-                else "strength"
-            ),
-            fingerprint=normalized["fingerprint"],
-        )
-    return normalized
-
-
 def empty_comparison_review(run_id: str) -> dict[str, Any]:
     return {
         "schema": COMPARISON_REVIEW_VERSION,
@@ -2664,11 +2512,11 @@ class ComparisonStore:
             raise OSError("invalid comparison run") from exc
         if (
             not isinstance(run, dict)
-            or run.get("schema") not in READABLE_COMPARISON_STORE_VERSIONS
+            or run.get("schema") != COMPARISON_STORE_VERSION
             or not isinstance(run.get("id"), str)
         ):
             raise OSError("invalid comparison run")
-        return normalize_comparison_run(run)
+        return run
 
     @staticmethod
     def _decode_review(payload: str) -> dict[str, Any]:

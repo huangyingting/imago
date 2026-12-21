@@ -13,6 +13,8 @@ import type { GenerationErrors } from "./form";
 const ZH_GENERATION_ERRORS: Record<string, string> = {
   "MOSS DMD requires 8 steps and CFG 1, without negative prompts.":
     "MOSS DMD 要求 8 步、CFG 1，且不使用负面提示词。",
+  "MOSS Fast requires a MOSS SFT model.":
+    "MOSS 快速模式需要 MOSS SFT 模型。",
   "MOSS-Image-SFT uses its bundled FLUX.2 VAE.":
     "MOSS-Image-SFT 使用自带的 FLUX.2 VAE。",
   "MOSS-Image-SFT does not support Krea-only features.":

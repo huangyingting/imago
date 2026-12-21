@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .dlss5 import LEGACY_CONTROLS as LEGACY_DLSS5_CONTROLS
 from .loaders import resolve_model, upscale_model_scale
 from .jobs import (
     InvalidJobRequest,
@@ -266,14 +265,6 @@ def normalize_settings(
                     and raw_tiled["seed"].strip().casefold() == "random"
                 ):
                     preserved_redraw_random_seed = True
-                raw_dlss5 = raw_enhancement.get("dlss5")
-                if isinstance(raw_dlss5, dict):
-                    if not (set(raw_dlss5) - {"enabled", "intensity"}):
-                        raw_dlss5 = {**LEGACY_DLSS5_CONTROLS, **raw_dlss5}
-                    raw_enhancement = {
-                        **raw_enhancement,
-                        "dlss5": {"position": "final", **raw_dlss5},
-                    }
             enhancement = JobEnhancement.from_json(
                 raw_enhancement,
                 resolved_recipe_cfg,
@@ -475,7 +466,6 @@ class RecipeStore:
                 f"invalid recipe store {self.path}: recipes must be an array"
             )
         loaded: dict[str, Recipe] = {}
-        migrated_decode_vae = False
         for record in records:
             try:
                 recipe = self._normalize(
@@ -492,11 +482,6 @@ class RecipeStore:
                 raise OSError(
                     f"invalid recipe store {self.path}: {exc}"
                 ) from exc
-            if (
-                "decode_vae" not in record["params"]
-                and "decode_vae" in recipe.settings["params"]
-            ):
-                migrated_decode_vae = True
             if recipe.recipe_id in loaded:
                 raise OSError(
                     f"invalid recipe store {self.path}: duplicate id "
@@ -550,8 +535,6 @@ class RecipeStore:
             )
         self.default_recipe_id = stored_default_id
         self._recipes = loaded
-        if migrated_decode_vae:
-            self._write_locked(loaded)
         self._loaded = True
 
     @staticmethod
@@ -774,9 +757,6 @@ class RecipeStore:
         )
         resolved._generation_recipe_revision = (
             f"{recipe.recipe_id}\0{recipe.updated_at}"
-        )
-        resolved._generation_recipe_uses_random_seed = (
-            recipe.settings["params"]["seed"] == "random"
         )
         return resolved
 

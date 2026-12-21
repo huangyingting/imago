@@ -82,16 +82,11 @@ class WorkflowOption:
     sampler: str | None = None
     scheduler: str | None = None
     fixed_steps: bool = False
-    #: Accepted but not offered in the composer (legacy workflows).
-    hidden: bool = False
-    #: Canvas alignment required by this workflow, when stricter than the backend's.
-    multiple: int | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {"id": self.id, "label": self.label, "description": self.description,
                 "steps": self.steps, "sampler": self.sampler, "scheduler": self.scheduler,
-                "fixed_steps": self.fixed_steps, "hidden": self.hidden,
-                "multiple": self.multiple}
+                "fixed_steps": self.fixed_steps}
 
 
 @dataclass(frozen=True)
@@ -313,9 +308,8 @@ class RenderInputs:
 
 @dataclass(frozen=True)
 class RenderRequest:
-    """Typed single-pass inputs; cfg is retained only for legacy integrations."""
+    """Typed single-pass inputs."""
 
-    cfg: object | None
     plan: ExecutionPlan
     prompt: str
     width: int

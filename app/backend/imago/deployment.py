@@ -14,7 +14,7 @@ from typing import Literal
 DEPLOYMENT_MARKER_ENV = "IMAGO_DEPLOY_MARKER"
 DEPLOYMENT_JOURNAL_ENV = "IMAGO_DEPLOY_JOURNAL"
 MCP_DEPLOYMENT_PROTOCOL_VERSION = "2025-11-25"
-DeploymentPhase = Literal["drain", "starting", "legacy", "malformed"]
+DeploymentPhase = Literal["drain", "starting", "malformed"]
 
 
 def _pid_state(raw_pid: str) -> Literal["live", "dead", "malformed"]:
@@ -47,14 +47,10 @@ def deployment_marker_phase(marker: Path | None) -> DeploymentPhase | None:
         return "malformed"
 
     parts = raw_marker.split()
-    if len(parts) == 1:
-        phase: DeploymentPhase = "legacy"
-        raw_pid = parts[0]
-    elif len(parts) == 2 and parts[0] in {"drain", "starting"}:
-        phase = parts[0]
-        raw_pid = parts[1]
-    else:
+    if len(parts) != 2 or parts[0] not in {"drain", "starting"}:
         return "malformed"
+    phase: DeploymentPhase = parts[0]
+    raw_pid = parts[1]
 
     state = _pid_state(raw_pid)
     if state == "dead":

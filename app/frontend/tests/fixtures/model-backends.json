@@ -185,7 +185,6 @@
       "conditioning.text",
       "denoise.moss-image",
       "denoise.moss-image-fast-dmd",
-      "denoise.moss-image-two-pass",
       "finish.tiled-redraw",
       "finish.color-match",
       "guidance.none",
@@ -206,10 +205,8 @@
         {
           "description": "",
           "fixed_steps": false,
-          "hidden": false,
           "id": "standard",
           "label": "Standard (25 steps)",
-          "multiple": null,
           "sampler": "er_sde",
           "scheduler": "beta",
           "steps": 25
@@ -217,24 +214,11 @@
         {
           "description": "",
           "fixed_steps": false,
-          "hidden": false,
           "id": "fast",
           "label": "Fast · 12-step DMD",
-          "multiple": null,
           "sampler": "er_sde",
           "scheduler": "simple",
           "steps": 12
-        },
-        {
-          "description": "",
-          "fixed_steps": true,
-          "hidden": true,
-          "id": "two-pass",
-          "label": "MOSS two-pass",
-          "multiple": 32,
-          "sampler": "er_sde",
-          "scheduler": "simple",
-          "steps": 25
         }
       ]
     },
@@ -444,7 +428,6 @@
       "conditioning.text",
       "denoise.moss-image",
       "denoise.moss-image-fast-dmd",
-      "denoise.moss-image-two-pass",
       "finish.tiled-redraw",
       "finish.color-match",
       "guidance.none",
@@ -465,10 +448,8 @@
         {
           "description": "",
           "fixed_steps": false,
-          "hidden": false,
           "id": "standard",
           "label": "Standard (25 steps)",
-          "multiple": null,
           "sampler": "er_sde",
           "scheduler": "beta",
           "steps": 25
@@ -476,24 +457,11 @@
         {
           "description": "",
           "fixed_steps": false,
-          "hidden": false,
           "id": "fast",
           "label": "Fast · 12-step DMD",
-          "multiple": null,
           "sampler": "er_sde",
           "scheduler": "simple",
           "steps": 12
-        },
-        {
-          "description": "",
-          "fixed_steps": true,
-          "hidden": true,
-          "id": "two-pass",
-          "label": "MOSS two-pass",
-          "multiple": 32,
-          "sampler": "er_sde",
-          "scheduler": "simple",
-          "steps": 25
         }
       ]
     },
@@ -703,7 +671,6 @@
       "conditioning.text",
       "denoise.moss-image",
       "denoise.moss-image-fast-dmd",
-      "denoise.moss-image-two-pass",
       "finish.tiled-redraw",
       "finish.color-match",
       "guidance.none",
@@ -724,10 +691,8 @@
         {
           "description": "",
           "fixed_steps": false,
-          "hidden": false,
           "id": "standard",
           "label": "Standard (25 steps)",
-          "multiple": null,
           "sampler": "er_sde",
           "scheduler": "beta",
           "steps": 25
@@ -735,24 +700,11 @@
         {
           "description": "",
           "fixed_steps": false,
-          "hidden": false,
           "id": "fast",
           "label": "Fast · 12-step DMD",
-          "multiple": null,
           "sampler": "er_sde",
           "scheduler": "simple",
           "steps": 12
-        },
-        {
-          "description": "",
-          "fixed_steps": true,
-          "hidden": true,
-          "id": "two-pass",
-          "label": "MOSS two-pass",
-          "multiple": 32,
-          "sampler": "er_sde",
-          "scheduler": "simple",
-          "steps": 25
         }
       ]
     },

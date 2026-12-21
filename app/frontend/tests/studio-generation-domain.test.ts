@@ -172,31 +172,6 @@ describe("StudioGenerationSpec", () => {
     expect(restored.postprocess.modelUpscale.enabled).toBe(false);
   });
 
-  it("separates legacy combined recipe names without changing DLSS settings", () => {
-    const spec = generationSpecFromForm({
-      ...FORM,
-      modelUpscaleEnabled: true,
-      seedvr2Enabled: false,
-      blendEnabled: false,
-    });
-    const settings = recipeSettingsFromGenerationSpec(spec);
-    settings.enhancement!.preset = "model-upscale-dlss5";
-    settings.enhancement!.revision = 1;
-    settings.enhancement!.dlss5 = { enabled: true, intensity: 1 };
-    const restored = generationFormFromSpec(generationSpecFromRecipeSettings(settings, spec));
-    expect(restored).toMatchObject({
-      enhancementPreset: "model-upscale",
-      enhancementRevision: "1",
-      modelUpscaleEnabled: true,
-      seedvr2Enabled: false,
-      blendEnabled: false,
-      dlss5Enabled: true,
-      dlss5Intensity: "1",
-      dlss5Tone: "1",
-      dlss5Seed: "generation",
-    });
-  });
-
   it("round-trips every flat form field through the versioned nested model", () => {
     const spec = generationSpecFromForm(FORM);
 

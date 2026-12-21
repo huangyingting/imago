@@ -98,7 +98,7 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
   };
 }
 
-/** A composer workflow preset, including hidden (legacy) ones. */
+/** The composer workflow preset with ``workflowId``, as the service publishes it. */
 export function composerWorkflow(backend: ModelBackend | undefined, workflowId: string | undefined) {
   return backend?.composer?.workflows.find((item) => item.id === workflowId);
 }

@@ -812,14 +812,8 @@ function GalleryViewComponent({
           nextCursorRef.current = response.next_cursor;
           setNextCursor(response.next_cursor);
         }
-        if (response.total !== undefined) {
-          setTotal(response.total);
-        } else if (replace) {
-          setTotal(null);
-        }
-        if (response.favorites !== undefined) {
-          setFavoriteCount(response.favorites);
-        }
+        setTotal(response.total);
+        setFavoriteCount(response.favorites);
         return true;
       } catch (nextError) {
         if (controller.signal.aborted || controllerRef.current !== controller) {

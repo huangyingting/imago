@@ -44,16 +44,15 @@ export function GenerationControls({
   const caps = resolveBackendCapabilities(backend);
   const policy = backend?.composer;
   // Every per-model preset (workflows, steps, samplers, schedulers) is
-  // published by the server; hidden presets are accepted but not offered.
-  const allWorkflows = policy?.workflows ?? [];
-  const workflowOptions = allWorkflows.filter((item) => !item.hidden);
+  // published by the server.
+  const workflowOptions = policy?.workflows ?? [];
   const activeWorkflowId =
-    values.workflow && allWorkflows.some((item) => item.id === values.workflow)
+    values.workflow && workflowOptions.some((item) => item.id === values.workflow)
       ? values.workflow
-      : values.mossWorkflow && allWorkflows.some((item) => item.id === values.mossWorkflow)
+      : values.mossWorkflow && workflowOptions.some((item) => item.id === values.mossWorkflow)
         ? values.mossWorkflow
         : (workflowOptions[0]?.id ?? "standard");
-  const workflow = allWorkflows.find((item) => item.id === activeWorkflowId);
+  const workflow = workflowOptions.find((item) => item.id === activeWorkflowId);
   const protocolSteps = policy ? policy.fixed_steps : backend?.fixed_steps;
   const fixedSteps = workflow?.fixed_steps ? workflow.steps : protocolSteps;
   const fullStepRange = caps.usesFullStepRange;
