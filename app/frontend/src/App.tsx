@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { AppShell } from "./components/AppShell";
 import { NotificationCenter } from "./components/NotificationCenter";
@@ -25,17 +32,34 @@ import type {
   ServiceStatus,
 } from "./types/api";
 import { CreateView } from "./views/CreateView";
-import {
-  CompareView,
-  type ComparisonFocus,
-} from "./views/CompareView";
-import {
-  GalleryView,
-  type GalleryFocus,
-  type GalleryUpdate,
-} from "./views/GalleryView";
+import type { ComparisonFocus } from "./views/CompareView";
+import type { GalleryFocus, GalleryUpdate } from "./views/GalleryView";
 
 const FALLBACK_POLL_MS = 5_000;
+
+// The Studio is the landing view; Gallery and Compare are large and load on
+// demand, then prefetch while the browser is idle so switching stays instant.
+const loadGalleryView = () => import("./views/GalleryView");
+const loadCompareView = () => import("./views/CompareView");
+const GalleryView = lazy(() =>
+  loadGalleryView().then((module) => ({ default: module.GalleryView })),
+);
+const CompareView = lazy(() =>
+  loadCompareView().then((module) => ({ default: module.CompareView })),
+);
+
+function prefetchViewsWhenIdle(): () => void {
+  const prefetch = () => {
+    void loadGalleryView();
+    void loadCompareView();
+  };
+  if (typeof window.requestIdleCallback === "function") {
+    const handle = window.requestIdleCallback(prefetch, { timeout: 5_000 });
+    return () => window.cancelIdleCallback(handle);
+  }
+  const handle = window.setTimeout(prefetch, 1_500);
+  return () => window.clearTimeout(handle);
+}
 
 export function serviceInstanceChanged(
   previous: ServiceStatus | null,
@@ -378,6 +402,8 @@ export default function App() {
     if (storage.data?.storage) setStatus((current) => current ? {...current, storage: storage.data!.storage} : current);
   }, [storage.data]);
 
+  useEffect(() => prefetchViewsWhenIdle(), []);
+
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [view]);
@@ -451,23 +477,25 @@ export default function App() {
           onQueueEachLineChange={setQueueEachPromptLine}
         />
       )}
-      {view === "gallery" && (
-        <GalleryView
-          update={galleryUpdate}
-          onUpdateHandled={handleGalleryUpdateHandled}
-          focus={galleryFocus}
-          onFocusHandled={handleGalleryFocusHandled}
-          onRemix={handleRemix}
-          onNotify={notify}
-        />
-      )}
-      {view === "compare" && (
-        <CompareView
-          onNotify={notify}
-          focus={comparisonFocus}
-          onFocusHandled={handleComparisonFocusHandled}
-        />
-      )}
+      <Suspense fallback={<div className="view-loading" aria-busy="true" />}>
+        {view === "gallery" && (
+          <GalleryView
+            update={galleryUpdate}
+            onUpdateHandled={handleGalleryUpdateHandled}
+            focus={galleryFocus}
+            onFocusHandled={handleGalleryFocusHandled}
+            onRemix={handleRemix}
+            onNotify={notify}
+          />
+        )}
+        {view === "compare" && (
+          <CompareView
+            onNotify={notify}
+            focus={comparisonFocus}
+            onFocusHandled={handleComparisonFocusHandled}
+          />
+        )}
+      </Suspense>
       <NotificationCenter
         notifications={notifications}
         onDismiss={dismiss}
