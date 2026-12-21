@@ -2467,6 +2467,14 @@ class HandlerCore(BaseHTTPRequestHandler):
     #: ``HttpApiServer._handler_type``.
     api: "HttpApiServer"
 
+    def handle_one_request(self) -> None:
+        try:
+            super().handle_one_request()
+        except ConnectionError:
+            # The client closed the connection mid-response (a closed tab, an
+            # aborted fetch); there is nobody left to send an error to.
+            self.close_connection = True
+
     @property
     def catalog(self) -> Any:
         return self.api.catalog
@@ -2994,6 +3002,8 @@ class HandlerCore(BaseHTTPRequestHandler):
                 "image_not_found",
                 "image no longer exists",
             )
+        except ConnectionError:
+            raise
         except OSError as exc:
             logger.exception("image API request failed")
             self._error(

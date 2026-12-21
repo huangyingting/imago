@@ -277,6 +277,14 @@ export function ImageDetailDrawer({
     if (!onRemix) return;
     setSendingEdit(mode);
     try {
+      // The edit model comes from the installed workflows, which differ per node.
+      const defaults = api.cachedDefaults() ?? (await api.defaults());
+      const model = defaults.options.workflows?.find(
+        (workflow) => workflow.edit_mode === mode,
+      )?.models[0];
+      if (!model) {
+        throw new Error(t("No installed model supports this edit"));
+      }
       const resp = await fetch(image.urls.image);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const blob = await resp.blob();
@@ -292,7 +300,7 @@ export function ImageDetailDrawer({
           prompt: "",
           // Steps, CFG, sampler, and scheduler come from this model's
           // published presets when the Studio loads it.
-          model: "qwen_image/qwen-image-2.1__bf16.safetensors",
+          model,
           editMode: mode,
           editSource: uploaded.reference.id,
           editReferences: [],

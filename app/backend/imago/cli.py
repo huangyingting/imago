@@ -36,6 +36,7 @@ from . import (
     sampling,
 )
 from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
+from .backends.base import import_model_libraries
 from .backends.registry import registered_descriptors
 from .config import (
     apply_pipeline_profile,
@@ -3081,6 +3082,8 @@ def main(argv: list[str] | None = None) -> int:
                     runtime,
                     idle_scheduler,
                 )
+                # Before the HTTP, warm-up, and render threads can race into it.
+                import_model_libraries()
                 _start_service_endpoints(
                     stack,
                     args,

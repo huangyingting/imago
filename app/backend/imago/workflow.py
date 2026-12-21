@@ -1284,6 +1284,7 @@ def _run_visual_relay_workflow(
                     cfg.visual_relay_clean_reference_boost
                 ),
                 progress=say,
+                degrid=cfg.vae_degrid,
             )
     finally:
         pipe.release_dit()
@@ -1404,6 +1405,7 @@ def _run_structure_control_workflow(
                     cfg.visual_relay_source_longest_side
                 ),
                 progress=say,
+                degrid=cfg.vae_degrid,
             )
     finally:
         pipe.release_dit()

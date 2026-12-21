@@ -528,6 +528,7 @@ def _run_controlled_target(
     clean_reference_boost: float,
     clean_reference_longest_side: int,
     progress: Callable[[str], None],
+    degrid: bool = True,
 ) -> tuple[Tensor, Tensor]:
     """Generate one target from a normalized source image and depth control."""
     progress("estimating reference depth")
@@ -617,7 +618,7 @@ def _run_controlled_target(
         False,
         True,
     )
-    return pipe.vae_decode(samples), depth
+    return pipe.vae_decode(samples, degrid=degrid), depth
 
 
 @torch.no_grad()
@@ -643,6 +644,7 @@ def run(
     identity_lora: str | None,
     clean_reference_boost: float,
     progress: Callable[[str], None],
+    degrid: bool = True,
 ) -> RelayResult:
     """Generate the source medium, depth, then the target medium."""
     if mode not in MODES - {"off"}:
@@ -671,7 +673,7 @@ def run(
         scheduler,
         latent_is_empty=True,
     )
-    source = pipe.vae_decode(source_samples)
+    source = pipe.vae_decode(source_samples, degrid=degrid)
     image, depth = _run_controlled_target(
         pipe,
         source=source,
@@ -693,6 +695,7 @@ def run(
         ),
         clean_reference_longest_side=source_longest_side,
         progress=lambda message: progress(f"[relay] {message}"),
+        degrid=degrid,
     )
     return RelayResult(
         image=image,
@@ -727,6 +730,7 @@ def run_from_image(
     clean_reference_boost: float,
     clean_reference_longest_side: int,
     progress: Callable[[str], None],
+    degrid: bool = True,
 ) -> StructureControlResult:
     """Generate directly from one uploaded image at the requested fidelity."""
     if source.ndim != 4 or source.shape[0] != 1 or source.shape[-1] != 3:
@@ -754,6 +758,7 @@ def run_from_image(
         ),
         clean_reference_longest_side=clean_reference_longest_side,
         progress=lambda message: progress(f"[structure control] {message}"),
+        degrid=degrid,
     )
     return StructureControlResult(
         image=image,

@@ -175,14 +175,16 @@ class EventHub:
             self._sequence += 1
             event = Event(self._sequence, event_type, dict(data or {}))
             self._history.append(event)
-            subscribers = list(self._subscribers)
-        overflowed = False
-        for subscriber in subscribers:
-            subscriber.push(event)
-            if subscriber.closed:
-                overflowed = True
-        if overflowed:
-            with self._lock:
+            # Fan out under the hub lock: concurrent publishers must deliver in
+            # sequence order (status events coalesce by arrival), and a reader
+            # subscribing mid-publish must not miss the event. push() never
+            # blocks, it only takes the subscriber's own condition lock.
+            overflowed = False
+            for subscriber in self._subscribers:
+                subscriber.push(event)
+                if subscriber.closed:
+                    overflowed = True
+            if overflowed:
                 # Drop readers that overflowed while we were fanning out.
                 self._subscribers = [item for item in self._subscribers if not item.closed]
         return event
