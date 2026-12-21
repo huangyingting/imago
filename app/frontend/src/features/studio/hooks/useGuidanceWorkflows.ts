@@ -175,6 +175,15 @@ export function useGuidanceWorkflows({
           blendEnabled: false,
           modelUpscaleEnabled: false,
           negativePrompt: "",
+          // Remove background hides the finishing controls; none may run unseen.
+          ...(workflowId === "remove-background"
+            ? {
+                finalCleanup: false,
+                restorationMode: "off" as const,
+                tonalBalance: false,
+                dlss5Enabled: false,
+              }
+            : {}),
         },
       });
     } else if (workflowId === "visual-guidance") {
@@ -204,6 +213,10 @@ export function useGuidanceWorkflows({
     setStructureUploadError(null);
     setStyleReferenceUploadError(null);
     setSubmitError(null);
+
+    // Re-entering Style Reference would re-snapshot its own forced values
+    // (8 steps, CFG 1, filtered LoRAs) over the settings to restore.
+    if (nextMode === "style" && styleReferenceEnabled) return;
 
     if (nextMode === "off") {
       if (visualGuidanceSource !== "off") {

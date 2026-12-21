@@ -26,9 +26,6 @@ function initialView(): ViewId {
   if (hashView) {
     return hashView;
   }
-  if (readHash() === "label") {
-    return "studio";
-  }
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved && VIEWS.has(saved as ViewId)) {

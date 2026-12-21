@@ -78,15 +78,6 @@ describe("App", () => {
     );
   });
 
-  it("falls back from the retired Label hash to Studio", () => {
-    window.history.replaceState(null, "", "#label");
-
-    const html = renderToString(<App />);
-
-    expect(html).toContain('<h1 class="sr-only">Studio</h1>');
-    expect(html).not.toContain('<h1 class="sr-only">Label</h1>');
-  });
-
   it("unifies the prompt canvas and settings rail in one workspace", () => {
     window.history.replaceState(null, "", "#studio");
 

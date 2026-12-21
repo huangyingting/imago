@@ -392,7 +392,7 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `text_encoders/qwen3-vl-4b-heretic_int8.safetensors` | Optional INT8 ConvRot Qwen3-VL-4B encoder |
 | `vae/qwen_image_vae.safetensors` | VAE |
 | `vae/Wan2.1_VAE.pth` | Optional Wan2.1 final-image decode VAE |
-| `loras/styles/krea2-atmospheric-photography__v1.0.0.safetensors` | Default LoRA (strength 0.5) |
+| `loras/krea2/styles/krea2-atmospheric-photography__v1.0.0.safetensors` | Default LoRA (strength 0.5) |
 | `loras/_internal/conradlocke-identity-edit__v1.2.0.safetensors` | Optional internal identity-edit adapter |
 | `loras/_internal/ostris-krea2-style-reference__v1.0.0.safetensors` | Internal Ostris Style Reference protocol adapter |
 | `upscale_models/4xNomosWebPhoto_RealPLKSR.pth` | 4× ESRGAN-style upscaler |

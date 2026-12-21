@@ -1,8 +1,8 @@
 # Loraholic Krea2 controls
 
 This document records the provenance and creator guidance for the Loraholic
-controls installed under `/data/ComfyUI/models/loras/human-controls` and
-`/data/ComfyUI/models/loras/image-controls`. The runtime
+controls installed under `/data/ComfyUI/models/loras/krea2/human-controls` and
+`/data/ComfyUI/models/loras/krea2/image-controls`. The runtime
 `.imago-collection.json` contains only operational UI configuration.
 `.imago-metadata.json` is the machine-readable source for concise numerical
 Studio hints, trigger words, source links, and file identity. This document is
