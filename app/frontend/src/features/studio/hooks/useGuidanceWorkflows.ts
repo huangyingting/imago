@@ -1,5 +1,5 @@
 import type { StudioFormEvent } from "../state/studioFormReducer";
-import { useEffect, useRef, type ActionDispatch, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useEffect, type ActionDispatch, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { ActiveVisualGuidanceSource, GenerationFormValues, VisualGuidanceSource } from "../../../lib/generation";
 import type {
   ComposerChoiceOption,
@@ -21,6 +21,9 @@ export interface UseGuidanceWorkflowsInputs {
   applyRecipe: (recipeId: string, restoreFocus?: boolean) => void;
   defaultRecipeId: string;
   dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
+  /** Set by applyRecipe for visual-guidance recipes; consumed after render. */
+  guidanceAfterRecipeRef: RefObject<boolean>;
+  hasUnsavedRecipeChanges: boolean;
   generatedVisualRelayModes: ComposerChoiceOption<"fast" | "fidelity">[];
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
   lastVisualRelayModeRef: RefObject<"fast" | "fidelity">;
@@ -58,6 +61,8 @@ export function useGuidanceWorkflows({
   applyRecipe,
   defaultRecipeId,
   dispatchForm,
+  guidanceAfterRecipeRef,
+  hasUnsavedRecipeChanges,
   generatedVisualRelayModes,
   lastVisualGuidanceSourceRef,
   lastVisualRelayModeRef,
@@ -88,9 +93,6 @@ export function useGuidanceWorkflows({
   visualGuidanceSource,
   visualRelayModes,
 }: UseGuidanceWorkflowsInputs) {
-  // Set when a visual-guidance recipe was applied; the guidance source is
-  // chosen after that recipe's values render, since applyGuidanceMode reads them.
-  const guidanceAfterRecipeRef = useRef(false);
 
   const preferredGuidanceMode = (): GuidanceCanvasMode =>
     structureReference && structureControlCapability?.available
@@ -117,10 +119,15 @@ export function useGuidanceWorkflows({
       null;
 
     if (preferredRecipe) {
+      if (hasUnsavedRecipeChanges) {
+        // Same confirmation as the recipe picker: keep, save, or discard
+        // the unsaved changes before the workflow's recipe replaces them.
+        setRecipeMenuOpen(false);
+        setPendingRecipeId(preferredRecipe.id);
+        setConfirmingRecipeAction("switch");
+        return;
+      }
       applyRecipe(preferredRecipe.id, false);
-      // A recipe with Visual Relay off would otherwise leave every guidance
-      // source off, and the workflow selector would snap back.
-      guidanceAfterRecipeRef.current = workflowId === "visual-guidance";
       return;
     }
 

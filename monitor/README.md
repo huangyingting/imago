@@ -108,7 +108,8 @@ queue API) — see comments in `config.example.yaml`.
 
 Set `monitor_service: false` on a VM for power-only monitoring. The monitor
 will start that VM whenever `job_check` reports pending work, but will not
-inspect, restart, or stop its guest service.
+inspect, restart, or stop its guest service. Every VM still lists its
+`services`; they are the units the operator can re-enable through the API.
 
 Each VM lists the systemd units to watch under `services`, each with its own
 `work_check`:
