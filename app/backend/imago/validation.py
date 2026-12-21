@@ -44,6 +44,7 @@ from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
 
 if TYPE_CHECKING:
+    from .backends.base import BackendDescriptor
     from .workflow import WorkflowConfig
 
 
@@ -81,8 +82,8 @@ def _paths_overlap(first: Path, second: Path) -> bool:
     )
 
 
-def validate_settings(cfg: WorkflowConfig) -> None:
-    """Validate values without touching the filesystem or loading models."""
+def _validate_names_and_text(cfg: WorkflowConfig) -> None:
+    """Model names, free text, references, and prompt expansion fields."""
     from .prompt_styles import validate_prompt_style
 
     if cfg.config_schema != CONFIG_SCHEMA:
@@ -204,6 +205,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError("prompt seed must be an unsigned 64-bit integer")
     if "/" in cfg.time_format or "\\" in cfg.time_format:
         raise ValueError("time-format must not contain path separators")
+
+
+def _validate_lora_entries(cfg: WorkflowConfig) -> None:
+    """LoRA entries and their trigger buckets."""
     if not isinstance(cfg.loras, list):
         raise ValueError("loras must be a list of (name, strength) pairs")
     for index, item in enumerate(cfg.loras, start=1):
@@ -253,6 +258,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
                     f"LoRA trigger bucket {index} contains duplicate triggers"
                 )
             seen_triggers.add(trigger)
+
+
+def _validate_value_types(cfg: WorkflowConfig) -> None:
+    """Numeric and boolean option types."""
     for option, value in (
         ("batch-size", cfg.batch_size),
         ("steps", cfg.steps),
@@ -312,7 +321,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{option} must be true or false")
-    descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
+
+
+def _validate_backend_inputs(cfg: WorkflowConfig, descriptor: BackendDescriptor) -> None:
+    """Inputs the selected backend must declare support for."""
     if cfg.edit_source_image:
         if cfg.edit_mode not in descriptor.edit_modes:
             raise ValueError(f"model does not support edit mode {cfg.edit_mode!r}")
@@ -324,6 +336,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError("edit strength must be between 0 and 1")
     if "krea2_negative" in descriptor.guidance_modes:
         validate_negative_prompt(cfg.negative_prompt)
+
+
+def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
+    """Ranges, numeric backends, output format, and service addresses."""
     loaders.normalize_model_root(cfg.model_root)
     _positive(cfg.batch_size, "batch-size")
     _positive(cfg.steps, "steps")
@@ -419,6 +435,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
                 "output-dir and job-output-dir must be separate, "
                 "non-overlapping directories"
             )
+
+
+def _validate_sampling_and_edit(cfg: WorkflowConfig, descriptor: BackendDescriptor) -> None:
+    """Sampler, seed variance, prompt adherence, and identity edit settings."""
     if cfg.sampler_name not in sampling.SAMPLERS:
         raise ValueError(f"unsupported sampler {cfg.sampler_name!r}")
     if cfg.scheduler not in descriptor.schedulers:
@@ -465,6 +485,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             "tiled redraw is not supported in identity edit mode"
         )
+
+
+def _validate_visual_guidance(cfg: WorkflowConfig) -> None:
+    """Visual relay and structure control."""
     if cfg.visual_relay_mode not in visual_relay.MODES:
         raise ValueError(
             "visual-relay-mode must be off, fast, or fidelity"
@@ -577,6 +601,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
                 "structure control fidelity requires a positive "
                 "clean-reference boost"
             )
+
+
+def _validate_style_reference(cfg: WorkflowConfig) -> None:
+    """Style reference settings."""
     if cfg.style_reference_enabled:
         reference_count = len(cfg.style_reference_images)
         if not 1 <= reference_count <= 2:
@@ -651,6 +679,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             raise ValueError(
                 "Style Reference does not support tiled redraw"
             )
+
+
+def _validate_canvas_and_loras(cfg: WorkflowConfig) -> None:
+    """Stage prerequisites, seed, active LoRAs, and canvas size."""
     if cfg.run_color_match and not cfg.run_tiled_redraw:
         raise ValueError("ColorMatch requires tiled redraw")
     if cfg.run_blend and not cfg.run_seedvr2:
@@ -678,6 +710,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
                 "depth-controlled target must not exceed 4,300,000 pixels; "
                 "use SeedVR2 for larger output"
             )
+
+
+def _validate_enhancements(cfg: WorkflowConfig) -> None:
+    """Tiled redraw, upscalers, DLSS5, SeedVR2, and finishing stages."""
     if cfg.run_tiled_redraw:
         _integer(cfg.tiled_redraw_steps, "tiled-redraw-steps")
         _integer(cfg.tiled_redraw_seed, "tiled-redraw-seed")
@@ -790,6 +826,10 @@ def validate_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             "tonal-balance-neutral-strength must be between 0 and 1"
         )
+
+
+def _validate_mode_combinations(cfg: WorkflowConfig) -> None:
+    """Fast/Explore and DLSS5 combinations with other features."""
     if cfg.performance_mode == "fast" or cfg.variation_mode == "explore":
         if cfg.negative_guidance_strength:
             raise ValueError(
@@ -821,6 +861,22 @@ def validate_settings(cfg: WorkflowConfig) -> None:
             output_size = cfg.resolve_size()
         if min(output_size) < 33:
             raise ValueError("DLSS 5 needs at least 33 pixels on each input side")
+
+
+def validate_settings(cfg: WorkflowConfig) -> None:
+    """Validate values without touching the filesystem or loading models."""
+    _validate_names_and_text(cfg)
+    _validate_lora_entries(cfg)
+    _validate_value_types(cfg)
+    descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
+    _validate_backend_inputs(cfg, descriptor)
+    _validate_runtime_settings(cfg)
+    _validate_sampling_and_edit(cfg, descriptor)
+    _validate_visual_guidance(cfg)
+    _validate_style_reference(cfg)
+    _validate_canvas_and_loras(cfg)
+    _validate_enhancements(cfg)
+    _validate_mode_combinations(cfg)
     resolve_execution_plan(cfg)
 
 
