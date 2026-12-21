@@ -1,14 +1,14 @@
 """Simple file-backed, lock-protected JSON state store.
 
-Tracks per-VM mutable state that must survive restarts of the monitor
-process itself:
-    - cloud_recovery_issued: whether Azure already granted the current service
-        incident its one reset-and-restart attempt.
-    - recovery_started_at: Unix timestamp for timeout evaluation after that
-        cloud recovery was reserved.
-    - recovery_lockout: blocks auto-start after the recovery also fails.
-    - recovery_lockout_reason: operator-facing explanation for the lockout.
-    - recovery_reset_token_hash: last applied config reset generation.
+Tracks per-VM mutable state, keyed by the stable Azure VM key, that must
+survive restarts of the monitor process itself:
+  - service_states: per-service recovery incidents. Each records whether Azure
+    already granted the incident its one reset-and-restart attempt
+    (cloud_recovery_issued), when that recovery started (recovery_started_at),
+    and whether the service is locked out (recovery_lockout and its reason).
+  - recovery_lockout: blocks auto-start after a service recovery also fails.
+  - recovery_lockout_reason: operator-facing explanation for the lockout.
+  - recovery_reset_token_hash: last applied config reset generation.
   - permanently_disabled: True once imago is confirmed to not be doing real
     work; such a VM is never auto-started again until an operator clears
     the flag.
@@ -47,14 +47,8 @@ def _running_as_root() -> bool:
 
 
 DEFAULT_VM_STATE: Dict[str, Any] = {
-    # Retained only to migrate state written by monitor versions before the
-    # one-cloud-recovery incident policy.
-    "restart_attempts": 0,
-    "cloud_recovery_issued": False,
-    "recovery_started_at": None,
     "recovery_lockout": False,
     "recovery_lockout_reason": None,
-    "recovery_service_name": None,
     "recovery_reset_token_hash": None,
     "permanently_disabled": False,
     "disabled_reason": None,
@@ -73,20 +67,20 @@ DEFAULT_VM_STATE: Dict[str, Any] = {
 
 
 def cleared_recovery_state() -> Dict[str, Any]:
-    """Return fields that clear a service-recovery incident atomically."""
+    """Return one service's recovery state without an incident."""
     return {
-        "restart_attempts": 0,
         "cloud_recovery_issued": False,
         "recovery_started_at": None,
         "recovery_lockout": False,
         "recovery_lockout_reason": None,
-        "recovery_service_name": None,
     }
 
 
 def cleared_all_recovery_state() -> Dict[str, Any]:
+    """Return VM fields that clear every service incident and the lockout."""
     return {
-        **cleared_recovery_state(),
+        "recovery_lockout": False,
+        "recovery_lockout_reason": None,
         "service_states": {},
     }
 
@@ -128,33 +122,6 @@ def validate_state_data(data: Any, source: str) -> Dict[str, Any]:
                 f"{source} VM {vm_key!r} service {service_name!r}",
             )
     return data
-
-
-def _state_with_defaults(state: Dict[str, Any]) -> Dict[str, Any]:
-    normalized = copy.deepcopy(DEFAULT_VM_STATE)
-    normalized.update(copy.deepcopy(state))
-    return normalized
-
-
-def _bind_vm_key(
-    data: Dict[str, Any],
-    legacy_key: str,
-    stable_key: str,
-) -> bool:
-    if legacy_key == stable_key or legacy_key not in data:
-        return False
-    if stable_key in data:
-        if _state_with_defaults(data[stable_key]) != _state_with_defaults(
-            data[legacy_key]
-        ):
-            raise StateStoreError(
-                f"Conflicting monitor state exists for legacy key "
-                f"{legacy_key!r} and stable key {stable_key!r}"
-            )
-        del data[legacy_key]
-        return True
-    data[stable_key] = data.pop(legacy_key)
-    return True
 
 
 def _validate_bool_fields(
@@ -214,7 +181,6 @@ def _validate_service_state(state: Dict[str, Any], source: str) -> None:
         ("cloud_recovery_issued", "recovery_lockout"),
         source,
     )
-    _validate_non_negative_int_fields(state, ("restart_attempts",), source)
     _validate_optional_number_fields(state, ("recovery_started_at",), source)
     _validate_optional_text_fields(
         state,
@@ -227,7 +193,6 @@ def _validate_vm_state(state: Dict[str, Any], source: str) -> None:
     _validate_bool_fields(
         state,
         (
-            "cloud_recovery_issued",
             "recovery_lockout",
             "permanently_disabled",
             "stopped_by_monitor",
@@ -238,7 +203,6 @@ def _validate_vm_state(state: Dict[str, Any], source: str) -> None:
     _validate_non_negative_int_fields(
         state,
         (
-            "restart_attempts",
             "start_retry_attempts",
             "control_generation_applied",
         ),
@@ -247,7 +211,6 @@ def _validate_vm_state(state: Dict[str, Any], source: str) -> None:
     _validate_optional_number_fields(
         state,
         (
-            "recovery_started_at",
             "start_retry_last_attempt_at",
             "control_applied_at",
         ),
@@ -257,7 +220,6 @@ def _validate_vm_state(state: Dict[str, Any], source: str) -> None:
         state,
         (
             "recovery_lockout_reason",
-            "recovery_service_name",
             "recovery_reset_token_hash",
             "disabled_reason",
             "last_power_state",
@@ -282,41 +244,12 @@ class BaseStateStore:
     def __init__(self, data: Dict[str, Any]):
         self._data = data
         self._lock = threading.Lock()
-        self._aliases: Dict[str, str] = {}
 
     def _save(self) -> None:
         raise NotImplementedError
 
-    def bind_vm_key(self, legacy_key: str, stable_key: str) -> Dict[str, Any]:
-        """Atomically migrate an old display-name key and bind it for this store."""
-        with self._lock:
-            candidate = copy.deepcopy(self._data)
-            changed = _bind_vm_key(candidate, legacy_key, stable_key)
-            state = candidate.setdefault(
-                stable_key, copy.deepcopy(DEFAULT_VM_STATE)
-            )
-            for key, value in DEFAULT_VM_STATE.items():
-                state.setdefault(key, copy.deepcopy(value))
-            if changed:
-                validate_state_data(candidate, "Monitor state")
-                previous = self._data
-                self._data = candidate
-                try:
-                    self._save()
-                except BaseException:
-                    self._data = previous
-                    raise
-            else:
-                self._data = candidate
-            self._aliases[legacy_key] = stable_key
-            return copy.deepcopy(state)
-
-    def _resolve_key(self, vm_key: str) -> str:
-        return self._aliases.get(vm_key, vm_key)
-
     def get_vm_state(self, vm_key: str) -> Dict[str, Any]:
         with self._lock:
-            vm_key = self._resolve_key(vm_key)
             state = self._data.setdefault(vm_key, copy.deepcopy(DEFAULT_VM_STATE))
             for key, value in DEFAULT_VM_STATE.items():
                 state.setdefault(key, copy.deepcopy(value))
@@ -324,7 +257,6 @@ class BaseStateStore:
 
     def update_vm_state(self, vm_key: str, **kwargs: Any) -> None:
         with self._lock:
-            vm_key = self._resolve_key(vm_key)
             candidate = copy.deepcopy(self._data)
             state = candidate.setdefault(
                 vm_key, copy.deepcopy(DEFAULT_VM_STATE)
@@ -346,7 +278,6 @@ class BaseStateStore:
     ) -> bool:
         """Atomically inspect and conditionally update one VM state."""
         with self._lock:
-            vm_key = self._resolve_key(vm_key)
             candidate = copy.deepcopy(self._data)
             state = candidate.setdefault(
                 vm_key, copy.deepcopy(DEFAULT_VM_STATE)
@@ -368,6 +299,23 @@ class BaseStateStore:
     def all(self) -> Dict[str, Any]:
         with self._lock:
             return copy.deepcopy(self._data)
+
+
+class VmStateView:
+    """One VM's durable state in a store, addressed by its stable VM key."""
+
+    def __init__(self, store: Any, key: str):
+        self.store = store
+        self.key = key
+
+    def get(self) -> Dict[str, Any]:
+        return self.store.get_vm_state(self.key)
+
+    def update(self, **kwargs: Any) -> None:
+        self.store.update_vm_state(self.key, **kwargs)
+
+    def mutate(self, mutator: Callable[[Dict[str, Any]], bool]) -> bool:
+        return self.store.mutate_vm_state(self.key, mutator)
 
 
 class StateStore(BaseStateStore):
@@ -436,33 +384,9 @@ class StateStore(BaseStateStore):
                 f"Cannot lock state file {self.path!r}: {exc}"
             ) from exc
 
-    def bind_vm_key(self, legacy_key: str, stable_key: str) -> Dict[str, Any]:
-        with self._lock, self._file_locked():
-            current = self._load()
-            changed = _bind_vm_key(current, legacy_key, stable_key)
-            state = current.setdefault(
-                stable_key, copy.deepcopy(DEFAULT_VM_STATE)
-            )
-            for key, value in DEFAULT_VM_STATE.items():
-                state.setdefault(key, copy.deepcopy(value))
-            if changed:
-                validate_state_data(current, "Monitor state")
-                previous = self._data
-                self._data = current
-                try:
-                    self._save()
-                except BaseException:
-                    self._data = previous
-                    raise
-            else:
-                self._data = current
-            self._aliases[legacy_key] = stable_key
-            return copy.deepcopy(state)
-
     def get_vm_state(self, vm_key: str) -> Dict[str, Any]:
         with self._lock, self._file_locked():
             self._data = self._load()
-            vm_key = self._resolve_key(vm_key)
             state = self._data.setdefault(
                 vm_key, copy.deepcopy(DEFAULT_VM_STATE)
             )
@@ -473,7 +397,6 @@ class StateStore(BaseStateStore):
     def update_vm_state(self, vm_key: str, **kwargs: Any) -> None:
         with self._lock, self._file_locked():
             current = self._load()
-            vm_key = self._resolve_key(vm_key)
             state = current.setdefault(
                 vm_key, copy.deepcopy(DEFAULT_VM_STATE)
             )
@@ -494,7 +417,6 @@ class StateStore(BaseStateStore):
     ) -> bool:
         with self._lock, self._file_locked():
             current = self._load()
-            vm_key = self._resolve_key(vm_key)
             state = current.setdefault(
                 vm_key, copy.deepcopy(DEFAULT_VM_STATE)
             )

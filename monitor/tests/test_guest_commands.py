@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -13,6 +12,7 @@ from azure_client import GuestCommandResult, PowerState, VmController
 from blob_command_store import BlobCommandStore
 from command_store import (
     CommandStoreConflictError,
+    CommandValidationError,
     FileCommandStore,
     new_command_record,
     validate_command_record,
@@ -32,7 +32,6 @@ def command_config():
         "global": {
             "poll_interval_seconds": 60,
             "recovery_timeout_seconds": 900,
-            "service_name": "imago",
         },
         "guest_actions": {
             "inspect-service": {
@@ -54,7 +53,7 @@ def command_config():
                 "vm_name": "azure-vm-one",
                 "allowed_guest_actions": ["inspect-service"],
                 "job_check": {"type": "always"},
-                "work_check": {"type": "systemd_only"},
+                "services": [{"name": "imago", "work_check": {"type": "systemd_only"}}],
             }
         ],
     }
@@ -81,9 +80,6 @@ class FakeState:
     def get_vm_state(self, _name):
         return dict(self.data)
 
-    def bind_vm_key(self, _legacy_name, _stable_key):
-        return self.get_vm_state(_stable_key)
-
     def update_vm_state(self, _name, **kwargs):
         self.data.update(kwargs)
         self.updates.append(kwargs)
@@ -98,15 +94,12 @@ class FakeState:
 
 
 class FileCommandStoreTests(unittest.TestCase):
-    def test_legacy_command_loads_without_an_assumed_resource_identity(self):
+    def test_rejects_other_schema_versions(self):
         record = pending_command()
         record["schema_version"] = 1
-        record.pop("vm_resource_id")
 
-        loaded = validate_command_record(record, "legacy command")
-
-        self.assertEqual(loaded["schema_version"], 1)
-        self.assertIsNone(loaded["vm_resource_id"])
+        with self.assertRaisesRegex(CommandValidationError, "schema_version must be 2"):
+            validate_command_record(record, "command")
 
     def test_directory_entries_are_fsynced(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -471,18 +464,17 @@ class GuestCommandConfigurationTests(unittest.TestCase):
         self.assertIn("systemctl show imago", action["script"][0])
         self.assertIn("ActiveState", action["script"][0])
 
-    def test_builtin_action_uses_vm_service_override(self):
+    def test_builtin_action_uses_the_configured_service(self):
         config = command_config()
-        config["vms"][0]["service_name"] = "t2i-frame-generator"
+        config["vms"][0]["services"] = [{"name": "frame-generator"}]
 
         action = resolve_guest_action("service-status", config["vms"][0], config)
 
-        self.assertIn("t2i-frame-generator", action["script"][0])
+        self.assertIn("frame-generator", action["script"][0])
 
     def test_multi_service_action_requires_target(self):
         config = command_config()
         vm = config["vms"][0]
-        vm.pop("work_check")
         vm["services"] = [{"name": "service-one"}, {"name": "service-two"}]
 
         with self.assertRaisesRegex(ValueError, "requires service"):
@@ -506,7 +498,6 @@ class GuestCommandConfigurationTests(unittest.TestCase):
     def test_accepts_multiple_services(self):
         config = command_config()
         vm = config["vms"][0]
-        vm.pop("work_check")
         vm["services"] = [
             {"name": "service-one", "work_check": {"type": "systemd_only"}},
             {"name": "service-two", "work_check": {"type": "systemd_only"}},
@@ -515,26 +506,17 @@ class GuestCommandConfigurationTests(unittest.TestCase):
         monitor.validate_config(config)
 
         self.assertEqual(
-            [service["name"] for service in monitor.configured_services(vm, config["global"])],
+            monitor.configured_service_names(vm),
             ["service-one", "service-two"],
         )
 
     def test_rejects_duplicate_services(self):
         config = command_config()
         vm = config["vms"][0]
-        vm.pop("work_check")
         vm["services"] = [{"name": "same"}, {"name": "same"}]
 
         with self.assertRaisesRegex(monitor.ConfigError, "duplicate service"):
             monitor.validate_config(config)
-
-    def test_rejects_mixed_legacy_and_multi_service_config(self):
-        config = command_config()
-        config["vms"][0]["services"] = [{"name": "service-one"}]
-
-        with self.assertRaisesRegex(monitor.ConfigError, "cannot be combined"):
-            monitor.validate_config(config)
-
 
 class GuestCommandExecutionTests(unittest.TestCase):
     def test_structured_run_command_extracts_guest_exit_and_streams(self):
@@ -740,37 +722,6 @@ class GuestCommandExecutionTests(unittest.TestCase):
         )
         process_vm.assert_not_called()
 
-    def test_run_once_fails_closed_for_legacy_pending_command(self):
-        config = command_config()
-        command = pending_command()
-        command["schema_version"] = 1
-        command.pop("vm_resource_id")
-        command_store = Mock()
-        command_store.list.return_value = [command]
-
-        with (
-            patch("monitor.process_guest_command") as process_guest_command,
-            patch("monitor.process_vm") as process_vm,
-        ):
-            monitor.run_once(
-                config,
-                Mock(),
-                Mock(),
-                command_store=command_store,
-            )
-
-        command_store.mark_dispatching.assert_called_once()
-        self.assertEqual(
-            command_store.complete.call_args.kwargs["status"],
-            "failed",
-        )
-        self.assertIn(
-            "target identity",
-            command_store.complete.call_args.kwargs["error"],
-        )
-        process_guest_command.assert_not_called()
-        process_vm.assert_called_once()
-
     def test_run_once_marks_stale_dispatch_as_indeterminate_without_replay(self):
         config = command_config()
         command = pending_command()
@@ -794,31 +745,6 @@ class GuestCommandExecutionTests(unittest.TestCase):
             command_store.complete.call_args.kwargs["status"],
             "indeterminate",
         )
-        process_guest_command.assert_not_called()
-        process_vm.assert_not_called()
-
-    def test_run_once_quarantines_fresh_legacy_dispatch(self):
-        config = command_config()
-        command = pending_command()
-        command["schema_version"] = 1
-        command.pop("vm_resource_id")
-        command["status"] = "dispatching"
-        command["dispatched_at"] = "2999-08-20T00:01:00Z"
-        command_store = Mock()
-        command_store.list.return_value = [command]
-
-        with (
-            patch("monitor.process_guest_command") as process_guest_command,
-            patch("monitor.process_vm") as process_vm,
-        ):
-            monitor.run_once(
-                config,
-                Mock(),
-                Mock(),
-                command_store=command_store,
-            )
-
-        command_store.complete.assert_not_called()
         process_guest_command.assert_not_called()
         process_vm.assert_not_called()
 
@@ -875,7 +801,6 @@ class MultiServiceRuntimeTests(unittest.TestCase):
     def multi_config(self):
         config = command_config()
         vm = config["vms"][0]
-        vm.pop("work_check")
         vm["services"] = [
             {"name": "service-one", "work_check": {"type": "systemd_only"}},
             {"name": "service-two", "work_check": {"type": "systemd_only"}},
@@ -993,86 +918,6 @@ class MultiServiceRuntimeTests(unittest.TestCase):
             )
         )
         controller.stop.assert_called_once_with(deallocate=True)
-
-    def test_legacy_incident_migrates_by_persisted_service_identity(self):
-        config = self.multi_config()
-        state = FakeState(
-            {
-                "cloud_recovery_issued": True,
-                "recovery_started_at": 1000,
-                "recovery_service_name": "service-two",
-            }
-        )
-        vm_state = state.get_vm_state("vm-one")
-
-        updated = monitor._synchronize_recovery_state(
-            "vm-one",
-            config["vms"][0],
-            vm_state,
-            state,
-            2000,
-            config["vms"][0]["services"],
-        )
-
-        self.assertIn("service-two", updated["service_states"])
-        self.assertTrue(
-            updated["service_states"]["service-two"]["cloud_recovery_issued"]
-        )
-        self.assertFalse(updated["cloud_recovery_issued"])
-
-    def test_legacy_incident_without_identity_fails_closed(self):
-        config = self.multi_config()
-        state = FakeState(
-            {
-                "cloud_recovery_issued": True,
-                "recovery_started_at": 1000,
-            }
-        )
-
-        updated = monitor._synchronize_recovery_state(
-            "vm-one",
-            config["vms"][0],
-            state.get_vm_state("vm-one"),
-            state,
-            2000,
-            config["vms"][0]["services"],
-        )
-
-        self.assertTrue(updated["recovery_lockout"])
-        self.assertIn(
-            "cannot be assigned safely",
-            updated["recovery_lockout_reason"],
-        )
-
-    def test_multi_service_incident_migrates_back_only_to_matching_service(self):
-        config = command_config()
-        state = FakeState(
-            {
-                "service_states": {
-                    "imago": {
-                        "cloud_recovery_issued": True,
-                        "recovery_started_at": 1000,
-                    }
-                }
-            }
-        )
-        services = monitor.configured_services(
-            config["vms"][0], config["global"]
-        )
-
-        updated = monitor._synchronize_recovery_state(
-            "vm-one",
-            config["vms"][0],
-            state.get_vm_state("vm-one"),
-            state,
-            2000,
-            services,
-        )
-
-        self.assertTrue(updated["cloud_recovery_issued"])
-        self.assertEqual(updated["recovery_service_name"], "imago")
-        self.assertEqual(updated["service_states"], {})
-
 
 if __name__ == "__main__":
     unittest.main()

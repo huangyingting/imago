@@ -17,7 +17,7 @@ import type {
   RecipeDraft,
   VisualRelayPresetOption,
 } from "../../../types/api";
-import { canonicalRecipeFingerprint } from "../domain/generationSpec";
+import { canonicalRecipeFingerprint } from "../domain/recipeFingerprint";
 import { formFromDefaults, formFromRecipe } from "../domain/hydration";
 import type { StudioWorkflowId } from "../domain/sections";
 import type { RecipeConfirmation } from "../recipes/RecipeDialogs";
