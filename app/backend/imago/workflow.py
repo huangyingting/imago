@@ -617,7 +617,9 @@ class _WorkflowOutput:
     result: WorkflowResult
     config: WorkflowConfig
     plan: ExecutionPlan
-    reference_ids: dict[str, dict[str, str]]
+    # None means no reference image was reloaded (draft promotion); manifests
+    # then identify references from their configured paths.
+    reference_ids: dict[str, dict[str, str]] | None
     edit_mask_id: dict[str, str] | None
     rendered_prompt: str
 
@@ -1754,7 +1756,7 @@ def _run_promotion(
         finishing_input = matched
     final = _run_nondiffusion_enhancements(cfg, plan, finishing_input, stages, timings, say, width, height)
     out_w, out_h, _ = image_dimensions(final)
-    return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, {}, None, rendered_prompt)
+    return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, None, None, rendered_prompt)
 
 
 def _run_workflow(config: WorkflowConfig | None = None,

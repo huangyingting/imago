@@ -318,6 +318,8 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
         ("service-mode", cfg.service_mode),
         ("mcp-enabled", cfg.mcp_enabled),
         ("anatomy-review", cfg.anatomy_review),
+        ("vae-degrid", cfg.vae_degrid),
+        ("seedvr2-degrid", cfg.seedvr2.degrid),
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{option} must be true or false")

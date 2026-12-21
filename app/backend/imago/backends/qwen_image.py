@@ -546,6 +546,25 @@ class QwenImageRuntime:
             if isinstance(prompt, Tensor)
             else self.encode_conditioning(prompt)[0]
         )
+        if image.shape[0] > 1:
+            # The sampler and the tiled accumulator work on one image; refine
+            # each batch item with its own seed, as Z-Image does.
+            return torch.cat(
+                [
+                    self.refine_image(
+                        image[idx : idx + 1],
+                        positive,
+                        steps=steps,
+                        denoise=denoise,
+                        seed=(seed + idx) % (1 << 63),
+                        sampler_name=sampler_name,
+                        scheduler=scheduler,
+                        degrid=degrid,
+                    )
+                    for idx in range(image.shape[0])
+                ],
+                dim=0,
+            )
 
         if full_h * full_w <= _FULL_FRAME_MAX_PIXELS:
             init_latent = self.encode_vae(image)

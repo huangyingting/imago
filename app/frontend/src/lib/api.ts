@@ -252,9 +252,30 @@ function remember<T>(
   return previous?.key === key ? previous : { value, key };
 }
 
+// Bumped whenever a configuration mutation starts or settles, so a read that
+// was in flight across a mutation is retried instead of reporting stale data.
+let configurationGeneration = 0;
+
 export function invalidateStudioConfiguration(): void {
+  configurationGeneration += 1;
   cachedDefaults = null;
   cachedRecipes = null;
+}
+
+function mutateStudioConfiguration<T>(request: () => Promise<T>): Promise<T> {
+  invalidateStudioConfiguration();
+  return request().finally(invalidateStudioConfiguration);
+}
+
+async function readStudioConfiguration<T>(
+  path: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    const generation = configurationGeneration;
+    const response = await requestJson<T>(path, { signal });
+    if (generation === configurationGeneration || attempt >= 3) return response;
+  }
 }
 
 function paginatedPath(
@@ -391,7 +412,7 @@ export const api = {
 
   /** Unchanged responses keep the previously returned object identity. */
   async defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
-    const response = await requestJson<GenerationDefaults>("/v1/defaults", { signal });
+    const response = await readStudioConfiguration<GenerationDefaults>("/v1/defaults", signal);
     cachedDefaults = remember(cachedDefaults, response);
     return cachedDefaults.value;
   },
@@ -404,17 +425,16 @@ export const api = {
     recipeId: string,
     signal?: AbortSignal,
   ): Promise<AppliedGenerationDefaults> {
-    invalidateStudioConfiguration();
-    return requestJson("/v1/defaults", {
+    return mutateStudioConfiguration(() => requestJson("/v1/defaults", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: serializeExactJson({ recipe_id: recipeId }),
       signal,
-    });
+    }));
   },
 
   async recipes(signal?: AbortSignal): Promise<RecipesResponse> {
-    const response = await requestJson<RecipesResponse>("/v1/recipes", { signal });
+    const response = await readStudioConfiguration<RecipesResponse>("/v1/recipes", signal);
     cachedRecipes = remember(cachedRecipes, response);
     return cachedRecipes.value;
   },
@@ -427,13 +447,12 @@ export const api = {
     recipe: RecipeDraft,
     signal?: AbortSignal,
   ): Promise<RecipeResponse> {
-    invalidateStudioConfiguration();
-    return requestJson("/v1/recipes", {
+    return mutateStudioConfiguration(() => requestJson("/v1/recipes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: serializeExactJson(recipe),
       signal,
-    });
+    }));
   },
 
   updateRecipe(
@@ -441,21 +460,19 @@ export const api = {
     recipe: RecipeDraft,
     signal?: AbortSignal,
   ): Promise<RecipeResponse> {
-    invalidateStudioConfiguration();
-    return requestJson(`/v1/recipes/${encodeURIComponent(id)}`, {
+    return mutateStudioConfiguration(() => requestJson(`/v1/recipes/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: serializeExactJson(recipe),
       signal,
-    });
+    }));
   },
 
   async deleteRecipe(id: string, signal?: AbortSignal): Promise<void> {
-    invalidateStudioConfiguration();
-    await requestJson<undefined>(
+    await mutateStudioConfiguration(() => requestJson<undefined>(
       `/v1/recipes/${encodeURIComponent(id)}`,
       { method: "DELETE", signal },
-    );
+    ));
   },
 
   models(signal?: AbortSignal): Promise<{ root: string; models: import("../types/api").ModelCatalogEntry[] }> {
