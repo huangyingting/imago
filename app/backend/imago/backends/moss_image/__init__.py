@@ -18,6 +18,7 @@ from torch import Tensor, nn
 from ... import accel, loaders, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
+from ...models.vae import decode_tiled, decode_within_memory, diffusers_tiling_suspended
 from ...sampling import seeded_noise
 from ...model_layout import DEFAULT_MOSS_INT8_TEXT_ENCODER
 from ...memory_admission import GIB, batch_activation_bytes, weights_reservation
@@ -26,6 +27,10 @@ from ...residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_byte
 from ..base import RedrawRequest, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
 from ..descriptors import MOSS_IMAGE_DESCRIPTOR, MOSS_IMAGE_DMD_DESCRIPTOR
+
+#: Untiled FLUX.2 (FP32) VAE decode working set per output pixel (measured
+#: 4,102 B/px on an H100, 16 GiB at 2048x2048), with headroom.
+_DECODE_BYTES_PER_PIXEL = 4352
 
 logger = logging.getLogger(__name__)
 
@@ -724,13 +729,26 @@ class MossRuntime:
         z = noise * (bn.running_var + eps).sqrt().view(1, -1, 1, 1) + bn.running_mean.view(1, -1, 1, 1)
         b, c, h, w = z.shape
         z = z.reshape(b, c // 4, 2, 2, h, w).permute(0, 1, 4, 2, 5, 3).reshape(b, c // 4, 2 * h, 2 * w)
-        if z.is_cuda:
-            z = z.contiguous(memory_format=torch.channels_last)
-        # One item at a time: VAE activations grow with the batch, throughput does not.
-        return torch.cat([
-            ((vae.decode(item, return_dict=False)[0].float().clamp(-1, 1) + 1) / 2).movedim(1, -1).cpu()
-            for item in z.split(1)
-        ])
+        def decode(latent: Tensor) -> Tensor:
+            if latent.is_cuda:
+                latent = latent.contiguous(memory_format=torch.channels_last)
+            return vae.decode(latent, return_dict=False)[0]
+
+        # One item at a time: VAE activations grow with the batch, throughput
+        # does not. One pass when it fits, otherwise 1024 px tiles.
+        images = []
+        with diffusers_tiling_suspended(vae):
+            for item in z.split(1):
+                image = decode_within_memory(
+                    item,
+                    untiled=decode,
+                    tiled=lambda latent: decode_tiled(decode, latent, scale=8),
+                    bytes_needed=item.shape[-2] * item.shape[-1] * 8 * 8 * _DECODE_BYTES_PER_PIXEL,
+                    device=self.models.device,
+                    label="MOSS",
+                )
+                images.append(((image.float().clamp(-1, 1) + 1) / 2).movedim(1, -1).cpu())
+        return torch.cat(images)
 
     @torch.inference_mode()
     def _refine_single_frame(
@@ -1103,7 +1121,7 @@ class MossBackend:
             # add only their latents (measured peak flat from batch 1 to 6).
             activation_bytes=batch_activation_bytes(
                 *cfg.resolve_size(), cfg.batch_size,
-                base=2 * GIB, first_per_pixel=4096, extra_per_pixel=256,
+                base=2 * GIB, first_per_pixel=_DECODE_BYTES_PER_PIXEL, extra_per_pixel=256,
             ),
             signature=(models, cfg.resolve_size(), cfg.batch_size, plan.render.denoise),
             keep_foreign=True,

@@ -81,6 +81,11 @@ class Krea2Models:
         )
 
 
+#: Untiled WanVAE decode working set per output pixel (measured 1,261 B/px on
+#: an H100: 4.9 GiB at 2048x2048), with headroom.
+_DECODE_BYTES_PER_PIXEL = 1536
+
+
 @dataclass(frozen=True)
 class RuntimeAdapterWindow:
     """Half-open active step range for one runtime-gated adapter."""
@@ -611,9 +616,17 @@ class Krea2Pipeline:
         z = latent.to(self.device, self.dtype)
         if z.ndim == 4:
             z = z.unsqueeze(2)
+        vae = self.decode_vae
         images = []
         for item in z.split(1):
-            pixels = self.decode_vae.decode(item)
+            pixels = vae_module.decode_within_memory(
+                item,
+                untiled=vae.decode,
+                tiled=lambda latent: vae_module.decode_tiled(vae.decode, latent, scale=8),
+                bytes_needed=item.shape[-2] * item.shape[-1] * 8 * 8 * _DECODE_BYTES_PER_PIXEL,
+                device=self.device,
+                label="Krea 2",
+            )
             pixels = torch.clamp((pixels.float() + 1.0) / 2.0, min=0.0, max=1.0)
             pixels = pixels.squeeze(2)
             if degrid:

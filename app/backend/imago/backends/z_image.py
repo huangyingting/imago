@@ -20,6 +20,7 @@ from .. import accel, image_ops, loaders, performance, upscale
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
+from ..models.vae import decode_tiled, decode_within_memory, diffusers_tiling_suspended
 from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
@@ -43,6 +44,9 @@ _QWEN3_CHAT_TEMPLATE = (
 # Full-frame Z-Image img2img stays fast and seam-free up to ~4.2 MP (e.g. 2048x2048).
 # Larger canvases automatically switch to overlapping 1536px tiles with feathered blend.
 _FULL_FRAME_MAX_PIXELS = 4_200_000
+#: Untiled FLUX.1 AE decode working set per output pixel (measured 1,792 B/px
+#: on an H100, 7 GiB at 2048x2048), with headroom.
+_DECODE_BYTES_PER_PIXEL = 1920
 _REFINE_TILE_SIZE = 1536
 _REFINE_TILE_OVERLAP = 256
 
@@ -543,9 +547,33 @@ class ZImageRuntime:
             guidance_scale=0.0,
             num_images_per_prompt=batch_size,
             generator=generators[0] if batch_size == 1 else generators,
-            output_type="pt",
+            output_type="latent",
         ).images
-        return _output_to_bhwc(out, device="cpu")
+        return self.decode_latents(out)
+
+    @torch.inference_mode()
+    def decode_latents(self, latents: Tensor) -> Tensor:
+        """Decode pipeline latents to BHWC [0, 1], one image at a time, in one
+        pass when it fits and otherwise in 1024 px tiles."""
+        vae = self.vae
+        latents = latents / vae.config.scaling_factor + vae.config.shift_factor
+
+        def decode(latent: Tensor) -> Tensor:
+            return vae.decode(latent.to(vae.dtype), return_dict=False)[0]
+
+        images = []
+        with diffusers_tiling_suspended(vae):
+            for item in latents.split(1):
+                image = decode_within_memory(
+                    item,
+                    untiled=decode,
+                    tiled=lambda latent: decode_tiled(decode, latent, scale=8),
+                    bytes_needed=item.shape[-2] * item.shape[-1] * 8 * 8 * _DECODE_BYTES_PER_PIXEL,
+                    device=self.models.device,
+                    label="Z-Image",
+                )
+                images.append((image.float() / 2 + 0.5).clamp(0, 1).movedim(1, -1).cpu())
+        return torch.cat(images)
 
     @torch.inference_mode()
     def refine_image(
@@ -769,10 +797,11 @@ class ZImageBackend:
                 ("vae", models.vae),
             ),
             element_bytes=2,
-            # Measured: each further batch image adds ~1.75 GiB at 1024 and
-            # 2048 alike (the pipeline decodes the whole batch together).
+            # The untiled VAE decode is the per-pixel peak; the pipeline samples a
+            # batch together, ~1.75 GiB per further image at 1024 and 2048 alike.
             activation_bytes=batch_activation_bytes(
-                width, height, cfg.batch_size, base=3 * GIB, extra_per_image=2 * GIB,
+                width, height, cfg.batch_size, base=2 * GIB,
+                first_per_pixel=_DECODE_BYTES_PER_PIXEL, extra_per_image=2 * GIB,
             ),
             signature=(
                 models.dit.name,
