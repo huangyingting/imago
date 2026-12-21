@@ -532,3 +532,10 @@ def test_tiled_redraw_passes_the_outer_image_batch_to_one_worker(monkeypatch):
 
     assert seen == [(3, 4, 4, 3)]
     assert torch.equal(out[:, 0, 0, 0], torch.ones(3))
+
+
+def test_lanczos_resizes_a_single_channel_alpha_plane():
+    alpha = torch.full((1, 16, 16, 1), 0.5)
+    out = image_ops.resize_bhwc(alpha, "lanczos", 32, 24)
+    assert out.shape == (1, 24, 32, 1)
+    assert torch.allclose(out, torch.full_like(out, 128 / 255), atol=1 / 255)

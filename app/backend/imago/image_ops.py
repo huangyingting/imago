@@ -114,12 +114,16 @@ def resize_lanczos_bchw(
             0,
             255,
         ).astype(np.uint8)
-        resized = Image.fromarray(array).resize(
+        # PIL has no (H, W, 1) mode: single-channel planes (alpha) go through "L".
+        single = array.shape[-1] == 1
+        resized = np.array(Image.fromarray(array[..., 0] if single else array).resize(
             (width, height),
             resample=Image.Resampling.LANCZOS,
-        )
+        ))
+        if single:
+            resized = resized[..., None]
         return torch.from_numpy(
-            np.array(resized).astype(np.float32) / 255.0
+            resized.astype(np.float32) / 255.0
         ).movedim(-1, 0)
 
     if len(samples) == 1:

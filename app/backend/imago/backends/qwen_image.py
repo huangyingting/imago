@@ -58,6 +58,9 @@ _FULL_FRAME_MAX_PIXELS = 4_200_000
 _REFINE_TILE_SIZE = 1536
 _REFINE_TILE_OVERLAP = 256
 _OPAQUE_ALPHA_THRESHOLD = 253.0 / 255.0
+# Fallback VAE decode tiles (pixels) when a one-pass decode does not fit.
+_DECODE_TILE = 1024
+_DECODE_TILE_STRIDE = 768
 
 
 @dataclass(frozen=True)
@@ -365,6 +368,30 @@ class QwenImageRuntime:
         latent = self.vae.encode(x).latent_dist.mode().squeeze(2)  # (B, 64, H//16, W//16)
         return process_latent_in(latent)
 
+    def _decode_latent(self, z: Tensor) -> Tensor:
+        """Decode in one pass when it fits; otherwise in overlapping tiles,
+        which bounds activation memory at any resolution."""
+        try:
+            return self.vae.decode(z).sample
+        except torch.cuda.OutOfMemoryError:
+            pass
+        # Retried outside the handler so the failed attempt's tensors are freed.
+        torch.cuda.empty_cache()
+        logger.warning(
+            "Qwen Image VAE decode ran out of memory at %dx%d latent; retrying tiled",
+            z.shape[-1], z.shape[-2],
+        )
+        self.vae.enable_tiling(
+            tile_sample_min_height=_DECODE_TILE,
+            tile_sample_min_width=_DECODE_TILE,
+            tile_sample_stride_height=_DECODE_TILE_STRIDE,
+            tile_sample_stride_width=_DECODE_TILE_STRIDE,
+        )
+        try:
+            return self.vae.decode(z).sample
+        finally:
+            self.vae.disable_tiling()
+
     @torch.no_grad()
     def decode_vae(
         self,
@@ -375,7 +402,7 @@ class QwenImageRuntime:
     ) -> Tensor:
         """Decode normalized 64-ch latent -> BHWC float32 [0, 1] (RGBA if transparent or requested, else RGB)."""
         z = process_latent_out(latent.to(self.models.device, dtype=self.models.dtype)).unsqueeze(2)
-        decoded = self.vae.decode(z).sample.squeeze(2)  # (B, 4, H, W)
+        decoded = self._decode_latent(z).squeeze(2)  # (B, 4, H, W)
         rgba_bchw = (decoded.float() * 0.5 + 0.5).clamp_(0.0, 1.0)
         rgb = suppress_vae_nyquist_grid(rgba_bchw[:, :3]) if degrid else rgba_bchw[:, :3]
         if preserve_alpha or float(rgba_bchw[:, 3].min().item()) < _OPAQUE_ALPHA_THRESHOLD:
