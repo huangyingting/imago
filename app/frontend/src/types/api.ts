@@ -792,46 +792,6 @@ export interface ImageDescriptionResponse {
   model: string;
 }
 
-export type LabelVerdict = "defect" | "clean" | "skip";
-
-export interface LabelRecord {
-  path: string;
-  verdict: LabelVerdict;
-  note: string;
-  labelled_at: string;
-  thumbnail: string;
-}
-
-export interface LabelSummary {
-  defect: number;
-  clean: number;
-  skip: number;
-  total: number;
-}
-
-/** A batch image is a catalog record plus any verdict already recorded. */
-export interface LabelCandidate extends ImageRecord {
-  verdict: LabelVerdict | null;
-}
-
-export interface LabelBatchResponse {
-  images: LabelCandidate[];
-  remaining: number;
-  total: number;
-  summary: LabelSummary;
-}
-
-export interface LabelsResponse {
-  labels: LabelRecord[];
-  summary: LabelSummary;
-}
-
-export interface LabelSaveResponse {
-  saved: number;
-  captured: number;
-  summary: LabelSummary;
-}
-
 export type GenerationData = Record<string, unknown>;
 
 export type StreamState = "connecting" | "live" | "reconnecting" | "offline";
