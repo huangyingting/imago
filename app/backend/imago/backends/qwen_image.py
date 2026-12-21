@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 import torch
 from torch import Tensor
 
-from .. import accel, image_ops, performance, sampling, upscale
+from .. import accel, image_ops, loaders, performance, sampling, upscale
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..memory_admission import GIB, weights_reservation
@@ -707,6 +707,15 @@ class QwenImageBackend:
     ) -> Path:
         del name, model_root, model_path
         raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
+
+    def installed_models(self, model_root: str) -> list[str]:
+        return loaders.installed_bundle_models(self, model_root)
+
+    @staticmethod
+    def edit_canvas_dimensions(
+        width: int, height: int, resolution: int | None,
+    ) -> tuple[int, int]:
+        return edit_canvas_dimensions(width, height, resolution)
 
     def memory_reservation(
         self,

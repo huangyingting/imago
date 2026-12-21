@@ -16,7 +16,7 @@ import torch
 from PIL import Image
 from torch import Tensor
 
-from .. import accel, image_ops, performance, upscale
+from .. import accel, image_ops, loaders, performance, upscale
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..memory_admission import GIB, weights_reservation
@@ -743,6 +743,14 @@ class ZImageBackend:
     ) -> Path:
         del name, model_root, model_path
         raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
+
+    def installed_models(self, model_root: str) -> list[str]:
+        return loaders.installed_bundle_models(self, model_root)
+
+    @staticmethod
+    def edit_canvas_dimensions(width: int, height: int, resolution: int | None) -> None:
+        del width, height, resolution
+        return None
 
     def memory_reservation(
         self,

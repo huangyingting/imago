@@ -1155,7 +1155,9 @@ def validate_models(cfg: WorkflowConfig) -> None:
         loaders.resolve_model("diffusion_models", bundle.component("dit").name, cfg.model_root)
     )
     text_encoder: Path | None = None
-    if foundation.backend_id == "krea2":
+    descriptor = backend.descriptor
+    if descriptor.local_finetune_assets == "configured":
+        # Configured components are outside the bundle completeness check.
         text_encoder = _required_model(
             cfg, "text_encoders", foundation.text_encoder, "text encoder",
         )
@@ -1176,7 +1178,7 @@ def validate_models(cfg: WorkflowConfig) -> None:
             cfg, "loras", adapter.model,
             f"{adapter.role} adapter {adapter.model!r}",
         )
-        if adapter.role not in {"protocol", "distillation"} or foundation.backend_id == "krea2":
+        if adapter.role not in descriptor.builtin_adapter_roles:
             backend.validate_lora(
                 adapter.model, cfg.model_root, model_path=dit_path,
             )

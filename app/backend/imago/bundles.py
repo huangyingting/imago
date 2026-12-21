@@ -275,13 +275,20 @@ def _family_backends(family: str) -> tuple[str, ...]:
     return tuple(d.backend_id for d in registered_descriptors() if d.family == family)
 
 
+def _finetune_backends(family: str) -> tuple[str, ...]:
+    """Variants of ``family`` that undeclared local checkpoints may use."""
+    from .backends.registry import descriptor_for
+
+    return tuple(b for b in _family_backends(family) if descriptor_for(b).local_finetunes)
+
+
 def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     from .backends.registry import descriptor_for
 
     descriptor = descriptor_for(backend_id)
     components = [BundleComponent("dit", f"diffusion_models/{name}")]
     requirements = {}
-    if backend_id == "krea2":
+    if descriptor.local_finetune_assets == "configured":
         # An undeclared checkpoint makes no completeness promise: only the
         # checkpoint is required here and preflight reports the rest.
         te_name = getattr(cfg, "text_encoder_model_name", "qwen3-vl-4b__bf16.safetensors")
@@ -346,8 +353,7 @@ def installed_bundles(
         if name in declared_assets:
             continue
         family = checkpoint_family(cfg.model_root, name) or "krea2"
-        candidates = _family_backends(family)
-        if candidates == (backend_id,) or family == "moss_image" and backend_id == "moss_image":
+        if _finetune_backends(family) == (backend_id,):
             bundles.append(_local_bundle(cfg, name, backend_id))
     return sorted(bundles, key=lambda bundle: bundle.model.casefold())
 
@@ -414,11 +420,14 @@ def backend_for_model(model_root: str, model: str | None) -> str:
         if model == bundle.model:
             return bundle.backend
     family = checkpoint_family(model_root, model)
-    if family == "moss_image" and (
+    if family and (
         Path(normalize_model_root(model_root)) / "diffusion_models" / model
     ).is_file():
-        # A standalone finetune uses SFT sampling, never an implicit DMD adapter.
-        return "moss_image"
+        # A standalone finetune resolves to the one variant that accepts
+        # local finetunes (e.g. MOSS SFT, never an implicit DMD adapter).
+        finetune = _finetune_backends(family)
+        if len(finetune) == 1:
+            return finetune[0]
     candidates = _family_backends(family) if family else ()
     if len(candidates) > 1:
         raise BundleError(

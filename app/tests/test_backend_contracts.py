@@ -428,3 +428,45 @@ def test_recover_running_fails_jobs_that_keep_interrupting(tmp_path):
         assert "not retried" in failed.error
         assert queue.counts()["failed"] == 1
         assert queue.counts()["running"] == 0
+
+
+def test_family_rules_live_in_backend_contracts():
+    # Family-specific behaviour belongs on BackendDescriptor / ModelBackend so
+    # a new model family never needs edits to jobs, recipes, or validation.
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "backend" / "imago"
+    family_ids = "krea2|moss_image|moss_image_dmd|qwen_image|z_image"
+    pattern = re.compile(rf'[!=]=\s*"({family_ids})"|"({family_ids})"\s*[!=]=')
+    allowed = {
+        # Krea 2's own checkpoint discovery, reached via Krea2Backend.installed_models.
+        ("loaders.py", 'if parts[0] != "krea2":'),
+        # Human-readable family label in an error message.
+        ("compatibility.py", 'family_label = "Krea2" if required_family == "krea2" else required_family'),
+    }
+    offenders = []
+    for path in root.rglob("*.py"):
+        relative = path.relative_to(root)
+        if relative.parts[0] in {"backends", "third_party", "seedvr2"}:
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if pattern.search(line) and (str(relative), line.strip()) not in allowed:
+                offenders.append(f"{relative}:{number}: {line.strip()}")
+    assert not offenders, "\n".join(offenders)
+
+
+def test_moss_descriptor_owns_profiles_and_negative_prompt():
+    from imago.backends.descriptors import MOSS_IMAGE_DESCRIPTOR, MOSS_IMAGE_DMD_DESCRIPTOR
+    from imago.moss_profiles import DEFAULT_MOSS_NEGATIVE_PROMPT
+
+    assert MOSS_IMAGE_DESCRIPTOR.default_negative_prompt == DEFAULT_MOSS_NEGATIVE_PROMPT
+    programs = {
+        MOSS_IMAGE_DESCRIPTOR.sampling_profile("moss_image_sft", workflow).program_id
+        for workflow in MOSS_IMAGE_DESCRIPTOR.sampling_workflows
+    }
+    assert programs == {"moss-image", "moss-image-fast-dmd", "moss-image-two-pass"}
+    # The 8-step DMD variant never takes local finetunes or the SFT prompt.
+    assert not MOSS_IMAGE_DMD_DESCRIPTOR.local_finetunes
+    assert MOSS_IMAGE_DMD_DESCRIPTOR.sampling_profile is None
+    assert MOSS_IMAGE_DMD_DESCRIPTOR.default_negative_prompt == ""

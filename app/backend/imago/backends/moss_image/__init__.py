@@ -1056,6 +1056,14 @@ class MossBackend:
             raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
         return Path(loaders.require_moss_lora(name, model_root))
 
+    def installed_models(self, model_root: str) -> list[str]:
+        return loaders.installed_bundle_models(self, model_root)
+
+    @staticmethod
+    def edit_canvas_dimensions(width: int, height: int, resolution: int | None) -> None:
+        del width, height, resolution
+        return None
+
     def generation_metadata(self, cfg, plan=None):
         model = plan.render.foundation.model if plan is not None else cfg.dit_model_name
         bundle = resolve_bundle(cfg, model, self.descriptor.backend_id)

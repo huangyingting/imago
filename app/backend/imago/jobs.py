@@ -1537,16 +1537,18 @@ class JobParameters:
         }
         from .backends.registry import descriptor_for
         from .bundles import backend_for_model
-        from .moss_profiles import moss_profile, standard_moss_profile
 
         selected_model = self.model or base.dit_model_name
         current_backend = backend_for_model(base.model_root, base.dit_model_name)
         selected_backend = backend_for_model(base.model_root, selected_model)
-        moss_profile_changed = (
-            selected_backend == current_backend == "moss_image"
+        sampling_profile = descriptor_for(selected_backend).sampling_profile
+        # Checkpoints of one backend may carry different sampling defaults.
+        profile_changed = (
+            sampling_profile is not None
+            and selected_backend == current_backend
             and self.model is not None
-            and standard_moss_profile(selected_model).profile_id
-            != standard_moss_profile(base.dit_model_name).profile_id
+            and sampling_profile(selected_model, "standard").profile_id
+            != sampling_profile(base.dit_model_name, "standard").profile_id
         )
         if self.model is not None and selected_backend != current_backend:
             descriptor = descriptor_for(selected_backend)
@@ -1578,21 +1580,17 @@ class JobParameters:
                 prompt_adherence_strength=0.0,
                 prompt_adherence_text_scale=1.0,
             )
+            previous_default = descriptor_for(current_backend).default_negative_prompt
             if "cfg" not in descriptor.guidance_modes:
                 updates["negative_prompt"] = ""
-            elif selected_backend == "moss_image" and not base.negative_prompt.strip():
-                from .moss_profiles import DEFAULT_MOSS_NEGATIVE_PROMPT
-
-                updates["negative_prompt"] = DEFAULT_MOSS_NEGATIVE_PROMPT
+            elif descriptor.default_negative_prompt and not base.negative_prompt.strip():
+                updates["negative_prompt"] = descriptor.default_negative_prompt
             elif (
-                current_backend == "moss_image"
-                and selected_backend != "moss_image"
-                and base.negative_prompt.strip()
+                previous_default
+                and base.negative_prompt.strip() == previous_default
             ):
-                from .moss_profiles import DEFAULT_MOSS_NEGATIVE_PROMPT
-
-                if base.negative_prompt.strip() == DEFAULT_MOSS_NEGATIVE_PROMPT:
-                    updates["negative_prompt"] = ""
+                # Do not carry one backend's built-in negative prompt over.
+                updates["negative_prompt"] = ""
             multiple = descriptor.resolution.multiple
             if (
                 self.width is None
@@ -1625,12 +1623,12 @@ class JobParameters:
             else:
                 updates["workflow"] = self.workflow
         selected_workflow = self.moss_workflow or updates.get("moss_workflow", base.moss_workflow)
-        if selected_backend == "moss_image" and (
+        if sampling_profile is not None and (
             selected_workflow != base.moss_workflow
             or selected_backend != current_backend
-            or moss_profile_changed
+            or profile_changed
         ):
-            profile = moss_profile(selected_model, selected_workflow)
+            profile = sampling_profile(selected_model, selected_workflow)
             updates.update(
                 steps=profile.steps,
                 cfg=profile.cfg,
@@ -1772,12 +1770,17 @@ class JobParameters:
         plan = resolve_execution_plan(cfg)
         denoise = plan.render.denoise
         model = Path(plan.render.foundation.model).expanduser()
+        foundation_descriptor = descriptor_for(plan.render.foundation.backend_id)
         return {
             "seed": cfg.seed,
             "performance_mode": plan.intent.performance,
             "acceleration_mode": plan.render.foundation.acceleration_mode,
             "variation_mode": plan.intent.variation,
-            **({"moss_workflow": cfg.moss_workflow} if plan.render.foundation.backend_id == "moss_image" else {}),
+            **(
+                {"moss_workflow": cfg.moss_workflow}
+                if foundation_descriptor.composer.workflow_param == "moss_workflow"
+                else {}
+            ),
             **({"workflow": cfg.workflow} if cfg.workflow != "standard" else {}),
             "width": width,
             "height": height,
@@ -1790,13 +1793,13 @@ class JobParameters:
             **(
                 {"decode_vae": Path(plan.render.foundation.decode_vae).expanduser().name}
                 if (
-                    "decode_vae" in descriptor_for(plan.render.foundation.backend_id).backend_params
-                    and (plan.render.foundation.backend_id == "krea2" or cfg.decode_vae_name is not None)
+                    "decode_vae" in foundation_descriptor.backend_params
+                    and (foundation_descriptor.records_decode_vae or cfg.decode_vae_name is not None)
                 ) else {}
             ),
             **(
                 {"vae_degrid": cfg.vae_degrid}
-                if "vae_degrid" in descriptor_for(plan.render.foundation.backend_id).backend_params
+                if "vae_degrid" in foundation_descriptor.backend_params
                 else {}
             ),
             "negative_prompt": cfg.negative_prompt,
@@ -2039,7 +2042,7 @@ class JobImageEdit:
         }
 
     def apply(self, cfg: WorkflowConfig, resolve: Callable[[str], os.PathLike]) -> WorkflowConfig:
-        from .backends.registry import descriptor_for
+        from .backends.registry import descriptor_for, get_backend
         from .bundles import backend_for_model
         from PIL import Image, ImageOps
 
@@ -2064,7 +2067,7 @@ class JobImageEdit:
                     if source_image.size != mask_image.size:
                         raise InvalidJobRequest("edit mask dimensions must match the source image")
             source_size: tuple[int, int] | None = None
-            if self.use_source_size and descriptor.family == "qwen_image":
+            if self.use_source_size:
                 with Image.open(source) as source_image:
                     source_size = ImageOps.exif_transpose(source_image).size
         except (InvalidIdentityReference, OSError, ValueError) as exc:
@@ -2080,16 +2083,20 @@ class JobImageEdit:
             "edit_resolution": self.resolution,
             "edit_use_source_size": self.use_source_size,
         }
-        if source_size is not None:
-            from .backends.qwen_image import edit_canvas_dimensions
-
-            updates["width"], updates["height"] = edit_canvas_dimensions(
-                source_size[0], source_size[1], self.resolution
+        canvas = (
+            get_backend(descriptor.backend_id).edit_canvas_dimensions(
+                source_size[0], source_size[1], self.resolution,
             )
+            if source_size is not None
+            else None
+        )
+        if canvas is not None:
+            updates["width"], updates["height"] = canvas
         if self.mode == "remove_background" and descriptor.output_alpha:
             updates["extension"] = "png"
         cfg = replace(cfg, **updates)
-        if descriptor.family == "krea2" and self.mode == "identity":
+        # Only backends that declare the identity edit mode reach this point.
+        if self.mode == "identity":
             cfg = cfg.with_identity_references(source)
             width, height = cfg.resolve_size()
             if width * height > MAX_IDENTITY_PIXELS:

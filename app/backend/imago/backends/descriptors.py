@@ -2,7 +2,11 @@
 
 from dataclasses import replace
 
+from ..moss_profiles import DEFAULT_MOSS_NEGATIVE_PROMPT, MOSS_WORKFLOWS, moss_profile
 from .base import BackendDescriptor, ComposerPolicy, LicensePolicy, RefineDefaults, ResolutionPolicy, WorkflowOption
+
+#: Adapters attached by the model protocol itself, validated as bundle assets.
+BUILTIN_ADAPTER_ROLES = ("protocol", "distillation")
 
 KREA2_DESCRIPTOR = BackendDescriptor(
     backend_id="krea2",
@@ -54,6 +58,8 @@ KREA2_DESCRIPTOR = BackendDescriptor(
     lora_formats=(
         "peft_transformer", "native_diffusion_model", "kohya_lora_unet", "lokr",
     ),
+    records_decode_vae=True,
+    local_finetune_assets="configured",
     license=LicensePolicy(
         license_id="krea-2-community-license",
         commercial_use=True,
@@ -111,6 +117,10 @@ MOSS_IMAGE_DESCRIPTOR = BackendDescriptor(
     render_stages=("conditioning", "sampling", "decode"),
     lora_families=("moss_image",),
     lora_formats=("native_diffusion_model", "peft_transformer", "kohya_lora_unet"),
+    default_negative_prompt=DEFAULT_MOSS_NEGATIVE_PROMPT,
+    sampling_profile=moss_profile,
+    sampling_workflows=MOSS_WORKFLOWS,
+    builtin_adapter_roles=BUILTIN_ADAPTER_ROLES,
     license=LicensePolicy(
         license_id="apache-2.0",
         commercial_use=True,
@@ -137,6 +147,11 @@ MOSS_IMAGE_DMD_DESCRIPTOR = replace(
     required_roles=("dit", "text_encoder", "tokenizer", "vae", "adapter"),
     lora_families=(),
     lora_formats=(),
+    default_negative_prompt="",
+    sampling_profile=None,
+    sampling_workflows=("standard",),
+    # A standalone finetune uses SFT sampling, never an implicit DMD adapter.
+    local_finetunes=False,
 )
 
 Z_IMAGE_DESCRIPTOR = BackendDescriptor(
@@ -182,6 +197,7 @@ Z_IMAGE_DESCRIPTOR = BackendDescriptor(
         commercial_use=True,
         url="https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
     ),
+    builtin_adapter_roles=BUILTIN_ADAPTER_ROLES,
 )
 
 QWEN_IMAGE_DESCRIPTOR = BackendDescriptor(
@@ -234,15 +250,14 @@ QWEN_IMAGE_DESCRIPTOR = BackendDescriptor(
         commercial_use=True,
         url="https://huggingface.co/Comfy-Org/Qwen-Image-2.1",
     ),
+    builtin_adapter_roles=BUILTIN_ADAPTER_ROLES,
 )
 
 def composer_for_model(descriptor: BackendDescriptor, model: str) -> dict:
     policy = descriptor.composer
-    if descriptor.family != "moss_image" or descriptor.variant == "dmd":
+    if descriptor.sampling_profile is None:
         return policy.as_json()
-    from ..moss_profiles import standard_moss_profile
-
-    profile = standard_moss_profile(model)
+    profile = descriptor.sampling_profile(model, "standard")
     hints = {
         "universal": "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
         "official-v2": "MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.",
