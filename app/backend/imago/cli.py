@@ -570,16 +570,7 @@ def _unit_float(value: object, option: str) -> float:
     return number
 
 
-def build_config_parser() -> argparse.ArgumentParser:
-    """Build the internal parser that defines TOML settings and defaults."""
-    p = argparse.ArgumentParser(
-        prog="imago",
-        add_help=False,
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-    )
-    d = WorkflowConfig()
-
-    g = p.add_argument_group("pipeline profile")
+def _add_pipeline_profile_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--config-schema", type=int, default=d.config_schema,
                    help="configuration schema version; must be 3")
     g.add_argument("--pipeline-profile", default=d.pipeline_profile,
@@ -594,7 +585,8 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--identity-edit", action="store_true",
                    help="enable the Identity Edit layer; requires edit-subject-image")
 
-    g = p.add_argument_group("input mode")
+
+def _add_input_mode_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--prompt-mode", default="source",
                    help="Select source or theme mode; ignored by CLI --prompt")
     g.add_argument("--sources", default=None, metavar="PATHS",
@@ -614,7 +606,8 @@ def build_config_parser() -> argparse.ArgumentParser:
         help="weighted concepts for negative conditioning",
     )
 
-    g = p.add_argument_group("idle generation")
+
+def _add_idle_generation_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument(
         "--idle-generation",
         action="store_true",
@@ -627,7 +620,8 @@ def build_config_parser() -> argparse.ArgumentParser:
         help="integer seed or 'random' for the reproducible wildcard prompt sequence",
     )
 
-    g = p.add_argument_group("resolution")
+
+def _add_resolution_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--aspect-ratio", default=d.aspect_ratio,
                    help="1:1, 2:3, 3:2, 3:4, 4:3, 9:16, 16:9, or 21:9")
     g.add_argument("--megapixels", type=float, default=d.megapixels,
@@ -641,7 +635,8 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--batch-size", type=int, default=d.batch_size,
                    help="number of independent images generated for each prompt")
 
-    g = p.add_argument_group("sampling")
+
+def _add_sampling_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--seed", type=_seed_argument, default="random",
                    help="integer seed or 'random' (chosen once at startup)")
     g.add_argument(
@@ -681,7 +676,8 @@ def build_config_parser() -> argparse.ArgumentParser:
                    choices=sorted({name for backend in registered_descriptors() for name in backend.schedulers}),
                    help="base scheduler: beta, normal, sgm_uniform, simple, or moss (MOSS only)")
 
-    g = p.add_argument_group("conditioning enhancers")
+
+def _add_conditioning_enhancers_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--seed-variance-strength", type=float,
                    default=d.seed_variance_strength,
                    help="conditioning-noise strength as a multiple of its measured standard "
@@ -723,7 +719,8 @@ def build_config_parser() -> argparse.ArgumentParser:
         help="number of initial sampling steps that evaluate negative conditioning",
     )
 
-    g = p.add_argument_group("Identity edit")
+
+def _add_identity_edit_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument(
         "--edit-subject-image",
         default=d.edit_subject_image,
@@ -765,7 +762,8 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--edit-prompt-prefix", default=d.edit_prompt_prefix,
                    help="text prepended once to prompts while edit mode is enabled")
 
-    g = p.add_argument_group("visual relay")
+
+def _add_visual_relay_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument(
         "--visual-relay-mode",
         default=d.visual_relay_mode,
@@ -824,7 +822,8 @@ def build_config_parser() -> argparse.ArgumentParser:
         help="fidelity-mode attention multiplier for the clean source latent",
     )
 
-    g = p.add_argument_group("models")
+
+def _add_models_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--model-root", default=d.model_root,
                    help="absolute root containing diffusion_models, text_encoders, "
                         "vae, loras, upscale_models, and SEEDVR2")
@@ -872,7 +871,8 @@ def build_config_parser() -> argparse.ArgumentParser:
                    default=d.upscale_model_name,
                    help="model under model-root/upscale_models used by tiled redraw")
 
-    g = p.add_argument_group("Tiled redraw")
+
+def _add_tiled_redraw_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--tiled-redraw-upscale-by", type=float, default=d.tiled_redraw_upscale_by,
                    help="tiled redraw output scale relative to the base image")
     g.add_argument("--tiled-redraw-seed", type=_seed_argument, default="random",
@@ -894,7 +894,8 @@ def build_config_parser() -> argparse.ArgumentParser:
         help="tile traversal order; disabled performs only the initial whole-image upscale",
     )
 
-    g = p.add_argument_group("ColorMatch")
+
+def _add_colormatch_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--no-color-match", dest="run_color_match", action="store_false",
                    default=d.run_color_match,
                    help="skip the standalone ColorMatch stage")
@@ -905,7 +906,8 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--color-match-strength", type=float, default=d.color_match_strength,
                    help="transfer strength from 0 (off) to 1 (full)")
 
-    g = p.add_argument_group("SeedVR2")
+
+def _add_seedvr2_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--seedvr2-resolution", type=int, default=d.seedvr2.resolution,
                    help="target short-edge pixels; aspect ratio is preserved")
     g.add_argument("--seedvr2-max-resolution", type=int, default=d.seedvr2.max_resolution,
@@ -926,7 +928,8 @@ def build_config_parser() -> argparse.ArgumentParser:
                    default=d.seedvr2.degrid,
                    help="suppress residual 2px Nyquist micro-grid on SeedVR2 / spatial upscaler outputs")
 
-    g = p.add_argument_group("Upscale blend")
+
+def _add_upscale_blend_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--no-blend", dest="run_blend", action="store_false",
                    default=d.run_blend,
                    help="skip the separate model-upscale/Lanczos/blend stage")
@@ -942,7 +945,8 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--blend-mode", default=d.blend_mode, choices=blend.MODES,
                    help="normal, multiply, screen, overlay, soft_light, or difference")
 
-    g = p.add_argument_group("Model upscale and DLSS 5")
+
+def _add_model_upscale_and_dlss_5_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--run-model-upscale", action="store_true",
                    default=d.run_model_upscale,
                    help="direct model upscale without diffusion redraw or SeedVR2")
@@ -971,7 +975,8 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--dlss5-seed", default=d.dlss5_seed,
                    help="DLSS5NR uint32 seed; 'generation' follows the generation seed")
 
-    g = p.add_argument_group("output")
+
+def _add_output_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument(
         "--final-cleanup",
         dest="run_final_cleanup",
@@ -1040,7 +1045,8 @@ def build_config_parser() -> argparse.ArgumentParser:
     g.add_argument("--no-save", dest="save", action="store_false",
                    help="do not write files; incompatible with resumable batch/service mode")
 
-    g = p.add_argument_group("HTTP service")
+
+def _add_http_service_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--service-mode", action="store_true",
                    help="serve the loopback monitoring and image-management API")
     g.add_argument("--api-host", default=d.api_host,
@@ -1072,7 +1078,8 @@ def build_config_parser() -> argparse.ArgumentParser:
         help=argparse.SUPPRESS,
     )
 
-    g = p.add_argument_group("anatomy review")
+
+def _add_anatomy_review_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--anatomy-review", action="store_true",
                    help="review the base render with the vision model and "
                         "retry or abort when anatomy is clearly broken")
@@ -1099,7 +1106,8 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="skip the multi-view vote that catches a head grossly "
                         "mismatched to its body")
 
-    g = p.add_argument_group("stages / runtime")
+
+def _add_stages_runtime_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--no-tiled-redraw", dest="run_tiled_redraw", action="store_false",
                    default=d.run_tiled_redraw,
                    help="skip tiled redraw")
@@ -1118,6 +1126,44 @@ def build_config_parser() -> argparse.ArgumentParser:
                    help="optional rotating log file (10 MiB, five backups)")
     g.add_argument("--verbose", "-v", action="store_true",
                    help="enable DEBUG logging, overriding log-level")
+
+
+# Settings sections in the order --help, the generated TOML template, and
+# the effective-config report list them.
+_CONFIG_OPTION_GROUPS: tuple[
+    tuple[str, Callable[[argparse._ArgumentGroup, WorkflowConfig], None]], ...
+] = (
+    ("pipeline profile", _add_pipeline_profile_options),
+    ("input mode", _add_input_mode_options),
+    ("idle generation", _add_idle_generation_options),
+    ("resolution", _add_resolution_options),
+    ("sampling", _add_sampling_options),
+    ("conditioning enhancers", _add_conditioning_enhancers_options),
+    ("Identity edit", _add_identity_edit_options),
+    ("visual relay", _add_visual_relay_options),
+    ("models", _add_models_options),
+    ("Tiled redraw", _add_tiled_redraw_options),
+    ("ColorMatch", _add_colormatch_options),
+    ("SeedVR2", _add_seedvr2_options),
+    ("Upscale blend", _add_upscale_blend_options),
+    ("Model upscale and DLSS 5", _add_model_upscale_and_dlss_5_options),
+    ("output", _add_output_options),
+    ("HTTP service", _add_http_service_options),
+    ("anatomy review", _add_anatomy_review_options),
+    ("stages / runtime", _add_stages_runtime_options),
+)
+
+
+def build_config_parser() -> argparse.ArgumentParser:
+    """Build the internal parser that defines TOML settings and defaults."""
+    p = argparse.ArgumentParser(
+        prog="imago",
+        add_help=False,
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    d = WorkflowConfig()
+    for title, add_options in _CONFIG_OPTION_GROUPS:
+        add_options(p.add_argument_group(title), d)
     return p
 
 
@@ -2653,150 +2699,380 @@ def _reset_status(
     return 0
 
 
+def _run_backup_command(args: argparse.Namespace) -> int:
+    """Create or restore a backup of the config, state, and media roots."""
+    from .backup import create_backup, restore_backup
+    if not args.config:
+        raise SystemExit("backup operations require --config FILE")
+    if args.restore_backup and (
+        not Path(args.config).exists()
+        or getattr(args, "_restore_config_unreadable", False)
+    ):
+        manifest = json.loads((Path(args.restore_backup) / "manifest.json").read_text(encoding="utf-8"))
+        state = manifest["state"]
+        roots = manifest.get("roots", {})
+    else:
+        cfg = config_from_args(args)
+        state = cfg.state_dir
+        roots = {"source": cfg.output_dir, "job": cfg.job_output_dir, "idle": args.idle_output_dir}
+    if args.backup:
+        print(json.dumps(create_backup(args.config, state, roots, args.backup), ensure_ascii=False, indent=2))
+    else:
+        with batch.OutputLock(state):
+            print(json.dumps(restore_backup(args.restore_backup, args.config, state, roots), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _print_profiles() -> int:
+    for name in profile_names():
+        profile = get_profile(name)
+        default = " (default)" if name == DEFAULT_PROFILE else ""
+        print(f"{name}@{profile.revision}{default}: {profile.description}")
+    return 0
+
+
+def _print_profile(name: str) -> int:
+    try:
+        profile = get_profile(name)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    print(
+        json.dumps(
+            {
+                "name": profile.name,
+                "revision": profile.revision,
+                "description": profile.description,
+                "settings": resolve_profile(
+                    profile.name,
+                    profile.revision,
+                ),
+                "identity_edit_layer": identity_edit_values(),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _run_profile_update(args: argparse.Namespace, identity_update: bool) -> int:
+    """Apply or upgrade a packaged pipeline profile (and the Identity Edit
+    layer) in the config file, restoring it if the merged result is invalid."""
+    if not args.config:
+        raise SystemExit("profile updates require --config FILE")
+    profile_name = args.apply_profile
+    configured_profile = None
+    configured_revision = None
+    if args.upgrade_profile or identity_update and not args.apply_profile:
+        configured = load_config(
+            args.config,
+            config_options(build_config_parser()),
+        )
+        profile_name = configured.get("pipeline_profile")
+        configured_profile = profile_name
+        configured_revision = configured.get("profile_revision")
+        if args.upgrade_profile and not profile_name:
+            raise SystemExit(
+                "--upgrade-profile requires a config that already selects a profile"
+            )
+    profile_name = profile_name or DEFAULT_PROFILE
+    revision = (
+        latest_revision(profile_name)
+        if args.apply_profile or args.upgrade_profile
+        else configured_revision
+    )
+    if args.upgrade_profile:
+        if (
+            configured_profile == profile_name
+            and configured_revision == revision
+        ):
+            print(f"{profile_name}@{revision} is already the latest revision")
+            if not identity_update:
+                return 0
+        else:
+            current = resolve_profile(
+                configured_profile,
+                configured_revision,
+            )
+            target = resolve_profile(
+                profile_name,
+                revision,
+            )
+            print(
+                f"upgrading {configured_profile}@{configured_revision} "
+                f"to {profile_name}@{revision}:"
+            )
+            for key in sorted(current.keys() | target.keys()):
+                before = current.get(key)
+                after = target.get(key)
+                if before != after:
+                    print(
+                        f"  {key}: "
+                        f"{json.dumps(before, ensure_ascii=False)} -> "
+                        f"{json.dumps(after, ensure_ascii=False)}"
+                    )
+    result = apply_pipeline_profile(
+        args.config,
+        config_options(build_config_parser()),
+        profile_name=profile_name,
+        revision=revision,
+        identity_reference=args.identity_reference,
+        enable_identity_edit=args.enable_identity_edit,
+        disable_identity_edit=args.disable_identity_edit,
+        keep_overrides=(
+            args.keep_pipeline_overrides
+            or bool(args.upgrade_profile)
+            or identity_update and not args.apply_profile
+        ),
+    )
+    # Validate the merged value types and cross-setting invariants before
+    # reporting success. Filesystem/model preflight remains a service concern.
+    try:
+        merged = parse_args(["--config", str(result.path)])
+        config_from_args(merged)
+    except (SystemExit, ValueError):
+        shutil.copy2(result.backup, result.path)
+        raise
+    print(
+        f"applied {result.profile}@{result.revision} "
+        f"(identity-edit={'on' if result.identity_edit else 'off'}) "
+        f"to {result.path}"
+    )
+    print(f"backup: {result.backup}")
+    if result.removed_pipeline_keys:
+        print(
+            "  replaced pipeline keys: "
+            + ", ".join(result.removed_pipeline_keys)
+        )
+    return 0
+
+
+def _install_shutdown_handlers(
+    stack: ExitStack,
+    stop_event: threading.Event,
+) -> None:
+    """The first SIGINT/SIGTERM requests a graceful stop; a second interrupts.
+    The previous handlers are restored when ``stack`` closes."""
+    def request_shutdown(
+        _signum: int,
+        _frame: object,
+    ) -> None:
+        if stop_event.is_set():
+            raise KeyboardInterrupt
+        stop_event.set()
+
+    for shutdown_signal in (signal.SIGINT, signal.SIGTERM):
+        previous = signal.signal(shutdown_signal, request_shutdown)
+        stack.callback(signal.signal, shutdown_signal, previous)
+
+
+def _open_startup_recipes(
+    args: argparse.Namespace,
+    cfg: WorkflowConfig,
+    mode: str,
+) -> tuple[RecipeStore, WorkflowConfig]:
+    """Open the recipe store and resolve the startup configuration through
+    the default recipe, pruning generation settings it now owns."""
+    recipes = RecipeStore(
+        cfg.state_dir,
+        default_recipe_id=cfg.default_recipe_id,
+        initial_config=cfg,
+    )
+    try:
+        recipes.initialize(
+            cfg,
+            cfg.default_recipe_id,
+            bootstrap_seed=args.seed,
+        )
+        cfg = recipes.resolve_default(
+            cfg,
+            prompt=cfg.prompt if mode == "prompt" else None,
+        )
+        prune_recipe_generation_settings(
+            args.config,
+            config_options(build_config_parser()),
+            cfg.default_recipe_id,
+        )
+    except (InvalidRecipeRequest, OSError, ValueError) as exc:
+        raise SystemExit(
+            f"startup recipe unavailable: {exc}"
+        ) from exc
+    return recipes, cfg
+
+
+def _open_service_queues(
+    stack: ExitStack,
+    cfg: WorkflowConfig,
+    runtime: RuntimeStatus,
+    idle_scheduler: IdleJobScheduler | None,
+) -> tuple[jobs.SubmittedJobQueue, jobs.IdleJobQueue]:
+    """Open the persistent job queues, requeueing work a previous process
+    left running."""
+    submitted_jobs = stack.enter_context(
+        jobs.SubmittedJobQueue(cfg.state_dir)
+    )
+    recovered = submitted_jobs.recover_running()
+    if recovered:
+        logger.warning(
+            "requeued %d interrupted submitted job(s)",
+            recovered,
+        )
+    idle_queue = stack.enter_context(
+        jobs.IdleJobQueue(cfg.state_dir)
+    )
+    recovered_idle = idle_queue.recover_running()
+    if recovered_idle:
+        logger.warning(
+            "requeued %d interrupted idle job(s)",
+            recovered_idle,
+        )
+    if idle_scheduler is not None:
+        idle_scheduler.adopt_existing(idle_queue)
+        _update_idle_status(idle_queue, runtime)
+    return submitted_jobs, idle_queue
+
+
+def _start_service_endpoints(
+    stack: ExitStack,
+    args: argparse.Namespace,
+    cfg: WorkflowConfig,
+    runtime: RuntimeStatus,
+    submitted_jobs: jobs.SubmittedJobQueue,
+    recipes: RecipeStore | None,
+    idle_output_dir: str,
+    stop_event: threading.Event,
+) -> None:
+    """Serve the HTTP API and, when enabled, the MCP endpoint."""
+    stack.enter_context(
+        HttpApiServer(
+            cfg.api_host,
+            cfg.api_port,
+            ImageCatalog(
+                cfg.output_dir,
+                cfg.state_dir,
+                cfg.job_output_dir,
+                idle_output_dir,
+            ),
+            runtime,
+            submitted_jobs,
+            cfg,
+            labels=LabelStore(cfg.state_dir),
+            image_describer=lambda data, content_type: describe_image(
+                _generation_config_snapshot(cfg),
+                data,
+                content_type,
+            ),
+            recipes=recipes,
+            config_path=args.config,
+            config_valid=config_options(build_config_parser()),
+        )
+    )
+    if cfg.mcp_enabled:
+        stack.enter_context(
+            McpHttpServer(
+                cfg.mcp_host,
+                cfg.mcp_port,
+                api_base_url=loopback_http_url(
+                    cfg.api_host,
+                    cfg.api_port,
+                ),
+                failure_callback=stop_event.set,
+            )
+        )
+
+
+def _await_service_start(
+    stack: ExitStack,
+    cfg: WorkflowConfig,
+    runtime: RuntimeStatus,
+    submitted_jobs: jobs.SubmittedJobQueue,
+    idle_queue: jobs.IdleJobQueue,
+    idle_scheduler: IdleJobScheduler | None,
+    idle_output_dir: str,
+    stop_event: threading.Event,
+) -> bool:
+    """Wait until models can render and the deployment lets this release
+    start; ``False`` when a shutdown was requested first."""
+    runtime.output_writer = stack.enter_context(OutputWriter())
+    journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
+    if (
+        journal
+        and deployment_transaction_abandoned(Path(journal))
+    ):
+        raise OSError(
+            f"deployment transaction requires recovery: {journal}"
+        )
+    if not _await_render_readiness(cfg, runtime, stop_event, idle_output_dir):
+        return False
+    _wait_for_deployment_start(stop_event)
+    _migrate_legacy_idle_jobs(submitted_jobs, idle_queue)
+    if idle_scheduler is not None:
+        _update_idle_status(idle_queue, runtime)
+    return True
+
+
+def _log_startup(cfg: WorkflowConfig) -> None:
+    from .backup import storage_status
+    for storage in storage_status([cfg.output_dir, cfg.job_output_dir]):
+        if storage["level"] != "ok":
+            logger.warning("disk space %s: %.1f GiB free on %s", storage["level"], storage["free"] / 1024**3, storage["path"])
+    logger.info(
+        "starting device=%s batch-size=%d model-root=%s "
+        "state-dir=%s media-dir/source=%s",
+        cfg.device,
+        cfg.batch_size,
+        cfg.model_root,
+        cfg.state_dir,
+        cfg.output_dir if cfg.save else "(saving disabled)",
+    )
+
+
+def _show_effective_config(args: argparse.Namespace) -> int:
+    """Print the merged configuration after the checks a run would apply."""
+    cfg = config_from_args(args)
+    validation_args = argparse.Namespace(**vars(args))
+    validation_mode = _resolve_input_mode(validation_args)
+    _idle_prompt_seed_from_args(validation_args, validation_mode)
+    _idle_output_dir_from_args(validation_args, cfg)
+    print(render_effective_config(args, build_config_parser()), end="")
+    return 0
+
+
+def _check_run_mode(
+    args: argparse.Namespace,
+    cfg: WorkflowConfig,
+    mode: str,
+) -> None:
+    if not args.reset_status and mode == "source" and not cfg.save:
+        raise SystemExit("batch mode requires saving so completed lines can be resumed safely")
+    if not args.reset_status and mode == "theme" and not cfg.save:
+        raise SystemExit("theme mode requires saving so generation can resume safely")
+    if (
+        cfg.service_mode
+        and not args.reset_status
+        and mode == "source"
+        and args.reconcile_interval == 0
+    ):
+        raise SystemExit(
+            "service-mode source processing requires reconcile-interval greater than zero"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.backup or args.restore_backup:
-        from .backup import create_backup, restore_backup
-        if not args.config:
-            raise SystemExit("backup operations require --config FILE")
-        if args.restore_backup and (
-            not Path(args.config).exists()
-            or getattr(args, "_restore_config_unreadable", False)
-        ):
-            manifest = json.loads((Path(args.restore_backup) / "manifest.json").read_text(encoding="utf-8"))
-            state = manifest["state"]
-            roots = manifest.get("roots", {})
-        else:
-            cfg = config_from_args(args)
-            state = cfg.state_dir
-            roots = {"source": cfg.output_dir, "job": cfg.job_output_dir, "idle": args.idle_output_dir}
-        if args.backup:
-            print(json.dumps(create_backup(args.config, state, roots, args.backup), ensure_ascii=False, indent=2))
-        else:
-            with batch.OutputLock(state):
-                print(json.dumps(restore_backup(args.restore_backup, args.config, state, roots), ensure_ascii=False, indent=2))
-        return 0
+        return _run_backup_command(args)
     if args.list_profiles:
-        for name in profile_names():
-            profile = get_profile(name)
-            default = " (default)" if name == DEFAULT_PROFILE else ""
-            print(f"{name}@{profile.revision}{default}: {profile.description}")
-        return 0
+        return _print_profiles()
     if args.show_profile:
-        try:
-            profile = get_profile(args.show_profile)
-        except ValueError as exc:
-            raise SystemExit(str(exc)) from exc
-        print(
-            json.dumps(
-                {
-                    "name": profile.name,
-                    "revision": profile.revision,
-                    "description": profile.description,
-                    "settings": resolve_profile(
-                        profile.name,
-                        profile.revision,
-                    ),
-                    "identity_edit_layer": identity_edit_values(),
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-        return 0
+        return _print_profile(args.show_profile)
     identity_update = bool(
         args.identity_reference
         or args.enable_identity_edit
         or args.disable_identity_edit
     )
     if args.apply_profile or args.upgrade_profile or identity_update:
-        if not args.config:
-            raise SystemExit("profile updates require --config FILE")
-        profile_name = args.apply_profile
-        configured_profile = None
-        configured_revision = None
-        if args.upgrade_profile or identity_update and not args.apply_profile:
-            configured = load_config(
-                args.config,
-                config_options(build_config_parser()),
-            )
-            profile_name = configured.get("pipeline_profile")
-            configured_profile = profile_name
-            configured_revision = configured.get("profile_revision")
-            if args.upgrade_profile and not profile_name:
-                raise SystemExit(
-                    "--upgrade-profile requires a config that already selects a profile"
-                )
-        profile_name = profile_name or DEFAULT_PROFILE
-        revision = (
-            latest_revision(profile_name)
-            if args.apply_profile or args.upgrade_profile
-            else configured_revision
-        )
-        if args.upgrade_profile:
-            if (
-                configured_profile == profile_name
-                and configured_revision == revision
-            ):
-                print(f"{profile_name}@{revision} is already the latest revision")
-                if not identity_update:
-                    return 0
-            else:
-                current = resolve_profile(
-                    configured_profile,
-                    configured_revision,
-                )
-                target = resolve_profile(
-                    profile_name,
-                    revision,
-                )
-                print(
-                    f"upgrading {configured_profile}@{configured_revision} "
-                    f"to {profile_name}@{revision}:"
-                )
-                for key in sorted(current.keys() | target.keys()):
-                    before = current.get(key)
-                    after = target.get(key)
-                    if before != after:
-                        print(
-                            f"  {key}: "
-                            f"{json.dumps(before, ensure_ascii=False)} -> "
-                            f"{json.dumps(after, ensure_ascii=False)}"
-                        )
-        result = apply_pipeline_profile(
-            args.config,
-            config_options(build_config_parser()),
-            profile_name=profile_name,
-            revision=revision,
-            identity_reference=args.identity_reference,
-            enable_identity_edit=args.enable_identity_edit,
-            disable_identity_edit=args.disable_identity_edit,
-            keep_overrides=(
-                args.keep_pipeline_overrides
-                or bool(args.upgrade_profile)
-                or identity_update and not args.apply_profile
-            ),
-        )
-        # Validate the merged value types and cross-setting invariants before
-        # reporting success. Filesystem/model preflight remains a service concern.
-        try:
-            merged = parse_args(["--config", str(result.path)])
-            config_from_args(merged)
-        except (SystemExit, ValueError):
-            shutil.copy2(result.backup, result.path)
-            raise
-        print(
-            f"applied {result.profile}@{result.revision} "
-            f"(identity-edit={'on' if result.identity_edit else 'off'}) "
-            f"to {result.path}"
-        )
-        print(f"backup: {result.backup}")
-        if result.removed_pipeline_keys:
-            print(
-                "  replaced pipeline keys: "
-                + ", ".join(result.removed_pipeline_keys)
-            )
-        return 0
+        return _run_profile_update(args, identity_update)
     if args.keep_pipeline_overrides:
         raise SystemExit(
             "--keep-pipeline-overrides requires a profile update"
@@ -2812,13 +3088,7 @@ def main(argv: list[str] | None = None) -> int:
             "generation requires --config FILE; create one with --generate-config"
         )
     if args.show_effective_config:
-        cfg = config_from_args(args)
-        validation_args = argparse.Namespace(**vars(args))
-        validation_mode = _resolve_input_mode(validation_args)
-        _idle_prompt_seed_from_args(validation_args, validation_mode)
-        _idle_output_dir_from_args(validation_args, cfg)
-        print(render_effective_config(args, build_config_parser()), end="")
-        return 0
+        return _show_effective_config(args)
     _configure_logging(args.log_level, args.verbose, args.log_file)
     mode = _resolve_input_mode(args)
     source_spec = _source_spec(args) if mode == "source" else None
@@ -2830,20 +3100,7 @@ def main(argv: list[str] | None = None) -> int:
         idle_output_dir,
     )
     recipes: RecipeStore | None = None
-    if not args.reset_status and mode == "source" and not cfg.save:
-        raise SystemExit("batch mode requires saving so completed lines can be resumed safely")
-    if not args.reset_status and mode == "theme" and not cfg.save:
-        raise SystemExit("theme mode requires saving so generation can resume safely")
-    if (
-        cfg.service_mode
-        and not args.reset_status
-        and mode == "source"
-        and args.reconcile_interval == 0
-    ):
-        raise SystemExit(
-            "service-mode source processing requires reconcile-interval greater than zero"
-        )
-
+    _check_run_mode(args, cfg, mode)
     lock = (
         batch.OutputLock(cfg.state_dir)
         if cfg.save or args.reset_status
@@ -2858,43 +3115,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with ExitStack() as stack:
             if runtime is not None:
-                def request_shutdown(
-                    _signum: int,
-                    _frame: object,
-                ) -> None:
-                    if stop_event.is_set():
-                        raise KeyboardInterrupt
-                    stop_event.set()
-
-                for shutdown_signal in (signal.SIGINT, signal.SIGTERM):
-                    previous = signal.signal(shutdown_signal, request_shutdown)
-                    stack.callback(signal.signal, shutdown_signal, previous)
+                _install_shutdown_handlers(stack, stop_event)
             stack.enter_context(lock)
             if not args.reset_status:
-                recipes = RecipeStore(
-                    cfg.state_dir,
-                    default_recipe_id=cfg.default_recipe_id,
-                    initial_config=cfg,
-                )
-                try:
-                    recipes.initialize(
-                        cfg,
-                        cfg.default_recipe_id,
-                        bootstrap_seed=args.seed,
-                    )
-                    cfg = recipes.resolve_default(
-                        cfg,
-                        prompt=cfg.prompt if mode == "prompt" else None,
-                    )
-                    prune_recipe_generation_settings(
-                        args.config,
-                        config_options(build_config_parser()),
-                        cfg.default_recipe_id,
-                    )
-                except (InvalidRecipeRequest, OSError, ValueError) as exc:
-                    raise SystemExit(
-                        f"startup recipe unavailable: {exc}"
-                    ) from exc
+                recipes, cfg = _open_startup_recipes(args, cfg, mode)
             prepared_source_queue: batch.SourceQueue | None = None
             if runtime is not None and mode == "source":
                 if source_spec is None:
@@ -2914,95 +3138,35 @@ def main(argv: list[str] | None = None) -> int:
             submitted_jobs: jobs.SubmittedJobQueue | None = None
             idle_queue: jobs.IdleJobQueue | None = None
             if runtime is not None:
-                submitted_jobs = stack.enter_context(
-                    jobs.SubmittedJobQueue(cfg.state_dir)
+                submitted_jobs, idle_queue = _open_service_queues(
+                    stack,
+                    cfg,
+                    runtime,
+                    idle_scheduler,
                 )
-                recovered = submitted_jobs.recover_running()
-                if recovered:
-                    logger.warning(
-                        "requeued %d interrupted submitted job(s)",
-                        recovered,
-                    )
-                idle_queue = stack.enter_context(
-                    jobs.IdleJobQueue(cfg.state_dir)
+                _start_service_endpoints(
+                    stack,
+                    args,
+                    cfg,
+                    runtime,
+                    submitted_jobs,
+                    recipes,
+                    idle_output_dir,
+                    stop_event,
                 )
-                recovered_idle = idle_queue.recover_running()
-                if recovered_idle:
-                    logger.warning(
-                        "requeued %d interrupted idle job(s)",
-                        recovered_idle,
-                    )
-                if idle_scheduler is not None:
-                    idle_scheduler.adopt_existing(idle_queue)
-                    _update_idle_status(idle_queue, runtime)
-                stack.enter_context(
-                    HttpApiServer(
-                        cfg.api_host,
-                        cfg.api_port,
-                        ImageCatalog(
-                            cfg.output_dir,
-                            cfg.state_dir,
-                            cfg.job_output_dir,
-                            idle_output_dir,
-                        ),
-                        runtime,
-                        submitted_jobs,
-                        cfg,
-                        labels=LabelStore(cfg.state_dir),
-                        image_describer=lambda data, content_type: describe_image(
-                            _generation_config_snapshot(cfg),
-                            data,
-                            content_type,
-                        ),
-                        recipes=recipes,
-                        config_path=args.config,
-                        config_valid=config_options(build_config_parser()),
-                    )
-                )
-                if cfg.mcp_enabled:
-                    stack.enter_context(
-                        McpHttpServer(
-                            cfg.mcp_host,
-                            cfg.mcp_port,
-                            api_base_url=loopback_http_url(
-                                cfg.api_host,
-                                cfg.api_port,
-                            ),
-                            failure_callback=stop_event.set,
-                        )
-                    )
-            if runtime is not None:
-                runtime.output_writer = stack.enter_context(OutputWriter())
-                journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
-                if (
-                    journal
-                    and deployment_transaction_abandoned(Path(journal))
+                if not _await_service_start(
+                    stack,
+                    cfg,
+                    runtime,
+                    submitted_jobs,
+                    idle_queue,
+                    idle_scheduler,
+                    idle_output_dir,
+                    stop_event,
                 ):
-                    raise OSError(
-                        f"deployment transaction requires recovery: {journal}"
-                    )
-                if not _await_render_readiness(cfg, runtime, stop_event, idle_output_dir):
                     runtime.stopping()
                     return 130
-                _wait_for_deployment_start(stop_event)
-                if submitted_jobs is None or idle_queue is None:
-                    raise RuntimeError("service mode requires persistent queues")
-                _migrate_legacy_idle_jobs(submitted_jobs, idle_queue)
-                if idle_scheduler is not None:
-                    _update_idle_status(idle_queue, runtime)
-            from .backup import storage_status
-            for storage in storage_status([cfg.output_dir, cfg.job_output_dir]):
-                if storage["level"] != "ok":
-                    logger.warning("disk space %s: %.1f GiB free on %s", storage["level"], storage["free"] / 1024**3, storage["path"])
-            logger.info(
-                "starting device=%s batch-size=%d model-root=%s "
-                "state-dir=%s media-dir/source=%s",
-                cfg.device,
-                cfg.batch_size,
-                cfg.model_root,
-                cfg.state_dir,
-                cfg.output_dir if cfg.save else "(saving disabled)",
-            )
+            _log_startup(cfg)
             if args.reset_status:
                 return _reset_status(cfg, mode, args, source_spec)
             if mode == "prompt":
