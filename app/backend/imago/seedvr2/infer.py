@@ -152,29 +152,35 @@ VAE_TILE_WORKING_BYTES = 6 * 1024**3
 VAE_TILE_REFERENCE_PIXELS = 1088 * 1088
 #: Headroom left for allocator fragmentation and concurrent stages.
 VAE_TILE_RESERVE_BYTES = 4 * 1024**3
-#: Largest tile batch measured to help; bigger batches only add memory.
-VAE_MAX_TILE_BATCH = 4
+#: Largest tile batch measured to help. Hopper gains from 4 tiles (H100 4K
+#: SeedVR2 7.98 s -> 7.77 s live); Ampere loses 4-6% and nears its 80 GB
+#: limit, so A100s keep 2.
+VAE_MAX_TILE_BATCH_HOPPER = 4
+VAE_MAX_TILE_BATCH = 2
 
 
 def adaptive_tile_batch_size(device: torch.device, tile_size: Tuple[int, int]) -> int:
-    """Largest power-of-two tile batch that fits in currently free VRAM.
+    """Largest power-of-two tile batch that fits in free VRAM for this GPU.
 
     Free memory, not total memory, decides: an 80 GB A100 holding the base
-    DiT may have less room than the same card running SeedVR2 alone.
+    DiT may have less room than the same card running SeedVR2 alone. The
+    architecture caps the batch because the speed benefit is Hopper-only.
     """
     if device.type != "cuda" or not torch.cuda.is_available():
         return 1
     try:
         free, _total = torch.cuda.mem_get_info(device)
         free += torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
+        capability = torch.cuda.get_device_capability(device)
     except (AssertionError, RuntimeError):
         return 1
+    max_batch = VAE_MAX_TILE_BATCH_HOPPER if capability >= (9, 0) else VAE_MAX_TILE_BATCH
     per_tile = VAE_TILE_WORKING_BYTES * max(
         1.0, tile_size[0] * tile_size[1] / VAE_TILE_REFERENCE_PIXELS,
     )
     batch = 1
     while (
-        batch * 2 <= VAE_MAX_TILE_BATCH
+        batch * 2 <= max_batch
         and batch * 2 * per_tile + VAE_TILE_RESERVE_BYTES <= free
     ):
         batch *= 2

@@ -168,11 +168,15 @@ baselines.
 - Batching 4 tiles per VAE call instead of 2 cuts the stage to `7.56 s`
   (`−4.3%`) with output parity at the run-to-run noise floor (`59.8 dB`), but
   raises peak memory from `30.7` to `41.8 GiB` (~`5.6 GiB` per 1088² tile).
-- The tile batch is therefore sized at each encode/decode from **free** VRAM
-  (`adaptive_tile_batch_size`: 4/2/1 tiles, `4 GiB` reserve), not total VRAM:
-  an A100 that also holds the base DiT falls back to fewer tiles
-  automatically. A CUDA OOM halves the batch and retries, which gives
-  identical results. `vae_tile_batch_size` still pins a fixed value.
+- **Hopper only:** in production the 4-tile batch made A100 80GB SeedVR2
+  `4–6%` slower (e.g. `7.50 → 7.80 s`, `8.20 → 8.70 s`) and one A100 hit a
+  decode OOM, while H100s improved (`7.98 → 7.77 s` live). A100s therefore
+  keep 2 tiles.
+- The tile batch is sized at each encode/decode from **free** VRAM
+  (`adaptive_tile_batch_size`: up to 4 tiles on SM90+, 2 on Ampere, `4 GiB`
+  reserve), not total VRAM, so a crowded GPU falls back to fewer tiles. A CUDA
+  OOM halves the batch and retries, which gives identical results.
+  `vae_tile_batch_size` still pins a fixed value.
 
 ---
 
