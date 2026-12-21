@@ -7,7 +7,10 @@ import type { ComposerOptions, LoraSelection } from "../../../types/api";
 import { initialLoraTriggers, styleOptionHint } from "../conditioning/triggers";
 import type { StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
-import { StudioField as Field, studioControlDescription as controlDescription } from "./StudioField";
+import {
+  StudioField as Field,
+  studioControlDescription as controlDescription,
+} from "./StudioField";
 
 import type { LocalizedLoraItem } from "../conditioning/catalog";
 import type { Locale } from "../../../i18n";

@@ -1,11 +1,19 @@
 import { Select } from "../../../components/Select";
 import { SettingsSection } from "../../../components/SettingsSection";
 import type { GenerationField, GenerationFormValues } from "../../../lib/generation";
-import type { ComposerOptions, EnhancementSettings, SizePresetOption, StudioWorkflowDefinition } from "../../../types/api";
+import type {
+  ComposerOptions,
+  EnhancementSettings,
+  SizePresetOption,
+  StudioWorkflowDefinition,
+} from "../../../types/api";
 import type { StudioSettingsGroup } from "../domain/sections";
 import type { ComposerTextParams } from "../text";
 import { PipelineControls } from "./PipelineControls";
-import { StudioField as Field, studioControlDescription as controlDescription } from "./StudioField";
+import {
+  StudioField as Field,
+  studioControlDescription as controlDescription,
+} from "./StudioField";
 
 interface UpscaleSettingsProps {
   /** DOM id of the section; StudioSettingsOrder groups sections by it. */

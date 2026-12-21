@@ -17,7 +17,11 @@ import type {
   ModelBackend,
   MossWorkflow,
 } from "../../types/api";
-import { DEFAULT_COMPOSER_STEPS, DEFAULT_VISUAL_RELAY_SOURCE_PREFIX, DEFAULT_VISUAL_RELAY_TARGET_PREFIX } from "./capabilities";
+import {
+  DEFAULT_COMPOSER_STEPS,
+  DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
+  DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
+} from "./capabilities";
 
 export interface GenerationFormValues {
   prompt: string;
