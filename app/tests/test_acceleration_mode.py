@@ -313,3 +313,42 @@ def test_moss_qkv_fusion_and_batched_forward_matches_unfused():
     assert torch.allclose(out_fused, ref, atol=1e-5, rtol=1e-5)
     assert torch.allclose(out_cached, ref, atol=1e-5, rtol=1e-5)
 
+
+
+def test_seedvr2_adaptive_tile_batch_follows_free_memory(monkeypatch):
+    from imago.seedvr2 import infer
+
+    gib = 1024**3
+    device = torch.device("cuda", 0)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _d=None: 0)
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda _d=None: 0)
+    for free_gib, expected in ((60, 4), (20, 2), (12, 1), (2, 1)):
+        monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _d=None, f=free_gib: (f * gib, 96 * gib))
+        assert infer.adaptive_tile_batch_size(device, (1088, 1088)) == expected
+    # Larger tiles cost proportionally more memory per tile.
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _d=None: (30 * gib, 96 * gib))
+    assert infer.adaptive_tile_batch_size(device, (2176, 2176)) == 1
+    assert infer.adaptive_tile_batch_size(torch.device("cpu"), (1088, 1088)) == 1
+
+
+def test_seedvr2_tiled_vae_halves_batch_after_oom(monkeypatch):
+    from imago.seedvr2.infer import VideoDiffusionInfer
+
+    runner = VideoDiffusionInfer.__new__(VideoDiffusionInfer)
+    monkeypatch.setattr(runner, "clear_vae_temporal_caches", lambda: None, raising=False)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    seen = []
+
+    def call(**kwargs):
+        seen.append(kwargs["tile_batch_size"])
+        if kwargs["tile_batch_size"] > 1:
+            raise torch.cuda.OutOfMemoryError("simulated")
+        return "ok"
+
+    assert runner._run_tiled(call, {"tiled": True, "tile_batch_size": 4}) == "ok"
+    assert seen == [4, 2, 1]
+    with pytest.raises(torch.cuda.OutOfMemoryError):
+        runner._run_tiled(lambda **_k: (_ for _ in ()).throw(torch.cuda.OutOfMemoryError("x")),
+                          {"tiled": True, "tile_batch_size": 1})
+
