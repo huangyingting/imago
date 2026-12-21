@@ -1,3 +1,4 @@
+import { INITIAL_OPTIONAL_STAGES } from "../src/lib/generation";
 import { renderToString } from "react-dom/server";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -268,7 +269,7 @@ describe("QueuePanel", () => {
     load.mockRestore();
   });
 
-  it.each(["before-upscale", "final", undefined])("reports DLSS order %s and unchanged output dimensions", async (position) => {
+  it.each(["before-upscale", "final"])("reports DLSS order %s and unchanged output dimensions", async (position) => {
     const load = vi.spyOn(api, "jobs").mockResolvedValue({
       jobs: [],
       counts: { queued: 0, running: 0, succeeded: 1, failed: 0 },
@@ -277,10 +278,10 @@ describe("QueuePanel", () => {
     const item = job();
     item.effective!.output = { subdir: "" };
     item.effective!.enhancement = {
-      preset: "model-upscale-dlss5",
+      preset: "model-upscale",
       revision: 1,
       tiled_redraw: {
-        enabled: false, upscale_model: "nomos.pth", upscale_by: 2,
+        enabled: false, model: null, upscale_model: "nomos.pth", upscale_by: 2,
         steps: 2, sampler: "euler", scheduler: "simple",
         denoise: 0.1, traversal: "checkerboard", seed: 0,
       },
@@ -288,13 +289,14 @@ describe("QueuePanel", () => {
       seedvr2: {
         enabled: false, model: "seedvr2.safetensors",
         resolution: 4096, max_resolution: 4096, color_correction: "lab", seed: 0,
+        degrid: true,
       },
       blend: {
         enabled: false, upscale_model: "nomos.pth", refiner_model: null,
         factor: 0.4, mode: "normal",
       },
       model_upscale: { enabled: true, model: "nomos.pth", resolution: 3072 },
-      dlss5: { enabled: true, intensity: 1, position },
+      dlss5: { ...INITIAL_OPTIONAL_STAGES.dlss5, enabled: true, intensity: 1, position },
     };
     const harness = render(
       <QueuePanel

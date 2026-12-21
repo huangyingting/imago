@@ -28,7 +28,7 @@ import {
   VISUAL_RELAY_MODES,
 } from "./capabilities";
 import {
-  INITIAL_GENERATION_FORM,
+  INITIAL_OPTIONAL_STAGES,
   generationFormFromEnhancement,
   type GenerationFormValues,
   type GenerationRemix,
@@ -400,6 +400,8 @@ export function generationRemixFromMetadata(
     Object.assign(
       values,
       generationFormFromEnhancement({
+        // Model upscale and DLSS 5 are read from the manifest's own stages below.
+        ...INITIAL_OPTIONAL_STAGES,
         preset,
         ...(revision === null ? {} : { revision }),
         tiled_redraw: {
@@ -545,20 +547,7 @@ export function jobResubmission(job: Job): JobSubmission | null {
   if (job.draft) submission.draft = true;
   if (job.promote_job_id) submission.promote = job.promote_job_id;
   if (job.request.enhancement && !job.draft) {
-    submission.enhancement = {
-      model_upscale: {
-        enabled: false,
-        model: INITIAL_GENERATION_FORM.modelUpscaleModel,
-        resolution: 4096,
-      },
-      ...structuredClone(job.request.enhancement),
-      dlss5: {
-        enabled: false, intensity: 1, style: 0, tone: 1,
-        structure: 1, skin: -1, auto_mask: true, seed: "generation",
-        ...job.request.enhancement.dlss5,
-        position: job.request.enhancement.dlss5?.position ?? "final",
-      },
-    };
+    submission.enhancement = structuredClone(job.request.enhancement);
   }
   if (job.request.identity) {
     submission.identity = { ...job.request.identity };

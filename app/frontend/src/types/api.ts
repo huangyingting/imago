@@ -126,7 +126,7 @@ export interface LoraCollection {
 
 export interface TiledRedrawSettings {
   enabled: boolean;
-  model?: string | null;
+  model: string | null;
   loras?: LoraSelection[];
   upscale_model: string;
   upscale_by: number;
@@ -151,7 +151,7 @@ export interface SeedVR2Settings {
   max_resolution: number;
   color_correction: string;
   seed: number;
-  degrid?: boolean;
+  degrid: boolean;
 }
 
 export interface BlendSettings {
@@ -169,21 +169,21 @@ export interface EnhancementSettings {
   color_match: ColorMatchSettings;
   seedvr2: SeedVR2Settings;
   blend: BlendSettings;
-  model_upscale?: {
+  model_upscale: {
     enabled: boolean;
     model: string;
     resolution: number;
   };
-  dlss5?: {
+  dlss5: {
     enabled: boolean;
-    position?: string;
+    position: string;
     intensity: number;
-    style?: number;
-    tone?: number;
-    structure?: number;
-    skin?: number;
-    auto_mask?: boolean;
-    seed?: number | "generation";
+    style: number;
+    tone: number;
+    structure: number;
+    skin: number;
+    auto_mask: boolean;
+    seed: number | "generation";
   };
 }
 

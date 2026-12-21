@@ -1276,7 +1276,7 @@ describe("identity job reuse", () => {
     );
   });
 
-  it.each(["before-upscale", "final", undefined])("preserves DLSS order %s in Retry and Remix", (position) => {
+  it.each(["before-upscale", "final"])("preserves DLSS order %s in Retry and Remix", (position) => {
     const item = structuredClone(identityJob);
     item.request.enhancement = {
       ...EXPECTED_ENHANCEMENT,

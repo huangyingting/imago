@@ -69,7 +69,7 @@ export function matchingEnhancementType(
   values: GenerationFormValues,
 ) {
   const matches = (preset: (typeof presets)[number]) =>
-    (preset.settings.model_upscale?.enabled ?? false) === values.modelUpscaleEnabled
+    preset.settings.model_upscale.enabled === values.modelUpscaleEnabled
     && preset.settings.tiled_redraw.enabled === values.tiledRedrawEnabled
     && preset.settings.seedvr2.enabled === values.seedvr2Enabled
     && preset.settings.blend.enabled === values.blendEnabled;

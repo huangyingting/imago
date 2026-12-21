@@ -364,6 +364,26 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   ...DLSS5_BRIGHT_NATURAL_FORM,
 };
 
+/** Model upscale and DLSS 5 as the initial form leaves them: off. */
+export const INITIAL_OPTIONAL_STAGES: Pick<EnhancementSettings, "model_upscale" | "dlss5"> = {
+  model_upscale: {
+    enabled: INITIAL_GENERATION_FORM.modelUpscaleEnabled,
+    model: INITIAL_GENERATION_FORM.modelUpscaleModel,
+    resolution: Number(INITIAL_GENERATION_FORM.modelUpscaleResolution),
+  },
+  dlss5: {
+    enabled: INITIAL_GENERATION_FORM.dlss5Enabled,
+    position: INITIAL_GENERATION_FORM.dlss5Position,
+    intensity: Number(INITIAL_GENERATION_FORM.dlss5Intensity),
+    style: Number(INITIAL_GENERATION_FORM.dlss5Style),
+    tone: Number(INITIAL_GENERATION_FORM.dlss5Tone),
+    structure: Number(INITIAL_GENERATION_FORM.dlss5Structure),
+    skin: Number(INITIAL_GENERATION_FORM.dlss5Skin),
+    auto_mask: INITIAL_GENERATION_FORM.dlss5AutoMask,
+    seed: Number(INITIAL_GENERATION_FORM.dlss5Seed),
+  },
+};
+
 export function generationFormFromEnhancement(
   enhancement: EnhancementSettings,
 ): Pick<
@@ -439,24 +459,23 @@ export function generationFormFromEnhancement(
     seedvr2MaxResolution: String(enhancement.seedvr2.max_resolution),
     seedvr2ColorCorrection: enhancement.seedvr2.color_correction,
     seedvr2Seed: String(enhancement.seedvr2.seed),
-    seedvr2Degrid: enhancement.seedvr2.degrid ?? true,
+    seedvr2Degrid: enhancement.seedvr2.degrid,
     blendEnabled: enhancement.blend.enabled,
     blendUpscaleModel: enhancement.blend.upscale_model,
     blendRefinerModel: enhancement.blend.refiner_model ?? "",
     blendFactor: String(enhancement.blend.factor),
     blendMode: enhancement.blend.mode,
-    modelUpscaleEnabled: enhancement.model_upscale?.enabled ?? false,
-    modelUpscaleModel: enhancement.model_upscale?.model ??
-      INITIAL_GENERATION_FORM.modelUpscaleModel,
-    modelUpscaleResolution: String(enhancement.model_upscale?.resolution ?? 4096),
-    dlss5Enabled: enhancement.dlss5?.enabled ?? false,
-    dlss5Position: enhancement.dlss5?.position ?? "final",
-    dlss5Intensity: String(enhancement.dlss5?.intensity ?? 0.5),
-    dlss5Style: String(enhancement.dlss5?.style ?? 0),
-    dlss5Tone: String(enhancement.dlss5?.tone ?? (enhancement.dlss5 ? 1 : 1.5)),
-    dlss5Structure: String(enhancement.dlss5?.structure ?? 1),
-    dlss5Skin: String(enhancement.dlss5?.skin ?? -1),
-    dlss5AutoMask: enhancement.dlss5?.auto_mask ?? true,
-    dlss5Seed: String(enhancement.dlss5?.seed ?? (enhancement.dlss5 ? "generation" : 0)),
+    modelUpscaleEnabled: enhancement.model_upscale.enabled,
+    modelUpscaleModel: enhancement.model_upscale.model,
+    modelUpscaleResolution: String(enhancement.model_upscale.resolution),
+    dlss5Enabled: enhancement.dlss5.enabled,
+    dlss5Position: enhancement.dlss5.position,
+    dlss5Intensity: String(enhancement.dlss5.intensity),
+    dlss5Style: String(enhancement.dlss5.style),
+    dlss5Tone: String(enhancement.dlss5.tone),
+    dlss5Structure: String(enhancement.dlss5.structure),
+    dlss5Skin: String(enhancement.dlss5.skin),
+    dlss5AutoMask: enhancement.dlss5.auto_mask,
+    dlss5Seed: String(enhancement.dlss5.seed),
   };
 }
