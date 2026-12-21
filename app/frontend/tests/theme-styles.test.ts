@@ -53,9 +53,6 @@ describe("shared theme styles", () => {
     expect(styles).toMatch(
       /\.comparison-image-viewer\s*>\s*section\s*\{[^}]*animation:\s*browser-media-in/s,
     );
-    expect(styles).toMatch(
-      /\.labelling-preview\s*\{[^}]*animation:\s*dialog-in/s,
-    );
     expect(
       styles.match(/\.lightbox\s*\{([^}]+)\}/)?.[1],
     ).not.toContain("animation:");

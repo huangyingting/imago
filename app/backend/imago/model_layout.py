@@ -13,7 +13,6 @@ Directory contract under ``model_root`` (``/data/ComfyUI/models``):
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Iterable
 
 MODEL_FAMILIES: tuple[str, ...] = ("krea2", "moss_image", "qwen_image", "z_image")

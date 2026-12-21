@@ -82,7 +82,6 @@ from .jobs import (
     JobEnhancement,
     JobNotCancellableError,
     JobNotFoundError,
-    JobParameters,
     SubmittedJobQueue,
     SubmittedJobSchemaError,
 )
@@ -91,7 +90,6 @@ from .labels import (
     InvalidLabelRequest,
     Label,
     LabelStore,
-    MAX_BATCH_SIZE,
     select_batch,
 )
 from .evaluations import EVALUATION_SIDECAR
