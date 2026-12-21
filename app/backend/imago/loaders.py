@@ -883,24 +883,31 @@ def available_supported_lora_collections(
     return collections
 
 
-def require_moss_lora(
-    name: str,
-    model_root: str = DEFAULT_MODEL_ROOT,
-) -> str:
+def _require_family_lora(name: str, model_root: str, family: str) -> str:
+    """Resolve a LoRA and, when it is published under ``loras/<family>/``,
+    validate its catalog metadata against ``family``."""
     path = require_model("loras", name, model_root, f"LoRA {name!r}")
     lora_root = Path(normalize_model_root(model_root)) / "loras"
     model_path_in_catalog = Path(path)
     manifest = model_path_in_catalog.parent / LORA_COLLECTION_MANIFEST
     if (
         model_path_in_catalog.parent.parent.parent == lora_root
-        and model_path_in_catalog.parent.parent.name == "moss_image"
+        and model_path_in_catalog.parent.parent.name == family
         and manifest.is_file()
     ):
         collection = _shared_lora_collection(manifest, lora_root)
         for item in collection["items"]:
             if lora_root / item["path"] == model_path_in_catalog:
-                compatibility.validate_lora_metadata(item, required_family="moss_image")
+                compatibility.validate_lora_metadata(item, required_family=family)
                 break
+    return path
+
+
+def require_moss_lora(
+    name: str,
+    model_root: str = DEFAULT_MODEL_ROOT,
+) -> str:
+    path = _require_family_lora(name, model_root, "moss_image")
     compatibility.validate_moss_lora(path)
     return path
 
@@ -956,20 +963,7 @@ def require_krea2_lora(
     *,
     model_path: str | Path | None = None,
 ) -> str:
-    path = require_model("loras", name, model_root, f"LoRA {name!r}")
-    lora_root = Path(normalize_model_root(model_root)) / "loras"
-    model_path_in_catalog = Path(path)
-    manifest = model_path_in_catalog.parent / LORA_COLLECTION_MANIFEST
-    if (
-        model_path_in_catalog.parent.parent.parent == lora_root
-        and model_path_in_catalog.parent.parent.name == "krea2"
-        and manifest.is_file()
-    ):
-        collection = _shared_lora_collection(manifest, lora_root)
-        for item in collection["items"]:
-            if lora_root / item["path"] == model_path_in_catalog:
-                compatibility.validate_lora_metadata(item)
-                break
+    path = _require_family_lora(name, model_root, "krea2")
     targets = (
         compatibility.krea2_checkpoint_shapes(model_path)
         if model_path is not None else None
