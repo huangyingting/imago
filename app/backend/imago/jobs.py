@@ -537,10 +537,9 @@ class JobTiledRedraw:
     def as_json(self) -> dict[str, Any]:
         payload = asdict(self)
         payload["seed"] = str(self.seed)
-        if self.loras:
-            payload["loras"] = [lora.as_json() for lora in self.loras]
-        else:
-            payload.pop("loras", None)
+        # Always explicit: an omitted list inherits the configured Refine
+        # LoRAs, so an empty stack must survive a round trip as empty.
+        payload["loras"] = [lora.as_json() for lora in self.loras]
         return payload
 
 
@@ -1398,6 +1397,7 @@ class JobParameters:
                 run_tiled_redraw=False,
                 run_color_match=False,
                 tiled_redraw_model_name=None,
+                tiled_redraw_loras=(),
                 negative_guidance_strength=0.0,
                 seed_variance_strength=0.0,
                 prompt_adherence_strength=0.0,

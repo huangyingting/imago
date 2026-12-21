@@ -616,6 +616,7 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
         run_color_match=True,
         run_seedvr2=False,
         run_blend=False,
+        tiled_redraw_loras=(("krea2/styles/grain.safetensors", 0.5),),
     )
     switched = jobs.JobParameters.from_json({
         "model": "z_image/z-image-turbo__bf16.safetensors",
@@ -625,6 +626,7 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
     assert switched.run_tiled_redraw is False
     assert switched.run_color_match is False
     assert switched.decode_vae_name is None
+    assert switched.tiled_redraw_loras == ()
 
     # Saving a recipe with tiled_redraw.seed == "random" preserves "random" and validates against recipe model
     moss_base = workflow.WorkflowConfig(

@@ -397,6 +397,14 @@ export function generationRemixFromMetadata(
       (entry): entry is Record<string, unknown> => isRecord(entry) && entry.id === "tiled-redraw",
     );
     const tiledRefineModel = compatibleModel(tiled.model) ?? compatibleModel(plannedRedrawStage?.model);
+    // Manifests record Refine LoRAs as {name, strength}; an absent list means none.
+    const tiledRefineLoras = Array.isArray(tiled.loras)
+      ? compatibleLoras(
+          tiled.loras.map((entry: unknown) =>
+            isRecord(entry) ? { triggers: [], ...entry } : entry,
+          ),
+        ) ?? []
+      : [];
     Object.assign(
       values,
       generationFormFromEnhancement({
@@ -407,6 +415,7 @@ export function generationRemixFromMetadata(
         tiled_redraw: {
           enabled: tiled.enabled as boolean,
           model: tiledRefineModel,
+          loras: tiledRefineLoras,
           upscale_model: tiledModel,
           upscale_by: tiled.upscale_by as number,
           steps: tiled.steps as number,

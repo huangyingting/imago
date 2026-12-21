@@ -52,6 +52,7 @@ const EXPECTED_ENHANCEMENT = {
   tiled_redraw: {
     enabled: false,
     model: null,
+    loras: [],
     upscale_model: "4x-UltraSharpV2_Lite.pth",
     upscale_by: 2,
     steps: 2,
