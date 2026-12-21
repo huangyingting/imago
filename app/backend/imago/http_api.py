@@ -2201,7 +2201,6 @@ class RuntimeStatus:
         self._source_paused = False
         self._cancel_job: str | None = None
         self._finalizing_job: str | None = None
-        self._cancel_job: str | None = None
         self._eta: float | None = None
         self._eta_started = 0.0
 
