@@ -326,6 +326,8 @@ export function ImageDetailDrawer({
           modelUpscaleEnabled: false,
           negativePrompt: "",
         },
+        // The session's Style Reference cannot combine with an edit.
+        styleReference: { enabled: false, references: [] },
       });
     } catch (error) {
       onNotify?.({

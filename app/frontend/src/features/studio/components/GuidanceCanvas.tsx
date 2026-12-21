@@ -24,7 +24,7 @@ interface GuidanceCanvasProps {
   unavailableStyleReferenceIds?: ReadonlySet<string>;
   styleUploadBusy: boolean;
   styleError?: string;
-  onAddStyleReference: (file: File, replaceIndex?: number) => void;
+  onAddStyleReference: (file: File, replaceIndex?: number) => Promise<void>;
   onRemoveStyleReference: (index: number) => void;
   onSwapStyleReferences: () => void;
   onStylePreviewAvailability?: (id: string, available: boolean) => void;
@@ -117,14 +117,15 @@ export function GuidanceCanvas({
     targetPreset === "custom" ||
     Boolean(sourcePrefixError || targetPrefixError);
 
-  const handleDrop = (event: React.DragEvent<HTMLElement>) => {
+  const handleDrop = async (event: React.DragEvent<HTMLElement>) => {
     event.preventDefault();
     setDragActive(false);
     const files = Array.from(event.dataTransfer.files ?? []);
     if (files.length === 0) return;
     if (mode === "style" && !styleUploadBusy) {
+      // One at a time, so the busy state covers every upload.
       for (const file of files.slice(0, Math.max(0, 2 - styleReferences.length))) {
-        onAddStyleReference(file);
+        await onAddStyleReference(file);
       }
     } else if (mode === "depth" && !depthUploadBusy) {
       onUploadDepthReference(files[0]);

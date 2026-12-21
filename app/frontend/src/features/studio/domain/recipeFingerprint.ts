@@ -23,6 +23,8 @@ export function canonicalRecipeFingerprint(values: GenerationFormValues): string
   const normalized: Partial<GenerationFormValues> = {
     ...values,
     promptStyle: values.promptStyle || "off",
+    // Recipes store a prefix only for the custom style.
+    promptPrefix: values.promptStyle === "custom" ? values.promptPrefix : "",
     workflow: values.workflow !== "standard" ? values.workflow : undefined,
   };
   const keys = (Object.keys(normalized) as (keyof GenerationFormValues)[])

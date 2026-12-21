@@ -158,9 +158,10 @@ function CreateViewComponent({
   const initialDraft = initialDraftRef.current;
   const initialOverrides =
     initialRemix?.values ?? initialDraft?.values ?? {};
-  // Set when a visual-guidance recipe is applied; the guidance source is
-  // chosen after that recipe's values render (see useGuidanceWorkflows).
-  const guidanceAfterRecipeRef = useRef(false);
+  // Set when Visual guidance is entered through a recipe or a model switch;
+  // the guidance source is chosen after those values render
+  // (see useGuidanceWorkflows).
+  const guidanceAfterRenderRef = useRef(false);
   const restoredSeedRef = useRef(
     initialOverrides.seed && initialOverrides.seed !== "random"
       ? initialOverrides.seed
@@ -1369,7 +1370,7 @@ function CreateViewComponent({
     activeWorkflowId,
     c,
     defaultRecipeId,
-    guidanceAfterRecipeRef,
+    guidanceAfterRenderRef,
     defaults,
     dispatchForm,
     formForRecipe,
@@ -1434,7 +1435,7 @@ function CreateViewComponent({
     activeWorkflowId,
     applyRecipe,
     defaultRecipeId,
-    guidanceAfterRecipeRef,
+    guidanceAfterRenderRef,
     hasUnsavedRecipeChanges,
     dispatchForm,
     generatedVisualRelayModes,
@@ -1718,7 +1719,7 @@ function CreateViewComponent({
               unavailableStyleReferenceIds={unavailableStyleReferenceIds}
               styleUploadBusy={styleReferenceUploadBusy}
               styleError={styleReferenceError}
-              onAddStyleReference={(file, replaceIndex) => void uploadStyleFile(file, replaceIndex)}
+              onAddStyleReference={uploadStyleFile}
               onRemoveStyleReference={removeStyleReference}
               onSwapStyleReferences={swapStyleReferences}
               onStylePreviewAvailability={setStyleReferencePreviewAvailable}

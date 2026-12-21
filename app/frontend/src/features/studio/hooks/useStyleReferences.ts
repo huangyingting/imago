@@ -5,6 +5,7 @@ import {
   type RefObject,
   type SetStateAction,
   useCallback,
+  useRef,
 } from "react";
 import { api, errorMessage } from "../../../lib/api";
 import { formatBytes } from "../../../lib/format";
@@ -60,6 +61,11 @@ export function useStyleReferences({
   values,
   visualGuidanceSource,
 }: UseStyleReferencesInputs) {
+  // Dropped files upload one after another through one render's closure;
+  // duplicate and limit checks must see the latest list.
+  const latestStyleReferencesRef = useRef(styleReferences);
+  latestStyleReferencesRef.current = styleReferences;
+
   const setStyleReferenceMode = useCallback(
     (enabled: boolean) => {
       if (enabled) {
@@ -163,7 +169,7 @@ export function useStyleReferences({
       );
       return;
     }
-    if (replaceIndex === undefined && styleReferences.length >= 2) {
+    if (replaceIndex === undefined && latestStyleReferencesRef.current.length >= 2) {
       setStyleReferenceUploadError(
         c("Style Reference accepts at most two images."),
       );
@@ -173,13 +179,12 @@ export function useStyleReferences({
     setStyleReferenceUploadError(null);
     try {
       const response = await api.uploadStyleReference(file);
-      if (
-        styleReferences.some(
-          (reference, index) =>
-            index !== replaceIndex &&
-            reference.id === response.reference.id,
-        )
-      ) {
+      const duplicate = latestStyleReferencesRef.current.some(
+        (reference, index) =>
+          index !== replaceIndex &&
+          reference.id === response.reference.id,
+      );
+      if (duplicate) {
         setStyleReferenceUploadError(
           c("Choose a different second reference image."),
         );

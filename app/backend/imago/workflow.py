@@ -617,8 +617,8 @@ class _WorkflowOutput:
     result: WorkflowResult
     config: WorkflowConfig
     plan: ExecutionPlan
-    # None means no reference image was reloaded (draft promotion); manifests
-    # then identify references from their configured paths.
+    # None means no reference image was reloaded; manifests then identify
+    # references from their configured paths.
     reference_ids: dict[str, dict[str, str]] | None
     edit_mask_id: dict[str, str] | None
     rendered_prompt: str
@@ -1709,6 +1709,7 @@ def _run_promotion(
     timings: dict[str, float],
     width: int,
     height: int,
+    inputs: _WorkflowInputs,
 ) -> _WorkflowOutput:
     """Finish a saved draft base without re-sampling it. Only a cross-model
     refine may redraw it; same-model redraw needs the original conditioning."""
@@ -1761,7 +1762,10 @@ def _run_promotion(
     if base_alpha is not None:
         final = _reattach_alpha(final, base_alpha)
     out_w, out_h, _ = image_dimensions(final)
-    return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, None, None, rendered_prompt)
+    # The draft's inputs were reloaded, so the final's manifest records the
+    # same reference provenance as an unpromoted render.
+    refs = _resolve_render_references(cfg, inputs)
+    return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, refs.ids, refs.edit_mask_id, rendered_prompt)
 
 
 def _run_workflow(config: WorkflowConfig | None = None,
@@ -1794,7 +1798,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
     width, height = cfg.resolve_size()
     say(f"base resolution: {width}x{height}")
     if cfg.promote_image:
-        return _run_promotion(cfg, plan, say, timings, width, height)
+        return _run_promotion(cfg, plan, say, timings, width, height, inputs)
     if plan.render.strategy == "structure-control":
         return _run_structure_control_workflow(
             cfg,

@@ -22,7 +22,7 @@ export interface UseGuidanceWorkflowsInputs {
   defaultRecipeId: string;
   dispatchForm: ActionDispatch<[event: StudioFormEvent]>;
   /** Set by applyRecipe for visual-guidance recipes; consumed after render. */
-  guidanceAfterRecipeRef: RefObject<boolean>;
+  guidanceAfterRenderRef: RefObject<boolean>;
   hasUnsavedRecipeChanges: boolean;
   generatedVisualRelayModes: ComposerChoiceOption<"fast" | "fidelity">[];
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
@@ -61,7 +61,7 @@ export function useGuidanceWorkflows({
   applyRecipe,
   defaultRecipeId,
   dispatchForm,
-  guidanceAfterRecipeRef,
+  guidanceAfterRenderRef,
   hasUnsavedRecipeChanges,
   generatedVisualRelayModes,
   lastVisualGuidanceSourceRef,
@@ -182,7 +182,13 @@ export function useGuidanceWorkflows({
         type: "patch-fields",
         values: { editMode: "" },
       });
-      applyGuidanceMode(preferredGuidanceMode());
+      if (needsModelSwitch) {
+        // applyGuidanceMode snapshots the form for restoring later; wait
+        // until the new model's values have rendered.
+        guidanceAfterRenderRef.current = true;
+      } else {
+        applyGuidanceMode(preferredGuidanceMode());
+      }
     }
     setSubmitError(null);
   };
@@ -285,8 +291,8 @@ export function useGuidanceWorkflows({
   };
 
   useEffect(() => {
-    if (!guidanceAfterRecipeRef.current) return;
-    guidanceAfterRecipeRef.current = false;
+    if (!guidanceAfterRenderRef.current) return;
+    guidanceAfterRenderRef.current = false;
     if (activeWorkflowId !== "visual-guidance") {
       applyGuidanceMode(preferredGuidanceMode());
     }
