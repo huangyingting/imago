@@ -520,6 +520,18 @@ def _refine_defaults(model_root: str, model: object) -> Any:
         return None
 
 
+def _refine_backend(model_root: str, model: object) -> str | None:
+    """Backend ID of refine ``model``, or None when it cannot be resolved."""
+    from .bundles import BundleError, backend_for_model
+
+    if not isinstance(model, str) or not model:
+        return None
+    try:
+        return backend_for_model(model_root, model)
+    except (BundleError, ValueError):
+        return None
+
+
 @dataclass(frozen=True)
 class JobTiledRedraw:
     enabled: bool
@@ -866,6 +878,14 @@ class JobEnhancement:
             if redraw_defaults is not None
             else {}
         )
+        if tiled.get("model") and tiled["model"] != current.tiled_redraw.model:
+            # LoRAs of the previous refine model's backend cannot load on
+            # another backend; an omitted list then means none.
+            previous_refine = current.tiled_redraw.model or base.dit_model_name
+            if _refine_backend(base.model_root, tiled["model"]) != _refine_backend(
+                base.model_root, previous_refine
+            ):
+                redraw_fallbacks = {**redraw_fallbacks, "loras": ()}
 
         def merged(stage: str, fallbacks: Mapping[str, Any] | None = None) -> Any:
             return _merge_stage(
@@ -2616,9 +2636,23 @@ class SubmittedJobQueue:
         enhancement = None
         if base_config is not None:
             raw_enhancement = payload.get("enhancement")
+            render_config = parameters.apply(
+                base_config,
+                normalized,
+                output_subdir,
+            )
+            # A model switch to another backend drops the configured Refine
+            # LoRAs; when Refine reuses the main model, an omitted LoRA list
+            # must not bring them back.
+            enhancement_source = (
+                replace(base_config, tiled_redraw_loras=())
+                if base_config.tiled_redraw_model_name is None
+                and not render_config.tiled_redraw_loras
+                else base_config
+            )
             enhancement = JobEnhancement.from_json(
                 {"preset": "base-only", "revision": 1} if draft else raw_enhancement,
-                base_config,
+                enhancement_source,
             )
             raw_tiled_redraw = (
                 raw_enhancement.get("tiled_redraw")
@@ -2632,11 +2666,6 @@ class SubmittedJobQueue:
                 isinstance(raw_enhancement, dict)
                 and raw_enhancement.get("preset") not in {None, "custom"}
                 and enhancement.tiled_redraw.enabled
-            )
-            render_config = parameters.apply(
-                base_config,
-                normalized,
-                output_subdir,
             )
             if promote is not None:
                 original = self.get(promote)

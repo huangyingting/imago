@@ -308,6 +308,8 @@ export function ImageDetailDrawer({
           anatomyReview: false,
           performanceMode: "standard",
           variationMode: "stable",
+          mossWorkflow: "standard",
+          workflow: "standard",
           visualRelayMode: "off",
           editMode: mode,
           editSource: uploaded.reference.id,

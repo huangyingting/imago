@@ -1719,12 +1719,15 @@ def _run_promotion(
         raise ValueError("promotion cannot rerun tiled redraw or color matching")
     with _stage(timings, "load_base", cfg, width, height):
         with Image.open(cfg.promote_image) as source:
-            base = image_ops.pil_to_tensor(source)
+            # Drafts of alpha-capable models are saved as RGBA PNGs.
+            base = image_ops.pil_to_tensor(source, keep_alpha=True)
     if image_dimensions(base)[:2] != (width, height):
         raise ValueError("draft base dimensions do not match the original job")
     stages = {"base": base}
     rendered_prompt = cfg.resolve_effective_prompt()
     finishing_input = _run_dlss5(cfg, base, stages, timings, say, width, height, position="before-upscale")
+    # RGB-only finishing stages run without alpha; it is re-attached at the end.
+    finishing_input, base_alpha = _split_alpha(finishing_input)
     if "tiled-redraw" in finish_ids and cfg.tiled_redraw_model_name:
         say(f"[3/8] Cross-model refine ({cfg.tiled_redraw_model_name})")
         with _stage(timings, "tiled_redraw", cfg, width, height):
@@ -1755,6 +1758,8 @@ def _run_promotion(
         stages["color_match"] = matched
         finishing_input = matched
     final = _run_nondiffusion_enhancements(cfg, plan, finishing_input, stages, timings, say, width, height)
+    if base_alpha is not None:
+        final = _reattach_alpha(final, base_alpha)
     out_w, out_h, _ = image_dimensions(final)
     return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, None, None, rendered_prompt)
 
