@@ -333,9 +333,7 @@ The playbook also installs:
   catalogs. The style catalog retains KreaKult V2 and V0id alongside the
   evaluated D2R Cinematic, Poppet, Filament Art, and Timboris adapters.
   Together the binary assets require 142,277,558,394 bytes (about 132.5 GiB),
-  excluding temporary and application files. Provisioning removes the
-  superseded `loras/authorized-styles` collection only after the replacement
-  weight, catalog, and compatible service are installed.
+  excluding temporary and application files.
 
 The cloned custom nodes are Comfyroll, Impact Subpack, rgthree, KJNodes, Use
 Everywhere, ComfyUI Essentials, LongCat Image, Ultimate SD Upscale, Latent
