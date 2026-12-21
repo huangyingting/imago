@@ -418,16 +418,14 @@ function validateEnhancement(
     tiled_redraw: {
       enabled: values.tiledRedrawEnabled,
       model: values.tiledRedrawModel.trim() || null,
-      ...(values.tiledRedrawLoras.length > 0
-        ? {
-            loras: values.tiledRedrawLoras.map((entry) => ({
-              name: entry.name,
-              strength: entry.strength,
-              triggers: [...(entry.triggers ?? [])],
-              ...(entry.trigger_disabled ? { trigger_disabled: true } : {}),
-            })),
-          }
-        : {}),
+      // Always explicit: an omitted list makes the server keep the default
+      // recipe's Refine LoRAs, so clearing the stack must send [].
+      loras: values.tiledRedrawLoras.map((entry) => ({
+        name: entry.name,
+        strength: entry.strength,
+        triggers: [...(entry.triggers ?? [])],
+        ...(entry.trigger_disabled ? { trigger_disabled: true } : {}),
+      })),
       upscale_model: tiledModel,
       upscale_by: tiledUpscale,
       steps: tiledSteps,
