@@ -6,6 +6,38 @@ import { composerText } from "../text";
 /** English source text of the suggested negative prompt; render it through the composer translator. */
 export const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";
 
+/** Studio names for the restoration modes the service publishes in
+ * ``options.limits.restoration_modes``; another mode shows its ID. */
+const RESTORATION_MODE_LABELS: Record<string, string> = {
+  off: "Off",
+  "smart-sharpen": "Smart sharpen",
+  "scunet-real-psnr": "SCUNet quality",
+  "scunet-real-gan": "SCUNet texture",
+  "dncnn-color-blind": "DnCNN fast",
+};
+
+/** English source text naming restoration ``mode``. */
+export function restorationModeLabel(mode: string): string {
+  return RESTORATION_MODE_LABELS[mode] ?? mode;
+}
+
+/** Studio names for the DLSS 5 positions the service publishes in
+ * ``options.limits.enhancement.dlss5.positions``. */
+const DLSS5_POSITION_LABELS: Record<string, string> = {
+  final: "Final step",
+  "before-upscale": "Before upscaling",
+};
+
+/** English source text naming DLSS 5 ``position``. */
+export function dlss5PositionLabel(position: string): string {
+  return DLSS5_POSITION_LABELS[position] ?? position;
+}
+
+/** The name of output ``format``. */
+export function outputFormatName(format: string): string {
+  return format === "jpg" ? "JPEG" : format.toUpperCase();
+}
+
 export function isActiveVisualRelayMode(
   mode: ComposerChoiceOption<VisualRelayMode>,
 ): mode is ComposerChoiceOption<Exclude<VisualRelayMode, "off">> {

@@ -26,6 +26,7 @@ from .lru import LruCache
 from . import dlss5, loaders, restoration, visual_relay
 from .backends.base import BACKEND_TOGGLES
 from .identity_references import InvalidIdentityReference
+from .image_output import OUTPUT_EXTENSIONS
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import (
     ACCELERATION_MODES,
@@ -38,16 +39,19 @@ from .profiles import (
     resolve_enhancement_preset,
 )
 from .limits import (
+    MAX_DECODE_VAE_ID_PARTS,
+    MAX_LORA_ID_PARTS,
     MAX_MODEL_ID_LENGTH,
+    MAX_MODEL_ID_PARTS,
     MAX_PROMPT_LENGTH,
     MAX_SAMPLING_STEPS,
     MAX_SEED,
+    MAX_SEEDVR2_SEED,
 )
-from .resolution import expected_output_dimensions
 from .seedvr2 import SeedVR2Config
 from .state import resolve_sqlite_state
 from .validation import (
-    MAX_SEEDVR2_SEED,
+    expected_output_size,
     validate_enhancement_models,
     validate_reference_models,
     validate_settings,
@@ -185,19 +189,17 @@ def _model_id(
     value: object,
     name: str = "params.model",
     *,
-    allow_subdirectories: bool = False,
-    max_parts: int | None = None,
+    max_parts: int = MAX_MODEL_ID_PARTS,
 ) -> str:
     model = _text(value, name)
     parts = model.split("/")
-    limit = max_parts if max_parts is not None else (3 if allow_subdirectories else 2)
     if (
         len(model) > MAX_MODEL_ID_LENGTH
         or model in {".", ".."}
         or "\\" in model
         or Path(model).is_absolute()
         or any(part in {"", ".", ".."} for part in parts)
-        or len(parts) > limit
+        or len(parts) > max_parts
     ):
         raise InvalidJobRequest(f"{name} must be a model ID, not a path")
     return model
@@ -254,7 +256,7 @@ def _loras(value: object, name: str = "params.loras") -> tuple[JobLora, ...]:
         lora_name = _model_id(
             item["name"],
             f"{name}[{index}].name",
-            allow_subdirectories=True,
+            max_parts=MAX_LORA_ID_PARTS,
         )
         if lora_name in seen:
             raise InvalidJobRequest(
@@ -410,9 +412,9 @@ def normalize_job_output(
     if raw_format is None:
         return normalized_subdir, None
     output_format = _text(raw_format, "output.format").lower()
-    if output_format not in {"png", "jpg", "jpeg", "webp"}:
+    if output_format not in OUTPUT_EXTENSIONS:
         raise InvalidJobRequest(
-            "output.format must be png, jpg, jpeg, or webp"
+            f"output.format must be one of: {', '.join(OUTPUT_EXTENSIONS)}"
         )
     if output_format == "jpeg":
         output_format = "jpg"
@@ -512,7 +514,7 @@ def _reference_mode_prompt(
         return None
     raw_model = params.get("model") if isinstance(params, dict) else None
     model = (
-        _model_id(raw_model, "params.model", max_parts=2)
+        _model_id(raw_model, "params.model")
         if raw_model is not None
         else base_config.dit_model_name
     )
@@ -1182,12 +1184,12 @@ class JobParameters:
                 )
             normalized["batch_size"] = batch_size
         if "model" in value:
-            normalized["model"] = _model_id(value["model"], "params.model", max_parts=2)
+            normalized["model"] = _model_id(value["model"], "params.model")
         if "decode_vae" in value:
             normalized["decode_vae"] = _model_id(
                 value["decode_vae"],
                 "params.decode_vae",
-                max_parts=1,
+                max_parts=MAX_DECODE_VAE_ID_PARTS,
             )
         if "negative_prompt" in value:
             negative = _text(
@@ -1914,18 +1916,7 @@ class SubmittedJob:
             if self.config_snapshot.get("promote_job_id"):
                 request["promote"] = self.config_snapshot["promote_job_id"]
             cfg = _restore_config(self.config_snapshot)
-            base_width, base_height = cfg.resolve_size()
-            output_width, output_height = expected_output_dimensions(
-                base_width,
-                base_height,
-                tiled_redraw_enabled=cfg.run_tiled_redraw,
-                tiled_redraw_upscale_by=cfg.tiled_redraw_upscale_by,
-                seedvr2_enabled=cfg.run_seedvr2,
-                seedvr2_resolution=cfg.seedvr2.resolution,
-                seedvr2_max_resolution=cfg.seedvr2.max_resolution,
-                model_upscale_enabled=cfg.run_model_upscale,
-                model_upscale_resolution=cfg.model_upscale_resolution,
-            )
+            output_width, output_height = expected_output_size(cfg)
             plan = resolve_execution_plan(cfg)
             response["program"] = {
                 "version": PROGRAM_SCHEMA, "fingerprint": plan.fingerprint,

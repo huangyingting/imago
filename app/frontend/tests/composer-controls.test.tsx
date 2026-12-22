@@ -16,6 +16,7 @@ import {
   COMPOSER_LIMITS,
   DEFAULT_ENHANCEMENT,
   DEFAULT_FINISHING_PARAMS,
+  DEFAULT_TOGGLES,
   DLSS5_BRIGHT_NATURAL,
   KREA2_MODEL,
   MOSS_DMD_MODEL,
@@ -291,6 +292,7 @@ const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
   original_recipe_id: "default",
   prompt: "",
+  toggles: DEFAULT_TOGGLES,
   params: {
     seed: 12_345,
     ...DEFAULT_FINISHING_PARAMS,
@@ -481,6 +483,8 @@ describe("Composer model selection", () => {
     lora_families: [],
     lora_formats: [],
     resolution: backendFor(MOSS_MODEL).resolution,
+    redraw_multiple: backendFor(MOSS_MODEL).redraw_multiple,
+    cfg_free_tasks: [],
   };
 
   it("keeps the workbench focused without a processing-flow panel or automatic preview", async () => {
@@ -2222,7 +2226,7 @@ describe("Configuration sections", () => {
     expect(toggle?.checked).toBe(false);
     expect(harness.container.querySelector("#dlss5-intensity")).toBeNull();
     await harness.act(() => toggle?.click());
-    expect(harness.container.querySelector("#dlss5-position")?.textContent).toContain("Final step (default)");
+    expect(harness.container.querySelector("#dlss5-position")?.textContent).toContain("Final step");
     expect(harness.container.querySelector("#dlss5-position")?.getAttribute("aria-describedby")).toContain("dlss5-position-hint");
     await openMenu(harness, "dlss5-position");
     await chooseOption(harness, "Before upscaling");
@@ -2234,6 +2238,17 @@ describe("Configuration sections", () => {
     expect(harness.container.querySelector<HTMLElement>("#dlss5-advanced")?.hidden).toBe(false);
     expect(harness.container.querySelector<HTMLInputElement>("#dlss5-tone")?.value).toBe("1.5");
     expect(harness.container.querySelector<HTMLInputElement>("#dlss5-seed")?.value).toBe("0");
+    // The hints quote the published bright natural preset and bounds.
+    const tone = COMPOSER_LIMITS.enhancement.dlss5.tone;
+    expect(harness.container.querySelector("#dlss5-tone-hint")?.textContent).toBe(
+      `Tone conditioning from ${tone.min} to ${tone.max}. Bright natural uses ${DLSS5_BRIGHT_NATURAL.tone}; this is not an exposure adjustment.`,
+    );
+    expect(harness.container.querySelector("#dlss5-intensity-hint")?.textContent).toContain(
+      `${DLSS5_BRIGHT_NATURAL.intensity} is the bright-natural default.`,
+    );
+    expect(harness.container.querySelector("#dlss5-style")?.textContent).toBe(
+      `Style ${DLSS5_BRIGHT_NATURAL.style} (recommended)`,
+    );
     await openMenu(harness, "dlss5-style");
     await chooseOption(harness, "Style 2");
     await harness.act(() => {
@@ -2271,7 +2286,7 @@ describe("Configuration sections", () => {
     expect(harness.container.querySelector("#dlss5-position")?.textContent).toContain("放大前");
     expect(harness.container.querySelector('label[for="dlss5-position"]')?.textContent).toContain("处理顺序");
     await openMenu(harness, "dlss5-position");
-    await chooseOption(harness, "最后处理（默认）");
+    await chooseOption(harness, "最后处理");
     expect(harness.container.querySelector("#dlss5-position")?.textContent).toContain("最后处理");
     harness.unmount();
   });
@@ -2361,7 +2376,7 @@ describe("Configuration sections", () => {
   it("applies and submits a versioned enhancement preset", async () => {
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
-    const harness = await mount();
+    const harness = await mount(KREA_DEFAULTS);
 
     expect(harness.container.querySelector("#color-match-enabled")).toBeNull();
     await openMenu(harness, "studio-workflow");
@@ -2547,7 +2562,7 @@ describe("Configuration sections", () => {
   it("uses the same 1.5 MP tiled-redraw front half without SeedVR2", async () => {
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
-    const harness = await mount();
+    const harness = await mount(KREA_DEFAULTS);
 
     await openMenu(harness, "pipeline-preset");
     await chooseOption(harness, "Tiled redraw");
@@ -2573,7 +2588,7 @@ describe("Configuration sections", () => {
   });
 
   it("shows the cropped 4096-class final size for a portrait framing", async () => {
-    const harness = await mount();
+    const harness = await mount(KREA_DEFAULTS);
 
     await openMenu(harness, "pipeline-preset");
     await chooseOption(harness, "Maximum detail");
@@ -2885,6 +2900,8 @@ describe("Configuration sections", () => {
             default_scheduler: "simple" as const,
             lora_families: [],
             lora_formats: [],
+            redraw_multiple: backendFor(MOSS_MODEL).redraw_multiple,
+            cfg_free_tasks: [],
             composer: { ...backendFor(MOSS_MODEL).composer, workflows: [] },
             default_steps: 9,
             default_cfg: 1,

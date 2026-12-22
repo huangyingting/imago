@@ -11,8 +11,6 @@ export {
   lorasCarryOver,
   offersFinishStage,
   compatibleDecodeVae,
-  OUTPUT_FORMATS,
-  RESTORATION_MODES,
   type BackendCapabilities,
   type StepPolicy,
 } from "./capabilities";
@@ -20,6 +18,7 @@ export {
   dlss5PresetForm,
   dlss5FormValues,
   expectedOutputSize,
+  outputSizeRules,
   INITIAL_GENERATION_FORM,
   generationFormFromEnhancement,
   refinePresetFields,

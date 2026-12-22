@@ -138,12 +138,11 @@ def scale_for_redraw(request: RedrawRequest, multiple: int, device: str | torch.
     multiple of ``multiple``, through the upscale model when one is set (RGB
     only) and Lanczos otherwise."""
     from .. import image_ops, upscale
+    from ..resolution import redraw_dimensions
 
     image = request.image
     _, src_h, src_w, channels = image.shape
-    scale = float(request.params.upscale_by)
-    target_w = max(multiple, round(src_w * scale / multiple) * multiple)
-    target_h = max(multiple, round(src_h * scale / multiple) * multiple)
+    target_w, target_h = redraw_dimensions(src_w, src_h, float(request.params.upscale_by), multiple)
     if (target_w, target_h) == (src_w, src_h):
         return image
     if request.upscale_model is not None and channels == 3:

@@ -500,6 +500,10 @@ class BackendDescriptor:
     guidance_modes: tuple[str, ...]
     latent_channels: int
     latent_downsample: int
+    #: Tasks of ``tasks`` the backend renders without classifier-free
+    #: guidance (``visual_relay`` or a reference mode's task): a request
+    #: performing one must use CFG 1.
+    cfg_free_tasks: frozenset[str] = frozenset()
     latent_arch: str = ""
     lora_formats: tuple[str, ...] = ()
     output_alpha: bool = False
@@ -633,6 +637,8 @@ class BackendDescriptor:
                 )
         if self.supports("refine") and self.refine_defaults is None:
             raise ValueError(f"backend {self.backend_id!r} refines without a refine preset")
+        if not self.cfg_free_tasks <= self.tasks:
+            raise ValueError(f"backend {self.backend_id!r} declares CFG-free tasks it does not perform")
 
     def supports(self, task: str) -> bool:
         return task in self.tasks
@@ -734,6 +740,9 @@ class BackendDescriptor:
                 if self.refine_defaults is not None
                 else None
             ),
+            # A redraw on this model scales to multiples of its tile multiple.
+            "redraw_multiple": self.refine_tiling.multiple,
+            "cfg_free_tasks": sorted(self.cfg_free_tasks),
             "default_negative_prompt": self.default_negative_prompt,
             "workflows": list(self.workflow_ids()),
         }

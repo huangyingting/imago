@@ -8,13 +8,14 @@ import type {
   Recipe,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
-import { COMPOSER_LIMITS, DEFAULT_ENHANCEMENT, DEFAULT_FINISHING_PARAMS } from "./backendFixtures";
+import { COMPOSER_LIMITS, DEFAULT_ENHANCEMENT, DEFAULT_FINISHING_PARAMS, DEFAULT_TOGGLES } from "./backendFixtures";
 import { overlay, render, type RenderHarness } from "./harness";
 
 const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
   original_recipe_id: "default",
   prompt: "",
+  toggles: DEFAULT_TOGGLES,
   params: {
     seed: "random",
     ...DEFAULT_FINISHING_PARAMS,

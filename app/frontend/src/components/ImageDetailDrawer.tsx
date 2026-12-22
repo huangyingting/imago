@@ -843,14 +843,13 @@ export function ImageDetailDrawer({
                     onClick={async () => {
                       setPromoting(true);
                       try {
+                        // A preset without a revision runs the service's current one.
                         const enhancement =
                           promoteMode === "default"
                             ? undefined
-                            : promoteMode === "seedvr2-blend"
-                              ? { preset: "seedvr2-blend", revision: 1 }
-                              : promoteMode === "model-upscale"
-                                ? { preset: "model-upscale", revision: 1 }
-                                : {
+                            : promoteMode === "seedvr2-blend" || promoteMode === "model-upscale"
+                              ? { preset: promoteMode }
+                              : {
                                     preset: "custom",
                                     model_upscale: { enabled: false },
                                     tiled_redraw: {

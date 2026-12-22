@@ -89,5 +89,9 @@
     "width": 2048,
     "workflow": "standard"
   },
-  "prompt": ""
+  "prompt": "",
+  "toggles": {
+    "magic_prompt": false,
+    "vae_degrid": true
+  }
 }

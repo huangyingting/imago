@@ -616,7 +616,19 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
         raise ValueError(f"{name} requires CFG 1 (no CFG)")
     if descriptor.minimum_cfg is not None and cfg.cfg < descriptor.minimum_cfg:
         raise ValueError(f"{name} requires CFG >= {descriptor.minimum_cfg:g}")
+    task, label = _requested_task(cfg)
+    if task in descriptor.cfg_free_tasks and cfg.cfg != 1:
+        raise ValueError(f"{name} {label} requires CFG 1")
     _validate_canvas(cfg, descriptor)
+
+
+def _requested_task(cfg: SupportsPlanning) -> tuple[str | None, str]:
+    """The task beyond text to image the request performs, and its label:
+    visual relay or the selected reference mode's task."""
+    if cfg.visual_relay_mode != "off":
+        return "visual_relay", "visual relay"
+    mode = cfg.reference_spec()
+    return (mode.task, mode.label) if mode is not None else (None, "")
 
 
 def _validate_references(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> None:
@@ -674,11 +686,9 @@ def _validate_canvas(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> No
         raise ValueError(f"{name} canvas must not exceed {policy.max_pixels:,} pixels (got {width}x{height})")
     if policy.max_aspect is not None and max(width, height) / min(width, height) > policy.max_aspect:
         raise ValueError(f"{name} aspect ratio must be at most {policy.max_aspect:g}:1 (got {width}x{height})")
-    mode = cfg.reference_spec()
-    task = "visual_relay" if cfg.visual_relay_mode != "off" else mode.task if mode is not None else None
+    task, label = _requested_task(cfg)
     limit = policy.task_max_pixels.get(task) if task else None
     if limit is not None and width * height > limit:
-        label = "visual relay" if mode is None else mode.label
         raise ValueError(
             f"{name} {label} canvas must not exceed {limit:,} pixels; "
             "enlarge it in finishing instead"

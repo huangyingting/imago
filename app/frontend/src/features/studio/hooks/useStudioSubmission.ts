@@ -25,6 +25,8 @@ export interface UseStudioSubmissionInputs {
   onAccepted: (job: Job) => void;
   onNotify: (input: NotificationInput) => void;
   queueEachLine: boolean;
+  /** The tiled redraw model's description. */
+  redrawBackend: ModelBackend | undefined;
   repeatCount: 2 | 1 | 8 | 4;
   revealInvalidSettings: (errors: GenerationErrors) => void;
   selectedBackend: ModelBackend | undefined;
@@ -67,6 +69,7 @@ export function useStudioSubmission({
   onAccepted,
   onNotify,
   queueEachLine,
+  redrawBackend,
   repeatCount,
   revealInvalidSettings,
   selectedBackend,
@@ -216,6 +219,7 @@ export function useStudioSubmission({
     const asDraft = draftOnly && !removingBackground;
     const nextPlan = planPromptQueue(values, splitLines, locale, {
       backend: selectedBackend,
+      redrawBackend,
       limits,
       structureControlAvailable,
       structureControlReference: activeStructureReference,

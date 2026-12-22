@@ -52,7 +52,7 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
-import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, remapFraming, sizeKey } from "../features/studio/domain/presentation";
+import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, remapFraming, restorationModeLabel, sizeKey } from "../features/studio/domain/presentation";
 import {
   MAX_MULTILINE_PROMPT_BYTES,
   planPromptQueue,
@@ -76,11 +76,11 @@ import { fileName } from "../lib/format";
 import {
   INITIAL_GENERATION_FORM,
   dlss5FormValues,
-  OUTPUT_FORMATS,
   clampSteps,
   resolveBackendCapabilities,
   composerWorkflow,
   expectedOutputSize,
+  outputSizeRules,
   lorasCarryOver,
   compatibleDecodeVae,
   modelPresetFields,
@@ -312,6 +312,7 @@ function CreateViewComponent({
   );
   const latestValuesRef = useRef(values);
   const selectedBackend = options?.model_backends?.[values.model];
+  const redrawBackend = options?.model_backends?.[values.tiledRedrawModel || values.model];
   const limits = options?.limits;
   const backendCaps = resolveBackendCapabilities(selectedBackend);
   // A non-standard workflow is summarized by its published preset label.
@@ -377,6 +378,7 @@ function CreateViewComponent({
     () =>
       planPromptQueue(values, queueEachLine, locale, {
         backend: selectedBackend,
+        redrawBackend,
         limits,
         structureControlAvailable,
         structureControlReference: activeStructureReference,
@@ -400,6 +402,7 @@ function CreateViewComponent({
       queueEachLine,
       values,
       selectedBackend,
+      redrawBackend,
       limits,
     ],
   );
@@ -414,8 +417,8 @@ function CreateViewComponent({
   }, [values]);
   settingsValidationValuesRef.current = values;
   const settingsValidation = useMemo(
-    () => validateGenerationSettings(settingsValidationValuesRef.current, locale, selectedBackend, limits),
-    [settingsOnlyKey, locale, selectedBackend, limits],
+    () => validateGenerationSettings(settingsValidationValuesRef.current, locale, selectedBackend, limits, redrawBackend),
+    [settingsOnlyKey, locale, selectedBackend, limits, redrawBackend],
   );
   const formRef = useRef<HTMLFormElement>(null);
   const recipeNameRef = useRef<HTMLInputElement>(null);
@@ -1381,6 +1384,7 @@ function CreateViewComponent({
     onAccepted,
     onNotify,
     queueEachLine,
+    redrawBackend,
     repeatCount,
     revealInvalidSettings,
     selectedBackend,
@@ -1491,8 +1495,7 @@ function CreateViewComponent({
             strength: values.negativeGuidanceStrength,
           })
         : c("Negative guidance off");
-  const outputFormatLabel =
-    values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
+  const outputFormatLabel = outputFormatName(values.outputFormat);
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
     if (activeWorkflowId === "remove-background" && ["style", "character", "negative"].includes(group)) return false;
     if (!cfgAvailable && group === "negative") return false;
@@ -1504,7 +1507,7 @@ function CreateViewComponent({
   const allVisibleSettingsOpen = visibleSettingsGroups.every((group) =>
     openSettings.has(group),
   );
-  const finalSize = expectedOutputSize(values);
+  const finalSize = expectedOutputSize(values, outputSizeRules(limits, redrawBackend));
   const imagePipelineSummary =
     values.editMode && values.editUseSourceSize
       ? `${c("Match source")} · ${c(selectedEnhancementPreset?.label ?? "Custom")}`
@@ -1896,13 +1899,7 @@ function CreateViewComponent({
                 summary={[
                   values.finalCleanup ? c("Artifact cleanup") : "",
                   values.restorationMode !== "off"
-                    ? c(values.restorationMode === "smart-sharpen"
-                      ? "Smart sharpen"
-                      : values.restorationMode === "scunet-real-psnr"
-                        ? "SCUNet quality"
-                        : values.restorationMode === "scunet-real-gan"
-                          ? "SCUNet texture"
-                          : "DnCNN fast")
+                    ? c(restorationModeLabel(values.restorationMode))
                     : "",
                   values.tonalBalance ? c("Tonal correction") : "",
                   values.dlss5Enabled
@@ -2008,15 +2005,10 @@ function CreateViewComponent({
                       id="output-format"
                       compact
                       value={values.outputFormat}
-                      onChange={(value) =>
-                        setField(
-                          "outputFormat",
-                          value as GenerationFormValues["outputFormat"],
-                        )
-                      }
-                      options={OUTPUT_FORMATS.map((format) => ({
+                      onChange={(value) => setField("outputFormat", value)}
+                      options={(limits?.output_formats ?? [values.outputFormat]).map((format) => ({
                         value: format,
-                        label: format === "jpg" ? "JPEG" : format.toUpperCase(),
+                        label: outputFormatName(format),
                       }))}
                     />
                   </Field>

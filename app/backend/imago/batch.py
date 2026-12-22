@@ -24,11 +24,10 @@ from pathlib import Path
 from pathspec import PathSpec
 from watchfiles import watch
 
-from .limits import MAX_SEED
+from .limits import MAX_SEED, MAX_SEEDVR2_SEED
 from .profiles import get_profile
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .state import atomic_write_text, resolve_sqlite_state
-from .validation import MAX_SEEDVR2_SEED
 
 #: Text extensions considered prompt files when a folder is given.
 PROMPT_SUFFIXES = (".txt", ".text", ".prompt", ".prompts")

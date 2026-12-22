@@ -53,6 +53,7 @@ function job(overrides: Partial<Job> = {}): Job {
       },
       output: {
         subdir: "api",
+        format: "png",
         width: 4096,
         height: 4096,
       },
@@ -275,7 +276,8 @@ describe("QueuePanel", () => {
       next_cursor: null,
     });
     const item = job();
-    item.effective!.output = { subdir: "" };
+    // The service computes the output size: model upscale to 3072, DLSS keeps it.
+    item.effective!.output = { subdir: "", format: "jpg", width: 3072, height: 3072 };
     item.effective!.enhancement = {
       preset: "model-upscale",
       revision: 1,

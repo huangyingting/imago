@@ -5,12 +5,14 @@ import {
   expectedOutputSize,
   lorasCarryOver,
   offersFinishStage,
+  outputSizeRules,
   refinePresetFields,
   supportsLoras,
   type GenerationField,
   type GenerationFormValues,
 } from "../../../lib/generation";
 import type { ComposerOptions } from "../../../types/api";
+import { outputFormatName } from "../domain/presentation";
 import type { ComposerTranslate } from "../text";
 import { StudioDisclosure } from "./StudioDisclosure";
 import { StudioField as Field } from "./StudioField";
@@ -196,12 +198,12 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
     ? c("Match source")
     : Number.isFinite(baseW) && Number.isFinite(baseH) && baseW > 0 && baseH > 0
       ? `${baseW}×${baseH}` : "";
+  const sizeRules = outputSizeRules(options?.limits, refineBackend);
   const redrawSize = values.tiledRedrawEnabled
-    ? expectedOutputSize({ ...values, seedvr2Enabled: false, modelUpscaleEnabled: false })
+    ? expectedOutputSize({ ...values, seedvr2Enabled: false, modelUpscaleEnabled: false }, sizeRules)
     : null;
-  const finalSize = expectedOutputSize(values);
-  const refineTargetModel = values.tiledRedrawModel || values.model;
-  const refineBackendLabel = options?.model_backends?.[refineTargetModel]?.display_name ?? refineTargetModel;
+  const finalSize = expectedOutputSize(values, sizeRules);
+  const refineBackendLabel = refineBackend?.display_name ?? refineModelId;
   const flowSteps: Array<{ key: string; label: string; detail?: string }> = [
     {
       key: "base",
@@ -256,7 +258,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   }
   flowSteps.push({
     key: "format",
-    label: values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase(),
+    label: outputFormatName(values.outputFormat),
   });
 
   return <div className="pipeline-controls field--wide" aria-describedby="pipeline-stage-hint">
@@ -352,7 +354,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         {number("tiled-redraw-steps", "tiledRedrawSteps", "Redraw steps", 1, 100, 1)}
         {select("tiled-redraw-sampler", "tiledRedrawSampler", "Sampler", choices(refineBackend?.samplers ?? enhancement?.samplers, values.tiledRedrawSampler))}
         {select("tiled-redraw-scheduler", "tiledRedrawScheduler", "Scheduler", choices(refineBackend?.schedulers ?? enhancement?.schedulers, values.tiledRedrawScheduler))}
-        {select("tiled-redraw-traversal", "tiledRedrawTraversal", "Traversal", choices(["checkerboard", "linear", "disabled"], values.tiledRedrawTraversal))}
+        {select("tiled-redraw-traversal", "tiledRedrawTraversal", "Traversal", choices(bounds?.tiled_redraw.traversals, values.tiledRedrawTraversal))}
         {field(
           "tiled-redraw-seed",
           "tiledRedrawSeed",

@@ -4,6 +4,7 @@ import { serializeJobSubmission } from "../src/lib/api";
 import type { Job } from "../src/types/api";
 import {
   expectedOutputSize,
+  outputSizeRules,
   clampSteps,
   generationRemixFromJob,
   generationRemixFromMetadata,
@@ -177,6 +178,13 @@ describe("MOSS generation settings", () => {
 });
 
 describe("expectedOutputSize", () => {
+  // Krea 2 redraws itself; its published tile multiple and SeedVR2's
+  // published output multiple size the output.
+  const rules = outputSizeRules(COMPOSER_LIMITS, backendFor(KREA2_MODEL));
+
+  it("knows no size before the service publishes its stage rules", () => {
+    expect(expectedOutputSize(COMPLETE_FORM, outputSizeRules(undefined, undefined))).toBeNull();
+  });
   it("reports direct model upscale dimensions without DLSS changing them", () => {
     expect(expectedOutputSize({
       ...COMPLETE_FORM,
@@ -185,10 +193,10 @@ describe("expectedOutputSize", () => {
       seedvr2Enabled: false,
       modelUpscaleEnabled: true,
       modelUpscaleResolution: "3072",
-    })).toEqual({ width: 2064, height: 3072 });
+    }, rules)).toEqual({ width: 2064, height: 3072 });
   });
   it("distinguishes the base canvas from the enhanced output", () => {
-    expect(expectedOutputSize(COMPLETE_FORM)).toEqual({
+    expect(expectedOutputSize(COMPLETE_FORM, rules)).toEqual({
       width: 4096,
       height: 4096,
     });
@@ -196,7 +204,7 @@ describe("expectedOutputSize", () => {
       ...COMPLETE_FORM,
       width: "1536",
       height: "1024",
-    })).toEqual({
+    }, rules)).toEqual({
       width: 4096,
       height: 2720,
     });
@@ -205,13 +213,27 @@ describe("expectedOutputSize", () => {
       width: "496",
       height: "264",
       seedvr2MaxResolution: "8192",
-    })).toEqual({
+    }, rules)).toEqual({
       width: 7680,
       height: 4096,
     });
   });
 
-  it("uses the runtime's ties-to-even tiled redraw snapping", () => {
+  it("snaps a tiled redraw to the redraw model's multiple, ties to even", () => {
+    // 1008 x 1.5 = 1512, halfway between two multiples of 16.
+    expect(rules.redrawMultiple).toBe(16);
+    expect(expectedOutputSize({
+      ...COMPLETE_FORM,
+      width: "1008",
+      height: "1008",
+      tiledRedrawEnabled: true,
+      tiledRedrawUpscaleBy: "1.5",
+      seedvr2Enabled: false,
+    }, rules)).toEqual({
+      width: 1504,
+      height: 1504,
+    });
+    // 1016 x 1.5 = 1524: 1520 on a 16-pixel redraw, 1536 on a 32-pixel one.
     expect(expectedOutputSize({
       ...COMPLETE_FORM,
       width: "1016",
@@ -219,9 +241,9 @@ describe("expectedOutputSize", () => {
       tiledRedrawEnabled: true,
       tiledRedrawUpscaleBy: "1.5",
       seedvr2Enabled: false,
-    })).toEqual({
-      width: 1520,
-      height: 1520,
+    }, { ...rules, redrawMultiple: 32 })).toEqual({
+      width: 1536,
+      height: 1536,
     });
   });
 });
@@ -361,6 +383,48 @@ describe("validateGenerationForm", () => {
 
     expect(result.errors.decodeVae).toContain("not a path");
     expect(result.payload).toBeNull();
+  });
+
+  it("holds model IDs to the part counts the service publishes", () => {
+    const parts = (count: number) => Array.from({ length: count }, (_, index) => `p${index}`).join("/");
+    const valid = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      model: parts(COMPOSER_LIMITS.max_model_id_parts),
+      loras: [{ name: parts(COMPOSER_LIMITS.max_lora_id_parts), strength: 1, triggers: [] }],
+    }, "en-US", WITH_LIMITS);
+    expect(valid.errors.model).toBeUndefined();
+    expect(valid.errors.loras).toBeUndefined();
+
+    const invalid = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      model: parts(COMPOSER_LIMITS.max_model_id_parts + 1),
+      decodeVae: parts(COMPOSER_LIMITS.max_decode_vae_id_parts + 1),
+      loras: [{ name: parts(COMPOSER_LIMITS.max_lora_id_parts + 1), strength: 1, triggers: [] }],
+    }, "en-US", WITH_LIMITS);
+    expect(invalid.errors.model).toContain("not a path");
+    expect(invalid.errors.decodeVae).toContain("not a path");
+    expect(invalid.errors.loras).toBe("Use a safe LoRA library identifier.");
+  });
+
+  it("accepts only the choices the service publishes", () => {
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      outputFormat: "gif",
+      restorationMode: "unknown",
+      dlss5Position: "middle",
+      tiledRedrawTraversal: "spiral",
+    }, "en-US", WITH_LIMITS);
+
+    expect(result.errors).toMatchObject({
+      outputFormat: `Output format must be one of: ${COMPOSER_LIMITS.output_formats.join(", ")}.`,
+      restorationMode: "Choose a supported restoration mode.",
+      dlss5Position: `DLSS 5 position must be one of: ${DLSS5_LIMITS.positions.join(", ")}.`,
+      tiledRedrawTraversal:
+        `Tiled redraw traversal must be one of: ${COMPOSER_LIMITS.enhancement.tiled_redraw.traversals.join(", ")}.`,
+    });
   });
 
   it("returns localized validation messages without changing English defaults", () => {
@@ -572,17 +636,30 @@ describe("validateGenerationForm", () => {
   ] as const)(
     "reports the Visual Relay conflict on %s",
     (field, conflicting, message) => {
+      // Krea 2 publishes visual relay among its CFG-free tasks.
       const result = validateGenerationForm({
         ...COMPLETE_FORM,
         prompt: "A quiet street",
         visualRelayMode: "fast",
         ...conflicting,
-      });
+      }, "en-US", { backend: backendFor(KREA2_MODEL) });
 
       expect(result.errors[field]).toBe(message);
       expect(result.payload).toBeNull();
     },
   );
+
+  it("leaves CFG free for visual relay on a model that guides it", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const result = validateGenerationForm({
+      ...COMPLETE_FORM,
+      prompt: "A quiet street",
+      visualRelayMode: "fast",
+      cfg: "1.5",
+    }, "en-US", { backend: { ...krea, cfg_free_tasks: [] } });
+
+    expect(result.errors.cfg).toBeUndefined();
+  });
 
   it("rejects canvases above the selected model's visual relay pixel budget", () => {
     const krea = backendFor(KREA2_MODEL);
@@ -1690,6 +1767,8 @@ describe("generationRemixFromJob", () => {
       output: {
         subdir: "",
         format: "jpg",
+        width: 2048,
+        height: 2048,
       },
     };
     expect(generationRemixFromJob({ ...job, effective })?.values).toMatchObject({
@@ -1735,6 +1814,8 @@ describe("generationRemixFromJob", () => {
       output: {
         subdir: "",
         format: "jpg",
+        width: 2048,
+        height: 2048,
       },
     };
     expect(generationRemixFromJob({

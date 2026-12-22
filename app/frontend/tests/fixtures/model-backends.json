@@ -19,6 +19,7 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
@@ -63,6 +64,7 @@
     "model_badge": "BF16",
     "model_label": "Local Finetune",
     "output_alpha": false,
+    "redraw_multiple": 16,
     "reference_modes": [
       {
         "alpha_output": false,
@@ -163,6 +165,7 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
@@ -207,6 +210,7 @@
     "model_badge": "",
     "model_label": "Ideogram 4.6 dev",
     "output_alpha": false,
+    "redraw_multiple": 16,
     "reference_modes": [
       {
         "alpha_output": false,
@@ -307,6 +311,7 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
@@ -351,6 +356,7 @@
     "model_badge": "",
     "model_label": "Ideogram 4.6 dev INT8",
     "output_alpha": false,
+    "redraw_multiple": 16,
     "reference_modes": [
       {
         "alpha_output": false,
@@ -458,6 +464,11 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [
+      "structure_control",
+      "style_reference",
+      "visual_relay"
+    ],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "8 steps is the tuned default; fewer render sooner, more sharpen detail.",
@@ -555,6 +566,7 @@
     "model_badge": "BF16",
     "model_label": "Local Finetune",
     "output_alpha": false,
+    "redraw_multiple": 16,
     "reference_modes": [
       {
         "alpha_output": false,
@@ -762,6 +774,11 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [
+      "structure_control",
+      "style_reference",
+      "visual_relay"
+    ],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "8 steps is the tuned default; fewer render sooner, more sharpen detail.",
@@ -859,6 +876,7 @@
     "model_badge": "V7.0 · BF16",
     "model_label": "Moody Krea 2 Mix V7",
     "output_alpha": false,
+    "redraw_multiple": 16,
     "reference_modes": [
       {
         "alpha_output": false,
@@ -1066,6 +1084,11 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [
+      "structure_control",
+      "style_reference",
+      "visual_relay"
+    ],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "8 steps is the tuned default; fewer render sooner, more sharpen detail.",
@@ -1163,6 +1186,7 @@
     "model_badge": "BF16",
     "model_label": "Krea 2 Turbo",
     "output_alpha": false,
+    "redraw_multiple": 16,
     "reference_modes": [
       {
         "alpha_output": false,
@@ -1363,6 +1387,7 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
@@ -1445,6 +1470,7 @@
     "model_badge": "BF16",
     "model_label": "Local Finetune",
     "output_alpha": false,
+    "redraw_multiple": 16,
     "reference_modes": [],
     "refine_defaults": {
       "cfg": 2.5,
@@ -1612,6 +1638,7 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
@@ -1694,6 +1721,7 @@
     "model_badge": "",
     "model_label": "MOSS-Image SFT",
     "output_alpha": false,
+    "redraw_multiple": 16,
     "reference_modes": [],
     "refine_defaults": {
       "cfg": 2.5,
@@ -1857,6 +1885,7 @@
       "denoise.moss-image-dmd-8",
       "guidance.none"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": 8,
       "steps_hint": "MOSS DMD: 8 steps, no CFG, Euler, shift 5.",
@@ -1906,6 +1935,7 @@
     "model_badge": "",
     "model_label": "MOSS-Image SFT 8-step DMD",
     "output_alpha": false,
+    "redraw_multiple": 16,
     "reference_modes": [],
     "refine_defaults": null,
     "render_stages": [
@@ -1965,6 +1995,7 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).",
@@ -2009,6 +2040,7 @@
     "model_badge": "BF16",
     "model_label": "Qwen Image 2.1",
     "output_alpha": true,
+    "redraw_multiple": 32,
     "reference_modes": [
       {
         "alpha_output": false,
@@ -2131,6 +2163,7 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).",
@@ -2175,6 +2208,7 @@
     "model_badge": "BF16",
     "model_label": "Local Finetune",
     "output_alpha": true,
+    "redraw_multiple": 32,
     "reference_modes": [
       {
         "alpha_output": false,
@@ -2293,6 +2327,7 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
@@ -2336,6 +2371,7 @@
     "model_badge": "BF16",
     "model_label": "Local Finetune",
     "output_alpha": false,
+    "redraw_multiple": 16,
     "reference_modes": [],
     "refine_defaults": {
       "cfg": 1.0,
@@ -2400,6 +2436,7 @@
       "finish.tiled-redraw",
       "finish.color-match"
     ],
+    "cfg_free_tasks": [],
     "composer": {
       "fixed_steps": null,
       "steps_hint": "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
@@ -2443,6 +2480,7 @@
     "model_badge": "BF16",
     "model_label": "Z-Image Turbo",
     "output_alpha": false,
+    "redraw_multiple": 16,
     "reference_modes": [],
     "refine_defaults": {
       "cfg": 1.0,

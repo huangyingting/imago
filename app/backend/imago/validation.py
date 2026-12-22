@@ -22,11 +22,12 @@ from . import (
     image_output,
     loaders,
     resolution,
+    tiled_redraw,
     tonal_balance,
     visual_relay,
 )
 from .int8 import INT8_BACKENDS
-from .limits import MAX_PROMPT_LENGTH
+from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .backends.registry import descriptor_for
@@ -34,6 +35,7 @@ from .bundles import backend_for_model
 from .planning import ACCELERATION_MODES, resolve_execution_plan
 from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
+from .seedvr2.color_fix import COLOR_CORRECTIONS
 
 if TYPE_CHECKING:
     from .backends.base import BackendDescriptor
@@ -51,7 +53,6 @@ MIN_TILED_REDRAW_CFG = 1.0
 COLOR_MATCH_STRENGTH_RANGE = (0.0, 1.0)
 BLEND_FACTOR_RANGE = (0.0, 1.0)
 MODEL_UPSCALE_RESOLUTION_RANGE = (64, 4096)
-MAX_SEEDVR2_SEED = (1 << 32) - 1
 
 
 def _within(value: float, bounds: tuple[float, float], option: str) -> None:
@@ -376,8 +377,8 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
         raise ValueError(
             f"unsupported acceleration mode {cfg.acceleration_mode!r}"
         )
-    if cfg.extension not in {"png", "jpg", "jpeg", "webp"}:
-        raise ValueError("extension must be png, jpg, jpeg, or webp")
+    if cfg.extension not in image_output.OUTPUT_EXTENSIONS:
+        raise ValueError(f"extension must be one of: {', '.join(image_output.OUTPUT_EXTENSIONS)}")
     try:
         api_address = ipaddress.ip_address(cfg.api_host)
     except ValueError as exc:
@@ -508,17 +509,13 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
             raise ValueError(f"{refine.display_name} refine requires CFG 1")
         if cfg.tiled_redraw_cfg < MIN_TILED_REDRAW_CFG:
             raise ValueError(f"tiled redraw cfg must be at least {MIN_TILED_REDRAW_CFG:g}")
-        if cfg.tiled_redraw_traversal not in {
-            "checkerboard",
-            "linear",
-            "disabled",
-        }:
+        if cfg.tiled_redraw_traversal not in tiled_redraw.TRAVERSALS:
             raise ValueError(
                 "unsupported tiled redraw traversal "
                 f"{cfg.tiled_redraw_traversal!r}"
             )
         _within(cfg.tiled_redraw_denoise, TILED_REDRAW_DENOISE_RANGE, "tiled-redraw-denoise")
-        if not 0 <= cfg.tiled_redraw_seed <= (1 << 64) - 1:
+        if not 0 <= cfg.tiled_redraw_seed <= MAX_SEED:
             raise ValueError("tiled-redraw-seed must be an unsigned 64-bit integer")
     if cfg.run_model_upscale:
         _string(cfg.model_upscale_name, "model-upscale-model")
@@ -561,7 +558,7 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
         _positive(cfg.seedvr2.sample_steps, "SeedVR2 sample steps")
         if not 0 <= cfg.seedvr2.seed <= MAX_SEEDVR2_SEED:
             raise ValueError("seedvr2-seed must be an unsigned 32-bit integer")
-        if cfg.seedvr2.color_correction not in {"none", "wavelet", "adain", "lab"}:
+        if cfg.seedvr2.color_correction not in COLOR_CORRECTIONS:
             raise ValueError(
                 f"unsupported SeedVR2 color correction {cfg.seedvr2.color_correction!r}"
             )
@@ -596,21 +593,37 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
         )
 
 
+def expected_output_size(cfg: WorkflowConfig) -> tuple[int, int]:
+    """The pixel dimensions the configured pipeline writes. A tiled redraw
+    scales to its refine model's tile multiple."""
+    redraw_multiple = (
+        descriptor_for(backend_for_model(
+            cfg.model_root, cfg.tiled_redraw_model_name or cfg.dit_model_name,
+        )).refine_tiling.multiple
+        if cfg.run_tiled_redraw
+        else 1
+    )
+    return resolution.expected_output_dimensions(
+        *cfg.resolve_size(),
+        tiled_redraw_enabled=cfg.run_tiled_redraw,
+        tiled_redraw_upscale_by=cfg.tiled_redraw_upscale_by,
+        tiled_redraw_multiple=redraw_multiple,
+        seedvr2_enabled=cfg.run_seedvr2,
+        seedvr2_resolution=cfg.seedvr2.resolution,
+        seedvr2_max_resolution=cfg.seedvr2.max_resolution,
+        model_upscale_enabled=cfg.run_model_upscale,
+        model_upscale_resolution=cfg.model_upscale_resolution,
+    )
+
+
 def _validate_mode_combinations(cfg: WorkflowConfig) -> None:
     """DLSS5 combinations with other features."""
     if cfg.run_dlss5 and cfg.dlss5_intensity > 0:
-        output_size = resolution.expected_output_dimensions(
-            *cfg.resolve_size(),
-            tiled_redraw_enabled=cfg.run_tiled_redraw,
-            tiled_redraw_upscale_by=cfg.tiled_redraw_upscale_by,
-            seedvr2_enabled=cfg.run_seedvr2,
-            seedvr2_resolution=cfg.seedvr2.resolution,
-            seedvr2_max_resolution=cfg.seedvr2.max_resolution,
-            model_upscale_enabled=cfg.run_model_upscale,
-            model_upscale_resolution=cfg.model_upscale_resolution,
+        output_size = (
+            cfg.resolve_size()
+            if cfg.dlss5_position == "before-upscale"
+            else expected_output_size(cfg)
         )
-        if cfg.dlss5_position == "before-upscale":
-            output_size = cfg.resolve_size()
         if min(output_size) < dlss5.MIN_INPUT_SIDE:
             raise ValueError(
                 f"DLSS 5 needs at least {dlss5.MIN_INPUT_SIDE} pixels on each input side"

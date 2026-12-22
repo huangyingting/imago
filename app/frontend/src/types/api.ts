@@ -36,7 +36,8 @@ export interface HealthResponse {
 
 export type Sampler = string;
 export type Scheduler = string;
-export type OutputFormat = "png" | "jpg" | "webp";
+/** An image format the service writes (``options.limits.output_formats``). */
+export type OutputFormat = string;
 /** ``off`` or a visual relay mode a model declares (composer options list them). */
 export type VisualRelayMode = string;
 
@@ -197,12 +198,8 @@ export interface Dlss5Preset {
 }
 
 export type AccelerationMode = "standard" | "turbo";
-export type RestorationMode =
-  | "off"
-  | "smart-sharpen"
-  | "scunet-real-psnr"
-  | "scunet-real-gan"
-  | "dncnn-color-blind";
+/** A restoration mode the service offers (``options.limits.restoration_modes``). */
+export type RestorationMode = string;
 
 export interface JobSubmitParams {
   seed?: number | bigint | "random";
@@ -336,11 +333,12 @@ export interface EffectiveJob {
   /** The reference mode the job used, as the model declares it. */
   references?: ReferenceMode;
   enhancement?: EnhancementSettings;
+  /** The format and the size the job writes, as the service computes it. */
   output: {
     subdir: string;
-    format?: OutputFormat;
-    width?: number;
-    height?: number;
+    format: OutputFormat;
+    width: number;
+    height: number;
   };
 }
 
@@ -443,6 +441,11 @@ export interface ModelBackend {
   default_cfg: number;
   default_negative_prompt?: string | null;
   refine_defaults?: RefineDefaults | null;
+  /** A redraw on this model scales to multiples of this. */
+  redraw_multiple: number;
+  /** Tasks (visual_relay or a reference mode's task) the model renders
+   * without classifier-free guidance: they require CFG 1. */
+  cfg_free_tasks: string[];
   minimum_cfg?: number | null;
   sampling_profile?: string;
   default_sampler: Sampler;
@@ -503,7 +506,8 @@ export interface NumericRange {
   max?: number;
 }
 
-/** The request bounds the service's job validation enforces. */
+/** The request bounds and choices the service's job validation enforces,
+ * and the size rules of its finishing stages. */
 export interface ComposerLimits {
   max_prompt_length: number;
   max_prompt_prefix_length: number;
@@ -513,6 +517,12 @@ export interface ComposerLimits {
   max_visual_relay_prefix_length: number;
   max_output_subdir_length: number;
   max_model_id_length: number;
+  /** How many "/"-separated parts each kind of model ID may have. */
+  max_model_id_parts: number;
+  max_lora_id_parts: number;
+  max_decode_vae_id_parts: number;
+  output_formats: OutputFormat[];
+  restoration_modes: RestorationMode[];
   reference_resolution: Required<NumericRange> & { multiple: number };
   negative_guidance_strength: Required<NumericRange>;
   final_cleanup_strength: Required<NumericRange>;
@@ -520,12 +530,14 @@ export interface ComposerLimits {
   min_dlss5_input_side: number;
   /** Keyed like the request's enhancement stages and their fields. */
   enhancement: {
-    tiled_redraw: { denoise: Required<NumericRange>; cfg: NumericRange };
+    tiled_redraw: { denoise: Required<NumericRange>; cfg: NumericRange; traversals: string[] };
     color_match: { strength: Required<NumericRange> };
-    seedvr2: { seed: Required<NumericRange> };
+    /** SeedVR2 crops its output to multiples of ``output_multiple``. */
+    seedvr2: { seed: Required<NumericRange>; output_multiple: number };
     blend: { factor: Required<NumericRange> };
     model_upscale: { resolution: Required<NumericRange> };
     dlss5: {
+      positions: string[];
       intensity: Required<NumericRange>;
       style: Required<NumericRange>;
       tone: Required<NumericRange>;
@@ -664,6 +676,9 @@ export interface GenerationDefaults {
     visual_relay_target_prefix?: string;
     loras: LoraSelection[];
   };
+  /** Every backend toggle's configured value, which a model taking a toggle
+   * the default model does not starts from. */
+  toggles: { vae_degrid: boolean; magic_prompt: boolean };
   enhancement: EnhancementSettings;
   output: {
     subdir: string;

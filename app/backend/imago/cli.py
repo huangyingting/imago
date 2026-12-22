@@ -73,18 +73,21 @@ from .profiles import (
     resolve_profile,
 )
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
+from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .recipes import RecipeStore, InvalidRecipeRequest
 from .residency import RESIDENCY
 from .state import atomic_write_text
 from .validation import (
-    MAX_SEEDVR2_SEED,
     MODEL_UPSCALE_RESOLUTION_RANGE,
     DeviceConfigurationError,
     preflight,
     prepare_writable_directory,
     validate_settings,
 )
-from .limits import MAX_PROMPT_LENGTH, MAX_SEED
+from .defaults import DLSS5_BRIGHT_NATURAL
+from .image_output import OUTPUT_EXTENSIONS
+from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED
+from .tiled_redraw import TRAVERSALS
 from .workflow import (
     LoraTriggerBucket,
     OutputWriter,
@@ -819,7 +822,7 @@ def _add_tiled_redraw_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
     g.add_argument(
         "--tiled-redraw-traversal",
         default=d.tiled_redraw_traversal,
-        choices=["checkerboard", "linear", "disabled"],
+        choices=TRAVERSALS,
         help="tile traversal order; disabled performs only the initial whole-image upscale",
     )
 
@@ -851,8 +854,8 @@ def _add_seedvr2_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
                         "capability 8.9+, otherwise conversion when memory safely "
                         "fits it and Marlin as the lower-memory fallback")
     g.add_argument("--seedvr2-color-correction", default=d.seedvr2.color_correction,
-                   choices=["none", "wavelet", "adain", "lab"],
-                   help="SeedVR2-internal correction: none, wavelet, adain, or lab")
+                   choices=COLOR_CORRECTIONS,
+                   help="SeedVR2-internal correction: %(choices)s")
     g.add_argument("--seedvr2-degrid", action=argparse.BooleanOptionalAction,
                    default=d.seedvr2.degrid,
                    help="suppress residual 2px Nyquist micro-grid on SeedVR2 / spatial upscaler outputs")
@@ -889,13 +892,14 @@ def _add_model_upscale_and_dlss_5_options(g: argparse._ArgumentGroup, d: Workflo
     g.add_argument("--run-dlss5", action="store_true", default=d.run_dlss5,
                    help="apply DLSS5NR same-resolution enhancement")
     g.add_argument("--dlss5-position", choices=dlss5.POSITIONS, default=d.dlss5_position,
-                   help="run DLSS5NR before upscaling or after all processing (default: final)")
+                   help="run DLSS5NR before upscaling or after all processing (default: %(default)s)")
     g.add_argument("--dlss5-intensity", type=float, default=d.dlss5_intensity,
                    help="DLSS5NR residual strength from 0 to 2")
     g.add_argument("--dlss5-style", type=int, choices=dlss5.STYLES, default=d.dlss5_style,
                    help="DLSS5NR learned style index")
     g.add_argument("--dlss5-tone", type=float, default=d.dlss5_tone,
-                   help="DLSS5NR tone conditioning from 0 to 2; bright-natural uses 1.5")
+                   help="DLSS5NR tone conditioning from {:g} to {:g}; bright-natural uses {:g}".format(
+                       *dlss5.CONTROL_RANGES["tone"], DLSS5_BRIGHT_NATURAL["tone"]))
     g.add_argument("--dlss5-structure", type=float, default=d.dlss5_structure,
                    help="DLSS5NR structure conditioning from 0 to 2")
     g.add_argument("--dlss5-skin", type=float, default=d.dlss5_skin,
@@ -966,8 +970,8 @@ def _add_output_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--subdir", default=d.subdir,
                    help="subdirectory below media-dir/source; supports %%hostname; empty writes to the source root")
     g.add_argument("--extension", default=d.extension,
-                   choices=["png", "jpg", "jpeg", "webp"],
-                   help="output image format: png, jpg, jpeg, or webp")
+                   choices=OUTPUT_EXTENSIONS,
+                   help="output image format: %(choices)s")
     g.add_argument("--quality", type=int, default=d.quality,
                    help="JPEG/WebP quality from 1 to 100")
     g.add_argument("--save-intermediates", action="store_true",

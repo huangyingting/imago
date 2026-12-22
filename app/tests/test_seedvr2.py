@@ -24,7 +24,7 @@ from imago.seedvr2.vae.tiling import tiled_decode, tiled_encode
 
 
 def test_seedvr2_seed_rejects_values_numpy_cannot_represent():
-    with pytest.raises(ValueError, match=r"between 0 and 2\*\*32 - 1"):
+    with pytest.raises(ValueError, match=f"between 0 and {(1 << 32) - 1}"):
         set_seed(1 << 32, same_across_ranks=True)
 
 

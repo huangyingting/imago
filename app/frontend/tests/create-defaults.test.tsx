@@ -11,6 +11,7 @@ import {
   COMPOSER_LIMITS,
   DEFAULT_ENHANCEMENT,
   DEFAULT_FINISHING_PARAMS,
+  DEFAULT_TOGGLES,
   KREA2_MODEL,
   MOSS_MODEL,
   backendFor,
@@ -86,6 +87,7 @@ const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
   original_recipe_id: "default",
   prompt: "",
+  toggles: DEFAULT_TOGGLES,
   params: {
     seed: 12_345,
     ...DEFAULT_FINISHING_PARAMS,

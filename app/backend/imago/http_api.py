@@ -65,6 +65,7 @@ from .image_description import (
 from .identity_references import (
     IdentityReferenceStore,
 )
+from .backends.base import BACKEND_TOGGLES
 from .defaults import DLSS5_BRIGHT_NATURAL
 from .limits import MAX_MODEL_ID_LENGTH, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .jobs import (
@@ -87,6 +88,7 @@ from .loaders import (
     upscale_model_scale_hint,
 )
 from .metadata import manifest_from_image, read_generation_manifest
+from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .profiles import enhancement_preset_options, get_base_profile
 from .resolution import (
     aspect_ratio_presets,
@@ -409,10 +411,20 @@ def _range(bounds: tuple[float, float]) -> dict[str, float]:
 
 
 def composer_limits() -> dict[str, Any]:
-    """The request bounds job validation enforces, published so the Studio
-    checks a submission against the same numbers instead of restating them."""
-    from . import dlss5, final_cleanup, restoration, validation
+    """The request bounds and choices job validation enforces, and the size
+    rules of the finishing stages, published so the Studio checks a
+    submission and sizes its output with the same values instead of
+    restating them."""
+    from . import dlss5, final_cleanup, restoration, tiled_redraw, validation
+    from .image_output import OUTPUT_FORMATS
+    from .limits import (
+        MAX_DECODE_VAE_ID_PARTS,
+        MAX_LORA_ID_PARTS,
+        MAX_MODEL_ID_PARTS,
+        MAX_SEEDVR2_SEED,
+    )
     from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH
+    from .resolution import SEEDVR2_MULTIPLE
 
     return {
         "max_prompt_length": MAX_PROMPT_LENGTH,
@@ -423,6 +435,12 @@ def composer_limits() -> dict[str, Any]:
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
         "max_output_subdir_length": MAX_JOB_SUBDIR_CHARS,
         "max_model_id_length": MAX_MODEL_ID_LENGTH,
+        # How many "/"-separated parts each kind of model ID may have.
+        "max_model_id_parts": MAX_MODEL_ID_PARTS,
+        "max_lora_id_parts": MAX_LORA_ID_PARTS,
+        "max_decode_vae_id_parts": MAX_DECODE_VAE_ID_PARTS,
+        "output_formats": list(OUTPUT_FORMATS),
+        "restoration_modes": list(restoration.MODES),
         "reference_resolution": {
             "min": 0,
             "max": validation.MAX_REFERENCE_RESOLUTION,
@@ -437,14 +455,20 @@ def composer_limits() -> dict[str, Any]:
             "tiled_redraw": {
                 "denoise": _range(validation.TILED_REDRAW_DENOISE_RANGE),
                 "cfg": {"min": validation.MIN_TILED_REDRAW_CFG},
+                "traversals": list(tiled_redraw.TRAVERSALS),
             },
             "color_match": {"strength": _range(validation.COLOR_MATCH_STRENGTH_RANGE)},
-            "seedvr2": {"seed": {"min": 0, "max": validation.MAX_SEEDVR2_SEED}},
+            "seedvr2": {
+                "seed": {"min": 0, "max": MAX_SEEDVR2_SEED},
+                # SeedVR2 crops its output to multiples of this.
+                "output_multiple": SEEDVR2_MULTIPLE,
+            },
             "blend": {"factor": _range(validation.BLEND_FACTOR_RANGE)},
             "model_upscale": {
                 "resolution": _range(validation.MODEL_UPSCALE_RESOLUTION_RANGE),
             },
             "dlss5": {
+                "positions": list(dlss5.POSITIONS),
                 "intensity": _range(dlss5.INTENSITY_RANGE),
                 "style": {"min": min(dlss5.STYLES), "max": max(dlss5.STYLES)},
                 **{name: _range(bounds) for name, bounds in dlss5.CONTROL_RANGES.items()},
@@ -471,6 +495,9 @@ def generation_defaults(job_config: WorkflowConfig, recipes: RecipeStore) -> dic
         "original_recipe_id": recipes.original_recipe_id,
         "prompt": job_config.prompt or "",
         "params": params,
+        # Every backend toggle's configured value, which a model taking a
+        # toggle the default model does not starts from.
+        "toggles": {toggle: getattr(job_config, toggle) for toggle in BACKEND_TOGGLES},
         # Every stored recipe carries its enhancement.
         "enhancement": deepcopy(default.settings["enhancement"]),
         "output": output,
@@ -803,7 +830,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "samplers": sorted({name for model in refinement_models for name in model_backends[model]["samplers"]}),
             "schedulers": sorted({name for model in refinement_models for name in model_backends[model]["schedulers"]}),
             "color_match_methods": list(color_match.METHODS),
-            "color_corrections": ["none", "wavelet", "adain", "lab"],
+            "color_corrections": list(COLOR_CORRECTIONS),
             "blend_modes": list(blend.MODES),
             "dlss5_bright_natural": dict(DLSS5_BRIGHT_NATURAL),
         },
