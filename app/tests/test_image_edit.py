@@ -1,11 +1,10 @@
 from io import BytesIO
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
-from imago import bundles, planning, validation
+from imago import bundles, validation
 from imago.backends import registry
 from imago.backends.base import BackendDescriptor
 from imago.identity_references import IdentityReferenceStore

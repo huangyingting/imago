@@ -43,11 +43,6 @@ class FlowModelSampling:
             return 0.0
         return flux_time_shift(self.shift, 1.0, 1.0 - percent)
 
-    # --- CONST ---
-    @staticmethod
-    def calculate_input(sigma, noise):
-        return noise
-
     @staticmethod
     def calculate_denoised(sigma, model_output, model_input):
         sigma = sigma.view(sigma.shape[:1] + (1,) * (model_output.ndim - 1))

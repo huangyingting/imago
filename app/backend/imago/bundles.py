@@ -422,11 +422,6 @@ def installed_bundles(
     return sorted(bundles, key=lambda bundle: bundle.model.casefold())
 
 
-def installed_model_names(cfg: Any, backend_id: str) -> list[str]:
-    """Diffusion checkpoint names a composer may offer for ``backend_id``."""
-    return [bundle.model for bundle in installed_bundles(cfg, backend_id)]
-
-
 def resolve_bundle(
     cfg: Any,
     model: str,
@@ -532,23 +527,6 @@ def template_bundle(backend_id: str) -> ModelBundle | None:
     for bundle in declared_bundles():
         if bundle.backend == backend_id:
             return bundle
-    return None
-
-
-def component_sha256(model: str, role: str, name: str | None) -> str | None:
-    """Pinned SHA-256 for a declared component, when ``name`` matches it."""
-    if name is None:
-        return None
-    for bundle in declared_bundles():
-        if model != bundle.model:
-            continue
-        # A decode VAE that falls back to the encoding VAE shares its asset.
-        for component in bundle.components:
-            if component.name == name and (
-                component.role == role
-                or {component.role, role} == {"vae", "decode_vae"}
-            ):
-                return component.sha256
     return None
 
 

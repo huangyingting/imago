@@ -493,11 +493,6 @@ def _parse_lora_config(
     return result, tuple(buckets)
 
 
-def _parse_loras(value: object) -> list[tuple[str, float]] | None:
-    parsed = _parse_lora_config(value)
-    return parsed[0] if parsed is not None else None
-
-
 class _AppendLoRA(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         if not getattr(namespace, "_cli_loras", False):

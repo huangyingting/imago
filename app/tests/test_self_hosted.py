@@ -4,7 +4,6 @@ import os
 import sqlite3
 import stat
 from dataclasses import replace
-from http.client import HTTPConnection
 from pathlib import Path
 
 import pytest

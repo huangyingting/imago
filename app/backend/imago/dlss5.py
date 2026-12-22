@@ -108,11 +108,6 @@ def _model(model_root: str, device: str, components: ComponentCache = COMPONENTS
     )
 
 
-def model_loaded(model_root: str, device: str, components: ComponentCache = COMPONENTS) -> bool:
-    """Whether the DLSS model is resident from an earlier call."""
-    return components.resident(model_component(model_root, device)) is not None
-
-
 def release_model(components: ComponentCache = COMPONENTS) -> None:
     """Drop the cached DLSS model and release its accelerator allocations."""
     components.drop(OWNER)

@@ -360,13 +360,6 @@ def test_oom_evicts_all_backends_and_finishing_caches(monkeypatch, fake_backend)
     assert released == ["dlss5"]
 
 
-def test_workflow_releases_every_instantiated_backend(monkeypatch):
-    fake = FakeBackend()
-    monkeypatch.setitem(registry._INSTANCES, "fake", fake)
-    workflow.release_models()
-    assert fake.released == 1
-
-
 # Modules that own Krea2 model internals. Only the Krea2 backend and its
 # private helpers may import them; orchestration must go through the seam.
 _KREA2_PRIVATE = {"pipeline", "models"}

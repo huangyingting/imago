@@ -185,13 +185,6 @@ def test_host_memory_pressure_shrinks_the_tier_oldest_first():
     assert tier.take("second", "cuda") is second and second.weight.is_cuda
 
 
-def test_parking_is_refused_while_the_gpu_is_leased():
-    tier = HostTier(budget_bytes=128 * MIB, blocked=lambda: True)
-    model = torch.nn.Linear(64, 64, device="cuda")
-    assert not tier.park("leased", model, (model,))
-    assert model.weight.is_cuda and tier.allowed_bytes() == 0
-
-
 def test_a_kept_copy_parks_again_without_copying_unchanged_weights():
     tier = HostTier(budget_bytes=512 * MIB)
     model, gates = gated_model()

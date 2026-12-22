@@ -1006,45 +1006,6 @@ class JobEnhancement:
             **self._stage_json(),
         }
 
-    def as_profile_values(self) -> dict[str, Any]:
-        """Return TOML-facing overrides for UI-managed enhancement defaults."""
-        return {
-            "run-model-upscale": self.model_upscale.enabled,
-            "model-upscale-model": self.model_upscale.model,
-            "model-upscale-resolution": self.model_upscale.resolution,
-            "run-dlss5": self.dlss5.enabled,
-            "dlss5-position": self.dlss5.position,
-            "dlss5-intensity": self.dlss5.intensity,
-            "dlss5-style": self.dlss5.style,
-            "dlss5-tone": self.dlss5.tone,
-            "dlss5-structure": self.dlss5.structure,
-            "dlss5-skin": self.dlss5.skin,
-            "dlss5-auto-mask": self.dlss5.auto_mask,
-            "dlss5-seed": self.dlss5.seed,
-            "run-tiled-redraw": self.tiled_redraw.enabled,
-            "upscale-model": self.tiled_redraw.upscale_model,
-            "tiled-redraw-upscale-by": self.tiled_redraw.upscale_by,
-            "tiled-redraw-model": self.tiled_redraw.model or "",
-            "tiled-redraw-steps": self.tiled_redraw.steps,
-            "tiled-redraw-sampler": self.tiled_redraw.sampler,
-            "tiled-redraw-scheduler": self.tiled_redraw.scheduler,
-            "tiled-redraw-denoise": self.tiled_redraw.denoise,
-            "tiled-redraw-traversal": self.tiled_redraw.traversal,
-            "run-color-match": self.color_match.enabled,
-            "color-match-method": self.color_match.method,
-            "color-match-strength": self.color_match.strength,
-            "run-seedvr2": self.seedvr2.enabled,
-            "seedvr2-model": self.seedvr2.model,
-            "seedvr2-resolution": self.seedvr2.resolution,
-            "seedvr2-max-resolution": self.seedvr2.max_resolution,
-            "seedvr2-color-correction": self.seedvr2.color_correction,
-            "run-blend": self.blend.enabled,
-            "blend-upscale-model": self.blend.upscale_model,
-            "blend-refiner-model": self.blend.refiner_model or "",
-            "blend-factor": self.blend.factor,
-            "blend-mode": self.blend.mode,
-        }
-
     def apply(
         self,
         base: WorkflowConfig,

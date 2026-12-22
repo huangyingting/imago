@@ -8,9 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 import torch
-from PIL import Image
 from torch import Tensor
 
 from .. import accel, performance, sampling
@@ -97,13 +95,6 @@ def compile_render(cfg: WorkflowConfig) -> CompiledRender:
         ),
         static_adapters=(),
     )
-
-
-def _tensor_to_pil(image: Tensor) -> Image.Image:
-    if image.ndim == 4:
-        image = image[0]
-    arr = (image.detach().float().clamp(0.0, 1.0).cpu().numpy() * 255.0).round().astype(np.uint8)
-    return Image.fromarray(arr, mode="RGB")
 
 
 def _apply_rotary_emb_real(x_in: Tensor, freqs_cis: Tensor) -> Tensor:

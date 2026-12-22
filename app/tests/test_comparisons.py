@@ -27,7 +27,6 @@ from imago.evaluations import (
     SCENARIOS,
     InvalidEvaluationPlan,
     compile_scenario,
-    load_evaluation_contracts,
     scenario_json,
     select_scenarios,
 )

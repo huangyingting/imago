@@ -270,7 +270,6 @@ class WorkflowConfig:
     tiled_redraw_upscale_by: float = field(default_factory=lambda: _default_refine("upscale_by"))
     tiled_redraw_traversal: str = "checkerboard"
 
-
     # --- color match ---
     color_match_method: str = "hm-mkl-hm"
     color_match_strength: float = 0.22
@@ -391,14 +390,6 @@ class WorkflowConfig:
             for name, strength in self.loras
             if strength
         ]
-
-    def resolve_lora_kinds(self) -> dict[str, str]:
-        """Return manifest-owned semantic kinds for configured LoRAs."""
-
-        return {
-            name: entry.kind
-            for name, entry in self.resolve_lora_catalog().items()
-        }
 
     def resolve_lora_catalog(self) -> dict[str, loaders.LoraCatalogEntry]:
         """Return trusted catalog contracts for configured LoRAs."""
@@ -964,12 +955,6 @@ def _release_finished_enhancement_models() -> None:
             COMPONENTS.evict(component)
     gc.collect()
     torch.cuda.empty_cache()
-
-
-def release_models() -> None:
-    """Drop every cached model and free the VRAM they hold."""
-    with _INFERENCE_COORDINATOR.acquire():
-        _release_cached_models()
 
 
 def expand_theme(config: WorkflowConfig, theme: str, seed: int) -> str:

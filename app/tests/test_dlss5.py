@@ -1,5 +1,4 @@
 from dataclasses import replace
-import json
 import os
 import weakref
 
@@ -13,7 +12,7 @@ from imago.dlss5nr.preprocess import make_features
 from imago.gpu_memory import CudaMemorySnapshot
 from imago.jobs import InvalidJobRequest, JobEnhancement
 from imago.planning import capabilities_for, resolve_execution_plan
-from imago.profiles import enhancement_preset_options, resolve_profile
+from imago.profiles import enhancement_preset_options
 from imago.recipes import RecipeStore
 from imago.validation import validate_enhancement_models, validate_settings
 

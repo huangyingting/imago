@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from PIL import Image
@@ -16,7 +15,7 @@ from imago.backends.qwen_image import (
     prompt_requests_alpha,
 )
 from imago.backends.registry import descriptor_for
-from imago.bundles import declared_bundle, resolve_bundle
+from imago.bundles import declared_bundle
 from imago.image_ops import pil_to_tensor
 from imago.image_output import save_image_batch
 from imago.jobs import InvalidJobRequest, SubmittedJobQueue
@@ -310,7 +309,6 @@ class _RecordingVAE:
 def test_qwen_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatch, free_gib, one_pass):
     """A 2048x2048 one-pass decode needs ~27 GiB; with less free memory it is
     decoded in 1024 px tiles without a doomed one-pass attempt."""
-    from types import SimpleNamespace
 
     from imago.backends.qwen_image import QwenImageModels, QwenImageRuntime
 

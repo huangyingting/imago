@@ -50,11 +50,6 @@ QWEN_IMAGE21_LATENTS_STD: tuple[float, ...] = (
     3.8747, 3.7608, 3.5735, 3.1490, 3.7662, 3.6746, 3.4563, 3.8161,
 )
 
-# Official 8-step ManualSigmas schedule for Qwen-Image-2.1 Turbo checkpoints.
-QWEN_IMAGE21_TURBO_SIGMAS: tuple[float, ...] = (
-    1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0.0,
-)
-
 
 def process_latent_in(latent: Tensor) -> Tensor:
     mean = torch.tensor(QWEN_IMAGE21_LATENTS_MEAN, device=latent.device, dtype=latent.dtype).view(1, 64, 1, 1)

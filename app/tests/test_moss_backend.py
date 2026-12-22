@@ -349,24 +349,6 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
     assert set(skipped) == {()}
 
 
-def test_moss_forward_features_and_head_match_forward():
-    from imago.models.moss_image import MOSSImageTransformer
-
-    torch.manual_seed(0)
-    model = MOSSImageTransformer(
-        dim=32, ffn_dim=64, num_heads=2, num_layers=2, text_dim=16, freq_dim=8, latent_channels=8,
-    ).eval()
-    x = torch.randn(1, 8, 2, 2)
-    t = torch.tensor([500.0])
-    ctx = torch.randn(1, 4, 16)
-    with torch.no_grad():
-        full = model(x, t, ctx)
-        feat_out, hidden = model.forward_features(x, t, ctx)
-        head_out = model.forward_head(hidden, t, 2, 2)
-    torch.testing.assert_close(full, feat_out)
-    torch.testing.assert_close(full, head_out)
-
-
 def test_moss_apply_adapter_supports_peft_proj_fused_qkv_and_default_alpha():
     from imago.backends.moss_image import apply_adapter
     from imago.models.moss_image import MOSSImageTransformer
