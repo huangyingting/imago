@@ -2354,8 +2354,8 @@ def test_clearing_the_backlog_leaves_running_and_finished_work(tmp_path):
         queue.submit("waiting two")
 
         assert queue.has_queued()
-        assert queue.cancel_queued() == 2
-        assert queue.cancel_queued() == 0
+        assert len(queue.cancel_queued_jobs()) == 2
+        assert queue.cancel_queued_jobs() == ()
         assert not queue.has_queued()
         assert queue.counts() == {
             "queued": 0,

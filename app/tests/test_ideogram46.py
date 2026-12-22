@@ -530,7 +530,7 @@ def test_bundle_discovery_for_sharded_dir_and_single_file(tmp_path: Path):
     # The INT8 checkpoint is its own declared bundle; the BF16 file and the
     # undeclared sharded directory use the BF16 bundle's encoder and VAE.
     for model_name in found_models:
-        resolved = bundles.bundle_for_model(cfg, model_name, "ideogram46")
+        resolved = bundles.resolve_bundle(cfg, model_name, "ideogram46")
         assert resolved.missing(str(tmp_path)) == ()
         expected = "qwen3-vl-8b__int8_convrot.safetensors" if "int8" in model_name else DEFAULT_IDEOGRAM46_TEXT_ENCODER
         assert resolved.component("text_encoder").name == expected
@@ -567,7 +567,7 @@ def test_declared_int8_bundle_uses_its_own_text_encoder(tmp_path: Path):
         sampler_name="euler",
         scheduler="logit_normal",
     )
-    resolved = bundles.bundle_for_model(cfg, "ideogram46/ideogram_4.6_int8_convrot.safetensors", "ideogram46")
+    resolved = bundles.resolve_bundle(cfg, "ideogram46/ideogram_4.6_int8_convrot.safetensors", "ideogram46")
     assert resolved.bundle_id == "ideogram-46-dev-int8"
     assert resolved.missing(str(tmp_path)) == ()
     assert resolved.component("text_encoder").name == "qwen3-vl-8b__int8_convrot.safetensors"

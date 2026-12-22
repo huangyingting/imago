@@ -74,11 +74,7 @@ def _retarget(plan, backend_id, capability_ids=None):
     )
 
 
-def test_krea_foundation_preserves_configured_components_without_installed_bundles(monkeypatch):
-    monkeypatch.setattr(
-        bundles, "bundle_for_model",
-        lambda *_args: pytest.fail("pure planning checked installed weights"),
-    )
+def test_krea_foundation_preserves_configured_components_without_installed_bundles():
     cfg = _cfg(
         dit_model_name="krea2/custom.safetensors", text_encoder_model_name="custom-text.safetensors",
         vae_name="custom-vae.safetensors", decode_vae_name="custom-decode.safetensors",

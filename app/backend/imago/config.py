@@ -146,7 +146,6 @@ _TEMPLATE_HIDE: set[str] = {
     "tiled_redraw_seed",
     "seedvr2_seed",
 }
-_TEMPLATE_COMMENTED_DEFAULTS: set[str] = set()
 _PLACEHOLDERS: dict[str, Any] = {
     "sources": [
         "/data/imago/prompts/**/*.txt",
@@ -409,9 +408,6 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
                         lines.append("# ]")
                     else:
                         lines.append(f"# {key} = {_toml_value(placeholder)}")
-                continue
-            if action.dest in _TEMPLATE_COMMENTED_DEFAULTS:
-                lines.append(f"# {key} = {_toml_value(value)}")
                 continue
             lines.append(f"{key} = {_toml_value(value)}")
     profile = get_profile(DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION)

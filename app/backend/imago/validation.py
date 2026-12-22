@@ -467,7 +467,7 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
         refine = descriptor_for(backend_for_model(
             cfg.model_root, cfg.tiled_redraw_model_name or cfg.dit_model_name,
         ))
-        if not refine.supports("refine") or refine.refine_defaults is None:
+        if not refine.supports("refine"):
             raise ValueError(f"{refine.display_name} does not support refinement")
         if cfg.tiled_redraw_sampler_name not in refine.samplers:
             raise ValueError(

@@ -614,7 +614,7 @@ def test_job_count_cache_tracks_commits_and_external_changes(tmp_path):
         assert queue.counts()["queued"] == 2
         queue.claim_next()
         queue.complete(first.job_id, ["result.png"])
-        queue.cancel_queued()
+        queue.cancel_queued_jobs()
         assert queue.counts() == {
             "queued": 0, "running": 0, "succeeded": 1, "failed": 0,
         }

@@ -56,6 +56,10 @@ from imago.recipes import RECIPE_STORE_VERSION, RecipeStore
 from imago.workflow import WorkflowConfig
 
 
+def _original_recipe(store):
+    return next(recipe for recipe in store.list() if recipe.recipe_id == store.original_recipe_id)
+
+
 def _image(
     path: Path,
     size: tuple[int, int] = (1600, 800),
@@ -2088,7 +2092,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         assert code == HTTPStatus.OK
         assert missing["cases"][0]["variants"][0]["state"] == "missing"
         assert missing["progress"]["failed"] == 1
-        assert jobs.cancel_queued() == 7
+        assert len(jobs.cancel_queued_jobs()) == 7
         run_directory = job_output / "comparisons" / run["id"]
         assert run_directory.is_dir()
         code, _content_type, body = _request(
@@ -2168,7 +2172,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         )
         assert code == HTTPStatus.OK
         assert json.loads(body)["review_summary"]["completed_cases"] == 32
-        assert jobs.cancel_queued() == 64
+        assert len(jobs.cancel_queued_jobs()) == 64
         code, _content_type, body = _request(
             base,
             f"/v1/comparisons/{large_run['id']}",
@@ -3317,7 +3321,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
         host, port = server.address
         base = f"http://{host}:{port}"
         bootstrapped_config = config_file.read_bytes()
-        original = server.recipes.get_original()
+        original = _original_recipe(server.recipes)
         assert config._generation_recipe_revision == (
             f"{original.recipe_id}\0{original.updated_at}"
         )
@@ -3357,7 +3361,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert response["prompt"] == "Independent service prompt"
         assert response["output"]["format"] == "webp"
         assert "backup" not in response
-        assert server.recipes.get_original() == original
+        assert _original_recipe(server.recipes) == original
         assert config._generation_recipe_revision == (
             f"{selected['id']}\0{selected['updated_at']}"
         )
@@ -3415,7 +3419,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert frozen.steps == 10
         assert frozen.subdir == "portraits"
         assert frozen.extension == "webp"
-        assert server.recipes.get_original() == original
+        assert _original_recipe(server.recipes) == original
 
     assert config_file.read_bytes() == bootstrapped_config
     reopened = RecipeStore(tmp_path / "state")
@@ -3430,7 +3434,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
         "subdir": "new-default",
         "format": "png",
     }
-    assert reopened.get_original() == original
+    assert _original_recipe(reopened) == original
     restarted_config = WorkflowConfig(
         output_dir=str(tmp_path / "restarted-output"),
         job_output_dir=str(tmp_path / "restarted-jobs"),

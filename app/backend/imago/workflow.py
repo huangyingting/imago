@@ -350,9 +350,6 @@ class WorkflowConfig:
         separator = "" if prefix.endswith((".", "!", "?", ":", ";")) else "."
         return f"{prefix}{separator} {prompt.lstrip()}".rstrip()
 
-    def resolve_prompt(self) -> str:
-        return self.apply_edit_prompt_prefix(self.resolve_user_prompt())
-
     def resolve_effective_prompt(self) -> str:
         from .prompt_styles import apply_prompt_prefix
 

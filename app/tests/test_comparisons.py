@@ -2088,9 +2088,9 @@ def test_comparison_reviews_are_revisioned_validated_and_deleted(tmp_path):
     )
 
     assert review["revision"] == 1
-    assert store.get_review(plan["id"]) == review
+    assert store.get_review_for_run(store.get(plan["id"])) == review
     reopened = ComparisonStore(tmp_path / "state")
-    assert reopened.get_review(plan["id"]) == review
+    assert reopened.get_review_for_run(reopened.get(plan["id"])) == review
     with pytest.raises(ComparisonReviewConflictError):
         store.save_review(
             plan["id"],

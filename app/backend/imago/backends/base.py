@@ -175,9 +175,7 @@ class ResolutionPolicy:
     max_pixels: int = 16_777_216
     #: Longest over shortest side; ``None`` allows any aspect ratio.
     max_aspect: float | None = None
-    presets: tuple[tuple[int, int], ...] = ()
     task_max_pixels: Mapping[str, int] = field(default_factory=dict)
-    preset_long_side: Mapping[str, int] = field(default_factory=dict)
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -186,9 +184,7 @@ class ResolutionPolicy:
             "max_dimension": self.max_dimension,
             "max_pixels": self.max_pixels,
             "max_aspect": self.max_aspect,
-            "presets": [list(item) for item in self.presets],
             "task_max_pixels": dict(self.task_max_pixels),
-            "preset_long_side": dict(self.preset_long_side),
         }
 
 
