@@ -422,6 +422,16 @@ class SamplingProfile(Protocol):
 
 
 @dataclass(frozen=True)
+class VisualRelayMode:
+    """One visual relay mode a backend offers."""
+
+    label: str
+    description: str
+    #: The target also conditions on a clean latent of the source.
+    clean_latent: bool = False
+
+
+@dataclass(frozen=True)
 class SamplingPreset:
     """A sampler, scheduler and size benchmarked on this model, offered as
     a comparison's tested combination."""
@@ -517,9 +527,9 @@ class BackendDescriptor:
     memory: MemoryProfile | None = None
     #: Negative prompt applied when a job switches to this backend without one.
     default_negative_prompt: str = ""
-    #: Visual relay modes (id -> label, description) for a backend whose
+    #: Visual relay modes by id for a backend whose
     #: tasks include ``visual_relay``; ``off`` is always available.
-    visual_relay_modes: Mapping[str, tuple[str, str]] = field(default_factory=dict, compare=False)
+    visual_relay_modes: Mapping[str, VisualRelayMode] = field(default_factory=dict, compare=False)
     #: Benchmarked sampling combinations a comparison may offer.
     sampling_presets: tuple[SamplingPreset, ...] = ()
     #: ``(sampler, scheduler)`` pairs a robustness comparison rotates through.

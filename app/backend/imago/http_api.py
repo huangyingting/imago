@@ -619,8 +619,8 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     # The visual relay modes the models declare, in declaration order.
     relay_modes: dict[str, tuple[str, str]] = {}
     for descriptor in registered_descriptors():
-        for mode, text in descriptor.visual_relay_modes.items():
-            relay_modes.setdefault(mode, text)
+        for mode, declared in descriptor.visual_relay_modes.items():
+            relay_modes.setdefault(mode, (declared.label, declared.description))
     visual_relay_models_by_mode = {mode: relay_models(mode) for mode in relay_modes}
     upscale_models = available_models(
         "upscale_models",
