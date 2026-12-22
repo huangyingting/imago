@@ -104,17 +104,24 @@ const studioSource = files(SRC, [".ts", ".tsx"])
   })
   .join("\n");
 
-const serviceStrings = new Set(
-  files(BACKEND, [".py"]).flatMap((path) => pythonStrings(readFileSync(path, "utf8"))),
+// A model's own labels and hints are translated by its descriptor, so the
+// Studio tables may only translate text from the service's shared modules.
+const MODEL_BACKENDS: Record<string, { id: string; family: string }> = JSON.parse(
+  readFileSync(resolve("frontend/tests/fixtures/model-backends.json"), "utf8"),
 );
-// Descriptors build some labels and hints from their presets; the exported
-// descriptor fixture holds them as the service publishes them.
-function addStrings(value: unknown): void {
-  if (typeof value === "string") serviceStrings.add(value);
-  else if (Array.isArray(value)) value.forEach(addStrings);
-  else if (value && typeof value === "object") Object.values(value).forEach(addStrings);
+const FAMILIES = [...new Set(Object.values(MODEL_BACKENDS).flatMap((backend) => [backend.id, backend.family]))];
+function modelModule(path: string): boolean {
+  const relative = path.slice(BACKEND.length + 1);
+  if (relative.startsWith("models/")) return true;
+  const [directory, name] = relative.split("/");
+  return directory === "backends" && FAMILIES.some((family) => name.startsWith(family));
 }
-addStrings(JSON.parse(readFileSync(resolve("frontend/tests/fixtures/model-backends.json"), "utf8")));
+
+const serviceStrings = new Set(
+  files(BACKEND, [".py"])
+    .filter((path) => !modelModule(path))
+    .flatMap((path) => pythonStrings(readFileSync(path, "utf8"))),
+);
 for (const value of [...serviceStrings]) {
   serviceStrings.add(value.charAt(0).toUpperCase() + value.slice(1));
 }

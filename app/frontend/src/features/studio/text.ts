@@ -1,4 +1,4 @@
-import type { Locale } from "../../i18n";
+import { serviceText, type Locale } from "../../i18n";
 
 export type ComposerTextParams = Record<string, string | number>;
 export type ComposerTranslate = (
@@ -100,18 +100,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "The selected model does not support the current edit mode; edit inputs were cleared.": "所选模型不支持当前编辑模式，已清除编辑输入。",
   "Source image": "源图",
   "Mask": "遮罩",
-  "MOSS workflow": "MOSS 工作流",
-  "Fast · 4-step distilled": "快速 · 4 步加速",
-  "Explore · 8 steps": "探索 · 8 步",
-  "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.":
-    "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。",
-  "8 steps is the tuned default; fewer render sooner, more sharpen detail.":
-    "8 步是调优后的默认值；更少步数更快，更多步数细节更锐利。",
-  "Standard (25 steps)": "标准（25 步推荐）",
-  "Fast · 12-step DMD": "快速 · 12 步 DMD",
-  "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。",
-  "MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).": "MOSS 通用设定：25 步，CFG 3，ER-SDE，beta 调度，2 MP（全 MOSS 模型通用）。",
-  "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.": "快速 12 步 DMD：自动启用内置 DMD LoRA（0.50），CFG 3，ER-SDE，simple 调度（底图约 4.5s）；搭配人物 LoRA 时可调高至 16-20 步。",
   "Base generation": "基础生成",
   "Advanced settings": "高级设置",
   "{mode}: {steps} steps, {sampler} / {scheduler}. Set by the workflow.":
@@ -300,11 +288,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Remove structure reference": "移除结构参考图",
   "Uploading reference…": "正在上传参考图…",
   "Structure strength": "结构强度",
-  "High fidelity": "高保真",
-  "Preserve composition and pose with visual grounding and Depth.":
-    "通过视觉定位和 Depth 保留构图与姿势。",
-  "Also use Identity guidance and a clean source latent to retain the subject more closely.":
-    "同时使用身份引导和原图 clean latent，更准确地保留主体。",
   "Reference unavailable · replace or remove":
     "参考图不可用 · 请替换或移除",
   unknown: "未知",
@@ -446,14 +429,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Choose a processing type, then adjust its parameters.":
     "先选一套放大方案，需要时再微调下面的参数。",
   "Base render steps": "基础图步数",
-  "MOSS DMD: 8 steps, no CFG, Euler, shift 5.":
-    "MOSS DMD：8 步，无 CFG，Euler，偏移 5。",
-  "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).":
-    "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。",
-  "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).":
-    "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
-  "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).":
-    "Z-Image Turbo：9 步，Euler，无 CFG（CFG 1）。",
   "Content to avoid": "要避开的内容",
   "Negative guidance strength": "避开程度",
   "Steps using negative guidance": "前几步生效",
@@ -505,10 +480,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Fidelity: "高保真转换",
   "Generate the requested image directly.":
     "直接生成所请求的图像。",
-  "Faster. Preserves composition with a reference image and depth guidance.":
-    "速度更快；使用参考图和深度引导保留构图。",
-  "Slower. Adds identity guidance to preserve the subject more closely.":
-    "速度较慢；增加身份引导，更准确地保留主体。",
   "Source instructions": "源媒介指令",
   "Target instructions": "目标媒介指令",
   "Editorial caricature": "编辑讽刺画",
@@ -570,7 +541,8 @@ export function composerText(
   key: string,
   params: ComposerTextParams = {},
 ): string {
-  const recipe = locale === "zh-CN" ? (ZH_COMPOSER_TEXT[key] ?? key) : key;
+  const recipe = serviceText(locale, key)
+    ?? (locale === "zh-CN" ? (ZH_COMPOSER_TEXT[key] ?? key) : key);
   return Object.entries(params).reduce(
     (message, [name, value]) => message.replaceAll(`{${name}}`, String(value)),
     recipe,

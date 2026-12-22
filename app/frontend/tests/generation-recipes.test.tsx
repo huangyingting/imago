@@ -75,26 +75,6 @@ const DEFAULTS: GenerationDefaults = {
         description: "Slower, adding Identity + 1024 clean-latent.",
       },
     ],
-    identity_edit: {
-      available: true,
-      sizes: [
-        {
-          ratio: "1:1",
-          label: "Square",
-          width: 1408,
-          height: 1408,
-          orientation: "square",
-        },
-        {
-          ratio: "2:3",
-          label: "Portrait",
-          width: 928,
-          height: 1408,
-          orientation: "portrait",
-        },
-      ],
-      max_upload_bytes: 20 * 1024 * 1024,
-    },
   },
   enhancement: DEFAULT_ENHANCEMENT,
 };

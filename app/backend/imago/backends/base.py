@@ -418,9 +418,6 @@ class SamplingProfile(Protocol):
     def megapixels(self) -> float: ...
     @property
     def multiple(self) -> int: ...
-    #: Steps hint shown in the composer; empty keeps the composer's own.
-    @property
-    def hint(self) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -579,6 +576,10 @@ class BackendDescriptor:
     #: backend owns (``WorkflowConfig -> None``, raising ``ValueError``); run
     #: for every registered backend when a configuration is validated.
     config_validator: str = ""
+    #: Translations of the labels and hints this descriptor publishes, by
+    #: locale and then by the English text; clients show them in place of
+    #: the English, so no client keeps a model's text.
+    translations: Mapping[str, Mapping[str, str]] = field(default_factory=dict, compare=False)
     #: Key layout identifying this family's single-file checkpoints.
     checkpoint_signature: CheckpointSignature | None = field(default=None, compare=False)
     #: Diffusers ``_class_name`` values identifying this family's checkpoint folders.
@@ -745,6 +746,7 @@ class BackendDescriptor:
             "cfg_free_tasks": sorted(self.cfg_free_tasks),
             "default_negative_prompt": self.default_negative_prompt,
             "workflows": list(self.workflow_ids()),
+            "translations": {locale: dict(text) for locale, text in self.translations.items()},
         }
 
 

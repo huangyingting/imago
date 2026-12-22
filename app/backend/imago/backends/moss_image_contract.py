@@ -57,7 +57,6 @@ class MossSamplingProfile:
     uncond_skip_layers: tuple[int, ...]
     uncond_skip_start_percent: float
     uncond_skip_end_percent: float
-    hint: str = ""
 
 
 DEFAULT_MOSS_NEGATIVE_PROMPT = (
@@ -80,7 +79,6 @@ UNIVERSAL_MOSS_PROFILE = MossSamplingProfile(
     uncond_skip_layers=(),
     uncond_skip_start_percent=0.0,
     uncond_skip_end_percent=0.0,
-    hint="MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
 )
 FAST_DMD_MOSS_PROFILE = MossSamplingProfile(
     profile_id="fast-dmd",
@@ -109,6 +107,52 @@ DMD_STEPS = 8
 DMD_SAMPLER = "euler"
 DMD_SCHEDULER = "moss"
 DMD_PROGRAM_ID = f"moss-image-dmd-{DMD_STEPS}"
+
+
+STANDARD_LABEL = f"Standard ({UNIVERSAL_MOSS_PROFILE.steps} steps)"
+FAST_LABEL = f"Fast · {FAST_DMD_MOSS_PROFILE.steps}-step DMD"
+WORKFLOW_LABEL = "MOSS workflow"
+WORKFLOW_HINT = (
+    f"Standard ({UNIVERSAL_MOSS_PROFILE.steps} steps) is recommended for maximum stability; "
+    f"Fast ({FAST_DMD_MOSS_PROFILE.steps}-step DMD) halves sampling time using the built-in "
+    f"DMD LoRA at {FAST_DMD_ADAPTER_STRENGTH} strength."
+)
+STANDARD_STEPS_HINT = (
+    f"MOSS Universal: {UNIVERSAL_MOSS_PROFILE.steps} steps, CFG {UNIVERSAL_MOSS_PROFILE.cfg:g}, ER-SDE, "
+    f"{UNIVERSAL_MOSS_PROFILE.scheduler} schedule, {UNIVERSAL_MOSS_PROFILE.megapixels:g} MP "
+    "(works across all MOSS models)."
+)
+FAST_STEPS_HINT = (
+    f"Fast {FAST_DMD_MOSS_PROFILE.steps}-step DMD: attaches built-in DMD LoRA at "
+    f"{FAST_DMD_ADAPTER_STRENGTH:.2f} with CFG {FAST_DMD_MOSS_PROFILE.cfg:g}, ER-SDE, "
+    f"{FAST_DMD_MOSS_PROFILE.scheduler} schedule (~4.5s base). Raise steps to 16-20 "
+    "when pairing with character LoRAs."
+)
+DMD_STEPS_HINT = f"MOSS DMD: {DMD_STEPS} steps, no CFG, Euler, shift {SHIFT:g}."
+TRANSLATIONS = {
+    "zh-CN": {
+        STANDARD_LABEL: f"标准（{UNIVERSAL_MOSS_PROFILE.steps} 步推荐）",
+        FAST_LABEL: f"快速 · {FAST_DMD_MOSS_PROFILE.steps} 步 DMD",
+        WORKFLOW_LABEL: "MOSS 工作流",
+        WORKFLOW_HINT: (
+            f"标准（{UNIVERSAL_MOSS_PROFILE.steps} 步）为全 MOSS 通用稳定设定；"
+            f"快速（{FAST_DMD_MOSS_PROFILE.steps} 步 DMD）自动启用内置 DMD LoRA"
+            f"（强度 {FAST_DMD_ADAPTER_STRENGTH}），速度翻倍。"
+        ),
+        STANDARD_STEPS_HINT: (
+            f"MOSS 通用设定：{UNIVERSAL_MOSS_PROFILE.steps} 步，CFG {UNIVERSAL_MOSS_PROFILE.cfg:g}，ER-SDE，"
+            f"{UNIVERSAL_MOSS_PROFILE.scheduler} 调度，{UNIVERSAL_MOSS_PROFILE.megapixels:g} MP（全 MOSS 模型通用）。"
+        ),
+        FAST_STEPS_HINT: (
+            f"快速 {FAST_DMD_MOSS_PROFILE.steps} 步 DMD：自动启用内置 DMD LoRA（{FAST_DMD_ADAPTER_STRENGTH:.2f}），"
+            f"CFG {FAST_DMD_MOSS_PROFILE.cfg:g}，ER-SDE，{FAST_DMD_MOSS_PROFILE.scheduler} 调度（底图约 4.5s）；"
+            "搭配人物 LoRA 时可调高至 16-20 步。"
+        ),
+    },
+}
+DMD_TRANSLATIONS = {
+    "zh-CN": {DMD_STEPS_HINT: f"MOSS DMD：{DMD_STEPS} 步，无 CFG，Euler，偏移 {SHIFT:g}。"},
+}
 
 
 def moss_profile(model: str | None, workflow: str) -> MossSamplingProfile:
@@ -168,26 +212,16 @@ DESCRIPTOR = BackendDescriptor(
     default_steps=UNIVERSAL_MOSS_PROFILE.steps,
     default_cfg=UNIVERSAL_MOSS_PROFILE.cfg,
     composer=ComposerPolicy(
-        workflow_param="workflow", workflow_label="MOSS workflow",
-        workflow_hint=(
-            f"Standard ({UNIVERSAL_MOSS_PROFILE.steps} steps) is recommended for maximum stability; "
-            f"Fast ({FAST_DMD_MOSS_PROFILE.steps}-step DMD) halves sampling time using the built-in "
-            f"DMD LoRA at {FAST_DMD_ADAPTER_STRENGTH} strength."
-        ),
+        workflow_param="workflow", workflow_label=WORKFLOW_LABEL,
+        workflow_hint=WORKFLOW_HINT,
         workflows=(
-            _workflow_option("standard", f"Standard ({UNIVERSAL_MOSS_PROFILE.steps} steps)", UNIVERSAL_MOSS_PROFILE),
-            _workflow_option("fast", f"Fast · {FAST_DMD_MOSS_PROFILE.steps}-step DMD", FAST_DMD_MOSS_PROFILE),
+            _workflow_option("standard", STANDARD_LABEL, UNIVERSAL_MOSS_PROFILE),
+            _workflow_option("fast", FAST_LABEL, FAST_DMD_MOSS_PROFILE),
         ),
-        steps_hint=UNIVERSAL_MOSS_PROFILE.hint,
-        steps_hints={
-            "fast": (
-                f"Fast {FAST_DMD_MOSS_PROFILE.steps}-step DMD: attaches built-in DMD LoRA at "
-                f"{FAST_DMD_ADAPTER_STRENGTH:.2f} with CFG {FAST_DMD_MOSS_PROFILE.cfg:g}, ER-SDE, "
-                f"{FAST_DMD_MOSS_PROFILE.scheduler} schedule (~4.5s base). Raise steps to 16-20 "
-                "when pairing with character LoRAs."
-            ),
-        },
+        steps_hint=STANDARD_STEPS_HINT,
+        steps_hints={"fast": FAST_STEPS_HINT},
     ),
+    translations=TRANSLATIONS,
     refine_defaults=RefineDefaults(
         steps=5,
         denoise=0.2,
@@ -248,7 +282,8 @@ DMD_DESCRIPTOR = replace(
     default_steps=DMD_STEPS,
     default_cfg=1,
     refine_defaults=None,
-    composer=ComposerPolicy(fixed_steps=DMD_STEPS, steps_hint=f"MOSS DMD: {DMD_STEPS} steps, no CFG, Euler, shift {SHIFT:g}."),
+    composer=ComposerPolicy(fixed_steps=DMD_STEPS, steps_hint=DMD_STEPS_HINT),
+    translations=DMD_TRANSLATIONS,
     required_roles=("dit", "text_encoder", "tokenizer", "vae", "adapter"),
     lora_families=(),
     lora_formats=(),

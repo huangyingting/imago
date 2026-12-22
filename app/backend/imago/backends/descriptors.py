@@ -33,7 +33,6 @@ def composer_for_model(descriptor: BackendDescriptor, model: str) -> dict:
         policy,
         fixed_steps=profile.steps if profile.fixed_steps else None,
         workflows=workflows,
-        steps_hint=profile.hint or policy.steps_hint,
     ).as_json()
 
 

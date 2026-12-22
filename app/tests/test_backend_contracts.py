@@ -54,6 +54,32 @@ def test_composer_step_range_fits_job_validation(backend_id: str):
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())
+def test_translations_cover_only_text_the_descriptor_publishes(backend_id: str):
+    descriptor = get_backend(backend_id).descriptor
+    published: set[str] = set()
+
+    def collect(value) -> None:
+        if isinstance(value, str):
+            # Clients label workflow IDs by capitalizing them.
+            published.update((value, value.capitalize()))
+        elif isinstance(value, dict):
+            for item in value.values():
+                collect(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                collect(item)
+
+    payload = descriptor.as_json()
+    payload.pop("translations")
+    collect(payload)
+    collect([(mode.label, mode.description) for mode in descriptor.visual_relay_modes.values()])
+    for locale, text in descriptor.translations.items():
+        stale = sorted(set(text) - published)
+        assert not stale, f"{backend_id} {locale} translates text it does not publish: {stale}"
+        assert all(value.strip() for value in text.values())
+
+
+@pytest.mark.parametrize("backend_id", registered_backends())
 def test_backend_validate_lora_rejects_unsupported_families(backend_id: str, tmp_path):
     from imago.backends.registry import validate_lora
 
