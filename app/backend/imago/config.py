@@ -162,13 +162,6 @@ _PLACEHOLDERS: dict[str, Any] = {
     "reference_mode": "identity",
     "references": ["subject=/data/imago/subject.jpg", "scene=/data/imago/scene.jpg"],
 }
-_TEMPLATE_DEFAULTS: dict[str, Any] = {
-    "config_schema": CONFIG_SCHEMA,
-    "pipeline_profile": DEFAULT_PROFILE,
-    "profile_revision": DEFAULT_PROFILE_REVISION,
-    "default_recipe_id": "default",
-    "media_dir": "media",
-}
 _HELP_OVERRIDES = {
     "prompt_mode": "Select the active source or theme block; CLI --prompt ignores both",
     "idle_generation": "SERVICE MODE ONLY: generate one bundled wildcard job whenever both source/theme work and submitted jobs are empty",
@@ -394,8 +387,6 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
             if help_text and help_text is not argparse.SUPPRESS:
                 lines.extend(_comment_lines(help_text))
             value = action.default
-            if action.dest in _TEMPLATE_DEFAULTS:
-                value = _TEMPLATE_DEFAULTS[action.dest]
             if value is None:
                 placeholder = _PLACEHOLDERS.get(action.dest)
                 if placeholder is not None:
