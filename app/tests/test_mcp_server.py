@@ -416,6 +416,24 @@ async def test_mcp_rejects_jobs_outside_restricted_base_profile(monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_mcp_rejects_jobs_without_the_workflow_it_sends(monkeypatch):
+    client = ImagoApiClient("http://127.0.0.1:8787")
+    job = _base_job()
+    del job["job"]["request"]["params"]["workflow"]
+    monkeypatch.setattr(client, "get_job", lambda _job_id: job)
+    server = build_mcp_server(client)
+
+    async with Client(server, raise_exceptions=True) as mcp:
+        result = await mcp.call_tool(
+            "imago_get_generation",
+            {"job_id": "job-1"},
+        )
+
+    assert result.is_error is True
+    assert "restricted MCP base profile" in result.content[0].text
+
+
+@pytest.mark.anyio
 async def test_mcp_rejects_nonstandard_effective_semantic_modes(monkeypatch):
     client = ImagoApiClient("http://127.0.0.1:8787")
     job = _base_job()
