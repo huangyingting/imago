@@ -13,6 +13,7 @@ import {
   MAX_PROMPT_LENGTH,
   MAX_UINT64,
   jobResubmission,
+  lorasCarryOver,
   stepPolicy,
   validateGenerationForm,
   validateGenerationSettings,
@@ -130,6 +131,14 @@ describe("MOSS generation settings", () => {
     expect(stepPolicy(undefined)).toMatchObject({
       fixedSteps: null, minimum: 1, maximum: 100, defaultSteps: null, fixedCfg: null,
     });
+  });
+
+  it("carries LoRAs only between models that take them and share a LoRA family", () => {
+    const krea = backendFor(KREA2_MODEL);
+    expect(lorasCarryOver(moss, backendFor("moss_image/moss-moody-mix__v7.2-fp8.safetensors"))).toBe(true);
+    expect(lorasCarryOver(krea, moss)).toBe(false);
+    expect(lorasCarryOver(moss, dmdBackend)).toBe(false);
+    expect(lorasCarryOver(undefined, moss)).toBe(false);
   });
 
   it("restores recorded settings verbatim from metadata and jobs", () => {

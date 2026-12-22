@@ -26,6 +26,7 @@ import {
   RESTORATION_MODES,
   composerWorkflow,
   stepPolicy,
+  supportsLoras,
 } from "./capabilities";
 import {
   expectedOutputSize,
@@ -986,7 +987,7 @@ export function validateGenerationForm(
     if (!b.guidance_modes.includes("cfg") && Number(values.cfg) !== 1) {
       errors.cfg ??= `${b.display_name} requires CFG 1.`;
     }
-    if (b.lora_formats.length === 0 && values.loras.some((entry) => entry.strength !== 0)) {
+    if (!supportsLoras(b) && values.loras.some((entry) => entry.strength !== 0)) {
       errors.loras = unsupported;
     }
     if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim() && !b.capabilities.includes("finish.tiled-redraw")) {

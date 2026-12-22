@@ -469,6 +469,7 @@ describe("Composer model selection", () => {
     default_sampler: "euler", default_scheduler: "moss",
     default_steps: 37, default_cfg: 2.5,
     composer: { ...backendFor(MOSS_MODEL).composer, workflows: [] },
+    lora_families: [],
     lora_formats: [],
     resolution: { multiple: 16, max_dimension: 4096, max_pixels: 16777216 },
   };
@@ -2875,6 +2876,7 @@ describe("Configuration sections", () => {
             schedulers: ["simple" as const],
             default_sampler: "euler" as const,
             default_scheduler: "simple" as const,
+            lora_families: [],
             lora_formats: [],
             composer: { ...backendFor(MOSS_MODEL).composer, workflows: [] },
             default_steps: 9,

@@ -81,6 +81,7 @@ import {
   resolveBackendCapabilities,
   composerWorkflow,
   expectedOutputSize,
+  lorasCarryOver,
   type GenerationErrors,
   type GenerationDraft,
   type GenerationField,
@@ -696,12 +697,7 @@ function CreateViewComponent({
           if (!Number.isFinite(n) || n <= 0) return dim;
           return String(Math.max(multiple, Math.round(n / multiple) * multiple));
         };
-        const sameLoraFamily = Boolean(
-          nextBackend &&
-          prevBackend &&
-          nextBackend.family === prevBackend.family &&
-          nextBackend.lora_formats.length > 0,
-        );
+        const sameLoraFamily = lorasCarryOver(prevBackend, nextBackend);
         const nextDecodeVae = (() => {
           if (nextBackend && !nextBackend.features.includes("decode_vae")) return "";
           const allowed = nextBackend?.decode_vaes ?? [];
@@ -1064,8 +1060,8 @@ function CreateViewComponent({
 
   const compatibleLoraCollections = useMemo(() => {
     const raw = options?.lora_collections ?? [];
-    const families = selectedBackend?.lora_families;
-    if (!families || families.length === 0) return raw;
+    const families = selectedBackend?.lora_families ?? [];
+    if (families.length === 0) return raw;
     const allowed = new Set(families);
     return raw
       .map((collection) => ({

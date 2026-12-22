@@ -462,7 +462,7 @@ export interface ModelBackend {
   output_alpha?: boolean;
   reference_modes?: ReferenceMode[];
   render_stages?: string[];
-  lora_families?: string[];
+  lora_families: string[];
   lora_formats: string[];
   sizes?: SizePresetOption[];
   resolution: {
