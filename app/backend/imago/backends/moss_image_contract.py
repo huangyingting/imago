@@ -157,7 +157,6 @@ DESCRIPTOR = BackendDescriptor(
         large_canvas_upscale_by=1.5,
         large_canvas_threshold=1536,
         color_match=False,
-        guidance=True,
     ),
     minimum_cfg=1,
     # Whole frames up to 2176 x 2176; about four tiles above that, the batch together.

@@ -210,7 +210,6 @@ DESCRIPTOR = BackendDescriptor(
         large_canvas_upscale_by=2.0,
         large_canvas_threshold=1536,
         color_match=True,
-        guidance=True,
     ),
     lora_families=("krea2",),
     lora_formats=(

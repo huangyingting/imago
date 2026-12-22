@@ -358,8 +358,6 @@ class RefineDefaults:
     large_canvas_upscale_by: float = 1.0
     large_canvas_threshold: int = 1536
     color_match: bool = True
-    #: Whether the backend's redraw honours a refine CFG other than 1.
-    guidance: bool = False
 
     def upscale_for(self, width: int, height: int) -> float:
         """Redraw scale for a ``width`` x ``height`` base."""
@@ -378,7 +376,6 @@ class RefineDefaults:
             "large_canvas_upscale_by": self.large_canvas_upscale_by,
             "large_canvas_threshold": self.large_canvas_threshold,
             "color_match": self.color_match,
-            "guidance": self.guidance,
         }
 
 

@@ -538,7 +538,6 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "large_canvas_threshold": 1536,
         "color_match": True,
         "cfg": 1.0,
-        "guidance": True,
     }
     assert zimg_rd == {
         "steps": 3,
@@ -550,7 +549,6 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "large_canvas_threshold": 1536,
         "color_match": True,
         "cfg": 1.0,
-        "guidance": False,
     }
     assert moss_rd == {
         "steps": 5,
@@ -562,7 +560,6 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "large_canvas_threshold": 1536,
         "color_match": False,
         "cfg": 2.5,
-        "guidance": True,
     }
 
 
