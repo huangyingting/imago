@@ -83,7 +83,6 @@
     "default_scheduler": "simple",
     "default_steps": 8,
     "display_name": "Krea 2",
-    "edit_preserve_unedited": false,
     "family": "krea2",
     "family_label": "Krea 2",
     "features": [
@@ -355,7 +354,6 @@
     "default_scheduler": "beta",
     "default_steps": 25,
     "display_name": "MOSS-Image SFT",
-    "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
     "features": [
@@ -607,7 +605,6 @@
     "default_scheduler": "beta",
     "default_steps": 25,
     "display_name": "MOSS-Image SFT",
-    "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
     "features": [
@@ -830,7 +827,6 @@
     "default_scheduler": "moss",
     "default_steps": 8,
     "display_name": "MOSS-Image SFT (8-step DMD)",
-    "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
     "features": [
@@ -937,7 +933,6 @@
     "default_scheduler": "simple",
     "default_steps": 25,
     "display_name": "Qwen Image 2.1",
-    "edit_preserve_unedited": false,
     "family": "qwen_image",
     "family_label": "Qwen Image 2.1",
     "features": [],
@@ -1100,7 +1095,6 @@
     "default_scheduler": "simple",
     "default_steps": 9,
     "display_name": "Z-Image Turbo",
-    "edit_preserve_unedited": false,
     "family": "z_image",
     "family_label": "Z-Image Turbo",
     "features": [],

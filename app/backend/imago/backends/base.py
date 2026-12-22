@@ -412,7 +412,6 @@ class BackendDescriptor:
     composer: ComposerPolicy = field(default_factory=ComposerPolicy)
     #: The ways the model conditions on uploaded images.
     reference_modes: tuple[ReferenceMode, ...] = ()
-    edit_preserve_unedited: bool = False
     required_roles: tuple[str, ...] = ("dit",)
     render_stages: tuple[str, ...] = ("conditioning", "sample")
     refine_defaults: RefineDefaults | None = None
@@ -573,7 +572,6 @@ class BackendDescriptor:
             "output_alpha": self.output_alpha,
             "composer": self.composer.as_json(),
             "reference_modes": [mode.as_json() for mode in self.reference_modes],
-            "edit_preserve_unedited": self.edit_preserve_unedited,
             "required_roles": list(self.required_roles),
             "render_stages": list(self.render_stages),
             "refine_defaults": (
