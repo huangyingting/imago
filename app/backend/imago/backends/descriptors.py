@@ -271,7 +271,7 @@ IDEOGRAM46_DESCRIPTOR = BackendDescriptor(
         max_dimension=8_192,
         max_pixels=16_777_216,
     ),
-    backend_params=("model", "vae_degrid", "steps", "seed", "cfg"),
+    backend_params=("model", "vae_degrid", "magic_prompt", "steps", "seed", "cfg"),
     samplers=("euler",),
     schedulers=("logit_normal",),
     default_sampler="euler",

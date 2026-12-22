@@ -44,6 +44,14 @@ DEFAULT_MOSS_INT8_TEXT_ENCODER = "qwen3.5-9b__int8_convrot.safetensors"
 DEFAULT_MOSS_BF16_TEXT_ENCODER = "qwen3.5-9b__bf16"
 DEFAULT_IDEOGRAM46_TEXT_ENCODER = "qwen3-vl-8b__bf16.safetensors"
 DEFAULT_IDEOGRAM46_VAE = "flux2-vae__f32.safetensors"
+DEFAULT_IDEOGRAM46_MAGIC_PROMPT_LORA = (
+    "_internal/ideogram46/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors"
+)
+IDEOGRAM46_MAGIC_PROMPT_LORA_CANDIDATES: tuple[str, ...] = (
+    DEFAULT_IDEOGRAM46_MAGIC_PROMPT_LORA,
+    "ideogram46/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+    "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+)
 
 _FAMILY_SLUG_PREFIXES: dict[str, tuple[str, ...]] = {
     "krea2": ("krea2-", "krea-"),

@@ -3819,6 +3819,7 @@ class HttpApiServer:
             "restoration_strength",
             "run_tonal_balance",
             "vae_degrid",
+            "magic_prompt",
             "loras",
             "lora_trigger_buckets",
             "enhancement_preset",

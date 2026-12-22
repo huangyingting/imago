@@ -52,6 +52,7 @@ export interface BackendCapabilities {
   supportsAnatomyReview: boolean;
   supportsDecodeVae: boolean;
   supportsVaeDegrid: boolean;
+  supportsMagicPrompt: boolean;
   supportsFast: boolean;
   supportsExplore: boolean;
   usesFullStepRange: boolean;
@@ -75,6 +76,7 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
       supportsAnatomyReview: true,
       supportsDecodeVae: true,
       supportsVaeDegrid: true,
+      supportsMagicPrompt: false,
       supportsFast: true,
       supportsExplore: true,
       usesFullStepRange: true,
@@ -90,6 +92,7 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
     supportsAnatomyReview: backend.capabilities.includes("review.anatomy"),
     supportsDecodeVae: backend.backend_params.includes("decode_vae"),
     supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
+    supportsMagicPrompt: backend.backend_params.includes("magic_prompt"),
     supportsFast: backend.capabilities.includes("denoise.fast-4"),
     supportsExplore: backend.capabilities.includes("denoise.explore-8"),
     usesFullStepRange: backend.composer
