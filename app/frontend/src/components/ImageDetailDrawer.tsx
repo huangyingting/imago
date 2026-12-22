@@ -958,7 +958,7 @@ export function ImageDetailDrawer({
                 </Tooltip>
               )}
               <Tooltip
-                label={t("Describe this image with Qwen")}
+                label={t("Describe this image")}
                 placement="bottom"
               >
                 <button
@@ -1252,7 +1252,7 @@ export function ImageDetailDrawer({
                         className="spin"
                         aria-hidden="true"
                       />
-                      {t("Qwen is reading this image. It takes about a minute.")}
+                      {t("Reading this image. It takes about a minute.")}
                     </p>
                   ) : descriptionError ? (
                     <>

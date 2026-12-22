@@ -170,7 +170,7 @@ export function ImageDescriptionPanel({
                 <div className="image-description__status" role="status">
                   <LoaderCircle className="spin" size={20} aria-hidden="true" />
                   <div>
-                    <strong>{t("Describing with Qwen")}</strong>
+                    <strong>{t("Describing image")}</strong>
                     <span>
                       {t(
                         "Runs after any active render, then extracts subject, composition, lighting, and style…",

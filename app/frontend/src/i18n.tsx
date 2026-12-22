@@ -451,7 +451,7 @@ const EN_US = {
   "or drop a file anywhere in this panel":
     "or drop a file anywhere in this panel",
   "Pasted image": "Pasted image",
-  "Describing with Qwen": "Describing with Qwen",
+  "Describing image": "Describing image",
   "Runs after any active render, then extracts subject, composition, lighting, and style…":
     "Runs after any active render, then extracts subject, composition, lighting, and style…",
   "Reusable prompt": "Reusable prompt",
@@ -499,7 +499,6 @@ const EN_US = {
   "Remix": "Remix",
   "Remove from saved": "Remove from saved",
   "Save this image": "Save this image",
-  "Describe this image with Qwen": "Describe this image with Qwen",
   "Describe this image": "Describe this image",
   "Load full resolution · {size}": "Load full resolution · {size}",
   "Load full resolution, {size}": "Load full resolution, {size}",
@@ -523,8 +522,8 @@ const EN_US = {
   "Modified": "Modified",
   "Generation settings": "Generation settings",
   "Prompt source": "Prompt source",
-  "Qwen is reading this image. It takes about a minute.":
-    "Qwen is reading this image. It takes about a minute.",
+  "Reading this image. It takes about a minute.":
+    "Reading this image. It takes about a minute.",
   "Described prompt": "Described prompt",
   "Copy": "Copy",
   "Describe again": "Describe again",
@@ -1044,7 +1043,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Paste an image here": "在此粘贴图像",
   "or drop a file anywhere in this panel": "或将文件拖放到此面板任意位置",
   "Pasted image": "粘贴的图像",
-  "Describing with Qwen": "正在使用 Qwen 描述",
+  "Describing image": "正在描述图像",
   "Runs after any active render, then extracts subject, composition, lighting, and style…":
     "将在当前渲染完成后运行，并提取主体、构图、光照和风格…",
   "Reusable prompt": "可复用提示词",
@@ -1087,7 +1086,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Remix": "再创作",
   "Remove from saved": "从收藏中移除",
   "Save this image": "收藏此图像",
-  "Describe this image with Qwen": "使用 Qwen 描述此图像",
   "Describe this image": "描述此图像",
   "Load full resolution · {size}": "加载完整分辨率 · {size}",
   "Load full resolution, {size}": "加载完整分辨率，{size}",
@@ -1109,7 +1107,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Modified": "修改时间",
   "Generation settings": "生成设置",
   "Prompt source": "提示词来源",
-  "Qwen is reading this image. It takes about a minute.": "Qwen 正在读取此图像，大约需要一分钟。",
+  "Reading this image. It takes about a minute.": "正在读取此图像，大约需要一分钟。",
   "Described prompt": "描述生成的提示词",
   "Copy": "复制",
   "Describe again": "重新描述",
