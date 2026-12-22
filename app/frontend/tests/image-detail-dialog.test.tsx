@@ -24,7 +24,7 @@ const record: ImageRecord = {
 };
 
 const metadata: GenerationData = {
-  prompt: { positive: "A quiet harbour.", negative: "blurry" },
+  prompt: { positive: "A quiet harbour.", user: "A quiet harbour.", negative: "blurry" },
   base: { seed: 42, steps: 30, cfg: 1 },
   image: { width: 2048, height: 2048, stage: "seedvr2" },
 };

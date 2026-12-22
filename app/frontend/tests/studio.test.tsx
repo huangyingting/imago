@@ -1242,7 +1242,7 @@ describe("studio shell", () => {
     });
     vi.spyOn(api, "generationData").mockResolvedValue({
       prompt: {
-        positive: "cinematic portrait in a quiet library",
+        positive: "cinematic portrait in a quiet library", user: "cinematic portrait in a quiet library",
         negative: "text, watermark",
       },
       models: { diffusion: "krea2-flux.safetensors" },
