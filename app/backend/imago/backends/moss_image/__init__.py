@@ -25,7 +25,11 @@ from ..configuration import RuntimeEnvironment, model_dtype
 from ..moss_image_contract import (
     BF16_TEXT_ENCODER,
     DESCRIPTOR,
+    DMD_ADAPTER_REPO,
+    DMD_ADAPTER_STRENGTH,
     DMD_DESCRIPTOR,
+    DMD_STEPS,
+    FAST_DMD_ADAPTER_STRENGTH,
     INT8_TEXT_ENCODER,
     moss_profile,
 )
@@ -85,7 +89,7 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
             for adapter in foundation.static_adapters
         ),
         device=environment.device, dtype=model_dtype(plan),
-        dmd=foundation.backend_id == "moss_image_dmd",
+        dmd=foundation.backend_id == DMD_DESCRIPTOR.backend_id,
         int8_backend=foundation.int8_backend,
         fp8_backend=foundation.fp8_backend,
         acceleration_mode=foundation.acceleration_mode,
@@ -528,8 +532,8 @@ class MossRuntime(ComponentRuntime):
         from ...models.moss_image import moss_sigmas
         from .sampling import MossFlowSampling
 
-        if self.models.dmd and (steps != 8 or cfg != 1 or negative is not None):
-            raise ValueError("MOSS DMD requires 8 steps, CFG 1, and no negative conditioning")
+        if self.models.dmd and (steps != DMD_STEPS or cfg != 1 or negative is not None):
+            raise ValueError(f"MOSS DMD requires {DMD_STEPS} steps, CFG 1, and no negative conditioning")
         if cfg != 1 and negative is None:
             raise ValueError("MOSS CFG requires negative conditioning")
         # Conditioning stays at batch 1: the denoiser runs one image at a time
@@ -741,14 +745,17 @@ class MossBackend(ComponentBackend):
         if self.descriptor.variant == "dmd" or cfg.workflow == "fast":
             from ...bundles import template_bundle
 
-            dmd_bundle = bundle if self.descriptor.variant == "dmd" else template_bundle("moss_image_dmd")
+            dmd_bundle = bundle if self.descriptor.variant == "dmd" else template_bundle(DMD_DESCRIPTOR.backend_id)
             if dmd_bundle is not None:
                 protocol["distillation"] = {
-                    "repo": "lodestones/MOSS-Image-SFT-8-steps-dmd",
+                    "repo": DMD_ADAPTER_REPO,
                     "revision": dmd_bundle.requirements["adapter_revision"],
                     "file": "lora.safetensors",
                     "asset": dmd_bundle.component("adapter").asset,
-                    "strength": 1.0 if self.descriptor.variant == "dmd" else 0.5,
+                    "strength": (
+                        DMD_ADAPTER_STRENGTH if self.descriptor.variant == "dmd"
+                        else FAST_DMD_ADAPTER_STRENGTH
+                    ),
                     "dtype": "float32",
                     "merged": False,
                 }

@@ -5,7 +5,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ...bundles import required_template_bundle
-from ..moss_image_contract import moss_profile
+from ..moss_image_contract import (
+    DMD_ADAPTER_STRENGTH,
+    DMD_DESCRIPTOR,
+    DMD_PROGRAM_ID,
+    DMD_SAMPLER,
+    DMD_SCHEDULER,
+    FAST_DMD_ADAPTER_STRENGTH,
+    moss_profile,
+)
 from ..render_planning import CompiledRender, single_pass
 
 if TYPE_CHECKING:
@@ -28,12 +36,12 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
     fast_dmd = cfg.workflow == "fast" and not dmd
     profile = moss_profile(cfg.dit_model_name, cfg.workflow)
     if dmd or fast_dmd:
-        bundle = required_template_bundle("moss_image_dmd")
+        bundle = required_template_bundle(DMD_DESCRIPTOR.backend_id)
         adapters.append(
             AdapterPlan(
                 adapter_id="distillation.moss-image-dmd",
                 model=bundle.component("adapter").name,
-                strength=1.0 if dmd else 0.5,
+                strength=DMD_ADAPTER_STRENGTH if dmd else FAST_DMD_ADAPTER_STRENGTH,
                 role="distillation",
                 lifecycle="runtime-unmerged",
             )
@@ -51,8 +59,8 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
                     )
                 )
     return single_pass(
-        cfg, "moss-image-dmd-8" if dmd else profile.program_id,
-        sampler="euler" if dmd else None, scheduler="moss" if dmd else None,
+        cfg, DMD_PROGRAM_ID if dmd else profile.program_id,
+        sampler=DMD_SAMPLER if dmd else None, scheduler=DMD_SCHEDULER if dmd else None,
         adapters=tuple(adapters),
     )
 
