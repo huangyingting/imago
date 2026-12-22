@@ -547,3 +547,33 @@ def test_z_image_decodes_pipeline_latents_per_image_without_vae_retiling():
     torch.testing.assert_close(images, torch.ones_like(images))
     assert vae.calls == [((1, 16, 4, 6), False)] * 2
     assert vae.use_tiling is True
+
+
+@pytest.mark.parametrize("backend_id", sorted(registered_backends()))
+def test_adapters_a_model_plans_itself_are_builtin_when_it_takes_no_loras(backend_id: str):
+    """Preflight validates planned adapters outside the built-in roles as user
+    LoRAs, so a model without user LoRAs must declare the roles of the
+    adapters its own workflows and parameters add."""
+    from dataclasses import replace
+
+    from imago.bundles import template_bundle
+    from imago.workflow import WorkflowConfig
+
+    descriptor = get_backend(backend_id).descriptor
+    bundle = template_bundle(backend_id)
+    if descriptor.implements("loras") or bundle is None:
+        pytest.skip("takes user LoRAs or has no declared bundle")
+    base = replace(
+        WorkflowConfig(), dit_model_name=bundle.model, loras=[], width=1024, height=1024,
+        steps=descriptor.default_steps or 8, cfg=descriptor.default_cfg or 1.0,
+        sampler_name=descriptor.default_sampler or "euler",
+        scheduler=descriptor.default_scheduler or "simple",
+        run_seedvr2=False, run_blend=False, decode_vae_name=None,
+    )
+    variants = [replace(base, workflow=workflow) for workflow in descriptor.workflow_ids()]
+    if "magic_prompt" in descriptor.backend_params:
+        variants.append(replace(base, magic_prompt=True))
+    for cfg in variants:
+        foundation = planning.resolve_execution_plan(cfg).render.foundation
+        for adapter in (*foundation.static_adapters, *foundation.runtime_adapters):
+            assert adapter.role in descriptor.builtin_adapter_roles, (cfg.workflow, adapter)
