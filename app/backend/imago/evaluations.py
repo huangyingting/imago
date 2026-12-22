@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .backends.registry import known_samplers, known_schedulers
-from .jobs import MAX_JOB_STEPS
+from .limits import MAX_SAMPLING_STEPS
 
 
 EVALUATION_CATALOG_VERSION = "2.8.1"
@@ -5008,10 +5008,10 @@ def _contract(
     if "steps" in contract_sampling and (
         isinstance(steps, bool)
         or not isinstance(steps, int)
-        or not 1 <= steps <= MAX_JOB_STEPS
+        or not 1 <= steps <= MAX_SAMPLING_STEPS
     ):
         raise InvalidEvaluationContract(
-            f"{field}.sampling.steps must be between 1 and {MAX_JOB_STEPS}"
+            f"{field}.sampling.steps must be between 1 and {MAX_SAMPLING_STEPS}"
         )
     return {
         **value,

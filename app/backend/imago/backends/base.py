@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Protocol, ru
 
 from torch import Tensor
 
+from ..limits import MAX_SAMPLING_STEPS
+
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
     from ..workflow import WorkflowConfig
@@ -308,7 +310,7 @@ class ReferenceMode:
 @dataclass(frozen=True)
 class ComposerPolicy:
     steps_min: int = 1
-    steps_max: int = 100
+    steps_max: int = MAX_SAMPLING_STEPS
     fixed_steps: int | None = None
     workflow_param: str | None = None
     workflow_label: str = "Workflow"

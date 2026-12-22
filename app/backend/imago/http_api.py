@@ -65,11 +65,10 @@ from .image_description import (
 from .identity_references import (
     IdentityReferenceStore,
 )
+from .limits import MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .jobs import (
     MAX_JOB_LORA_STRENGTH,
     MAX_JOB_LORAS,
-    MAX_JOB_STEPS,
-    MAX_PROMPT_CHARS,
     JobEnhancement,
     JobNotFoundError,
     SubmittedJobQueue,
@@ -409,9 +408,9 @@ def composer_limits() -> dict[str, Any]:
     from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH
 
     return {
-        "max_prompt_length": MAX_PROMPT_CHARS,
+        "max_prompt_length": MAX_PROMPT_LENGTH,
         "max_prompt_prefix_length": MAX_PROMPT_PREFIX_LENGTH,
-        "max_steps": MAX_JOB_STEPS,
+        "max_steps": MAX_SAMPLING_STEPS,
         "max_loras": MAX_JOB_LORAS,
         "max_lora_strength": MAX_JOB_LORA_STRENGTH,
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,

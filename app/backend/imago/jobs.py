@@ -37,6 +37,7 @@ from .profiles import (
     get_enhancement_preset,
     resolve_enhancement_preset,
 )
+from .limits import MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .resolution import expected_output_dimensions
 from .seedvr2 import SeedVR2Config
 from .state import resolve_sqlite_state
@@ -46,7 +47,6 @@ from .validation import (
     validate_settings,
 )
 from .workflow import (
-    MAX_PROMPT_LENGTH,
     LoraTriggerBucket,
     WorkflowConfig,
 )
@@ -59,12 +59,10 @@ SUBMITTED_JOB_QUEUE_DATABASE_NAME = (
 IDLE_JOB_QUEUE_DATABASE_NAME = ".imago-idle-job-queue.sqlite3"
 JOB_DISPATCH_LOCK = threading.RLock()
 JOB_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
-MAX_PROMPT_CHARS = MAX_PROMPT_LENGTH
 MAX_ERROR_CHARS = 4_000
 FINISHED_JOB_STATES = frozenset({"succeeded", "failed", "cancelled"})
 FINISHED_JOB_JSON_CACHE_SIZE = 512
 MAX_JOB_ATTEMPTS = 3
-MAX_JOB_STEPS = 100
 #: Images one job may render together from one prompt (seeds seed .. seed + n - 1).
 MAX_JOB_BATCH_SIZE = 8
 MAX_JOB_SUBDIR_CHARS = 1_024
@@ -278,10 +276,10 @@ def _loras(value: object, name: str = "params.loras") -> tuple[JobLora, ...]:
                 raw_trigger,
                 f"{name}[{index}].triggers[{trigger_index}]",
             )
-            if len(trigger) > MAX_PROMPT_CHARS:
+            if len(trigger) > MAX_PROMPT_LENGTH:
                 raise InvalidJobRequest(
                     f"{name}[{index}].triggers[{trigger_index}] must be "
-                    f"at most {MAX_PROMPT_CHARS} characters"
+                    f"at most {MAX_PROMPT_LENGTH} characters"
                 )
             if trigger in seen_triggers:
                 raise InvalidJobRequest(
@@ -1165,9 +1163,9 @@ class JobParameters:
 
         if "steps" in value:
             steps = _integer(value["steps"], "steps")
-            if not 1 <= steps <= MAX_JOB_STEPS:
+            if not 1 <= steps <= MAX_SAMPLING_STEPS:
                 raise InvalidJobRequest(
-                    f"params.steps must be between 1 and {MAX_JOB_STEPS}"
+                    f"params.steps must be between 1 and {MAX_SAMPLING_STEPS}"
                 )
             normalized["steps"] = steps
         if "batch_size" in value:
@@ -1191,10 +1189,10 @@ class JobParameters:
                 "params.negative_prompt",
                 allow_empty=True,
             )
-            if len(negative) > MAX_PROMPT_CHARS:
+            if len(negative) > MAX_PROMPT_LENGTH:
                 raise InvalidJobRequest(
                     "params.negative_prompt must be at most "
-                    f"{MAX_PROMPT_CHARS} characters"
+                    f"{MAX_PROMPT_LENGTH} characters"
                 )
             normalized["negative_prompt"] = negative
         if "negative_guidance_strength" in value:
@@ -1207,10 +1205,10 @@ class JobParameters:
                 value["negative_guidance_steps"],
                 "negative_guidance_steps",
             )
-            if not 1 <= guidance_steps <= MAX_JOB_STEPS:
+            if not 1 <= guidance_steps <= MAX_SAMPLING_STEPS:
                 raise InvalidJobRequest(
                     "params.negative_guidance_steps must be between 1 and "
-                    f"{MAX_JOB_STEPS}"
+                    f"{MAX_SAMPLING_STEPS}"
                 )
             normalized["negative_guidance_steps"] = guidance_steps
         if "cfg" in value:
@@ -2061,9 +2059,9 @@ class SubmittedJobQueue:
             raise InvalidJobRequest(
                 "prompt must contain valid Unicode"
             ) from exc
-        if len(normalized) > MAX_PROMPT_CHARS:
+        if len(normalized) > MAX_PROMPT_LENGTH:
             raise InvalidJobRequest(
-                f"prompt must be at most {MAX_PROMPT_CHARS} characters"
+                f"prompt must be at most {MAX_PROMPT_LENGTH} characters"
             )
         return normalized
 

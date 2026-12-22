@@ -20,6 +20,7 @@ from imago.comparisons import (
     ComparisonStore,
 )
 from imago.identity_references import IdentityReferenceStore
+from imago.limits import MAX_PROMPT_LENGTH
 from imago.jobs import (
     IDLE_JOB_QUEUE_DATABASE_NAME,
     IdleJobQueue,
@@ -2847,7 +2848,7 @@ def test_job_rejects_an_oversized_assembled_effective_prompt(tmp_path):
         job_output_dir=str(tmp_path / "jobs"),
         loras=[],
     )
-    prompt = "x" * (jobs_module.MAX_PROMPT_CHARS - len("alice, ") + 1)
+    prompt = "x" * (MAX_PROMPT_LENGTH - len("alice, ") + 1)
 
     with SubmittedJobQueue(tmp_path / "state") as queue:
         with pytest.raises(
