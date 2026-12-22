@@ -1285,7 +1285,7 @@ function CreateViewComponent({
         label: "Text to image",
         description: "Generate an image from a prompt.",
         canvas: "prompt",
-        allowed_families: ["krea2", "moss_image", "qwen_image", "z_image"],
+        allowed_families: ["krea2", "moss_image", "qwen_image", "z_image", "ideogram46"],
         models: options.models ?? [],
         sections: ["generation", "style", "character", "negative", "checks", "upscale", "finishing", "delivery"],
         edit_mode: null,

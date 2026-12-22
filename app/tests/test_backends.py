@@ -20,7 +20,7 @@ from imago.backends.krea2 import DESCRIPTOR as KREA2, Krea2Backend
 from imago.residency import ResidencyManager
 
 SRC = Path(__file__).resolve().parents[1] / "backend" / "imago"
-BUILTIN_IDS = ("krea2", "moss_image", "moss_image_dmd", "qwen_image", "z_image")
+BUILTIN_IDS = ("ideogram46", "krea2", "moss_image", "moss_image_dmd", "qwen_image", "z_image")
 
 
 def _descriptor(backend_id="fake", **overrides):
@@ -107,7 +107,7 @@ def test_krea2_is_the_lazy_default_backend(isolated_registry):
 
 
 def test_unknown_backend_names_the_registered_ids(isolated_registry):
-    with pytest.raises(registry.UnknownBackend, match="registered: krea2"):
+    with pytest.raises(registry.UnknownBackend, match="registered: ideogram46, krea2"):
         isolated_registry.get_backend("qwen-image-2.1")
 
 

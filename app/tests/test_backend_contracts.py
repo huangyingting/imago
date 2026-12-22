@@ -13,6 +13,7 @@ from imago.backends.base import (
     RedrawBackend,
     RedrawRequest,
 )
+from imago.backends.ideogram46 import Ideogram46Runtime
 from imago.backends.krea2 import Krea2Runtime
 from imago.backends.moss_image import MossRuntime
 from imago.backends.qwen_image import QwenImageRuntime
@@ -55,7 +56,7 @@ def test_backend_validate_lora_rejects_unsupported_families(backend_id: str, tmp
 
 @pytest.mark.parametrize(
     "runtime_cls",
-    [Krea2Runtime, MossRuntime, QwenImageRuntime, ZImageRuntime],
+    [Ideogram46Runtime, Krea2Runtime, MossRuntime, QwenImageRuntime, ZImageRuntime],
 )
 def test_model_runtimes_expose_uniform_protocol_methods(runtime_cls):
     for method_name in (
@@ -287,7 +288,7 @@ def test_backend_method_signatures_match_protocol(backend_id: str, protocol):
 
 @pytest.mark.parametrize(
     "runtime_cls",
-    [Krea2Runtime, MossRuntime, QwenImageRuntime, ZImageRuntime],
+    [Ideogram46Runtime, Krea2Runtime, MossRuntime, QwenImageRuntime, ZImageRuntime],
 )
 def test_runtime_method_signatures_match_protocol(runtime_cls):
     for name in _protocol_methods(ModelRuntime):

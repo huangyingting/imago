@@ -196,6 +196,23 @@ QWEN_IMAGE21_TEMPLATE = (
     "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
 )
 
+IDEOGRAM46_TAP_LAYERS: tuple[int, ...] = (
+    0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 35,
+)
+IDEOGRAM46_MAX_TEXT_TOKENS = 2048
+
+
+def ideogram46_prompt_text(prompt: str, *, add_generation_prompt: bool = True) -> str:
+    """Format a user prompt with Qwen3-VL chat markers for Ideogram 4.6.
+
+    Text-to-image uses ``add_generation_prompt=True`` (trailing assistant turn
+    opener); reference-image editing uses ``add_generation_prompt=False``.
+    """
+    text = f"<|im_start|>user\n{prompt}<|im_end|>\n"
+    if add_generation_prompt:
+        text += "<|im_start|>assistant\n"
+    return text
+
 # Qwen/Qwen3-VL-8B-Instruct config.json
 QWEN3VL_8B_CONFIG = {
     "architectures": ["Qwen3VLForConditionalGeneration"],
@@ -1272,6 +1289,58 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             return out[:, keep.to(out.device)].contiguous(), slots
         finally:
             hook.remove()
+            self.offload()
+
+    @torch.no_grad()
+    def encode_ideogram46(
+        self,
+        prompt: str,
+        *,
+        add_generation_prompt: bool = True,
+    ) -> torch.Tensor:
+        """Encode a prompt for Ideogram 4.6 by tapping 13 Qwen3-VL-8B decoder layers.
+
+        Captures raw decoder-layer outputs (before the final RMSNorm) at
+        ``IDEOGRAM46_TAP_LAYERS`` and interleaves them as ``(1, L, 4096 * 13)``
+        in ``(B, L, hidden, layer)`` order matching ``ideogram-oss/ideogram4.6``.
+        """
+        conversation = ideogram46_prompt_text(
+            prompt, add_generation_prompt=add_generation_prompt,
+        )
+        tokens = self.tokenizer(conversation, add_special_tokens=False)["input_ids"]
+        if len(tokens) > IDEOGRAM46_MAX_TEXT_TOKENS:
+            raise ValueError(
+                f"Ideogram 4.6 prompt exceeds {IDEOGRAM46_MAX_TEXT_TOKENS} tokens "
+                f"(got {len(tokens)})"
+            )
+        captured: dict[int, torch.Tensor] = {}
+        hooks = []
+        for idx in IDEOGRAM46_TAP_LAYERS:
+            def _make_hook(layer_idx: int):
+                def _hook(_module, _inputs, output):
+                    hidden = output[0] if isinstance(output, tuple) else output
+                    captured[layer_idx] = hidden
+                return _hook
+            hooks.append(self.model.layers[idx].register_forward_hook(_make_hook(idx)))
+        try:
+            self.to_device()
+            input_ids = torch.tensor([tokens], dtype=torch.long, device=self.device)
+            self.model(
+                input_ids=input_ids,
+                attention_mask=torch.ones_like(input_ids),
+                use_cache=False,
+            )
+            if len(captured) != len(IDEOGRAM46_TAP_LAYERS):
+                missing = [i for i in IDEOGRAM46_TAP_LAYERS if i not in captured]
+                raise RuntimeError(
+                    f"Qwen3-VL did not produce Ideogram 4.6 activations for layers {missing}"
+                )
+            stacked = torch.stack([captured[idx] for idx in IDEOGRAM46_TAP_LAYERS], dim=0)
+            bsz, seq_len = stacked.shape[1], stacked.shape[2]
+            return stacked.permute(1, 2, 3, 0).contiguous().view(bsz, seq_len, -1)
+        finally:
+            for hook in hooks:
+                hook.remove()
             self.offload()
 
     @torch.no_grad()

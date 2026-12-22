@@ -253,6 +253,63 @@ QWEN_IMAGE_DESCRIPTOR = BackendDescriptor(
     builtin_adapter_roles=BUILTIN_ADAPTER_ROLES,
 )
 
+IDEOGRAM46_DESCRIPTOR = BackendDescriptor(
+    backend_id="ideogram46",
+    family="ideogram46",
+    display_name="Ideogram 4.6 dev",
+    variant="dev",
+    tasks=frozenset({"text_to_image", "edit", "refine"}),
+    guidance_modes=("none",),
+    latent_channels=128,
+    latent_downsample=16,
+    latent_arch="flux2_32ch",
+    max_references={"edit": 10},
+    edit_modes=("instruction",),
+    edit_preserve_unedited=True,
+    resolution=ResolutionPolicy(
+        multiple=16,
+        max_dimension=8_192,
+        max_pixels=16_777_216,
+    ),
+    backend_params=("model", "vae_degrid", "steps", "seed", "cfg"),
+    samplers=("euler",),
+    schedulers=("logit_normal",),
+    default_sampler="euler",
+    default_scheduler="logit_normal",
+    default_steps=12,
+    default_cfg=1,
+    minimum_cfg=1,
+    composer=ComposerPolicy(
+        steps_min=4,
+        steps_max=32,
+        steps_hint="Ideogram 4.6 dev: 12 steps, Euler, logit-normal schedule, CFG-free.",
+    ),
+    refine_defaults=RefineDefaults(
+        steps=12,
+        denoise=0.35,
+        sampler="euler",
+        scheduler="logit_normal",
+        upscale_by=1.5,
+        large_canvas_upscale_by=1.0,
+        large_canvas_threshold=1536,
+        color_match=True,
+    ),
+    required_roles=("dit", "text_encoder", "vae"),
+    render_stages=("conditioning", "sampling", "decode"),
+    lora_families=(),
+    lora_formats=(),
+    license=LicensePolicy(
+        license_id="ideogram-4-6-non-commercial",
+        commercial_use=True,
+        url="https://huggingface.co/ideogram-ai/Ideogram-4.6-dev",
+        terms=(
+            "Non-commercial use and commercial use under USD 1M trailing annual "
+            "revenue; higher revenue requires an Ideogram commercial license."
+        ),
+    ),
+    builtin_adapter_roles=BUILTIN_ADAPTER_ROLES,
+)
+
 def composer_for_model(descriptor: BackendDescriptor, model: str) -> dict:
     policy = descriptor.composer
     if descriptor.sampling_profile is None:
@@ -287,6 +344,6 @@ BUILTIN_DESCRIPTORS = {
     descriptor.backend_id: descriptor
     for descriptor in (
         KREA2_DESCRIPTOR, MOSS_IMAGE_DESCRIPTOR, MOSS_IMAGE_DMD_DESCRIPTOR,
-        Z_IMAGE_DESCRIPTOR, QWEN_IMAGE_DESCRIPTOR,
+        Z_IMAGE_DESCRIPTOR, QWEN_IMAGE_DESCRIPTOR, IDEOGRAM46_DESCRIPTOR,
     )
 }

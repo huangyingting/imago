@@ -714,7 +714,10 @@ def _validate_canvas_and_loras(cfg: WorkflowConfig) -> None:
             )
 
 
-def _validate_enhancements(cfg: WorkflowConfig) -> None:
+def _validate_enhancements(
+    cfg: WorkflowConfig,
+    descriptor: BackendDescriptor | None = None,
+) -> None:
     """Tiled redraw, upscalers, DLSS5, SeedVR2, and finishing stages."""
     if cfg.run_tiled_redraw:
         _integer(cfg.tiled_redraw_steps, "tiled-redraw-steps")
@@ -730,7 +733,16 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
             raise ValueError(
                 f"unsupported tiled redraw sampler {cfg.tiled_redraw_sampler_name!r}"
             )
-        if cfg.tiled_redraw_scheduler not in sampling.SCHEDULERS:
+        allowed_redraw_schedulers = set(sampling.SCHEDULERS)
+        if descriptor is not None:
+            allowed_redraw_schedulers.update(descriptor.schedulers)
+        if cfg.tiled_redraw_model_name:
+            from .backends.registry import descriptor_for
+            from .bundles import backend_for_model
+
+            redraw_backend = backend_for_model(cfg.model_root, cfg.tiled_redraw_model_name)
+            allowed_redraw_schedulers.update(descriptor_for(redraw_backend).schedulers)
+        if cfg.tiled_redraw_scheduler not in allowed_redraw_schedulers:
             raise ValueError(
                 f"unsupported tiled redraw scheduler {cfg.tiled_redraw_scheduler!r}"
             )
@@ -877,7 +889,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     _validate_visual_guidance(cfg)
     _validate_style_reference(cfg)
     _validate_canvas_and_loras(cfg)
-    _validate_enhancements(cfg)
+    _validate_enhancements(cfg, descriptor)
     _validate_mode_combinations(cfg)
     resolve_execution_plan(cfg)
 

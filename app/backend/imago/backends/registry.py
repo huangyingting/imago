@@ -150,9 +150,15 @@ def _ensure_builtin() -> None:
 
         return QwenImageBackend()
 
+    def ideogram46_backend() -> ModelBackend:
+        from .ideogram46 import Ideogram46Backend
+
+        return Ideogram46Backend()
+
     with _LOCK:
         _FACTORIES.setdefault(DEFAULT_BACKEND_ID, krea2_backend)
         _FACTORIES.setdefault("moss_image", moss_backend)
         _FACTORIES.setdefault("moss_image_dmd", moss_dmd_backend)
         _FACTORIES.setdefault("z_image", z_image_backend)
         _FACTORIES.setdefault("qwen_image", qwen_image_backend)
+        _FACTORIES.setdefault("ideogram46", ideogram46_backend)

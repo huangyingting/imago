@@ -323,6 +323,27 @@ QWEN_IMAGE_CAPABILITIES = {
     "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
     **SHARED_FINISH_CAPABILITIES,
 }
+IDEOGRAM46_CAPABILITIES = {
+    "conditioning.text": CapabilityContract(
+        "conditioning.text", 1, "conditioning",
+        "Qwen3-VL 8B 13-layer text conditioning for Ideogram 4.6 dev",
+    ),
+    "conditioning.edit": CapabilityContract(
+        "conditioning.edit", 1, "conditioning",
+        "Ideogram 4.6 dev multi-reference instruction editing with 4x4 reference VAE tokens",
+    ),
+    "denoise.ideogram-4.6": CapabilityContract(
+        "denoise.ideogram-4.6", 1, "denoise",
+        "Ideogram 4.6 dev CFG-free Euler sampling with resolution-shifted logit-normal schedule",
+        allowed_conditioning=("text", "edit"),
+        exact_sampler="euler", exact_scheduler="logit_normal",
+        allows_creative_adapters=False,
+    ),
+    "guidance.none": KREA2_CAPABILITIES["guidance.none"],
+    "finish.tiled-redraw": KREA2_CAPABILITIES["finish.tiled-redraw"],
+    "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
+    **SHARED_FINISH_CAPABILITIES,
+}
 
 
 def _compile_moss_render(cfg: SupportsPlanning) -> CompiledRender:
@@ -349,12 +370,19 @@ def _compile_qwen_image_render(cfg: SupportsPlanning) -> CompiledRender:
     return compile_render(cfg)
 
 
+def _compile_ideogram46_render(cfg: SupportsPlanning) -> CompiledRender:
+    from .backends.ideogram46 import compile_render
+
+    return compile_render(cfg)
+
+
 _CAPABILITY_TABLES: dict[str, dict[str, CapabilityContract]] = {
     "krea2": KREA2_CAPABILITIES,
     "moss_image": MOSS_IMAGE_CAPABILITIES,
     "moss_image_dmd": MOSS_IMAGE_DMD_CAPABILITIES,
     "z_image": Z_IMAGE_CAPABILITIES,
     "qwen_image": QWEN_IMAGE_CAPABILITIES,
+    "ideogram46": IDEOGRAM46_CAPABILITIES,
 }
 _RENDER_PLANNERS: dict[str, Callable[[SupportsPlanning], CompiledRender]] = {
     "krea2": compile_krea2_render,
@@ -362,6 +390,7 @@ _RENDER_PLANNERS: dict[str, Callable[[SupportsPlanning], CompiledRender]] = {
     "moss_image_dmd": _compile_moss_dmd_render,
     "z_image": _compile_z_image_render,
     "qwen_image": _compile_qwen_image_render,
+    "ideogram46": _compile_ideogram46_render,
 }
 
 

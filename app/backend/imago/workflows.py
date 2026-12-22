@@ -56,7 +56,7 @@ STUDIO_WORKFLOWS: tuple[WorkflowDefinition, ...] = (
         label="Text to image",
         description="Generate from a prompt with any installed model family, optional cross-family refinement, and 4K finishing.",
         canvas="prompt",
-        allowed_families=("krea2", "moss_image", "qwen_image", "z_image"),
+        allowed_families=("krea2", "moss_image", "qwen_image", "z_image", "ideogram46"),
         sections=(
             "generation",
             "style",
@@ -76,7 +76,7 @@ STUDIO_WORKFLOWS: tuple[WorkflowDefinition, ...] = (
         label="Image edit",
         description="Edit or combine up to 10 reference images (<image1>..<image10>) with natural language instructions.",
         canvas="multi-reference-prompt",
-        allowed_families=("qwen_image",),
+        allowed_families=("qwen_image", "ideogram46"),
         sections=("generation", "upscale", "finishing", "delivery"),
         edit_mode="instruction",
         max_references=10,
