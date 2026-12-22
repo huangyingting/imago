@@ -191,7 +191,7 @@ describe("image description", () => {
       "Keep this prompt until I approve a replacement.",
     );
     expect(document.body.textContent).toContain(
-      "Describing with Qwen",
+      "Describing image",
     );
     expect(
       document.querySelector("#image-description")?.getAttribute("data-state"),

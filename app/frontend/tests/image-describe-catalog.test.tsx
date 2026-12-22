@@ -83,7 +83,7 @@ describe("Describing a catalog image", () => {
       "abc123",
       expect.any(AbortSignal),
     );
-    expect(overlay().textContent).toContain("Qwen is reading");
+    expect(overlay().textContent).toContain("Reading this image");
     expect(describeButton(harness)?.disabled).toBe(true);
 
     await harness.act(async () => {
