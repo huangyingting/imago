@@ -141,13 +141,10 @@ def compile_render(cfg: Any) -> CompiledRender:
 def _magic_prompt_adapter() -> AdapterPlan:
     """Magic Prompt hooks the bundle's adapter onto the text encoder while it
     rewrites the prompt; the DiT is untouched."""
-    from ..bundles import template_bundle
+    from ..bundles import required_template_bundle
 
-    bundle = template_bundle(BACKEND_ID)
-    if bundle is None:
-        raise ValueError("Ideogram 4.6 requires a declared model bundle")
     return AdapterPlan(
-        "prompt.magic", bundle.component("magic_prompt_lora").name, 1.0, "prompt", "text-encoder-hook",
+        "prompt.magic", required_template_bundle(BACKEND_ID).component("magic_prompt_lora").name, 1.0, "prompt", "text-encoder-hook",
     )
 
 

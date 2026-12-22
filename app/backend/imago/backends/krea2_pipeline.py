@@ -21,27 +21,18 @@ from ..models.vae import WanVAE
 from ..prompting import EXPANSION_SYSTEM_PROMPT
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .base import RefineSettings
-from .krea2_contract import DESCRIPTOR
+from .krea2_contract import DESCRIPTOR, bundled_asset
 from ..lru import LruCache, tensor_version
-
-
-def _bundled(role: str) -> str:
-    from ..bundles import template_bundle
-
-    bundle = template_bundle("krea2")
-    if bundle is None:
-        raise ValueError("Krea 2 requires a declared model bundle")
-    return bundle.model if role == "dit" else bundle.component(role).name
 
 
 @dataclass(frozen=True)
 class Krea2Models:
     model_root: str = loaders.DEFAULT_MODEL_ROOT
     # Krea 2's declared bundle supplies the defaults.
-    dit_model_name: str = field(default_factory=lambda: _bundled("dit"))
-    text_encoder_model_name: str = field(default_factory=lambda: _bundled("text_encoder"))
-    vae_name: str = field(default_factory=lambda: _bundled("vae"))
-    decode_vae_name: str = field(default_factory=lambda: _bundled("vae"))
+    dit_model_name: str = field(default_factory=lambda: bundled_asset("dit"))
+    text_encoder_model_name: str = field(default_factory=lambda: bundled_asset("text_encoder"))
+    vae_name: str = field(default_factory=lambda: bundled_asset("vae"))
+    decode_vae_name: str = field(default_factory=lambda: bundled_asset("vae"))
     loras: tuple[tuple[str, float], ...] = field(default_factory=tuple)
     runtime_loras: tuple[tuple[str, str, float], ...] = field(
         default_factory=tuple
