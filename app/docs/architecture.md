@@ -151,8 +151,9 @@ allowlisted generation fields onto the already-resolved service configuration;
 operational paths other than the relative job subdirectory are never accepted
 from clients. `"random"` seeds become concrete before the SQLite transaction.
 Job requests use schema 16; stored rows with any other version are rejected.
-`performance_mode` and `variation_mode` are optional intent fields that resolve
-to `standard` and `stable`, and `style_reference.images` is an ordered list.
+`workflow` selects one of the sampling programs the model declares (for
+example Krea 2 `fast` and `explore`, MOSS `fast`) and resolves to `standard`;
+`style_reference.images` is an ordered list.
 
 `RuntimeStatus` is a lock-protected snapshot shared between the worker and HTTP
 threads. Its state machine is:
@@ -259,7 +260,7 @@ direct-text-only.
 
 Service profiles include `fast`, `balanced`, `maximum-detail`, `visual-relay`,
 and `visual-relay-4k`.
-Fast performance is an intent axis within compatible direct-text profiles.
+A model's Fast or Explore workflow applies within compatible direct-text profiles.
 Identity Edit is an independent layer that can be enabled on compatible
 non-tiled profiles.
 

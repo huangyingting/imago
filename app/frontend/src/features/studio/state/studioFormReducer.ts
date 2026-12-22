@@ -70,9 +70,7 @@ export function studioFormReducer(
         if (merged.decodeVae && backend.decode_vaes && !backend.decode_vaes.includes(merged.decodeVae)) {
           merged.decodeVae = "";
         }
-        if (merged.performanceMode !== "fast" && merged.variationMode !== "explore") {
-          merged.steps = String(clampSteps(Number(merged.steps), backend, merged.workflow));
-        }
+        merged.steps = String(clampSteps(Number(merged.steps), backend, merged.workflow));
       }
       return {
         overrides,

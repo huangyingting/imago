@@ -39,8 +39,6 @@ FEATURES = frozenset({
     "seed_variance",
     "prompt_adherence",
     "negative_guidance",
-    "fast_performance",
-    "explore_variation",
 })
 FEATURE_LABELS = {
     "loras": "LoRAs",
@@ -49,8 +47,6 @@ FEATURE_LABELS = {
     "seed_variance": "seed variance",
     "prompt_adherence": "prompt adherence",
     "negative_guidance": "negative-conditioning guidance",
-    "fast_performance": "Fast performance",
-    "explore_variation": "Explore variation",
 }
 CAPABILITY_SLOTS = frozenset({
     "conditioning", "denoise", "render", "guidance", "finish", "review",
@@ -182,12 +178,17 @@ class WorkflowOption:
     steps: int | None = None
     sampler: str | None = None
     scheduler: str | None = None
+    cfg: float | None = None
     fixed_steps: bool = False
+    #: Whether the workflow keeps creative LoRAs; a job selecting one that
+    #: does not drops the LoRAs it would otherwise inherit.
+    creative_adapters: bool = True
 
     def as_json(self) -> dict[str, Any]:
         return {"id": self.id, "label": self.label, "description": self.description,
                 "steps": self.steps, "sampler": self.sampler, "scheduler": self.scheduler,
-                "fixed_steps": self.fixed_steps}
+                "cfg": self.cfg, "fixed_steps": self.fixed_steps,
+                "creative_adapters": self.creative_adapters}
 
 
 @dataclass(frozen=True)
@@ -322,9 +323,6 @@ class BackendDescriptor:
     sampling_profile: Callable[[str | None, str], Any] | None = field(
         default=None, compare=False, repr=False,
     )
-    #: Workflows ``sampling_profile`` accepts; their profiles' denoise
-    #: programs are the capabilities a checkpoint of this backend offers.
-    sampling_workflows: tuple[str, ...] = ("standard",)
     #: Pin the resolved decode VAE in recipes and effective job parameters
     #: even when the request did not choose one explicitly.
     records_decode_vae: bool = False
@@ -413,8 +411,10 @@ class BackendDescriptor:
 
     def workflow_ids(self) -> tuple[str, ...]:
         """Model workflows a request may select (always including ``standard``)."""
-        return tuple(dict.fromkeys(("standard", *self.sampling_workflows,
-                                    *(option.id for option in self.composer.workflows))))
+        return tuple(dict.fromkeys(("standard", *(option.id for option in self.composer.workflows))))
+
+    def workflow_option(self, workflow_id: str) -> WorkflowOption | None:
+        return next((option for option in self.composer.workflows if option.id == workflow_id), None)
 
     def as_json(self) -> dict[str, Any]:
         return {

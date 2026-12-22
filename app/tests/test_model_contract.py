@@ -91,12 +91,14 @@ def test_refine_capability_belongs_to_the_backend_that_redraws():
 def test_model_workflows_are_generic_job_parameters():
     base = WorkflowConfig()
     with pytest.raises(InvalidJobRequest, match="does not support workflow 'fast'"):
-        JobParameters(model=KREA, workflow="fast").apply_recipe(base, "a poster")
+        JobParameters(model=QWEN_MODEL, workflow="fast").apply_recipe(base, "a poster")
     fast = JobParameters(model=MOSS_MODEL, workflow="fast").apply_recipe(base, "a poster")
     assert fast.workflow == "fast"
     assert (fast.steps, fast.scheduler) == (12, "simple")
     assert JobParameters.effective_json(fast)["workflow"] == "fast"
-    assert "workflow" not in JobParameters.effective_json(base)
+    assert JobParameters.effective_json(base)["workflow"] == "standard"
+    qwen = JobParameters(model=QWEN_MODEL).apply_recipe(base, "a poster")
+    assert "workflow" not in JobParameters.effective_json(qwen)
     with pytest.raises(InvalidJobRequest, match="unknown job parameter: moss_workflow"):
         JobParameters.from_json({"moss_workflow": "fast"})
 

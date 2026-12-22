@@ -434,7 +434,7 @@ def model_backend_payload(
         # A checkpoint offers the denoise programs of its own profiles.
         selected_denoise = {
             f"denoise.{sampling_profile(model, workflow).program_id}"
-            for workflow in descriptor.sampling_workflows
+            for workflow in descriptor.workflow_ids()
         }
         contracts = {
             capability_id: contract
@@ -3799,9 +3799,7 @@ class HttpApiServer:
         for name in (
             "prompt",
             "seed",
-            "performance_mode",
             "acceleration_mode",
-            "variation_mode",
             "width",
             "height",
             "steps",
@@ -3897,16 +3895,8 @@ class HttpApiServer:
         )
         params = deepcopy(default.settings["params"])
         params.setdefault(
-            "performance_mode",
-            self.job_config.performance_mode,
-        )
-        params.setdefault(
             "acceleration_mode",
             self.job_config.acceleration_mode,
-        )
-        params.setdefault(
-            "variation_mode",
-            self.job_config.variation_mode,
         )
         params.setdefault(
             "decode_vae",

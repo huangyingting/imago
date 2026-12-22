@@ -9,6 +9,7 @@ DISTILL_ADAPTER = bundled_adapter("distillation")
 SDA_ADAPTER = bundled_adapter("diversity")
 STYLE_REFERENCE_ADAPTER = bundled_adapter("style_reference")
 from imago.planning import (
+    PLAN_SCHEMA,
     DenoisePhase,
     ExecutionPlan,
     resolve_execution_plan,
@@ -22,8 +23,7 @@ def test_default_plan_preserves_configured_generation_and_finish_order():
 
     plan = resolve_execution_plan(cfg)
 
-    assert plan.intent.performance == "standard"
-    assert plan.intent.variation == "stable"
+    assert plan.intent.workflow == "standard"
     assert plan.render.strategy == "single-pass"
     assert plan.render.conditioning.protocol == "text"
     assert plan.render.denoise.program_id == "configured"
@@ -40,7 +40,7 @@ def test_default_plan_preserves_configured_generation_and_finish_order():
 def test_fast_plan_is_a_complete_four_step_kernel():
     plan = resolve_execution_plan(
         WorkflowConfig(
-            performance_mode="fast",
+            workflow="fast",
             loras=[],
             run_seedvr2=False,
             run_blend=False,
@@ -61,7 +61,7 @@ def test_fast_plan_is_a_complete_four_step_kernel():
 def test_explore_plan_uses_one_schedule_and_a_two_step_runtime_adapter():
     plan = resolve_execution_plan(
         WorkflowConfig(
-            variation_mode="explore",
+            workflow="explore",
             loras=[],
             run_seedvr2=False,
             run_blend=False,
@@ -179,16 +179,12 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
     ("updates", "message"),
     [
         (
-            {"performance_mode": "fast", "variation_mode": "explore", "loras": []},
-            "requires Standard performance",
-        ),
-        (
-            {"variation_mode": "explore"},
+            {"workflow": "explore"},
             "cannot be combined with creative",
         ),
         (
             {
-                "performance_mode": "fast",
+                "workflow": "fast",
                 "edit_subject_image": "/tmp/subject.png",
                 "loras": [],
             },
@@ -196,7 +192,7 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
         ),
         (
             {
-                "performance_mode": "fast",
+                "workflow": "fast",
                 "visual_relay_mode": "fast",
                 "loras": [],
             },
@@ -204,7 +200,7 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
         ),
         (
             {
-                "variation_mode": "explore",
+                "workflow": "explore",
                 "visual_relay_mode": "fast",
                 "loras": [],
             },
@@ -212,7 +208,7 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
         ),
         (
             {
-                "performance_mode": "fast",
+                "workflow": "fast",
                 "run_tiled_redraw": True,
                 "loras": [],
             },
@@ -220,7 +216,7 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
         ),
         (
             {
-                "variation_mode": "explore",
+                "workflow": "explore",
                 "run_tiled_redraw": True,
                 "loras": [],
             },
@@ -277,7 +273,7 @@ def test_plan_json_contains_versioned_capabilities_and_fingerprint():
 
     payload = plan.as_json()
 
-    assert payload["schema"] == 2
+    assert payload["schema"] == PLAN_SCHEMA
     assert payload["fingerprint"] == plan.fingerprint
     assert payload["capabilities"] == [
         {"id": "conditioning.text", "revision": 1},

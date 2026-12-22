@@ -322,8 +322,6 @@ export function ImageDetailDrawer({
           loras: [],
           negativeGuidanceStrength: "0",
           anatomyReview: false,
-          performanceMode: "standard",
-          variationMode: "stable",
           workflow: "standard",
           visualRelayMode: "off",
           editMode: mode,

@@ -11,14 +11,14 @@ import {
 import type { GenerationErrors } from "./form";
 
 const ZH_GENERATION_ERRORS: Record<string, string> = {
+  "This workflow uses the base model without LoRAs.":
+    "此工作流仅使用基础模型，不支持 LoRA。",
+  "This workflow uses a fixed CFG.":
+    "此工作流使用固定的 CFG。",
+  "Style Reference uses the Standard workflow.":
+    "风格参考使用标准工作流。",
   "MOSS DMD requires 8 steps and CFG 1, without negative prompts.":
     "MOSS DMD 要求 8 步、CFG 1，且不使用负面提示词。",
-  "MOSS Fast requires a MOSS SFT model.":
-    "MOSS 快速模式需要 MOSS SFT 模型。",
-  "MOSS-Image-SFT uses its bundled FLUX.2 VAE.":
-    "MOSS-Image-SFT 使用自带的 FLUX.2 VAE。",
-  "MOSS-Image-SFT does not support Krea-only features.":
-    "MOSS-Image-SFT 不支持 Krea 专用功能。",
   "MOSS-Image-SFT dimensions must be multiples of 16.":
     "MOSS-Image-SFT 的图像尺寸必须是 16 的倍数。",
   "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.":
@@ -27,16 +27,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "DLSS 5 要求输入图像的每一边至少为 33 像素。",
   "Choose before upscaling or the final step for DLSS 5.":
     "请选择在放大前或最后一步运行 DLSS 5。",
-  "Fast performance and Explore variation cannot be combined.":
-    "快速性能与探索变化不能同时启用。",
-  "Explore variation uses the base model without LoRAs.":
-    "探索变化仅使用基础模型，不支持 LoRA。",
-  "Fast and Explore are available only for direct text generation.":
-    "快速与探索模式仅支持直接文本生成。",
-  "Fast and Explore do not support tiled redraw.":
-    "快速与探索模式不支持分块重绘。",
-  "Fast and Explore do not support negative guidance.":
-    "快速与探索模式不支持负向引导。",
   "Output subdirectory must be at most 1,024 characters.":
     "输出子目录最多可包含 1,024 个字符。",
   "Use a relative path with forward slashes.": "请使用以正斜杠分隔的相对路径。",
@@ -98,8 +88,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "两张风格参考图不能相同。",
   "Style Reference cannot be combined with another image-guidance mode.":
     "风格参考不能与其他图像引导模式同时使用。",
-  "Style Reference uses Standard performance and Stable variation.":
-    "风格参考使用标准性能与稳定变化。",
   "Style Reference requires exactly 8 base-render steps.":
     "风格参考要求基础渲染严格使用 8 步。",
   "Style Reference requires CFG 1.":

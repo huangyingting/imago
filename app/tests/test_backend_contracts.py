@@ -465,7 +465,7 @@ def test_moss_descriptor_owns_profiles_and_negative_prompt():
     assert MOSS_IMAGE_DESCRIPTOR.default_negative_prompt == DEFAULT_MOSS_NEGATIVE_PROMPT
     programs = {
         MOSS_IMAGE_DESCRIPTOR.sampling_profile("moss_image_sft", workflow).program_id
-        for workflow in MOSS_IMAGE_DESCRIPTOR.sampling_workflows
+        for workflow in MOSS_IMAGE_DESCRIPTOR.workflow_ids()
     }
     assert programs == {"moss-image", "moss-image-fast-dmd"}
     # The 8-step DMD variant never takes local finetunes or the SFT prompt.

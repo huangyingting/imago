@@ -6,7 +6,7 @@ import {
 } from "../lib/generation";
 import type { NotificationInput } from "./useNotifications";
 
-export const STUDIO_DRAFT_KEY = "imago-studio-draft-v10";
+export const STUDIO_DRAFT_KEY = "imago-studio-draft-v11";
 export const STUDIO_DRAFT_DELAY_MS = 400;
 
 function isIdentityReference(value: unknown): boolean {
@@ -109,14 +109,8 @@ function isDraft(value: unknown): value is GenerationDraft {
     return false;
   }
   return Object.entries(value.values).every(([field, entry]) => {
-    if (field === "performanceMode") {
-      return entry === "standard" || entry === "fast";
-    }
     if (field === "accelerationMode") {
       return entry === "standard" || entry === "turbo";
-    }
-    if (field === "variationMode") {
-      return entry === "stable" || entry === "explore";
     }
     if (
       field === "workflow" ||

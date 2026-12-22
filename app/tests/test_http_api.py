@@ -2794,8 +2794,7 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert payload["params"]["height"] == 1024
         assert payload["params"]["steps"] == 9
         assert payload["params"]["seed"] == 100
-        assert payload["params"]["performance_mode"] == "standard"
-        assert payload["params"]["variation_mode"] == "stable"
+        assert "performance_mode" not in payload["params"]
         assert payload["params"]["sampler"] == "er_sde"
         assert payload["params"]["visual_relay_mode"] == "off"
         assert (
@@ -3017,7 +3016,7 @@ def test_http_api_crud_for_generation_recipes(tmp_path):
 
         fast_payload = _recipe_payload("Portrait · Fast")
         fast_payload["params"].update({
-            "performance_mode": "fast",
+            "workflow": "fast",
             "steps": 4,
             "cfg": 1,
             "sampler": "euler",
@@ -3033,7 +3032,7 @@ def test_http_api_crud_for_generation_recipes(tmp_path):
         )
         assert code == HTTPStatus.OK
         updated = json.loads(body)["recipe"]
-        assert updated["params"]["performance_mode"] == "fast"
+        assert updated["params"]["workflow"] == "fast"
         assert updated["params"]["steps"] == 4
 
         code, _content_type, _body = _request(
@@ -3170,7 +3169,7 @@ def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
 
         invalid = _recipe_payload("Wrong Fast steps")
         invalid["params"].update({
-            "performance_mode": "fast",
+            "workflow": "fast",
             "steps": 6,
         })
         code, _content_type, body = _request(
@@ -3183,7 +3182,7 @@ def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
         assert code == HTTPStatus.BAD_REQUEST
         assert (
             json.loads(body)["error"]["message"]
-            == "params.steps must be 4 when performance_mode is fast"
+            == "params.steps must be 4 for the fast workflow"
         )
 
         invalid = _recipe_payload("Unknown sampler")

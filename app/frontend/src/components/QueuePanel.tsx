@@ -29,7 +29,7 @@ import { IdleLane, SourceLane } from "./SourceLane";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
-import { type MessageKey, useI18n } from "../i18n";
+import { isMessageKey, type MessageKey, useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { mergeRecentJobs } from "../lib/jobs";
 import {
@@ -185,21 +185,18 @@ const JobRow = memo(function JobRow({
     baseHeight !== undefined &&
     (outputWidth !== baseWidth || outputHeight !== baseHeight);
   const steps = effective?.steps;
-  const performance =
-    effective?.performance_mode ??
-    job.request.params?.performance_mode ??
+  const workflow =
+    effective?.workflow ??
+    job.request.params?.workflow ??
     "standard";
-  const variation =
-    effective?.variation_mode ??
-    job.request.params?.variation_mode ??
-    "stable";
   const acceleration =
     effective?.acceleration_mode ??
     job.request.params?.acceleration_mode ??
     "standard";
-  const behavior = `${t(performance === "fast" ? "Fast" : "Standard")} · ${t(
-    variation === "explore" ? "Explore" : "Stable",
-  )}${acceleration === "turbo" ? ` · ${t("INT8 Turbo")}` : ""}`;
+  const workflowLabel = workflow.charAt(0).toUpperCase() + workflow.slice(1);
+  const behavior = `${isMessageKey(workflowLabel) ? t(workflowLabel) : workflowLabel}${
+    acceleration === "turbo" ? ` · ${t("INT8 Turbo")}` : ""
+  }`;
   const styleReferenceCount =
     job.request.style_reference?.images.length ?? 0;
   const styleReferenceLabel = styleReferenceCount

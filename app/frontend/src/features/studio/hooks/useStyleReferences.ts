@@ -76,8 +76,7 @@ export function useStyleReferences({
           return;
         }
         styleReferenceRestoreRef.current = {
-          performanceMode: values.performanceMode,
-          variationMode: values.variationMode,
+          workflow: values.workflow,
           steps: values.steps,
           cfg: values.cfg,
           negativeGuidanceStrength: values.negativeGuidanceStrength,
@@ -93,8 +92,7 @@ export function useStyleReferences({
         dispatchForm({
           type: "patch-fields",
           values: {
-            performanceMode: "standard",
-            variationMode: "stable",
+            workflow: "standard",
             steps: "8",
             cfg: "1",
             negativeGuidanceStrength: "0",

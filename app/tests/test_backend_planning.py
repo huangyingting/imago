@@ -9,6 +9,7 @@ from imago.backends import registry
 from imago.backends.base import BackendDescriptor
 from imago.backends.render_planning import CompiledRender, compile_standard_render
 from imago.planning import (
+    PLAN_SCHEMA,
     CapabilityContract,
     GuidancePlan,
     capabilities_for,
@@ -81,7 +82,7 @@ def test_krea_foundation_preserves_configured_components_without_installed_bundl
         vae_name="custom-vae.safetensors", decode_vae_name="custom-decode.safetensors",
     )
     plan = resolve_execution_plan(cfg)
-    assert plan.schema == 2
+    assert plan.schema == PLAN_SCHEMA
     assert plan.render.foundation.backend_id == "krea2"
     assert plan.render.foundation.model == cfg.dit_model_name
     assert plan.render.foundation.text_encoder == cfg.text_encoder_model_name
@@ -124,7 +125,7 @@ def test_krea_uses_its_declared_bundle_identity_without_overriding_components():
 def test_capability_contracts_are_scoped_to_the_selected_backend(fake_backend):
     plan = resolve_execution_plan(_cfg())
     validate_execution_plan(_retarget(plan, fake_backend))
-    fast = resolve_execution_plan(_cfg(performance_mode="fast"))
+    fast = resolve_execution_plan(_cfg(workflow="fast"))
     with pytest.raises(ValueError, match="not registered for backend 'fake'"):
         validate_execution_plan(_retarget(fast, fake_backend))
     moss = (
@@ -147,8 +148,8 @@ def test_explicit_backend_uses_its_declared_compiler(fake_backend):
     assert COMPILE_CALLS == [cfg]
     assert plan.render.foundation.backend_id == fake_backend
     assert plan.render.foundation.bundle_id == "fake-bundle"
-    cfg.performance_mode = "fast"
-    with pytest.raises(ValueError, match="Fake does not support Fast performance"):
+    cfg.workflow = "fast"
+    with pytest.raises(ValueError, match="Fake does not offer the 'fast' workflow"):
         resolve_execution_plan(cfg)
 
 
@@ -178,7 +179,7 @@ def test_capability_contracts_come_only_from_registered_descriptors(fake_backend
             {"negative_guidance_strength": 0.5, "negative_guidance_steps": 99},
             {"mode": "krea2_negative", "scale": 1.0, "negative_strength": 0.5, "negative_steps": 28},
         ),
-        ({"performance_mode": "fast", "cfg": 3.5}, {"mode": "none", "scale": 1.0}),
+        ({"workflow": "fast", "cfg": 3.5}, {"mode": "none", "scale": 1.0}),
         ({"visual_relay_mode": "fast", "cfg": 3.5}, {"mode": "none", "scale": 1.0}),
     ],
 )

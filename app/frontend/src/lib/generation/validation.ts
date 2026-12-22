@@ -486,9 +486,7 @@ export function validateGenerationForm(
     errors.prompt = `Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`;
   }
 
-  params.performance_mode = values.performanceMode;
   params.acceleration_mode = values.accelerationMode;
-  params.variation_mode = values.variationMode;
   const workflow = values.workflow || "standard";
   const policy = backend?.composer;
   const workflowOption = composerWorkflow(backend, workflow);
@@ -496,13 +494,6 @@ export function validateGenerationForm(
     errors.workflow = "Choose a workflow the selected model offers.";
   }
   if (workflow !== "standard" || (backend?.workflows.length ?? 0) > 1) params.workflow = workflow;
-  if (
-    values.performanceMode === "fast" &&
-    values.variationMode === "explore"
-  ) {
-    errors.performanceMode =
-      "Fast performance and Explore variation cannot be combined.";
-  }
 
   const widthRaw = values.width.trim();
   const heightRaw = values.height.trim();
@@ -551,7 +542,7 @@ export function validateGenerationForm(
       const fixedWorkflowSteps = workflowOption?.fixed_steps ? workflowOption.steps : undefined;
       // Ranges are published per model; without a description only the
       // global bound applies and the service validates the rest.
-      const minimumSteps = fixedWorkflowSteps ?? (policy ? policy.fixed_steps ?? (values.performanceMode === "fast" ? 4 : policy.steps_min) :
+      const minimumSteps = fixedWorkflowSteps ?? (policy ? policy.fixed_steps ?? policy.steps_min :
         backend?.fixed_steps ?? 1);
       const maximumSteps = fixedWorkflowSteps ?? (policy ? policy.fixed_steps ?? policy.steps_max :
         backend?.fixed_steps ?? MAX_STEPS);
@@ -663,6 +654,9 @@ export function validateGenerationForm(
         params.cfg = cfg;
       }
     }
+  }
+  if (workflowOption?.fixed_steps && workflowOption.cfg != null && cfg !== null && cfg !== workflowOption.cfg) {
+    errors.cfg = "This workflow uses a fixed CFG.";
   }
 
   params.anatomy_review = values.anatomyReview;
@@ -790,13 +784,6 @@ export function validateGenerationForm(
     if (!negativePrompt) {
       errors.negativePrompt =
         "Add a negative prompt when negative guidance is enabled.";
-    }
-    if (
-      values.performanceMode === "fast" ||
-      values.variationMode === "explore"
-    ) {
-      errors.negativeGuidanceStrength =
-        "Fast and Explore do not support negative guidance.";
     }
   }
 
@@ -951,12 +938,8 @@ export function validateGenerationForm(
       errors.styleReference =
         "Style Reference cannot be combined with another image-guidance mode.";
     }
-    if (
-      values.performanceMode !== "standard" ||
-      values.variationMode !== "stable"
-    ) {
-      errors.performanceMode =
-        "Style Reference uses Standard performance and Stable variation.";
+    if (workflow !== "standard") {
+      errors.workflow = "Style Reference uses the Standard workflow.";
     }
     if (values.steps !== "8") {
       errors.steps = "Style Reference requires exactly 8 base-render steps.";
@@ -993,36 +976,11 @@ export function validateGenerationForm(
     }
   }
   if (
-    values.variationMode === "explore" &&
+    workflowOption?.creative_adapters === false &&
     loras !== null &&
     loras.length > 0
   ) {
-    errors.loras = "Explore variation uses the base model without LoRAs.";
-  }
-  if (
-    (values.performanceMode === "fast" ||
-      values.variationMode === "explore") &&
-    visualRelayMode !== null &&
-    visualRelayMode !== "off"
-  ) {
-    errors.visualRelayMode =
-      "Fast and Explore are available only for direct text generation.";
-  }
-  if (
-    (values.performanceMode === "fast" ||
-      values.variationMode === "explore") &&
-    control !== undefined
-  ) {
-    errors.structureControl =
-      "Fast and Explore are available only for direct text generation.";
-  }
-  if (
-    (values.performanceMode === "fast" ||
-      values.variationMode === "explore") &&
-    values.tiledRedrawEnabled
-  ) {
-    errors.tiledRedrawEnabled =
-      "Fast and Explore do not support tiled redraw.";
+    errors.loras = "This workflow uses the base model without LoRAs.";
   }
 
   const subdir = validateOutputSubdir(values.outputSubdir, errors);
@@ -1036,12 +994,6 @@ export function validateGenerationForm(
     // A fixed workflow pins its own sampler and scheduler.
     const samplers = workflowOption?.fixed_steps && workflowOption.sampler ? [workflowOption.sampler] : b.samplers;
     const schedulers = workflowOption?.fixed_steps && workflowOption.scheduler ? [workflowOption.scheduler] : b.schedulers;
-    if (values.performanceMode !== "standard" && !b.features.includes("fast_performance")) {
-      errors.performanceMode = unsupported;
-    }
-    if (values.variationMode !== "stable" && !b.features.includes("explore_variation")) {
-      errors.variationMode = unsupported;
-    }
     if (samplers.length > 0 && !samplers.includes(values.sampler)) {
       errors.sampler = unsupported;
     }
@@ -1204,9 +1156,7 @@ export function validateGenerationSettings(
     settings: {
       params: {
         seed: params.seed ?? "random",
-        performance_mode: values.performanceMode,
         acceleration_mode: values.accelerationMode,
-        variation_mode: values.variationMode,
         ...(params.workflow ? { workflow: params.workflow } : {}),
         width: params.width ?? Number(values.width),
         height: params.height ?? Number(values.height),

@@ -29,8 +29,6 @@ from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import (
     ACCELERATION_MODES,
     PROGRAM_SCHEMA,
-    PERFORMANCE_MODES,
-    VARIATION_MODES,
     resolve_execution_plan,
 )
 from .profiles import (
@@ -95,9 +93,7 @@ JOB_REQUEST_FIELDS = frozenset(
 JOB_PARAMETER_NAMES = frozenset(
     {
         "seed",
-        "performance_mode",
         "acceleration_mode",
-        "variation_mode",
         "workflow",
         "width",
         "height",
@@ -1123,9 +1119,7 @@ class JobParameters:
     """Allowlisted per-job generation overrides."""
 
     seed: int | None = None
-    performance_mode: str | None = None
     acceleration_mode: str | None = None
-    variation_mode: str | None = None
     workflow: str | None = None
     width: int | None = None
     height: int | None = None
@@ -1180,9 +1174,7 @@ class JobParameters:
                     )
                 normalized["seed"] = seed
         for name, choices in (
-            ("performance_mode", PERFORMANCE_MODES),
             ("acceleration_mode", ACCELERATION_MODES),
-            ("variation_mode", VARIATION_MODES),
         ):
             if name not in value:
                 continue
@@ -1467,8 +1459,6 @@ class JobParameters:
                 cfg=descriptor.default_cfg,
                 sampler_name=descriptor.default_sampler,
                 scheduler=descriptor.default_scheduler,
-                performance_mode="standard",
-                variation_mode="stable",
                 workflow="standard",
                 loras=[],
                 lora_trigger_buckets=(),
@@ -1543,9 +1533,7 @@ class JobParameters:
             )
         for name in (
             "seed",
-            "performance_mode",
             "acceleration_mode",
-            "variation_mode",
             "width",
             "height",
             "steps",
@@ -1594,7 +1582,10 @@ class JobParameters:
                 LoraTriggerBucket(entry.name, entry.triggers)
                 for entry in self.loras
             )
-        elif self.variation_mode == "explore":
+        elif not getattr(
+            selected_descriptor.workflow_option(updates.get("workflow", base.workflow)),
+            "creative_adapters", True,
+        ):
             updates["loras"] = []
             updates["lora_trigger_buckets"] = ()
         cfg = replace(base, **updates)
@@ -1682,9 +1673,7 @@ class JobParameters:
         foundation_descriptor = descriptor_for(plan.render.foundation.backend_id)
         return {
             "seed": cfg.seed,
-            "performance_mode": plan.intent.performance,
             "acceleration_mode": plan.render.foundation.acceleration_mode,
-            "variation_mode": plan.intent.variation,
             **(
                 {"workflow": cfg.workflow}
                 if foundation_descriptor.workflow_ids() != ("standard",)
@@ -2832,10 +2821,7 @@ class SubmittedJobQueue:
                     for name, _strength in explicit_loras
                 )
                 if (
-                    parameters.performance_mode
-                    not in {None, "standard"}
-                    or parameters.variation_mode
-                    not in {None, "stable"}
+                    parameters.workflow not in {None, "standard"}
                     or parameters.visual_relay_mode
                     not in {None, "off"}
                     or parameters.anatomy_review is True

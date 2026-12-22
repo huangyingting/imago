@@ -620,12 +620,6 @@ def _validate_style_reference(cfg: WorkflowConfig) -> None:
             raise ValueError(
                 "Style Reference cannot be combined with visual relay"
             )
-        if cfg.performance_mode != "standard":
-            raise ValueError(
-                "Style Reference requires Standard performance"
-            )
-        if cfg.variation_mode != "stable":
-            raise ValueError("Style Reference requires Stable variation")
         if cfg.batch_size != 1:
             raise ValueError("Style Reference requires batch-size=1")
         loras = cfg.resolve_loras()
@@ -824,23 +818,7 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
 
 
 def _validate_mode_combinations(cfg: WorkflowConfig) -> None:
-    """Fast/Explore and DLSS5 combinations with other features."""
-    if cfg.performance_mode == "fast" or cfg.variation_mode == "explore":
-        if cfg.negative_guidance_strength:
-            raise ValueError(
-                "Fast performance and Explore variation do not support "
-                "negative guidance"
-            )
-        if cfg.seed_variance_strength:
-            raise ValueError(
-                "Fast performance and Explore variation do not support "
-                "seed variance"
-            )
-        if cfg.prompt_adherence_strength:
-            raise ValueError(
-                "Fast performance and Explore variation do not support "
-                "prompt-adherence shaping"
-            )
+    """DLSS5 combinations with other features."""
     if cfg.run_dlss5 and cfg.dlss5_intensity > 0:
         output_size = resolution.expected_output_dimensions(
             *cfg.resolve_size(),

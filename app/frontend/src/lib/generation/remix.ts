@@ -145,10 +145,6 @@ export function generationRemixFromMetadata(
 ): GenerationRemix | null {
   const prompt = isRecord(data.prompt) ? data.prompt : null;
   const base = isRecord(data.base) ? data.base : null;
-  const renderingBackend = isRecord(data.backend) ? data.backend : null;
-  const familySection = typeof renderingBackend?.family === "string" && isRecord(base?.[renderingBackend.family])
-    ? base[renderingBackend.family] as Record<string, unknown>
-    : null;
   const models = isRecord(data.models) ? data.models : null;
   const executionPlan = isRecord(data.execution_plan)
     ? data.execution_plan
@@ -168,8 +164,7 @@ export function generationRemixFromMetadata(
 
   const values: Partial<GenerationFormValues> = {
     prompt: positive,
-    // The rendering family's own base section records the model workflow.
-    workflow: typeof familySection?.workflow === "string" ? familySection.workflow : "standard",
+    workflow: typeof planIntent?.workflow === "string" ? planIntent.workflow : "standard",
     modelUpscaleEnabled: false,
     dlss5Enabled: false,
     dlss5Position: "final",
@@ -186,22 +181,10 @@ export function generationRemixFromMetadata(
     visualRelayMode: "off",
   };
   if (
-    planIntent?.performance === "standard" ||
-    planIntent?.performance === "fast"
-  ) {
-    values.performanceMode = planIntent.performance;
-  }
-  if (
     base?.acceleration_mode === "standard" ||
     base?.acceleration_mode === "turbo"
   ) {
     values.accelerationMode = base.acceleration_mode;
-  }
-  if (
-    planIntent?.variation === "stable" ||
-    planIntent?.variation === "explore"
-  ) {
-    values.variationMode = planIntent.variation;
   }
   if (
     typeof prompt?.negative === "string" &&
@@ -620,12 +603,8 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const effective = job.effective?.params;
   const values: Partial<GenerationFormValues> = {
     prompt,
-    performanceMode:
-      requested?.performance_mode ?? effective?.performance_mode ?? "standard",
     accelerationMode:
       requested?.acceleration_mode ?? effective?.acceleration_mode ?? "standard",
-    variationMode:
-      requested?.variation_mode ?? effective?.variation_mode ?? "stable",
     workflow: requested?.workflow ?? effective?.workflow ?? "standard",
     editMode: job.request.edit?.mode,
     editSource: job.request.edit?.source,

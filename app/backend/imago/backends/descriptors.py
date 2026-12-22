@@ -23,9 +23,10 @@ def composer_for_model(descriptor: BackendDescriptor, model: str) -> dict:
             steps=workflow_profile.steps,
             sampler=workflow_profile.sampler,
             scheduler=workflow_profile.scheduler,
+            cfg=workflow_profile.cfg,
             fixed_steps=workflow_profile.fixed_steps,
         )
-        for workflow_id in descriptor.sampling_workflows
+        for workflow_id in descriptor.workflow_ids()
         for workflow_profile in (descriptor.sampling_profile(model, workflow_id),)
     )
     return replace(

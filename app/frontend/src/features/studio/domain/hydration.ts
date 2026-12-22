@@ -80,18 +80,12 @@ export function formFromDefaults(
   return {
     ...current,
     prompt: defaults.prompt,
-    performanceMode: params.performance_mode ?? "standard",
     accelerationMode: params.acceleration_mode ?? "standard",
-    variationMode: params.variation_mode ?? "stable",
     workflow: params.workflow ?? "standard",
     width: String(params.width),
     height: String(params.height),
     seed: String(params.seed),
-    steps: String(
-      params.performance_mode === "fast" ? 4 : clampSteps(
-        params.steps, backend, params.workflow,
-      ),
-    ),
+    steps: String(clampSteps(params.steps, backend, params.workflow)),
     model: params.model,
     decodeVae: resolveHydratedDecodeVae(params, backend, current.decodeVae),
     vaeDegrid: params.vae_degrid ?? true,
@@ -155,15 +149,11 @@ export function formFromRecipe(
     params.visual_relay_target_prefix ?? current.visualRelayTargetPrefix;
   return {
     ...current,
-    performanceMode: params.performance_mode ?? "standard",
     accelerationMode: params.acceleration_mode ?? "standard",
-    variationMode: params.variation_mode ?? "stable",
     workflow: params.workflow ?? "standard",
     width: String(params.width),
     height: String(params.height),
-    steps: String(
-      params.performance_mode === "fast" ? 4 : clampSteps(params.steps, backend, params.workflow),
-    ),
+    steps: String(clampSteps(params.steps, backend, params.workflow)),
     seed: String(params.seed),
     model: params.model,
     decodeVae: resolveHydratedDecodeVae(params, backend, defaultDecodeVae ?? current.decodeVae),

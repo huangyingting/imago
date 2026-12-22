@@ -116,7 +116,6 @@ import { useImageDescriptionActions } from "../features/studio/hooks/useImageDes
 import { useEnhancementActions } from "../features/studio/hooks/useEnhancementActions";
 import { useVisualRelayActions } from "../features/studio/hooks/useVisualRelayActions";
 import { useStructureReference } from "../features/studio/hooks/useStructureReference";
-import { useSamplingModes } from "../features/studio/hooks/useSamplingModes";
 import { useStyleReferences } from "../features/studio/hooks/useStyleReferences";
 import { useGuidanceWorkflows } from "../features/studio/hooks/useGuidanceWorkflows";
 
@@ -587,11 +586,7 @@ function CreateViewComponent({
       ...latestOverridesRef.current,
     };
     standardSamplingRef.current = {
-      steps:
-        hydratedValues.performanceMode === "standard" &&
-          hydratedValues.variationMode === "stable"
-          ? hydratedValues.steps
-          : String(DEFAULT_COMPOSER_STEPS),
+      steps: hydratedValues.steps,
       cfg: hydratedValues.cfg,
       sampler: hydratedValues.sampler,
       scheduler: hydratedValues.scheduler,
@@ -739,7 +734,6 @@ function CreateViewComponent({
               sampler: nextBackend.default_sampler,
               scheduler: nextBackend.default_scheduler,
             } : {}),
-            performanceMode: "standard", variationMode: "stable",
             workflow: "standard",
             ...(latestValuesRef.current.editMode && !nextBackend?.edit_modes?.includes(latestValuesRef.current.editMode)
               ? { editMode: "", editSource: "", editReferences: [], editMask: "", editResolution: "", editUseSourceSize: false } : {}),
@@ -786,17 +780,30 @@ function CreateViewComponent({
         setVisualGuidanceSource("off");
         setStructureReference(null);
       } else if (field === "workflow" && typeof value === "string") {
-        const workflow = selectedBackend?.composer?.workflows.find((item) => item.id === value);
+        const current = latestValuesRef.current;
+        const leaving = composerWorkflow(selectedBackend, current.workflow);
+        const workflow = composerWorkflow(selectedBackend, value);
+        // A fixed workflow is a complete sampling program: remember the
+        // sampling it replaces and restore it when the user leaves.
+        if (workflow?.fixed_steps && !leaving?.fixed_steps) {
+          standardSamplingRef.current = {
+            steps: current.steps, cfg: current.cfg, sampler: current.sampler, scheduler: current.scheduler,
+          };
+        }
         dispatchForm({
           type: "patch-fields",
           values: {
             [field]: value,
-            // Workflow presets come from the service.
-            ...(workflow ? {
-              ...(workflow.steps != null ? { steps: String(workflow.steps) } : {}),
-              ...(workflow.sampler ? { sampler: workflow.sampler as GenerationFormValues["sampler"] } : {}),
-              ...(workflow.scheduler ? { scheduler: workflow.scheduler as GenerationFormValues["scheduler"] } : {}),
-            } : {}),
+            ...(leaving?.fixed_steps && !workflow?.fixed_steps
+              ? standardSamplingRef.current
+              : workflow ? {
+                // Workflow presets come from the service.
+                ...(workflow.steps != null ? { steps: String(workflow.steps) } : {}),
+                ...(workflow.sampler ? { sampler: workflow.sampler as GenerationFormValues["sampler"] } : {}),
+                ...(workflow.scheduler ? { scheduler: workflow.scheduler as GenerationFormValues["scheduler"] } : {}),
+                ...(workflow.cfg != null ? { cfg: String(workflow.cfg) } : {}),
+              } : {}),
+            ...(workflow?.creative_adapters === false ? { loras: [] } : {}),
           },
         });
       } else {
@@ -848,18 +855,6 @@ function CreateViewComponent({
     visualGuidanceSource,
   });
 
-  const {
-    restoreStandardModes,
-    selectPerformanceMode,
-    selectVariationMode,
-  } = useSamplingModes({
-    dispatchForm,
-    setSubmitError,
-    setVisualGuidanceSource,
-    standardSamplingRef,
-    values,
-  });
-
   useEffect(() => {
     if (values.visualRelayMode === "off") return;
     lastVisualRelayModeRef.current = values.visualRelayMode;
@@ -868,21 +863,6 @@ function CreateViewComponent({
       setVisualGuidanceSource("generated");
     }
   }, [values.visualRelayMode, visualGuidanceSource]);
-
-  useEffect(() => {
-    if (
-      visualGuidanceSource !== "off" &&
-      (values.performanceMode !== "standard" ||
-        values.variationMode !== "stable")
-    ) {
-      restoreStandardModes();
-    }
-  }, [
-    restoreStandardModes,
-    values.performanceMode,
-    values.variationMode,
-    visualGuidanceSource,
-  ]);
 
   useEffect(() => {
     if (!options || visualGuidanceSource === "off") return;
@@ -1076,9 +1056,10 @@ function CreateViewComponent({
       type: "patch-fields",
       values: {
         loras,
-        ...(loras.length > 0 && values.variationMode === "explore"
+        // Adding LoRAs leaves a workflow that runs without them.
+        ...(loras.length > 0 && composerWorkflow(selectedBackend, values.workflow)?.creative_adapters === false
           ? {
-              variationMode: "stable" as const,
+              workflow: "standard",
               ...standardSamplingRef.current,
             }
           : {}),
@@ -1471,12 +1452,10 @@ function CreateViewComponent({
     : status && !status.ready && status.state !== "running"
       ? c("The service is not ready yet. Prompts will queue until it recovers.")
       : null;
-  const stepsValue =
-    values.performanceMode === "fast"
-      ? 4
-      : values.variationMode === "explore"
-      ? 8
-      : clampSteps(Number(values.steps) || DEFAULT_COMPOSER_STEPS, selectedBackend, values.workflow);
+  const stepsValue = clampSteps(
+    Number(values.steps) || (selectedBackend?.default_steps ?? DEFAULT_COMPOSER_STEPS),
+    selectedBackend, values.workflow,
+  );
   // A remix can carry a size this deployment no longer offers, so it gets an
   // entry of its own rather than leaving the control looking unset.
   const sizeChoices = useMemo(() => {
@@ -1847,14 +1826,7 @@ function CreateViewComponent({
                 id="settings-generation"
                 title={c("Base generation")}
                 summary={[
-                  activeWorkflowPreset
-                    ? c(activeWorkflowPreset.label)
-                    : backendCaps.supportsFast
-                      ? c(values.performanceMode === "fast" ? "Fast" : "Standard")
-                      : null,
-                  backendCaps.supportsExplore
-                    ? c(values.variationMode === "explore" ? "Explore" : "Stable")
-                    : null,
+                  activeWorkflowPreset ? c(activeWorkflowPreset.label) : null,
                   values.accelerationMode === "turbo" &&
                   !/int8/i.test(selectedBackend?.model_badge ?? values.model)
                     ? c("INT8 Turbo")
@@ -1874,8 +1846,6 @@ function CreateViewComponent({
                   allowedModels={activeWorkflow?.models}
                   styleReferenceEnabled={styleReferenceEnabled}
                   onFieldChange={setField}
-                  onPerformanceChange={selectPerformanceMode}
-                  onVariationChange={selectVariationMode}
                   onRandomizeSeed={() => {
                     restoredSeedRef.current = null;
                     setField("seed", "random");

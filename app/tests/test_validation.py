@@ -392,8 +392,7 @@ def test_structure_control_fidelity_requires_clean_reference_boost():
             {"style_reference_images": ("one.png", "two.png", "three.png")},
             "one or two",
         ),
-        ({"performance_mode": "fast"}, "Standard performance"),
-        ({"variation_mode": "explore"}, "Stable variation"),
+        ({"workflow": "fast"}, "requires the Standard workflow"),
         ({"steps": 9}, "exactly 8 steps"),
         ({"cfg": 2.0}, "CFG 1"),
         ({"batch_size": 2}, "batch-size=1"),
@@ -514,8 +513,7 @@ def test_style_reference_accepts_explicitly_compatible_loras(monkeypatch):
 def test_style_reference_policy_normalizes_inherited_generation_settings():
     cfg = WorkflowConfig(
         loras=[("creative.safetensors", 0.8)],
-        performance_mode="fast",
-        variation_mode="stable",
+        workflow="fast",
         dit_model_name="krea2/moodyKrea2Mix_v50BF16.safetensors",
         sampler_name="er_sde",
         scheduler="beta",
@@ -527,8 +525,7 @@ def test_style_reference_policy_normalizes_inherited_generation_settings():
     validation.validate_settings(cfg)
 
     assert cfg.loras == []
-    assert cfg.performance_mode == "standard"
-    assert cfg.variation_mode == "stable"
+    assert cfg.workflow == "standard"
     assert cfg.dit_model_name == "krea2/moodyKrea2Mix_v50BF16.safetensors"
     assert cfg.sampler_name == "er_sde"
     assert cfg.scheduler == "beta"

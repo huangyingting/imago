@@ -139,13 +139,13 @@ describe("MOSS generation settings", () => {
     const result = validateGenerationForm({
       ...form, prompt: "A poster", anatomyReview: true,
       decodeVae: "qwen_image_vae.safetensors", width: "1016",
-      performanceMode: "fast",
+      workflow: "explore",
     }, "en-US", { backend: moss });
     expect(result.payload).toBeNull();
     expect(result.errors).toHaveProperty("anatomyReview");
     expect(result.errors).toHaveProperty("decodeVae");
     expect(result.errors).toHaveProperty("dimensions");
-    expect(result.errors).toHaveProperty("performanceMode");
+    expect(result.errors).toHaveProperty("workflow");
   });
 
   it("validates the published distilled eight-step protocol", () => {
@@ -749,8 +749,6 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm({
       ...INITIAL_GENERATION_FORM,
       prompt: "A quiet mountain observatory at dusk",
-      performanceMode: "standard",
-      variationMode: "stable",
       width: "1344",
       height: "768",
       steps: "12",
@@ -772,9 +770,7 @@ describe("validateGenerationForm", () => {
     expect(result.payload).toEqual({
       prompt: "A quiet mountain observatory at dusk",
       params: {
-        performance_mode: "standard",
         acceleration_mode: "standard",
-        variation_mode: "stable",
         width: 1344,
         height: 768,
         steps: 12,
@@ -809,59 +805,58 @@ describe("validateGenerationForm", () => {
     });
   });
 
-  it("submits Fast as a fixed four-step semantic kernel", () => {
+  it("submits a fixed workflow with the sampling program it declares", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const fast = krea.composer?.workflows.find((item) => item.id === "fast");
     const result = validateGenerationForm({
       ...COMPLETE_FORM,
+      model: KREA2_MODEL,
+      decodeVae: "",
       prompt: "Portrait in soft window light",
-      performanceMode: "fast",
-      variationMode: "stable",
-      steps: "4",
-      cfg: "1",
-      sampler: "euler",
-      scheduler: "simple",
+      workflow: "fast",
+      steps: String(fast?.steps),
+      cfg: String(fast?.cfg),
+      sampler: fast?.sampler as typeof COMPLETE_FORM.sampler,
+      scheduler: fast?.scheduler as typeof COMPLETE_FORM.scheduler,
       negativeGuidanceStrength: "0",
       visualRelayMode: "off",
-    });
+      loras: [],
+    }, "en-US", { backend: krea });
 
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
-      performance_mode: "fast",
-      variation_mode: "stable",
-      steps: 4,
-      cfg: 1,
-      sampler: "euler",
-      scheduler: "simple",
+      workflow: "fast",
+      steps: fast?.steps,
+      cfg: fast?.cfg,
+      sampler: fast?.sampler,
+      scheduler: fast?.scheduler,
     });
   });
 
-  it("rejects incompatible semantic mode combinations", () => {
-    const combined = validateGenerationForm({
-      ...COMPLETE_FORM,
-      performanceMode: "fast",
-      variationMode: "explore",
-      loras: [],
-    });
+  it("rejects what a fixed workflow declares it does not take", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const explore = krea.composer?.workflows.find((item) => item.id === "explore");
     const styledExplore = validateGenerationForm({
       ...COMPLETE_FORM,
-      performanceMode: "standard",
-      variationMode: "explore",
+      model: KREA2_MODEL,
+      decodeVae: "",
+      workflow: "explore",
+      steps: String(explore?.steps),
       loras: [{ name: "style.safetensors", strength: 0.5, triggers: [] }],
-    });
-    const tiledFast = validateGenerationForm({
+    }, "en-US", { backend: krea });
+    const wrongCfg = validateGenerationForm({
       ...COMPLETE_FORM,
-      prompt: "Portrait in soft window light",
-      performanceMode: "fast",
-      variationMode: "stable",
-      steps: "4",
-      sampler: "euler",
-      tiledRedrawEnabled: true,
-    });
+      model: KREA2_MODEL,
+      decodeVae: "",
+      workflow: "explore",
+      steps: String(explore?.steps),
+      cfg: "2",
+      loras: [],
+    }, "en-US", { backend: krea });
 
-    expect(combined.errors.performanceMode).toMatch(/cannot be combined/i);
+    expect(explore?.creative_adapters).toBe(false);
     expect(styledExplore.errors.loras).toMatch(/base model without LoRAs/i);
-    expect(tiledFast.errors.tiledRedrawEnabled).toMatch(
-      /do not support tiled redraw/i,
-    );
+    expect(wrongCfg.errors.cfg).toMatch(/fixed CFG/i);
   });
 
   it("submits exact custom visual relay instructions", () => {
@@ -1748,9 +1743,7 @@ describe("validateGenerationSettings", () => {
     expect(result.settings).toEqual({
       params: {
         seed: "random",
-        performance_mode: "standard",
         acceleration_mode: "standard",
-        variation_mode: "stable",
         width: 2048,
         height: 2048,
         steps: 8,

@@ -10,7 +10,8 @@
       "scheduler",
       "negative_guidance_strength",
       "negative_guidance_steps",
-      "loras"
+      "loras",
+      "workflow"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -38,14 +39,48 @@
     ],
     "composer": {
       "fixed_steps": null,
-      "steps_hint": "",
+      "steps_hint": "8 steps is the tuned default; fewer render sooner, more sharpen detail.",
       "steps_hints": {},
       "steps_max": 12,
       "steps_min": 6,
-      "workflow_hint": "",
-      "workflow_label": "Workflow",
-      "workflow_param": null,
-      "workflows": []
+      "workflow_hint": "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.",
+      "workflow_label": "Sampling",
+      "workflow_param": "workflow",
+      "workflows": [
+        {
+          "cfg": 1.0,
+          "creative_adapters": true,
+          "description": "",
+          "fixed_steps": false,
+          "id": "standard",
+          "label": "Standard",
+          "sampler": "er_sde",
+          "scheduler": "simple",
+          "steps": 8
+        },
+        {
+          "cfg": 1.0,
+          "creative_adapters": true,
+          "description": "",
+          "fixed_steps": true,
+          "id": "fast",
+          "label": "Fast · 4-step distilled",
+          "sampler": "euler",
+          "scheduler": "simple",
+          "steps": 4
+        },
+        {
+          "cfg": 1.0,
+          "creative_adapters": false,
+          "description": "",
+          "fixed_steps": true,
+          "id": "explore",
+          "label": "Explore · 8 steps",
+          "sampler": "euler",
+          "scheduler": "simple",
+          "steps": 8
+        }
+      ]
     },
     "decode_vae_labels": {
       "qwen-image-16ch__bf16.safetensors": "Qwen Image 16ch · BF16"
@@ -53,7 +88,7 @@
     "decode_vaes": [
       "qwen-image-16ch__bf16.safetensors"
     ],
-    "default_cfg": 1,
+    "default_cfg": 1.0,
     "default_negative_prompt": "",
     "default_sampler": "er_sde",
     "default_scheduler": "simple",
@@ -69,8 +104,6 @@
     "features": [
       "anatomy_review",
       "decode_vae",
-      "explore_variation",
-      "fast_performance",
       "loras",
       "negative_guidance",
       "prompt_adherence",
@@ -181,7 +214,9 @@
     "variant": "",
     "version": "1",
     "workflows": [
-      "standard"
+      "standard",
+      "fast",
+      "explore"
     ]
   },
   "moss_image/moss-moody-mix__v7.2-fp8.safetensors": {
@@ -223,6 +258,8 @@
       "workflow_param": "workflow",
       "workflows": [
         {
+          "cfg": 3.0,
+          "creative_adapters": true,
           "description": "",
           "fixed_steps": false,
           "id": "standard",
@@ -232,6 +269,8 @@
           "steps": 25
         },
         {
+          "cfg": 3.0,
+          "creative_adapters": true,
           "description": "",
           "fixed_steps": false,
           "id": "fast",
@@ -480,6 +519,8 @@
       "workflow_param": "workflow",
       "workflows": [
         {
+          "cfg": 3.0,
+          "creative_adapters": true,
           "description": "",
           "fixed_steps": false,
           "id": "standard",
@@ -489,6 +530,8 @@
           "steps": 25
         },
         {
+          "cfg": 3.0,
+          "creative_adapters": true,
           "description": "",
           "fixed_steps": false,
           "id": "fast",
@@ -737,6 +780,8 @@
       "workflow_param": "workflow",
       "workflows": [
         {
+          "cfg": 3.0,
+          "creative_adapters": true,
           "description": "",
           "fixed_steps": false,
           "id": "standard",
@@ -746,6 +791,8 @@
           "steps": 25
         },
         {
+          "cfg": 3.0,
+          "creative_adapters": true,
           "description": "",
           "fixed_steps": false,
           "id": "fast",

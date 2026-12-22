@@ -228,9 +228,7 @@ class WorkflowConfig:
 
     # --- base sampling ---
     seed: int = 1099257494857840
-    performance_mode: str = "standard"
     acceleration_mode: str = "standard"
-    variation_mode: str = "stable"
     workflow: str = "standard"
     steps: int = 8
     cfg: float = 1.0
@@ -536,8 +534,7 @@ class WorkflowConfig:
             ),
             style_reference_images=tuple(os.fspath(image) for image in images),
             style_reference_ids=reference_ids,
-            performance_mode="standard",
-            variation_mode="stable",
+            workflow="standard",
             steps=8,
             cfg=1.0,
             batch_size=1,
@@ -1830,8 +1827,6 @@ def _run_cross_model_redraw(
         style_reference_images=(),
         structure_control_image=None,
         visual_relay_mode="off",
-        performance_mode="standard",
-        variation_mode="stable",
         workflow="standard",
         anatomy_review=False,
         run_tiled_redraw=False,

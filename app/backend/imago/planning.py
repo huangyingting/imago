@@ -19,11 +19,9 @@ from .loaders import LoraCatalogEntry
 from .stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, StageGraph, finish_graph, program_graph, render_graph
 
 
-PLAN_SCHEMA = 2
+PLAN_SCHEMA = 3
 PROGRAM_SCHEMA = 2
-PERFORMANCE_MODES = frozenset({"standard", "fast"})
 ACCELERATION_MODES = frozenset({"standard", "turbo"})
-VARIATION_MODES = frozenset({"stable", "explore"})
 
 
 class SupportsPlanning(Protocol):
@@ -40,8 +38,6 @@ class SupportsPlanning(Protocol):
     fp8_backend: str
     int8_backend: str
     acceleration_mode: str
-    performance_mode: str
-    variation_mode: str
     workflow: str
     sampler_name: str
     scheduler: str
@@ -129,8 +125,7 @@ class GenerationIntent:
     height: int
     seed: int
     batch_size: int
-    performance: str = "standard"
-    variation: str = "stable"
+    workflow: str = "standard"
     reference_roles: tuple[str, ...] = ()
     task: str = "text_to_image"
 
@@ -140,8 +135,7 @@ class GenerationIntent:
             "canvas": {"width": self.width, "height": self.height},
             "seed": str(self.seed),
             "batch_size": self.batch_size,
-            "performance": self.performance,
-            "variation": self.variation,
+            "workflow": self.workflow,
             "reference_roles": list(self.reference_roles),
         }
 
@@ -508,17 +502,9 @@ def _finish(cfg: SupportsPlanning) -> tuple[FinishStagePlan, ...]:
 def validate_execution_plan(plan: ExecutionPlan) -> None:
     """Validate global composition invariants after policy resolution."""
 
-    if plan.intent.performance not in PERFORMANCE_MODES:
-        raise ValueError(
-            f"unsupported performance mode {plan.intent.performance!r}"
-        )
     if plan.render.foundation.acceleration_mode not in ACCELERATION_MODES:
         raise ValueError(
             f"unsupported acceleration mode {plan.render.foundation.acceleration_mode!r}"
-        )
-    if plan.intent.variation not in VARIATION_MODES:
-        raise ValueError(
-            f"unsupported variation mode {plan.intent.variation!r}"
         )
     plan.finish_graph.validate()
     plan.render_graph.validate(RENDER_SPECS)
@@ -625,8 +611,6 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
         "prompt_adherence": bool(cfg.prompt_adherence_strength)
         or cfg.prompt_adherence_text_scale != 1,
         "negative_guidance": bool(cfg.negative_guidance_strength),
-        "fast_performance": cfg.performance_mode != "standard",
-        "explore_variation": cfg.variation_mode != "stable",
     }
     for feature, used in features.items():
         if used and not descriptor.implements(feature):
@@ -711,13 +695,6 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     from .backends.registry import descriptor_for
     from .bundles import backend_for_model
 
-    if cfg.performance_mode not in PERFORMANCE_MODES:
-        choices = ", ".join(sorted(PERFORMANCE_MODES))
-        raise ValueError(f"performance-mode must be one of: {choices}")
-    if cfg.variation_mode not in VARIATION_MODES:
-        choices = ", ".join(sorted(VARIATION_MODES))
-        raise ValueError(f"variation-mode must be one of: {choices}")
-
     backend_id = getattr(cfg, "backend_id", None) or backend_for_model(
         cfg.model_root, cfg.dit_model_name,
     )
@@ -759,8 +736,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
             height,
             cfg.seed,
             cfg.batch_size,
-            cfg.performance_mode,
-            cfg.variation_mode,
+            cfg.workflow,
             roles,
             "edit" if cfg.edit_source_image else "text_to_image",
         ),

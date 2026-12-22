@@ -53,8 +53,6 @@ export interface BackendCapabilities {
   supportsDecodeVae: boolean;
   supportsVaeDegrid: boolean;
   supportsMagicPrompt: boolean;
-  supportsFast: boolean;
-  supportsExplore: boolean;
   usesFullStepRange: boolean;
 }
 
@@ -77,8 +75,6 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
       supportsDecodeVae: true,
       supportsVaeDegrid: true,
       supportsMagicPrompt: false,
-      supportsFast: true,
-      supportsExplore: true,
       usesFullStepRange: true,
     };
   }
@@ -93,11 +89,9 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
     supportsDecodeVae: backend.features.includes("decode_vae"),
     supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
     supportsMagicPrompt: backend.backend_params.includes("magic_prompt"),
-    supportsFast: backend.features.includes("fast_performance"),
-    supportsExplore: backend.features.includes("explore_variation"),
     usesFullStepRange: backend.composer
       ? backend.composer.steps_max > MAX_COMPOSER_STEPS
-      : !backend.features.includes("fast_performance"),
+      : true,
   };
 }
 

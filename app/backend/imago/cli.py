@@ -63,7 +63,7 @@ from .int8 import INT8_BACKENDS
 from .labels import LabelStore
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .mcp_server import McpHttpServer, loopback_http_url
-from .planning import ACCELERATION_MODES, PERFORMANCE_MODES, VARIATION_MODES
+from .planning import ACCELERATION_MODES
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .profiles import (
     DEFAULT_PROFILE,
@@ -597,22 +597,10 @@ def _add_sampling_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None
     g.add_argument("--seed", type=_seed_argument, default="random",
                    help="integer seed or 'random' (chosen once at startup)")
     g.add_argument(
-        "--performance-mode",
-        default=d.performance_mode,
-        choices=sorted(PERFORMANCE_MODES),
-        help="semantic performance intent: standard or fast",
-    )
-    g.add_argument(
         "--acceleration-mode",
         default=d.acceleration_mode,
         choices=sorted(ACCELERATION_MODES),
         help="compute acceleration mode: standard (lossless) or turbo (INT8 ConvRot + INT8 attention)",
-    )
-    g.add_argument(
-        "--variation-mode",
-        default=d.variation_mode,
-        choices=sorted(VARIATION_MODES),
-        help="semantic variation intent: stable or explore",
     )
     g.add_argument("--steps", type=int, default=d.steps,
                    help="base diffusion steps (each model publishes its default)")
@@ -1327,9 +1315,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         width=args.width,
         height=args.height,
         seed=_resolve_seed(args.seed, "seed"),
-        performance_mode=args.performance_mode,
         acceleration_mode=args.acceleration_mode,
-        variation_mode=args.variation_mode,
         workflow=args.workflow,
         steps=args.steps,
         cfg=args.cfg,

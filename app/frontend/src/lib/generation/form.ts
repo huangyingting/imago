@@ -8,10 +8,8 @@ import type {
   LoraSelection,
   OutputFormat,
   AccelerationMode,
-  PerformanceMode,
   RestorationMode,
   VisualRelayMode,
-  VariationMode,
   Sampler,
   Scheduler,
   ModelBackend,
@@ -24,9 +22,7 @@ import {
 
 export interface GenerationFormValues {
   prompt: string;
-  performanceMode: PerformanceMode;
   accelerationMode: AccelerationMode;
-  variationMode: VariationMode;
   /** The selected model's workflow; every model offers "standard". */
   workflow: string;
   editSource?: string;
@@ -293,9 +289,7 @@ export interface PendingGenerationRemix extends GenerationRemix {
 
 export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   prompt: "",
-  performanceMode: "standard",
   accelerationMode: "standard",
-  variationMode: "stable",
   workflow: "standard",
   width: "",
   height: "",

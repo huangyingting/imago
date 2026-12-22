@@ -21,7 +21,6 @@ from .jobs import (
 )
 from .sampling import SAMPLERS, SCHEDULERS
 from .backends.registry import descriptor_for
-from .planning import capabilities_for
 from .bundles import BundleError, backend_for_model
 from .state import atomic_write_text
 from .workflow import (
@@ -33,7 +32,6 @@ from .workflow import (
 MAX_RECIPES = 100
 MAX_RECIPE_NAME = 80
 MAX_RECIPE_DESCRIPTION = 280
-FAST_RECIPE_STEPS = 4
 RECIPE_STORE_VERSION = 1
 REQUIRED_RECIPE_PARAMS = frozenset(
     {
@@ -144,13 +142,11 @@ def normalize_settings(
     if backend.workflow_ids() != ("standard",) and parsed.workflow is None:
         parsed = replace(parsed, workflow="standard")
     if not allow_runtime_steps:
-        if (
-            parsed.performance_mode == "fast"
-            and "denoise.fast-4" in capabilities_for(backend.backend_id)
-        ):
-            if parsed.steps != FAST_RECIPE_STEPS:
+        option = backend.workflow_option(parsed.workflow or "standard")
+        if option is not None and option.fixed_steps:
+            if parsed.steps != option.steps:
                 raise InvalidRecipeRequest(
-                    "params.steps must be 4 when performance_mode is fast"
+                    f"params.steps must be {option.steps} for the {option.id} workflow"
                 )
         elif not backend.composer.steps_min <= parsed.steps <= backend.composer.steps_max:
             raise InvalidRecipeRequest(

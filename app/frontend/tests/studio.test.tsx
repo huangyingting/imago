@@ -307,11 +307,8 @@ describe("studio shell", () => {
       await selectWorkflow(harness, "Visual guidance");
       expect(harness.container.querySelector("#style-reference-enabled")).toBeNull();
       expect(harness.container.querySelector("#style-stack")).toBeNull();
-      expect(
-        harness.container.querySelector<HTMLButtonElement>(
-          '[aria-labelledby="sampling-mode-label"] button',
-        )?.disabled,
-      ).toBe(true);
+      // The model publishes no workflows, so none can be chosen.
+      expect(harness.container.querySelector("#model-workflow")).toBeNull();
 
       const uploadFile = async (name: string) => {
         const input = harness.container.querySelector<HTMLInputElement>(
@@ -434,8 +431,6 @@ describe("studio shell", () => {
         prompt: "Styled scene",
         style_reference: { images: [ids[1], ids[0]] },
         params: {
-          performance_mode: "standard",
-          variation_mode: "stable",
           model: "base.safetensors",
           steps: 8,
           cfg: 1,

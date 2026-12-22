@@ -48,8 +48,6 @@ class MossSamplingProfile:
     hint: str = ""
 
 
-MOSS_WORKFLOWS = ("standard", "fast")
-
 DEFAULT_MOSS_NEGATIVE_PROMPT = (
     "Amputee, severed hands, severed feet, twisted arms, twisted legs, "
     "multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, "
@@ -170,7 +168,6 @@ DESCRIPTOR = BackendDescriptor(
     lora_formats=("native_diffusion_model", "peft_transformer", "kohya_lora_unet"),
     default_negative_prompt=DEFAULT_MOSS_NEGATIVE_PROMPT,
     sampling_profile=moss_profile,
-    sampling_workflows=MOSS_WORKFLOWS,
     builtin_adapter_roles=BUILTIN_ADAPTER_ROLES,
     runtime="imago.backends.moss_image:MossBackend",
     capabilities=CAPABILITIES,
@@ -214,7 +211,6 @@ DMD_DESCRIPTOR = replace(
     lora_formats=(),
     default_negative_prompt="",
     sampling_profile=None,
-    sampling_workflows=("standard",),
     capabilities=(
         CAPABILITIES[0],
         CapabilityContract(

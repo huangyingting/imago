@@ -19,6 +19,7 @@ from .base import (
     LicensePolicy,
     RefineDefaults,
     ResolutionPolicy,
+    WorkflowOption,
     guidance_contracts,
 )
 from .render_planning import CompiledRender, selected_adapters
@@ -28,6 +29,16 @@ if TYPE_CHECKING:
 
 SDA_ADAPTER_ID = "diversity.sda"
 STYLE_REFERENCE_ADAPTER_ID = "protocol.style-reference"
+
+STANDARD = WorkflowOption("standard", "Standard", steps=8, sampler="er_sde", scheduler="simple", cfg=1.0)
+FAST = WorkflowOption(
+    "fast", "Fast · 4-step distilled", steps=4, sampler="euler", scheduler="simple", cfg=1.0,
+    fixed_steps=True,
+)
+EXPLORE = WorkflowOption(
+    "explore", "Explore · 8 steps", steps=8, sampler="euler", scheduler="simple", cfg=1.0,
+    fixed_steps=True, creative_adapters=False,
+)
 
 
 def bundled_adapter(role: str) -> str:
@@ -94,7 +105,7 @@ DESCRIPTOR = BackendDescriptor(
     }),
     features=frozenset({
         "loras", "decode_vae", "anatomy_review", "seed_variance", "prompt_adherence",
-        "negative_guidance", "fast_performance", "explore_variation",
+        "negative_guidance",
     }),
     guidance_modes=("none", "cfg", "krea2_negative"),
     latent_channels=16,
@@ -111,7 +122,7 @@ DESCRIPTOR = BackendDescriptor(
     ),
     backend_params=(
         "model", "decode_vae", "vae_degrid", "steps", "cfg", "sampler", "scheduler",
-        "negative_guidance_strength", "negative_guidance_steps", "loras",
+        "negative_guidance_strength", "negative_guidance_steps", "loras", "workflow",
     ),
     samplers=(
         "dpm_2_ancestral", "dpmpp_2s_ancestral", "dpmpp_sde_gpu", "er_sde",
@@ -119,11 +130,20 @@ DESCRIPTOR = BackendDescriptor(
         "res_multistep", "sa_solver_pece",
     ),
     schedulers=("beta", "normal", "sgm_uniform", "simple"),
-    default_sampler="er_sde",
-    default_scheduler="simple",
-    default_steps=8,
-    default_cfg=1,
-    composer=ComposerPolicy(steps_min=6, steps_max=12),
+    default_sampler=STANDARD.sampler,
+    default_scheduler=STANDARD.scheduler,
+    default_steps=STANDARD.steps,
+    default_cfg=STANDARD.cfg,
+    composer=ComposerPolicy(
+        steps_min=6, steps_max=12,
+        workflow_param="workflow", workflow_label="Sampling",
+        workflow_hint=(
+            "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled "
+            "program; Explore uses 8 steps without LoRAs for wider variation."
+        ),
+        workflows=(STANDARD, FAST, EXPLORE),
+        steps_hint="8 steps is the tuned default; fewer render sooner, more sharpen detail.",
+    ),
     refine_defaults=RefineDefaults(
         steps=2,
         denoise=0.1,
@@ -208,6 +228,8 @@ def _denoise_program(
     from ..planning import AdapterPlan, DenoisePhase, DenoiseProgram
 
     if conditioning == "style-reference":
+        if cfg.workflow != STANDARD.id:
+            raise ValueError("Style Reference requires the Standard workflow")
         character_adapters = tuple(item for item in selected if item.role == "character")
         if len(character_adapters) > 1 or any(
             item.role not in {"character", "control", "style"} for item in selected
@@ -227,40 +249,47 @@ def _denoise_program(
             ),
             (*selected, adapter), (),
         )
-    if cfg.performance_mode == "fast" and cfg.variation_mode == "explore":
-        raise ValueError("Explore variation requires Standard performance")
-    if cfg.performance_mode == "fast":
+    if cfg.workflow in {FAST.id, EXPLORE.id}:
+        label = "The Fast workflow" if cfg.workflow == FAST.id else "The Explore workflow"
+        if cfg.negative_guidance_strength:
+            raise ValueError(f"{label} does not support negative guidance")
+        if cfg.seed_variance_strength:
+            raise ValueError(f"{label} does not support seed variance")
+        if cfg.prompt_adherence_strength:
+            raise ValueError(f"{label} does not support prompt-adherence shaping")
+    if cfg.workflow == FAST.id:
         if strategy != "single-pass":
-            raise ValueError("Fast performance supports direct single-pass generation only")
+            raise ValueError("The Fast workflow supports direct single-pass generation only")
         if conditioning != "text":
-            raise ValueError("Fast performance supports text conditioning only")
+            raise ValueError("The Fast workflow supports text conditioning only")
         if cfg.run_tiled_redraw:
-            raise ValueError("Fast performance does not support tiled redraw")
+            raise ValueError("The Fast workflow does not support tiled redraw")
         adapter = AdapterPlan(
             "distillation.fast-4", bundled_adapter("distillation"), 1.0, "protocol", "static-merge",
         )
         return (
             DenoiseProgram(
-                "fast-4", 1, "euler", "simple", 4, 1.0, (DenoisePhase(0, 4),),
+                "fast-4", 1, FAST.sampler, FAST.scheduler, FAST.steps, FAST.cfg,
+                (DenoisePhase(0, FAST.steps),),
             ),
             (*selected, adapter), (),
         )
-    if cfg.variation_mode == "explore":
+    if cfg.workflow == EXPLORE.id:
         if strategy != "single-pass":
-            raise ValueError("Explore variation supports direct single-pass generation only")
+            raise ValueError("The Explore workflow supports direct single-pass generation only")
         if conditioning != "text":
-            raise ValueError("Explore variation supports text conditioning only")
+            raise ValueError("The Explore workflow supports text conditioning only")
         if cfg.run_tiled_redraw:
-            raise ValueError("Explore variation does not support tiled redraw")
+            raise ValueError("The Explore workflow does not support tiled redraw")
         if selected:
-            raise ValueError("Explore variation cannot be combined with creative or protocol LoRAs")
+            raise ValueError("The Explore workflow cannot be combined with creative or protocol LoRAs")
         adapter = AdapterPlan(
             SDA_ADAPTER_ID, bundled_adapter("diversity"), 1.0, "scheduled", "runtime-gated",
         )
         return (
             DenoiseProgram(
-                "explore-8", 1, "euler", "simple", 8, 1.0,
-                (DenoisePhase(0, 2, (SDA_ADAPTER_ID,)), DenoisePhase(2, 8)),
+                "explore-8", 1, EXPLORE.sampler, EXPLORE.scheduler, EXPLORE.steps, EXPLORE.cfg,
+                (DenoisePhase(0, 2, (SDA_ADAPTER_ID,)), DenoisePhase(2, EXPLORE.steps)),
             ),
             (), (adapter,),
         )
