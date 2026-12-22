@@ -8,7 +8,6 @@ per-channel shift/scale constants).
 
 from __future__ import annotations
 
-import gc
 import logging
 import math
 from dataclasses import dataclass
@@ -20,7 +19,7 @@ from torch import Tensor
 
 from .. import image_ops, loaders, sampling
 from ..bundles import resolve_bundle
-from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
+from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from ..loaders import normalize_model_root
 from ..models.ideogram46 import (
     DEFAULT_ALPHA,
@@ -48,6 +47,7 @@ from ..planning import (
     ExecutionPlan,
     GuidancePlan,
 )
+from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .ideogram46_contract import DESCRIPTOR
@@ -552,12 +552,10 @@ class Ideogram46RenderSession:
         return self.decode(self.sample_latent(seed))
 
 
-class Ideogram46Backend:
+class Ideogram46Backend(ComponentBackend):
     descriptor = DESCRIPTOR
-
-    def __init__(self, components: ComponentCache = COMPONENTS) -> None:
-        self.components = components
-        self.runtimes = RuntimeCache(lambda models: Ideogram46Runtime(models, components))
+    model_config = staticmethod(model_config)
+    runtime_class = Ideogram46Runtime
 
     @staticmethod
     def edit_canvas_dimensions(
@@ -566,17 +564,6 @@ class Ideogram46Backend:
         resolution: int | None = None,
     ) -> tuple[int, int]:
         return edit_canvas_dimensions(width, height, resolution)
-
-    def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Ideogram46Runtime:
-        from ..planning import resolve_execution_plan
-
-        environment = RuntimeEnvironment.from_config(cfg)
-        resolved = plan or resolve_execution_plan(cfg)
-        return self.runtimes.get(model_config(environment, resolved))
-
-    def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> Ideogram46Runtime:
-        models = model_config(RuntimeEnvironment.from_config(cfg), plan)
-        return Ideogram46Runtime(models, self.components)
 
     def prepare_render(
         self,
@@ -670,7 +657,3 @@ class Ideogram46Backend:
             vae_degrid=inputs.vae_degrid,
         )
 
-    def release(self) -> None:
-        self.runtimes.clear()
-        self.components.drop(BACKEND_ID)
-        gc.collect()

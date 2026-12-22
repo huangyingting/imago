@@ -17,7 +17,8 @@ from .. import accel, performance, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..models.vae import decode_items, diffusers_tiling_suspended
-from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
+from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
+from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .z_image_contract import DESCRIPTOR
@@ -511,12 +512,6 @@ class ZImageRuntime(ComponentRuntime):
         ).images
         return _output_to_bhwc(out, device=self.models.device)
 
-    def release(self) -> None:
-        """Drop this runtime's caches; its components stay shared until evicted."""
-        self._tokenizer = self._scheduler = None
-        super().release()
-
-
 @dataclass
 class ZImageRenderSession:
     runtime: ZImageRuntime
@@ -539,23 +534,10 @@ class ZImageRenderSession:
         )
 
 
-class ZImageBackend:
+class ZImageBackend(ComponentBackend):
     descriptor = DESCRIPTOR
-
-    def __init__(self, components: ComponentCache = COMPONENTS):
-        self.components = components
-        self.runtimes = RuntimeCache(lambda models: ZImageRuntime(models, components))
-
-    def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> ZImageRuntime:
-        from ..planning import resolve_execution_plan
-
-        environment = RuntimeEnvironment.from_config(cfg)
-        resolved = plan or resolve_execution_plan(cfg)
-        return self.runtimes.get(model_config(environment, resolved))
-
-    def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> ZImageRuntime:
-        models = model_config(RuntimeEnvironment.from_config(cfg), plan)
-        return ZImageRuntime(models, self.components)
+    model_config = staticmethod(model_config)
+    runtime_class = ZImageRuntime
 
     def prepare_render(
         self,

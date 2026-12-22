@@ -156,7 +156,7 @@ def test_native_backend_uses_common_batched_image_output_and_metadata(tmp_path, 
                 (kwargs["batch_size"], kwargs["height"], kwargs["width"], 3), 0.5,
             )
 
-    backend = MossBackend(runtime_factory=Runtime)
+    backend = type("Backend", (MossBackend,), {"runtime_class": Runtime})()
     monkeypatch.setitem(registry._INSTANCES, "moss_image", backend)
     monkeypatch.setattr(workflow, "preflight", lambda cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)

@@ -160,7 +160,6 @@ class Krea2Pipeline(ComponentRuntime):
     def __init__(
         self,
         config: Krea2Models | None = None,
-        *,
         components: ComponentCache = COMPONENTS,
     ):
         super().__init__(components)

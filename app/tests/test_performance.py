@@ -118,8 +118,8 @@ def test_krea_model_switch_records_reuse_and_lora_changes(monkeypatch):
     third = backend.runtime(replace(cfg, loras=[("style.safetensors", 0.5)], steps=12))
     assert third is second
     events = recorder.snapshot()["recent"]
-    assert events[-1]["reused_dit"] is False
-    assert events[-1]["adapters_changed"] is True
+    # The DiT carries the LoRAs; the encoder and VAEs are reused.
+    assert events[-1]["reused"] == "decode_vae,text_encoder,vae"
     assert events[-1]["kind"] == "model_switch"
 
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 import logging
 import math
 import re
@@ -18,8 +17,9 @@ from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
 from ...models.flux2_vae import FLUX2_VAE_LOADER, decode_flux2, load_flux2_vae
 from ...sampling import seeded_noise
-from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
+from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 
+from ..component_backend import ComponentBackend
 from ..base import RefineSettings, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
 from ..moss_image_contract import (
@@ -791,15 +791,14 @@ class MossRenderSession:
         )
 
 
-class MossBackend:
+class MossBackend(ComponentBackend):
     descriptor = DESCRIPTOR
+    model_config = staticmethod(model_config)
+    runtime_class = MossRuntime
 
-    def __init__(self, components: ComponentCache = COMPONENTS, runtime_factory=MossRuntime):
-        self.components, self.runtime_factory = components, runtime_factory
-        self.runtimes = RuntimeCache(self._new_runtime)
-
-    def _new_runtime(self, models: MossModels) -> MossRuntime:
-        return self.runtime_factory(models, self.components, self.descriptor.backend_id)
+    def new_runtime(self, models: MossModels) -> MossRuntime:
+        # MOSS and MOSS DMD share one runtime class under their own owners.
+        return self.runtime_class(models, self.components, self.descriptor.backend_id)
 
     @staticmethod
     def validate_assets(model_root, bundle):
@@ -870,18 +869,6 @@ class MossBackend:
             "base": {"moss_image": protocol},
         }
 
-    def runtime(self, cfg, plan=None):
-        if plan is None:
-            if isinstance(cfg, RuntimeEnvironment):
-                raise TypeError("MOSS runtime requires an execution plan when given a RuntimeEnvironment")
-            from ...planning import resolve_execution_plan
-
-            plan = resolve_execution_plan(cfg)
-        return self.runtimes.get(model_config(_environment(cfg), plan))
-
-    def isolated_runtime(self, cfg, plan):
-        return self._new_runtime(model_config(_environment(cfg), plan))
-
     def prepare_render(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> MossRenderSession:
         denoise = request.plan.render.denoise
         profile = moss_profile(
@@ -912,13 +899,6 @@ class MossBackend:
             uncond_skip_end_percent=profile.uncond_skip_end_percent,
             split_stages=getattr(type(runtime), "sample", None) is MossRuntime.sample,
         )
-
-    def release(self):
-        self.runtimes.clear()
-        self.components.drop(self.descriptor.backend_id)
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
 
 
 class MossDmdBackend(MossBackend):
