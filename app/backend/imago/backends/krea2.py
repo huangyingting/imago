@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from torch import Tensor
 
-from .. import depth_estimation, enhancers, loaders, performance
+from .. import depth_estimation, enhancers, loaders
 from . import krea2_relay
 from . import krea2_loading
-from ..components import COMPONENTS, ComponentCache, RuntimeCache
 from .krea2_pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
 from .base import MultipassRender, RenderRequest, StageTimer, prefetch
+from .component_backend import ComponentBackend
+from .configuration import RuntimeEnvironment, model_dtype
 from .krea2_contract import DESCRIPTOR, IDENTITY, STRUCTURE, STYLE, bundled_asset
 
 if TYPE_CHECKING:
@@ -27,12 +27,11 @@ BACKEND_ID = "krea2"
 Krea2Runtime = Krea2Pipeline
 
 
-def model_config(cfg: Any, plan: ExecutionPlan | None = None) -> Krea2Models:
+def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> Krea2Models:
     """Project a plan's foundation onto the Krea 2 model bundle key."""
-    resolved = plan or resolve_execution_plan(cfg)
-    foundation = resolved.render.foundation
+    foundation = plan.render.foundation
     return Krea2Models(
-        model_root=cfg.model_root,
+        model_root=environment.model_root,
         dit_model_name=foundation.model,
         text_encoder_model_name=foundation.text_encoder,
         vae_name=foundation.vae,
@@ -45,10 +44,10 @@ def model_config(cfg: Any, plan: ExecutionPlan | None = None) -> Krea2Models:
             (adapter.adapter_id, adapter.model, adapter.strength)
             for adapter in foundation.runtime_adapters
         ),
-        device=cfg.device,
-        dtype=cfg.dtype,
-        fp8_backend=cfg.fp8_backend,
-        int8_backend=cfg.int8_backend,
+        device=environment.device,
+        dtype=model_dtype(plan),
+        fp8_backend=foundation.fp8_backend,
+        int8_backend=foundation.int8_backend,
         acceleration_mode=foundation.acceleration_mode,
     )
 
@@ -135,14 +134,12 @@ class Krea2RenderSession:
         return samples
 
 
-class Krea2Backend:
+class Krea2Backend(ComponentBackend):
     """The Krea 2 runtime keeps one primary pipeline bundle resident."""
 
     descriptor = DESCRIPTOR
-
-    def __init__(self, components: ComponentCache = COMPONENTS) -> None:
-        self.components = components
-        self.runtimes = RuntimeCache(lambda models: Krea2Pipeline(models, components=components))
+    model_config = staticmethod(model_config)
+    runtime_class = Krea2Pipeline
 
     @staticmethod
     def validate_assets(model_root: str, bundle: Any) -> None:
@@ -298,23 +295,6 @@ class Krea2Backend:
         elif render.conditioning.protocol == "identity":
             krea2_assets.validate_identity_edit_models(cfg)
 
-    def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Krea2Pipeline:
-        models = model_config(cfg, plan)
-        previous = self.runtimes.current()
-        started = time.perf_counter()
-        pipe = self.runtimes.get(models)
-        if previous is not None and previous is not pipe:
-            performance.PERFORMANCE.record(
-                "model_switch", BACKEND_ID, time.perf_counter() - started,
-                previous=previous.models.dit_model_name, model=models.dit_model_name,
-                reused_dit=previous.components["dit"] == pipe.components["dit"],
-                adapters_changed=(
-                    previous.models.loras != models.loras
-                    or previous.models.runtime_loras != models.runtime_loras
-                ),
-            )
-        return pipe
-
     def conditioning_runtime(self, cfg: Any) -> Krea2Pipeline:
         """Descriptions and expansion share the text encoder without replacing
         the active diffusion runtime."""
@@ -333,16 +313,12 @@ class Krea2Backend:
             plan = resolve_execution_plan(cfg)
             if plan.render.foundation.backend_id == BACKEND_ID:
                 return self.runtime(cfg, plan)
-        return Krea2Pipeline(models, components=self.components)
+        return self.new_runtime(models)
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> Krea2Pipeline:
         """An uncompiled multi-pass pipeline; it shares everything but the DiT."""
-        models = replace(model_config(cfg, plan), compile_blocks=False, optimize_dit=False)
-        return Krea2Pipeline(models, components=self.components)
-
-    def release(self) -> None:
-        self.runtimes.clear()
-        self.components.drop(BACKEND_ID)
+        models = replace(self.models_for(cfg, plan), compile_blocks=False, optimize_dit=False)
+        return self.new_runtime(models)
 
     # --- rendering ----------------------------------------------------------
     def prepare_render(

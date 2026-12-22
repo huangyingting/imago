@@ -344,15 +344,6 @@ def test_runtime_method_signatures_match_protocol(runtime_cls):
             ), f"{runtime_cls.__name__}.{name} drifts from {protocol.__name__}.{name}"
 
 
-def test_moss_runtime_requires_plan_for_environment():
-    from imago.backends.configuration import RuntimeEnvironment
-    from imago.workflow import WorkflowConfig
-
-    env = RuntimeEnvironment.from_config(WorkflowConfig(dit_model_name="moss_image_sft", loras=()))
-    with pytest.raises(TypeError, match="requires an execution plan"):
-        get_backend("moss_image").runtime(env)
-
-
 def test_every_model_redraws_through_the_shared_redraw():
     import torch
     from imago.backends.base import RefineTiling

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 import logging
 import math
 import re
@@ -24,7 +23,8 @@ from ..models.qwen_image21 import (
 )
 from ..models.text_encoder import QWEN3VL_8B_LOADER, Qwen3VLTextEncoder, load_qwen3vl_8b
 from ..models.vae import decode_items, suppress_vae_nyquist_grid
-from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
+from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
+from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
@@ -539,29 +539,16 @@ class QwenImageRenderSession:
         return self.decode(self.sample_latent(seed))
 
 
-class QwenImageBackend:
+class QwenImageBackend(ComponentBackend):
     descriptor = DESCRIPTOR
-
-    def __init__(self, components: ComponentCache = COMPONENTS):
-        self.components = components
-        self.runtimes = RuntimeCache(lambda models: QwenImageRuntime(models, components))
+    model_config = staticmethod(model_config)
+    runtime_class = QwenImageRuntime
 
     @staticmethod
     def edit_canvas_dimensions(
         width: int, height: int, resolution: int | None,
     ) -> tuple[int, int]:
         return edit_canvas_dimensions(width, height, resolution)
-
-    def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> QwenImageRuntime:
-        from ..planning import resolve_execution_plan
-
-        environment = RuntimeEnvironment.from_config(cfg)
-        resolved = plan or resolve_execution_plan(cfg)
-        return self.runtimes.get(model_config(environment, resolved))
-
-    def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> QwenImageRuntime:
-        models = model_config(RuntimeEnvironment.from_config(cfg), plan)
-        return QwenImageRuntime(models, self.components)
 
     def prepare_render(
         self,
@@ -632,7 +619,3 @@ class QwenImageBackend:
             vae_degrid=inputs.vae_degrid,
         )
 
-    def release(self) -> None:
-        self.runtimes.clear()
-        self.components.drop(BACKEND_ID)
-        gc.collect()
