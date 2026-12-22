@@ -699,3 +699,12 @@ def test_every_model_records_its_own_components():
         assert manifest["models"]["diffusion"] == bundle.model
         assert manifest["models"]["text_encoder"] == components["text_encoder"], bundle.bundle_id
         assert manifest["models"]["vae"] == components["vae"], bundle.bundle_id
+
+
+@pytest.mark.parametrize("backend_id", registered_backends())
+def test_strategy_auxiliary_models_have_owners(backend_id: str):
+    from imago.workflow import AUXILIARY_OWNERS
+
+    descriptor = get_backend(backend_id).descriptor
+    for kinds in descriptor.strategy_auxiliary_models.values():
+        assert set(kinds) <= set(AUXILIARY_OWNERS)

@@ -201,6 +201,8 @@ DESCRIPTOR = BackendDescriptor(
         workflows=(STANDARD, FAST, EXPLORE),
         steps_hint="8 steps is the tuned default; fewer render sooner, more sharpen detail.",
     ),
+    # Visual relay and structure control condition on an estimated depth map.
+    strategy_auxiliary_models={"visual-relay": ("depth",), "structure-control": ("depth",)},
     refine_defaults=RefineDefaults(
         steps=2,
         denoise=0.1,

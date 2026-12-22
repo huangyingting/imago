@@ -836,14 +836,19 @@ def _cached_restoration_model(model_name: str, device: str, model_root: str):
     )
 
 
-def _job_stages(cfg: WorkflowConfig, plan: ExecutionPlan) -> list[tuple[str, frozenset[str]]]:
+#: The residency owner of each shared auxiliary model kind a render strategy
+#: may declare (``BackendDescriptor.strategy_auxiliary_models``).
+AUXILIARY_OWNERS = {"depth": depth_estimation.DEPTH_OWNER}
+
+
+def _job_stages(plan: ExecutionPlan) -> list[tuple[str, frozenset[str]]]:
     """``(stage, owners)`` in execution order, the render first."""
+    from .backends.registry import descriptor_for
     from .seedvr2 import OWNER as SEEDVR2_OWNER
 
     foundation = plan.render.foundation.backend_id
-    render = {foundation}
-    if cfg.visual_relay_mode != "off" or plan.render.strategy == "structure-control":
-        render.add(depth_estimation.DEPTH_OWNER)
+    auxiliary = descriptor_for(foundation).strategy_auxiliary_models.get(plan.render.strategy, ())
+    render = {foundation, *(AUXILIARY_OWNERS[kind] for kind in auxiliary)}
     finishing = {
         "model-upscale": {UPSCALER_OWNER}, "seedvr2": {SEEDVR2_OWNER}, "blend": {UPSCALER_OWNER},
         "restoration": {RESTORATION_OWNER}, "dlss5": {dlss5.OWNER},
@@ -891,7 +896,7 @@ def _prefetch_for_next_job(
 def job_owners(cfg: WorkflowConfig) -> frozenset[str] | None:
     """Every model owner a render of ``cfg`` uses, or None if it cannot plan."""
     try:
-        stages = _job_stages(cfg, resolve_execution_plan(cfg))
+        stages = _job_stages(resolve_execution_plan(cfg))
     except Exception:  # an invalid queued job fails when it runs, not here
         return None
     return frozenset().union(*(owners for _stage, owners in stages))
@@ -901,7 +906,7 @@ def _begin_job(cfg: WorkflowConfig, plan: ExecutionPlan) -> None:
     state = _JOB_STAGES.get()
     if state is None:
         return
-    state["stages"], state["position"] = _job_stages(cfg, plan), 0
+    state["stages"], state["position"] = _job_stages(plan), 0
     RESIDENCY.plan_job(frozenset().union(*(owners for _stage, owners in state["stages"])))
 
 
