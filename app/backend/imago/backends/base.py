@@ -559,9 +559,9 @@ class BackendDescriptor:
     def workflow_option(self, workflow_id: str) -> WorkflowOption | None:
         return next((option for option in self.composer.workflows if option.id == workflow_id), None)
 
-    def sampling_preset(self, model: str | None) -> dict[str, Any]:
-        """``model``'s own standard steps, CFG, sampler and scheduler."""
-        profile = self.sampling_profile(model, "standard") if self.sampling_profile else None
+    def sampling_preset(self, model: str | None, workflow: str = "standard") -> dict[str, Any]:
+        """``model``'s own steps, CFG, sampler and scheduler for ``workflow``."""
+        profile = self.sampling_profile(model, workflow) if self.sampling_profile else None
         if profile is not None:
             return {"steps": profile.steps, "cfg": float(profile.cfg), "sampler": profile.sampler, "scheduler": profile.scheduler}
         return {
