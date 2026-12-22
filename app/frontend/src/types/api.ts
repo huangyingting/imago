@@ -263,6 +263,8 @@ export interface ReferenceMode {
   default_prompt: string;
   alpha_output: boolean;
   keeps_loras: boolean;
+  /** Configuration selecting the mode fixes (workflow, steps, CFG, ...). */
+  settings: Record<string, string | number | boolean>;
 }
 
 export interface JobSubmission {

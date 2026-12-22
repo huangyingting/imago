@@ -78,10 +78,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "两张风格参考图不能相同。",
   "Style Reference cannot be combined with another image-guidance mode.":
     "风格参考不能与其他图像引导模式同时使用。",
-  "Style Reference requires exactly 8 base-render steps.":
-    "风格参考要求基础渲染严格使用 8 步。",
-  "Style Reference requires CFG 1.":
-    "风格参考要求 CFG 为 1。",
   "Style Reference supports one character and only LoRAs explicitly marked compatible in the worker catalog.":
     "风格参考支持一个角色，并且仅可同时使用工作节点清单中明确标记为兼容的 LoRA。",
   "Style Reference does not support negative guidance.":
@@ -198,6 +194,10 @@ function localizeGenerationError(message: string, locale: Locale): string {
       `${label}必须介于 ${value} 和 ${max} 之间。`],
     [/^(.+) must be an unsigned integer\.$/, (label) =>
       `${label}必须是无符号整数。`],
+    [/^Style Reference requires exactly (\d+) base-render steps\.$/, (steps) =>
+      `风格参考要求基础渲染严格使用 ${steps} 步。`],
+    [/^Style Reference requires CFG (.+)\.$/, (cfg) =>
+      `风格参考要求 CFG 为 ${cfg}。`],
   ];
   for (const [pattern, format] of patterns) {
     const match = pattern.exec(message);

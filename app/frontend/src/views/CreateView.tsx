@@ -29,6 +29,7 @@ import { WorkflowCanvas } from "../features/studio/components/WorkflowCanvas";
 import {
   GuidanceCanvas,
 } from "../features/studio/components/GuidanceCanvas";
+import { styleReferenceSettings } from "../lib/generation/references";
 import {
   StudioField as Field,
   studioControlDescription as controlDescription,
@@ -831,6 +832,7 @@ function CreateViewComponent({
     styleReferenceGuidanceRestoreRef,
     styleReferenceRestoreRef,
     styleReferences,
+    styleSettings: styleReferenceSettings(selectedBackend),
     values,
     visualGuidanceSource,
   });
@@ -1594,6 +1596,7 @@ function CreateViewComponent({
             <GuidanceCanvas
               mode={guidanceCanvasMode}
               styleAvailable={styleReferenceAvailable}
+              styleSettings={styleReferenceSettings(selectedBackend)}
               depthAvailable={structureControlCapability?.available === true}
               relayAvailable={visualRelayModes.some(isActiveVisualRelayMode)}
               onModeChange={applyGuidanceMode}

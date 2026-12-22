@@ -256,6 +256,8 @@ class ReferenceMode:
             "default_prompt": self.default_prompt,
             "alpha_output": self.alpha_output,
             "keeps_loras": self.keeps_lora is None,
+            # What selecting the mode fixes, so clients apply and check it.
+            "settings": dict(self.settings),
         }
 
 

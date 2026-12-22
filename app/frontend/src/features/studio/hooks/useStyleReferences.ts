@@ -34,6 +34,8 @@ export interface UseStyleReferencesInputs {
   styleReferenceGuidanceRestoreRef: RefObject<VisualGuidanceSource | null>;
   styleReferenceRestoreRef: RefObject<Partial<GenerationFormValues> | null>;
   styleReferences: IdentityReference[];
+  /** What the model's Style Reference mode fixes for the base render. */
+  styleSettings: { workflow?: string; steps?: number; cfg?: number };
   values: GenerationFormValues;
   visualGuidanceSource: VisualGuidanceSource;
 }
@@ -58,6 +60,7 @@ export function useStyleReferences({
   styleReferenceGuidanceRestoreRef,
   styleReferenceRestoreRef,
   styleReferences,
+  styleSettings,
   values,
   visualGuidanceSource,
 }: UseStyleReferencesInputs) {
@@ -91,9 +94,9 @@ export function useStyleReferences({
         dispatchForm({
           type: "patch-fields",
           values: {
-            workflow: "standard",
-            steps: "8",
-            cfg: "1",
+            workflow: styleSettings.workflow ?? values.workflow,
+            steps: styleSettings.steps !== undefined ? String(styleSettings.steps) : values.steps,
+            cfg: styleSettings.cfg !== undefined ? String(styleSettings.cfg) : values.cfg,
             negativeGuidanceStrength: "0",
             visualRelayMode: "off",
             loras: values.loras.filter(({ name }) =>

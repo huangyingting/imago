@@ -299,8 +299,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "此工作节点暂不支持风格参考。",
   "Use one or two images to carry visual language, texture, palette, and lighting into a new composition.":
     "使用一张或两张图片，将视觉语言、质感、色调和光线带入新的构图。",
-  "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.":
-    "风格参考会保留当前模型、采样器与调度器，并使用 8 步和 CFG 1；可继续启用一个角色及清单标记兼容的风格、人物或图像适配器，较强适配器可能弱化风格迁移。",
+  "Style Reference keeps the selected model, sampler, and scheduler while using {steps} steps and CFG {cfg}. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.":
+    "风格参考会保留当前模型、采样器与调度器，并使用 {steps} 步和 CFG {cfg}；可继续启用一个角色及清单标记兼容的风格、人物或图像适配器，较强适配器可能弱化风格迁移。",
   "Style Reference accepts at most two images.":
     "风格参考最多接受两张图片。",
   "Choose a different second reference image.":
