@@ -58,13 +58,25 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
   return {
     hasWorkflows: backend.workflows.length > 1,
     supportsRefine: backend.tasks.includes("refine"),
-    supportsLoras: backend.features.includes("loras"),
+    supportsLoras: supportsLoras(backend),
     supportsCfg: backend.guidance_modes.includes("cfg"),
     supportsNegativeGuidance: backend.features.includes("negative_guidance"),
     supportsDecodeVae: backend.features.includes("decode_vae"),
     supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
     supportsMagicPrompt: backend.backend_params.includes("magic_prompt"),
   };
+}
+
+/** Whether ``backend`` renders with LoRAs. */
+export function supportsLoras(backend: ModelBackend): boolean {
+  return backend.features.includes("loras");
+}
+
+/** Whether LoRAs chosen for ``from`` still apply on ``to``: both models take
+ * LoRAs and share a LoRA family. */
+export function lorasCarryOver(from: ModelBackend | undefined, to: ModelBackend | undefined): boolean {
+  if (!from || !to || !supportsLoras(from) || !supportsLoras(to)) return false;
+  return to.lora_families.some((family) => from.lora_families.includes(family));
 }
 
 /** The composer workflow preset with ``workflowId``, as the service publishes it. */

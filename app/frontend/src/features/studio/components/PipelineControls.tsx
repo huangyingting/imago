@@ -1,7 +1,14 @@
 import { Fragment } from "react";
 
 import { Select } from "../../../components/Select";
-import { expectedOutputSize, refinePresetFields, type GenerationField, type GenerationFormValues } from "../../../lib/generation";
+import {
+  expectedOutputSize,
+  lorasCarryOver,
+  refinePresetFields,
+  supportsLoras,
+  type GenerationField,
+  type GenerationFormValues,
+} from "../../../lib/generation";
 import type { ComposerOptions } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { StudioDisclosure } from "./StudioDisclosure";
@@ -48,7 +55,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   ];
   const refineModelId = values.tiledRedrawModel || values.model;
   const refineBackend = options?.model_backends?.[refineModelId];
-  const refineSupportsLoras = Boolean(refineBackend?.features.includes("loras"));
+  const refineSupportsLoras = Boolean(refineBackend && supportsLoras(refineBackend));
   const refineLoraCandidates = refineSupportsLoras
     ? (options?.lora_collections ?? []).flatMap((collection) => {
         const families = refineBackend?.lora_families ?? [];
@@ -93,10 +100,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   const selectRefineModel = (modelName: string) => {
     const targetModel = modelName || values.model;
     const nextBackend = options?.model_backends?.[targetModel];
-    const prevFamily = refineBackend?.family;
-    const nextFamily = nextBackend?.family;
-    const resetLoras =
-      !nextBackend?.lora_formats.length || (prevFamily && nextFamily && prevFamily !== nextFamily);
+    const resetLoras = !lorasCarryOver(refineBackend, nextBackend);
     onFields({
       tiledRedrawModel: modelName,
       ...(resetLoras ? { tiledRedrawLoras: [] } : {}),

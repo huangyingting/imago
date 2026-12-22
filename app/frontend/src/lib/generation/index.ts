@@ -19,6 +19,8 @@ export {
   composerWorkflow,
   clampSteps,
   stepPolicy,
+  supportsLoras,
+  lorasCarryOver,
   OUTPUT_FORMATS,
   VISUAL_RELAY_MODES,
   RESTORATION_MODES,
