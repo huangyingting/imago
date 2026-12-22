@@ -416,12 +416,12 @@ def _validate_sampling_and_edit(cfg: WorkflowConfig) -> None:
         raise ValueError("prompt-adherence-strength must be between 0 and 2")
     if not 0.25 <= cfg.prompt_adherence_text_scale <= 4:
         raise ValueError("prompt-adherence-text-scale must be between 0.25 and 4")
-    if not 0 <= cfg.edit_grounding_px <= 4096:
-        raise ValueError("edit-grounding-px must be between 0 and 4096")
-    if not 0 <= cfg.edit_subject_boost <= 1000:
-        raise ValueError("edit-subject-boost must be between 0 and 1000")
-    if not 0 <= cfg.edit_scene_boost <= 1000:
-        raise ValueError("edit-scene-boost must be between 0 and 1000")
+    # Settings a backend owns (such as its reference modes' tuning) are
+    # checked by that backend.
+    from .backends.registry import registered_descriptors
+
+    for registered in registered_descriptors():
+        registered.validate_config(cfg)
 
 
 def _validate_visual_guidance(cfg: WorkflowConfig) -> None:

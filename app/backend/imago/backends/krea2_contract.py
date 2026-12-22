@@ -277,6 +277,7 @@ DESCRIPTOR = BackendDescriptor(
     runtime="imago.backends.krea2:Krea2Backend",
     capabilities=CAPABILITIES,
     render_compiler="imago.backends.krea2_contract:compile_render",
+    config_validator="imago.backends.krea2_contract:validate_config",
     checkpoint_signature=CheckpointSignature(any_key=r"^blocks\.\d+\.attn\.qknorm\."),
     checkpoint_prefixes=("krea2-", "krea-"),
     vae_prefixes=("qwen-image-16ch", "wan2.1-vae"),
@@ -350,6 +351,16 @@ def _selected_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
             lifecycle="static-merge",
         ))
     return tuple(result)
+
+
+def validate_config(cfg: SupportsPlanning) -> None:
+    """The service settings Krea 2's Identity Edit owns."""
+    if not 0 <= cfg.edit_grounding_px <= 4096:
+        raise ValueError("edit-grounding-px must be between 0 and 4096")
+    if not 0 <= cfg.edit_subject_boost <= 1000:
+        raise ValueError("edit-subject-boost must be between 0 and 1000")
+    if not 0 <= cfg.edit_scene_boost <= 1000:
+        raise ValueError("edit-scene-boost must be between 0 and 1000")
 
 
 def compile_render(cfg: SupportsPlanning) -> CompiledRender:

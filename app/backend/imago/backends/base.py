@@ -569,6 +569,10 @@ class BackendDescriptor:
     #: ``"module:function"`` compiling a ``WorkflowConfig`` into a ``CompiledRender``.
     #: Required: every backend owns how its requests compile.
     render_compiler: str = ""
+    #: ``"module:function"`` checking the service configuration settings this
+    #: backend owns (``WorkflowConfig -> None``, raising ``ValueError``); run
+    #: for every registered backend when a configuration is validated.
+    config_validator: str = ""
     #: Key layout identifying this family's single-file checkpoints.
     checkpoint_signature: CheckpointSignature | None = field(default=None, compare=False)
     #: Diffusers ``_class_name`` values identifying this family's checkpoint folders.
@@ -642,6 +646,12 @@ class BackendDescriptor:
         """The configuration turning off every feature and toggle the backend
         does not take (:data:`FEATURE_SETTINGS`)."""
         return features_off(name for name in FEATURE_SETTINGS if not self.takes(name))
+
+    def validate_config(self, cfg: Any) -> None:
+        """Check the service settings this backend owns, if it declares any."""
+        if self.config_validator:
+            module, _, name = self.config_validator.partition(":")
+            getattr(importlib.import_module(module), name)(cfg)
 
     def compiler(self) -> Callable[[Any], Any]:
         """The backend's render compiler, imported on first use."""
