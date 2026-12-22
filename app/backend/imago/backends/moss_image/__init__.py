@@ -558,7 +558,12 @@ class MossRuntime(ComponentRuntime):
         uncond_skip_layers: tuple[int, ...] = (22,),
         uncond_skip_start_percent: float = 0.0,
         uncond_skip_end_percent: float = 1.0,
+        init_latent: Tensor | None = None,
+        denoise: float = 1.0,
     ) -> Tensor:
+        """Denoise from noise, or ``denoise`` of the way from ``init_latent``
+        (a redraw) with the same denoiser."""
+        from ... import sampling
         from ...models.moss_image import moss_sigmas
         from .sampling import MossFlowSampling
 
@@ -629,20 +634,20 @@ class MossRuntime(ComponentRuntime):
             (batch_size, 128, height // 16, width // 16), seed
         ).to(self.models.device)
         if scheduler == "moss":
-            sigmas = moss_sigmas(steps)
+            sigmas = sampling.executed_sigmas(moss_sigmas, steps, denoise)
         elif scheduler in {"beta", "simple"}:
-            from ... import sampling
-
-            sigmas = sampling.calculate_sigmas(MossFlowSampling(), scheduler, steps)
+            sigmas = sampling.calculate_sigmas(MossFlowSampling(), scheduler, steps, denoise)
         else:
             raise ValueError(f"unsupported MOSS single-pass scheduler {scheduler!r}")
         sigmas = sigmas.to(self.models.device)
+        if init_latent is not None:
+            return sampling.sample(
+                velocity, noise, init_latent, sigmas, sampler, model_sampling, seed=seed,
+            )
         if sampler == "euler":
             for sigma, next_sigma in zip(sigmas[:-1], sigmas[1:]):
                 noise = noise + (next_sigma - sigma) * velocity(noise, sigma)
         else:
-            from ... import sampling
-
             # Run full ER-SDE steps without solver-space linear extrapolation:
             # ER-SDE is a 3rd-order stochastic solver whose 2nd/3rd finite
             # differences overshoot on extrapolated denoised estimates and
@@ -691,55 +696,16 @@ class MossRuntime(ComponentRuntime):
     def refine_frame(
         self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,
     ) -> Tensor:
-        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
-        image, positive = frame, conditioning
-        steps, denoise, cfg = settings.steps, settings.denoise, settings.cfg
-        sampler, scheduler = settings.sampler, settings.scheduler
-        from ... import sampling
-        from ...models.moss_image import moss_sigmas
-        from .sampling import MossFlowSampling
-
-        _, height, width, _ = image.shape
-        latent = self.encode_image(image)
-        model_sampling = MossFlowSampling()
-        if scheduler == "moss":
-            sigmas = sampling.executed_sigmas(moss_sigmas, steps, denoise)
-        else:
-            sigmas = sampling.calculate_sigmas(model_sampling, scheduler, steps, denoise)
-        sigmas = sigmas.to(self.models.device)
-
-        dit = self.dit
-        prepare = getattr(dit, "prepare_conditioning", None)
-        pos_batch = positive
-        neg_batch = negative if negative is not None and cfg != 1.0 else None
-        pos_prepared = prepare(pos_batch, height // 16, width // 16) if callable(prepare) else None
-        neg_prepared = prepare(neg_batch, height // 16, width // 16) if callable(prepare) and neg_batch is not None else None
-
-        def velocity(x: Tensor, sigma: Tensor) -> Tensor:
-            if x.shape[0] > 1:
-                # One image per DiT call, as in sample_latent.
-                return torch.cat([
-                    velocity(x[i : i + 1], _item_sigma(sigma, i))
-                    for i in range(x.shape[0])
-                ])
-            pred = (
-                dit(x, sigma * 1000, pos_batch, prepared=pos_prepared).float()
-                if pos_prepared is not None
-                else dit(x, sigma * 1000, pos_batch).float()
-            )
-            if cfg != 1.0 and neg_batch is not None:
-                uncond = (
-                    dit(x, sigma * 1000, neg_batch, prepared=neg_prepared).float()
-                    if neg_prepared is not None
-                    else dit(x, sigma * 1000, neg_batch).float()
-                )
-                pred = uncond + cfg * (pred - uncond)
-            return pred
-
-        noise = seeded_noise(latent.shape, seed).to(self.models.device)
-        refined = sampling.sample(velocity, noise, latent, sigmas, sampler, model_sampling, seed=seed)
-        return self.decode(refined)
-
+        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime) with
+        the render's denoiser; the negative branch skips no layers."""
+        batch, height, width, _ = frame.shape
+        refined = self.sample_latent(
+            conditioning, negative if settings.cfg != 1.0 else None,
+            width=width, height=height, steps=settings.steps, cfg=settings.cfg, seed=seed,
+            batch_size=batch, sampler=settings.sampler, scheduler=settings.scheduler,
+            uncond_skip_layers=(), init_latent=self.encode_image(frame), denoise=settings.denoise,
+        )
+        return self.decode(refined, degrid=settings.degrid)
 
 
 @dataclass

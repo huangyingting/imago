@@ -300,8 +300,11 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
     assert isinstance(pipe, RefineRuntime)
     dit_calls = []
 
+    skipped = []
+
     def dit(latent, timestep, conditioning, *, skip_layers=()):
         dit_calls.append(tuple(latent.shape))
+        skipped.append(skip_layers)
         return torch.zeros_like(latent)
 
     class FakeVAE:
@@ -342,6 +345,8 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
     # The 5 requested steps all run, x 2 for CFG 2.5
     assert len(dit_calls) == 10
     assert all(shape == (1, 128, 6, 6) for shape in dit_calls)
+    # The refine runs the render's denoiser without negative-branch skips.
+    assert set(skipped) == {()}
 
 
 def test_moss_forward_features_and_head_match_forward():
