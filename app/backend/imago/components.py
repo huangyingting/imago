@@ -32,6 +32,7 @@ from typing import Any, Generic, TypeVar
 import torch
 
 from .lru import LruCache
+from .performance import PERFORMANCE
 from .residency import (
     HOST_TIER, RESIDENCY, ComponentKey, HostTier, ResidencyManager, device_budget, tensor_bytes,
 )
@@ -185,7 +186,12 @@ class ComponentCache:
             payload = self.host.take(component, component.device, keep_copy=component.immutable)
             if payload is None:
                 started = time.perf_counter()
-                payload = load()
+                # Every model part's load is timed the same way, by owner and role.
+                with PERFORMANCE.measure(
+                    "model_load", f"{component.owner}:{component.role}",
+                    model=component.assets[0].name if component.assets else None,
+                ):
+                    payload = load()
                 with self._lock:
                     self._counters["loads"] += 1
                     self._counters["load_seconds_total"] += time.perf_counter() - started

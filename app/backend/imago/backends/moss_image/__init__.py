@@ -430,19 +430,18 @@ class MossRuntime(ComponentRuntime):
         from ...models.moss_image import MOSSImageTransformer
         from ...lora import load_lora_file
 
-        with performance.PERFORMANCE.measure("model_load", "moss_image:dit", model=self.models.dit.name):
-            if self.models.dit.is_file():
-                from .checkpoint import load_checkpoint
+        if self.models.dit.is_file():
+            from .checkpoint import load_checkpoint
 
-                model = load_checkpoint(
-                    self.models.dit, dtype=self.models.dtype, device=self.models.device,
-                    int8_backend=self.models.int8_backend,
-                    fp8_backend=self.models.fp8_backend,
-                )
-            else:
-                model = MOSSImageTransformer.from_pretrained(
-                    self.models.dit, torch_dtype=self.models.dtype, local_files_only=True,
-                ).eval().requires_grad_(False).to(self.models.device)
+            model = load_checkpoint(
+                self.models.dit, dtype=self.models.dtype, device=self.models.device,
+                int8_backend=self.models.int8_backend,
+                fp8_backend=self.models.fp8_backend,
+            )
+        else:
+            model = MOSSImageTransformer.from_pretrained(
+                self.models.dit, torch_dtype=self.models.dtype, local_files_only=True,
+            ).eval().requires_grad_(False).to(self.models.device)
         loaded_adapters = []
         uses_split_qkv = False
         for path, strength, managed in self.models.adapters:
@@ -507,24 +506,23 @@ class MossRuntime(ComponentRuntime):
         """The Qwen3.5 encoder and its tokenizer, one component."""
         from transformers import AutoModel, AutoTokenizer
 
-        with performance.PERFORMANCE.measure("model_load", "moss_image:text_encoder", model=self.models.text_encoder.name):
-            tokenizer = AutoTokenizer.from_pretrained(
-                self.models.tokenizer, local_files_only=True, trust_remote_code=False,
+        tokenizer = AutoTokenizer.from_pretrained(
+            self.models.tokenizer, local_files_only=True, trust_remote_code=False,
+        )
+        if self.models.text_encoder.is_file():
+            config_dir = self.models.text_encoder.parent / BF16_TEXT_ENCODER
+            text_encoder = _load_int8_qwen35_text_encoder(
+                self.models.text_encoder,
+                config_dir,
+                self.models.device,
+                self.models.dtype,
             )
-            if self.models.text_encoder.is_file():
-                config_dir = self.models.text_encoder.parent / BF16_TEXT_ENCODER
-                text_encoder = _load_int8_qwen35_text_encoder(
-                    self.models.text_encoder,
-                    config_dir,
-                    self.models.device,
-                    self.models.dtype,
-                )
-                logger.info("MOSS: loaded INT8 ConvRot Qwen3.5-9B text encoder (%s)", self.models.text_encoder.name)
-            else:
-                text_encoder = AutoModel.from_pretrained(
-                    self.models.text_encoder, dtype=self.models.dtype,
-                    local_files_only=True, trust_remote_code=False,
-                ).eval().requires_grad_(False).to(self.models.device)
+            logger.info("MOSS: loaded INT8 ConvRot Qwen3.5-9B text encoder (%s)", self.models.text_encoder.name)
+        else:
+            text_encoder = AutoModel.from_pretrained(
+                self.models.text_encoder, dtype=self.models.dtype,
+                local_files_only=True, trust_remote_code=False,
+            ).eval().requires_grad_(False).to(self.models.device)
         return text_encoder, tokenizer
 
     @torch.inference_mode()

@@ -168,15 +168,14 @@ class Krea2Pipeline(ComponentRuntime):
         return {} if loaded is None else loaded[1]
 
     def _load_dit(self) -> tuple[SingleStreamDiT, dict[str, Tensor]]:
-        with performance.PERFORMANCE.measure("model_load", "krea2:dit", model=self.models.dit_model_name):
-            dit = krea2_loading.load_dit(
-                self.models.dit_model_name,
-                self.device,
-                self.dtype,
-                self.models.model_root,
-                self.models.fp8_backend,
-                self.models.int8_backend,
-            )
+        dit = krea2_loading.load_dit(
+            self.models.dit_model_name,
+            self.device,
+            self.dtype,
+            self.models.model_root,
+            self.models.fp8_backend,
+            self.models.int8_backend,
+        )
         for lora_name, strength in self.models.loras:
             from ..lora import apply_lora, load_lora_file
 
@@ -244,10 +243,9 @@ class Krea2Pipeline(ComponentRuntime):
         return self.component("vae", self._load_vae)
 
     def _load_vae(self) -> WanVAE:
-        with performance.PERFORMANCE.measure("model_load", "krea2:vae", model=self.models.vae_name):
-            return krea2_loading.load_vae(
-                self.models.vae_name, self.device, self.dtype, self.models.model_root
-            )
+        return krea2_loading.load_vae(
+            self.models.vae_name, self.device, self.dtype, self.models.model_root
+        )
 
     @property
     def decode_vae(self) -> WanVAE:
@@ -256,25 +254,23 @@ class Krea2Pipeline(ComponentRuntime):
         return self.component("decode_vae", self._load_decode_vae)
 
     def _load_decode_vae(self) -> WanVAE:
-        with performance.PERFORMANCE.measure("model_load", "krea2:decode_vae", model=self.models.decode_vae_name):
-            return krea2_loading.load_vae(
-                self.models.decode_vae_name, self.device, self.dtype, self.models.model_root,
-            )
+        return krea2_loading.load_vae(
+            self.models.decode_vae_name, self.device, self.dtype, self.models.model_root,
+        )
 
     @property
     def text_encoder(self):
         return self.component("text_encoder", self._load_text_encoder)
 
     def _load_text_encoder(self):
-        with performance.PERFORMANCE.measure("model_load", "krea2:text_encoder", model=self.models.text_encoder_model_name):
-            return krea2_loading.load_text_encoder(
-                self.models.text_encoder_model_name,
-                self.device,
-                self.dtype,
-                self.models.model_root,
-                self.models.fp8_backend,
-                self.models.int8_backend,
-            )
+        return krea2_loading.load_text_encoder(
+            self.models.text_encoder_model_name,
+            self.device,
+            self.dtype,
+            self.models.model_root,
+            self.models.fp8_backend,
+            self.models.int8_backend,
+        )
 
     def _cache(self, name: str) -> LruCache:
         roles, entries, max_bytes = _DERIVED_CACHES[name]
