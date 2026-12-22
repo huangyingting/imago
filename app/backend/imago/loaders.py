@@ -5,8 +5,6 @@ Loads supported checkpoints directly from a configurable model directory:
 * ``diffusion_models/<family>/*.safetensors`` -> family-scoped DiT checkpoints
 * ``loras/<family>/<collection>/*.safetensors`` -> family-scoped LoRA collections
 * ``controlnet/<family>/*.safetensors`` -> family-scoped ControlNet adapters
-* ``vae/<name>`` -> :class:`WanVAE`
-* ``text_encoders/<name>`` -> :class:`Qwen3VLTextEncoder`
 * ``upscale_models/*.pth`` -> a Spandrel image upscaler
 * ``restoration_models/*.pth`` -> a Spandrel same-resolution RGB model
 """
@@ -34,8 +32,6 @@ from safetensors.torch import load_file
 
 from . import accel, asset_checks
 from .int8 import ConvRotSpec
-from .models.dit import Krea2Config, SingleStreamDiT
-from .models.vae import WanVAE
 from .quantization import CheckpointState
 
 logger = logging.getLogger(__name__)
@@ -209,28 +205,6 @@ def available_models(
         suffixes,
         recursive=recursive,
     )
-
-
-def available_krea2_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
-    """List only positively recognized Krea2 diffusion checkpoints under ``diffusion_models/krea2/``."""
-    from .bundles import checkpoint_family
-
-    models = []
-    for name in available_models("diffusion_models", model_root, recursive=True):
-        parts = name.split("/")
-        if len(parts) != 2 or parts[0].startswith((".", "_")):
-            continue
-        if parts[0] != "krea2":
-            continue
-        if checkpoint_family(model_root, name) not in {None, "krea2"}:
-            continue
-        try:
-            require_krea2_model(name, model_root)
-        except (OSError, ValueError) as exc:
-            logger.warning("excluding incompatible diffusion model %s: %s", name, exc)
-        else:
-            models.append(name)
-    return models
 
 
 def installed_bundle_models(backend: Any, model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
@@ -873,15 +847,6 @@ def _require_family_lora(name: str, model_root: str, family: str) -> str:
     return path
 
 
-def require_moss_lora(
-    name: str,
-    model_root: str = DEFAULT_MODEL_ROOT,
-) -> str:
-    path = _require_family_lora(name, model_root, "moss_image")
-    asset_checks.validate_moss_lora(path)
-    return path
-
-
 def lora_collection_kinds(
     names: Iterable[str],
     model_root: str = DEFAULT_MODEL_ROOT,
@@ -916,29 +881,6 @@ def require_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT,
         )
     if not os.access(path, os.R_OK):
         raise PermissionError(f"{label} is not readable: {path}")
-    return path
-
-
-def require_krea2_model(
-    name: str, model_root: str = DEFAULT_MODEL_ROOT,
-) -> str:
-    path = require_model("diffusion_models", name, model_root, "Krea 2 checkpoint")
-    asset_checks.krea2_checkpoint_shapes(path)
-    return path
-
-
-def require_krea2_lora(
-    name: str,
-    model_root: str = DEFAULT_MODEL_ROOT,
-    *,
-    model_path: str | Path | None = None,
-) -> str:
-    path = _require_family_lora(name, model_root, "krea2")
-    targets = (
-        asset_checks.krea2_checkpoint_shapes(model_path)
-        if model_path is not None else None
-    )
-    asset_checks.validate_krea2_lora(path, targets)
     return path
 
 
@@ -1021,151 +963,7 @@ def _load_into(
     return model
 
 
-def load_dit(
-    name: str,
-    device="cuda",
-    dtype=torch.bfloat16,
-    model_root: str = DEFAULT_MODEL_ROOT,
-    fp8_backend: str = "auto",
-    int8_backend: str = "auto",
-) -> SingleStreamDiT:
-    from .marlin import dequantize_fp8_weight
-    from .quantization import (
-        FLOAT8_DTYPES,
-        parse_quantized_checkpoint,
-        try_reserve_conversion,
-    )
-    from .int8 import (
-        dequantize_int8_convrot,
-        resolve_int8_backend,
-    )
-
-    path = require_krea2_model(name, model_root)
-    logger.info("loading diffusion model %s", path)
-    sd = load_state_dict(path, prefix="model.diffusion_model.")
-    # Some community Krea2 files carry two documented non-model payload
-    # tensors; neither exists in the official architecture.
-    sd.pop("last.down.weight", None)
-    sd.pop("last.up.weight", None)
-    checkpoint = parse_quantized_checkpoint(sd, label="Krea2")
-    sd = checkpoint.state
-    config = Krea2Config.from_state_dict(sd)
-    logger.info("krea2 config: %s", config)
-    with torch.device("meta"):
-        model = SingleStreamDiT(config)
-    if checkpoint.kind == "int8":
-        selected_int8_backend = resolve_int8_backend(
-            int8_backend,
-            device,
-            dtype,
-        )
-        reservation = (
-            try_reserve_conversion(
-                device,
-                checkpoint.converted_nbytes(dtype),
-            )
-            if (
-                selected_int8_backend == "convert"
-                and int8_backend == "auto"
-            )
-            else None
-        )
-        try:
-            if selected_int8_backend == "convert":
-                sd = {
-                    key: dequantize_int8_convrot(
-                        value,
-                        checkpoint.int8_specs[key],
-                        dtype,
-                        device,
-                    )
-                    if key in checkpoint.int8_specs
-                    else value
-                    for key, value in sd.items()
-                }
-            model = _load_into(
-                model,
-                sd,
-                dtype,
-                device,
-                preserve_int8=selected_int8_backend == "kernel",
-            )
-        finally:
-            if reservation is not None:
-                reservation.release()
-        if selected_int8_backend == "kernel":
-            model._int8_load_plan = Int8LoadPlan(
-                selected_int8_backend,
-                dtype,
-                checkpoint.int8_specs,
-            )
-        return model
-
-    uses_float8 = checkpoint.kind == "fp8"
-    converted_bytes = checkpoint.converted_nbytes(dtype)
-    native_auto = (
-        uses_float8
-        and fp8_backend == "auto"
-        and _resolve_weight_only_fp8_backend(
-            fp8_backend,
-            device,
-            dtype,
-            converted_bytes,
-            available_bytes=0,
-        )
-        == "native"
-    )
-    reservation = (
-        try_reserve_conversion(device, converted_bytes)
-        if uses_float8 and fp8_backend == "auto" and not native_auto
-        else None
-    )
-    try:
-        backend = (
-            "convert"
-            if reservation is not None
-            else _resolve_weight_only_fp8_backend(
-                fp8_backend,
-                device,
-                dtype,
-                converted_bytes,
-                available_bytes=0 if fp8_backend == "auto" else None,
-            )
-            if uses_float8
-            else "convert"
-        )
-        if backend == "convert":
-            sd = {
-                key: dequantize_fp8_weight(
-                    value,
-                    checkpoint.fp8_scales.get(key),
-                    dtype,
-                )
-                if value.dtype in FLOAT8_DTYPES
-                else value
-                for key, value in sd.items()
-            }
-        model = _load_into(
-            model,
-            sd,
-            dtype,
-            device,
-            preserve_float8=backend in {"native", "marlin"},
-        )
-    finally:
-        if reservation is not None:
-            reservation.release()
-    if backend in {"native", "marlin"}:
-        model._fp8_load_plan = FP8LoadPlan(
-            backend,
-            dtype,
-            checkpoint.fp8_scales,
-            checkpoint.scaled_fp8,
-        )
-    return model
-
-
-def finalize_dit_quantization(model: torch.nn.Module, *, label: str = "Krea2") -> None:
+def finalize_dit_quantization(model: torch.nn.Module, *, label: str) -> None:
     int8_plan = getattr(model, "_int8_load_plan", None)
     if int8_plan is not None:
         from .int8 import convert_int8_linears
@@ -1226,44 +1024,6 @@ def finalize_dit_quantization(model: torch.nn.Module, *, label: str = "Krea2") -
         backend_name,
         conversion.converted,
         len(skipped),
-    )
-
-
-def load_vae(name: str, device="cuda",
-             dtype=torch.bfloat16, model_root: str = DEFAULT_MODEL_ROOT) -> WanVAE:
-    path = require_model("vae", name, model_root, "image VAE")
-    logger.info("loading vae %s", path)
-    sd = load_state_dict(path)
-    dim = sd["decoder.head.0.gamma"].shape[0]
-    image_channels = sd["encoder.conv1.weight"].shape[1]
-    conv_out_channels = sd["decoder.head.2.weight"].shape[0]
-    with torch.device("meta"):
-        model = WanVAE(dim=dim, z_dim=16, dim_mult=(1, 2, 4, 4), num_res_blocks=2,
-                       attn_scales=(), temperal_downsample=(False, True, True),
-                       image_channels=image_channels, conv_out_channels=conv_out_channels)
-    if device != "cpu":
-        accel.tune_backends()
-    return _load_into(model, sd, dtype, device)
-
-
-def load_text_encoder(
-    name: str,
-    device="cuda",
-    dtype=torch.bfloat16,
-    model_root: str = DEFAULT_MODEL_ROOT,
-    fp8_backend: str = "auto",
-    int8_backend: str = "auto",
-):
-    from .models.text_encoder import Qwen3VLTextEncoder
-
-    path = require_model("text_encoders", name, model_root, "text encoder")
-    logger.info("loading text encoder %s", path)
-    return Qwen3VLTextEncoder(
-        path,
-        device=device,
-        dtype=dtype,
-        fp8_backend=fp8_backend,
-        int8_backend=int8_backend,
     )
 
 

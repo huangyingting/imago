@@ -985,7 +985,9 @@ class MossBackend:
         del model_path
         if self.descriptor.variant == "dmd":
             raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
-        return Path(loaders.require_moss_lora(name, model_root))
+        from .lora_checks import require_moss_lora
+
+        return Path(require_moss_lora(name, model_root))
 
     def installed_models(self, model_root: str) -> list[str]:
         return loaders.installed_bundle_models(self, model_root)

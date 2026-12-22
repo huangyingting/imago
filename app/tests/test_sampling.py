@@ -766,7 +766,7 @@ def test_packed_lokr_merges_when_fp8_linear_falls_back_to_compute(backend):
         torch.bfloat16
     )
 
-    finalize_dit_quantization(model)
+    finalize_dit_quantization(model, label="test")
 
     assert model.layer.weight.dtype == torch.bfloat16
     assert torch.equal(model.layer.weight, expected)

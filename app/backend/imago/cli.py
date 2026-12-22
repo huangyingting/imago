@@ -552,9 +552,9 @@ def _add_input_mode_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> No
                    help="SOURCE MODE ONLY: full-scan safety interval; omitted uses 300 "
                         "seconds, while 0 processes the current queue and exits")
     g.add_argument("--theme", default=None,
-                   help="THEME MODE: use resident Qwen to expand this theme into prompts")
+                   help="THEME MODE: use the resident vision-language encoder to expand this theme into prompts")
     g.add_argument("--theme-system-prompt", default=EXPANSION_SYSTEM_PROMPT,
-                   help="THEME MODE ONLY: Qwen system instructions used to expand themes")
+                   help="THEME MODE ONLY: system instructions used to expand themes")
     g.add_argument("--prompt-count", default=None,
                    help="THEME MODE ONLY: prompt limit; omitted or 0 runs continuously")
     g.add_argument(
@@ -624,14 +624,13 @@ def _add_sampling_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None
     g.add_argument("--prompt-prefix", default=d.prompt_prefix,
                    help="custom style prompt prefix used when --prompt-style=custom")
     g.add_argument("--cfg", type=float, default=d.cfg,
-                   help="base guidance scale; 1 matches Krea 2 and skips standard "
-                        "negative-conditioning evaluation")
+                   help="base guidance scale; 1 skips the negative-conditioning pass")
     g.add_argument("--sampler", dest="sampler_name", default=d.sampler_name,
                    choices=sorted(sampling.SAMPLERS),
                    help="base sampler; all native finalist samplers are supported")
     g.add_argument("--scheduler", default=d.scheduler,
                    choices=sorted({name for backend in registered_descriptors() for name in backend.schedulers}),
-                   help="base scheduler: beta, normal, sgm_uniform, simple, or moss (MOSS only)")
+                   help="base scheduler; each model accepts the schedulers its preset lists")
 
 
 def _add_conditioning_enhancers_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
@@ -659,7 +658,7 @@ def _add_conditioning_enhancers_options(g: argparse._ArgumentGroup, d: WorkflowC
                    help="protect tokens at the beginning or end of the prompt")
     g.add_argument("--prompt-adherence-strength", type=float,
                    default=d.prompt_adherence_strength,
-                   help="Krea 2 text-fusion enhancement from 0 (off) to 2")
+                   help="text-fusion enhancement from 0 (off) to 2, for models with text fusion")
     g.add_argument("--prompt-adherence-text-scale", type=float,
                    default=d.prompt_adherence_text_scale,
                    help="post-fusion text scale from 0.25 to 4")
@@ -713,9 +712,9 @@ def _add_identity_edit_options(g: argparse._ArgumentGroup, d: WorkflowConfig) ->
     )
     g.add_argument("--edit-grounding-px", type=int,
                    default=d.edit_grounding_px,
-                   help="Qwen grounding longest-side cap; 0 keeps native resolution")
+                   help="image-grounding longest-side cap; 0 keeps native resolution")
     g.add_argument("--edit-system-prompt", default=d.edit_system_prompt,
-                   help="optional Qwen image-grounding system prompt override")
+                   help="optional image-grounding system prompt override")
     g.add_argument("--edit-prompt-prefix", default=d.edit_prompt_prefix,
                    help="text prepended once to prompts while edit mode is enabled")
 
@@ -731,7 +730,7 @@ def _add_visual_relay_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
         "--visual-relay-control",
         dest="visual_relay_control_name",
         default=d.visual_relay_control_name,
-        help="Krea 2 depth ControlNet-LoRA under model-root/controlnet",
+        help="depth control adapter under model-root/controlnet",
     )
     g.add_argument(
         "--visual-relay-depth-model",
@@ -759,18 +758,18 @@ def _add_visual_relay_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
         "--visual-relay-grounding-px",
         type=int,
         default=d.visual_relay_grounding_px,
-        help="Qwen grounding longest-side cap for the source intermediate",
+        help="image-grounding longest-side cap for the source intermediate",
     )
     g.add_argument(
         "--visual-relay-grounding-system-prompt",
         default=d.visual_relay_grounding_system_prompt,
-        help="Qwen system instruction for target-medium grounding",
+        help="system instruction for target-medium grounding",
     )
     g.add_argument(
         "--visual-relay-depth-strength",
         type=float,
         default=d.visual_relay_depth_strength,
-        help="depth ControlNet-LoRA strength",
+        help="depth control adapter strength",
     )
     g.add_argument(
         "--visual-relay-clean-reference-boost",
@@ -788,16 +787,16 @@ def _add_models_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
         "--dit-model",
         dest="dit_model_name",
         default=d.dit_model_name,
-        help="Krea 2 checkpoint under model-root/diffusion_models",
+        help="diffusion checkpoint under model-root/diffusion_models; its weights select the backend",
     )
     g.add_argument(
         "--text-encoder-model",
         dest="text_encoder_model_name",
         default=d.text_encoder_model_name,
-        help="Qwen text encoder under model-root/text_encoders",
+        help="text encoder under model-root/text_encoders",
     )
     g.add_argument("--vae", dest="vae_name", default=d.vae_name,
-                   help="Qwen Image VAE used for encoding under model-root/vae")
+                   help="VAE used for encoding under model-root/vae")
     g.add_argument(
         "--decode-vae",
         dest="decode_vae_name",
@@ -808,7 +807,7 @@ def _add_models_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
         "--vae-degrid",
         action=argparse.BooleanOptionalAction,
         default=d.vae_degrid,
-        help="suppress the faint 2px Nyquist grid left by Wan/Qwen-Image VAE decodes",
+        help="suppress the faint 2px Nyquist grid some VAE decodes leave",
     )
     g.add_argument(
         "--magic-prompt",
@@ -818,7 +817,7 @@ def _add_models_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     )
     g.add_argument("--fp8-backend", default=d.fp8_backend,
                    choices=WEIGHT_ONLY_FP8_BACKENDS,
-                   help="Krea2 DiT/Qwen weight-only FP8 execution: auto uses "
+                   help="weight-only FP8 execution: auto uses "
                         "native FP8 on supported GPUs and compute-dtype "
                         "conversion elsewhere")
     g.add_argument("--int8-backend", default=d.int8_backend,
@@ -849,7 +848,7 @@ def _add_tiled_redraw_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
                    choices=sorted(
                        {name for backend in registered_descriptors() for name in backend.schedulers}
                    ),
-                   help="upscale scheduler: beta, normal, sgm_uniform, simple, moss, or logit_normal")
+                   help="upscale scheduler; each model accepts the schedulers its preset lists")
     g.add_argument("--tiled-redraw-denoise", type=float, default=d.tiled_redraw_denoise,
                    help="tile denoise strength from 0 to 1; higher values alter more detail")
     g.add_argument(

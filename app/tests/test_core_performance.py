@@ -16,7 +16,7 @@ from imago.models.dit import (
 )
 from imago.models.text_encoder import IMAGE_PAD, Krea2TextEncoder, multimodal_position_ids
 from imago.negative_prompt import TokenWeight
-from imago.backends import registry as backend_registry
+from imago.backends import krea2_loading, registry as backend_registry
 from imago.backends.krea2 import Krea2Backend
 from imago.pipeline import Krea2Models, Krea2Pipeline
 from imago.quantization import LowRankAdapter
@@ -56,11 +56,11 @@ def test_model_switch_shares_components_and_conditioning(monkeypatch):
     encoder = Encoder()
     vae = object()
     monkeypatch.setattr(
-        workflow.loaders, "load_text_encoder",
+        krea2_loading, "load_text_encoder",
         lambda *args: loads.append("text") or encoder,
     )
     monkeypatch.setattr(
-        workflow.loaders, "load_vae", lambda *args: loads.append("vae") or vae,
+        krea2_loading, "load_vae", lambda *args: loads.append("vae") or vae,
     )
     cfg = cpu_config(save=False)
     first = workflow._cached_pipeline(cfg)

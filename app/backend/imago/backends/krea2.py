@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from torch import Tensor
 
-from .. import enhancers, loaders, memory_admission, performance
+from .. import enhancers, memory_admission, performance
+from . import krea2_loading
 from ..components import COMPONENTS, ComponentCache, RuntimeCache
 from ..pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
@@ -146,7 +147,7 @@ class Krea2Backend:
 
     @staticmethod
     def validate_assets(model_root: str, bundle: Any) -> None:
-        loaders.require_krea2_model(bundle.component("dit").name, model_root)
+        krea2_loading.require_krea2_model(bundle.component("dit").name, model_root)
 
     @staticmethod
     def validate_lora(
@@ -155,11 +156,11 @@ class Krea2Backend:
         *,
         model_path: str | Path | None = None,
     ) -> Path:
-        return Path(loaders.require_krea2_lora(name, model_root, model_path=model_path))
+        return Path(krea2_loading.require_krea2_lora(name, model_root, model_path=model_path))
 
     @staticmethod
     def installed_models(model_root: str) -> list[str]:
-        return loaders.available_krea2_models(model_root)
+        return krea2_loading.available_krea2_models(model_root)
 
     @staticmethod
     def edit_canvas_dimensions(width: int, height: int, resolution: int | None) -> None:

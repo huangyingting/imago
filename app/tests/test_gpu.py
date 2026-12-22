@@ -346,6 +346,7 @@ def test_convrot_int8_linear_matches_dequantized_weight():
 
 def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
     from imago import loaders, lora
+    from imago.backends import krea2_loading
     from imago.marlin import MarlinFP8Linear
 
     checkpoint = (
@@ -364,7 +365,7 @@ def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
 
     outputs = {}
     for backend in ("convert", "marlin"):
-        model = loaders.load_dit(
+        model = krea2_loading.load_dit(
             checkpoint.name,
             "cuda",
             torch.bfloat16,
@@ -376,7 +377,7 @@ def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
             lora.load_lora_file(str(lora_path)),
             0.6,
         )
-        loaders.finalize_dit_quantization(model)
+        loaders.finalize_dit_quantization(model, label="Krea2")
         torch.manual_seed(10)
         outputs[backend] = model(
             torch.randn(1, 16, 8, 8, device="cuda", dtype=torch.bfloat16),
@@ -486,6 +487,7 @@ def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
 
 def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
     from imago import loaders, lora
+    from imago.backends import krea2_loading
     from imago.int8 import ConvRotInt8Linear
 
     checkpoint = (
@@ -508,7 +510,7 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
     context = torch.randn(1, 4, 12 * 2560, dtype=torch.bfloat16)
     outputs = {}
     for backend in ("convert", "kernel"):
-        model = loaders.load_dit(
+        model = krea2_loading.load_dit(
             checkpoint.name,
             "cuda",
             torch.bfloat16,
@@ -520,7 +522,7 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
             lora.load_lora_file(str(lora_path)),
             0.6,
         )
-        loaders.finalize_dit_quantization(model)
+        loaders.finalize_dit_quantization(model, label="Krea2")
         outputs[backend] = model(
             latent.cuda(),
             timestep.cuda(),

@@ -235,7 +235,7 @@ def test_text_encoder_receives_quantization_backends(monkeypatch):
     calls = []
     sentinel = object()
     monkeypatch.setattr(
-        pipeline_module.loaders,
+        pipeline_module.krea2_loading,
         "load_text_encoder",
         lambda *args: calls.append(args) or sentinel,
     )
@@ -271,7 +271,7 @@ def test_dit_publishes_only_after_all_loras_and_retries_cleanly(monkeypatch):
             return lora_update(2.0)
         return lora_update(1.0)
 
-    monkeypatch.setattr(pipeline_module.loaders, "load_dit", load_dit)
+    monkeypatch.setattr(pipeline_module.krea2_loading, "load_dit", load_dit)
     monkeypatch.setattr(
         pipeline_module.loaders,
         "require_model",
@@ -319,13 +319,13 @@ def test_runtime_adapter_gates_retry_after_partial_dit_load(monkeypatch):
         models.append(model)
         return model
 
-    def finalize(_dit):
+    def finalize(_dit, *, label):
         nonlocal finalize_calls
         finalize_calls += 1
         if finalize_calls == 1:
             raise RuntimeError("finalization failed")
 
-    monkeypatch.setattr(pipeline_module.loaders, "load_dit", load_dit)
+    monkeypatch.setattr(pipeline_module.krea2_loading, "load_dit", load_dit)
     monkeypatch.setattr(
         pipeline_module.loaders,
         "require_model",
@@ -374,7 +374,7 @@ def test_dit_rejects_zero_weight_lora_without_caching(monkeypatch):
         models.append(model)
         return model
 
-    monkeypatch.setattr(pipeline_module.loaders, "load_dit", load_dit)
+    monkeypatch.setattr(pipeline_module.krea2_loading, "load_dit", load_dit)
     monkeypatch.setattr(
         pipeline_module.loaders,
         "require_model",
