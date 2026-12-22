@@ -566,12 +566,14 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "先选一套放大方案，需要时再微调下面的参数。",
   "Two-stage style transfer": "两步转绘",
   "Base render steps": "基础图步数",
-  "MOSS-Image-SFT: 50 steps, CFG 3, Euler, shift 5.":
-    "MOSS-Image-SFT：50 步，CFG 3，Euler，偏移 5。",
-  "Moody MOSS V2: 25 steps, CFG 3, Euler, beta schedule, 3 MP.":
-    "Moody MOSS V2：25 步，CFG 3，Euler，beta 调度，3 MP。",
   "MOSS DMD: 8 steps, no CFG, Euler, shift 5.":
     "MOSS DMD：8 步，无 CFG，Euler，偏移 5。",
+  "Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).":
+    "Ideogram 4.6 dev：12 步，logit-normal 调度，无需 CFG（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。",
+  "Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).":
+    "Qwen Image 2.1：25 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
+  "Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).":
+    "Z-Image Turbo：9 步，Euler，无 CFG（CFG 1）。",
   "Content to avoid": "要避开的内容",
   "Negative guidance strength": "避开程度",
   "Steps using negative guidance": "前几步生效",

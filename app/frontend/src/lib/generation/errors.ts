@@ -17,10 +17,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "此工作流使用固定的 CFG。",
   "Style Reference uses the Standard workflow.":
     "风格参考使用标准工作流。",
-  "MOSS DMD requires 8 steps and CFG 1, without negative prompts.":
-    "MOSS DMD 要求 8 步、CFG 1，且不使用负面提示词。",
-  "MOSS-Image-SFT dimensions must be multiples of 16.":
-    "MOSS-Image-SFT 的图像尺寸必须是 16 的倍数。",
   "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.":
     "模型直接放大不能与分块重绘、SeedVR2 或混合同时启用。",
   "DLSS 5 needs at least 33 pixels on each input side.":
