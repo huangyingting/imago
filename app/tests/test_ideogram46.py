@@ -1041,6 +1041,20 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     ).apply_recipe(base_cfg, "a red barn", validate_model=True)
     assert resolved_cfg.magic_prompt is True
 
+    # Real RuntimeEnvironment must work with model_config and memory_reservation
+    from imago.backends.configuration import RuntimeEnvironment
+    from imago.backends.ideogram46 import Ideogram46Backend, model_config
+    from imago.planning import resolve_execution_plan
+
+    env = RuntimeEnvironment.from_config(resolved_cfg)
+    plan = resolve_execution_plan(resolved_cfg)
+    models = model_config(env, plan)
+    assert models.magic_prompt_lora == lora_file
+    assert models.fp8_backend == "auto"
+    assert models.int8_backend == "auto"
+    cpu_env = RuntimeEnvironment(model_root=env.model_root, device="cpu")
+    assert Ideogram46Backend().memory_reservation(cpu_env, resolved_cfg, plan) is None
+
     # prepare_render runs Magic Prompt expansion and records rendered_prompt on session
     cfg = _tiny_config()
     encoded_prompts: list[str] = []

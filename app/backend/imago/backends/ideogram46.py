@@ -295,8 +295,6 @@ def model_config(
             for stat in (path.stat(),)
         ),
         acceleration_mode=foundation.acceleration_mode,
-        fp8_backend=environment.fp8_backend,
-        int8_backend=environment.int8_backend,
     )
 
 
