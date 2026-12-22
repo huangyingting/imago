@@ -27,7 +27,7 @@ from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
-from .render_planning import CompiledRender, reference_roles
+from .render_planning import CompiledRender, single_pass
 
 
 if TYPE_CHECKING:
@@ -129,27 +129,7 @@ def prepare_reference_image(
 
 
 def compile_render(cfg: WorkflowConfig) -> CompiledRender:
-    from ..planning import DenoisePhase, DenoiseProgram, GuidancePlan
-
-    roles = reference_roles(cfg)
-    conditioning = "edit" if roles else "text"
-    guidance = GuidancePlan("cfg" if cfg.cfg != 1 else "none", float(cfg.cfg))
-    return CompiledRender(
-        strategy="single-pass",
-        conditioning=conditioning,
-        roles=roles,
-        denoise=DenoiseProgram(
-            "qwen-image-2.1",
-            1,
-            cfg.sampler_name,
-            cfg.scheduler,
-            cfg.steps,
-            float(cfg.cfg),
-            (DenoisePhase(0, cfg.steps),),
-            guidance=guidance,
-        ),
-        static_adapters=(),
-    )
+    return single_pass(cfg, "qwen-image-2.1", cfg_scale=float(cfg.cfg))
 
 
 def _detect_dit_config(state_dict: dict[str, Tensor]) -> dict[str, Any]:

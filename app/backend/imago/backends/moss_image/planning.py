@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from ...bundles import template_bundle
 from ..moss_image_contract import moss_profile
-from ..render_planning import CompiledRender
+from ..render_planning import CompiledRender, single_pass
 
 if TYPE_CHECKING:
     from ...workflow import WorkflowConfig
@@ -21,7 +21,7 @@ def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
 
 
 def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
-    from ...planning import AdapterPlan, DenoisePhase, DenoiseProgram, GuidancePlan
+    from ...planning import AdapterPlan
 
     validate_settings(cfg, dmd=dmd)
     adapters: list[AdapterPlan] = []
@@ -52,23 +52,10 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
                         lifecycle="runtime-unmerged",
                     )
                 )
-    sampler = "euler" if dmd else cfg.sampler_name
-    scheduler = "moss" if dmd else cfg.scheduler
-    return CompiledRender(
-        strategy="single-pass",
-        conditioning="text",
-        roles=(),
-        denoise=DenoiseProgram(
-            "moss-image-dmd-8" if dmd else profile.program_id,
-            1,
-            sampler,
-            scheduler,
-            cfg.steps,
-            cfg.cfg,
-            (DenoisePhase(0, cfg.steps),),
-            guidance=GuidancePlan("none" if cfg.cfg == 1 else "cfg", cfg.cfg),
-        ),
-        static_adapters=tuple(adapters),
+    return single_pass(
+        cfg, "moss-image-dmd-8" if dmd else profile.program_id,
+        sampler="euler" if dmd else None, scheduler="moss" if dmd else None,
+        adapters=tuple(adapters),
     )
 
 

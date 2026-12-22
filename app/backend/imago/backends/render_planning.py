@@ -58,17 +58,34 @@ def selected_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
     return tuple(result)
 
 
-def compile_standard_render(cfg: SupportsPlanning) -> CompiledRender:
-    """An explicit text-only compiler for backends with configured sampling."""
+def single_pass(
+    cfg: SupportsPlanning,
+    program_id: str,
+    *,
+    cfg_scale: float | None = None,
+    sampler: str | None = None,
+    scheduler: str | None = None,
+    adapters: tuple[AdapterPlan, ...] = (),
+) -> CompiledRender:
+    """One denoise program over every step: edit conditioning when the
+    request has references, else text; CFG guidance whenever the scale is
+    not 1. ``cfg_scale``, ``sampler`` and ``scheduler`` default to the
+    request's."""
     from ..planning import DenoisePhase, DenoiseProgram, GuidancePlan
 
     roles = reference_roles(cfg)
+    scale = cfg.cfg if cfg_scale is None else cfg_scale
     return CompiledRender(
         "single-pass", "edit" if roles else "text", roles,
         DenoiseProgram(
-            "configured", 1, cfg.sampler_name, cfg.scheduler, cfg.steps, cfg.cfg,
+            program_id, 1, sampler or cfg.sampler_name, scheduler or cfg.scheduler, cfg.steps, scale,
             (DenoisePhase(0, cfg.steps),),
-            guidance=GuidancePlan("cfg" if cfg.cfg != 1 else "none", cfg.cfg),
+            guidance=GuidancePlan("cfg" if scale != 1 else "none", scale),
         ),
-        selected_adapters(cfg),
+        adapters,
     )
+
+
+def compile_standard_render(cfg: SupportsPlanning) -> CompiledRender:
+    """An explicit text-only compiler for backends with configured sampling."""
+    return single_pass(cfg, "configured", adapters=selected_adapters(cfg))
