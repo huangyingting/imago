@@ -475,10 +475,6 @@ export const api = {
     ));
   },
 
-  models(signal?: AbortSignal): Promise<{ root: string; models: import("../types/api").ModelCatalogEntry[] }> {
-    return requestJson("/v1/models", { signal });
-  },
-
   capabilities(signal?: AbortSignal): Promise<{ schema: number; models: Record<string, import("../types/api").ModelBackend>; stages: Record<string, unknown> }> {
     return requestJson("/v1/capabilities", { signal });
   },

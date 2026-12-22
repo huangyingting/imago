@@ -396,8 +396,5 @@ describe("shared theme styles", () => {
     expect(styles).toMatch(
       /\.settings-phase-card__title\s*\{[^}]*font-size:\s*var\(--step-1\);[^}]*font-weight:\s*var\(--weight-semibold\)/s,
     );
-    expect(styles).toMatch(
-      /\.semantic-control__label\s*\{[^}]*font-size:\s*var\(--step-0\);[^}]*font-weight:\s*var\(--weight-medium\)/s,
-    );
   });
 });

@@ -23,11 +23,6 @@ export function referenceModeForTask(
   return backend?.reference_modes?.find((mode) => mode.task === task);
 }
 
-/** The modes a model offers for ``task``. */
-export function referenceModesForTask(backend: ModelBackend | undefined, task: string): ReferenceMode[] {
-  return backend?.reference_modes?.filter((mode) => mode.task === task) ?? [];
-}
-
 /** The role a panel's first image fills: the mode's first required image. */
 export function primaryRole(mode: ReferenceMode): ReferenceRole {
   return mode.roles.find((role) => role.min >= 1 && !role.mask) ?? mode.roles[0];

@@ -41,8 +41,6 @@ export const MAX_LORA_STRENGTH = 10;
 export interface BackendCapabilities {
   /** The model offers workflows beyond "standard". */
   hasWorkflows: boolean;
-  /** A distilled protocol: one fixed step count and no CFG. */
-  fixedProtocol: boolean;
   supportsRefine: boolean;
   supportsLoras: boolean;
   supportsCfg: boolean;
@@ -63,7 +61,6 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
   if (!backend) {
     return {
       hasWorkflows: false,
-      fixedProtocol: false,
       supportsRefine: true,
       supportsLoras: true,
       supportsCfg: true,
@@ -76,7 +73,6 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
   }
   return {
     hasWorkflows: backend.workflows.length > 1,
-    fixedProtocol: isFixedProtocol(backend),
     supportsRefine: backend.tasks.includes("refine"),
     supportsLoras: backend.features.includes("loras"),
     supportsCfg: backend.guidance_modes.includes("cfg"),
