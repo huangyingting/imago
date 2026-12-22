@@ -31,8 +31,8 @@ baselines.
 ## 2. Backend & compiler practices (`accel.py`)
 
 ### 2.1 Zero-cost global CUDA flags (`accel.tune_backends()`)
-- Enable `torch.backends.cudnn.benchmark = True` so cuDNN selects the fastest
-  convolution algorithm for repeated VAE, upscaler, and restoration shapes.
+- Keep `torch.backends.cudnn.benchmark = False`: the same seed must render the
+  same image after a restart (see the rejected benchmark search below).
 - Enable `torch.backends.cuda.matmul.allow_tf32 = True` and
   `torch.backends.cudnn.allow_tf32 = True` to accelerate FP32 projections and
   embeddings on Ampere/Hopper without changing BF16/FP16 paths.
@@ -245,6 +245,7 @@ baselines.
 | **MOSS Batched CFG (`batch=2` + `attn_mask`)** | `425 ms → 635 ms` (**0.67× slower**) + `12.6%` numerical drift | Passing a boolean `attn_mask` to pad unequal positive/negative text lengths forces SDPA off the fast unmasked FlashAttention kernel. Two unmasked `batch=1` calls are strictly faster and exact. |
 | **Two-pass MOSS 4 MP base sampling** | Softer detail, slower than 2 MP + SeedVR2 | Coarse-to-fine latent upscaling blurs fine skin pores and fabrics compared to 2.0 MP native + `SeedVR2 + Blend`. |
 | **8-step MOSS DMD at `strength=1.0`** | Fast (~3 s) but blurry and flat | Full distillation strength discards fine textures; semi-distilled `12 steps @ 0.50` retains sharp realism. |
+| **`cudnn.benchmark = True`** | No measurable gain on H100 (base renders of all five model families and SeedVR2 + blend within ±0.5%), but Ideogram 4.6 renders of one seed differed across processes (mean 0.002, max 0.57) | The search times convolution algorithms per process and may pick different ones each start; compiled sampling amplifies the numeric difference. With the heuristic choice, renders are bit-identical across processes. |
 | **SM80 `int8_attention` on H100 (SM90)** | Slower than native BF16 SDPA | Tuned specifically for Ampere/Ada; Hopper cuDNN WGMMA BF16 SDPA wins in both latency and precision. |
 | **Whole-block `torch.compile` of the SeedVR2 DiT** | >30 min of CPU-side retracing with the GPU idle; never finished | Blocks call the RoPE `lru_cache` (`get_axial_freqs`) and mutate a Python `Cache`, so Dynamo retraces endlessly. Compiling only the tensor submodules (`mlp`, norms) works but saves just `0.11 s` (`0.5%`) for ~`4 s` of cold compile — not worth it. |
 | **`comfy_kitchen.adaln` inside compiled Qwen-Image-2.1 blocks** | A100: `0.167 ms → 0.240 ms` (**1.44× slower**) | Opaque custom-op barrier prevents Inductor from fusing `LayerNorm * (1 + s)` and forces a `zeros_like` shift allocation; compiled eager `LayerNorm * (1 + s)` is strictly faster. |
@@ -283,7 +284,6 @@ baselines.
 | SeedVR2 4K (`ema_7b_fp16` + `ema_vae_fp16`) | `2048² → 4096²` | **`8.84 s`** (was `13.62 s`) | **1.54× (−35.1%)**, **−7.79 GiB** peak VRAM (`33.95 → 26.16 GiB`), `PSNR 53.34 dB / ΔE 0.24` (`vae_encode 1.47 s`, `dit 4.36 s`, `vae_decode 2.83 s`) |
 | Krea 2 INT8 ConvRot (Moody V8) | `1024 × 1280`, 24 steps | `10.89 s` | Compiled blocks + `int8_attention` + fused SwiGLU |
 | Krea 2 INT8 ConvRot (Moody V8) | `2048 × 2048`, 8 steps | `17.24 s` | Peak `29.0 GiB` |
-| MOSS-Image INT8 ConvRot (PornMaster V2) | `1024 × 1024`, 25 steps | `9.43 s` | CFG 2.5 ER-SDE, compiled blocks + `int8_attention` |
 | Qwen-Image-2.1 Turbo INT8 | `1024 × 1024`, 15 steps | `3.54 s` | Compiled `_forward_cached_impl` + dynamic INT8 + `int8_attention` |
 | Qwen-Image-2.1 Standard BF16 | `1024 × 1024`, 15 steps | `5.22 s` | Compiled `_forward_cached_impl` + `PrefixKVCache` |
 

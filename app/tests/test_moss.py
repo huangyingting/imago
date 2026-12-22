@@ -20,7 +20,7 @@ from imago.validation import validate_models, validate_settings
 MODEL_NAME = "moss_image_sft"
 DMD_NAME = "moss_image_sft_dmd"
 MOODY_V2_NAME = "moss_image/moss-moody-mix__v4.1-fp8.safetensors"
-PORNMASTER_V2_NAME = "moss_image/moss-pornmaster__v2-int8_convrot.safetensors"
+SINGLE_FILE_INT8_NAME = "moss_image/moss-finetune__v1-int8_convrot.safetensors"
 
 
 def install_shared_bundle(root, bundle_id):
@@ -596,14 +596,14 @@ def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle)
         ({"width": 824}, "multiples of 16"),
     ],
 )
-def test_pornmaster_v2_rejects_incompatible_sampling(
+def test_single_file_int8_moss_rejects_incompatible_sampling(
     shared_bundle, updates, message,
 ):
-    path = shared_bundle.parents[1] / PORNMASTER_V2_NAME
+    path = shared_bundle.parents[1] / SINGLE_FILE_INT8_NAME
     single_file_checkpoint(path, quantized=True, shared=True)
     cfg = moss_config(
         model_root=str(shared_bundle.parents[2]),
-        dit_model_name=PORNMASTER_V2_NAME,
+        dit_model_name=SINGLE_FILE_INT8_NAME,
         steps=25,
         cfg=2.5,
         sampler_name="er_sde",
@@ -615,7 +615,7 @@ def test_pornmaster_v2_rejects_incompatible_sampling(
         resolve_execution_plan(replace(cfg, **updates))
 
 
-def test_pornmaster_v2_uses_simple_sigmas_er_sde_and_early_negative_skip(shared_bundle, monkeypatch):
+def test_moss_er_sde_uses_simple_sigmas_and_early_negative_skip(shared_bundle, monkeypatch):
     from imago import sampling
 
     cfg = moss_config(model_root=str(shared_bundle.parents[2]))

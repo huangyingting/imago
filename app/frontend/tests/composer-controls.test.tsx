@@ -724,9 +724,9 @@ describe("Composer model selection", () => {
     harness.unmount();
   });
 
-  it("applies the PornMaster V2 Easy T2I sampling and 1 MP framing profile", async () => {
+  it("applies a MOSS checkpoint's own sampling and 1 MP framing profile", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
-    const model = "PornMaster_Moss_MIX_V2_int8_convrot.safetensors";
+    const model = "MOSS_Finetune_V1_int8_convrot.safetensors";
     const harness = await mount({
       ...DEFAULTS,
       options: {
@@ -736,7 +736,7 @@ describe("Composer model selection", () => {
           [model]: {
             ...backendLike(MOSS_MODEL),
             composer: { ...backendLike(MOSS_MODEL).composer!, fixed_steps: 25 },
-            sampling_profile: "pornmaster-v2",
+            sampling_profile: "finetune",
             default_steps: 25,
             default_cfg: 2.5,
             default_sampler: "er_sde",

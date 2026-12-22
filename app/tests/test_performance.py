@@ -10,7 +10,7 @@ import torch
 
 from imago import batch, cli, http_api, jobs, performance, workflow
 from imago.backends.krea2 import Krea2Backend
-from imago.pipeline import Krea2Models
+from imago.backends.krea2_pipeline import Krea2Models
 from imago.components import ComponentCache
 from imago.residency import HostTier, ResidencyManager
 

@@ -544,6 +544,12 @@ def component_sha256(model: str, role: str, name: str | None) -> str | None:
     return None
 
 
+def default_loras(model: str | None) -> tuple[tuple[str, float], ...]:
+    """The LoRAs ``model``'s declared bundle applies by default; none for any
+    other model."""
+    return next((bundle.loras for bundle in declared_bundles() if bundle.model == model), ())
+
+
 def bundle_id_for_model(model: str | None) -> str | None:
     if model is None:
         return None

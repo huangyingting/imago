@@ -21,7 +21,6 @@ MODELS = {
     "krea2/krea2-moody-mix__v7.0-bf16.safetensors": "krea2",
     "moss_image_sft": "moss_image",
     "moss_image/moss-moody-mix__v7.2-fp8.safetensors": "moss_image",
-    "moss_image/moss-pornmaster__v2-int8_convrot.safetensors": "moss_image",
     "moss_image_sft_dmd": "moss_image_dmd",
     "qwen_image/qwen-image-2.1__bf16.safetensors": "qwen_image",
     "z_image/z-image-turbo__bf16.safetensors": "z_image",

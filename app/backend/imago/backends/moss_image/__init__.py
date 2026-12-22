@@ -658,7 +658,7 @@ class MossRuntime(ComponentRuntime):
             # Run full ER-SDE steps without solver-space linear extrapolation:
             # ER-SDE is a 3rd-order stochastic solver whose 2nd/3rd finite
             # differences overshoot on extrapolated denoised estimates and
-            # distort fine anatomy (e.g. PornMaster MOSS V2).
+            # distort fine anatomy.
             noise = sampling.sample(
                 velocity, noise, torch.zeros_like(noise), sigmas, sampler,
                 model_sampling, seed=seed,

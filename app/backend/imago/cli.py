@@ -38,6 +38,7 @@ from . import (
 from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .backends.base import import_model_libraries
 from .backends.registry import registered_descriptors
+from .bundles import default_loras
 from .config import (
     apply_pipeline_profile,
     config_options,
@@ -1209,7 +1210,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         raise SystemExit(str(exc)) from exc
     parsed_loras = _parse_lora_config(args.loras)
     if parsed_loras is None:
-        loras = list(defaults.loras)
+        # Without configured LoRAs, the selected model's bundle defaults apply.
+        loras = list(default_loras(args.dit_model_name))
         lora_trigger_buckets = defaults.lora_trigger_buckets
     else:
         loras, lora_trigger_buckets = parsed_loras

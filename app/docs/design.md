@@ -376,7 +376,7 @@ software stack, kernels, and compatible hardware.
 - Compile repeated transformer blocks instead of entire shape-variable
   workflows.
 - Reuse the systemd-managed Inductor cache across process restarts.
-- Enable cuDNN benchmarking for repeated convolution shapes.
+- Keep cuDNN's heuristic algorithm choice so a seed renders identically across restarts.
 - Use tiled operations where full-frame memory would be unsafe.
 - Synchronize CUDA around measured stages so timings represent completed GPU
   work.

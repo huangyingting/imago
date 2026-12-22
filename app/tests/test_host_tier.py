@@ -10,7 +10,7 @@ from pathlib import Path
 from imago import residency
 from imago.backends.z_image import ZImageModels, ZImageRuntime
 from imago.components import ComponentCache
-from imago.pipeline import Krea2Models, Krea2Pipeline
+from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
 from imago.residency import HostTier, ResidencyManager
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")

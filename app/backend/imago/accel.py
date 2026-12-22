@@ -41,10 +41,10 @@ def tune_backends() -> None:
     if _TUNED or not torch.cuda.is_available():
         return
     _TUNED = True
-    # Picks the best convolution algorithm per input shape.  Every stage here
-    # runs many convolutions at a handful of repeated shapes, so the one-off
-    # search pays for itself immediately.
-    torch.backends.cudnn.benchmark = True
+    # cuDNN's benchmark search times algorithms per process and can pick a
+    # different one each start, so the same seed rendered differently across
+    # restarts; its heuristic choice is reproducible and measured no slower.
+    torch.backends.cudnn.benchmark = False
     # Ampere+ (A100/H100) accelerates FP32 matmuls (e.g. projections/embeddings)
     # via TF32 tensor cores with zero effect on BF16/FP16 inference paths.
     torch.backends.cuda.matmul.allow_tf32 = True

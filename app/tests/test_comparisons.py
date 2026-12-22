@@ -2349,9 +2349,26 @@ def test_suite_configurations_on_other_backends_render_their_own_presets(tmp_pat
         "sampler": "euler", "scheduler": "beta", "cfg": descriptor_for("krea2").sampling_preset("krea2/base.safetensors")["cfg"],
     }
     moss_preset = descriptor_for("moss_image").sampling_preset("moss_image_sft")
-    assert (moss["params"]["sampler"], moss["params"]["scheduler"], moss["params"]["cfg"]) == (
-        "euler", "beta", moss_preset["cfg"],
+    # Unfixed steps follow each model's own preset.
+    assert (moss["params"]["sampler"], moss["params"]["scheduler"], moss["params"]["cfg"], moss["params"]["steps"]) == (
+        "euler", "beta", moss_preset["cfg"], moss_preset["steps"],
     )
+    assert krea["params"]["steps"] == descriptor_for("krea2").sampling_preset("krea2/base.safetensors")["steps"]
     # Ideogram takes neither, so it renders its whole published preset.
     ideogram_preset = descriptor_for("ideogram46").sampling_preset("ideogram46/ideogram_4.6_bf16.safetensors")
     assert {key: ideogram["params"][key] for key in ideogram_preset} == ideogram_preset
+
+    _plan, fixed = plan_comparison(
+        {
+            "kind": "suite",
+            "configurations": [{"model": "krea2/base.safetensors"}, {"model": "moss_image_sft"}],
+            "template_id": "template.visual-content@1",
+            "protocol": "quick",
+            "sampler": "euler",
+            "scheduler": "beta",
+            "steps": 14,
+        },
+        cfg,
+    )
+    # Requested steps apply to every model that takes the sampling.
+    assert [request["params"]["steps"] for request in fixed[:2]] == [14, 14]

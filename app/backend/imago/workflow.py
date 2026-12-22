@@ -26,6 +26,7 @@ from . import (
     blend,
     color_match,
     dlss5,
+    depth_estimation,
     final_cleanup,
     image_description,
     image_ops,
@@ -125,14 +126,10 @@ def assemble_effective_prompt(
     return effective
 
 
-def _default_bundle():
+def _default_component(role: str) -> str:
     from .bundles import default_bundle
 
-    return default_bundle()
-
-
-def _default_component(role: str) -> str:
-    bundle = _default_bundle()
+    bundle = default_bundle()
     return bundle.model if role == "dit" else bundle.component(role).name
 
 
@@ -171,7 +168,9 @@ class WorkflowConfig:
     decode_vae_name: str | None = None
     vae_degrid: bool = True
     magic_prompt: bool = False
-    loras: list[tuple[str, float]] = field(default_factory=lambda: list(_default_bundle().loras))
+    # A model's default LoRAs are its bundle's (bundles.default_loras), applied
+    # by the profile or config that selects it, never to another model.
+    loras: list[tuple[str, float]] = field(default_factory=list)
     lora_trigger_buckets: tuple[LoraTriggerBucket, ...] = ()
     upscale_model_name: str = "4x-UltraSharpV2_Lite.pth"
     blend_upscale_model_name: str = "4x-UltraSharpV2_Lite.pth"
@@ -875,7 +874,7 @@ def _job_stages(cfg: WorkflowConfig, plan: ExecutionPlan) -> list[tuple[str, fro
     foundation = plan.render.foundation.backend_id
     render = {foundation}
     if cfg.visual_relay_mode != "off" or plan.render.strategy == "structure-control":
-        render.add(visual_relay.DEPTH_OWNER)
+        render.add(depth_estimation.DEPTH_OWNER)
     if cfg.anatomy_review:
         render.update(d.backend_id for d in registered_descriptors() if d.vision_language)
     finishing = {
@@ -963,7 +962,7 @@ def _release_cached_models() -> None:
     from .seedvr2 import release_upscaler
 
     release_upscaler()
-    visual_relay.release_depth_model()
+    depth_estimation.release_depth_model()
     dlss5.release_model()
     gc.collect()
     torch.cuda.empty_cache()

@@ -1,6 +1,6 @@
 """LoRA and LoKR loading for compute-dtype, FP8, and INT8 inference weights.
 
-Krea 2 LoRAs use native keys
+LoRAs use native keys
 (``diffusion_model.<module>.lora_A/lora_B.weight``), official diffusers module
 names (``transformer.<module>.lora_A/lora_B.weight``), or Kohya
 ``lora_unet_<module_with_underscores>`` keys. All layouts are normalized to the

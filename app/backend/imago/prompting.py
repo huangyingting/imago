@@ -1,4 +1,4 @@
-"""Official Krea 2 prompt-expansion instructions."""
+"""Prompt-expansion instructions, from the official Krea 2 expansion prompt."""
 
 EXPANSION_SYSTEM_PROMPT = """You are an expert prompt engineer for text-to-image models. Your task is to expand the user's prompt into a highly effective image-generation prompt.
 

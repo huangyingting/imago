@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from safetensors import safe_open
 
-from .. import visual_relay
+from .. import depth_estimation
 from ..validation import _required_model
 from .krea2_contract import bundled_asset
 
@@ -117,7 +117,7 @@ def validate_visual_relay_models(cfg: WorkflowConfig) -> None:
         bundled_asset("depth_control"),
         "visual relay depth ControlNet-LoRA",
     )
-    visual_relay.validate_depth_model(
+    depth_estimation.validate_depth_model(
         cfg.model_root,
         bundled_asset("depth_estimator"),
     )
@@ -153,7 +153,7 @@ def validate_structure_control_models(cfg: WorkflowConfig) -> None:
         bundled_asset("depth_control"),
         "structure depth ControlNet-LoRA",
     )
-    visual_relay.validate_depth_model(
+    depth_estimation.validate_depth_model(
         cfg.model_root,
         bundled_asset("depth_estimator"),
     )

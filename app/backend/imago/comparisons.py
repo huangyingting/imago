@@ -997,7 +997,9 @@ def _resolve_comparison_sampling(kind: Any, profile: Any, sweep_target: Any, val
         # One image per case, whatever the service's batch size.
         "batch_size": 1,
         "workflow": "standard",
-        "steps": steps,
+        # Steps the request or the LoRA's evaluation contract fixes; otherwise
+        # every model renders its own preset count.
+        **({"steps": steps} if "steps" in value or "steps" in sampling_contract else {}),
         "negative_prompt": "",
         "negative_guidance_strength": 0,
         "negative_guidance_steps": 5,
@@ -1573,8 +1575,9 @@ def _sweep_prompt(
 
 
 def _model_sampling(model_root: str, model: str, sampler: str, scheduler: str, steps: Any) -> dict[str, Any]:
-    """The comparison's sampler, scheduler and steps where ``model``'s backend
-    takes them, with the model's own CFG; otherwise the model's own preset."""
+    """The comparison's sampler and scheduler (and any fixed steps) where
+    ``model``'s backend takes them, with the model's own CFG and step count
+    otherwise; a model that takes neither renders its own preset."""
     from .backends.registry import descriptor_for
     from .bundles import backend_for_model
 
@@ -1582,7 +1585,7 @@ def _model_sampling(model_root: str, model: str, sampler: str, scheduler: str, s
     preset = descriptor.sampling_preset(model)
     if not descriptor.accepts_sampling(sampler, scheduler):
         return preset
-    return {**preset, "sampler": sampler, "scheduler": scheduler, "steps": steps}
+    return {**preset, "sampler": sampler, "scheduler": scheduler, **({"steps": steps} if steps is not None else {})}
 
 
 def _plan_comparison_cases(
@@ -1796,7 +1799,7 @@ def _plan_comparison_cases(
                     "params": {
                         **common_params,
                         **_model_sampling(
-                            model_root, spec["model"], case_sampler, case_scheduler, common_params["steps"],
+                            model_root, spec["model"], case_sampler, case_scheduler, common_params.get("steps"),
                         ),
                         "seed": seed,
                         "model": spec["model"],
