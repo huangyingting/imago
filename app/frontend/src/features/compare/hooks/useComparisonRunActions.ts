@@ -38,8 +38,8 @@ export interface UseComparisonRunActionsInputs {
   loadError: string | null;
   loadIndex: (signal?: AbortSignal) => Promise<ComparisonsResponse>;
   locale: Locale;
-  maxConfigurations: number;
-  maxSuiteSeedBatches: number;
+  maxConfigurations: number | undefined;
+  maxSuiteSeedBatches: number | undefined;
   onNotify: (input: NotificationInput) => void;
   options: ComparisonOptions | null;
   overrideSampling: boolean;
@@ -81,7 +81,7 @@ export interface UseComparisonRunActionsInputs {
   steps: number;
   strictAttribution: boolean;
   suiteConfigurationCount: number;
-  suiteSeedBatches: 2 | 1 | 3 | 4;
+  suiteSeedBatches: number;
   sweepBatches: number;
   sweepEnd: number;
   sweepMode: ComparisonSweepMode;
@@ -467,7 +467,9 @@ export function useComparisonRunActions({
       kind === "suite"
         ? (
           configurationsDiffer
+          && maxConfigurations !== undefined
           && suiteConfigurationCount <= maxConfigurations
+          && maxSuiteSeedBatches !== undefined
           && suiteSeedBatches <= maxSuiteSeedBatches
           && (!strictAttribution || suiteConfigurationCount >= 2)
           && (

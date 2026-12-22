@@ -174,7 +174,7 @@ function CompareViewComponent({
   const [triggerStrength, setTriggerStrength] = useState(1);
   const [triggerWord, setTriggerWord] = useState("");
   const [sweepBatches, setSweepBatches] = useState(1);
-  const [suiteSeedBatches, setSuiteSeedBatches] = useState<1 | 2 | 3 | 4>(1);
+  const [suiteSeedBatches, setSuiteSeedBatches] = useState<number>(1);
   const [strictAttribution, setStrictAttribution] = useState(false);
   const [protocol, setProtocol] = useState<ComparisonSuite>("quick");
   const [samplingProfile, setSamplingProfile] =
@@ -202,14 +202,9 @@ function CompareViewComponent({
     }
   }, [baseRobustness, samplingProfile]);
   const [sensitiveOptIn, setSensitiveOptIn] = useState(false);
-  const maxSuiteSeedBatches = Math.min(
-    4,
-    Math.max(1, options?.limits.max_suite_seed_batches ?? 4),
-  );
-  const maxConfigurations = Math.min(
-    8,
-    Math.max(1, options?.limits.max_configurations ?? 2),
-  );
+  // The service's bounds; nothing is clamped until it answers.
+  const maxSuiteSeedBatches = options?.limits.max_suite_seed_batches;
+  const maxConfigurations = options?.limits.max_configurations;
   const suiteConfigurationCount =
     1
     + (includeTargetConfiguration ? 1 : 0)
@@ -380,6 +375,7 @@ function CompareViewComponent({
   }, [options]);
 
   useEffect(() => {
+      if (maxConfigurations === undefined) return;
       if (maxConfigurations === 1) {
         setIncludeTargetConfiguration(false);
         setAdditionalConfigurations([]);
@@ -414,9 +410,11 @@ function CompareViewComponent({
     const start = sweepTarget.recommended_min_strength;
     const end = sweepTarget.recommended_max_strength;
     const baseStep = sweepTarget.strength_step;
-    const maxStrengths = options?.limits.max_sweep_strengths ?? 12;
+    const maxStrengths = options?.limits.max_sweep_strengths;
     const baseCount = Math.floor((end - start) / baseStep + 1e-9) + 1;
-    const stride = Math.max(1, Math.ceil(baseCount / maxStrengths));
+    const stride = maxStrengths === undefined
+      ? 1
+      : Math.max(1, Math.ceil(baseCount / maxStrengths));
     setSweepStart(start);
     setSweepEnd(end);
     setSweepStep(Number((baseStep * stride).toFixed(6)));

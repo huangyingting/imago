@@ -3712,15 +3712,28 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         ("fidelity", False, []),
     ]
     assert "types" not in options["structure_control"]
-    from imago import prompt_styles, visual_relay
-    assert options["limits"] == {
+    from imago import dlss5, prompt_styles, validation, visual_relay
+    limits = options["limits"]
+    assert limits == http_api.composer_limits()
+    assert {key: value for key, value in limits.items() if key.startswith("max_")} == {
         "max_prompt_length": MAX_PROMPT_LENGTH,
         "max_prompt_prefix_length": prompt_styles.MAX_PROMPT_PREFIX_LENGTH,
         "max_steps": MAX_SAMPLING_STEPS,
         "max_loras": jobs_module.MAX_JOB_LORAS,
         "max_lora_strength": jobs_module.MAX_JOB_LORA_STRENGTH,
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
+        "max_output_subdir_length": jobs_module.MAX_JOB_SUBDIR_CHARS,
     }
+    # Stage bounds are the ones validation enforces.
+    low, high = validation.MODEL_UPSCALE_RESOLUTION_RANGE
+    assert limits["enhancement"]["model_upscale"]["resolution"] == {"min": low, "max": high}
+    assert limits["reference_resolution"] == {
+        "min": 0,
+        "max": validation.MAX_REFERENCE_RESOLUTION,
+        "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,
+    }
+    assert limits["enhancement"]["dlss5"]["seed"] == {"min": 0, "max": dlss5.MAX_SEED}
+    assert limits["min_dlss5_input_side"] == dlss5.MIN_INPUT_SIDE
     relay_modes = options["visual_relay_modes"]
     assert [mode["id"] for mode in relay_modes] == [
         "off",

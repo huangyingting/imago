@@ -181,8 +181,8 @@ export function UpscaleSettings({
             <input
               id="model-upscale-resolution"
               type="number"
-              min="64"
-              max="4096"
+              min={options?.limits.enhancement.model_upscale.resolution.min}
+              max={options?.limits.enhancement.model_upscale.resolution.max}
               step="1"
               value={values.modelUpscaleResolution}
               onChange={(event) =>

@@ -1,8 +1,88 @@
 {
+  "enhancement": {
+    "blend": {
+      "factor": {
+        "max": 1.0,
+        "min": 0.0
+      }
+    },
+    "color_match": {
+      "strength": {
+        "max": 1.0,
+        "min": 0.0
+      }
+    },
+    "dlss5": {
+      "intensity": {
+        "max": 2.0,
+        "min": 0.0
+      },
+      "seed": {
+        "max": 4294967295,
+        "min": 0
+      },
+      "skin": {
+        "max": 2.0,
+        "min": -1.0
+      },
+      "structure": {
+        "max": 2.0,
+        "min": 0.0
+      },
+      "style": {
+        "max": 2,
+        "min": 0
+      },
+      "tone": {
+        "max": 2.0,
+        "min": 0.0
+      }
+    },
+    "model_upscale": {
+      "resolution": {
+        "max": 4096,
+        "min": 64
+      }
+    },
+    "seedvr2": {
+      "seed": {
+        "max": 4294967295,
+        "min": 0
+      }
+    },
+    "tiled_redraw": {
+      "cfg": {
+        "min": 1.0
+      },
+      "denoise": {
+        "max": 1.0,
+        "min": 0.0
+      }
+    }
+  },
+  "final_cleanup_strength": {
+    "max": 1.0,
+    "min": 0.0
+  },
   "max_lora_strength": 10.0,
   "max_loras": 16,
+  "max_output_subdir_length": 1024,
   "max_prompt_length": 32768,
   "max_prompt_prefix_length": 2048,
   "max_steps": 100,
-  "max_visual_relay_prefix_length": 4096
+  "max_visual_relay_prefix_length": 4096,
+  "min_dlss5_input_side": 33,
+  "negative_guidance_strength": {
+    "max": 1.0,
+    "min": 0.0
+  },
+  "reference_resolution": {
+    "max": 4096,
+    "min": 0,
+    "multiple": 32
+  },
+  "restoration_strength": {
+    "max": 1.0,
+    "min": 0.0
+  }
 }

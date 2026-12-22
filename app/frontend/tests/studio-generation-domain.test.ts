@@ -10,7 +10,13 @@ import {
   validateGenerationForm,
   type GenerationFormValues,
 } from "../src/lib/generation";
-import { DEFAULT_ENHANCEMENT_FORM, KREA2_MODEL, QWEN_MODEL, backendFor } from "./backendFixtures";
+import {
+  COMPOSER_LIMITS,
+  DEFAULT_ENHANCEMENT_FORM,
+  KREA2_MODEL,
+  QWEN_MODEL,
+  backendFor,
+} from "./backendFixtures";
 import type { ModelBackend } from "../src/types/api";
 
 const FORM: GenerationFormValues = {
@@ -257,6 +263,32 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
       resolution: 1024,
       use_source_size: true,
     });
+  });
+
+  it("checks the edit reference resolution against the service's bound", () => {
+    const { max, multiple } = COMPOSER_LIMITS.reference_resolution;
+    const edit = (editResolution: string) => validateGenerationForm(
+      {
+        ...FORM,
+        model: "qwen_image_2.1_bf16.safetensors",
+        decodeVae: "",
+        width: "1024",
+        height: "1024",
+        steps: "25",
+        loras: [],
+        editMode: "instruction",
+        editSource: "ref1",
+        editResolution,
+      },
+      "en-US",
+      { backend: qwenBackend, limits: COMPOSER_LIMITS },
+    ).errors.editResolution;
+    const message = `Reference resolution must be 0 or a multiple of ${multiple} up to ${max}.`;
+    expect(edit(String(max))).toBeUndefined();
+    expect(edit("0")).toBeUndefined();
+    expect(edit(String(max + multiple))).toBe(message);
+    expect(edit(String(multiple + 1))).toBe(message);
+    expect(edit("1024.5")).toBe("Reference resolution must be a whole number.");
   });
 
   it("allows blank prompt and promotes PNG format for remove_background", () => {

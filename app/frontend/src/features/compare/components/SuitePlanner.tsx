@@ -18,8 +18,8 @@ interface SuitePlannerProps {
   estimatedRenderCount: number;
   includeTargetConfiguration: boolean;
   locale: Locale;
-  maxConfigurations: number;
-  maxSuiteSeedBatches: number;
+  maxConfigurations: number | undefined;
+  maxSuiteSeedBatches: number | undefined;
   options: ComparisonOptions | null;
   protocol: ComparisonSuite;
   removeLastSuiteConfiguration: () => void;
@@ -30,14 +30,14 @@ interface SuitePlannerProps {
   setBaseLoras: Dispatch<SetStateAction<ComparisonLoraDraft[]>>;
   setProtocol: Dispatch<SetStateAction<ComparisonSuite>>;
   setStrictAttribution: Dispatch<SetStateAction<boolean>>;
-  setSuiteSeedBatches: Dispatch<SetStateAction<2 | 1 | 3 | 4>>;
+  setSuiteSeedBatches: Dispatch<SetStateAction<number>>;
   setTargetLoras: Dispatch<SetStateAction<ComparisonLoraDraft[]>>;
   setTargetModel: Dispatch<SetStateAction<string>>;
   setTemplateId: Dispatch<SetStateAction<string>>;
   size: 1024 | 2048;
   strictAttribution: boolean;
   suiteConfigurationCount: number;
-  suiteSeedBatches: 2 | 1 | 3 | 4;
+  suiteSeedBatches: number;
   supportedProtocols: ComparisonSuite[];
   t: Translate;
   targetLoras: ComparisonLoraDraft[];
@@ -161,14 +161,14 @@ export function SuitePlanner({
               max={maxSuiteSeedBatches}
               step={1}
               value={suiteSeedBatches}
-              onChange={(event) =>
+              onChange={(event) => {
+                const batches = Math.max(1, Number(event.target.value));
                 setSuiteSeedBatches(
-                  Math.min(
-                    maxSuiteSeedBatches,
-                    Math.max(1, Number(event.target.value)),
-                  ) as 1 | 2 | 3 | 4,
-                )
-              }
+                  maxSuiteSeedBatches === undefined
+                    ? batches
+                    : Math.min(maxSuiteSeedBatches, batches),
+                );
+              }}
             />
           </label>
         </div>
@@ -181,7 +181,7 @@ export function SuitePlanner({
           </span>
           <span>{t("{count} / {max} renders", {
             count: estimatedRenderCount,
-            max: options?.limits.max_renders ?? 64,
+            max: options?.limits.max_renders ?? 0,
           })}</span>
         </header>
         <div className="comparison-configuration-count">
@@ -222,7 +222,9 @@ export function SuitePlanner({
                 type="button"
                 className="icon-button"
                 aria-label={t("Add configuration")}
-                disabled={suiteConfigurationCount >= maxConfigurations}
+                disabled={
+                  maxConfigurations === undefined || suiteConfigurationCount >= maxConfigurations
+                }
                 onClick={addSuiteConfiguration}
               >
                 <Plus size={15} aria-hidden="true" />
@@ -242,7 +244,7 @@ export function SuitePlanner({
           models={options?.models ?? []}
           loras={baseLoras}
           availableLoras={options?.loras ?? []}
-          maxLoras={options?.limits.max_lora_stack ?? 4}
+          maxLoras={options?.limits.max_lora_stack ?? 0}
           onModelChange={selectBaseModel}
           onLorasChange={setBaseLoras}
         />
@@ -270,7 +272,7 @@ export function SuitePlanner({
               models={options?.models ?? []}
               loras={targetLoras}
               availableLoras={options?.loras ?? []}
-              maxLoras={options?.limits.max_lora_stack ?? 4}
+              maxLoras={options?.limits.max_lora_stack ?? 0}
               onModelChange={setTargetModel}
               onLorasChange={setTargetLoras}
               onRemove={removeTargetConfiguration}
@@ -312,7 +314,7 @@ export function SuitePlanner({
                 models={options?.models ?? []}
                 loras={configuration.loras}
                 availableLoras={options?.loras ?? []}
-                maxLoras={options?.limits.max_lora_stack ?? 4}
+                maxLoras={options?.limits.max_lora_stack ?? 0}
                 onModelChange={(model) =>
                   updateAdditionalConfiguration(
                     index,

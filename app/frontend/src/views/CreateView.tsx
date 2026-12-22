@@ -1921,6 +1921,7 @@ function CreateViewComponent({
                   onBlur={touch}
                   errorFor={displayedError}
                   text={c}
+                  limits={limits}
                 />
               </SettingsSection>
               )}
@@ -1975,6 +1976,7 @@ function CreateViewComponent({
                 displayedError={displayedError}
                 guidanceSummary={guidanceSummary}
                 handleNegativePromptPaste={handleNegativePromptPaste}
+                limits={limits}
                 negativeGuidanceAvailable={negativeGuidanceAvailable}
                 openSettings={openSettings}
                 prefillNegativePrompt={prefillNegativePrompt}

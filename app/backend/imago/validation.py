@@ -41,6 +41,25 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 
+# Request bounds this module enforces. http_api.composer_limits() publishes
+# them so the Studio checks a submission against the same numbers.
+MAX_REFERENCE_RESOLUTION = 4096
+REFERENCE_RESOLUTION_MULTIPLE = 32
+NEGATIVE_GUIDANCE_STRENGTH_RANGE = (0.0, 1.0)
+TILED_REDRAW_DENOISE_RANGE = (0.0, 1.0)
+MIN_TILED_REDRAW_CFG = 1.0
+COLOR_MATCH_STRENGTH_RANGE = (0.0, 1.0)
+BLEND_FACTOR_RANGE = (0.0, 1.0)
+MODEL_UPSCALE_RESOLUTION_RANGE = (64, 4096)
+MAX_SEEDVR2_SEED = (1 << 32) - 1
+
+
+def _within(value: float, bounds: tuple[float, float], option: str) -> None:
+    low, high = bounds
+    if not low <= value <= high:
+        raise ValueError(f"{option} must be between {low:g} and {high:g}")
+
+
 class DeviceConfigurationError(RuntimeError):
     """Raised when the requested compute device cannot run the pipeline."""
 
@@ -156,8 +175,14 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
     _string(cfg.reference_variant, "reference-variant", allow_empty=True)
     if cfg.reference_resolution is not None:
         _integer(cfg.reference_resolution, "reference-resolution")
-        if not 0 <= cfg.reference_resolution <= 4096 or cfg.reference_resolution % 32:
-            raise ValueError("reference-resolution must be a multiple of 32 between 0 and 4096")
+        if (
+            not 0 <= cfg.reference_resolution <= MAX_REFERENCE_RESOLUTION
+            or cfg.reference_resolution % REFERENCE_RESOLUTION_MULTIPLE
+        ):
+            raise ValueError(
+                "reference-resolution must be a multiple of "
+                f"{REFERENCE_RESOLUTION_MULTIPLE} between 0 and {MAX_REFERENCE_RESOLUTION}"
+            )
     if (
         not isinstance(cfg.default_recipe_id, str)
         or not cfg.default_recipe_id
@@ -323,10 +348,11 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
     if cfg.quality > 100:
         raise ValueError("quality must be between 1 and 100")
     _positive(cfg.cfg, "cfg")
-    if not 0 <= cfg.negative_guidance_strength <= 1:
-        raise ValueError(
-            "negative-guidance-strength must be between 0 and 1"
-        )
+    _within(
+        cfg.negative_guidance_strength,
+        NEGATIVE_GUIDANCE_STRENGTH_RANGE,
+        "negative-guidance-strength",
+    )
     if cfg.negative_guidance_strength:
         if cfg.cfg != 1.0:
             raise ValueError(
@@ -480,8 +506,8 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
             )
         if cfg.tiled_redraw_cfg != 1.0 and "cfg" not in refine.guidance_modes:
             raise ValueError(f"{refine.display_name} refine requires CFG 1")
-        if cfg.tiled_redraw_cfg < 1.0:
-            raise ValueError("tiled redraw cfg must be at least 1")
+        if cfg.tiled_redraw_cfg < MIN_TILED_REDRAW_CFG:
+            raise ValueError(f"tiled redraw cfg must be at least {MIN_TILED_REDRAW_CFG:g}")
         if cfg.tiled_redraw_traversal not in {
             "checkerboard",
             "linear",
@@ -491,15 +517,17 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
                 "unsupported tiled redraw traversal "
                 f"{cfg.tiled_redraw_traversal!r}"
             )
-        if not 0 <= cfg.tiled_redraw_denoise <= 1:
-            raise ValueError("tiled-redraw-denoise must be between 0 and 1")
+        _within(cfg.tiled_redraw_denoise, TILED_REDRAW_DENOISE_RANGE, "tiled-redraw-denoise")
         if not 0 <= cfg.tiled_redraw_seed <= (1 << 64) - 1:
             raise ValueError("tiled-redraw-seed must be an unsigned 64-bit integer")
     if cfg.run_model_upscale:
         _string(cfg.model_upscale_name, "model-upscale-model")
         _integer(cfg.model_upscale_resolution, "model-upscale-resolution")
-        if not 64 <= cfg.model_upscale_resolution <= 4096:
-            raise ValueError("model-upscale-resolution must be between 64 and 4096")
+        _within(
+            cfg.model_upscale_resolution,
+            MODEL_UPSCALE_RESOLUTION_RANGE,
+            "model-upscale-resolution",
+        )
         if cfg.run_seedvr2 or cfg.run_tiled_redraw or cfg.run_blend:
             raise ValueError(
                 "model upscale cannot be combined with tiled redraw, SeedVR2, or blend"
@@ -531,7 +559,7 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
         _positive(cfg.seedvr2.resolution, "seedvr2-resolution")
         _positive(cfg.seedvr2.max_resolution, "seedvr2-max-resolution")
         _positive(cfg.seedvr2.sample_steps, "SeedVR2 sample steps")
-        if not 0 <= cfg.seedvr2.seed <= (1 << 32) - 1:
+        if not 0 <= cfg.seedvr2.seed <= MAX_SEEDVR2_SEED:
             raise ValueError("seedvr2-seed must be an unsigned 32-bit integer")
         if cfg.seedvr2.color_correction not in {"none", "wavelet", "adain", "lab"}:
             raise ValueError(
@@ -549,12 +577,10 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
                 raise ValueError(
                     "SeedVR2 VAE tile overlap must be non-negative and smaller than the tile"
                 )
-    if not 0 <= cfg.color_match_strength <= 1:
-        raise ValueError("color-match-strength must be between 0 and 1")
+    _within(cfg.color_match_strength, COLOR_MATCH_STRENGTH_RANGE, "color-match-strength")
     if cfg.color_match_method not in color_match.METHODS:
         raise ValueError(f"unsupported color-match method {cfg.color_match_method!r}")
-    if not 0 <= cfg.blend_factor <= 1:
-        raise ValueError("blend-factor must be between 0 and 1")
+    _within(cfg.blend_factor, BLEND_FACTOR_RANGE, "blend-factor")
     if cfg.blend_mode not in blend.MODES:
         raise ValueError(f"unsupported blend mode {cfg.blend_mode!r}")
     final_cleanup.validate_strength(cfg.final_cleanup_strength)
@@ -585,8 +611,10 @@ def _validate_mode_combinations(cfg: WorkflowConfig) -> None:
         )
         if cfg.dlss5_position == "before-upscale":
             output_size = cfg.resolve_size()
-        if min(output_size) < 33:
-            raise ValueError("DLSS 5 needs at least 33 pixels on each input side")
+        if min(output_size) < dlss5.MIN_INPUT_SIDE:
+            raise ValueError(
+                f"DLSS 5 needs at least {dlss5.MIN_INPUT_SIDE} pixels on each input side"
+            )
 
 
 def validate_settings(cfg: WorkflowConfig) -> None:

@@ -18,7 +18,7 @@ export interface UseComparisonConfigurationsInputs {
   baseModel: string;
   includeTargetConfiguration: boolean;
   kind: ComparisonPlannerMode;
-  maxConfigurations: number;
+  maxConfigurations: number | undefined;
   nextConfigurationKeyRef: RefObject<number>;
   run: ComparisonRun | null;
   selectedResult: SelectedComparisonResult | null;
@@ -64,7 +64,7 @@ export function useComparisonConfigurations({
     baseLoras.map((selection) => ({ ...selection }));
 
   const addSuiteConfiguration = () => {
-    if (suiteConfigurationCount >= maxConfigurations) return;
+    if (maxConfigurations === undefined || suiteConfigurationCount >= maxConfigurations) return;
     if (!includeTargetConfiguration) {
       setTargetModel(baseModel);
       setTargetLoras(copyBaseLoras());

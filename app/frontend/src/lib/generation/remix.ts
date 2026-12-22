@@ -263,9 +263,7 @@ export function generationRemixFromMetadata(
   }
   if (
     typeof finalCleanup?.strength === "number" &&
-    Number.isFinite(finalCleanup.strength) &&
-    finalCleanup.strength >= 0 &&
-    finalCleanup.strength <= 1
+    Number.isFinite(finalCleanup.strength)
   ) {
     values.finalCleanupStrength = String(finalCleanup.strength);
   }
@@ -280,9 +278,7 @@ export function generationRemixFromMetadata(
   }
   if (
     typeof restoration?.strength === "number" &&
-    Number.isFinite(restoration.strength) &&
-    restoration.strength >= 0 &&
-    restoration.strength <= 1
+    Number.isFinite(restoration.strength)
   ) {
     values.restorationStrength = String(restoration.strength);
   }
@@ -402,7 +398,11 @@ export function generationRemixFromMetadata(
 
   const modelUpscale = isRecord(stages?.model_upscale) ? stages.model_upscale : null;
   const directModel = compatibleModel(modelUpscale?.model);
-  const directResolution = compatibleInteger(modelUpscale?.resolution, 64, 4096);
+  const directResolution = compatibleInteger(
+    modelUpscale?.resolution,
+    1,
+    Number.MAX_SAFE_INTEGER,
+  );
   if (
     typeof modelUpscale?.enabled === "boolean" &&
     directModel !== null &&
@@ -416,27 +416,26 @@ export function generationRemixFromMetadata(
   if (
     typeof dlss5?.enabled === "boolean" &&
     typeof dlss5.intensity === "number" &&
-    Number.isFinite(dlss5.intensity) &&
-    dlss5.intensity >= 0 && dlss5.intensity <= 2
+    Number.isFinite(dlss5.intensity)
   ) {
     values.dlss5Enabled = dlss5.enabled;
     if (dlss5.position === "before-upscale" || dlss5.position === "final") {
       values.dlss5Position = dlss5.position;
     }
     values.dlss5Intensity = String(dlss5.intensity);
-    const style = compatibleInteger(dlss5.style, 0, 2);
+    const style = compatibleInteger(dlss5.style, 0, Number.MAX_SAFE_INTEGER);
     const seed = dlss5.configured_seed === "generation"
       ? "generation"
-      : compatibleInteger(dlss5.configured_seed, 0, 4_294_967_295);
+      : compatibleInteger(dlss5.configured_seed, 0, Number.MAX_SAFE_INTEGER);
     if (style !== null) values.dlss5Style = String(style);
     if (seed !== null) values.dlss5Seed = String(seed);
-    for (const [key, field, minimum] of [
-      ["tone", "dlss5Tone", 0],
-      ["structure", "dlss5Structure", 0],
-      ["skin", "dlss5Skin", -1],
+    for (const [key, field] of [
+      ["tone", "dlss5Tone"],
+      ["structure", "dlss5Structure"],
+      ["skin", "dlss5Skin"],
     ] as const) {
       const value = dlss5[key];
-      if (typeof value === "number" && Number.isFinite(value) && value >= minimum && value <= 2) {
+      if (typeof value === "number" && Number.isFinite(value)) {
         values[field] = String(value);
       }
     }
@@ -450,9 +449,7 @@ export function generationRemixFromMetadata(
     : null;
   if (
     typeof guidance?.strength === "number" &&
-    Number.isFinite(guidance.strength) &&
-    guidance.strength >= 0 &&
-    guidance.strength <= 1
+    Number.isFinite(guidance.strength)
   ) {
     values.negativeGuidanceStrength = String(guidance.strength);
   }
@@ -577,9 +574,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     requested?.final_cleanup_strength ?? effective?.final_cleanup_strength;
   if (
     typeof finalCleanupStrength === "number" &&
-    Number.isFinite(finalCleanupStrength) &&
-    finalCleanupStrength >= 0 &&
-    finalCleanupStrength <= 1
+    Number.isFinite(finalCleanupStrength)
   ) {
     values.finalCleanupStrength = String(finalCleanupStrength);
   }
@@ -595,9 +590,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     requested?.restoration_strength ?? effective?.restoration_strength;
   if (
     typeof restorationStrength === "number" &&
-    Number.isFinite(restorationStrength) &&
-    restorationStrength >= 0 &&
-    restorationStrength <= 1
+    Number.isFinite(restorationStrength)
   ) {
     values.restorationStrength = String(restorationStrength);
   }
@@ -636,9 +629,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     job.effective?.params.negative_guidance_strength;
   if (
     typeof guidanceStrength === "number" &&
-    Number.isFinite(guidanceStrength) &&
-    guidanceStrength >= 0 &&
-    guidanceStrength <= 1
+    Number.isFinite(guidanceStrength)
   ) {
     values.negativeGuidanceStrength = String(guidanceStrength);
   }

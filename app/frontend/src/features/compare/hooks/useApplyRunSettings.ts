@@ -18,7 +18,7 @@ import {
 export interface UseApplyRunSettingsInputs {
   lastPromptTargetRef: RefObject<string>;
   lastSweepTargetRef: RefObject<string>;
-  maxSuiteSeedBatches: number;
+  maxSuiteSeedBatches: number | undefined;
   nextConfigurationKeyRef: RefObject<number>;
   onNotify: (input: NotificationInput) => void;
   options: ComparisonOptions | null;
@@ -40,7 +40,7 @@ export interface UseApplyRunSettingsInputs {
   setSize: Dispatch<SetStateAction<1024 | 2048>>;
   setSteps: Dispatch<SetStateAction<number>>;
   setStrictAttribution: Dispatch<SetStateAction<boolean>>;
-  setSuiteSeedBatches: Dispatch<SetStateAction<2 | 1 | 3 | 4>>;
+  setSuiteSeedBatches: Dispatch<SetStateAction<number>>;
   setSweepBatches: Dispatch<SetStateAction<number>>;
   setSweepEnd: Dispatch<SetStateAction<number>>;
   setSweepLoraId: Dispatch<SetStateAction<string>>;
@@ -217,11 +217,11 @@ export function useApplyRunSettings({
       setKind("suite");
       setTemplateId(run.template_id);
       setStrictAttribution(Boolean(run.strict_attribution));
+      const batches = Math.max(1, run.seed_batches ?? 1);
       setSuiteSeedBatches(
-        Math.min(
-          maxSuiteSeedBatches,
-          Math.max(1, run.seed_batches ?? 1),
-        ) as 1 | 2 | 3 | 4,
+        maxSuiteSeedBatches === undefined
+          ? batches
+          : Math.min(maxSuiteSeedBatches, batches),
       );
       const [restoredBase, restoredTarget, ...restoredAdditional] =
         restoredConfigurations;

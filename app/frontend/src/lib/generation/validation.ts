@@ -4,6 +4,7 @@ import type {
   JobReferences,
   JobSubmission,
   LoraSelection,
+  NumericRange,
   OutputFormat,
   VisualRelayMode,
   Sampler,
@@ -72,17 +73,29 @@ function parseFiniteNumber(
   return parsed;
 }
 
+/** Whether ``value`` lies outside a bound the service publishes. */
+function outOfRange(value: number, range: NumericRange): boolean {
+  return value < range.min || (range.max !== undefined && value > range.max);
+}
+
+function rangeError(label: string, range: NumericRange): string {
+  return range.max === undefined
+    ? `${label} must be at least ${range.min}.`
+    : `${label} must be between ${range.min} and ${range.max}.`;
+}
+
 function validateOutputSubdir(
   raw: string,
   errors: GenerationErrors,
+  limits?: ComposerLimits,
 ): string | null {
   const value = raw.trim();
   if (!value) {
     return null;
   }
-  if (value.length > 1_024) {
+  if (limits && value.length > limits.max_output_subdir_length) {
     errors.outputSubdir =
-      "Output subdirectory must be at most 1,024 characters.";
+      `Output subdirectory must be at most ${limits.max_output_subdir_length.toLocaleString("en-US")} characters.`;
   } else if (
     value.includes("\0") ||
     value.startsWith("/") ||
@@ -179,10 +192,14 @@ export function validateLoras(
   }));
 }
 
+/** Checks the enhancement stages; the service's ``limits`` bound their
+ * values once they are known. */
 function validateEnhancement(
   values: GenerationFormValues,
   errors: GenerationErrors,
+  limits?: ComposerLimits,
 ): EnhancementSettings | null {
+  const bounds = limits?.enhancement;
   const requiredText = (
     field: keyof GenerationFormValues,
     label: string,
@@ -210,8 +227,7 @@ function validateEnhancement(
   const number = (
     field: keyof GenerationFormValues,
     label: string,
-    minimum: number,
-    maximum?: number,
+    range?: NumericRange,
     integer = false,
   ): number | null => {
     const raw = String(values[field]);
@@ -219,10 +235,8 @@ function validateEnhancement(
       ? parseInteger(raw, field, label, errors)
       : parseFiniteNumber(raw, field, label, errors);
     if (parsed === null) return null;
-    if (parsed < minimum || (maximum !== undefined && parsed > maximum)) {
-      errors[field] = maximum === undefined
-        ? `${label} must be at least ${minimum}.`
-        : `${label} must be between ${minimum} and ${maximum}.`;
+    if (range && outOfRange(parsed, range)) {
+      errors[field] = rangeError(label, range);
       return null;
     }
     return parsed;
@@ -230,14 +244,14 @@ function validateEnhancement(
   const seed = (
     field: keyof GenerationFormValues,
     label: string,
-    maximum: bigint,
+    maximum: bigint | undefined,
   ): string | null => {
     const raw = String(values[field]).trim();
     if (!/^\d+$/.test(raw)) {
       errors[field] = `${label} must be an unsigned integer.`;
       return null;
     }
-    if (BigInt(raw) > maximum) {
+    if (maximum !== undefined && BigInt(raw) > maximum) {
       errors[field] = `${label} is too large.`;
       return null;
     }
@@ -251,14 +265,13 @@ function validateEnhancement(
   const tiledUpscale = number(
     "tiledRedrawUpscaleBy",
     "Tiled redraw scale",
-    0.01,
+    { min: 0.01 },
   );
   // The service bounds redraw steps only from below.
   const tiledSteps = number(
     "tiledRedrawSteps",
     "Tiled redraw steps",
-    1,
-    undefined,
+    { min: 1 },
     true,
   );
   const tiledSampler = requiredText(
@@ -272,14 +285,12 @@ function validateEnhancement(
   const tiledDenoise = number(
     "tiledRedrawDenoise",
     "Tiled redraw denoise",
-    0,
-    1,
+    bounds?.tiled_redraw.denoise,
   );
   const tiledCfg = number(
     "tiledRedrawCfg",
     "Tiled redraw CFG",
-    1,
-    30,
+    bounds?.tiled_redraw.cfg,
   );
   const tiledTraversal = requiredText(
     "tiledRedrawTraversal",
@@ -296,22 +307,20 @@ function validateEnhancement(
   const colorStrength = number(
     "colorMatchStrength",
     "ColorMatch strength",
-    0,
-    1,
+    bounds?.color_match.strength,
   );
   const seedvr2Model = model("seedvr2Model", "SeedVR2 model");
+  // The service requires positive SeedVR2 sizes and bounds them no further.
   const seedvr2Resolution = number(
     "seedvr2Resolution",
     "SeedVR2 target",
-    1,
-    undefined,
+    { min: 1 },
     true,
   );
   const seedvr2MaxResolution = number(
     "seedvr2MaxResolution",
     "SeedVR2 maximum",
-    1,
-    undefined,
+    { min: 1 },
     true,
   );
   const seedvr2Correction = requiredText(
@@ -321,7 +330,7 @@ function validateEnhancement(
   const seedvr2Seed = seed(
     "seedvr2Seed",
     "SeedVR2 seed",
-    4_294_967_295n,
+    bounds && BigInt(bounds.seedvr2.seed.max),
   );
   const blendModel = model("blendUpscaleModel", "Blend upscaler");
   const blendRefiner = model(
@@ -329,23 +338,27 @@ function validateEnhancement(
     "Blend refiner",
     true,
   );
-  const blendFactor = number("blendFactor", "Blend strength", 0, 1);
+  const blendFactor = number("blendFactor", "Blend strength", bounds?.blend.factor);
   const blendMode = requiredText("blendMode", "Blend mode");
   const directModel = model("modelUpscaleModel", "Direct upscaler");
   const directResolution = number(
-    "modelUpscaleResolution", "Model upscale target", 64, 4096, true,
+    "modelUpscaleResolution",
+    "Model upscale target",
+    bounds?.model_upscale.resolution,
+    true,
   );
-  const dlss5Intensity = number("dlss5Intensity", "DLSS 5 intensity", 0, 2);
+  const dlss5 = bounds?.dlss5;
+  const dlss5Intensity = number("dlss5Intensity", "DLSS 5 intensity", dlss5?.intensity);
   if (!["before-upscale", "final"].includes(values.dlss5Position)) {
     errors.dlss5Position = "Choose before upscaling or the final step for DLSS 5.";
   }
-  const dlss5Style = number("dlss5Style", "DLSS 5 style", 0, 2, true);
-  const dlss5Tone = number("dlss5Tone", "DLSS 5 tone", 0, 2);
-  const dlss5Structure = number("dlss5Structure", "DLSS 5 structure", 0, 2);
-  const dlss5Skin = number("dlss5Skin", "DLSS 5 skin response", -1, 2);
+  const dlss5Style = number("dlss5Style", "DLSS 5 style", dlss5?.style, true);
+  const dlss5Tone = number("dlss5Tone", "DLSS 5 tone", dlss5?.tone);
+  const dlss5Structure = number("dlss5Structure", "DLSS 5 structure", dlss5?.structure);
+  const dlss5Skin = number("dlss5Skin", "DLSS 5 skin response", dlss5?.skin);
   const dlss5Seed = values.dlss5Seed.trim().toLowerCase() === "generation"
     ? "generation"
-    : seed("dlss5Seed", "DLSS 5 seed", 4_294_967_295n);
+    : seed("dlss5Seed", "DLSS 5 seed", dlss5 && BigInt(dlss5.seed.max));
   if (
     values.modelUpscaleEnabled &&
     (values.tiledRedrawEnabled || values.seedvr2Enabled || values.blendEnabled)
@@ -357,10 +370,11 @@ function validateEnhancement(
     ? { width: Number(values.width), height: Number(values.height) }
     : expectedOutputSize(values);
   if (
-    values.dlss5Enabled && Number(values.dlss5Intensity) > 0 &&
-    dlssSize && Math.min(dlssSize.width, dlssSize.height) < 33
+    limits && values.dlss5Enabled && Number(values.dlss5Intensity) > 0 &&
+    dlssSize && Math.min(dlssSize.width, dlssSize.height) < limits.min_dlss5_input_side
   ) {
-    errors.dlss5Enabled = "DLSS 5 needs at least 33 pixels on each input side.";
+    errors.dlss5Enabled =
+      `DLSS 5 needs at least ${limits.min_dlss5_input_side} pixels on each input side.`;
   }
   if (values.colorMatchEnabled && !values.tiledRedrawEnabled) {
     errors.colorMatchEnabled = "ColorMatch requires tiled redraw.";
@@ -373,8 +387,7 @@ function validateEnhancement(
     ? number(
         "enhancementRevision",
         "Pipeline preset revision",
-        1,
-        undefined,
+        { min: 1 },
         true,
       )
     : null;
@@ -769,9 +782,9 @@ export function validateGenerationForm(
     errors,
   );
   if (finalCleanupStrength !== null) {
-    if (finalCleanupStrength < 0 || finalCleanupStrength > 1) {
+    if (limits && outOfRange(finalCleanupStrength, limits.final_cleanup_strength)) {
       errors.finalCleanupStrength =
-        "Final cleanup strength must be between 0 and 1.";
+        rangeError("Final cleanup strength", limits.final_cleanup_strength);
     } else {
       params.final_cleanup_strength = finalCleanupStrength;
     }
@@ -786,9 +799,9 @@ export function validateGenerationForm(
     errors.restorationMode = "Choose a supported restoration mode.";
   }
   if (restorationStrength !== null) {
-    if (restorationStrength < 0 || restorationStrength > 1) {
+    if (limits && outOfRange(restorationStrength, limits.restoration_strength)) {
       errors.restorationStrength =
-        "Restoration strength must be between 0 and 1.";
+        rangeError("Restoration strength", limits.restoration_strength);
     } else {
       params.restoration_strength = restorationStrength;
     }
@@ -810,9 +823,9 @@ export function validateGenerationForm(
       errors,
     );
     if (guidanceStrength !== null) {
-      if (guidanceStrength < 0 || guidanceStrength > 1) {
+      if (limits && outOfRange(guidanceStrength, limits.negative_guidance_strength)) {
         errors.negativeGuidanceStrength =
-          "Negative guidance strength must be between 0 and 1.";
+          rangeError("Negative guidance strength", limits.negative_guidance_strength);
       } else {
         params.negative_guidance_strength = guidanceStrength;
       }
@@ -998,11 +1011,11 @@ export function validateGenerationForm(
     errors.loras = "This workflow uses the base model without LoRAs.";
   }
 
-  const subdir = validateOutputSubdir(values.outputSubdir, errors);
+  const subdir = validateOutputSubdir(values.outputSubdir, errors, limits);
   if (!OUTPUT_FORMATS.includes(values.outputFormat)) {
     errors.outputFormat = "Choose PNG, JPEG, or WebP.";
   }
-  const enhancement = validateEnhancement(values, errors);
+  const enhancement = validateEnhancement(values, errors, limits);
   if (backend) {
     const b = backend;
     const unsupported = `${b.display_name} does not support this feature.`;
@@ -1057,8 +1070,19 @@ export function validateGenerationForm(
   if (editMode && editImages.filter(Boolean).length > maxEditRefs) {
     errors.editReferences = `This model supports at most ${maxEditRefs} edit reference image(s).`;
   }
-  if (edit && parsedEditRes !== undefined && (!Number.isInteger(parsedEditRes) || parsedEditRes < 0 || parsedEditRes > 4096 || parsedEditRes % 32 !== 0)) {
-    errors.editResolution = "Reference resolution must be 0 or a multiple of 32 up to 4096.";
+  const referenceResolution = limits?.reference_resolution;
+  if (edit && parsedEditRes !== undefined) {
+    if (!Number.isInteger(parsedEditRes)) {
+      errors.editResolution = "Reference resolution must be a whole number.";
+    } else if (
+      referenceResolution &&
+      (outOfRange(parsedEditRes, referenceResolution) ||
+        parsedEditRes % referenceResolution.multiple !== 0)
+    ) {
+      errors.editResolution =
+        `Reference resolution must be ${referenceResolution.min} or a multiple of ` +
+        `${referenceResolution.multiple} up to ${referenceResolution.max}.`;
+    }
   }
   const editMask = maskRole(editMode);
   if (editMask && editMask.min > 0 && !values.editMask) errors.editMask = "This edit mode requires a mask.";
