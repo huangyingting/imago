@@ -217,10 +217,7 @@ class Krea2Pipeline(ComponentRuntime):
             with performance.PERFORMANCE.measure(
                 "model_load", "krea2:optimize", model=self.models.dit_model_name
             ):
-                if hasattr(dit, "optimize_for_inference"):
-                    dit.optimize_for_inference(
-                        int8_turbo=self.models.acceleration_mode == "turbo",
-                    )
+                dit.optimize_for_inference(int8_turbo=self.models.acceleration_mode == "turbo")
         # Compute-dtype and ConvRot INT8 (torch.ops.comfy_kitchen) weights
         # benefit from one reusable compiled graph across repeated blocks.
         # Marlin and Native FP8 currently graph-break inside their GEMMs.
