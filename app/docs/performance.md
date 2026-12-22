@@ -196,7 +196,7 @@ baselines.
   8-step DMD LoRA at `0.50` strength (`12 steps`, `er_sde`, `simple`, `CFG 3.0`,
   skip layer 22 in `0..0.5`), cutting base sampling roughly in half (~4.5 s)
   while preserving user LoRA compatibility and prompt responsiveness.
-- **Whole-frame 2K self-refine (`MossRuntime.refine_image`):** Run seamless
+- **Whole-frame 2K self-refine (MOSS's `refine_tiling`):** Run seamless
   whole-frame img2img up to `4.72 MP` (~2176 × 2176, ~7.2 s, zero tile seams)
   and switch to cosine-feathered overlapping tiles only above that threshold.
 
