@@ -23,6 +23,18 @@ export function referenceModeForTask(
   return backend?.reference_modes?.find((mode) => mode.task === task);
 }
 
+/** What the model's Style Reference mode fixes for the base render. */
+export function styleReferenceSettings(
+  backend: ModelBackend | undefined,
+): { workflow?: string; steps?: number; cfg?: number } {
+  const settings = referenceModeForTask(backend, "style_reference")?.settings ?? {};
+  return {
+    workflow: typeof settings.workflow === "string" ? settings.workflow : undefined,
+    steps: typeof settings.steps === "number" ? settings.steps : undefined,
+    cfg: typeof settings.cfg === "number" ? settings.cfg : undefined,
+  };
+}
+
 /** The role a panel's first image fills: the mode's first required image. */
 export function primaryRole(mode: ReferenceMode): ReferenceRole {
   return mode.roles.find((role) => role.min >= 1 && !role.mask) ?? mode.roles[0];

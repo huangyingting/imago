@@ -16,6 +16,8 @@ export type GuidanceCanvasMode = "style" | "depth" | "relay";
 interface GuidanceCanvasProps {
   mode: GuidanceCanvasMode;
   styleAvailable: boolean;
+  /** What the model's Style Reference mode fixes for the base render. */
+  styleSettings: { steps?: number; cfg?: number };
   depthAvailable: boolean;
   relayAvailable: boolean;
   onModeChange: (mode: GuidanceCanvasMode) => void;
@@ -66,6 +68,7 @@ interface GuidanceCanvasProps {
 export function GuidanceCanvas({
   mode,
   styleAvailable,
+  styleSettings,
   depthAvailable,
   relayAvailable,
   onModeChange,
@@ -195,7 +198,8 @@ export function GuidanceCanvas({
         <>
           <p className="field__hint">
             {c(
-              "Style Reference keeps the selected model, sampler, and scheduler while using 8 steps and CFG 1. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.",
+              "Style Reference keeps the selected model, sampler, and scheduler while using {steps} steps and CFG {cfg}. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.",
+              { steps: styleSettings.steps ?? "", cfg: styleSettings.cfg ?? "" },
             )}
           </p>
           {styleError && (

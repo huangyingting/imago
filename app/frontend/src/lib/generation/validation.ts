@@ -44,6 +44,7 @@ import {
   panelImages,
   referenceMode,
   referenceModeForTask,
+  styleReferenceSettings,
 } from "./references";
 import { compatibleModel, compatibleVisualRelayMode } from "./remix";
 import { localizeGenerationErrors } from "./errors";
@@ -926,14 +927,15 @@ export function validateGenerationForm(
       errors.styleReference =
         "Style Reference cannot be combined with another image-guidance mode.";
     }
-    if (workflow !== "standard") {
+    const style = styleReferenceSettings(context.backend);
+    if (style.workflow !== undefined && workflow !== style.workflow) {
       errors.workflow = "Style Reference uses the Standard workflow.";
     }
-    if (values.steps !== "8") {
-      errors.steps = "Style Reference requires exactly 8 base-render steps.";
+    if (style.steps !== undefined && Number(values.steps) !== style.steps) {
+      errors.steps = `Style Reference requires exactly ${style.steps} base-render steps.`;
     }
-    if (cfg !== 1) {
-      errors.cfg = "Style Reference requires CFG 1.";
+    if (style.cfg !== undefined && cfg !== style.cfg) {
+      errors.cfg = `Style Reference requires CFG ${style.cfg}.`;
     }
     if (
       loras !== null &&

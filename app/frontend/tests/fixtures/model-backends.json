@@ -151,6 +151,10 @@
             "role": "subject_mask"
           }
         ],
+        "settings": {
+          "sampler_name": "euler",
+          "scheduler": "simple"
+        },
         "source_canvas": false,
         "strength": null,
         "task": "edit",
@@ -171,6 +175,19 @@
             "role": "style"
           }
         ],
+        "settings": {
+          "batch_size": 1,
+          "cfg": 1.0,
+          "negative_guidance_strength": 0.0,
+          "prompt_adherence_strength": 0.0,
+          "prompt_adherence_text_scale": 1.0,
+          "run_color_match": false,
+          "run_tiled_redraw": false,
+          "seed_variance_strength": 0.0,
+          "steps": 8,
+          "visual_relay_mode": "off",
+          "workflow": "standard"
+        },
         "source_canvas": false,
         "strength": null,
         "task": "style_reference",
@@ -191,6 +208,7 @@
             "role": "structure"
           }
         ],
+        "settings": {},
         "source_canvas": false,
         "strength": [
           0.01,
@@ -980,6 +998,7 @@
             "role": "reference"
           }
         ],
+        "settings": {},
         "source_canvas": true,
         "strength": null,
         "task": "edit",
@@ -1000,6 +1019,7 @@
             "role": "source"
           }
         ],
+        "settings": {},
         "source_canvas": true,
         "strength": null,
         "task": "edit",
