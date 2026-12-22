@@ -741,3 +741,16 @@ def test_render_sessions_implement_the_declared_stages(backend_id: str):
         assert not hasattr(session_cls, "sample")
     else:
         assert "sample" in stages and callable(getattr(session_cls, "sample", None))
+
+
+def test_backends_validate_the_service_settings_they_own():
+    from dataclasses import replace as replace_config
+    from imago.validation import validate_settings
+    from imago.workflow import WorkflowConfig
+
+    for registered in registered_backends():
+        descriptor = get_backend(registered).descriptor
+        if descriptor.config_validator:
+            descriptor.validate_config(WorkflowConfig())
+    with pytest.raises(ValueError, match="edit-grounding-px must be between 0 and 4096"):
+        validate_settings(replace_config(WorkflowConfig(), edit_grounding_px=5000))
