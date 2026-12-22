@@ -863,11 +863,6 @@ export interface ComparisonEvaluationProfile {
   artifact_checks: string[];
   scenario_ids?: string[];
   recommended_scenario_ids?: string[];
-  canonical_sampling: {
-    sampler: Sampler;
-    scheduler: Scheduler;
-    steps: number;
-  };
 }
 
 export interface ComparisonTemplate extends ComparisonEvaluationProfile {
@@ -1076,6 +1071,8 @@ export interface ComparisonSamplingPreset {
 
 /** One model's sampling choices for comparisons based on it. */
 export interface ComparisonModelSampling {
+  /** The model's own preset, used unless the comparison overrides it. */
+  default: { sampler: Sampler; scheduler: Scheduler; steps: number };
   samplers: Sampler[];
   schedulers: Scheduler[];
   presets: ComparisonSamplingPreset[];

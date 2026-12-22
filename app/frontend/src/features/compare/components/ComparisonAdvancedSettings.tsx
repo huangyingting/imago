@@ -62,7 +62,7 @@ export function ComparisonAdvancedSettings({
               <label htmlFor="comparison-sampling">{t("Sampling coverage")}</label>
               <HelpTip
                 label={t(
-                  "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.",
+                  "Canonical renders each model at its own preset. Robustness rotates the base model's benchmarked sampler and scheduler pairs.",
                 )}
               />
             </div>
@@ -92,13 +92,22 @@ export function ComparisonAdvancedSettings({
               <input
                 type="checkbox"
                 checked={overrideSampling}
-                onChange={(event) => setOverrideSampling(event.target.checked)}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setOverrideSampling(checked);
+                  // Start from what the base model renders with.
+                  if (checked && modelSampling) {
+                    setSampler(modelSampling.default.sampler);
+                    setScheduler(modelSampling.default.scheduler);
+                    setSteps(modelSampling.default.steps);
+                  }
+                }}
               />
               <span>{t("Override profile sampling")}</span>
             </label>
             <HelpTip
               label={t(
-                "Use custom sampler, scheduler, and steps instead of the profile defaults.",
+                "Use custom sampler, scheduler, and steps instead of each model's preset.",
               )}
             />
           </div>

@@ -2384,3 +2384,28 @@ def test_robustness_requires_the_base_models_declared_pairs(tmp_path, monkeypatc
     monkeypatch.setattr(bundles, "backend_for_model", lambda *_args: "z_image")
     with pytest.raises(InvalidComparisonRequest, match="declares no sampling robustness pairs"):
         comparisons._robustness_pairs(str(tmp_path), "z_image/z-image-turbo__bf16.safetensors")
+
+
+def test_canonical_sampling_renders_each_model_at_its_own_preset(tmp_path):
+    from imago.backends.registry import descriptor_for
+
+    cfg = _config(tmp_path)
+    plan, requests = plan_comparison(
+        {
+            "kind": "suite",
+            "target_model": "krea2/target.safetensors",
+            "template_id": "template.visual-content@1",
+            "protocol": "quick",
+        },
+        cfg,
+    )
+    preset = descriptor_for("krea2").sampling_preset("krea2/target.safetensors")
+    assert {(case["sampler"], case["scheduler"]) for case in plan["cases"]} == {
+        (preset["sampler"], preset["scheduler"]),
+    }
+    assert plan["steps"] == preset["steps"]
+    assert all(
+        (request["params"]["sampler"], request["params"]["scheduler"], request["params"]["steps"])
+        == (preset["sampler"], preset["scheduler"], preset["steps"])
+        for request in requests
+    )

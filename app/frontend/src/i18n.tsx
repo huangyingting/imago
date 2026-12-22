@@ -193,15 +193,15 @@ const EN_US = {
   "Sampling coverage": "Sampling",
   "Canonical profile": "Profile",
   "Sampling robustness": "Robustness",
-  "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.":
-    "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.",
+  "Canonical renders each model at its own preset. Robustness rotates the base model's benchmarked sampler and scheduler pairs.":
+    "Canonical renders each model at its own preset. Robustness rotates the base model's benchmarked sampler and scheduler pairs.",
   "Override profile sampling": "Custom sampling",
   "Tested combination": "Tested combination",
   "Choose a combination benchmarked on this model, or set each value yourself.":
     "Choose a combination benchmarked on this model, or set each value yourself.",
   "Set manually": "Set manually",
-  "Use custom sampler, scheduler, and steps instead of the profile defaults.":
-    "Use custom sampler, scheduler, and steps instead of the profile defaults.",
+  "Use custom sampler, scheduler, and steps instead of each model's preset.":
+    "Use custom sampler, scheduler, and steps instead of each model's preset.",
   "Sampler controls the denoising algorithm.":
     "Sampler controls the denoising algorithm.",
   "Scheduler controls how noise changes across steps.":
@@ -845,14 +845,14 @@ const ZH_CN: Record<MessageKey, string> = {
   "Sampling coverage": "采样设置范围",
   "Canonical profile": "只用默认设置",
   "Sampling robustness": "测试多组设置",
-  "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.":
-    "“默认”只使用这组测试自带的采样设置；“多组测试”会换用多组采样算法和噪声变化方式。",
+  "Canonical renders each model at its own preset. Robustness rotates the base model's benchmarked sampler and scheduler pairs.":
+    "“默认”让每个模型使用自己的预设；“多组测试”会轮换基础模型实测过的采样算法和噪声变化方式组合。",
   "Override profile sampling": "手动设置采样参数",
   "Tested combination": "实测组合",
   "Choose a combination benchmarked on this model, or set each value yourself.":
     "选择在此模型上实测过的组合，或自行设置每个参数。",
   "Set manually": "手动设置",
-  "Use custom sampler, scheduler, and steps instead of the profile defaults.":
+  "Use custom sampler, scheduler, and steps instead of each model's preset.":
     "不用默认值，改为手动选择采样算法、噪声变化方式和生成步数。",
   "Sampler controls the denoising algorithm.":
     "采样算法决定图片如何逐步去除噪点。",
