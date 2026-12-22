@@ -3,7 +3,7 @@ import type { NotificationInput } from "../../../hooks/useNotifications";
 import type { Locale } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { referenceMode, type GenerationErrors, type GenerationFormValues, type VisualGuidanceSource } from "../../../lib/generation";
-import type { IdentityReference, Job, ModelBackend } from "../../../types/api";
+import type { ComposerLimits, IdentityReference, Job, ModelBackend } from "../../../types/api";
 import { planPromptQueue } from "../domain/promptQueue";
 import type { StudioSettingsGroup } from "../domain/sections";
 import type { StudioFormEvent } from "../state/studioFormReducer";
@@ -18,6 +18,7 @@ export interface UseStudioSubmissionInputs {
   editUploadSeqRef: RefObject<{ source: number; mask: number; }>;
   formRef: RefObject<HTMLFormElement | null>;
   latestValuesRef: RefObject<GenerationFormValues>;
+  limits: ComposerLimits | undefined;
   locale: Locale;
   maxEditRefs: number;
   multiEditRefsEnabled: boolean;
@@ -59,6 +60,7 @@ export function useStudioSubmission({
   editUploadSeqRef,
   formRef,
   latestValuesRef,
+  limits,
   locale,
   maxEditRefs,
   multiEditRefsEnabled,
@@ -214,6 +216,7 @@ export function useStudioSubmission({
     const asDraft = draftOnly && !removingBackground;
     const nextPlan = planPromptQueue(values, splitLines, locale, {
       backend: selectedBackend,
+      limits,
       structureControlAvailable,
       structureControlReference: activeStructureReference,
       styleReferenceAvailable,

@@ -7,10 +7,11 @@ import { INITIAL_GENERATION_FORM, type PendingGenerationRemix } from "../src/lib
 import type { ComposerOptions, GenerationDefaults, Recipe } from "../src/types/api";
 import { formFromDefaults, formFromRecipe } from "../src/features/studio/domain/hydration";
 import { CreateView } from "../src/views/CreateView";
-import { KREA2_MODEL, MOSS_MODEL, backendFor } from "./backendFixtures";
+import { COMPOSER_LIMITS, KREA2_MODEL, MOSS_MODEL, backendFor } from "./backendFixtures";
 import { render } from "./harness";
 
 const OPTIONS: ComposerOptions = {
+  limits: COMPOSER_LIMITS,
   sizes: [
     {
       ratio: "1:1",
@@ -431,7 +432,7 @@ describe("CreateView defaults", () => {
     harness.unmount();
   });
 
-  it("offers only the service's global step bounds without a service", async () => {
+  it("leaves the step range open without the service's description", async () => {
     const harness = await mount(async () => {
       throw new Error("404 not found");
     });
@@ -440,7 +441,7 @@ describe("CreateView defaults", () => {
 
     // Step presets are per model and come from the service.
     const steps = field<HTMLInputElement>(harness.container, "steps");
-    expect([steps.min, steps.max, steps.value]).toEqual(["1", "100", "1"]);
+    expect([steps.min, steps.max, steps.value]).toEqual(["1", "", "1"]);
     expect(harness.container.querySelector("#size-preset")).toBeNull();
     expect(harness.container.textContent).toContain(
       "No framing choices are available",

@@ -1,8 +1,9 @@
-"""Export the per-model backend JSON the Studio receives, for frontend tests.
+"""Export the backend JSON the Studio receives, for frontend tests.
 
 The Studio must not restate per-model presets (steps, samplers, schedulers,
-workflows), so its tests consume exactly what ``/v1/defaults`` publishes.
-Run after changing descriptors, sampling profiles or declared bundles:
+workflows, canvas limits) or the service's request bounds, so its tests
+consume exactly what ``/v1/defaults`` publishes. Run after changing
+descriptors, sampling profiles, declared bundles or request bounds:
 
     cd app && .venv/bin/python tools/export_backend_fixtures.py
 """
@@ -14,7 +15,9 @@ import sys
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
-FIXTURE = APP / "frontend" / "tests" / "fixtures" / "model-backends.json"
+FIXTURES = APP / "frontend" / "tests" / "fixtures"
+FIXTURE = FIXTURES / "model-backends.json"
+LIMITS_FIXTURE = FIXTURES / "composer-limits.json"
 #: File name of the undeclared checkpoint exported for each backend that
 #: accepts local finetunes, after the family directory and checkpoint prefix.
 LOCAL_FINETUNE = "local-finetune__bf16.safetensors"
@@ -35,11 +38,15 @@ def models() -> dict[str, tuple[str, str | None]]:
     return selected
 
 
+def _dump(payload: object) -> str:
+    return json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+
+
 def render() -> str:
     sys.path.insert(0, str(APP / "backend"))
     from imago.http_api import model_backend_payload
 
-    payload = {
+    return _dump({
         model: model_backend_payload(
             model,
             backend_id,
@@ -50,11 +57,18 @@ def render() -> str:
             declared_name=declared_name,
         )
         for model, (backend_id, declared_name) in models().items()
-    }
-    return json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    })
+
+
+def render_limits() -> str:
+    sys.path.insert(0, str(APP / "backend"))
+    from imago.http_api import composer_limits
+
+    return _dump(composer_limits())
 
 
 if __name__ == "__main__":
-    FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-    FIXTURE.write_text(render(), encoding="utf-8")
-    print(f"wrote {FIXTURE.relative_to(APP)}")
+    FIXTURES.mkdir(parents=True, exist_ok=True)
+    for path, text in ((FIXTURE, render()), (LIMITS_FIXTURE, render_limits())):
+        path.write_text(text, encoding="utf-8")
+        print(f"wrote {path.relative_to(APP)}")

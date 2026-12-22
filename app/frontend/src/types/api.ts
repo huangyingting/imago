@@ -229,7 +229,6 @@ export interface JobSubmitParams {
   loras?: LoraSelection[];
 }
 
-export type StructureControlType = "depth";
 /** A structure reference mode variant, as the selected model declares it. */
 export type StructureControlMode = string;
 
@@ -399,17 +398,6 @@ export interface ModelComposerPolicy {
   steps_hints: Record<string, string>;
 }
 
-export interface StageRef {
-  node: string;
-  port: string;
-}
-
-export interface StageGraph {
-  inputs: Record<string, string>;
-  nodes: Array<{ id: string; stage: string; revision: number; inputs: Record<string, StageRef> }>;
-  outputs: Record<string, StageRef>;
-}
-
 export interface RefineDefaults {
   steps: number;
   denoise: number;
@@ -461,10 +449,16 @@ export interface ModelBackend {
   lora_families: string[];
   lora_formats: string[];
   sizes?: SizePresetOption[];
+  /** Canvas constraints of the model's renderer. */
   resolution: {
     multiple: number;
+    min_dimension: number;
     max_dimension: number;
     max_pixels: number;
+    /** Longest over shortest side; null allows any aspect ratio. */
+    max_aspect: number | null;
+    /** Tighter pixel budgets by task (visual_relay, edit, ...). */
+    task_max_pixels: Record<string, number>;
   };
 }
 
@@ -498,7 +492,18 @@ export interface PromptStyleOption {
   prefix: string;
 }
 
+/** The request bounds the service's job validation enforces. */
+export interface ComposerLimits {
+  max_prompt_length: number;
+  max_prompt_prefix_length: number;
+  max_steps: number;
+  max_loras: number;
+  max_lora_strength: number;
+  max_visual_relay_prefix_length: number;
+}
+
 export interface ComposerOptions {
+  limits: ComposerLimits;
   sizes: SizePresetOption[];
   models: string[];
   model_backends?: Record<string, ModelBackend>;
@@ -532,8 +537,6 @@ export interface ComposerOptions {
         compatible_models: string[];
       }
     >;
-    types: Array<ComposerChoiceOption<StructureControlType>>;
-    default_type: StructureControlType;
     default_mode: StructureControlMode | null;
     default_strength: number;
     min_strength: number;

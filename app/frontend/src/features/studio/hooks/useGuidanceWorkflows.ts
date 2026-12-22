@@ -7,7 +7,6 @@ import type {
   IdentityReference,
   Recipe,
   StructureControlMode,
-  StructureControlType,
   StudioWorkflowDefinition,
   VisualRelayMode,
 } from "../../../types/api";

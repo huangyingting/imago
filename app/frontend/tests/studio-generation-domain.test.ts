@@ -219,7 +219,7 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
     reference_modes: backendFor(QWEN_MODEL).reference_modes,
     lora_families: [],
     lora_formats: [],
-    resolution: { multiple: 32, max_dimension: 4096, max_pixels: 16_777_216 },
+    resolution: backendFor(QWEN_MODEL).resolution,
   };
 
   it("submits multi-image edit references and sizing metadata", () => {

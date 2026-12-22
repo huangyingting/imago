@@ -3,7 +3,7 @@ import { Select } from "../../../components/Select";
 import { SettingsSection } from "../../../components/SettingsSection";
 import { Tooltip } from "../../../components/Tooltip";
 import type { Locale } from "../../../i18n";
-import { type GenerationField, MAX_LORAS, MAX_LORA_STRENGTH } from "../../../lib/generation";
+import type { GenerationField } from "../../../lib/generation";
 import type { ComposerOptions, LoraSelection } from "../../../types/api";
 import type { LocalizedLoraItem } from "../conditioning/catalog";
 import { initialLoraTriggers, styleOptionHint } from "../conditioning/triggers";
@@ -158,8 +158,8 @@ export function StyleLoraSettings({
                     <input
                       className="slider"
                       type="range"
-                      min={item?.min_strength ?? -MAX_LORA_STRENGTH}
-                      max={item?.max_strength ?? MAX_LORA_STRENGTH}
+                      min={item?.min_strength ?? (options ? -options.limits.max_lora_strength : undefined)}
+                      max={item?.max_strength ?? options?.limits.max_lora_strength}
                       step={item?.step ?? 0.05}
                       value={entry.strength}
                       aria-label={c("{label} strength", {
@@ -186,7 +186,7 @@ export function StyleLoraSettings({
                 );
               })}
               {unusedStyles.length > 0 &&
-                stack.length < MAX_LORAS && (
+                (!options || stack.length < options.limits.max_loras) && (
                   <Select
                     id="style-add"
                     compact

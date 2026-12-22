@@ -6,26 +6,10 @@ import type {
   WorkflowOption,
 } from "../../types/api";
 
-export const MAX_PROMPT_LENGTH = 32_768;
-export const MAX_DIMENSION = 4_096;
-export const MAX_PIXELS = 16_777_216;
-export const MAX_VISUAL_RELAY_PIXELS = 4_300_000;
-export const MIN_STRUCTURE_CONTROL_STRENGTH = 0.01;
-export const MAX_STRUCTURE_CONTROL_STRENGTH = 2;
-export const MAX_STEPS = 100;
+/** The largest seed: seeds are unsigned 64-bit integers. Every other bound
+ * (prompt length, steps, LoRAs, canvas) is published by the service in
+ * ``options.limits`` and each model's ``resolution``. */
 export const MAX_UINT64 = 18_446_744_073_709_551_615n;
-export const MAX_VISUAL_RELAY_PREFIX_LENGTH = 4_096;
-export const DEFAULT_VISUAL_RELAY_SOURCE_PREFIX =
-  "Flat 2D editorial satirical caricature, bold contours, deliberately " +
-  "distorted faces and bodies, muted print colors, minimal shading.";
-export const DEFAULT_VISUAL_RELAY_TARGET_PREFIX =
-  "A realistic cinematic photograph of the same scene, preserving the exact " +
-  "composition, character count, poses, gestures, expressions, framing, and " +
-  "deliberately exaggerated proportions from the reference.";
-
-export const MAX_LORAS = 16;
-export const MAX_LORA_STRENGTH = 10;
-
 
 /** UI capabilities read from the server's description of the selected
  * model. Without one, every control stays available and the service, which
@@ -113,17 +97,20 @@ export interface StepPolicy {
   /** The step count the workflow or the model pins; null when steps are free. */
   fixedSteps: number | null;
   minimum: number;
-  maximum: number;
+  /** The model's published maximum; null before the model is known. */
+  maximum: number | null;
   /** Steps a form without a value takes; null before the model is known. */
   defaultSteps: number | null;
   /** A distilled model protocol: fixed steps without classifier-free guidance. */
   distilled: boolean;
-  /** The CFG the workflow or the distilled protocol pins; null when CFG is free. */
+  /** The CFG the workflow or the distilled protocol pins; null when CFG is free.
+   * A model without classifier-free guidance runs at CFG 1, the value that
+   * disables it; the service holds every such model to it. */
   fixedCfg: number | null;
 }
 
 /** The step policy of ``workflow`` on the selected model. Without a server
- * description only the service's global bound applies. */
+ * description the range stays open and the service validates the steps. */
 export function stepPolicy(backend: ModelBackend | undefined, workflow: string = "standard"): StepPolicy {
   const option = composerWorkflow(backend, workflow);
   const fixedWorkflow = option?.fixed_steps ? option : null;
@@ -134,7 +121,7 @@ export function stepPolicy(backend: ModelBackend | undefined, workflow: string =
     fixedWorkflow,
     fixedSteps,
     minimum: fixedSteps ?? backend?.composer.steps_min ?? 1,
-    maximum: fixedSteps ?? backend?.composer.steps_max ?? MAX_STEPS,
+    maximum: fixedSteps ?? backend?.composer.steps_max ?? null,
     defaultSteps: fixedSteps ?? option?.steps ?? backend?.default_steps ?? null,
     distilled,
     fixedCfg: fixedWorkflow?.cfg ?? (distilled ? 1 : null),
@@ -146,7 +133,7 @@ export function stepPolicy(backend: ModelBackend | undefined, workflow: string =
 export function clampSteps(value: number, backend?: ModelBackend, workflow: string = "standard"): number {
   const policy = stepPolicy(backend, workflow);
   const steps = Number.isFinite(value) ? Math.round(value) : (policy.defaultSteps ?? policy.minimum);
-  return Math.min(policy.maximum, Math.max(policy.minimum, steps));
+  return Math.min(policy.maximum ?? steps, Math.max(policy.minimum, steps));
 }
 
 

@@ -76,7 +76,6 @@ import { fileName } from "../lib/format";
 import {
   INITIAL_GENERATION_FORM,
   dlss5FormValues,
-  MAX_LORAS,
   OUTPUT_FORMATS,
   clampSteps,
   resolveBackendCapabilities,
@@ -313,6 +312,7 @@ function CreateViewComponent({
   );
   const latestValuesRef = useRef(values);
   const selectedBackend = options?.model_backends?.[values.model];
+  const limits = options?.limits;
   const backendCaps = resolveBackendCapabilities(selectedBackend);
   // A non-standard workflow is summarized by its published preset label.
   const activeWorkflowPreset = backendCaps.hasWorkflows && values.workflow !== "standard"
@@ -377,6 +377,7 @@ function CreateViewComponent({
     () =>
       planPromptQueue(values, queueEachLine, locale, {
         backend: selectedBackend,
+        limits,
         structureControlAvailable,
         structureControlReference: activeStructureReference,
         styleReferenceAvailable,
@@ -399,6 +400,7 @@ function CreateViewComponent({
       queueEachLine,
       values,
       selectedBackend,
+      limits,
     ],
   );
   const promptQueueOverLimit =
@@ -412,8 +414,8 @@ function CreateViewComponent({
   }, [values]);
   settingsValidationValuesRef.current = values;
   const settingsValidation = useMemo(
-    () => validateGenerationSettings(settingsValidationValuesRef.current, locale, selectedBackend),
-    [settingsOnlyKey, locale, selectedBackend],
+    () => validateGenerationSettings(settingsValidationValuesRef.current, locale, selectedBackend, limits),
+    [settingsOnlyKey, locale, selectedBackend, limits],
   );
   const formRef = useRef<HTMLFormElement>(null);
   const recipeNameRef = useRef<HTMLInputElement>(null);
@@ -1372,6 +1374,7 @@ function CreateViewComponent({
     editUploadSeqRef,
     formRef,
     latestValuesRef,
+    limits,
     locale,
     maxEditRefs,
     multiEditRefsEnabled,
@@ -1461,8 +1464,8 @@ function CreateViewComponent({
     return listed;
   }, [selectedSize, sizes, values.height, values.width, c]);
   const styleHint =
-    stack.length >= MAX_LORAS
-      ? c("Adapter stack full at {count}.", { count: MAX_LORAS })
+    limits && stack.length >= limits.max_loras
+      ? c("Adapter stack full at {count}.", { count: limits.max_loras })
       : c("Selected visual styles are blended after character controls.");
   const characterSummary = selectedCharacter
     ? (semanticItemsByPath.get(selectedCharacter.name)?.label ??
@@ -1622,6 +1625,7 @@ function CreateViewComponent({
               targetPrefix={values.visualRelayTargetPrefix}
               sourcePrefixError={displayedError("visualRelaySourcePrefix")}
               targetPrefixError={displayedError("visualRelayTargetPrefix")}
+              prefixMaxLength={limits?.max_visual_relay_prefix_length}
               sourcePresets={visualRelayPresets?.source ?? []}
               targetPresets={visualRelayPresets?.target ?? []}
               onRelayModeChange={(mode) => {
@@ -1705,6 +1709,7 @@ function CreateViewComponent({
             <ImageDescriptionPanel
               session={descriptionDialog}
               hasPrompt={Boolean(values.prompt.trim())}
+              maxPromptLength={limits?.max_prompt_length}
               onClose={() => {
                 setDescriptionDialog((current) => ({
                   ...current,

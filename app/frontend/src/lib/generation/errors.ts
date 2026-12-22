@@ -1,11 +1,4 @@
 import type { Locale } from "../../i18n";
-import {
-  MAX_DIMENSION,
-  MAX_LORAS,
-  MAX_LORA_STRENGTH,
-  MAX_PROMPT_LENGTH,
-  MAX_VISUAL_RELAY_PREFIX_LENGTH,
-} from "./capabilities";
 import type { GenerationErrors } from "./form";
 
 const ZH_GENERATION_ERRORS: Record<string, string> = {
@@ -30,11 +23,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "输出子目录不能包含隐藏路径组件。",
   "The comparisons directory is reserved for evaluations.":
     "comparisons 目录由评测系统专用。",
-  [`Use at most ${MAX_LORAS} LoRAs.`]: `最多可使用 ${MAX_LORAS} 个 LoRA。`,
   "Use a safe LoRA library identifier.": "请输入安全的 LoRA 库标识符。",
-  [`LoRA strength must be between -${MAX_LORA_STRENGTH} and ${MAX_LORA_STRENGTH}.`]:
-    `LoRA 强度必须介于 -${MAX_LORA_STRENGTH} 和 ${MAX_LORA_STRENGTH} 之间。`,
-  "Use a valid LoRA prompt trigger.": "请输入有效的 LoRA 提示词触发短语。",
+  "Use valid LoRA prompt triggers.": "请输入有效的 LoRA 提示词触发短语。",
   "ColorMatch requires tiled redraw.": "ColorMatch 需要启用分块重绘。",
   "Blend requires SeedVR2.": "混合需要启用 SeedVR2。",
   "Visual Relay requires CFG 1.": "Visual Relay 要求 CFG 为 1。",
@@ -44,14 +34,10 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "Visual Relay 不支持分块重绘。",
   "Visual Relay cannot be combined with uploaded Identity Edit references.":
     "Visual Relay 不能与已上传的身份编辑参考图同时使用。",
-  "Visual Relay target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.":
-    "Visual Relay 目标不能超过 4,300,000 像素；如需更大输出，请使用 SeedVR2。",
   "Structure control is unavailable on this worker.":
     "此工作节点暂不支持结构参考图。",
   "Upload the structure reference again.":
     "请重新上传结构参考图。",
-  "Structure control type must be depth.":
-    "结构控制类型必须为 depth。",
   "Choose a structure control mode this model offers.":
     "请选择该模型提供的结构控制模式。",
   "Structure control requires CFG 1.":
@@ -64,8 +50,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "结构控制不能与 Visual Relay 同时使用。",
   "Structure control cannot be combined with Identity Edit.":
     "结构控制不能与身份编辑同时使用。",
-  "Structure-controlled target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.":
-    "结构控制目标不能超过 4,300,000 像素；如需更大输出，请使用 SeedVR2。",
   "Style Reference is unavailable on this worker.":
     "此工作节点暂不支持风格参考。",
   "Add one or two Style Reference images.":
@@ -85,15 +69,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Style Reference does not support tiled redraw.":
     "风格参考不支持分块重绘。",
   "Enter a prompt to generate an image.": "请输入用于生成图像的提示词。",
-  [`Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`]:
-    `提示词最多可包含 ${MAX_PROMPT_LENGTH.toLocaleString()} 个字符。`,
   "Choose a framing.": "请选择画幅。",
   "Dimensions must be greater than zero.": "图像尺寸必须大于零。",
-  "Dimensions must be multiples of 8.": "图像尺寸必须是 8 的倍数。",
-  [`Dimensions cannot exceed ${MAX_DIMENSION.toLocaleString()} px.`]:
-    `图像尺寸不能超过 ${MAX_DIMENSION.toLocaleString()} 像素。`,
-  "Base image cannot exceed 16,777,216 pixels.":
-    "基础图像不能超过 16,777,216 像素。",
   "Set the number of steps.": "请设置步数。",
   "Choose a random or fixed seed.": "请选择随机或固定种子。",
   "Seed must be “random” or an unsigned 64-bit integer.":
@@ -103,8 +80,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Select a model.": "请选择模型。",
   "Use a checkpoint ID or filename, not a path.":
     "请使用检查点 ID 或文件名，而不是路径。",
-  "Negative prompt must be at most 32,768 characters.":
-    "负向提示词最多可包含 32,768 个字符。",
   "Set CFG.": "请设置 CFG。",
   "CFG must be greater than zero.": "CFG 必须大于零。",
   "Select a sampler.": "请选择采样器。",
@@ -113,18 +88,12 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Negative guidance strength must be between 0 and 1.":
     "负向引导强度必须介于 0 和 1 之间。",
   "Set negative guidance steps.": "请设置负向引导步数。",
-  "Negative guidance steps must be between 1 and 100.":
-    "负向引导步数必须介于 1 和 100 之间。",
   "CFG must be 1 when negative guidance is enabled.":
     "启用负向引导时，CFG 必须为 1。",
   "Add a negative prompt when negative guidance is enabled.":
     "启用负向引导时，请添加负向提示词。",
   "Choose a Visual Relay mode.":
     "请选择 Visual Relay 模式。",
-  [`Visual Relay source instructions must be at most ${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`]:
-    `视觉中继源媒介指令最多可包含 ${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} 个字符。`,
-  [`Visual Relay target instructions must be at most ${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`]:
-    `视觉中继目标媒介指令最多可包含 ${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} 个字符。`,
   "Choose PNG, JPEG, or WebP.": "请选择 PNG、JPEG 或 WebP。",
   "Choose a framing before saving reusable settings.":
     "保存可复用设置前，请选择画幅。",
@@ -173,12 +142,48 @@ const ZH_GENERATION_LABELS: Record<string, string> = {
   "Visual Relay source instructions": "视觉中继源媒介指令",
   "Visual Relay target instructions": "视觉中继目标媒介指令",
   "Structure strength": "结构强度",
+  "LoRA strength": "LoRA 强度",
 };
+
+/** Messages that carry a bound the service or the selected model publishes. */
+const ZH_BOUNDED_ERRORS: Array<[RegExp, (...values: string[]) => string]> = [
+  [/^Use at most (.+) LoRAs\.$/, (count) => `最多可使用 ${count} 个 LoRA。`],
+  [/^Prompt must be at most (.+) characters\.$/, (count) =>
+    `提示词最多可包含 ${count} 个字符。`],
+  [/^Negative prompt must be at most (.+) characters\.$/, (count) =>
+    `负向提示词最多可包含 ${count} 个字符。`],
+  [/^Custom prefix must be at most (.+) characters\.$/, (count) =>
+    `自定义前缀最多可包含 ${count} 个字符。`],
+  [/^Visual Relay source instructions must be at most (.+) characters\.$/, (count) =>
+    `视觉中继源媒介指令最多可包含 ${count} 个字符。`],
+  [/^Visual Relay target instructions must be at most (.+) characters\.$/, (count) =>
+    `视觉中继目标媒介指令最多可包含 ${count} 个字符。`],
+  [/^Visual Relay target must not exceed (.+) pixels; use SeedVR2 for larger output\.$/, (pixels) =>
+    `Visual Relay 目标不能超过 ${pixels} 像素；如需更大输出，请使用 SeedVR2。`],
+  [/^Structure-controlled target must not exceed (.+) pixels; use SeedVR2 for larger output\.$/, (pixels) =>
+    `结构控制目标不能超过 ${pixels} 像素；如需更大输出，请使用 SeedVR2。`],
+  [/^(.+) cannot render this canvas above (.+) pixels; use SeedVR2 for larger output\.$/, (model, pixels) =>
+    `${model} 在此模式下的画布不能超过 ${pixels} 像素；如需更大输出，请使用 SeedVR2。`],
+  [/^(.+) dimensions must be multiples of (.+)\.$/, (model, multiple) =>
+    `${model} 的图像尺寸必须是 ${multiple} 的倍数。`],
+  [/^(.+) dimensions must be at least (.+) px\.$/, (model, size) =>
+    `${model} 的图像尺寸不能小于 ${size} 像素。`],
+  [/^(.+) dimensions cannot exceed (.+) px\.$/, (model, size) =>
+    `${model} 的图像尺寸不能超过 ${size} 像素。`],
+  [/^(.+) canvas cannot exceed (.+) pixels\.$/, (model, pixels) =>
+    `${model} 的画布不能超过 ${pixels} 像素。`],
+  [/^(.+) aspect ratio must be at most (.+)\.$/, (model, ratio) =>
+    `${model} 的宽高比不能超过 ${ratio}。`],
+];
 
 function localizeGenerationError(message: string, locale: Locale): string {
   if (locale !== "zh-CN") return message;
   const exact = ZH_GENERATION_ERRORS[message];
   if (exact) return exact;
+  for (const [pattern, format] of ZH_BOUNDED_ERRORS) {
+    const match = pattern.exec(message);
+    if (match) return format(...match.slice(1));
+  }
   const duplicate = /^(.*) is listed twice\.$/.exec(message);
   if (duplicate) return `${duplicate[1]} 被重复添加。`;
   const patterns: Array<[RegExp, (label: string, value?: string, max?: string) => string]> = [

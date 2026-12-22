@@ -13,6 +13,7 @@ import type {
   ServiceStatus,
 } from "../src/types/api";
 import {
+  COMPOSER_LIMITS,
   DEFAULT_ENHANCEMENT,
   KREA2_MODEL,
   backendFor,
@@ -59,12 +60,6 @@ const STRUCTURE_CONTROL = {
       compatible_models: ["base.safetensors"],
     },
   ],
-  types: [{
-    id: "depth" as const,
-    label: "Depth",
-    description: "Preserve spatial structure.",
-  }],
-  default_type: "depth" as const,
   default_mode: "fast" as const,
   default_strength: 1,
   min_strength: 0.01,
@@ -98,6 +93,7 @@ const DEFAULTS: GenerationDefaults = {
     root: "/data/imago/jobs",
   },
   options: {
+    limits: COMPOSER_LIMITS,
     sizes: [{
       ratio: "1:1",
       label: "Square",
@@ -624,7 +620,6 @@ describe("studio shell", () => {
       values: {
         model: "base.safetensors",
         visualRelayMode: "off",
-        structureControlType: "depth",
         structureControlMode: "fast",
         structureControlStrength: "1",
       },
@@ -695,7 +690,6 @@ describe("studio shell", () => {
       recipeId: "default",
       values: {
         visualRelayMode: "off",
-        structureControlType: "depth",
         structureControlMode: "fidelity",
         structureControlStrength: "0.9",
       },
@@ -824,12 +818,6 @@ describe("studio shell", () => {
               compatible_models: ["base.safetensors"],
             },
           ],
-          types: [{
-            id: "depth",
-            label: "Depth",
-            description: "Preserve spatial structure.",
-          }],
-          default_type: "depth",
           default_mode: "fast",
           default_strength: 1,
           min_strength: 0.01,

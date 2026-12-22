@@ -1,10 +1,12 @@
 import { generationFormFromEnhancement } from "../src/lib/generation";
 import type {
+  ComposerLimits,
   ComposerOptions,
   EnhancementSettings,
   ModelBackend,
   StudioWorkflowDefinition,
 } from "../src/types/api";
+import limits from "./fixtures/composer-limits.json";
 import fixtures from "./fixtures/model-backends.json";
 
 /**
@@ -14,6 +16,10 @@ import fixtures from "./fixtures/model-backends.json";
  */
 export const MODEL_BACKENDS = fixtures as unknown as Record<string, ModelBackend>;
 
+/** The request bounds ``/v1/defaults`` publishes in ``options.limits``. */
+export const COMPOSER_LIMITS: ComposerLimits = limits;
+
+export const IDEOGRAM_MODEL = "ideogram46/ideogram_4.6_bf16.safetensors";
 export const KREA2_MODEL = "krea2/krea2-moody-mix__v7.0-bf16.safetensors";
 export const MOSS_MODEL = "moss_image_sft";
 export const MOSS_DMD_MODEL = "moss_image_sft_dmd";

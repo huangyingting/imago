@@ -46,7 +46,6 @@ describe("Studio draft storage", () => {
     const draft = {
       recipeId: "default",
       values: {
-        structureControlType: "depth",
         structureControlMode: "fidelity",
         structureControlStrength: "0.9",
       },

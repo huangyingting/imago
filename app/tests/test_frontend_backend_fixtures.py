@@ -1,4 +1,4 @@
-"""Frontend tests consume the per-model presets the server publishes."""
+"""Frontend tests consume the per-model presets and request bounds the server publishes."""
 
 from __future__ import annotations
 
@@ -8,11 +8,24 @@ from pathlib import Path
 TOOL = Path(__file__).resolve().parents[1] / "tools" / "export_backend_fixtures.py"
 
 
-def test_frontend_backend_fixture_matches_server_presets():
+def _tool():
     spec = importlib.util.spec_from_file_location("export_backend_fixtures", TOOL)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def test_frontend_backend_fixture_matches_server_presets():
+    module = _tool()
     assert module.FIXTURE.read_text(encoding="utf-8") == module.render(), (
         "frontend/tests/fixtures/model-backends.json is stale; run "
+        "`.venv/bin/python tools/export_backend_fixtures.py` from app/"
+    )
+
+
+def test_frontend_limits_fixture_matches_server_bounds():
+    module = _tool()
+    assert module.LIMITS_FIXTURE.read_text(encoding="utf-8") == module.render_limits(), (
+        "frontend/tests/fixtures/composer-limits.json is stale; run "
         "`.venv/bin/python tools/export_backend_fixtures.py` from app/"
     )

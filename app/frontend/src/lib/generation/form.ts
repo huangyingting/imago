@@ -4,7 +4,6 @@ import type {
   RecipeSettings,
   IdentityReference,
   StructureControlMode,
-  StructureControlType,
   LoraSelection,
   OutputFormat,
   AccelerationMode,
@@ -13,11 +12,8 @@ import type {
   Sampler,
   Scheduler,
   ModelBackend,
+  ComposerLimits,
 } from "../../types/api";
-import {
-  DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
-  DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
-} from "./capabilities";
 
 export interface GenerationFormValues {
   prompt: string;
@@ -57,7 +53,6 @@ export interface GenerationFormValues {
   visualRelaySourcePrefix: string;
   visualRelayTargetPreset: string;
   visualRelayTargetPrefix: string;
-  structureControlType: StructureControlType;
   structureControlMode: StructureControlMode;
   structureControlStrength: string;
   outputSubdir: string;
@@ -244,6 +239,8 @@ export interface GenerationValidation {
 
 export interface GenerationValidationContext {
   backend?: ModelBackend;
+  /** The service's request bounds; absent until its options load. */
+  limits?: ComposerLimits;
   structureControlAvailable?: boolean;
   structureControlReference?: IdentityReference | null;
   styleReferenceAvailable?: boolean;
@@ -301,11 +298,11 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   promptStyle: "off",
   promptPrefix: "",
   visualRelayMode: "off",
-  visualRelaySourcePreset: "editorial-caricature",
-  visualRelaySourcePrefix: DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
-  visualRelayTargetPreset: "cinematic-photo",
-  visualRelayTargetPrefix: DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
-  structureControlType: "depth",
+  // The service's defaults supply the relay instructions.
+  visualRelaySourcePreset: "custom",
+  visualRelaySourcePrefix: "",
+  visualRelayTargetPreset: "custom",
+  visualRelayTargetPrefix: "",
   structureControlMode: "",
   structureControlStrength: "1",
   outputSubdir: "",

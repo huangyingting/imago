@@ -294,9 +294,12 @@ export function PromptField({
             </span>
           )}
           <span className="sr-only" id="prompt-queue-each-line-hint">
-            {c(
-              "Each line uses the same generation settings. Multiline mode accepts up to 2 MB total; each non-empty line remains limited to 32,768 characters.",
-            )}
+            {options
+              ? c(
+                "Each line uses the same generation settings. Multiline mode accepts up to 2 MB total; each non-empty line remains limited to {count} characters.",
+                { count: options.limits.max_prompt_length.toLocaleString(locale) },
+              )
+              : c("Each line uses the same generation settings. Multiline mode accepts up to 2 MB total.")}
           </span>
         </div>
         )}

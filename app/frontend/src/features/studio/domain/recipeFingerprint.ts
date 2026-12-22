@@ -14,7 +14,6 @@ const TRANSIENT_FIELDS = new Set<keyof GenerationFormValues>([
   "editUseSourceSize",
   "structureControlMode",
   "structureControlStrength",
-  "structureControlType",
   "visualRelaySourcePreset",
   "visualRelayTargetPreset",
 ]);
