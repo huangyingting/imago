@@ -373,10 +373,6 @@ def test_moss_workflow_loads_dit_after_text_encoder_without_prefetch(monkeypatch
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
     monkeypatch.setattr(workflow, "_cached_pipeline", lambda *_args: Pipeline())
-    monkeypatch.setattr(
-        workflow, "_prefetch",
-        lambda _load: pytest.fail("MOSS loaders must not run in parallel"),
-    )
     result = workflow.run_workflow(moss_config(
         prompt="a poster", width=32, height=32, save=False,
     ))

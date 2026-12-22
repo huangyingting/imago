@@ -23,10 +23,9 @@ from torch import Tensor
 
 from ..int8 import (
     ConvRotInt8Linear,
-    device_supports_int8,
     device_supports_int8_attention,
     int8_attention,
-    quantize_blocks_to_int8_convrot,
+    quantize_turbo,
 )
 
 # 64-channel latent normalization constants from Qwen-Image-2.1 VAE.
@@ -511,13 +510,10 @@ class QwenImage21Transformer2DModel(nn.Module):
         dtype = param.dtype
         converted = 0
         if int8_turbo:
-            if not self._uses_int8 and device_supports_int8(param.device, dtype):
-                converted = quantize_blocks_to_int8_convrot(self.transformer_blocks)
-                if converted > 0:
-                    self._uses_int8 = True
-                    for block in self.transformer_blocks:
-                        block.img_mlp.update_int8_flags()
-                    torch.cuda.empty_cache()
+            converted = quantize_turbo(self, self.transformer_blocks, param.device, dtype, label="Qwen-Image-2.1")
+            if converted > 0:
+                for block in self.transformer_blocks:
+                    block.img_mlp.update_int8_flags()
             if device_supports_int8_attention(param.device, dtype):
                 for block in self.transformer_blocks:
                     block.attn._use_int8_attention = True

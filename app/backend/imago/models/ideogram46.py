@@ -569,10 +569,9 @@ class Ideogram46Transformer(nn.Module):
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
         dtype, device = self._compute_dtype_and_device()
         if int8_turbo and not self._prequantized_int8:
-            from ..int8 import device_supports_int8, quantize_blocks_to_int8_convrot
+            from ..int8 import quantize_turbo
 
-            if device_supports_int8(device, dtype):
-                quantize_blocks_to_int8_convrot(self.layers)
+            quantize_turbo(self, self.layers, device, dtype, label="Ideogram 4.6")
         if int8_turbo or self._checkpoint_int8_attention:
             from ..int8 import device_supports_int8_attention
 

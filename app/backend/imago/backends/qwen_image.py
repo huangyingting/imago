@@ -243,14 +243,7 @@ class QwenImageRuntime(ComponentRuntime):
             del stripped
             model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
             accel.tune_backends()
-            converted = model.optimize_for_inference(
-                int8_turbo=(self.models.acceleration_mode == "turbo")
-            )
-            if converted > 0:
-                logger.info(
-                    "Qwen-Image-2.1: quantized %d transformer linears to ConvRot INT8 (turbo)",
-                    converted,
-                )
+            model.optimize_for_inference(int8_turbo=(self.models.acceleration_mode == "turbo"))
             if torch.device(self.models.device).type == "cuda" and hasattr(model, "transformer_blocks"):
                 for block in model.transformer_blocks:
                     block._compiled_cached = accel.compile_module(

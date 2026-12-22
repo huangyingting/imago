@@ -385,7 +385,7 @@ def test_prefetch_imports_transformers_before_starting_its_worker(monkeypatch):
     events = []
     monkeypatch.setattr(base, "import_model_libraries", lambda: events.append("import"))
 
-    workflow._prefetch(lambda: events.append("worker"))()
+    base.prefetch(lambda: events.append("worker"))()
 
     assert events == ["import", "worker"]
 
@@ -399,7 +399,9 @@ def test_prefetch_retains_and_reraises_worker_exception():
         calls += 1
         raise error
 
-    wait = workflow._prefetch(fail)
+    from imago.backends.base import prefetch
+
+    wait = prefetch(fail)
 
     for _ in range(2):
         with pytest.raises(RuntimeError, match="prefetch failed") as raised:
