@@ -27,7 +27,7 @@ from . import (
     visual_relay,
 )
 from .int8 import INT8_BACKENDS
-from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED
+from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED, NEGATIVE_GUIDANCE_CFG
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .backends.registry import descriptor_for
@@ -355,13 +355,13 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
         "negative-guidance-strength",
     )
     if cfg.negative_guidance_strength:
-        if cfg.cfg != 1.0:
+        if cfg.cfg != NEGATIVE_GUIDANCE_CFG:
             raise ValueError(
-                "negative-guidance-strength requires cfg=1"
+                f"negative-guidance-strength requires cfg={NEGATIVE_GUIDANCE_CFG:g}"
             )
-        if cfg.run_tiled_redraw and cfg.tiled_redraw_cfg != 1.0:
+        if cfg.run_tiled_redraw and cfg.tiled_redraw_cfg != NEGATIVE_GUIDANCE_CFG:
             raise ValueError(
-                "negative-guidance-strength requires tiled-redraw-cfg=1"
+                f"negative-guidance-strength requires tiled-redraw-cfg={NEGATIVE_GUIDANCE_CFG:g}"
             )
         if not cfg.negative_prompt.strip():
             raise ValueError(

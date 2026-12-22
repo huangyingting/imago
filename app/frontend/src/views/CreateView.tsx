@@ -1675,7 +1675,7 @@ function CreateViewComponent({
                     : "transparent background, output a PNG image";
                 dispatchForm({
                   type: "patch-fields",
-                  values: { prompt: nextPrompt, outputFormat: "png" },
+                  values: { prompt: nextPrompt, ...(options && { outputFormat: options.limits.alpha_output_format }) },
                 });
               }}
               text={c}

@@ -80,8 +80,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Select a scheduler.": "请选择调度器。",
   "Set negative guidance strength.": "请设置负向引导强度。",
   "Set negative guidance steps.": "请设置负向引导步数。",
-  "CFG must be 1 when negative guidance is enabled.":
-    "启用负向引导时，CFG 必须为 1。",
   "Add a negative prompt when negative guidance is enabled.":
     "启用负向引导时，请添加负向提示词。",
   "Choose a Visual Relay mode.":
@@ -207,6 +205,8 @@ function localizeGenerationError(message: string, locale: Locale): string {
       `风格参考要求基础渲染严格使用 ${steps} 步。`],
     [/^Style Reference requires CFG (.+)\.$/, (cfg) =>
       `风格参考要求 CFG 为 ${cfg}。`],
+    [/^CFG must be (.+) when negative guidance is enabled\.$/, (cfg) =>
+      `启用负向引导时，CFG 必须为 ${cfg}。`],
   ];
   for (const [pattern, format] of patterns) {
     const match = pattern.exec(message);

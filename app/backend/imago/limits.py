@@ -16,3 +16,7 @@ MAX_LORA_ID_PARTS = 3
 MAX_DECODE_VAE_ID_PARTS = 1
 #: SeedVR2 seeds are unsigned 32-bit integers.
 MAX_SEEDVR2_SEED = (1 << 32) - 1
+#: Size reference images are prepared at when a request names none.
+DEFAULT_REFERENCE_RESOLUTION = 1024
+#: The CFG negative guidance runs at; it replaces classifier-free guidance.
+NEGATIVE_GUIDANCE_CFG = 1.0

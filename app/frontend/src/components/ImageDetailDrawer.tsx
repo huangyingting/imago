@@ -324,9 +324,9 @@ export function ImageDetailDrawer({
           editMode: mode,
           editSource: uploaded.reference.id,
           editReferences: [],
-          editResolution: "1024",
+          editResolution: String(defaults.options.limits.reference_resolution.default),
           editUseSourceSize: true,
-          outputFormat: "png",
+          outputFormat: defaults.options.limits.alpha_output_format,
           ...stages,
           ...enhancementTypeFields(
             defaults.options.enhancement?.presets ?? [],

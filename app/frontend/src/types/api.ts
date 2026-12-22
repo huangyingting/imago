@@ -525,7 +525,11 @@ export interface ComposerLimits {
   max_decode_vae_id_parts: number;
   output_formats: OutputFormat[];
   restoration_modes: RestorationMode[];
-  reference_resolution: Required<NumericRange> & { multiple: number };
+  reference_resolution: Required<NumericRange> & { multiple: number; default: number };
+  /** The CFG negative guidance runs at. */
+  negative_guidance_cfg: number;
+  /** The format images with an alpha channel are written in. */
+  alpha_output_format: OutputFormat;
   negative_guidance_strength: Required<NumericRange>;
   final_cleanup_strength: Required<NumericRange> & { recommended: number };
   restoration_strength: Required<NumericRange>;
@@ -597,13 +601,14 @@ export interface ComposerOptions {
     }>;
     refinement_models?: string[];
     upscale_models: string[];
-    refiner_models?: string[];
-    blend_presets?: Array<{
+    refiner_models: string[];
+    blend_presets: Array<{
       id: string;
       label: string;
       description: string;
       upscale_model: string;
       refiner_model: string | null;
+      mode: string;
     }>;
     upscale_model_options?: Array<{
       id: string;

@@ -121,7 +121,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
     ...Array.from(new Set([...(enhancement?.upscale_models ?? []), ...(current ? [current] : [])])).filter((value) => !enhancement?.upscale_model_options?.some((item) => item.id === value)).map((value) => ({ value, label: value })),
   ];
   const refiners = (current: string) => {
-    const names = enhancement?.refiner_models ?? (enhancement?.upscale_models ?? []).filter((name) => /^1x/i.test(name));
+    const names = enhancement?.refiner_models ?? [];
     return [
       { value: "", label: c("None") },
       ...upscalers("", false).filter((item) => names.includes(item.value)),
@@ -129,22 +129,12 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
     ];
   };
   const blendUpscalers = (current: string) => {
-    const refinerNames = new Set(
-      enhancement?.refiner_models ?? (enhancement?.upscale_models ?? []).filter((name) => /^1x/i.test(name)),
-    );
+    const refinerNames = new Set(enhancement?.refiner_models ?? []);
     return upscalers(current, false).filter(
       (item) => item.value === current || !refinerNames.has(item.value),
     );
   };
-  const blendPresets = enhancement?.blend_presets ?? upscalers("", false)
-    .filter((item) => !enhancement?.refiner_models?.includes(item.value) && !/^1x/i.test(item.value))
-    .map((item) => ({
-      id: item.value,
-      label: item.label,
-      description: "hint" in item ? (item.hint ?? "") : "",
-      upscale_model: item.value,
-      refiner_model: null as string | null,
-    }));
+  const blendPresets = enhancement?.blend_presets ?? [];
   const matchedBlendPreset = blendPresets.find(
     (preset) =>
       preset.upscale_model === values.blendUpscaleModel &&
@@ -173,7 +163,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
     onFields({
       blendUpscaleModel: preset.upscale_model,
       blendRefinerModel: preset.refiner_model ?? "",
-      blendMode: "normal",
+      blendMode: preset.mode,
     });
   };
   const field = (id: string, key: GenerationField, label: string, children: React.ReactNode, hint?: string) => (
@@ -450,7 +440,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
             compact
             value={values.blendUpscaleModel}
             options={blendUpscalers(values.blendUpscaleModel)}
-            onChange={(value) => onFields({ blendUpscaleModel: value, blendMode: "normal" })}
+            onChange={(value) => onFields({ blendUpscaleModel: value })}
             invalid={Boolean(errorFor("blendUpscaleModel"))}
           />,
           "Conventional upscaler used for the detail branch.",
@@ -461,7 +451,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
             compact
             value={values.blendRefinerModel}
             options={refiners(values.blendRefinerModel)}
-            onChange={(value) => onFields({ blendRefinerModel: value, blendMode: "normal" })}
+            onChange={(value) => onFields({ blendRefinerModel: value })}
             invalid={Boolean(errorFor("blendRefinerModel"))}
           />,
           "A 1x model can refine conventional detail before blending.",

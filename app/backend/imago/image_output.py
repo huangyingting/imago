@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 #: The image formats imago writes, by file extension.
 OUTPUT_FORMATS = ("png", "jpg", "webp")
+#: The format images with an alpha channel are written in.
+ALPHA_OUTPUT_FORMAT = "png"
 #: The extensions a request or the configuration may name: the formats, and
 #: ``jpeg`` for ``jpg``.
 OUTPUT_EXTENSIONS = (*OUTPUT_FORMATS, "jpeg")
@@ -234,7 +236,7 @@ def save_image_batch(
     target_dir.mkdir(parents=True, exist_ok=True)
     # JPEG cannot store an alpha channel; promote 4-channel RGBA outputs to PNG.
     effective_extension = (
-        "png"
+        ALPHA_OUTPUT_FORMAT
         if image.ndim == 4 and image.shape[-1] == 4 and extension.lower() in {"jpg", "jpeg"}
         else extension
     )

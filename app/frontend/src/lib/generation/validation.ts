@@ -867,8 +867,8 @@ export function validateGenerationForm(
   }
 
   if (guidanceStrength !== null && guidanceStrength > 0) {
-    if (cfg !== null && cfg !== 1) {
-      errors.cfg = "CFG must be 1 when negative guidance is enabled.";
+    if (limits && cfg !== null && cfg !== limits.negative_guidance_cfg) {
+      errors.cfg = `CFG must be ${limits.negative_guidance_cfg} when negative guidance is enabled.`;
     }
     if (!negativePrompt) {
       errors.negativePrompt =
@@ -1111,8 +1111,8 @@ export function validateGenerationForm(
   }
   if (edit && (control || styleReferenceEnabled || context.structureControlReference)) errors.editMode = "Image editing cannot be combined with other reference modes.";
   const effectiveFormat: OutputFormat =
-    editMode?.alpha_output && context.backend?.output_alpha
-      ? "png"
+    editMode?.alpha_output && context.backend?.output_alpha && limits
+      ? limits.alpha_output_format
       : outputFormat!;
   const styleMode = referenceModeForTask(context.backend, "style_reference");
   if (styleReferenceEnabled && !styleMode) {

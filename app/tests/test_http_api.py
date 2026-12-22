@@ -26,7 +26,14 @@ from PIL.PngImagePlugin import PngInfo
 from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
-from imago.limits import MAX_MODEL_ID_LENGTH, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
+from imago import image_output
+from imago.limits import (
+    DEFAULT_REFERENCE_RESOLUTION,
+    MAX_MODEL_ID_LENGTH,
+    MAX_PROMPT_LENGTH,
+    MAX_SAMPLING_STEPS,
+    NEGATIVE_GUIDANCE_CFG,
+)
 from imago import limits as limits_module
 
 from imago.backends.krea2_contract import bundled_asset
@@ -3745,7 +3752,10 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     # Stage bounds are the ones validation enforces.
     low, high = validation.MODEL_UPSCALE_RESOLUTION_RANGE
     assert limits["enhancement"]["model_upscale"]["resolution"] == {"min": low, "max": high}
+    assert limits["alpha_output_format"] == image_output.ALPHA_OUTPUT_FORMAT
+    assert limits["negative_guidance_cfg"] == NEGATIVE_GUIDANCE_CFG
     assert limits["reference_resolution"] == {
+        "default": DEFAULT_REFERENCE_RESOLUTION,
         "min": 0,
         "max": validation.MAX_REFERENCE_RESOLUTION,
         "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,

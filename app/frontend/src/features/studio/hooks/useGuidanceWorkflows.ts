@@ -171,8 +171,10 @@ export function useGuidanceWorkflows({
           editMode,
           visualRelayMode: "off",
           editUseSourceSize: true,
-          editResolution: "1024",
-          outputFormat: "png",
+          ...(options && {
+            editResolution: String(options.limits.reference_resolution.default),
+            outputFormat: options.limits.alpha_output_format,
+          }),
           ...stages,
           ...enhancementTypeFields(options?.enhancement?.presets ?? [], { ...latestValuesRef.current, ...stages }),
           negativePrompt: "",
