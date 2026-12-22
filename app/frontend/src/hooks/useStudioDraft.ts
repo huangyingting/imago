@@ -43,25 +43,6 @@ function isDraft(value: unknown): value is GenerationDraft {
   }
   if ("draftOnly" in value && typeof value.draftOnly !== "boolean") return false;
   if (
-    "identityEnabled" in value &&
-    typeof value.identityEnabled !== "boolean"
-  ) {
-    return false;
-  }
-  if (
-    "identity" in value &&
-    (
-      typeof value.identity !== "object" ||
-      value.identity === null ||
-      !("subject" in value.identity) ||
-      !("scene" in value.identity) ||
-      !isIdentityReference(value.identity.subject) ||
-      !isIdentityReference(value.identity.scene)
-    )
-  ) {
-    return false;
-  }
-  if (
     "structureControl" in value &&
     (
       typeof value.structureControl !== "object" ||

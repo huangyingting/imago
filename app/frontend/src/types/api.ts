@@ -232,25 +232,36 @@ export interface JobSubmitParams {
 export type StructureControlType = "depth";
 export type StructureControlMode = "fast" | "fidelity";
 
-export interface ImageControlReference {
-  image: string;
-  type: StructureControlType;
-  mode?: StructureControlMode;
-  strength: number;
-}
-
-export interface StyleReferenceRequest {
-  images: string[];
-}
-
-export interface JobEditRequest {
-  source: string;
+/** Uploaded images for one of the model's reference modes, by role. */
+export interface JobReferences {
   mode: string;
-  mask?: string;
+  images: Record<string, string[]>;
   strength?: number;
-  references?: string[];
+  variant?: string;
   resolution?: number;
   use_source_size?: boolean;
+}
+
+/** One kind of input image a reference mode takes. */
+export interface ReferenceRole {
+  role: string;
+  min: number;
+  max: number;
+  mask: boolean;
+}
+
+/** A way a model conditions on uploaded images, as its descriptor declares it. */
+export interface ReferenceMode {
+  id: string;
+  task: string;
+  label: string;
+  roles: ReferenceRole[];
+  strength: [number, number] | null;
+  variants: string[];
+  source_canvas: boolean;
+  default_prompt: string;
+  alpha_output: boolean;
+  keeps_loras: boolean;
 }
 
 export interface JobSubmission {
@@ -259,13 +270,7 @@ export interface JobSubmission {
   promote?: string;
   params?: JobSubmitParams;
   enhancement?: EnhancementSettings;
-  identity?: {
-    subject: string;
-    scene?: string;
-  };
-  control?: ImageControlReference;
-  style_reference?: StyleReferenceRequest;
-  edit?: JobEditRequest;
+  references?: JobReferences;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -283,13 +288,7 @@ export interface JobRequest {
   promote?: string;
   params?: JobRequestParams;
   enhancement?: EnhancementSettings;
-  identity?: {
-    subject: string;
-    scene?: string;
-  };
-  control?: ImageControlReference;
-  style_reference?: StyleReferenceRequest;
-  edit?: JobEditRequest;
+  references?: JobReferences;
   output?: {
     subdir: string;
     format?: OutputFormat;
@@ -327,6 +326,8 @@ export interface EffectiveJob {
     visual_relay_target_prefix?: string;
     loras: LoraSelection[];
   };
+  /** The reference mode the job used, as the model declares it. */
+  references?: ReferenceMode;
   enhancement?: EnhancementSettings;
   output: {
     subdir: string;
@@ -358,7 +359,7 @@ export interface Job {
 
 export interface ModelCatalogEntry {
   id: string; name: string; model: string; backend: string; family: string; variant: string;
-  installed: boolean; selectable: boolean; missing: string[]; tasks: string[]; edit_modes: string[]; render_stages: string[];
+  installed: boolean; selectable: boolean; missing: string[]; tasks: string[]; reference_modes: string[]; render_stages: string[];
   license: { id?: string | null; commercial_use?: boolean | null; url?: string | null };
   components: Array<{ role: string; asset: string; optional?: boolean }>;
 }
@@ -468,10 +469,8 @@ export interface ModelBackend {
   default_sampler: Sampler;
   default_scheduler: Scheduler;
   composer?: ModelComposerPolicy;
-  max_references?: Record<string, number>;
   output_alpha?: boolean;
-  edit_modes?: string[];
-  edit_mask?: boolean;
+  reference_modes?: ReferenceMode[];
   edit_preserve_unedited?: boolean;
   render_stages?: string[];
   lora_families?: string[];
@@ -498,7 +497,6 @@ export interface StudioWorkflowDefinition {
   models: string[];
   sections: string[];
   edit_mode: string | null;
-  max_references: number;
   prompt_optional: boolean;
   supports_alpha: boolean;
   forces_png: boolean;

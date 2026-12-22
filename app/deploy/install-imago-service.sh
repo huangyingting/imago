@@ -39,8 +39,6 @@ RETRY_INTERVAL=30
 PROBE_TIMEOUT=30
 START_SERVICE=1
 PIPELINE_PROFILE=""
-IDENTITY_REFERENCE=""
-IDENTITY_MODE=""
 UPGRADE_PROFILE=0
 ROLLBACK_RUNNING=0
 DEPLOY_ACTIVE=0
@@ -76,13 +74,10 @@ modifying shell profiles.
 Options:
   --pipeline PROFILE        Apply the latest packaged profile revision.
   --upgrade-profile         Upgrade the configured profile to its latest revision.
-  --identity-reference FILE Enable Identity Edit with this reference.
-  --enable-identity-edit    Enable Identity Edit using the configured reference.
-  --disable-identity-edit   Disable Identity Edit but retain its reference path.
   --no-start                Install and validate without starting the service.
   -h, --help                Show this help.
 
-If no profile or Identity Edit option is supplied, the existing pipeline
+If no profile option is supplied, the existing pipeline
 configuration is preserved. Operational settings such as sources, state,
 output, API, and logging remain independent of profile updates.
 
@@ -984,23 +979,6 @@ while [[ "$#" -gt 0 ]]; do
             UPGRADE_PROFILE=1
             shift
             ;;
-        --identity-reference)
-            [[ "$#" -ge 2 ]] || fail "--identity-reference requires a file."
-            IDENTITY_REFERENCE="$2"
-            shift 2
-            ;;
-        --enable-identity-edit)
-            [[ -z "${IDENTITY_MODE}" ]] || fail \
-                "Choose only one Identity Edit enable/disable option."
-            IDENTITY_MODE="enable"
-            shift
-            ;;
-        --disable-identity-edit)
-            [[ -z "${IDENTITY_MODE}" ]] || fail \
-                "Choose only one Identity Edit enable/disable option."
-            IDENTITY_MODE="disable"
-            shift
-            ;;
         -h|--help)
             usage
             exit 0
@@ -1014,8 +992,6 @@ done
 
 [[ -z "${PIPELINE_PROFILE}" || "${UPGRADE_PROFILE}" -eq 0 ]] || fail \
     "--pipeline and --upgrade-profile cannot be combined."
-[[ -z "${IDENTITY_REFERENCE}" || "${IDENTITY_MODE}" != "disable" ]] || fail \
-    "--identity-reference and --disable-identity-edit cannot be combined."
 
 [[ "${EUID}" -eq 0 ]] || fail "Run this installer as root, for example with sudo."
 
@@ -1205,13 +1181,6 @@ if [[ -n "${PIPELINE_PROFILE}" ]]; then
     PROFILE_COMMAND+=(--apply-profile "${PIPELINE_PROFILE}")
 elif [[ "${UPGRADE_PROFILE}" -eq 1 ]]; then
     PROFILE_COMMAND+=(--upgrade-profile)
-fi
-if [[ -n "${IDENTITY_REFERENCE}" ]]; then
-    PROFILE_COMMAND+=(--identity-reference "${IDENTITY_REFERENCE}")
-elif [[ "${IDENTITY_MODE}" == "enable" ]]; then
-    PROFILE_COMMAND+=(--enable-identity-edit)
-elif [[ "${IDENTITY_MODE}" == "disable" ]]; then
-    PROFILE_COMMAND+=(--disable-identity-edit)
 fi
 
 if systemctl is-active --quiet "${SERVICE_NAME}.service"; then

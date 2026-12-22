@@ -11,7 +11,11 @@ import torch
 from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora
 
+from dataclasses import replace
+
 from imago import validation, workflow
+from imago.backends.krea2_contract import bundled_adapter
+from imago.profiles import CONFIG_SCHEMA
 from imago.cli import _configure_logging
 from imago.loaders import LoraCatalogEntry
 from imago.workflow import WorkflowConfig
@@ -258,34 +262,36 @@ def test_settings_reject_invalid_values(changes, message):
         validation.validate_settings(cfg)
 
 
-def test_edit_settings_require_subject_image_and_supported_stages():
-    with pytest.raises(
-        ValueError,
-        match="edit-scene-image requires edit-subject-image",
-    ):
+def _references(mode: str, *roles: str, **updates) -> WorkflowConfig:
+    """A config using one of Krea 2's reference modes, then ``updates``."""
+    cfg = WorkflowConfig(width=1408, height=1408, run_seedvr2=False, run_blend=False)
+    cfg = cfg.with_references(mode, tuple((role, f"{role}.png", "") for role in roles))
+    return replace(cfg, **updates)
+
+
+def test_identity_mode_requires_its_subject_and_supported_stages():
+    with pytest.raises(ValueError, match="exactly 1 'subject'"):
+        validation.validate_settings(_references("identity", "scene"))
+    with pytest.raises(ValueError, match="tiled redraw is not supported"):
         validation.validate_settings(
-            WorkflowConfig(edit_scene_image="scene.jpg")
+            _references("identity", "subject", run_tiled_redraw=True)
         )
-    with pytest.raises(
-        ValueError,
-        match="tiled redraw is not supported",
-    ):
-        validation.validate_settings(
-            WorkflowConfig(
-                edit_subject_image="subject.jpg",
-                run_tiled_redraw=True,
-            )
-        )
+
+
+def test_a_reference_mode_takes_only_the_roles_it_declares():
+    with pytest.raises(ValueError, match="does not take 'source' images"):
+        validation.validate_settings(_references("identity", "subject", "source"))
+    with pytest.raises(ValueError, match="does not offer the 'instruction' reference mode"):
+        validation.validate_settings(_references("identity", "subject", reference_mode="instruction"))
 
 
 @pytest.mark.parametrize(
     ("updates", "message"),
     [
         ({"batch_size": 2}, "batch-size=1"),
-        ({"cfg": 2.0}, "cfg=1"),
+        ({"cfg": 2.0}, "CFG 1"),
         ({"prompt_adherence_strength": 0.5}, "prompt adherence"),
         ({"run_tiled_redraw": True}, "does not support tiled redraw"),
-        ({"edit_subject_image": "subject.png"}, "uploaded Identity Edit"),
     ],
 )
 def test_visual_relay_rejects_unvalidated_combinations(updates, message):
@@ -298,6 +304,11 @@ def test_visual_relay_rejects_unvalidated_combinations(updates, message):
 
     with pytest.raises(ValueError, match=message):
         validation.validate_settings(cfg)
+
+
+def test_visual_relay_rejects_uploaded_references():
+    with pytest.raises(ValueError, match="cannot be combined with uploaded references"):
+        validation.validate_settings(_references("identity", "subject", visual_relay_mode="fast"))
 
 
 def test_visual_relay_fidelity_is_an_atomic_identity_clean_reference_mode():
@@ -329,9 +340,8 @@ def test_visual_relay_limits_direct_target_to_four_megapixels():
     ("updates", "message"),
     [
         ({"batch_size": 2}, "batch-size=1"),
-        ({"cfg": 2.0}, "cfg=1"),
+        ({"cfg": 2.0}, "CFG 1"),
         ({"visual_relay_mode": "fast"}, "visual relay"),
-        ({"edit_subject_image": "subject.png"}, "Identity Edit"),
         (
             {
                 "negative_guidance_strength": 0.2,
@@ -346,39 +356,29 @@ def test_visual_relay_limits_direct_target_to_four_megapixels():
     ],
 )
 def test_structure_control_rejects_unsupported_combinations(updates, message):
-    cfg = WorkflowConfig(
-        structure_control_image="reference.png",
-        run_seedvr2=False,
-        run_blend=False,
-        **updates,
-    )
-
     with pytest.raises(ValueError, match=message):
-        validation.validate_settings(cfg)
+        validation.validate_settings(_references("structure", "structure", **updates))
 
 
 @pytest.mark.parametrize("strength", [0, -0.1, 2.1])
 def test_structure_control_rejects_out_of_range_strength(strength):
-    with pytest.raises(ValueError, match="greater than 0 and at most 2"):
+    with pytest.raises(ValueError, match="strength must be between 0.01 and 2"):
         validation.validate_settings(
-            WorkflowConfig(structure_control_strength=strength)
+            _references("structure", "structure", reference_strength=strength)
         )
 
 
-def test_structure_control_rejects_unknown_mode():
-    with pytest.raises(ValueError, match="fast or fidelity"):
+def test_structure_control_rejects_unknown_variant():
+    with pytest.raises(ValueError, match="variant must be one of: fast, fidelity"):
         validation.validate_settings(
-            WorkflowConfig(structure_control_mode="quality")
+            _references("structure", "structure", reference_variant="quality")
         )
 
 
 def test_structure_control_fidelity_requires_clean_reference_boost():
-    cfg = WorkflowConfig(
-        structure_control_image="reference.png",
-        structure_control_mode="fidelity",
-        visual_relay_clean_reference_boost=0,
-        run_seedvr2=False,
-        run_blend=False,
+    cfg = _references(
+        "structure", "structure",
+        reference_variant="fidelity", visual_relay_clean_reference_boost=0,
     )
 
     with pytest.raises(ValueError, match="positive clean-reference boost"):
@@ -388,10 +388,6 @@ def test_structure_control_fidelity_requires_clean_reference_boost():
 @pytest.mark.parametrize(
     ("updates", "message"),
     [
-        (
-            {"style_reference_images": ("one.png", "two.png", "three.png")},
-            "one or two",
-        ),
         ({"workflow": "fast"}, "requires the Standard workflow"),
         ({"steps": 9}, "exactly 8 steps"),
         ({"cfg": 2.0}, "CFG 1"),
@@ -401,8 +397,6 @@ def test_structure_control_fidelity_requires_clean_reference_boost():
             "explicitly compatible",
         ),
         ({"visual_relay_mode": "fast"}, "visual relay"),
-        ({"edit_subject_image": "subject.png"}, "Identity Edit"),
-        ({"structure_control_image": "depth.png"}, "structure control"),
         (
             {
                 "negative_guidance_strength": 0.2,
@@ -420,18 +414,13 @@ def test_style_reference_rejects_unsupported_combinations(
     updates,
     message,
 ):
-    values = {
-        "style_reference_images": ("style.png",),
-        "steps": 8,
-        "cfg": 1.0,
-        "loras": [],
-        "run_seedvr2": False,
-        "run_blend": False,
-        **updates,
-    }
-
     with pytest.raises(ValueError, match=message):
-        validation.validate_settings(WorkflowConfig(**values))
+        validation.validate_settings(_references("style", "style", **updates))
+
+
+def test_style_reference_takes_one_or_two_images():
+    with pytest.raises(ValueError, match="at most 2 'style'"):
+        validation.validate_settings(_references("style", "style", "style", "style"))
 
 
 def test_style_reference_accepts_one_catalogued_character(monkeypatch):
@@ -444,13 +433,10 @@ def test_style_reference_accepts_one_catalogued_character(monkeypatch):
         },
     )
     cfg = WorkflowConfig(
-        style_reference_images=("style.png",),
-        steps=8,
-        cfg=1.0,
         loras=[(character, 0.8)],
         run_seedvr2=False,
         run_blend=False,
-    )
+    ).with_references("style", (("style", "style.png", ""),))
 
     validation.validate_settings(cfg)
 
@@ -469,13 +455,10 @@ def test_style_reference_rejects_two_catalogued_characters(monkeypatch):
         },
     )
     cfg = WorkflowConfig(
-        style_reference_images=("style.png",),
-        steps=8,
-        cfg=1.0,
         loras=[(name, 0.8) for name in characters],
         run_seedvr2=False,
         run_blend=False,
-    )
+    ).with_references("style", (("style", "style.png", ""),))
 
     with pytest.raises(ValueError, match="at most one"):
         validation.validate_settings(cfg)
@@ -499,13 +482,10 @@ def test_style_reference_accepts_explicitly_compatible_loras(monkeypatch):
         },
     )
     cfg = WorkflowConfig(
-        style_reference_images=("style.png",),
-        steps=8,
-        cfg=1.0,
         loras=[(name, 1.0) for name in loras],
         run_seedvr2=False,
         run_blend=False,
-    )
+    ).with_references("style", (("style", "style.png", ""),))
 
     validation.validate_settings(cfg)
 
@@ -520,7 +500,7 @@ def test_style_reference_policy_normalizes_inherited_generation_settings():
         run_tiled_redraw=True,
         run_color_match=True,
         anatomy_review=True,
-    ).with_style_references(("style.png",))
+    ).with_references("style", (("style", "style.png", ""),))
 
     validation.validate_settings(cfg)
 
@@ -536,13 +516,7 @@ def test_style_reference_policy_normalizes_inherited_generation_settings():
 
 
 def test_structure_control_limits_direct_target_to_four_megapixels():
-    cfg = WorkflowConfig(
-        structure_control_image="reference.png",
-        width=4096,
-        height=4096,
-        run_seedvr2=False,
-        run_blend=False,
-    )
+    cfg = _references("structure", "structure", width=4096, height=4096)
 
     with pytest.raises(ValueError, match="4,300,000 pixels"):
         validation.validate_settings(cfg)
@@ -595,7 +569,7 @@ def test_enhancement_stage_dependencies_are_explicit():
 
 
 def test_settings_reject_config_schema_v1():
-    with pytest.raises(ValueError, match="config-schema must be 3"):
+    with pytest.raises(ValueError, match=f"config-schema must be {CONFIG_SCHEMA}"):
         validation.validate_settings(WorkflowConfig(config_schema=1))
 
 
@@ -603,11 +577,12 @@ def _edit_preflight_config(tmp_path):
     cfg = _minimal_model_root(tmp_path)
     source = tmp_path / "source.png"
     source.touch()
-    cfg.edit_subject_image = str(source)
-    cfg.edit_lora_name = "identity.safetensors"
-    lora = tmp_path / "loras" / cfg.edit_lora_name
-    lora.parent.mkdir()
+    lora = tmp_path / "loras" / bundled_adapter("identity")
+    lora.parent.mkdir(parents=True)
     write_krea2_lora(lora)
+    cfg = replace(cfg, width=1408, height=1408).with_references(
+        "identity", (("subject", str(source), ""),),
+    )
     return cfg, tmp_path / "text_encoders" / "text.safetensors"
 
 

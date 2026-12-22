@@ -62,7 +62,7 @@ from .configuration import RuntimeEnvironment, model_dtype
 from .ideogram46_contract import DESCRIPTOR
 from .moss_image import load_flux2_vae
 from .refine_tiling import refine_tiled
-from .render_planning import CompiledRender
+from .render_planning import CompiledRender, reference_roles
 
 logger = logging.getLogger(__name__)
 
@@ -149,14 +149,8 @@ def prepare_reference_image(
 
 def compile_render(cfg: Any) -> CompiledRender:
     """Compile an Ideogram 4.6 render plan from a validated WorkflowConfig."""
-    editing = bool(getattr(cfg, "edit_source_image", None))
-    extra_refs = tuple(getattr(cfg, "edit_reference_images", ()) or ())
-    roles = (
-        ("source", *(f"reference-{i}" for i in range(2, len(extra_refs) + 2)))
-        if editing
-        else ()
-    )
-    conditioning = "edit" if editing else "text"
+    roles = reference_roles(cfg)
+    conditioning = "edit" if roles else "text"
     steps = int(cfg.steps)
     return CompiledRender(
         strategy="single-pass",
@@ -712,11 +706,9 @@ class Ideogram46Backend:
                 extra_per_pixel=128,
             ),
         )
-        edit_source = getattr(cfg, "edit_source_image", None)
-        extra_refs = tuple(getattr(cfg, "edit_reference_images", ()) or ())
-        num_refs = (1 if edit_source else 0) + len(extra_refs)
+        num_refs = sum(1 for role, _path, _id in cfg.references if role in {"source", "reference"})
         if num_refs > 0:
-            ref_res = int(getattr(cfg, "edit_resolution", None) or 1024)
+            ref_res = int(cfg.reference_resolution or 1024)
             ref_pixels = min(_MAX_PIXELS, ref_res * ref_res)
             activations += max(512 * (1 << 20), ref_pixels * 256)
         dit_files = resolve_dit_files(models.dit)
@@ -779,7 +771,7 @@ class Ideogram46Backend:
                 f"{'s' if len(raw_refs) != 1 else ''} (Ideogram 4.6)"
             )
             with stage("edit_source_encode"):
-                resolution = getattr(inputs, "edit_resolution", None)
+                resolution = inputs.reference_resolution
                 prepared_refs = [
                     prepare_reference_image(ref, resolution=resolution) for ref in raw_refs
                 ]
@@ -791,9 +783,9 @@ class Ideogram46Backend:
                     raise ValueError(
                         f"Ideogram 4.6 reference tokens ({total_ref_tokens}) exceed "
                         f"limit of {MAX_REFERENCE_TOKENS} (~4096px² total). "
-                        "Reduce edit_resolution or the number of reference images."
+                        "Reduce the reference resolution or the number of reference images."
                     )
-                use_source_size = bool(getattr(inputs, "edit_use_source_size", False))
+                use_source_size = inputs.reference_source_size
                 if use_source_size:
                     width, height = edit_canvas_dimensions(
                         int(raw_refs[0].shape[2]),

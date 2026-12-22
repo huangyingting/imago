@@ -27,6 +27,7 @@ from PIL.PngImagePlugin import PngInfo
 from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
+from imago.backends.krea2_contract import bundled_adapter
 from imago import favorites as favorites_module
 from imago import http_api, jobs as jobs_module, metadata, visual_relay
 from imago.cli import build_config_parser
@@ -53,7 +54,7 @@ from imago.image_description import (
 from imago.identity_references import IdentityReferenceStore
 from imago.jobs import JobEnhancement, SubmittedJobQueue
 from imago.labels import LabelStore, THUMBNAIL_DIRECTORY
-from imago.recipes import RecipeStore
+from imago.recipes import RECIPE_STORE_VERSION, RecipeStore
 from imago.workflow import WorkflowConfig
 
 
@@ -711,15 +712,9 @@ def test_http_api_rejects_a_truncated_put_body(tmp_path):
 @pytest.mark.parametrize(
     "conditioning",
     [
-        {"identity": {"subject": "0" * 32}},
-        {
-            "control": {
-                "image": "0" * 32,
-                "type": "depth",
-                "strength": 1,
-            },
-        },
-        {"style_reference": {"images": ["0" * 32]}},
+        {"references": {"mode": "identity", "images": {"subject": ["0" * 32]}}},
+        {"references": {"mode": "structure", "images": {"structure": ["0" * 32]}}},
+        {"references": {"mode": "style", "images": {"style": ["0" * 32]}}},
     ],
 )
 def test_http_api_guards_managed_reference_submission_through_queue_commit(
@@ -2408,7 +2403,7 @@ def test_http_api_prepares_and_queues_identity_references(tmp_path):
         width=1_408,
         height=1_408,
     )
-    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora = model_root / "loras" / bundled_adapter("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     text_encoder = (
@@ -2496,7 +2491,7 @@ def test_http_api_prepares_and_queues_identity_references(tmp_path):
             data=json.dumps(
                 {
                     "prompt": "put this person in a quiet bookshop",
-                    "identity": {"subject": reference["id"]},
+                    "references": {"mode": "identity", "images": {"subject": [reference["id"]]}},
                     "params": {"width": 1_408, "height": 1_408},
                 }
             ).encode(),
@@ -2504,15 +2499,16 @@ def test_http_api_prepares_and_queues_identity_references(tmp_path):
         )
         assert code == HTTPStatus.ACCEPTED
         job = json.loads(body)["job"]
-        assert job["request"]["identity"] == {"subject": reference["id"]}
+        assert job["request"]["references"] == {
+            "mode": "identity", "images": {"subject": [reference["id"]]},
+        }
         assert job["effective"]["params"]["sampler"] == "euler"
         assert job["effective"]["params"]["scheduler"] == "simple"
-        assert job["effective"]["params"]["loras"] == [
-            {"name": config.edit_lora_name, "strength": 1.0, "triggers": []}
-        ]
+        # The mode's identity adapter is planned, not one of the user's LoRAs.
+        assert job["effective"]["params"]["loras"] == []
 
         render = jobs.get(job["id"]).render_config(config)
-        assert Path(render.edit_subject_image).is_file()
+        assert Path(render.reference_paths("subject")[0]).is_file()
         assert render.run_tiled_redraw is False
 
 
@@ -2596,7 +2592,7 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
             ("fidelity", False, []),
         ]
 
-        identity_adapter = model_root / "loras" / config.edit_lora_name
+        identity_adapter = model_root / "loras" / bundled_adapter("identity")
         identity_adapter.parent.mkdir(parents=True)
         identity_adapter.touch()
         refreshed = json.loads(_request(base, "/v1/defaults")[2])
@@ -2631,10 +2627,10 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
             data=json.dumps(
                 {
                     "prompt": "turn this composition into a paper diorama",
-                    "control": {
-                        "image": reference["id"],
-                        "type": "depth",
-                        "mode": "fidelity",
+                    "references": {
+                        "mode": "structure",
+                        "images": {"structure": [reference["id"]]},
+                        "variant": "fidelity",
                         "strength": 0.9,
                     },
                 }
@@ -2643,16 +2639,16 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
         )
         assert code == HTTPStatus.ACCEPTED
         job = json.loads(body)["job"]
-        assert job["request"]["control"] == {
-            "image": reference["id"],
-            "type": "depth",
-            "mode": "fidelity",
+        assert job["request"]["references"] == {
+            "mode": "structure",
+            "images": {"structure": [reference["id"]]},
+            "variant": "fidelity",
             "strength": 0.9,
         }
         render = jobs.get(job["id"]).render_config(config)
-        assert Path(render.structure_control_image).is_file()
-        assert render.structure_control_mode == "fidelity"
-        assert render.structure_control_strength == 0.9
+        assert Path(render.reference_paths("structure")[0]).is_file()
+        assert render.reference_variant == "fidelity"
+        assert render.reference_strength == 0.9
 
         code, _content_type, body = _request(
             base,
@@ -2661,11 +2657,7 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
             data=json.dumps(
                 {
                     "prompt": "missing input",
-                    "control": {
-                        "image": "f" * 32,
-                        "type": "depth",
-                        "strength": 1,
-                    },
+                    "references": {"mode": "structure", "images": {"structure": ["f" * 32]}},
                 }
             ).encode(),
             headers={"Content-Type": "application/json"},
@@ -2687,7 +2679,7 @@ def test_http_api_uploads_and_queues_ordered_style_references(
     )
     monkeypatch.setattr(
         jobs_module,
-        "validate_style_reference_models",
+        "validate_reference_models",
         lambda _cfg: None,
     )
 
@@ -2731,26 +2723,21 @@ def test_http_api_uploads_and_queues_ordered_style_references(
             data=json.dumps(
                 {
                     "prompt": "A pavilion in this visual language",
-                    "style_reference": {"images": reference_ids},
+                    "references": {"mode": "style", "images": {"style": reference_ids}},
                 }
             ).encode(),
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.ACCEPTED
         submitted = json.loads(body)["job"]
-        assert submitted["request"]["style_reference"] == {
-            "images": reference_ids,
+        assert submitted["request"]["references"] == {
+            "mode": "style", "images": {"style": reference_ids},
         }
         assert jobs.active_reference_ids() == set(reference_ids)
 
         render = jobs.get(submitted["id"]).render_config(config)
-        assert render.style_reference_ids == tuple(reference_ids)
-        assert render.style_reference_images == tuple(
-            str(
-                Path(state)
-                / "identity-references"
-                / f"{reference_id}.png"
-            )
+        assert render.references == tuple(
+            ("style", str(Path(state) / "identity-references" / f"{reference_id}.png"), reference_id)
             for reference_id in reference_ids
         )
 
@@ -2771,7 +2758,6 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         height=1024,
         steps=9,
         loras=[("portrait-style.safetensors", 0.5)],
-        edit_subject_image=str(tmp_path / "service-identity.png"),
     )
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
@@ -3047,7 +3033,7 @@ def test_http_api_crud_for_generation_recipes(tmp_path):
 
     assert store.path.is_file()
     persisted = json.loads(store.path.read_text())
-    assert persisted["version"] == 1
+    assert persisted["version"] == RECIPE_STORE_VERSION
     assert all("prompt" not in recipe for recipe in persisted["recipes"])
 
 
@@ -3331,7 +3317,7 @@ def test_recipe_store_requires_version_and_stable_metadata(
     path.write_text(
         json.dumps(
             {
-                "version": 1,
+                "version": RECIPE_STORE_VERSION,
                 "original_recipe_id": "default",
                 "default_recipe_id": "default",
                 "recipes": [payload],
@@ -3342,7 +3328,7 @@ def test_recipe_store_requires_version_and_stable_metadata(
     with pytest.raises(OSError, match="stored recipe is missing"):
         RecipeStore(state_dir).list()
 
-    path.write_text(json.dumps({"version": 2, "recipes": []}))
+    path.write_text(json.dumps({"version": RECIPE_STORE_VERSION - 1, "recipes": []}))
     with pytest.raises(OSError, match="unsupported version"):
         RecipeStore(state_dir).list()
 
@@ -3713,7 +3699,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         job_output_dir=str(tmp_path / "job-output"),
         model_root=str(model_root),
     )
-    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora = model_root / "loras" / bundled_adapter("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.write_bytes(b"")
     text_encoder = (
@@ -3729,7 +3715,6 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         },
         text_encoder,
     )
-    assert http_api._composer_options(config)["identity_edit"]["available"] is False
     save_file(
         {"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)},
         text_encoder,
@@ -3792,13 +3777,12 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
             ],
         }
     ]
-    assert config.edit_lora_name not in {
+    assert bundled_adapter("identity") not in {
         item["path"]
         for collection in options["lora_collections"]
         for item in collection["items"]
     }
-    assert options["identity_edit"]["available"] is True
-    assert options["identity_edit"]["max_upload_bytes"] == 20 * 1024 * 1024
+    assert "identity_edit" not in options
     assert options["style_reference"] == {
         "available": False,
         "min_images": 1,
@@ -3843,10 +3827,6 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         preset["prefix"]
         for presets in relay_presets.values()
         for preset in presets
-    )
-    assert all(
-        preset["width"] * preset["height"] <= 2_000_000
-        for preset in options["identity_edit"]["sizes"]
     )
     enhancement = options["enhancement"]
     assert enhancement["upscale_models"] == [

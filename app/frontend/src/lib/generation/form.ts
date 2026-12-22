@@ -211,7 +211,6 @@ export function expectedOutputSize(
 export type GenerationField =
   | keyof GenerationFormValues
   | "dimensions"
-  | "identity"
   | "structureControl"
   | "styleReference";
 export type VisualGuidanceSource = "off" | "generated" | "reference";
@@ -223,11 +222,6 @@ export interface GenerationDraft {
   values: Partial<GenerationFormValues>;
   recipeId: string;
   draftOnly?: boolean;
-  identityEnabled?: boolean;
-  identity?: {
-    subject: IdentityReference | null;
-    scene: IdentityReference | null;
-  };
   structureControl?: {
     reference: IdentityReference | null;
   };
@@ -251,7 +245,6 @@ export interface GenerationValidation {
 
 export interface GenerationValidationContext {
   backend?: ModelBackend;
-  identityEnabled?: boolean;
   structureControlAvailable?: boolean;
   structureControlReference?: IdentityReference | null;
   styleReferenceAvailable?: boolean;
@@ -270,10 +263,6 @@ export interface GenerationSettingsValidation {
 export interface GenerationRemix {
   source: string;
   values: Partial<GenerationFormValues>;
-  identity?: {
-    subject: IdentityReference;
-    scene: IdentityReference | null;
-  };
   structureControl?: {
     reference: IdentityReference;
   };

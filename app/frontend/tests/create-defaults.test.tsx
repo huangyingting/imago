@@ -246,8 +246,6 @@ describe("CreateView defaults", () => {
     expect(JSON.parse(window.sessionStorage.getItem(STUDIO_DRAFT_KEY)!)).toEqual({
       recipeId: "saved-recipe",
       values: { negativePrompt: "", cfg: "", prompt: "edit 19" },
-      identityEnabled: false,
-      identity: { subject: null, scene: null },
       structureControl: { reference: null },
       styleReference: { enabled: false, references: [] },
       visualGuidance: {

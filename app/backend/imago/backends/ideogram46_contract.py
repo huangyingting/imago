@@ -12,7 +12,9 @@ from .base import (
     CapabilityContract,
     CheckpointSignature,
     ComposerPolicy,
+    ImageRole,
     LicensePolicy,
+    ReferenceMode,
     RefineDefaults,
     RefineTiling,
     ResolutionPolicy,
@@ -50,8 +52,13 @@ DESCRIPTOR = BackendDescriptor(
     latent_channels=128,
     latent_downsample=16,
     latent_arch="flux2_32ch",
-    max_references={"edit": 10},
-    edit_modes=("instruction",),
+    reference_modes=(
+        ReferenceMode(
+            "instruction", "edit", "Image edit",
+            (ImageRole("source", min=1), ImageRole("reference", max=9)),
+            source_canvas=True,
+        ),
+    ),
     edit_preserve_unedited=True,
     resolution=ResolutionPolicy(
         multiple=16,

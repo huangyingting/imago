@@ -25,23 +25,23 @@ def test_available_studio_workflows_filters_by_installed_families_and_capabiliti
         "krea2/krea2-moody-mix__v8-int8_convrot.safetensors": {
             "family": "krea2",
             "tasks": ["edit", "refine", "structure_control", "style_reference", "text_to_image", "visual_relay"],
-            "edit_modes": ["identity"],
+            "reference_modes": [{"id": "identity"}, {"id": "style"}, {"id": "structure"}],
         },
         "moss_image/moss-moody-mix__v7.2-fp8.safetensors": {
             "family": "moss_image",
             "tasks": ["refine", "text_to_image"],
-            "edit_modes": [],
+            "reference_modes": [],
         },
         "qwen_image/qwen-image-2.1__bf16.safetensors": {
             "family": "qwen_image",
             "tasks": ["edit", "refine", "text_to_image"],
-            "edit_modes": ["instruction", "remove_background"],
+            "reference_modes": [{"id": "instruction"}, {"id": "remove_background"}],
         },
     }
     models = list(model_backends)
 
     wfs = available_studio_workflows(
-        models, model_backends, identity_available=True, guidance_available=True
+        models, model_backends, guidance_available=True
     )
     ids = [w["id"] for w in wfs]
     assert ids == [
@@ -60,7 +60,6 @@ def test_available_studio_workflows_filters_by_installed_families_and_capabiliti
     minimal = available_studio_workflows(
         ["qwen_image/qwen-image-2.1__bf16.safetensors"],
         model_backends,
-        identity_available=False,
         guidance_available=False,
     )
     assert [w["id"] for w in minimal] == ["text-to-image", "image-edit", "remove-background"]

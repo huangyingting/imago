@@ -29,7 +29,7 @@ import { IdleLane, SourceLane } from "./SourceLane";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
-import { isMessageKey, type MessageKey, useI18n } from "../i18n";
+import { type MessageKey, serviceLabel, useI18n, workflowLabel } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { mergeRecentJobs } from "../lib/jobs";
 import {
@@ -193,18 +193,20 @@ const JobRow = memo(function JobRow({
     effective?.acceleration_mode ??
     job.request.params?.acceleration_mode ??
     "standard";
-  const workflowLabel = workflow.charAt(0).toUpperCase() + workflow.slice(1);
-  const behavior = `${isMessageKey(workflowLabel) ? t(workflowLabel) : workflowLabel}${
+  const behavior = `${workflowLabel(workflow, t)}${
     acceleration === "turbo" ? ` · ${t("INT8 Turbo")}` : ""
   }`;
-  const styleReferenceCount =
-    job.request.style_reference?.images.length ?? 0;
-  const styleReferenceLabel = styleReferenceCount
+  // The reference mode as the job's model declared it, and its images.
+  const referenceMode = job.effective?.references;
+  const referenceCount = Object.values(job.request.references?.images ?? {})
+    .reduce((count, ids) => count + ids.length, 0);
+  const referenceLabel = referenceMode && referenceCount
     ? t(
-        styleReferenceCount === 1
-          ? "Style Reference · {count} reference"
-          : "Style Reference · {count} references",
-        { count: styleReferenceCount },
+        referenceCount === 1 ? "{mode} · {count} reference" : "{mode} · {count} references",
+        {
+          mode: serviceLabel(referenceMode.label, t),
+          count: referenceCount,
+        },
       )
     : null;
   const seed = effective?.seed;
@@ -236,13 +238,7 @@ const JobRow = memo(function JobRow({
 
   const detailFacts = [
     behavior,
-    job.request.identity ? t("Identity Edit") : null,
-    job.request.control
-      ? t("Depth reference {strength}", {
-          strength: job.request.control.strength,
-        })
-      : null,
-    styleReferenceLabel,
+    referenceLabel,
     outputWidth && outputHeight ? `${outputWidth}×${outputHeight}` : null,
     pipeline,
     steps ? t("{count} steps", { count: steps }) : null,
@@ -438,10 +434,10 @@ const JobRow = memo(function JobRow({
                 </div>
               );
             })()}
-            {styleReferenceCount > 0 && (
+            {referenceLabel && (
               <div>
                 <dt>{t("Conditioning")}</dt>
-                <dd>{styleReferenceLabel}</dd>
+                <dd>{referenceLabel}</dd>
               </div>
             )}
           </dl>

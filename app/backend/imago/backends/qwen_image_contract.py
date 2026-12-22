@@ -13,7 +13,9 @@ from .base import (
     CapabilityContract,
     CheckpointSignature,
     ComposerPolicy,
+    ImageRole,
     LicensePolicy,
+    ReferenceMode,
     RefineDefaults,
     RefineTiling,
     ResolutionPolicy,
@@ -52,9 +54,18 @@ DESCRIPTOR = BackendDescriptor(
     latent_channels=64,
     latent_downsample=16,
     latent_arch="qwen_image_64ch_rgba",
-    max_references={"edit": 10},
-    edit_modes=("instruction", "remove_background"),
-    edit_prompts={"remove_background": REMOVE_BACKGROUND_PROMPT},
+    reference_modes=(
+        ReferenceMode(
+            "instruction", "edit", "Image edit",
+            (ImageRole("source", min=1), ImageRole("reference", max=9)),
+            source_canvas=True,
+        ),
+        ReferenceMode(
+            "remove_background", "edit", "Remove background",
+            (ImageRole("source", min=1),),
+            source_canvas=True, default_prompt=REMOVE_BACKGROUND_PROMPT, alpha_output=True,
+        ),
+    ),
     output_alpha=True,
     resolution=ResolutionPolicy(
         multiple=32,

@@ -192,6 +192,72 @@ class WorkflowOption:
 
 
 @dataclass(frozen=True)
+class ImageRole:
+    """One kind of input image a reference mode takes."""
+
+    role: str
+    min: int = 0
+    max: int = 1
+    #: Loaded as a single-channel mask rather than an image.
+    mask: bool = False
+
+    def as_json(self) -> dict[str, Any]:
+        return {"role": self.role, "min": self.min, "max": self.max, "mask": self.mask}
+
+
+@dataclass(frozen=True)
+class ReferenceMode:
+    """A way a model conditions on uploaded images.
+
+    ``roles`` lists the images the mode takes in the order the backend
+    conditions on them. Everything else a mode implies is declared here, so
+    requests, validation, provenance and the Studio treat every model's
+    modes alike.
+    """
+
+    id: str
+    #: The descriptor task this mode performs (``edit``, ``style_reference``...).
+    task: str
+    label: str
+    roles: tuple[ImageRole, ...]
+    #: Inclusive range of the mode's strength, when it takes one.
+    strength: tuple[float, float] | None = None
+    #: Named variants of the mode; the first is the default.
+    variants: tuple[str, ...] = ()
+    #: The first role is the image being edited: requests may render at its
+    #: size or choose the resolution references are encoded at.
+    source_canvas: bool = False
+    #: Prepend the configured edit prompt prefix to the prompt.
+    prompt_prefix: bool = False
+    #: Prompt used when the request leaves the prompt empty.
+    default_prompt: str = ""
+    #: The result keeps an alpha channel, so it is saved as PNG.
+    alpha_output: bool = False
+    #: Configuration the mode fixes when a request selects it.
+    settings: Mapping[str, Any] = field(default_factory=dict)
+    #: Which configured LoRAs the mode keeps, judged by their catalog entry;
+    #: ``None`` keeps them all.
+    keeps_lora: Callable[[Any], bool] | None = field(default=None, compare=False, repr=False)
+
+    def role(self, name: str) -> ImageRole | None:
+        return next((item for item in self.roles if item.role == name), None)
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "task": self.task,
+            "label": self.label,
+            "roles": [item.as_json() for item in self.roles],
+            "strength": list(self.strength) if self.strength is not None else None,
+            "variants": list(self.variants),
+            "source_canvas": self.source_canvas,
+            "default_prompt": self.default_prompt,
+            "alpha_output": self.alpha_output,
+            "keeps_loras": self.keeps_lora is None,
+        }
+
+
+@dataclass(frozen=True)
 class ComposerPolicy:
     steps_min: int = 1
     steps_max: int = 100
@@ -290,7 +356,6 @@ class BackendDescriptor:
     latent_channels: int
     latent_downsample: int
     latent_arch: str = ""
-    max_references: Mapping[str, int] = field(default_factory=dict)
     lora_formats: tuple[str, ...] = ()
     output_alpha: bool = False
     schema_version: int = 1
@@ -308,8 +373,8 @@ class BackendDescriptor:
     lora_families: tuple[str, ...] = ()
     license: LicensePolicy = field(default_factory=LicensePolicy)
     composer: ComposerPolicy = field(default_factory=ComposerPolicy)
-    edit_modes: tuple[str, ...] = ()
-    edit_mask: bool = False
+    #: The ways the model conditions on uploaded images.
+    reference_modes: tuple[ReferenceMode, ...] = ()
     edit_preserve_unedited: bool = False
     required_roles: tuple[str, ...] = ("dit",)
     render_stages: tuple[str, ...] = ("conditioning", "sample")
@@ -358,13 +423,14 @@ class BackendDescriptor:
     checkpoint_prefixes: tuple[str, ...] = ()
     #: VAE file-name prefixes whose latents this backend decodes.
     vae_prefixes: tuple[str, ...] = ()
-    #: Prompt used for an edit mode when the request leaves the prompt empty.
-    edit_prompts: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         unknown_tasks = set(self.tasks) - TASKS
         if unknown_tasks:
             raise ValueError(f"unknown backend tasks: {sorted(unknown_tasks)}")
+        undeclared = {mode.task for mode in self.reference_modes} - set(self.tasks)
+        if undeclared:
+            raise ValueError(f"reference modes perform undeclared tasks: {sorted(undeclared)}")
         unknown_features = set(self.features) - FEATURES
         if unknown_features:
             raise ValueError(f"unknown backend features: {sorted(unknown_features)}")
@@ -413,6 +479,9 @@ class BackendDescriptor:
         """Model workflows a request may select (always including ``standard``)."""
         return tuple(dict.fromkeys(("standard", *(option.id for option in self.composer.workflows))))
 
+    def reference_mode(self, mode_id: str | None) -> ReferenceMode | None:
+        return next((mode for mode in self.reference_modes if mode.id == mode_id), None)
+
     def workflow_option(self, workflow_id: str) -> WorkflowOption | None:
         return next((option for option in self.composer.workflows if option.id == workflow_id), None)
 
@@ -434,7 +503,6 @@ class BackendDescriptor:
                 "arch": self.latent_arch,
             },
             "latent_arch": self.latent_arch,
-            "max_references": dict(self.max_references),
             "resolution": self.resolution.as_json(),
             "lora_formats": list(self.lora_formats),
             "lora_families": list(self.lora_families),
@@ -449,8 +517,7 @@ class BackendDescriptor:
             "license": self.license.as_json(),
             "output_alpha": self.output_alpha,
             "composer": self.composer.as_json(),
-            "edit_modes": list(self.edit_modes),
-            "edit_mask": self.edit_mask,
+            "reference_modes": [mode.as_json() for mode in self.reference_modes],
             "edit_preserve_unedited": self.edit_preserve_unedited,
             "required_roles": list(self.required_roles),
             "render_stages": list(self.render_stages),
@@ -490,10 +557,9 @@ class RenderInputs:
     edit_subject_boost: float = 1.0
     edit_scene_boost: float = 1.0
     tiled_redraw_cfg: float = 1.0
-    edit_mode: str | None = None
-    edit_strength: float = 1.0
-    edit_resolution: int | None = None
-    edit_use_source_size: bool = False
+    reference_mode: str | None = None
+    reference_resolution: int | None = None
+    reference_source_size: bool = False
     vae_degrid: bool = True
     magic_prompt: bool = False
 
@@ -515,10 +581,11 @@ class RenderRequest:
     prompt: str
     width: int
     height: int
+    #: Images in the order the reference mode declares their roles.
     references: tuple[Tensor, ...] = ()
     reference_keys: tuple[str, ...] = ()
-    subject_mask: Tensor | None = None
-    edit_mask: Tensor | None = None
+    #: Mask roles of the reference mode, by role.
+    masks: Mapping[str, Tensor] = field(default_factory=dict)
     inputs: RenderInputs = field(default_factory=RenderInputs)
 
 

@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "imago.generation"
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 PNG_KEY = "imago"
 
 
@@ -62,8 +62,7 @@ def build_generation_manifest(
     height: int,
     *,
     execution_plan: ExecutionPlan | None = None,
-    edit_reference_ids: Mapping[str, Mapping[str, str]] | None = None,
-    edit_mask_id: Mapping[str, str] | None = None,
+    reference_ids: Mapping[str, Mapping[str, str]] | None = None,
     rendered_prompt: str | None = None,
     anatomy_verdicts: Sequence[AnatomyVerdict] = (),
 ) -> dict[str, Any]:
@@ -94,12 +93,10 @@ def build_generation_manifest(
             prompt,
             width,
             height,
-            edit_reference_ids,
-            edit_mask_id,
+            reference_ids,
             anatomy_verdicts,
         ),
         "stages": _stage_metadata(cfg),
-        **_edit_source_metadata(cfg, edit_reference_ids),
         "output": {
             "format": cfg.extension,
             "quality": cfg.quality,
@@ -175,8 +172,7 @@ def _base_metadata(
     prompt: str,
     width: int,
     height: int,
-    edit_reference_ids: Mapping[str, Mapping[str, str]] | None,
-    edit_mask_id: Mapping[str, str] | None,
+    reference_ids: Mapping[str, Mapping[str, str]] | None,
     anatomy_verdicts: Sequence[AnatomyVerdict],
 ) -> dict[str, Any]:
     """Base-render settings, including every conditioning layer."""
@@ -239,104 +235,34 @@ def _base_metadata(
                 else 0
             ),
         },
-        "edit": _identity_edit_metadata(cfg, edit_reference_ids, edit_mask_id),
-        "style_reference": _style_reference_metadata(cfg, edit_reference_ids),
+        "references": _references_metadata(cfg, reference_ids),
         "visual_relay": _visual_relay_metadata(cfg, prompt),
-        "structure_control": _structure_control_metadata(cfg),
     }
 
 
-def _identity_edit_metadata(
+def _references_metadata(
     cfg: WorkflowConfig,
-    edit_reference_ids: Mapping[str, Mapping[str, str]] | None,
-    edit_mask_id: Mapping[str, str] | None,
-) -> dict[str, Any]:
-    edit_system_prompt = cfg.edit_system_prompt
-    if cfg.edit_enabled and not edit_system_prompt.strip():
-        from .models.text_encoder import IDENTITY_EDIT_SYSTEM_PROMPT
-
-        edit_system_prompt = IDENTITY_EDIT_SYSTEM_PROMPT
+    reference_ids: Mapping[str, Mapping[str, str]] | None,
+) -> dict[str, Any] | None:
+    """The reference mode and the provenance of each image by its role."""
+    mode = cfg.reference_spec()
+    if mode is None:
+        return None
+    images: dict[str, Any] = {}
+    for role in mode.roles:
+        for index, path in enumerate(cfg.reference_paths(role.role), start=1):
+            label = role.role if role.max == 1 else f"{role.role}-{index}"
+            loaded = (reference_ids or {}).get(label)
+            images[label] = dict(loaded) if loaded is not None else input_id(path)
     return {
-        "enabled": cfg.edit_enabled,
-        "references": (
-            {
-                "subject": (
-                    dict(edit_reference_ids["subject"])
-                    if edit_reference_ids is not None
-                    else input_id(cfg.edit_subject_image)
-                ),
-                "scene": (
-                    dict(edit_reference_ids["scene"])
-                    if (
-                        edit_reference_ids is not None
-                        and "scene" in edit_reference_ids
-                    )
-                    else (
-                        input_id(cfg.edit_scene_image)
-                        if cfg.edit_scene_image is not None
-                        else None
-                    )
-                ),
-            }
-            if cfg.edit_enabled
-            else {"subject": None, "scene": None}
-        ),
-        "grounding_px": cfg.edit_grounding_px,
-        "prompt_prefix": cfg.edit_prompt_prefix,
-        "system_prompt": edit_system_prompt,
-        "system_prompt_source": (
-            "imago"
-            if cfg.edit_enabled and not cfg.edit_system_prompt.strip()
-            else None
-        ),
-        "subject_boost": cfg.edit_subject_boost,
-        "scene_boost": cfg.edit_scene_boost,
-        "subject_boost_mask": (
-            (
-                dict(edit_mask_id)
-                if edit_mask_id is not None
-                else input_id(cfg.edit_subject_boost_mask)
-            )
-            if cfg.edit_subject_boost_mask is not None
-            else None
-        ),
-    }
-
-
-def _style_reference_metadata(
-    cfg: WorkflowConfig,
-    edit_reference_ids: Mapping[str, Mapping[str, str]] | None,
-) -> dict[str, Any]:
-    return {
-        "enabled": cfg.style_reference_enabled,
-        "protocol": (
-            "ostris-krea2-style-reference"
-            if cfg.style_reference_enabled
-            else None
-        ),
-        "adapter": (
-            {
-                "name": _model_id(krea2_contract.bundled_adapter("style_reference")),
-                "strength": 1.0,
-            }
-            if cfg.style_reference_enabled
-            else None
-        ),
-        "references": [
-            (
-                dict(
-                    edit_reference_ids[
-                        f"style-reference-{index}"
-                    ]
-                )
-                if edit_reference_ids is not None
-                else input_id(image)
-            )
-            for index, image in enumerate(
-                cfg.style_reference_images,
-                start=1,
-            )
-        ],
+        "mode": mode.id,
+        "task": mode.task,
+        "label": mode.label,
+        "images": images,
+        **({"strength": cfg.reference_strength} if mode.strength is not None else {}),
+        **({"variant": cfg.reference_variant} if mode.variants else {}),
+        **({"resolution": cfg.reference_resolution} if cfg.reference_resolution is not None else {}),
+        **({"use_source_size": True} if cfg.reference_source_size else {}),
     }
 
 
@@ -379,7 +305,7 @@ def _visual_relay_metadata(cfg: WorkflowConfig, prompt: str) -> dict[str, Any]:
         "identity_edit": cfg.visual_relay_mode == "fidelity",
         "identity_adapter": (
             {
-                "name": _model_id(cfg.edit_lora_name),
+                "name": _model_id(krea2_contract.bundled_adapter("identity")),
                 "strength": 1.0,
             }
             if cfg.visual_relay_mode == "fidelity"
@@ -390,60 +316,6 @@ def _visual_relay_metadata(cfg: WorkflowConfig, prompt: str) -> dict[str, Any]:
             cfg.visual_relay_clean_reference_boost
             if cfg.visual_relay_mode == "fidelity"
             else 0.0
-        ),
-    }
-
-
-def _structure_control_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
-    return {
-        "enabled": cfg.structure_control_enabled,
-        "type": cfg.structure_control_type,
-        "mode": cfg.structure_control_mode,
-        "strength": cfg.structure_control_strength,
-        "input": (
-            input_id(cfg.structure_control_image)
-            if cfg.structure_control_enabled
-            else None
-        ),
-        "control_model": _model_id(
-            cfg.visual_relay_control_name
-        ),
-        "depth_model": _model_id(
-            cfg.visual_relay_depth_model_name
-        ),
-        "grounding_px": cfg.visual_relay_grounding_px,
-        "grounding_system_prompt": (
-            cfg.visual_relay_grounding_system_prompt
-        ),
-        "identity_edit": (
-            cfg.structure_control_enabled
-            and cfg.structure_control_mode == "fidelity"
-        ),
-        "identity_adapter": (
-            {
-                "name": _model_id(cfg.edit_lora_name),
-                "strength": 1.0,
-            }
-            if (
-                cfg.structure_control_enabled
-                and cfg.structure_control_mode == "fidelity"
-            )
-            else None
-        ),
-        "clean_latent": (
-            cfg.structure_control_enabled
-            and cfg.structure_control_mode == "fidelity"
-        ),
-        "clean_reference_boost": (
-            cfg.visual_relay_clean_reference_boost
-            if (
-                cfg.structure_control_enabled
-                and cfg.structure_control_mode == "fidelity"
-            )
-            else 0.0
-        ),
-        "clean_reference_longest_side": (
-            cfg.visual_relay_source_longest_side
         ),
     }
 
@@ -555,35 +427,6 @@ def _stage_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
             "color_space": "cielab-d65",
         },
     }
-
-
-def _edit_source_metadata(
-    cfg: WorkflowConfig,
-    edit_reference_ids: Mapping[str, Mapping[str, str]] | None,
-) -> dict[str, Any]:
-    """Source-image edit inputs; empty unless the job edits a source image."""
-    if not cfg.edit_source_image:
-        return {}
-    return {"edit": {
-        "mode": cfg.edit_mode, "strength": cfg.edit_strength,
-        "source": dict(edit_reference_ids.get("source", {})) if edit_reference_ids else {},
-        **(
-            {
-                "references": [
-                    dict(edit_reference_ids[key])
-                    for key in sorted(
-                        (k for k in edit_reference_ids if k.startswith("reference-")),
-                        key=lambda k: int(k.split("-", 1)[1]),
-                    )
-                ]
-            }
-            if edit_reference_ids and any(k.startswith("reference-") for k in edit_reference_ids)
-            else {}
-        ),
-        **({"resolution": cfg.edit_resolution} if cfg.edit_resolution is not None else {}),
-        **({"use_source_size": True} if cfg.edit_use_source_size else {}),
-        "mask": dict(edit_reference_ids.get("mask", {})) if edit_reference_ids else {},
-    }}
 
 
 def _attach_backend_metadata(

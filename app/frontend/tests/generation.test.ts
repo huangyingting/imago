@@ -581,23 +581,6 @@ describe("validateGenerationForm", () => {
     },
   );
 
-  it("reports uploaded Identity Edit as a Visual Relay conflict", () => {
-    const result = validateGenerationForm(
-      {
-        ...COMPLETE_FORM,
-        prompt: "A quiet street",
-        visualRelayMode: "fidelity",
-      },
-      "en-US",
-      { identityEnabled: true },
-    );
-
-    expect(result.errors.identity).toBe(
-      "Visual Relay cannot be combined with uploaded Identity Edit references.",
-    );
-    expect(result.payload).toBeNull();
-  });
-
   it("rejects Visual Relay canvases above the runtime pixel limit", () => {
     const result = validateGenerationForm({
       ...COMPLETE_FORM,
@@ -623,22 +606,26 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "A paper city in this composition",
         structureControlMode: "fidelity",
         structureControlStrength: "0.85",
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         structureControlAvailable: true,
         structureControlReference: reference,
       },
     );
 
     expect(result.errors).toEqual({});
-    expect(result.payload?.control).toEqual({
-      image: reference.id,
-      type: "depth",
-      mode: "fidelity",
+    // The panel's image fills the role the model's structure mode declares.
+    expect(result.payload?.references).toEqual({
+      mode: "structure",
+      images: { structure: [reference.id] },
+      variant: "fidelity",
       strength: 0.85,
     });
   });
@@ -1005,12 +992,15 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "A new composition in this visual language",
         steps: "8",
         loras: [],
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: references,
@@ -1018,11 +1008,12 @@ describe("validateGenerationForm", () => {
     );
 
     expect(result.errors).toEqual({});
-    expect(result.payload?.style_reference).toEqual({
-      images: references.map((reference) => reference.id),
+    expect(result.payload?.references).toEqual({
+      mode: "style",
+      images: { style: references.map((reference) => reference.id) },
     });
     expect(result.payload?.params).toMatchObject({
-      model: "base.safetensors",
+      model: KREA2_MODEL,
       sampler: "er_sde",
       scheduler: "simple",
       steps: 8,
@@ -1038,6 +1029,8 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "A styled character portrait",
         steps: "8",
         loras: [{
@@ -1048,6 +1041,7 @@ describe("validateGenerationForm", () => {
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [{
@@ -1075,6 +1069,8 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "Styled portrait",
         steps: "8",
         loras: characters.map((name) => ({
@@ -1085,6 +1081,7 @@ describe("validateGenerationForm", () => {
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [{
@@ -1117,12 +1114,15 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "A candid styled portrait",
         steps: "8",
         loras,
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [{
@@ -1142,12 +1142,15 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "Styled portrait",
         steps: "9",
         loras: [{ name: "creative.safetensors", strength: 1, triggers: [] }],
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [{
@@ -1170,12 +1173,15 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "Styled portrait",
         steps: "8",
         loras: [],
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [reference, { ...reference }],
@@ -1191,6 +1197,8 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm(
       {
         ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
         prompt: "Styled portrait",
         steps: "8",
         cfg: "1",
@@ -1198,6 +1206,7 @@ describe("validateGenerationForm", () => {
       },
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         styleReferenceAvailable: true,
         styleReferenceEnabled: true,
         styleReferences: [{
@@ -1239,15 +1248,18 @@ describe("serializeJobSubmission", () => {
   });
 });
 
-describe("identity job reuse", () => {
+describe("reference job reuse", () => {
   const identityJob: Job = {
     id: "abc12345",
     state: "failed",
     request: {
       prompt: "Restage this person",
-      identity: {
-        subject: "0123456789abcdef0123456789abcdef",
-        scene: "fedcba9876543210fedcba9876543210",
+      references: {
+        mode: "identity",
+        images: {
+          subject: ["0123456789abcdef0123456789abcdef"],
+          scene: ["fedcba9876543210fedcba9876543210"],
+        },
       },
       params: {
         width: 1_408,
@@ -1267,8 +1279,8 @@ describe("identity job reuse", () => {
   };
 
   it("retries with the exact durable reference ids", () => {
-    expect(jobResubmission(identityJob)?.identity).toEqual(
-      identityJob.request.identity,
+    expect(jobResubmission(identityJob)?.references).toEqual(
+      identityJob.request.references,
     );
   });
 
@@ -1284,18 +1296,19 @@ describe("identity job reuse", () => {
     expect(remix?.values.dlss5Position).toBe(position ?? "final");
   });
 
-  it("reopens Identity Edit with prepared reference previews", () => {
-    const remix = generationRemixFromJob(identityJob);
-
-    expect(remix?.identity?.subject).toEqual({
-      id: identityJob.request.identity?.subject,
-      url:
-        "/v1/identity-references/" +
-        identityJob.request.identity?.subject,
+  it("reopens an edit-task mode in the edit panel by its declared roles", () => {
+    const mode = backendFor(KREA2_MODEL).reference_modes!.find((item) => item.id === "identity")!;
+    const remix = generationRemixFromJob({
+      ...identityJob,
+      effective: { params: {}, output: { subdir: "" }, references: mode } as unknown as Job["effective"],
     });
-    expect(remix?.identity?.scene?.id).toBe(
-      identityJob.request.identity?.scene,
-    );
+
+    // The panel shows the mode's required subject first, then the scene.
+    expect(remix?.values).toMatchObject({
+      editMode: "identity",
+      editSource: "0123456789abcdef0123456789abcdef",
+      editReferences: ["fedcba9876543210fedcba9876543210"],
+    });
   });
 });
 
@@ -1477,10 +1490,13 @@ describe("generationRemixFromMetadata", () => {
       {
         prompt: { positive: "A new composition" },
         base: {
-          style_reference: {
-            enabled: true,
-            protocol: "ostris-krea2-style-reference",
-            references: ids.map((id) => ({ id, sha256: `${id}-sha` })),
+          references: {
+            mode: "style",
+            task: "style_reference",
+            label: "Style Reference",
+            images: Object.fromEntries(
+              ids.map((id, index) => [`style-${index + 1}`, { id, sha256: `${id}-sha` }]),
+            ),
           },
         },
       },
@@ -1659,13 +1675,18 @@ describe("generationRemixFromJob", () => {
       state: "failed",
       request: {
         prompt: "A ceramic garden",
-        control: {
-          image: id,
-          type: "depth",
-          mode: "fidelity",
+        references: {
+          mode: "structure",
+          images: { structure: [id] },
+          variant: "fidelity",
           strength: 0.7,
         },
       },
+      effective: {
+        params: {},
+        output: { subdir: "" },
+        references: backendFor(KREA2_MODEL).reference_modes!.find((item) => item.id === "structure")!,
+      } as unknown as Job["effective"],
       attempts: 1,
       created_at: "2026-01-01T00:00:00Z",
       started_at: "2026-01-01T00:00:01Z",
@@ -1678,7 +1699,6 @@ describe("generationRemixFromJob", () => {
     const remix = generationRemixFromJob(job);
 
     expect(remix?.values).toMatchObject({
-      structureControlType: "depth",
       structureControlMode: "fidelity",
       structureControlStrength: "0.7",
     });
@@ -1687,8 +1707,8 @@ describe("generationRemixFromJob", () => {
       url: `/v1/identity-references/${id}`,
       thumbnail_url: `/v1/identity-references/${id}/thumbnail`,
     });
-    expect(jobResubmission(job)?.control).toEqual(
-      job.request.control,
+    expect(jobResubmission(job)?.references).toEqual(
+      job.request.references,
     );
   });
 
@@ -1699,8 +1719,13 @@ describe("generationRemixFromJob", () => {
       state: "failed",
       request: {
         prompt: "A new composition",
-        style_reference: { images: ids },
+        references: { mode: "style", images: { style: ids } },
       },
+      effective: {
+        params: {},
+        output: { subdir: "" },
+        references: backendFor(KREA2_MODEL).reference_modes!.find((item) => item.id === "style")!,
+      } as unknown as Job["effective"],
       attempts: 1,
       created_at: "2026-01-01T00:00:00Z",
       started_at: null,
@@ -1710,8 +1735,8 @@ describe("generationRemixFromJob", () => {
       url: "/v1/jobs/style-reference",
     };
 
-    expect(jobResubmission(job)?.style_reference).toEqual({
-      images: ids,
+    expect(jobResubmission(job)?.references).toEqual({
+      mode: "style", images: { style: ids },
     });
     expect(generationRemixFromJob(job)?.styleReference).toEqual({
       enabled: true,

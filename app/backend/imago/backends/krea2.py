@@ -17,7 +17,7 @@ from ..planning import resolve_execution_plan
 from ..residency import MemoryReservation
 from .base import RedrawRequest, RenderRequest, StageTimer, prefetch
 from .configuration import RuntimeEnvironment
-from .krea2_contract import DESCRIPTOR
+from .krea2_contract import DESCRIPTOR, IDENTITY, STRUCTURE, STYLE, bundled_adapter
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -161,6 +161,63 @@ class Krea2Backend:
     @staticmethod
     def installed_models(model_root: str) -> list[str]:
         return krea2_loading.available_krea2_models(model_root)
+
+    @staticmethod
+    def generation_metadata(cfg: Any, plan: ExecutionPlan | None = None) -> dict[str, Any]:
+        """Krea 2's details of the selected reference mode: grounding,
+        boosts, depth control and the adapters it adds."""
+        from ..metadata import _model_id
+        from ..models.text_encoder import IDENTITY_EDIT_SYSTEM_PROMPT
+
+        details: dict[str, Any] = {}
+        if cfg.reference_mode == IDENTITY.id:
+            details["identity"] = {
+                "adapter": {"name": _model_id(bundled_adapter("identity")), "strength": 1.0},
+                "grounding_px": cfg.edit_grounding_px,
+                "prompt_prefix": cfg.edit_prompt_prefix,
+                "system_prompt": cfg.edit_system_prompt.strip() or IDENTITY_EDIT_SYSTEM_PROMPT,
+                "system_prompt_source": None if cfg.edit_system_prompt.strip() else "imago",
+                "subject_boost": cfg.edit_subject_boost,
+                "scene_boost": cfg.edit_scene_boost,
+            }
+        elif cfg.reference_mode == STYLE.id:
+            details["style_reference"] = {
+                "protocol": "ostris-krea2-style-reference",
+                "adapter": {"name": _model_id(bundled_adapter("style_reference")), "strength": 1.0},
+            }
+        elif cfg.reference_mode == STRUCTURE.id:
+            fidelity = cfg.reference_variant == "fidelity"
+            details["structure_control"] = {
+                "type": "depth",
+                "control_model": _model_id(cfg.visual_relay_control_name),
+                "depth_model": _model_id(cfg.visual_relay_depth_model_name),
+                "grounding_px": cfg.visual_relay_grounding_px,
+                "grounding_system_prompt": cfg.visual_relay_grounding_system_prompt,
+                "identity_adapter": (
+                    {"name": _model_id(bundled_adapter("identity")), "strength": 1.0}
+                    if fidelity else None
+                ),
+                "clean_latent": fidelity,
+                "clean_reference_boost": cfg.visual_relay_clean_reference_boost if fidelity else 0.0,
+                "clean_reference_longest_side": cfg.visual_relay_source_longest_side,
+            }
+        return {"models": {}, "base": {DESCRIPTOR.family: details} if details else {}}
+
+    @staticmethod
+    def validate_plan_assets(cfg: Any, plan: ExecutionPlan) -> None:
+        """The depth, grounding and adapter assets Krea 2's reference modes
+        and visual relay need beyond the bundle."""
+        from .. import validation
+
+        render = plan.render
+        if render.strategy == "visual-relay":
+            validation.validate_visual_relay_models(cfg)
+        elif render.conditioning.protocol == "structure":
+            validation.validate_structure_control_models(cfg)
+        elif render.conditioning.protocol == "style-reference":
+            validation.validate_style_reference_models(cfg)
+        elif render.conditioning.protocol == "identity":
+            validation.validate_identity_edit_models(cfg)
 
     @staticmethod
     def edit_canvas_dimensions(width: int, height: int, resolution: int | None) -> None:
@@ -344,9 +401,9 @@ class Krea2Backend:
                         request.height,
                         reference_keys=keys,
                     )
-                    if request.subject_mask is not None:
+                    if "subject_mask" in request.masks:
                         session.subject_boost_mask = pipe.prepare_edit_mask(
-                            request.subject_mask,
+                            request.masks["subject_mask"],
                             references[-1],
                             request.width,
                             request.height,

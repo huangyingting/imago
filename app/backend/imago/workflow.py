@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Literal, Optional
+from typing import TYPE_CHECKING, Any, Callable, Literal, Optional, Sequence
 
 import torch
 from torch import Tensor
@@ -48,7 +48,7 @@ from .anatomy_review import (
     AnatomyVerdict,
 )
 from .image_ops import image_dimensions
-from .backends import RenderRequest, instantiated_backends, resolve_backend
+from .backends import RenderRequest, instantiated_backends, krea2_contract, resolve_backend
 from .backends.base import (
     ModelBackend,
     RedrawBackend,
@@ -69,13 +69,15 @@ from .profiles import (
     DEFAULT_ENHANCEMENT_PRESET,
     DEFAULT_PROFILE,
     DEFAULT_PROFILE_REVISION,
-    identity_edit_values,
 )
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .components import COMPONENTS, Component
 from .residency import HOST_TIER, RESIDENCY, MemoryAdmissionError, device_budget
 from .seedvr2 import SeedVR2Config
 from .validation import preflight
+
+if TYPE_CHECKING:
+    from .backends.base import ReferenceMode
 
 logger = logging.getLogger(__name__)
 
@@ -208,15 +210,17 @@ class WorkflowConfig:
     visual_relay_depth_strength: float = 1.0
     visual_relay_clean_reference_boost: float = 0.5
 
-    # --- uploaded structure control ---
-    structure_control_image: str | None = None
-    structure_control_type: str = "depth"
-    structure_control_mode: str = "fast"
-    structure_control_strength: float = 1.0
-
-    # --- style reference ---
-    style_reference_images: tuple[str, ...] = ()
-    style_reference_ids: tuple[str, ...] = ()
+    # --- reference images ---
+    #: One of the selected model's reference modes, or ``None``.
+    reference_mode: str | None = None
+    #: ``(role, path, id)`` per image, in order within each role.
+    references: tuple[tuple[str, str, str], ...] = ()
+    reference_strength: float = 1.0
+    reference_variant: str = ""
+    #: Resolution references are encoded at (source-canvas modes).
+    reference_resolution: int | None = None
+    #: Render at the source image's size (source-canvas modes).
+    reference_source_size: bool = False
 
     # --- resolution ---
     aspect_ratio: str = "1:1"
@@ -247,26 +251,12 @@ class WorkflowConfig:
     negative_guidance_strength: float = 0.0
     negative_guidance_steps: int = 5
 
-    # --- identity edit ---
-    edit_subject_image: str | None = None
-    edit_scene_image: str | None = None
-    edit_lora_name: str = (
-        "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors"
-    )
-    edit_lora_strength: float = 1.0
+    # --- grounded edit ---
     edit_subject_boost: float = 1.0
     edit_scene_boost: float = 1.0
-    edit_subject_boost_mask: str | None = None
     edit_grounding_px: int = 768
     edit_system_prompt: str = ""
     edit_prompt_prefix: str = DEFAULT_EDIT_PROMPT_PREFIX
-    edit_source_image: str | None = None
-    edit_reference_images: tuple[str, ...] = ()
-    edit_mask_image: str | None = None
-    edit_mode: str | None = None
-    edit_strength: float = 1.0
-    edit_resolution: int | None = None
-    edit_use_source_size: bool = False
 
     # --- tiled diffusion upscale ---
     tiled_redraw_model_name: str | None = None
@@ -360,8 +350,10 @@ class WorkflowConfig:
 
     def apply_edit_prompt_prefix(self, prompt: str) -> str:
         prefix = self.edit_prompt_prefix.strip()
+        mode = self.reference_spec()
         if (
-            not self.edit_enabled
+            mode is None
+            or not mode.prompt_prefix
             or not prefix
             or prompt.lstrip().casefold().startswith(prefix.casefold())
         ):
@@ -379,7 +371,9 @@ class WorkflowConfig:
             self.resolve_user_prompt(),
             self.resolve_lora_trigger_buckets(),
         )
-        if self.edit_mode != "remove_background":
+        mode = self.reference_spec()
+        # A mode that supplies its own prompt is an operation, not a style.
+        if mode is None or not mode.default_prompt:
             effective = apply_prompt_prefix(
                 effective,
                 self.prompt_style,
@@ -403,21 +397,11 @@ class WorkflowConfig:
         )
 
     def resolve_loras(self) -> list[tuple[str, float]]:
-        resolved = [
+        return [
             (name, strength)
             for name, strength in self.loras
             if strength
         ]
-        if self.edit_enabled and self.edit_lora_strength:
-            resolved = [
-                (name, strength)
-                for name, strength in resolved
-                if name != self.edit_lora_name
-            ]
-            resolved.append(
-                (self.edit_lora_name, self.edit_lora_strength)
-            )
-        return resolved
 
     def resolve_lora_kinds(self) -> dict[str, str]:
         """Return manifest-owned semantic kinds for configured LoRAs."""
@@ -441,7 +425,6 @@ class WorkflowConfig:
         return tuple(
             by_name.get(name, LoraTriggerBucket(name))
             for name, _strength in self.resolve_loras()
-            if name != self.edit_lora_name
         )
 
     def resolve_lora_entries(
@@ -456,117 +439,71 @@ class WorkflowConfig:
             for name, strength in self.resolve_loras()
         ]
 
-    @property
-    def edit_enabled(self) -> bool:
-        return self.edit_subject_image is not None
+    def reference_spec(self) -> ReferenceMode | None:
+        """The selected model's declaration of ``reference_mode``."""
+        if self.reference_mode is None:
+            return None
+        from .backends.registry import descriptor_for
+        from .bundles import backend_for_model
 
-    @property
-    def structure_control_enabled(self) -> bool:
-        return self.structure_control_image is not None
-
-    @property
-    def style_reference_enabled(self) -> bool:
-        return bool(self.style_reference_images)
-
-    def with_identity_references(
-        self,
-        subject: str | os.PathLike,
-        scene: str | os.PathLike | None = None,
-    ) -> WorkflowConfig:
-        """Apply the supported Identity Edit layer to one render snapshot."""
-
-        edit = identity_edit_values()
-        return replace(
-            self,
-            sampler_name=edit["sampler"],
-            scheduler=edit["scheduler"],
-            loras=[],
-            lora_trigger_buckets=(),
-            edit_subject_image=os.fspath(subject),
-            edit_scene_image=os.fspath(scene) if scene is not None else None,
-        )
-
-    def without_identity_references(self) -> WorkflowConfig:
-        """Return the service configuration without per-job uploaded inputs."""
-        return replace(
-            self,
-            edit_subject_image=None,
-            edit_scene_image=None,
-            edit_subject_boost_mask=None,
-            edit_source_image=None,
-            edit_reference_images=(),
-            edit_mask_image=None,
-            edit_mode=None,
-            edit_resolution=None,
-            edit_use_source_size=False,
-            structure_control_image=None,
-            style_reference_images=(),
-            style_reference_ids=(),
-        )
-
-    def with_style_references(
-        self,
-        images: tuple[str | os.PathLike, ...],
-        reference_ids: tuple[str, ...] = (),
-    ) -> WorkflowConfig:
-        """Apply the validated Ostris Style Reference policy to one render."""
-
-        catalog = self.resolve_lora_catalog()
-        compatible_names = {
-            name
-            for name, entry in catalog.items()
-            if (
-                entry.kind == "character"
-                or entry.style_reference_compatible
+        mode = descriptor_for(
+            backend_for_model(self.model_root, self.dit_model_name)
+        ).reference_mode(self.reference_mode)
+        if mode is None:
+            raise ValueError(
+                f"model {self.dit_model_name!r} does not offer the "
+                f"{self.reference_mode!r} reference mode"
             )
-        }
+        return mode
+
+    def reference_paths(self, role: str) -> tuple[str, ...]:
+        return tuple(path for name, path, _id in self.references if name == role)
+
+    def with_references(
+        self,
+        mode_id: str,
+        references: Sequence[tuple[str, str | os.PathLike, str]],
+        *,
+        strength: float | None = None,
+        variant: str | None = None,
+        resolution: int | None = None,
+        source_size: bool = False,
+    ) -> WorkflowConfig:
+        """Apply one of the model's reference modes to a render snapshot:
+        the images by role and the settings and LoRAs the mode fixes."""
+        selected = replace(self, reference_mode=mode_id)
+        mode = selected.reference_spec()
+        changes: dict[str, Any] = dict(mode.settings)
+        if mode.keeps_lora is not None:
+            catalog = self.resolve_lora_catalog()
+            kept = {name for name, _strength in self.loras if mode.keeps_lora(catalog.get(name))}
+            changes["loras"] = [(name, strength) for name, strength in self.loras if name in kept]
+            changes["lora_trigger_buckets"] = tuple(
+                bucket for bucket in self.lora_trigger_buckets if bucket.name in kept
+            )
         return replace(
-            self,
-            loras=[
-                (name, strength)
-                for name, strength in self.loras
-                if name in compatible_names
-            ],
-            lora_trigger_buckets=tuple(
-                bucket
-                for bucket in self.lora_trigger_buckets
-                if bucket.name in compatible_names
+            selected,
+            **changes,
+            references=tuple(
+                (role, os.fspath(path), reference_id)
+                for role, path, reference_id in references
             ),
-            style_reference_images=tuple(os.fspath(image) for image in images),
-            style_reference_ids=reference_ids,
-            workflow="standard",
-            steps=8,
-            cfg=1.0,
-            batch_size=1,
-            visual_relay_mode="off",
-            structure_control_image=None,
-            edit_subject_image=None,
-            edit_scene_image=None,
-            edit_subject_boost_mask=None,
-            seed_variance_strength=0.0,
-            prompt_adherence_strength=0.0,
-            prompt_adherence_text_scale=1.0,
-            negative_guidance_strength=0.0,
-            anatomy_review=False,
-            run_tiled_redraw=False,
-            run_color_match=False,
+            reference_strength=1.0 if strength is None else float(strength),
+            reference_variant=variant or (mode.variants[0] if mode.variants else ""),
+            reference_resolution=resolution,
+            reference_source_size=source_size,
         )
 
-    def with_structure_control(
-        self,
-        image: str | os.PathLike,
-        control_type: str,
-        mode: str,
-        strength: float,
-    ) -> WorkflowConfig:
-        """Apply one uploaded structural reference to a render snapshot."""
-
+    def without_references(self) -> WorkflowConfig:
+        """The configuration without per-job uploaded images."""
         return replace(
             self,
-            structure_control_image=os.fspath(image),
-            structure_control_type=control_type,
-            structure_control_mode=mode,
-            structure_control_strength=float(strength),
+            reference_mode=None,
+            references=(),
+            reference_strength=1.0,
+            reference_variant="",
+            reference_resolution=None,
+            reference_source_size=False,
         )
 
     def resolve_anatomy_review(self) -> AnatomyReviewSettings:
@@ -625,10 +562,8 @@ class _WorkflowOutput:
     result: WorkflowResult
     config: WorkflowConfig
     plan: ExecutionPlan
-    # None means no reference image was reloaded; manifests then identify
-    # references from their configured paths.
-    reference_ids: dict[str, dict[str, str]] | None
-    edit_mask_id: dict[str, str] | None
+    #: Provenance of each reference image, by conditioning role.
+    reference_ids: dict[str, dict[str, str]]
     rendered_prompt: str
 
 
@@ -1496,7 +1431,7 @@ def _run_visual_relay_workflow(
     identity_path = (
         loaders.require_model(
             "loras",
-            cfg.edit_lora_name,
+            krea2_contract.bundled_adapter("identity"),
             cfg.model_root,
             "visual relay Identity Edit adapter",
         )
@@ -1585,7 +1520,6 @@ def _run_visual_relay_workflow(
         cfg,
         plan,
         {},
-        None,
         relay.target_prompt,
     )
 
@@ -1597,9 +1531,10 @@ def _run_structure_control_workflow(
     timings: dict[str, float],
     width: int,
     height: int,
+    inputs: _WorkflowInputs,
 ) -> _WorkflowOutput:
     """Generate from an uploaded image through the pinned depth adapter."""
-    source = _load_input_image(cfg.structure_control_image)
+    refs = _resolve_render_references(cfg, inputs)
     pipe = _isolated_pipeline(cfg, plan)
     torch.cuda.empty_cache()
     prompt = cfg.resolve_effective_prompt()
@@ -1616,11 +1551,11 @@ def _run_structure_control_workflow(
     identity_path = (
         loaders.require_model(
             "loras",
-            cfg.edit_lora_name,
+            krea2_contract.bundled_adapter("identity"),
             cfg.model_root,
             "structure control Identity Edit adapter",
         )
-        if cfg.structure_control_mode == "fidelity"
+        if cfg.reference_variant == "fidelity"
         else None
     )
 
@@ -1628,7 +1563,7 @@ def _run_structure_control_workflow(
         with _stage(timings, "structure_control", cfg, width, height):
             controlled = visual_relay.run_from_image(
                 pipe,
-                source=source.tensor,
+                source=refs.tensors[0],
                 prompt=prompt,
                 width=width,
                 height=height,
@@ -1642,8 +1577,8 @@ def _run_structure_control_workflow(
                 ),
                 depth_model=depth_path,
                 control_model=control_path,
-                mode=cfg.structure_control_mode,
-                depth_strength=cfg.structure_control_strength,
+                mode=cfg.reference_variant,
+                depth_strength=cfg.reference_strength,
                 identity_lora=identity_path,
                 clean_reference_boost=(
                     cfg.visual_relay_clean_reference_boost
@@ -1705,8 +1640,7 @@ def _run_structure_control_workflow(
         ),
         cfg,
         plan,
-        {},
-        None,
+        refs.ids,
         prompt,
     )
 
@@ -1718,41 +1652,8 @@ def run_workflow(config: WorkflowConfig | None = None,
                  begin_finalizing: Callable[[], bool] | None = None) -> WorkflowResult:
     """Execute one GPU workflow without racing other resident-model tasks."""
     cfg = config or WorkflowConfig()
-    if cfg.edit_enabled:
-        cfg = cfg.with_identity_references(
-            cfg.edit_subject_image,
-            cfg.edit_scene_image,
-        )
     preflight(cfg)
-    keep_alpha = False
-    try:
-        from .backends.registry import descriptor_for
-        from .bundles import backend_for_model
-
-        keep_alpha = bool(
-            descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name)).output_alpha
-        )
-    except Exception:
-        keep_alpha = False
-    def _load_ref(path: str) -> LoadedInput:
-        return _load_input_image(path, keep_alpha=True) if keep_alpha else _load_input_image(path)
-
-    inputs = (
-        _load_ref(cfg.edit_source_image or cfg.edit_subject_image)
-        if cfg.edit_source_image or cfg.edit_subject_image
-        else None,
-        _load_input_image(cfg.edit_scene_image) if cfg.edit_scene_image else None,
-        _load_input_mask(cfg.edit_mask_image or cfg.edit_subject_boost_mask)
-        if cfg.edit_mask_image or (cfg.edit_enabled and cfg.edit_subject_boost_mask) else None,
-        tuple(
-            _load_input_image(image)
-            for image in cfg.style_reference_images
-        ),
-        tuple(
-            _load_ref(image)
-            for image in cfg.edit_reference_images
-        ),
-    )
+    inputs = _load_references(cfg)
     token = _CANCEL_REQUESTED.set(cancel_requested)
     job = _JOB_STAGES.set({"stages": [], "position": 0})
     try:
@@ -1812,20 +1713,9 @@ def _run_cross_model_redraw(
     # The job's negative prompt, else the refine model's own default.
     refine_negative_prompt = cfg.negative_prompt or refine_desc.default_negative_prompt
     refine_cfg = replace(
-        cfg,
+        cfg.without_references(),
         dit_model_name=redraw_model,
         loras=refine_loras,
-        edit_source_image=None,
-        edit_reference_images=(),
-        edit_subject_image=None,
-        edit_scene_image=None,
-        edit_subject_boost_mask=None,
-        edit_mask_image=None,
-        edit_mode=None,
-        edit_resolution=None,
-        edit_use_source_size=False,
-        style_reference_images=(),
-        structure_control_image=None,
         visual_relay_mode="off",
         workflow="standard",
         anatomy_review=False,
@@ -1882,24 +1772,29 @@ def _run_cross_model_redraw(
         del refine_pipe, refine_cond, refine_neg
 
 
-# Loaded subject, scene, and mask inputs, then optional style references and
-# source-edit references.
-_WorkflowInputs = (
-    tuple[LoadedInput | None, LoadedInput | None, LoadedInput | None]
-    | tuple[
-        LoadedInput | None,
-        LoadedInput | None,
-        LoadedInput | None,
-        tuple[LoadedInput, ...],
-    ]
-    | tuple[
-        LoadedInput | None,
-        LoadedInput | None,
-        LoadedInput | None,
-        tuple[LoadedInput, ...],
-        tuple[LoadedInput, ...],
-    ]
-)
+# ``(role, id, image)`` for each configured reference, in configured order.
+_WorkflowInputs = tuple[tuple[str, str, LoadedInput], ...]
+
+
+def _load_references(cfg: WorkflowConfig) -> _WorkflowInputs:
+    """Read every reference image before waiting for the GPU."""
+    mode = cfg.reference_spec()
+    if mode is None:
+        return ()
+    from .backends.registry import descriptor_for
+    from .bundles import backend_for_model
+
+    keep_alpha = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name)).output_alpha
+    return tuple(
+        (
+            role,
+            reference_id,
+            _load_input_mask(path)
+            if mode.role(role) is not None and mode.role(role).mask
+            else _load_input_image(path, keep_alpha=keep_alpha),
+        )
+        for role, path, reference_id in cfg.references
+    )
 
 
 def _tiled_redraw_params(
@@ -1996,7 +1891,7 @@ def _run_promotion(
     # The draft's inputs were reloaded, so the final's manifest records the
     # same reference provenance as an unpromoted render.
     refs = _resolve_render_references(cfg, inputs)
-    return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, refs.ids, refs.edit_mask_id, rendered_prompt)
+    return _WorkflowOutput(WorkflowResult(final.cpu(), base.cpu(), prompt=rendered_prompt, width=out_w, height=out_h, stages={key: value.cpu() for key,value in stages.items()}, timings=timings, seed=cfg.seed), cfg, plan, refs.ids, rendered_prompt)
 
 
 def _run_workflow(config: WorkflowConfig | None = None,
@@ -2005,11 +1900,6 @@ def _run_workflow(config: WorkflowConfig | None = None,
                   ) -> _WorkflowOutput:
     """Execute the pipeline and return the final image plus intermediates."""
     cfg = config or WorkflowConfig()
-    if cfg.edit_enabled:
-        cfg = cfg.with_identity_references(
-            cfg.edit_subject_image,
-            cfg.edit_scene_image,
-        )
     plan = resolve_execution_plan(cfg)
     _begin_job(cfg, plan)
     denoise = plan.render.denoise
@@ -2039,6 +1929,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
             timings,
             width,
             height,
+            inputs,
         )
     if plan.render.strategy == "visual-relay":
         return _run_visual_relay_workflow(
@@ -2065,8 +1956,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
             height=height,
             references=refs.tensors,
             reference_keys=refs.cache_keys,
-            subject_mask=refs.subject_mask,
-            edit_mask=refs.edit_mask,
+            masks=refs.masks,
             inputs=replace(RenderInputs.from_config(cfg), conditioning=plan.render.conditioning.protocol),
         ),
         stage=lambda name: _stage(timings, name, cfg, width, height),
@@ -2154,95 +2044,41 @@ def _run_workflow(config: WorkflowConfig | None = None,
             stages=stages, timings=timings, seed=seed,
             anatomy_verdicts=verdicts,
         ),
-        cfg, plan, refs.ids, refs.edit_mask_id, rendered_prompt,
+        cfg, plan, refs.ids, rendered_prompt,
     )
 
 
 @dataclass(frozen=True)
 class _RenderReferences:
-    """Reference images in the order the backend conditions on them, with
-    their provenance IDs for the manifest."""
+    """Reference images in the order the reference mode declares their
+    roles, its masks by role, and the provenance of each for the manifest."""
 
     tensors: tuple[Tensor, ...]
     cache_keys: tuple[str, ...]
-    ids: dict[str, Any]
-    subject_mask: Tensor | None
-    edit_mask: Tensor | None
-    edit_mask_id: dict[str, str] | None
+    masks: dict[str, Tensor]
+    ids: dict[str, dict[str, str]]
 
 
 def _resolve_render_references(
     cfg: WorkflowConfig,
     inputs: _WorkflowInputs,
 ) -> _RenderReferences:
-    loaded_subject, loaded_scene, loaded_mask = inputs[:3]
-    loaded_style_references = inputs[3] if len(inputs) >= 4 else ()
-    loaded_edit_references = inputs[4] if len(inputs) >= 5 else ()
-    if cfg.style_reference_enabled:
-        loaded_references = list(loaded_style_references)
-    elif cfg.edit_source_image:
-        loaded_references = [
-            reference
-            for reference in (loaded_subject, *loaded_edit_references)
-            if reference is not None
-        ]
-    else:
-        loaded_references = [
-            reference
-            for reference in (loaded_scene, loaded_subject)
-            if reference is not None
-        ]
-    references = [reference.tensor for reference in loaded_references]
-    if cfg.edit_source_image:
-        reference_ids = {"source": {**loaded_subject.identifier, "id": Path(cfg.edit_source_image).stem}} if loaded_subject is not None else {}
-        for idx, (ref_path, ref_loaded) in enumerate(zip(cfg.edit_reference_images, loaded_edit_references), start=2):
-            reference_ids[f"reference-{idx}"] = {**ref_loaded.identifier, "id": Path(ref_path).stem}
-        if loaded_mask is not None:
-            reference_ids["mask"] = {**loaded_mask.identifier, "id": Path(cfg.edit_mask_image).stem}
-    elif cfg.style_reference_enabled:
-        reference_ids = {
-            f"style-reference-{index}": {
-                **reference.identifier,
-                **(
-                    {"id": cfg.style_reference_ids[index - 1]}
-                    if cfg.style_reference_ids
-                    else {}
-                ),
-            }
-            for index, reference in enumerate(
-                loaded_style_references,
-                start=1,
-            )
-        }
-    else:
-        reference_ids = {
-            role: reference.identifier
-            for role, reference in (
-                ("scene", loaded_scene),
-                ("subject", loaded_subject),
-            )
-            if reference is not None
-        }
-    reference_cache_keys = tuple(
-        reference.identifier["sha256"] for reference in loaded_references
-    )
-    edit_mask_id: dict[str, str] | None = None
-    subject_mask = None
-    if cfg.edit_enabled and cfg.edit_subject_boost_mask:
-        subject_mask = loaded_mask.tensor
-        edit_mask_id = loaded_mask.identifier
-    return _RenderReferences(
-        tensors=tuple(references),
-        cache_keys=reference_cache_keys,
-        ids=reference_ids,
-        subject_mask=subject_mask,
-        edit_mask=(
-            loaded_mask.tensor
-            if cfg.edit_mask_image and loaded_mask is not None
-            else None
-        ),
-        edit_mask_id=edit_mask_id,
-    )
+    mode = cfg.reference_spec()
+    tensors: list[Tensor] = []
+    keys: list[str] = []
+    masks: dict[str, Tensor] = {}
+    ids: dict[str, dict[str, str]] = {}
+    for role in mode.roles if mode is not None else ():
+        loaded = [(reference_id, item) for name, reference_id, item in inputs if name == role.role]
+        for index, (reference_id, item) in enumerate(loaded, start=1):
+            label = role.role if role.max == 1 else f"{role.role}-{index}"
+            ids[label] = {**item.identifier, **({"id": reference_id} if reference_id else {})}
+            if role.mask:
+                masks[role.role] = item.tensor
+            else:
+                tensors.append(item.tensor)
+                keys.append(item.identifier["sha256"])
+    return _RenderReferences(tuple(tensors), tuple(keys), masks, ids)
 
 
 def _sample_reviewed_base(
@@ -2417,8 +2253,7 @@ def _save_workflow(output: _WorkflowOutput) -> None:
         manifest = metadata.build_generation_manifest(
             cfg, result.prompt, width, height,
             execution_plan=output.plan,
-            edit_reference_ids=output.reference_ids,
-            edit_mask_id=output.edit_mask_id,
+            reference_ids=output.reference_ids,
             rendered_prompt=output.rendered_prompt,
             anatomy_verdicts=result.anatomy_verdicts,
         )

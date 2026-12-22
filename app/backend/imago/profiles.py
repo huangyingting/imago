@@ -14,7 +14,7 @@ from .visual_relay import (
     DEFAULT_TARGET_PREFIX,
 )
 
-CONFIG_SCHEMA = 3
+CONFIG_SCHEMA = 4
 DEFAULT_BASE_PROFILE = "krea2-default"
 ORIGINAL_WORKFLOW_BASE_PROFILE = "krea2-original-1.5mp"
 VISUAL_RELAY_BASE_PROFILE = "visual-relay"
@@ -175,14 +175,9 @@ _ENHANCEMENT_VALUES = {
     "dlss5-seed": 0,
 }
 
-_IDENTITY_EDIT = {
-    "sampler": "euler",
-    "scheduler": "simple",
-    "loras": [],
-    "edit-lora": (
-        "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors"
-    ),
-    "edit-lora-strength": 1.0,
+#: Grounded-edit tunables shared by every profile; a model's reference mode
+#: declares the sampling and adapters it needs.
+_GROUNDED_EDIT = {
     "edit-subject-boost": 1.0,
     "edit-scene-boost": 1.0,
     "edit-grounding-px": 512,
@@ -549,21 +544,9 @@ def enhancement_preset_options() -> list[dict[str, Any]]:
     ]
 
 
-def validate_identity_edit_profile(
-    name: str,
-    revision: int | None = None,
-) -> None:
-    """Reject profiles whose enhancement path cannot run Identity Edit."""
-    profile = get_profile(name, revision)
-    if profile.values["run-tiled-redraw"]:
-        raise ValueError(
-            f"pipeline profile {name!r} does not support Identity Edit"
-        )
-
-
-def identity_edit_values() -> dict[str, Any]:
-    """Return the packaged Identity Edit layer for inspection."""
-    return dict(_IDENTITY_EDIT)
+def grounded_edit_values() -> dict[str, Any]:
+    """Return the grounded-edit tunables every profile applies."""
+    return dict(_GROUNDED_EDIT)
 
 
 # Width/height must be removed when applying a profile so its 4 MP selector
@@ -584,6 +567,6 @@ PROFILE_MANAGED_KEYS = frozenset(
             for preset in revisions.values()
             for key in preset.values
         },
-        *_IDENTITY_EDIT.keys(),
+        *_GROUNDED_EDIT.keys(),
     }
 )

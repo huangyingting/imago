@@ -32,7 +32,7 @@ from .workflow import (
 MAX_RECIPES = 100
 MAX_RECIPE_NAME = 80
 MAX_RECIPE_DESCRIPTION = 280
-RECIPE_STORE_VERSION = 1
+RECIPE_STORE_VERSION = 2
 REQUIRED_RECIPE_PARAMS = frozenset(
     {
         "seed",
@@ -246,7 +246,7 @@ def normalize_settings(
     preserved_redraw_random_seed = False
     try:
         resolved_recipe_cfg = runtime.apply_recipe(
-            inherited.without_identity_references(), ""
+            inherited.without_references(), ""
         )
     except InvalidJobRequest as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
@@ -389,7 +389,7 @@ class RecipeStore:
         self,
         config: WorkflowConfig,
     ) -> Recipe:
-        normal = config.without_identity_references()
+        normal = config.without_references()
         validate_lora_trigger_policy(normal)
         model = Path(normal.dit_model_name).expanduser()
         if model.is_absolute():

@@ -2,12 +2,14 @@ import { useState } from "react";
 import { ImagePlus, Scissors, Sparkles, Upload, X } from "lucide-react";
 
 import { Select } from "../../../components/Select";
-import type { ModelBackend } from "../../../types/api";
+import { maskRole } from "../../../lib/generation/references";
+import type { ModelBackend, ReferenceMode } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { StudioField as Field } from "./StudioField";
 
 interface WorkflowCanvasProps {
-  mode: "instruction" | "remove_background" | string;
+  /** The selected model's declaration of the edit mode. */
+  referenceMode?: ReferenceMode;
   backend?: ModelBackend;
   references: string[];
   maxReferences: number;
@@ -31,7 +33,7 @@ interface WorkflowCanvasProps {
 }
 
 export function WorkflowCanvas({
-  mode,
+  referenceMode,
   backend,
   references,
   maxReferences,
@@ -54,8 +56,9 @@ export function WorkflowCanvas({
   text: c,
 }: WorkflowCanvasProps) {
   const [dragActive, setDragActive] = useState(false);
-  const isCutout = mode === "remove_background";
-  const multiRef = maxReferences > 1 && !isCutout;
+  // A mode whose result keeps alpha is a cutout of one source image.
+  const isCutout = Boolean(referenceMode?.alpha_output);
+  const multiRef = maxReferences > 1;
   const supportsSizing = maxReferences > 1 || Boolean(backend?.output_alpha);
 
   const handleDrop = (event: React.DragEvent<HTMLElement>) => {
@@ -235,7 +238,7 @@ export function WorkflowCanvas({
                 ]}
               />
             </div>
-            {backend?.output_alpha && mode === "instruction" && (
+            {backend?.output_alpha && !isCutout && (
               <button
                 type="button"
                 id="edit-transparent-png"
@@ -248,7 +251,7 @@ export function WorkflowCanvas({
             )}
           </>
         )}
-        {backend?.edit_mask && (
+        {maskRole(referenceMode) && (
           <Field id="edit-mask" label={c("Mask")} inline error={maskError}>
             <input
               id="edit-mask"
@@ -259,13 +262,13 @@ export function WorkflowCanvas({
             />
           </Field>
         )}
-        {mode !== "instruction" && mode !== "remove_background" && (
+        {referenceMode?.strength && (
           <Field id="edit-strength" label={c("Strength")} inline error={strengthError}>
             <input
               id="edit-strength"
               type="number"
-              min="0"
-              max="1"
+              min={referenceMode.strength[0]}
+              max={referenceMode.strength[1]}
               step="0.05"
               value={strengthValue ?? "1"}
               onChange={(event) => onStrengthChange(event.target.value)}

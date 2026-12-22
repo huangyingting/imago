@@ -16,19 +16,22 @@ from .base import (
     CapabilityContract,
     CheckpointSignature,
     ComposerPolicy,
+    ImageRole,
     LicensePolicy,
+    ReferenceMode,
     RefineDefaults,
     ResolutionPolicy,
     WorkflowOption,
     guidance_contracts,
 )
-from .render_planning import CompiledRender, selected_adapters
+from .render_planning import CompiledRender, reference_roles, selected_adapters
 
 if TYPE_CHECKING:
     from ..planning import AdapterPlan, DenoiseProgram, SupportsPlanning
 
 SDA_ADAPTER_ID = "diversity.sda"
 STYLE_REFERENCE_ADAPTER_ID = "protocol.style-reference"
+IDENTITY_ADAPTER_ID = "protocol.identity"
 
 STANDARD = WorkflowOption("standard", "Standard", steps=8, sampler="er_sde", scheduler="simple", cfg=1.0)
 FAST = WorkflowOption(
@@ -41,9 +44,46 @@ EXPLORE = WorkflowOption(
 )
 
 
+def _style_reference_compatible(entry) -> bool:
+    return entry is not None and (entry.kind == "character" or entry.style_reference_compatible)
+
+
+#: Identity Edit grounds the prompt on a subject (and optionally a scene)
+#: through the bundled identity adapter, without creative LoRAs.
+IDENTITY = ReferenceMode(
+    "identity", "edit", "Identity Edit",
+    (ImageRole("scene"), ImageRole("subject", min=1), ImageRole("subject_mask", mask=True)),
+    prompt_prefix=True,
+    settings={"sampler_name": "euler", "scheduler": "simple"},
+    keeps_lora=lambda entry: False,
+)
+#: Ostris Style Reference: one or two style images, an 8-step CFG-free
+#: program, and only catalogued characters or explicitly compatible LoRAs.
+STYLE = ReferenceMode(
+    "style", "style_reference", "Style Reference",
+    (ImageRole("style", min=1, max=2),),
+    settings={
+        "workflow": STANDARD.id, "steps": 8, "cfg": 1.0, "batch_size": 1,
+        "visual_relay_mode": "off", "seed_variance_strength": 0.0,
+        "prompt_adherence_strength": 0.0, "prompt_adherence_text_scale": 1.0,
+        "negative_guidance_strength": 0.0, "anatomy_review": False,
+        "run_tiled_redraw": False, "run_color_match": False,
+    },
+    keeps_lora=_style_reference_compatible,
+)
+#: Depth structure control from an uploaded image; fidelity adds the
+#: identity adapter and a clean source latent.
+STRUCTURE = ReferenceMode(
+    "structure", "structure_control", "Structure control",
+    (ImageRole("structure", min=1),),
+    strength=(0.01, 2.0),
+    variants=("fast", "fidelity"),
+)
+
+
 def bundled_adapter(role: str) -> str:
     """The adapter the Krea 2 bundle declares for ``role`` (``distillation``,
-    ``diversity`` or ``style_reference``), relative to ``loras``."""
+    ``diversity``, ``style_reference`` or ``identity``), relative to ``loras``."""
     from ..bundles import template_bundle
 
     bundle = template_bundle("krea2")
@@ -111,13 +151,12 @@ DESCRIPTOR = BackendDescriptor(
     latent_channels=16,
     latent_downsample=8,
     latent_arch="krea2_16ch",
-    max_references={"edit": 2, "style_reference": 2, "structure_control": 1},
-    edit_modes=("identity",),
+    reference_modes=(IDENTITY, STYLE, STRUCTURE),
     required_roles=("dit", "text_encoder", "vae"),
     render_stages=("conditioning", "sampling", "decode"),
     resolution=ResolutionPolicy(
         multiple=8,
-        task_max_pixels={"visual_relay": 4_300_000, "structure_control": 4_300_000},
+        task_max_pixels={"visual_relay": 4_300_000, "structure_control": 4_300_000, "edit": 2_000_000},
         preset_long_side={"edit": 1_408},
     ),
     backend_params=(
@@ -180,23 +219,71 @@ DESCRIPTOR = BackendDescriptor(
 )
 
 
+def _direct_only(cfg: SupportsPlanning, label: str) -> None:
+    """Rules shared by Krea 2's programs that bypass guidance and finishing
+    redraws: Style Reference, structure control and visual relay."""
+    if cfg.batch_size != 1:
+        raise ValueError(f"{label} requires batch-size=1")
+    if cfg.cfg != 1.0:
+        raise ValueError(f"{label} requires CFG 1")
+    if cfg.negative_guidance_strength:
+        raise ValueError(f"{label} does not support negative-conditioning guidance")
+    if cfg.seed_variance_strength:
+        raise ValueError(f"{label} does not support seed variance")
+    if cfg.prompt_adherence_strength or cfg.prompt_adherence_text_scale != 1.0:
+        raise ValueError(f"{label} requires prompt adherence to be disabled")
+    if cfg.anatomy_review:
+        raise ValueError(f"{label} does not support anatomy review")
+    if cfg.run_tiled_redraw:
+        raise ValueError(f"{label} does not support tiled redraw")
+
+
+def _validate_visual_relay(cfg: SupportsPlanning) -> None:
+    label = "visual relay"
+    if cfg.reference_mode is not None:
+        raise ValueError("visual relay cannot be combined with uploaded references")
+    _direct_only(cfg, label)
+    if not 256 <= cfg.visual_relay_source_longest_side <= 2048:
+        raise ValueError("visual-relay-source-longest-side must be between 256 and 2048")
+    if cfg.visual_relay_source_longest_side % 32:
+        raise ValueError("visual-relay-source-longest-side must be divisible by 32")
+    if not 0 <= cfg.visual_relay_grounding_px <= 4096:
+        raise ValueError("visual-relay-grounding-px must be between 0 and 4096")
+    if not 0 < cfg.visual_relay_depth_strength <= 2:
+        raise ValueError("visual-relay-depth-strength must be greater than 0 and at most 2")
+    if not 0 <= cfg.visual_relay_clean_reference_boost <= 1000:
+        raise ValueError("visual-relay-clean-reference-boost must be between 0 and 1000")
+    if cfg.visual_relay_mode == "fidelity" and cfg.visual_relay_clean_reference_boost == 0:
+        raise ValueError("visual relay fidelity requires a positive clean-reference boost")
+
+
 def compile_render(cfg: SupportsPlanning) -> CompiledRender:
     """Keep Krea2's conditioning, adapters and special schedules unchanged."""
-    from ..planning import GuidancePlan
+    from ..planning import AdapterPlan, GuidancePlan
 
-    if cfg.style_reference_enabled:
-        strategy, conditioning = "single-pass", "style-reference"
-        roles = tuple(
-            f"style-reference-{index}"
-            for index in range(1, len(cfg.style_reference_images) + 1)
-        )
-    elif cfg.visual_relay_mode != "off":
+    mode = cfg.reference_mode
+    roles = reference_roles(cfg)
+    identity: tuple[AdapterPlan, ...] = ()
+    if cfg.visual_relay_mode != "off":
+        _validate_visual_relay(cfg)
         strategy, conditioning, roles = "visual-relay", "relay", ("generated-source",)
-    elif cfg.structure_control_enabled:
-        strategy, conditioning, roles = "structure-control", "structure", ("structure",)
-    elif cfg.edit_enabled:
+    elif mode == STYLE.id:
+        if cfg.steps != 8:
+            raise ValueError("Style Reference requires exactly 8 steps")
+        _direct_only(cfg, STYLE.label)
+        strategy, conditioning = "single-pass", "style-reference"
+    elif mode == STRUCTURE.id:
+        _direct_only(cfg, "structure control")
+        if cfg.reference_variant == "fidelity" and cfg.visual_relay_clean_reference_boost == 0:
+            raise ValueError("structure control fidelity requires a positive clean-reference boost")
+        strategy, conditioning = "structure-control", "structure"
+    elif mode == IDENTITY.id:
+        if cfg.run_tiled_redraw:
+            raise ValueError("tiled redraw is not supported in identity edit mode")
         strategy, conditioning = "single-pass", "identity"
-        roles = ("scene", "subject") if cfg.edit_scene_image else ("subject",)
+        identity = (AdapterPlan(
+            IDENTITY_ADAPTER_ID, bundled_adapter("identity"), 1.0, "protocol", "static-merge",
+        ),)
     else:
         strategy, conditioning, roles = "single-pass", "text", ()
     denoise, static, runtime = _denoise_program(
@@ -215,7 +302,7 @@ def compile_render(cfg: SupportsPlanning) -> CompiledRender:
         guidance = GuidancePlan("cfg" if denoise.cfg != 1 else "none", denoise.cfg)
     return CompiledRender(
         strategy, conditioning, roles, replace(denoise, guidance=guidance),
-        static, runtime,
+        (*static, *identity), runtime,
     )
 
 

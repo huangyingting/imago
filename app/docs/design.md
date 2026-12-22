@@ -83,10 +83,10 @@ Imago uses one external TOML file with two ownership domains.
 
 | Domain | Examples | Owner |
 | --- | --- | --- |
-| Profile metadata | `pipeline-profile`, `profile-revision`, `identity-edit` | User selects; code defines revisions |
+| Profile metadata | `config-schema`, `pipeline-profile`, `profile-revision` | User selects; code defines revisions |
 | Profile values | models, sampler, resolution, stages, blend | Packaged profile |
 | Pipeline overrides | `steps`, `width`, `run-seedvr2` | Explicit user deviation |
-| Operational settings | sources, state, output, API, logging | User installation |
+| Operational settings | sources, state, output, API, logging, `reference-mode` and `reference` | User installation |
 
 Effective values are layered in a fixed order:
 
@@ -136,11 +136,9 @@ The public profile set is:
 
 Historical profile revisions remain addressable for reproducible replay.
 
-The default avoids tiled redraw. Identity Edit composes a reusable layer with
-the profile that omits tiled redraw. This avoids duplicated settings and
-prevents selection of the unsupported Identity Edit plus tiled redraw
-combination. The serialized
-`identity-edit` value must match the selected profile.
+The default avoids tiled redraw. A service reference mode (for example Krea 2
+`identity`) layers on any profile; the model's compiler rejects combinations
+the mode does not support, such as identity with tiled redraw.
 
 ## Stage composition
 

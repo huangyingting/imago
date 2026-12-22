@@ -41,11 +41,8 @@ from .seedvr2 import SeedVR2Config
 from .state import resolve_sqlite_state
 from .validation import (
     validate_enhancement_models,
-    validate_identity_edit_models,
+    validate_reference_models,
     validate_settings,
-    validate_style_reference_models,
-    validate_structure_control_models,
-    validate_visual_relay_models,
 )
 from .workflow import (
     MAX_PROMPT_LENGTH,
@@ -74,17 +71,13 @@ MAX_JOB_BATCH_SIZE = 8
 MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
-MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 17
+JOB_REQUEST_SCHEMA_VERSION = 18
 JOB_REQUEST_FIELDS = frozenset(
     {
         "prompt",
         "params",
         "enhancement",
-        "identity",
-        "control",
-        "style_reference",
-        "edit",
+        "references",
         "output",
         "draft",
         "promote",
@@ -506,7 +499,7 @@ def _apply_enhancement_values(
     )
 
 
-def _edit_mode_prompt(
+def _reference_mode_prompt(
     params: object, mode: str, base_config: WorkflowConfig | None,
 ) -> str | None:
     """Prompt the job's model publishes for ``mode`` when the request has none."""
@@ -525,7 +518,10 @@ def _edit_mode_prompt(
         backend_id = backend_for_model(base_config.model_root, model)
     except (BundleError, FileNotFoundError):
         return None
-    return descriptor_for(backend_id).edit_prompts.get(mode)
+    reference_mode = descriptor_for(backend_id).reference_mode(mode)
+    if reference_mode is None or not reference_mode.default_prompt:
+        return None
+    return reference_mode.default_prompt
 
 
 def _refine_defaults(model_root: str, model: object) -> Any:
@@ -1408,7 +1404,7 @@ class JobParameters:
         output_subdir: str,
     ) -> WorkflowConfig:
         cfg = self.apply_recipe(
-            base.without_identity_references(),
+            base.without_references(),
             prompt,
             validate_model=True,
         )
@@ -1466,13 +1462,8 @@ class JobParameters:
                 anatomy_review=False,
                 magic_prompt=False,
                 visual_relay_mode="off",
-                edit_subject_image=None,
-                edit_scene_image=None,
-                edit_source_image=None,
-                edit_reference_images=(),
-                edit_mask_image=None,
-                structure_control_image=None,
-                style_reference_images=(),
+                reference_mode=None,
+                references=(),
                 run_tiled_redraw=False,
                 run_color_match=False,
                 tiled_redraw_model_name=None,
@@ -1646,9 +1637,9 @@ class JobParameters:
                     )
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
-        if validate_model and cfg.visual_relay_mode != "off":
+        if validate_model:
             try:
-                validate_visual_relay_models(cfg)
+                validate_reference_models(cfg)
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
         if (
@@ -1733,348 +1724,120 @@ class JobParameters:
 
 
 @dataclass(frozen=True)
-class JobImageControl:
-    """Opaque uploaded image reference used for structural guidance."""
+class JobReferences:
+    """Uploaded images for one of the selected model's reference modes, by
+    role. The model's descriptor declares each mode's roles and options."""
 
-    image: str
-    type: str = "depth"
-    mode: str = "fast"
-    strength: float = 1.0
-
-    @classmethod
-    def from_json(cls, value: object) -> JobImageControl | None:
-        if value is None:
-            return None
-        if not isinstance(value, dict):
-            raise InvalidJobRequest("control must be a JSON object")
-        unknown = set(value) - {"image", "type", "mode", "strength"}
-        if unknown:
-            raise InvalidJobRequest(
-                f"unknown control field: {sorted(unknown)[0]}"
-            )
-        image = _text(value.get("image"), "control.image")
-        control_type = _text(
-            value.get("type"),
-            "control.type",
-        )
-        if control_type != "depth":
-            raise InvalidJobRequest("control.type must be depth")
-        mode = _text(value.get("mode", "fast"), "control.mode")
-        if mode not in {"fast", "fidelity"}:
-            raise InvalidJobRequest(
-                "control.mode must be fast or fidelity"
-            )
-        raw_strength = value.get("strength", 1.0)
-        if (
-            isinstance(raw_strength, bool)
-            or not isinstance(raw_strength, (int, float))
-            or not math.isfinite(raw_strength)
-        ):
-            raise InvalidJobRequest(
-                "control.strength must be a finite number"
-            )
-        strength = float(raw_strength)
-        if not 0 < strength <= 2:
-            raise InvalidJobRequest(
-                "control.strength must be greater than 0 and at most 2"
-            )
-        return cls(
-            image=image,
-            type=control_type,
-            mode=mode,
-            strength=strength,
-        )
-
-    def as_json(self) -> dict[str, str | float]:
-        return {
-            "image": self.image,
-            "type": self.type,
-            "mode": self.mode,
-            "strength": self.strength,
-        }
-
-    def apply(
-        self,
-        cfg: WorkflowConfig,
-        resolve: Callable[[str], os.PathLike],
-    ) -> WorkflowConfig:
-        try:
-            image = resolve(self.image)
-        except (InvalidIdentityReference, OSError, ValueError) as exc:
-            raise InvalidJobRequest(str(exc)) from exc
-        control_cfg = cfg.with_structure_control(
-            image,
-            self.type,
-            self.mode,
-            self.strength,
-        )
-        try:
-            validate_settings(control_cfg)
-            validate_structure_control_models(control_cfg)
-        except (
-            FileNotFoundError,
-            PermissionError,
-            OSError,
-            SafetensorError,
-            ValueError,
-        ) as exc:
-            raise InvalidJobRequest(str(exc)) from exc
-        return control_cfg
-
-
-@dataclass(frozen=True)
-class JobIdentityReferences:
-    """Opaque IDs for the durable inputs of one Identity Edit job."""
-
-    subject: str
-    scene: str | None = None
-
-    @classmethod
-    def from_json(cls, value: object) -> JobIdentityReferences | None:
-        if value is None:
-            return None
-        if not isinstance(value, dict):
-            raise InvalidJobRequest("identity must be a JSON object")
-        unknown = set(value) - {"subject", "scene"}
-        if unknown:
-            raise InvalidJobRequest(
-                f"unknown identity field: {sorted(unknown)[0]}"
-            )
-        subject = _text(value.get("subject"), "identity.subject")
-        scene = (
-            _text(value["scene"], "identity.scene")
-            if value.get("scene") is not None
-            else None
-        )
-        return cls(subject=subject, scene=scene)
-
-    def as_json(self) -> dict[str, str]:
-        payload = {"subject": self.subject}
-        if self.scene is not None:
-            payload["scene"] = self.scene
-        return payload
-
-    def apply(
-        self,
-        cfg: WorkflowConfig,
-        resolve: Callable[[str], os.PathLike],
-    ) -> WorkflowConfig:
-        try:
-            subject = resolve(self.subject)
-            scene = resolve(self.scene) if self.scene is not None else None
-        except (InvalidIdentityReference, OSError, ValueError) as exc:
-            raise InvalidJobRequest(str(exc)) from exc
-        identity_cfg = cfg.with_identity_references(subject, scene)
-        width, height = identity_cfg.resolve_size()
-        if width * height > MAX_IDENTITY_PIXELS:
-            raise InvalidJobRequest(
-                "identity edit base image must not exceed "
-                f"{MAX_IDENTITY_PIXELS:,} pixels"
-            )
-        try:
-            validate_settings(identity_cfg)
-            validate_identity_edit_models(identity_cfg)
-        except (
-            FileNotFoundError,
-            PermissionError,
-            OSError,
-            SafetensorError,
-            ValueError,
-        ) as exc:
-            raise InvalidJobRequest(str(exc)) from exc
-        return identity_cfg
-
-
-@dataclass(frozen=True)
-class JobImageEdit:
-    source: str
-    mode: str = "instruction"
-    mask: str | None = None
-    strength: float = 1.0
-    references: tuple[str, ...] = ()
+    mode: str
+    #: ``(role, ids)`` in request order.
+    images: tuple[tuple[str, tuple[str, ...]], ...]
+    strength: float | None = None
+    variant: str | None = None
     resolution: int | None = None
     use_source_size: bool = False
 
     @classmethod
-    def from_json(cls, value: object) -> JobImageEdit | None:
+    def from_json(cls, value: object) -> JobReferences | None:
         if value is None:
             return None
         if not isinstance(value, dict):
-            raise InvalidJobRequest("edit must be a JSON object")
-        unknown = set(value) - {"source", "mode", "mask", "strength", "references", "resolution", "use_source_size"}
+            raise InvalidJobRequest("references must be a JSON object")
+        unknown = set(value) - {"mode", "images", "strength", "variant", "resolution", "use_source_size"}
         if unknown:
-            raise InvalidJobRequest(f"unknown edit field: {sorted(unknown)[0]}")
-        source = _text(value.get("source"), "edit.source")
-        mode = _text(value.get("mode", "instruction"), "edit.mode")
-        mask = _text(value["mask"], "edit.mask") if value.get("mask") is not None else None
-        strength = _number(value.get("strength", 1.0), "edit.strength")
-        if not 0 <= strength <= 1:
-            raise InvalidJobRequest("edit.strength must be between 0 and 1")
-        raw_refs = value.get("references")
-        references: tuple[str, ...] = ()
-        if raw_refs is not None:
-            if not isinstance(raw_refs, list):
-                raise InvalidJobRequest("edit.references must be a list of uploaded reference IDs")
-            references = tuple(
-                _text(item, f"edit.references[{index}]")
-                for index, item in enumerate(raw_refs)
-            )
-        raw_resolution = value.get("resolution")
-        resolution: int | None = None
-        if raw_resolution is not None:
-            if isinstance(raw_resolution, bool) or not isinstance(raw_resolution, int):
-                raise InvalidJobRequest("edit.resolution must be an integer")
-            if not (0 <= raw_resolution <= 4096) or (raw_resolution % 32 != 0):
-                raise InvalidJobRequest("edit.resolution must be between 0 and 4096 and a multiple of 32")
-            resolution = raw_resolution
+            raise InvalidJobRequest(f"unknown references field: {sorted(unknown)[0]}")
+        mode = _text(value.get("mode"), "references.mode")
+        raw_images = value.get("images")
+        if not isinstance(raw_images, dict) or not raw_images:
+            raise InvalidJobRequest("references.images must map roles to uploaded image IDs")
+        images = []
+        for role, ids in raw_images.items():
+            if not isinstance(ids, list) or not ids:
+                raise InvalidJobRequest(f"references.images.{role} must be a non-empty list of IDs")
+            parsed = tuple(_text(item, f"references.images.{role}[{index}]") for index, item in enumerate(ids))
+            if len(set(parsed)) != len(parsed):
+                raise InvalidJobRequest(f"references.images.{role} must contain unique IDs")
+            images.append((_text(role, "references.images role"), parsed))
+        strength = value.get("strength")
+        if strength is not None:
+            if (
+                isinstance(strength, bool)
+                or not isinstance(strength, (int, float))
+                or not math.isfinite(strength)
+            ):
+                raise InvalidJobRequest("references.strength must be a finite number")
+            strength = float(strength)
+        variant = value.get("variant")
+        if variant is not None:
+            variant = _text(variant, "references.variant")
+        resolution = value.get("resolution")
+        if resolution is not None and (isinstance(resolution, bool) or not isinstance(resolution, int)):
+            raise InvalidJobRequest("references.resolution must be an integer")
         use_source_size = value.get("use_source_size", False)
         if not isinstance(use_source_size, bool):
-            raise InvalidJobRequest("edit.use_source_size must be a boolean")
-        return cls(source, mode, mask, strength, references, resolution, use_source_size)
+            raise InvalidJobRequest("references.use_source_size must be a boolean")
+        return cls(mode, tuple(images), strength, variant, resolution, use_source_size)
 
-    def as_json(self) -> dict:
+    def as_json(self) -> dict[str, Any]:
         return {
-            "source": self.source,
             "mode": self.mode,
-            "strength": self.strength,
-            **({"mask": self.mask} if self.mask else {}),
-            **({"references": list(self.references)} if self.references else {}),
+            "images": {role: list(ids) for role, ids in self.images},
+            **({"strength": self.strength} if self.strength is not None else {}),
+            **({"variant": self.variant} if self.variant is not None else {}),
             **({"resolution": self.resolution} if self.resolution is not None else {}),
             **({"use_source_size": True} if self.use_source_size else {}),
         }
 
-    def apply(self, cfg: WorkflowConfig, resolve: Callable[[str], os.PathLike]) -> WorkflowConfig:
-        from .backends.registry import descriptor_for, get_backend
-        from .bundles import backend_for_model
-        from PIL import Image, ImageOps
-
-        descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
-        if self.mode not in descriptor.edit_modes:
-            raise InvalidJobRequest(f"model {cfg.dit_model_name!r} does not support edit mode {self.mode!r}")
-        if self.mask and not descriptor.edit_mask:
-            raise InvalidJobRequest(f"model {cfg.dit_model_name!r} does not support edit masks")
-        if self.mode == "inpaint" and not self.mask:
-            raise InvalidJobRequest("inpaint requires edit.mask")
-        max_refs = descriptor.max_references.get("edit", 1)
-        if 1 + len(self.references) > max_refs:
-            raise InvalidJobRequest(
-                f"model {cfg.dit_model_name!r} supports at most {max_refs} edit reference image(s)"
-            )
-        try:
-            source = resolve(self.source)
-            extra_paths = tuple(os.fspath(resolve(ref_id)) for ref_id in self.references)
-            mask = resolve(self.mask) if self.mask else None
-            if mask is not None:
-                with Image.open(source) as source_image, Image.open(mask) as mask_image:
-                    if source_image.size != mask_image.size:
-                        raise InvalidJobRequest("edit mask dimensions must match the source image")
-            source_size: tuple[int, int] | None = None
-            if self.use_source_size:
-                with Image.open(source) as source_image:
-                    source_size = ImageOps.exif_transpose(source_image).size
-        except (InvalidIdentityReference, OSError, ValueError) as exc:
-            if isinstance(exc, InvalidJobRequest):
-                raise
-            raise InvalidJobRequest(str(exc)) from exc
-        updates: dict[str, Any] = {
-            "edit_source_image": os.fspath(source),
-            "edit_reference_images": extra_paths,
-            "edit_mask_image": os.fspath(mask) if mask else None,
-            "edit_mode": self.mode,
-            "edit_strength": self.strength,
-            "edit_resolution": self.resolution,
-            "edit_use_source_size": self.use_source_size,
-        }
-        canvas = (
-            get_backend(descriptor.backend_id).edit_canvas_dimensions(
-                source_size[0], source_size[1], self.resolution,
-            )
-            if source_size is not None
-            else None
-        )
-        if canvas is not None:
-            updates["width"], updates["height"] = canvas
-        if self.mode == "remove_background" and descriptor.output_alpha:
-            updates["extension"] = "png"
-        cfg = replace(cfg, **updates)
-        # Only backends that declare the identity edit mode reach this point.
-        if self.mode == "identity":
-            cfg = cfg.with_identity_references(source)
-            width, height = cfg.resolve_size()
-            if width * height > MAX_IDENTITY_PIXELS:
-                raise InvalidJobRequest(f"identity edit base image must not exceed {MAX_IDENTITY_PIXELS:,} pixels")
-            try:
-                validate_settings(cfg)
-                validate_identity_edit_models(cfg)
-            except (OSError, ValueError) as exc:
-                raise InvalidJobRequest(str(exc)) from exc
-        return cfg
-
-
-@dataclass(frozen=True)
-class JobStyleReferences:
-    """One or two uploaded images used for Style Reference conditioning."""
-
-    images: tuple[str, ...]
-
-    @classmethod
-    def from_json(cls, value: object) -> JobStyleReferences | None:
-        if value is None:
-            return None
-        if not isinstance(value, dict):
-            raise InvalidJobRequest(
-                "style_reference must be a JSON object"
-            )
-        unknown = set(value) - {"images"}
-        if unknown:
-            raise InvalidJobRequest(
-                "unknown style_reference field: "
-                f"{sorted(unknown)[0]}"
-            )
-        raw_images = value.get("images")
-        if not isinstance(raw_images, list):
-            raise InvalidJobRequest(
-                "style_reference.images must be an array"
-            )
-        images = tuple(
-            _text(image, f"style_reference.images[{index}]")
-            for index, image in enumerate(raw_images)
-        )
-        if not 1 <= len(images) <= 2:
-            raise InvalidJobRequest(
-                "style_reference.images must contain one or two IDs"
-            )
-        if len(set(images)) != len(images):
-            raise InvalidJobRequest(
-                "style_reference.images must contain unique IDs"
-            )
-        return cls(images)
-
-    def as_json(self) -> dict[str, list[str]]:
-        return {"images": list(self.images)}
+    def ids(self) -> tuple[str, ...]:
+        return tuple(reference_id for _role, ids in self.images for reference_id in ids)
 
     def apply(
         self,
         cfg: WorkflowConfig,
         resolve: Callable[[str], os.PathLike],
     ) -> WorkflowConfig:
+        from PIL import Image, ImageOps
+
+        from .backends.registry import get_backend
+        from .bundles import backend_for_model
+
         try:
-            images = tuple(resolve(image) for image in self.images)
-        except (InvalidIdentityReference, OSError, ValueError) as exc:
-            raise InvalidJobRequest(str(exc)) from exc
-        style_cfg = cfg.with_style_references(images, self.images)
-        try:
-            validate_settings(style_cfg)
-            validate_style_reference_models(style_cfg)
+            references = tuple(
+                (role, os.fspath(resolve(reference_id)), reference_id)
+                for role, ids in self.images
+                for reference_id in ids
+            )
+            cfg = cfg.with_references(
+                self.mode, references,
+                strength=self.strength, variant=self.variant,
+                resolution=self.resolution, source_size=self.use_source_size,
+            )
+            mode = cfg.reference_spec()
+            updates: dict[str, Any] = {}
+            if mode.source_canvas and self.use_source_size:
+                with Image.open(cfg.reference_paths(mode.roles[0].role)[0]) as source:
+                    width, height = ImageOps.exif_transpose(source).size
+                canvas = get_backend(
+                    backend_for_model(cfg.model_root, cfg.dit_model_name)
+                ).edit_canvas_dimensions(width, height, self.resolution)
+                if canvas is not None:
+                    updates["width"], updates["height"] = canvas
+            if mode.alpha_output:
+                updates["extension"] = "png"
+            cfg = replace(cfg, **updates)
+            validate_settings(cfg)
+            validate_reference_models(cfg)
         except (
+            InvalidIdentityReference,
             FileNotFoundError,
             PermissionError,
             OSError,
             SafetensorError,
             ValueError,
         ) as exc:
+            if isinstance(exc, InvalidJobRequest):
+                raise
             raise InvalidJobRequest(str(exc)) from exc
-        return style_cfg
+        return cfg
 
 
 def _snapshot_config(cfg: WorkflowConfig) -> dict[str, Any]:
@@ -2115,13 +1878,8 @@ def _restore_config(snapshot: object) -> WorkflowConfig:
             values["loras"] = [
                 tuple(item) for item in values["loras"]
             ]
-        for tuple_field in (
-            "style_reference_images",
-            "style_reference_ids",
-            "edit_reference_images",
-        ):
-            if tuple_field in values:
-                values[tuple_field] = tuple(values[tuple_field])
+        if "references" in values:
+            values["references"] = tuple(tuple(item) for item in values["references"])
         raw_buckets = values.get("lora_trigger_buckets", [])
         if not isinstance(raw_buckets, (list, tuple)):
             raise ValueError("LoRA trigger buckets must be an array")
@@ -2170,9 +1928,7 @@ class SubmittedJob:
     prompt: str
     parameters: JobParameters
     enhancement: JobEnhancement | None
-    identity: JobIdentityReferences | None
-    control: JobImageControl | None
-    style_reference: JobStyleReferences | None
+    references: JobReferences | None
     output_subdir: str
     output_format: str | None
     config_snapshot: dict[str, Any] | None
@@ -2183,7 +1939,6 @@ class SubmittedJob:
     finished_at: int | None
     result_paths: tuple[str, ...]
     error: str | None
-    edit: JobImageEdit | None = None
     timings: dict[str, float] | None = None
 
     @staticmethod
@@ -2202,14 +1957,8 @@ class SubmittedJob:
             request["params"] = params
         if self.enhancement is not None:
             request["enhancement"] = self.enhancement.as_json()
-        if self.identity is not None:
-            request["identity"] = self.identity.as_json()
-        if self.control is not None:
-            request["control"] = self.control.as_json()
-        if self.style_reference is not None:
-            request["style_reference"] = self.style_reference.as_json()
-        if self.edit is not None:
-            request["edit"] = self.edit.as_json()
+        if self.references is not None:
+            request["references"] = self.references.as_json()
         if self.output_subdir or self.output_format:
             request["output"] = {"subdir": self.output_subdir}
             if self.output_format:
@@ -2256,8 +2005,11 @@ class SubmittedJob:
                 "backend": plan.render.foundation.backend_id, "bundle": plan.render.foundation.bundle_id,
                 "stages": [node.stage_id for node in plan.program_graph.ordered()],
             }
+            mode = cfg.reference_spec()
             response["effective"] = {
                 "params": JobParameters.effective_json(cfg),
+                # The reference mode as the model declares it: its task and roles.
+                **({"references": mode.as_json()} if mode is not None else {}),
                 "enhancement": JobEnhancement.from_config(cfg).as_json(),
                 "output": {
                     "subdir": self.output_subdir,
@@ -2311,14 +2063,11 @@ class _PreparedSubmission:
     prompt: str
     parameters: JobParameters
     enhancement: JobEnhancement | None
-    identity: JobIdentityReferences | None
-    control: JobImageControl | None
-    style_reference: JobStyleReferences | None
+    references: JobReferences | None
     output_subdir: str
     output_format: str | None
     config_snapshot: dict[str, Any] | None
     request_json: str
-    edit: JobImageEdit | None = None
 
 
 class SubmittedJobQueue:
@@ -2523,34 +2272,13 @@ class SubmittedJobQueue:
         reference_ids: set[str] = set()
         for row in rows:
             request = json.loads(row["request_json"])
-            identity = request.get("identity")
-            if isinstance(identity, dict):
-                for role in ("subject", "scene"):
-                    reference_id = identity.get(role)
-                    if isinstance(reference_id, str):
-                        reference_ids.add(reference_id)
-            control = request.get("control")
-            if isinstance(control, dict):
-                reference_id = control.get("image")
-                if isinstance(reference_id, str):
-                    reference_ids.add(reference_id)
-            edit = request.get("edit")
-            if isinstance(edit, dict):
-                reference_ids.update(edit[role] for role in ("source", "mask") if isinstance(edit.get(role), str))
-                extra_refs = edit.get("references")
-                if isinstance(extra_refs, list):
-                    reference_ids.update(
-                        ref_id for ref_id in extra_refs if isinstance(ref_id, str)
-                    )
-            style_reference = request.get("style_reference")
-            if isinstance(style_reference, dict):
-                images = style_reference.get("images")
-                if isinstance(images, list):
-                    reference_ids.update(
-                        image
-                        for image in images
-                        if isinstance(image, str)
-                    )
+            images = (request.get("references") or {}).get("images")
+            if isinstance(images, dict):
+                reference_ids.update(
+                    reference_id
+                    for ids in images.values() if isinstance(ids, list)
+                    for reference_id in ids if isinstance(reference_id, str)
+                )
         return reference_ids
 
     def submit(
@@ -2640,14 +2368,13 @@ class SubmittedJobQueue:
             raise InvalidJobRequest(
                 "comparison trigger-policy exemptions must be unique LoRA names"
             )
-        edit = JobImageEdit.from_json(payload.get("edit"))
+        references = JobReferences.from_json(payload.get("references"))
         raw_prompt = payload.get("prompt")
         if (
-            edit is not None
-            and edit.mode == "remove_background"
+            references is not None
             and (raw_prompt is None or (isinstance(raw_prompt, str) and not raw_prompt.strip()))
         ):
-            raw_prompt = _edit_mode_prompt(payload.get("params"), edit.mode, base_config)
+            raw_prompt = _reference_mode_prompt(payload.get("params"), references.mode, base_config) or raw_prompt
         normalized = self._normalize_prompt(raw_prompt)
         draft = payload.get("draft", False)
         if not isinstance(draft, bool):
@@ -2660,18 +2387,6 @@ class SubmittedJobQueue:
         if draft and payload.get("enhancement") is not None:
             raise InvalidJobRequest("draft cannot include enhancement; promote it after selection")
         parameters = JobParameters.from_json(payload.get("params"))
-        identity = JobIdentityReferences.from_json(payload.get("identity"))
-        control = JobImageControl.from_json(payload.get("control"))
-        style_reference = JobStyleReferences.from_json(
-            payload.get("style_reference")
-        )
-        if sum(
-            item is not None
-            for item in (identity, control, style_reference, edit)
-        ) > 1:
-            raise InvalidJobRequest(
-                "identity, control, style_reference, and edit are mutually exclusive"
-            )
         raw_output = payload.get("output")
         if default_output is not None:
             inherited_subdir, inherited_format = default_output
@@ -2709,19 +2424,6 @@ class SubmittedJobQueue:
                 enhancement_source,
                 source_model=base_config.dit_model_name,
                 canvas=render_config.resolve_size(),
-            )
-            raw_tiled_redraw = (
-                raw_enhancement.get("tiled_redraw")
-                if isinstance(raw_enhancement, dict)
-                else None
-            )
-            explicitly_enables_tiled_redraw = (
-                isinstance(raw_tiled_redraw, dict)
-                and raw_tiled_redraw.get("enabled") is True
-            ) or (
-                isinstance(raw_enhancement, dict)
-                and raw_enhancement.get("preset") not in {None, "custom"}
-                and enhancement.tiled_redraw.enabled
             )
             if promote is not None:
                 original = self.get(promote)
@@ -2768,90 +2470,18 @@ class SubmittedJobQueue:
                 render_config,
                 validate_resources=payload.get("enhancement") is not None,
             )
-            if edit is not None:
+            if references is not None:
                 if identity_resolver is None:
-                    raise InvalidJobRequest("image edit is unavailable in this service")
-                render_config = edit.apply(render_config, identity_resolver)
-                if edit.mode == "remove_background" and render_config.extension == "png":
+                    raise InvalidJobRequest("reference images are unavailable in this service")
+                before = render_config
+                render_config = references.apply(render_config, identity_resolver)
+                if render_config.reference_spec().alpha_output:
                     # The worker renders with output_format over the snapshot
-                    # extension; keep the alpha cutout's forced PNG.
+                    # extension; keep the alpha result's forced PNG.
                     output_format = "png"
-            if identity is not None:
-                if identity_resolver is None:
-                    raise InvalidJobRequest(
-                        "identity edit is unavailable in this service"
-                    )
-                render_config = identity.apply(
-                    render_config,
-                    identity_resolver,
-                )
-            if control is not None:
-                if identity_resolver is None:
-                    raise InvalidJobRequest(
-                        "structure control is unavailable in this service"
-                    )
-                render_config = control.apply(
-                    render_config,
-                    identity_resolver,
-                )
-            if style_reference is not None:
-                if identity_resolver is None:
-                    raise InvalidJobRequest(
-                        "Style Reference is unavailable in this service"
-                    )
-                explicit_loras = (
-                    render_config.resolve_loras()
-                    if parameters.loras is not None
-                    else []
-                )
-                explicit_lora_catalog = (
-                    render_config.resolve_lora_catalog()
-                )
-                explicit_compatible_loras = {
-                    name
-                    for name, entry in explicit_lora_catalog.items()
-                    if (
-                        entry.kind == "character"
-                        or entry.style_reference_compatible
-                    )
-                }
-                explicit_character_count = sum(
-                    explicit_lora_catalog.get(name) is not None
-                    and explicit_lora_catalog[name].kind == "character"
-                    for name, _strength in explicit_loras
-                )
-                if (
-                    parameters.workflow not in {None, "standard"}
-                    or parameters.visual_relay_mode
-                    not in {None, "off"}
-                    or parameters.anatomy_review is True
-                    or (
-                        parameters.negative_guidance_strength
-                        is not None
-                        and parameters.negative_guidance_strength != 0
-                    )
-                    or (
-                        parameters.loras is not None
-                        and (
-                            explicit_character_count > 1
-                            or any(
-                                name not in explicit_compatible_loras
-                                for name, _strength in explicit_loras
-                            )
-                        )
-                    )
-                    or explicitly_enables_tiled_redraw
-                ):
-                    raise InvalidJobRequest(
-                        "Style Reference requires Standard/Stable, at most "
-                        "one catalogued character, only explicitly compatible "
-                        "LoRAs, no other guidance modes, and no tiled redraw"
-                    )
-                render_config = style_reference.apply(
-                    render_config,
-                    identity_resolver,
-                )
-                enhancement = JobEnhancement.from_config(render_config)
+                if JobEnhancement.from_config(render_config) != JobEnhancement.from_config(before):
+                    # The mode fixed finishing settings; record what runs.
+                    enhancement = JobEnhancement.from_config(render_config)
             validate_lora_trigger_policy(
                 render_config,
                 allow_missing_required={
@@ -2871,10 +2501,7 @@ class SubmittedJobQueue:
         elif (
             draft or promote is not None or parameters.as_json()
             or payload.get("enhancement") is not None
-            or identity is not None
-            or control is not None
-            or style_reference is not None
-            or edit is not None
+            or references is not None
             or output_subdir
             or output_format is not None
         ):
@@ -2893,18 +2520,7 @@ class SubmittedJobQueue:
                     if enhancement is not None
                     else None
                 ),
-                "identity": (
-                    identity.as_json() if identity is not None else None
-                ),
-                "control": (
-                    control.as_json() if control is not None else None
-                ),
-                "style_reference": (
-                    style_reference.as_json()
-                    if style_reference is not None
-                    else None
-                ),
-                **({"edit": edit.as_json()} if edit is not None else {}),
+                **({"references": references.as_json()} if references is not None else {}),
                 "output": {
                     "subdir": output_subdir,
                     "format": output_format,
@@ -2918,14 +2534,11 @@ class SubmittedJobQueue:
             prompt=normalized,
             parameters=parameters,
             enhancement=enhancement,
-            identity=identity,
-            control=control,
-            style_reference=style_reference,
+            references=references,
             output_subdir=output_subdir,
             output_format=output_format,
             config_snapshot=config_snapshot,
             request_json=request_json,
-            edit=edit,
         )
 
     def submit_many(
@@ -2982,9 +2595,7 @@ class SubmittedJobQueue:
                         prompt=item.prompt,
                         parameters=item.parameters,
                         enhancement=item.enhancement,
-                        identity=item.identity,
-                        control=item.control,
-                        style_reference=item.style_reference,
+                        references=item.references,
                         output_subdir=item.output_subdir,
                         output_format=item.output_format,
                         config_snapshot=item.config_snapshot,
@@ -2995,7 +2606,6 @@ class SubmittedJobQueue:
                         finished_at=None,
                         result_paths=(),
                         error=None,
-                        edit=item.edit,
                     )
                 )
             if before_commit is not None:
@@ -3478,11 +3088,7 @@ class SubmittedJobQueue:
             )
         else:
             enhancement = None
-        identity = JobIdentityReferences.from_json(request.get("identity"))
-        control = JobImageControl.from_json(request.get("control"))
-        style_reference = JobStyleReferences.from_json(
-            request.get("style_reference")
-        )
+        references = JobReferences.from_json(request.get("references"))
         output_subdir, output_format = normalize_job_output(
             request.get("output"),
             allow_reserved_output=True,
@@ -3498,9 +3104,7 @@ class SubmittedJobQueue:
             prompt=request["prompt"],
             parameters=parameters,
             enhancement=enhancement,
-            identity=identity,
-            control=control,
-            style_reference=style_reference,
+            references=references,
             output_subdir=output_subdir,
             output_format=output_format,
             config_snapshot=config_snapshot,
@@ -3523,7 +3127,6 @@ class SubmittedJobQueue:
                 else ()
             ),
             error=row["error"],
-            edit=JobImageEdit.from_json(request.get("edit")),
             timings=(dict(result["timings"]) if result is not None and isinstance(result.get("timings"), dict) else None),
         )
 

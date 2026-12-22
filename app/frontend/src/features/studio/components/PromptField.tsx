@@ -9,7 +9,7 @@ import type {
   GenerationField,
   GenerationFormValues,
 } from "../../../lib/generation";
-import type { ComposerOptions, LoraSelection, ServiceStatus } from "../../../types/api";
+import type { ComposerOptions, LoraSelection, ReferenceMode, ServiceStatus } from "../../../types/api";
 import type { LocalizedLoraItem } from "../conditioning/catalog";
 import { MAX_MULTILINE_PROMPT_BYTES, type PromptQueuePlan } from "../domain/promptQueue";
 import type { ComposerTextParams } from "../text";
@@ -20,6 +20,8 @@ import {
 
 interface PromptFieldProps {
   c: (key: string, params?: ComposerTextParams) => string;
+  /** The selected model's declaration of the active edit mode. */
+  editReferenceMode?: ReferenceMode;
   draft: GenerationDraft | null;
   draftOnly: boolean;
   handlePromptPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
@@ -46,6 +48,7 @@ interface PromptFieldProps {
 /** Prompt editor with trigger chips, paste handling, and the prompt-queue toggle. */
 export function PromptField({
   c,
+  editReferenceMode,
   draft,
   draftOnly,
   handlePromptPaste,
@@ -68,18 +71,20 @@ export function PromptField({
   triggerBuckets,
   values,
 }: PromptFieldProps) {
+  // A mode that supplies its own prompt takes an optional instruction.
+  const optionalPrompt = Boolean(editReferenceMode?.default_prompt);
   return (
     <>
       <Field
         id="prompt"
         label={
-          values.editMode === "remove_background"
+          optionalPrompt
             ? c("Optional instruction")
             : c("Prompt")
         }
         error={promptError}
         className={
-          values.editMode === "remove_background"
+          optionalPrompt
             ? "field--compact-prompt"
             : "field--grow"
         }
@@ -225,7 +230,7 @@ export function PromptField({
           <textarea
             id="prompt"
             name="prompt"
-            rows={values.editMode === "remove_background" ? 2 : 6}
+            rows={optionalPrompt ? 2 : 6}
             value={values.prompt}
             onChange={(event) => setField("prompt", event.target.value)}
             onPaste={handlePromptPaste}
@@ -233,9 +238,9 @@ export function PromptField({
               if (values.prompt.trim()) touch("prompt");
             }}
             placeholder={c(
-              values.editMode === "remove_background"
+              optionalPrompt
                 ? "Leave blank for default background removal, or add a custom instruction..."
-                : values.editMode === "instruction"
+                : editReferenceMode
                   ? "Describe how to edit <image1>, <image2>, e.g. keep the subject in <image1> and change the lighting..."
                   : "A cinematic editorial portrait, soft window light, tactile fabrics, quiet confidence...",
             )}
@@ -246,7 +251,7 @@ export function PromptField({
             {values.prompt.length.toLocaleString()}
           </span>
         </div>
-        {values.editMode !== "remove_background" && (
+        {!optionalPrompt && (
         <div className="prompt-queue-control">
           <label htmlFor="prompt-draft-only"><input id="prompt-draft-only" type="checkbox" checked={draftOnly} disabled={submitting} onChange={(event) => setDraftOnly(event.target.checked)} /><span>{c("Draft only")}</span></label>
           <label htmlFor="prompt-queue-each-line">

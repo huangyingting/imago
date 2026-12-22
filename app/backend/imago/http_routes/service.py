@@ -102,7 +102,7 @@ class ServiceRoutes:
         for model, bundle in sorted(bundles.items()):
             descriptor = descriptor_for(bundle.backend)
             models.append({**bundle.as_json(self.job_config.model_root), "selectable": model in installed,
-                           "tasks": sorted(descriptor.tasks), "edit_modes": list(descriptor.edit_modes),
+                           "tasks": sorted(descriptor.tasks), "reference_modes": [mode.id for mode in descriptor.reference_modes],
                            "render_stages": list(descriptor.render_stages)})
         self._json(HTTPStatus.OK, {"root": self.job_config.model_root, "models": models}, revalidate=True)
         return

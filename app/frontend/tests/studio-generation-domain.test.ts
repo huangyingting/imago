@@ -10,6 +10,7 @@ import {
   validateGenerationForm,
   type GenerationFormValues,
 } from "../src/lib/generation";
+import { KREA2_MODEL, QWEN_MODEL, backendFor } from "./backendFixtures";
 import type { ModelBackend } from "../src/types/api";
 
 const FORM: GenerationFormValues = {
@@ -165,10 +166,11 @@ describe("planPromptQueue", () => {
       url: `/v1/identity-references/${"d".repeat(32)}`,
     };
     const plan = planPromptQueue(
-      { ...queueForm, prompt: "first scene\n\nsecond scene" },
+      { ...queueForm, model: KREA2_MODEL, decodeVae: "", prompt: "first scene\n\nsecond scene" },
       true,
       "en-US",
       {
+        backend: backendFor(KREA2_MODEL),
         structureControlAvailable: true,
         structureControlReference: reference,
       },
@@ -176,10 +178,10 @@ describe("planPromptQueue", () => {
 
     expect(plan.payloads).toHaveLength(2);
     expect(plan.sourceLines).toEqual([1, 3]);
-    expect(plan.payloads.map((payload) => payload.control)).toEqual([
-      { image: reference.id, type: "depth", mode: "fast", strength: 1 },
-      { image: reference.id, type: "depth", mode: "fast", strength: 1 },
-    ]);
+    const structure = {
+      mode: "structure", images: { structure: [reference.id] }, variant: "fast", strength: 1,
+    };
+    expect(plan.payloads.map((payload) => payload.references)).toEqual([structure, structure]);
   });
 });
 
@@ -209,10 +211,8 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
       steps_hints: {},
       workflows: [],
     },
-    max_references: { edit: 10 },
     output_alpha: true,
-    edit_modes: ["instruction", "remove_background"],
-    edit_mask: false,
+    reference_modes: backendFor(QWEN_MODEL).reference_modes,
     lora_formats: [],
     resolution: { multiple: 32, max_dimension: 4096, max_pixels: 16_777_216 },
   };
@@ -246,10 +246,10 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
       { backend: qwenBackend },
     );
     expect(result.errors).toEqual({});
-    expect(result.payload?.edit).toEqual({
-      source: "ref1",
+    // The panel's first image is the declared source; the rest are references.
+    expect(result.payload?.references).toEqual({
       mode: "instruction",
-      references: ["ref2", "ref3"],
+      images: { source: ["ref1"], reference: ["ref2", "ref3"] },
       resolution: 1024,
       use_source_size: true,
     });
@@ -285,6 +285,6 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
     );
     expect(result.errors).toEqual({});
     expect(result.payload?.output?.format).toBe("png");
-    expect(result.payload?.edit?.mode).toBe("remove_background");
+    expect(result.payload?.references?.mode).toBe("remove_background");
   });
 });
