@@ -34,19 +34,18 @@ BASE_LONG_EDGE = 1024
 MAX_SCALE_FACTOR = 2
 MIN_BASE_SHORT_EDGE = 256
 MCP_ENHANCEMENT_PRESET = "base-only"
+#: Exactly the parameters ``imago_generate`` sends.
 MCP_BASE_PARAM_FIELDS = frozenset(
     {
         "seed",
         "width",
         "height",
+        "workflow",
         "loras",
         "visual_relay_mode",
         "final_cleanup",
         "tonal_balance",
     }
-)
-MCP_SEMANTIC_PARAM_FIELDS = frozenset(
-    {"workflow"}
 )
 MAX_JSON_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_PREVIEW_BYTES = 8 * 1024 * 1024
@@ -424,12 +423,8 @@ def _validate_mcp_base_job(job: dict[str, Any]) -> None:
     height = params.get("height") if isinstance(params, dict) else None
     if (
         not isinstance(params, dict)
-        or frozenset(params)
-        not in {
-            MCP_BASE_PARAM_FIELDS,
-            MCP_BASE_PARAM_FIELDS | MCP_SEMANTIC_PARAM_FIELDS,
-        }
-        or params.get("workflow", "standard") != "standard"
+        or frozenset(params) != MCP_BASE_PARAM_FIELDS
+        or params["workflow"] != "standard"
         or not isinstance(effective_params, dict)
         or effective_params.get("workflow", "standard") != "standard"
         or params.get("loras") != []
