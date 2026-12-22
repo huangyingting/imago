@@ -821,7 +821,7 @@
     "decode_vaes": [
       "flux2-vae__bf16.safetensors"
     ],
-    "default_cfg": 1,
+    "default_cfg": 1.0,
     "default_negative_prompt": "",
     "default_sampler": "euler",
     "default_scheduler": "moss",
@@ -927,7 +927,7 @@
     },
     "decode_vae_labels": {},
     "decode_vaes": [],
-    "default_cfg": 1,
+    "default_cfg": 1.0,
     "default_negative_prompt": "",
     "default_sampler": "euler",
     "default_scheduler": "simple",
@@ -1089,7 +1089,7 @@
     },
     "decode_vae_labels": {},
     "decode_vaes": [],
-    "default_cfg": 1,
+    "default_cfg": 1.0,
     "default_negative_prompt": "",
     "default_sampler": "euler",
     "default_scheduler": "simple",
