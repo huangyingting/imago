@@ -140,11 +140,11 @@ class Krea2Pipeline(ComponentRuntime):
 
     def __init__(
         self,
-        config: Krea2Models | None = None,
+        config: Krea2Models,
         components: ComponentCache = COMPONENTS,
     ):
         super().__init__(components)
-        self.models = config or Krea2Models()
+        self.models = config
         self.dtype = self.models.dtype
         self.model_sampling = sampling.FlowModelSampling(shift=1.15)
         self.components = _components(self.models)
@@ -828,20 +828,15 @@ class Krea2Pipeline(ComponentRuntime):
             # compiled batch-1 graph as a single render, so it is bit-identical
             # to one. Batched sampling gained at most ~4% on an H100, where one
             # image already saturates the GPU.
-            def item(value: Tensor | None, index: int) -> Tensor | None:
-                if value is not None and value.shape[0] == batch:
-                    return value[index : index + 1]
-                return value
-
             return torch.cat([
                 self.sample(
-                    item(cond, index), latent[index : index + 1],
+                    sampling.batch_item(cond, index, batch), latent[index : index + 1],
                     sampling.item_seed(seed, index), steps, cfg,
                     sampler_name=sampler_name, scheduler=scheduler, denoise=denoise,
                     disable_pbar=disable_pbar, latent_is_empty=latent_is_empty,
                     prompt_adherence_strength=prompt_adherence_strength,
                     prompt_adherence_text_scale=prompt_adherence_text_scale,
-                    negative_cond=item(negative_cond, index),
+                    negative_cond=sampling.batch_item(negative_cond, index, batch),
                     negative_guidance_strength=negative_guidance_strength,
                     negative_guidance_steps=negative_guidance_steps,
                     runtime_adapter_windows=runtime_adapter_windows,

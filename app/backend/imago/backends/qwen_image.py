@@ -329,20 +329,15 @@ class QwenImageRuntime(ComponentRuntime):
             # One image per sampling run, seeded seed + i: each runs the same
             # compiled batch-1 graph as a single render (turbo's batched INT8
             # rounded differently), and batching gained at most ~5% on an H100.
-            def item(value: Tensor | None, index: int) -> Tensor | None:
-                if value is not None and value.shape[0] == batch:
-                    return value[index : index + 1]
-                return value
-
             return torch.cat([
                 self.sample_latent(
-                    item(positive, index), negative=item(negative, index),
+                    sampling.batch_item(positive, index, batch), negative=sampling.batch_item(negative, index, batch),
                     ref_latents=ref_latents, image_slots=image_slots,
                     negative_image_slots=negative_image_slots,
                     width=width, height=height, steps=steps, cfg=cfg,
                     sampler_name=sampler_name, scheduler=scheduler,
                     seed=sampling.item_seed(seed, index), batch_size=1,
-                    init_latent=item(init_latent, index), denoise=denoise,
+                    init_latent=sampling.batch_item(init_latent, index, batch), denoise=denoise,
                 )
                 for index in range(batch)
             ])
