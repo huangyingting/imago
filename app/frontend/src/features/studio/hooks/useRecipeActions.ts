@@ -15,6 +15,7 @@ import type {
   IdentityReference,
   Recipe,
   RecipeDraft,
+  VisualRelayMode,
   VisualRelayPresetOption,
 } from "../../../types/api";
 import { canonicalRecipeFingerprint } from "../domain/recipeFingerprint";
@@ -35,7 +36,7 @@ export interface UseRecipeActionsInputs {
   guidanceAfterRenderRef: RefObject<boolean>;
   hasUnsavedRecipeChanges: boolean;
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
-  lastVisualRelayModeRef: RefObject<"fast" | "fidelity">;
+  lastVisualRelayModeRef: RefObject<VisualRelayMode>;
   latestValuesRef: RefObject<GenerationFormValues>;
   leaveRecipeDialogsForInvalidSettings: () => void;
   onNotify: (input: NotificationInput) => void;

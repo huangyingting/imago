@@ -82,9 +82,7 @@ function isDraft(value: unknown): value is GenerationDraft {
         String(value.visualGuidance.lastSource),
       ) ||
       !("lastRelayMode" in value.visualGuidance) ||
-      !["fast", "fidelity"].includes(
-        String(value.visualGuidance.lastRelayMode),
-      )
+      typeof value.visualGuidance.lastRelayMode !== "string"
     )
   ) {
     return false;

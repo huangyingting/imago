@@ -22,7 +22,6 @@ import {
   MIN_STRUCTURE_CONTROL_STRENGTH,
   OUTPUT_FORMATS,
   RESTORATION_MODES,
-  VISUAL_RELAY_MODES,
 } from "./capabilities";
 import {
   INITIAL_OPTIONAL_STAGES,
@@ -54,13 +53,11 @@ function compatibleInteger(
     : null;
 }
 
+/** A recorded relay mode; the server checks it against the model's modes. */
 export function compatibleVisualRelayMode(
   value: unknown,
 ): VisualRelayMode | null {
-  return typeof value === "string" &&
-      (VISUAL_RELAY_MODES as readonly string[]).includes(value)
-    ? value as VisualRelayMode
-    : null;
+  return typeof value === "string" && value ? value : null;
 }
 
 function compatibleVisualRelayPrefix(value: unknown): string | null {

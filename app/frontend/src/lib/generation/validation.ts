@@ -681,9 +681,12 @@ export function validateGenerationForm(
   const visualRelayMode = compatibleVisualRelayMode(
     values.visualRelayMode,
   );
-  if (visualRelayMode === null) {
+  if (
+    visualRelayMode === null
+    || (visualRelayMode !== "off" && backend && !backend.visual_relay_modes.includes(visualRelayMode))
+  ) {
     errors.visualRelayMode =
-      "Visual Relay mode must be off, fast, or fidelity.";
+      "Choose a Visual Relay mode.";
   } else {
     params.visual_relay_mode = visualRelayMode;
     if (visualRelayMode !== "off") {

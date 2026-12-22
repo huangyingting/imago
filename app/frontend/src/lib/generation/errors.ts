@@ -119,8 +119,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "启用负向引导时，CFG 必须为 1。",
   "Add a negative prompt when negative guidance is enabled.":
     "启用负向引导时，请添加负向提示词。",
-  "Visual Relay mode must be off, fast, or fidelity.":
-    "Visual Relay 模式必须为 off、fast 或 fidelity。",
+  "Choose a Visual Relay mode.":
+    "请选择 Visual Relay 模式。",
   [`Visual Relay source instructions must be at most ${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`]:
     `视觉中继源媒介指令最多可包含 ${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} 个字符。`,
   [`Visual Relay target instructions must be at most ${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`]:

@@ -24,7 +24,6 @@ export {
   offersFinishStage,
   compatibleDecodeVae,
   OUTPUT_FORMATS,
-  VISUAL_RELAY_MODES,
   RESTORATION_MODES,
   type BackendCapabilities,
   type StepPolicy,

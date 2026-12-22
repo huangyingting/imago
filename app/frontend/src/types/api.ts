@@ -37,7 +37,8 @@ export interface HealthResponse {
 export type Sampler = string;
 export type Scheduler = string;
 export type OutputFormat = "png" | "jpg" | "webp";
-export type VisualRelayMode = "off" | "fast" | "fidelity";
+/** ``off`` or a visual relay mode a model declares (composer options list them). */
+export type VisualRelayMode = string;
 
 export interface VisualRelayPresetOption {
   id: string;
@@ -431,6 +432,8 @@ export interface RefineDefaults {
 }
 
 export interface ModelBackend {
+  /** The visual relay modes the model declares (``off`` is implied). */
+  visual_relay_modes: string[];
   id: string;
   family: string;
   family_label?: string;

@@ -230,7 +230,8 @@ export interface GenerationDraft {
   visualGuidance?: {
     source: VisualGuidanceSource;
     lastSource: ActiveVisualGuidanceSource;
-    lastRelayMode: Exclude<VisualRelayMode, "off">;
+    /** The relay mode last used, or "" before any. */
+    lastRelayMode: VisualRelayMode;
   };
 }
 
