@@ -393,6 +393,36 @@ class MemoryProfile:
         return activations + references * per_reference
 
 
+class SamplingProfile(Protocol):
+    """A checkpoint's own sampling defaults for one workflow, as a backend's
+    ``sampling_profile`` returns them; shared code reads only these fields."""
+
+    @property
+    def profile_id(self) -> str: ...
+    #: The denoise program (``denoise.<program_id>`` capability) it runs.
+    @property
+    def program_id(self) -> str: ...
+    @property
+    def steps(self) -> int: ...
+    #: Whether ``steps`` is the only step count the workflow takes.
+    @property
+    def fixed_steps(self) -> bool: ...
+    @property
+    def cfg(self) -> float: ...
+    @property
+    def sampler(self) -> str: ...
+    @property
+    def scheduler(self) -> str: ...
+    #: Canvas budget and side multiple of the sizes the Studio offers.
+    @property
+    def megapixels(self) -> float: ...
+    @property
+    def multiple(self) -> int: ...
+    #: Steps hint shown in the composer; empty keeps the composer's own.
+    @property
+    def hint(self) -> str: ...
+
+
 @dataclass(frozen=True)
 class SamplingPreset:
     """A sampler, scheduler and size benchmarked on this model, offered as
@@ -498,10 +528,9 @@ class BackendDescriptor:
     strategy_auxiliary_models: Mapping[str, tuple[str, ...]] = field(
         default_factory=dict, compare=False,
     )
-    #: ``(model, workflow) -> profile`` with ``profile_id``/``steps``/``cfg``/
-    #: ``sampler``/``scheduler`` for backends whose checkpoints carry their own
-    #: sampling defaults; ``None`` uses the descriptor defaults above.
-    sampling_profile: Callable[[str | None, str], Any] | None = field(
+    #: ``(model, workflow) -> profile`` for backends whose checkpoints carry
+    #: their own sampling defaults; ``None`` uses the descriptor defaults above.
+    sampling_profile: Callable[[str | None, str], SamplingProfile] | None = field(
         default=None, compare=False, repr=False,
     )
     #: Adapter roles the backend manages itself (validated as bundle assets,
