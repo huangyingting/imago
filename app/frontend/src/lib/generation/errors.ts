@@ -1,12 +1,10 @@
 import type { Locale } from "../../i18n";
 import {
-  MAX_COMPOSER_STEPS,
   MAX_DIMENSION,
   MAX_LORAS,
   MAX_LORA_STRENGTH,
   MAX_PROMPT_LENGTH,
   MAX_VISUAL_RELAY_PREFIX_LENGTH,
-  MIN_COMPOSER_STEPS,
 } from "./capabilities";
 import type { GenerationErrors } from "./form";
 
@@ -101,8 +99,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Base image cannot exceed 16,777,216 pixels.":
     "基础图像不能超过 16,777,216 像素。",
   "Set the number of steps.": "请设置步数。",
-  [`Steps must be between ${MIN_COMPOSER_STEPS} and ${MAX_COMPOSER_STEPS}.`]:
-    `步数必须介于 ${MIN_COMPOSER_STEPS} 和 ${MAX_COMPOSER_STEPS} 之间。`,
   "Choose a random or fixed seed.": "请选择随机或固定种子。",
   "Seed must be “random” or an unsigned 64-bit integer.":
     "种子必须为“random”或无符号 64 位整数。",

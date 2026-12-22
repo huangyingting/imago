@@ -73,7 +73,6 @@ import {
 import { api, errorMessage } from "../lib/api";
 import { fileName } from "../lib/format";
 import {
-  DEFAULT_COMPOSER_STEPS,
   INITIAL_GENERATION_FORM,
   dlss5FormValues,
   MAX_LORAS,
@@ -1447,8 +1446,7 @@ function CreateViewComponent({
       ? c("The service is not ready yet. Prompts will queue until it recovers.")
       : null;
   const stepsValue = clampSteps(
-    Number(values.steps) || (selectedBackend?.default_steps ?? DEFAULT_COMPOSER_STEPS),
-    selectedBackend, values.workflow,
+    Number(values.steps || Number.NaN), selectedBackend, values.workflow,
   );
   // A remix can carry a size this deployment no longer offers, so it gets an
   // entry of its own rather than leaving the control looking unset.

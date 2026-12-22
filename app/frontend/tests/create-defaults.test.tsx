@@ -418,14 +418,16 @@ describe("CreateView defaults", () => {
     harness.unmount();
   });
 
-  it("starts on the tuned step default without a service", async () => {
+  it("offers only the service's global step bounds without a service", async () => {
     const harness = await mount(async () => {
       throw new Error("404 not found");
     });
     await openSection(harness, "settings-generation");
     await openSection(harness, "settings-upscale");
 
-    expect(field<HTMLInputElement>(harness.container, "steps").value).toBe("8");
+    // Step presets are per model and come from the service.
+    const steps = field<HTMLInputElement>(harness.container, "steps");
+    expect([steps.min, steps.max, steps.value]).toEqual(["1", "100", "1"]);
     expect(harness.container.querySelector("#size-preset")).toBeNull();
     expect(harness.container.textContent).toContain(
       "No framing choices are available",
