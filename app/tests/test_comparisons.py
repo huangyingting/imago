@@ -717,8 +717,7 @@ def test_suite_compares_arbitrary_model_and_lora_configurations(tmp_path):
         assert candidate["params"]["model"] == "krea2/target.safetensors"
         assert baseline["params"]["seed"] == candidate["params"]["seed"]
         for request in (baseline, candidate):
-            assert request["params"]["performance_mode"] == "standard"
-            assert request["params"]["variation_mode"] == "stable"
+            assert request["params"]["workflow"] == "standard"
             buckets = tuple(
                 LoraTriggerBucket(item["name"], tuple(item["triggers"]))
                 for item in request["params"]["loras"]

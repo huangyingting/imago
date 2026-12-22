@@ -136,6 +136,12 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Source image": "源图",
   "Mask": "遮罩",
   "MOSS workflow": "MOSS 工作流",
+  "Fast · 4-step distilled": "快速 · 4 步加速",
+  "Explore · 8 steps": "探索 · 8 步",
+  "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.":
+    "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。",
+  "8 steps is the tuned default; fewer render sooner, more sharpen detail.":
+    "8 步是调优后的默认值；更少步数更快，更多步数细节更锐利。",
   "Standard (25 steps)": "标准（25 步推荐）",
   "Fast · 12-step DMD": "快速 · 12 步 DMD",
   "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.": "标准（25 步）为全 MOSS 通用稳定设定；快速（12 步 DMD）自动启用内置 DMD LoRA（强度 0.5），速度翻倍。",
@@ -146,7 +152,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Experimental V5: 15 coarse steps (18-step schedule), 1.5x latent resize, then 20 refinement steps (25-step schedule). Requested size is the refined image size.": "实验 V5 流程：18 步调度跑前 15 步基础生成、潜空间放大 1.5 倍，再 25 步调度精修后 20 步。所选尺寸为精修后的图像尺寸。",
   "Base generation": "基础生成",
   "Advanced settings": "高级设置",
-  "{mode}: {steps} steps, euler / simple, CFG 1. Controlled by mode.": "{mode}：{steps} 步，euler / simple，CFG 1，由模式固定。",
+  "{mode}: {steps} steps, {sampler} / {scheduler}. Set by the workflow.":
+    "{mode}：{steps} 步，{sampler} / {scheduler}，由工作流固定。",
   "Style Reference fixes steps and CFG; other sampling controls remain available.": "风格参考固定步数与 CFG，其余采样参数仍可调整。",
   "Model upscale": "纯模型直出放大",
   "Upscale with a dedicated model, without diffusion redraw": "只用放大模型直接拉大分辨率，不重绘、速度最快",
@@ -197,9 +204,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Random: "随机",
   "Enter a fixed seed or click Random for fresh texture per render.":
     "填固定种子可复现，点「随机」则每次生成全新微纹理。",
-  "Sampling mode": "采样模式",
-  "Standard preserves recipe sampling; Fast uses a fixed 4-step acceleration; Explore uses 8 steps without LoRAs for wider variation.":
-    "标准保留配方参数；快速使用固定 4 步加速；探索使用 8 步且不加载 LoRA 以获得更大画面多样性。",
   "Compute acceleration": "计算加速",
   "INT8 Turbo": "INT8 加速",
   "Standard uses lossless compute precision. INT8 Turbo enables dynamic ConvRot INT8 and INT8 attention across DiT and SeedVR2 for ~2x faster inference on A100/Ampere+ GPUs.":
@@ -311,11 +315,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "无法连接本地服务，目前不能提交生成任务。",
   "The service is not ready yet. Prompts will queue until it recovers.":
     "服务尚未就绪；任务会先进入队列并等待服务恢复。",
-  "8 is the tuned default for this pipeline.": "8 步是此流程调优后的默认值。",
-  "Fewer steps render sooner with looser detail.":
-    "减少步数可更快渲染，但细节会更宽松。",
-  "More steps sharpen detail and take longer.":
-    "增加步数可强化细节，但耗时更长。",
+  "Fewer steps render sooner; more steps sharpen detail.":
+    "减少步数可更快渲染；增加步数可强化细节。",
   "{width} × {height} · the long side is always 2048.":
     "{width} × {height} · 长边固定为 2048。",
   "{width} × {height} · carried over from a remix.":
@@ -559,19 +560,15 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "4-step": "4 步极速",
   "More variety": "更多变化",
   "Repeatable style": "稳定贴合",
-  "Standard preserves recipe sampling; Fast uses a fixed four-step distilled program.":
-    "标准模式画质最高；快速模式固定 4 步出图更快。",
   "Stable preserves the selected style; Explore uses the base model and increases variation across seeds.":
     "稳定模式贴合当前风格；探索模式让不同种子之间的构图和造型变化更大。",
   "Fixed 4-step distilled rendering for lower latency.":
     "固定 4 步极速渲染，显著缩短等待时间。",
   "Uses the SDA adapter only during the first two steps to increase variation across seeds.":
     "在前两步引入构图变化，让不同种子的画面更多样。",
-  "Standard and Stable preserve the recipe's model, styles, and advanced sampling.":
-    "选择“标准 + 稳定”时可完整使用配方中的模型、风格与高级参数。",
   "{mode} uses a fixed sampling program.": "{mode}使用固定的采样参数。",
-  "Switch to Standard and Stable to edit these advanced controls.":
-    "切回“标准 + 稳定”后即可修改这些高级参数。",
+  "Switch to the Standard workflow to edit these advanced controls.":
+    "切回“标准”工作流后即可修改这些高级参数。",
   "Image pipeline": "尺寸与高清放大",
   "Processing type": "放大方案",
   "Choose a processing type, then adjust its parameters.":

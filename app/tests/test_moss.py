@@ -104,8 +104,7 @@ def test_moss_rejects_undeclared_shards(shared_bundle, shard):
         ({"style_reference_images": ("style.png",)}, "Style Reference"),
         ({"structure_control_image": "depth.png"}, "structure control"),
         ({"visual_relay_mode": "fast"}, "visual relay"),
-        ({"performance_mode": "fast"}, "Fast performance"),
-        ({"variation_mode": "explore"}, "Explore variation"),
+        ({"workflow": "explore"}, "does not offer the 'explore' workflow"),
         ({"anatomy_review": True}, "anatomy review"),
         ({"negative_guidance_strength": 0.5}, "negative-conditioning guidance"),
         ({"decode_vae_name": "qwen-image-16ch__bf16.safetensors"}, "separate decode VAE"),
@@ -292,7 +291,7 @@ def test_moss_recipes_preserve_steps_and_bundled_vae(tmp_path):
     for params, error in (
         ({"steps": 101}, "between 1 and 100"),
         ({"decode_vae": "qwen-image-16ch__bf16.safetensors"}, "separate decode VAE"),
-        ({"performance_mode": "fast"}, "Fast performance"),
+        ({"workflow": "explore"}, "does not support workflow 'explore'"),
     ):
         with pytest.raises(InvalidRecipeRequest, match=error):
             normalize_settings({"params": {**settings["params"], **params}})

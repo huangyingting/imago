@@ -47,7 +47,7 @@ MCP_BASE_PARAM_FIELDS = frozenset(
     }
 )
 MCP_SEMANTIC_PARAM_FIELDS = frozenset(
-    {"performance_mode", "variation_mode"}
+    {"workflow"}
 )
 MAX_JSON_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_PREVIEW_BYTES = 8 * 1024 * 1024
@@ -414,11 +414,9 @@ def _validate_mcp_base_job(job: dict[str, Any]) -> None:
             MCP_BASE_PARAM_FIELDS,
             MCP_BASE_PARAM_FIELDS | MCP_SEMANTIC_PARAM_FIELDS,
         }
-        or params.get("performance_mode", "standard") != "standard"
-        or params.get("variation_mode", "stable") != "stable"
+        or params.get("workflow", "standard") != "standard"
         or not isinstance(effective_params, dict)
-        or effective_params.get("performance_mode", "standard") != "standard"
-        or effective_params.get("variation_mode", "stable") != "stable"
+        or effective_params.get("workflow", "standard") != "standard"
         or params.get("loras") != []
         or params.get("anatomy_review") is not False
         or params.get("visual_relay_mode") != "off"
@@ -642,8 +640,7 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
                 "seed": seed,
                 "width": width,
                 "height": height,
-                "performance_mode": "standard",
-                "variation_mode": "stable",
+                "workflow": "standard",
                 "loras": [],
                 "anatomy_review": False,
                 "visual_relay_mode": "off",

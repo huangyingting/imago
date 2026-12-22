@@ -993,8 +993,7 @@ def _resolve_comparison_sampling(kind: Any, profile: Any, sweep_target: Any, val
         "height": height,
         # One image per case, whatever the service's batch size.
         "batch_size": 1,
-        "performance_mode": "standard",
-        "variation_mode": "stable",
+        "workflow": "standard",
         "steps": steps,
         "negative_prompt": "",
         "negative_guidance_strength": 0,

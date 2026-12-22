@@ -46,8 +46,7 @@ def _base_job(
                     "seed": "random",
                     "width": 1024,
                     "height": 1024,
-                    "performance_mode": "standard",
-                    "variation_mode": "stable",
+                    "workflow": "standard",
                     "loras": [],
                     "anatomy_review": False,
                     "visual_relay_mode": "off",
@@ -61,8 +60,7 @@ def _base_job(
             },
             "effective": {
                 "params": {
-                    "performance_mode": "standard",
-                    "variation_mode": "stable",
+                    "workflow": "standard",
                 },
             },
             "result": result,
@@ -213,8 +211,7 @@ async def test_mcp_lists_tools_and_delegates_generation(monkeypatch):
                 "request": payload,
                 "effective": {
                     "params": {
-                        "performance_mode": "standard",
-                        "variation_mode": "stable",
+                        "workflow": "standard",
                     },
                 },
             }
@@ -268,8 +265,7 @@ async def test_mcp_lists_tools_and_delegates_generation(monkeypatch):
                 "seed": "random",
                 "width": 2048,
                 "height": 1152,
-                "performance_mode": "standard",
-                "variation_mode": "stable",
+                "workflow": "standard",
                 "loras": [],
                 "anatomy_review": False,
                 "visual_relay_mode": "off",
@@ -409,7 +405,7 @@ async def test_mcp_rejects_jobs_outside_restricted_base_profile(monkeypatch):
 async def test_mcp_rejects_nonstandard_effective_semantic_modes(monkeypatch):
     client = ImagoApiClient("http://127.0.0.1:8787")
     job = _base_job()
-    job["job"]["effective"]["params"]["performance_mode"] = "fast"
+    job["job"]["effective"]["params"]["workflow"] = "fast"
     monkeypatch.setattr(client, "get_job", lambda _job_id: job)
     server = build_mcp_server(client)
 

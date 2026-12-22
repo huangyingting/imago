@@ -923,40 +923,29 @@ def test_job_rejects_non_boolean_tonal_balance_setting():
         JobParameters.from_json({"tonal_balance": 1})
 
 
-def test_job_parameters_preserve_semantic_generation_modes():
-    parameters = JobParameters.from_json(
-        {
-            "performance_mode": "fast",
-            "variation_mode": "stable",
-        }
-    )
+def test_job_parameters_preserve_the_selected_workflow():
+    parameters = JobParameters.from_json({"workflow": "fast"})
 
     rendered = parameters.apply_recipe(
         WorkflowConfig(loras=[], run_seedvr2=False, run_blend=False),
         "fast portrait",
     )
 
-    assert rendered.performance_mode == "fast"
-    assert rendered.variation_mode == "stable"
-    assert parameters.as_json() == {
-        "performance_mode": "fast",
-        "variation_mode": "stable",
-    }
-    assert JobParameters.effective_json(rendered)["performance_mode"] == "fast"
+    assert rendered.workflow == "fast"
+    assert parameters.as_json() == {"workflow": "fast"}
+    assert JobParameters.effective_json(rendered)["workflow"] == "fast"
     assert JobParameters.effective_json(rendered)["steps"] == 4
     assert JobParameters.effective_json(rendered)["sampler"] == "euler"
 
 
-@pytest.mark.parametrize(
-    ("name", "value"),
-    [
-        ("performance_mode", "turbo"),
-        ("variation_mode", "random"),
-    ],
-)
-def test_job_rejects_unknown_semantic_generation_mode(name, value):
-    with pytest.raises(InvalidJobRequest, match=f"params.{name} must be one of"):
-        JobParameters.from_json({name: value})
+def test_job_rejects_an_unknown_acceleration_mode():
+    with pytest.raises(InvalidJobRequest, match="params.acceleration_mode must be one of"):
+        JobParameters.from_json({"acceleration_mode": "fast"})
+
+
+def test_job_rejects_a_workflow_the_model_does_not_offer():
+    with pytest.raises(InvalidJobRequest, match="does not support workflow 'random'"):
+        JobParameters(workflow="random").apply_recipe(WorkflowConfig(), "portrait")
 
 
 def test_job_parameters_apply_visual_relay_settings():
@@ -2732,12 +2721,12 @@ def test_an_absent_lora_stack_inherits_the_service_adapters():
 def test_explore_clears_only_an_inherited_lora_stack():
     base = WorkflowConfig(job_output_dir="/tmp/jobs")
 
-    cfg = JobParameters(variation_mode="explore").apply_recipe(
+    cfg = JobParameters(workflow="explore").apply_recipe(
         base,
         "varied portrait",
     )
 
-    assert cfg.variation_mode == "explore"
+    assert cfg.workflow == "explore"
     assert cfg.resolve_loras() == []
 
 
@@ -2749,7 +2738,7 @@ def test_explore_rejects_an_explicit_lora_stack():
         match="cannot be combined with creative",
     ):
         JobParameters(
-            variation_mode="explore",
+            workflow="explore",
             loras=(JobLora("style.safetensors", 0.5, ()),),
         ).apply_recipe(base, "varied portrait")
 

@@ -202,13 +202,7 @@ export function useRecipeActions({
         ? { seed: restoredSeedRef.current }
         : {}),
     };
-    if (
-      recipeValues.performanceMode !== "standard" ||
-      recipeValues.variationMode !== "stable"
-    ) {
-      setVisualGuidanceSource("off");
-      setStructureReference(null);
-    } else if (recipeValues.visualRelayMode !== "off") {
+    if (recipeValues.visualRelayMode !== "off") {
       lastVisualRelayModeRef.current = recipeValues.visualRelayMode;
       lastVisualGuidanceSourceRef.current = "generated";
       setVisualGuidanceSource("generated");

@@ -1317,6 +1317,10 @@ function preferredLocale(): Locale {
   return "zh-CN";
 }
 
+export function isMessageKey(key: string): key is MessageKey {
+  return Object.hasOwn(EN_US, key);
+}
+
 export function translate(
   locale: Locale,
   key: MessageKey,

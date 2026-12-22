@@ -311,6 +311,17 @@ const DEFAULTS: GenerationDefaults = {
   options: OPTIONS,
 };
 
+/** The defaults with the model described as the service publishes Krea 2. */
+const KREA_DEFAULTS: GenerationDefaults = {
+  ...DEFAULTS,
+  options: {
+    ...OPTIONS,
+    model_backends: {
+      "krea2-flux.safetensors": { ...backendLike(KREA2_MODEL), decode_vaes: OPTIONS.decode_vaes },
+    },
+  },
+};
+
 function mockDefaultRecipeCatalog() {
   const recipe: Recipe = {
     id: DEFAULTS.original_recipe_id,
@@ -942,87 +953,52 @@ describe("Composer model selection", () => {
 });
 
 describe("Composer feature exposure", () => {
-  it("resolves Fast and Explore into compatible generation programs", async () => {
-    const harness = await mount();
-    const modeButtons = [
-      ...harness.container.querySelectorAll<HTMLButtonElement>(
-        '[aria-labelledby="sampling-mode-label"] button',
-      ),
-    ];
-    const fast = modeButtons.find((button) =>
-      button.textContent?.startsWith("Fast")
-    );
-    const standard = modeButtons.find((button) =>
-      button.textContent?.startsWith("Standard")
-    );
-    const explore = modeButtons.find((button) =>
-      button.textContent?.startsWith("Explore")
-    );
+  it("applies a model's fixed workflows and restores the sampling they replace", async () => {
+    const harness = await mount(KREA_DEFAULTS);
+    const steps = () => harness.container.querySelector<HTMLInputElement>("#steps")?.value;
+    const standardSteps = steps();
 
-    await harness.act(() => fast?.click());
-    expect(fast?.getAttribute("aria-pressed")).toBe("true");
-    expect(standard?.getAttribute("aria-pressed")).toBe("false");
-    expect(
-      harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled,
-    ).toBe(true);
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("4");
+    await openMenu(harness, "model-workflow");
+    await chooseOption(harness, "Fast");
+    expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(true);
+    expect(steps()).toBe("4");
     expect(harness.container.querySelector('.generation-settings__steps output')?.textContent).toBe("4");
     expect(harness.container.querySelector(".generation-settings__mode-note")?.textContent)
-      .toContain("Fast: 4 steps, euler / simple, CFG 1. Controlled by mode.");
+      .toContain("4 steps, euler / simple. Set by the workflow.");
     expect(harness.container.querySelector<HTMLButtonElement>("#decode-vae")?.disabled).toBe(false);
 
-    await harness.act(() => explore?.click());
-    expect(explore?.getAttribute("aria-pressed")).toBe("true");
-    expect(fast?.getAttribute("aria-pressed")).toBe("false");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("8");
+    await openMenu(harness, "model-workflow");
+    await chooseOption(harness, "Explore");
+    expect(steps()).toBe("8");
     expect(harness.container.querySelector(".generation-settings__mode-note")?.textContent)
-      .toContain("Explore: 8 steps");
-    expect(
-      harness.container.querySelector("#settings-style-heading")?.textContent,
-    ).toContain("Base model");
+      .toContain("8 steps");
 
-    await harness.act(() => standard?.click());
-    expect(standard?.getAttribute("aria-pressed")).toBe("true");
-    expect(
-      harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled,
-    ).toBe(false);
+    await openMenu(harness, "model-workflow");
+    await chooseOption(harness, "Standard");
+    expect(steps()).toBe(standardSteps);
+    expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(false);
     harness.unmount();
   });
 
-  it("restores hydrated sampling when a Fast service default is disabled", async () => {
+  it("leaves a hydrated fixed workflow for the model's standard preset", async () => {
     const harness = await mount({
-      ...DEFAULTS,
+      ...KREA_DEFAULTS,
       params: {
-        ...DEFAULTS.params,
-        performance_mode: "fast",
-        variation_mode: "stable",
+        ...KREA_DEFAULTS.params,
+        workflow: "fast",
         steps: 4,
         cfg: 1,
         sampler: "euler",
         scheduler: "simple",
       },
     });
-    const standard = [
-      ...harness.container.querySelectorAll<HTMLButtonElement>(
-        '[aria-labelledby="sampling-mode-label"] button',
-      ),
-    ].find((button) => button.textContent?.startsWith("Standard"));
-    expect(
-      harness.container.querySelector<HTMLInputElement>("#steps")?.value,
-    ).toBe("4");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("4");
 
-    await harness.act(() => standard?.click());
+    await openMenu(harness, "model-workflow");
+    await chooseOption(harness, "Standard");
 
-    expect(
-      harness.container.querySelector<HTMLInputElement>("#steps")?.value,
-    ).toBe("8");
-    expect(
-      harness.container.querySelector<HTMLInputElement>("#cfg")?.value,
-    ).toBe("1");
-    expect(
-      harness.container.querySelector<HTMLButtonElement>("#sampler")
-        ?.textContent,
-    ).toContain("euler");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).not.toBe("4");
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("1");
     harness.unmount();
   });
 
@@ -2610,7 +2586,7 @@ describe("Configuration sections", () => {
   });
 
   it("starts with generation essentials and framing while advanced controls stay collapsed", async () => {
-    const harness = await mount(DEFAULTS, false);
+    const harness = await mount(KREA_DEFAULTS, false);
     expect(harness.container.querySelector("#size-preset")).not.toBeNull();
     expect(harness.container.querySelector("#model")).not.toBeNull();
     expect(harness.container.querySelector("#steps")).not.toBeNull();
@@ -2625,7 +2601,7 @@ describe("Configuration sections", () => {
     expect(harness.container.querySelector("#settings-model")).toBeNull();
     expect(harness.container.querySelector("#settings-sampling")).toBeNull();
     expect(harness.container.querySelector("#settings-intent")).toBeNull();
-    for (const id of ["model", "sampling-mode", "steps"]) {
+    for (const id of ["model", "model-workflow", "steps"]) {
       expect(harness.container.querySelector(`#settings-generation #${id}`)).not.toBeNull();
     }
     for (const id of ["sampler", "scheduler", "cfg", "decode-vae"]) {
@@ -2652,9 +2628,9 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
-  it("keeps advanced edits while collapsing the disclosure and switching fixed modes", async () => {
+  it("keeps advanced edits while collapsing the disclosure and switching fixed workflows", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
-    const harness = await mount(DEFAULTS, false);
+    const harness = await mount(KREA_DEFAULTS, false);
     const advanced = harness.container.querySelector<HTMLButtonElement>("#generation-advanced-toggle")!;
     expect(advanced.getAttribute("aria-expanded")).toBe("false");
     await harness.act(() => advanced.click());
@@ -2667,20 +2643,20 @@ describe("Configuration sections", () => {
     await chooseOption(harness, "Wan2.1_VAE");
     await harness.act(() => advanced.click());
     expect(harness.container.querySelector<HTMLElement>("#generation-advanced")?.hidden).toBe(true);
-    const modeButtons = [...harness.container.querySelectorAll<HTMLButtonElement>("#sampling-mode button")];
-    await harness.act(() => modeButtons.find((button) => button.textContent === "Fast")!.click());
+    await openMenu(harness, "model-workflow");
+    await chooseOption(harness, "Fast");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(true);
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("1");
     expect(harness.container.querySelector("#decode-vae")?.textContent).toContain("Wan2.1_VAE");
-    await harness.act(() => modeButtons.find((button) => button.textContent === "Standard")!.click());
+    await openMenu(harness, "model-workflow");
+    await chooseOption(harness, "Standard");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("10");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(false);
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("2");
     expect(advanced.getAttribute("aria-expanded")).toBe("false");
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      steps: 10, cfg: 2, decode_vae: "Wan2.1_VAE.pth",
-      performance_mode: "standard", variation_mode: "stable",
+      steps: 10, cfg: 2, decode_vae: "Wan2.1_VAE.pth", workflow: "standard",
     });
     harness.unmount();
   });
@@ -3064,7 +3040,7 @@ describe("Composer rail density", () => {
   });
 
   it("still describes every hinted control to assistive technology", async () => {
-    const harness = await mount();
+    const harness = await mount(KREA_DEFAULTS);
 
     const steps = harness.container.querySelector<HTMLInputElement>("#steps");
     const describedBy = steps?.getAttribute("aria-describedby");

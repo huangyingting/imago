@@ -190,9 +190,7 @@ export interface EnhancementSettings {
   };
 }
 
-export type PerformanceMode = "standard" | "fast";
 export type AccelerationMode = "standard" | "turbo";
-export type VariationMode = "stable" | "explore";
 export type RestorationMode =
   | "off"
   | "smart-sharpen"
@@ -202,9 +200,7 @@ export type RestorationMode =
 
 export interface JobSubmitParams {
   seed?: number | bigint | "random";
-  performance_mode?: PerformanceMode;
   acceleration_mode?: AccelerationMode;
-  variation_mode?: VariationMode;
   workflow?: string;
   width?: number;
   height?: number;
@@ -303,9 +299,7 @@ export interface JobRequest {
 export interface EffectiveJob {
   params: {
     seed: number | string;
-    performance_mode?: PerformanceMode;
     acceleration_mode?: AccelerationMode;
-    variation_mode?: VariationMode;
     workflow?: string;
     width: number;
     height: number;
@@ -391,7 +385,9 @@ export interface WorkflowOption {
   steps?: number | null;
   sampler?: string | null;
   scheduler?: string | null;
+  cfg?: number | null;
   fixed_steps?: boolean;
+  creative_adapters?: boolean;
 }
 
 export interface ModelComposerPolicy {
@@ -620,9 +616,7 @@ export interface GenerationDefaults {
   prompt: string;
   params: {
     seed: number | string;
-    performance_mode?: PerformanceMode;
     acceleration_mode?: AccelerationMode;
-    variation_mode?: VariationMode;
     workflow?: string;
     width: number;
     height: number;
@@ -662,9 +656,7 @@ export interface GenerationDefaults {
 export interface RecipeSettings {
   params: {
     seed: number | bigint | "random";
-    performance_mode?: PerformanceMode;
     acceleration_mode?: AccelerationMode;
-    variation_mode?: VariationMode;
     workflow?: string;
     width: number;
     height: number;

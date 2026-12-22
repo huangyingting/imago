@@ -25,8 +25,6 @@ interface Props {
   allowedModels?: string[];
   styleReferenceEnabled: boolean;
   onFieldChange: <K extends keyof GenerationFormValues>(field: K, value: GenerationFormValues[K]) => void;
-  onPerformanceChange: (mode: GenerationFormValues["performanceMode"]) => void;
-  onVariationChange: (mode: GenerationFormValues["variationMode"]) => void;
   onRandomizeSeed: () => void;
   onBlur: (field: GenerationField) => void;
   errorFor: (field: GenerationField) => string | undefined;
@@ -37,8 +35,8 @@ interface Props {
 const ADVANCED_FIELDS = ["sampler", "scheduler", "cfg", "decodeVae", "vaeDegrid"] as const;
 
 export function GenerationControls({
-  values, options, allowedModels, styleReferenceEnabled, onFieldChange, onPerformanceChange,
-  onVariationChange, onRandomizeSeed, onBlur, errorFor, framing, text: c,
+  values, options, allowedModels, styleReferenceEnabled, onFieldChange,
+  onRandomizeSeed, onBlur, errorFor, framing, text: c,
 }: Props) {
   const backend = options?.model_backends?.[values.model];
   const caps = resolveBackendCapabilities(backend);
@@ -53,8 +51,6 @@ export function GenerationControls({
   const protocolSteps = policy ? policy.fixed_steps : backend?.fixed_steps;
   const fixedSteps = workflow?.fixed_steps ? workflow.steps : protocolSteps;
   const fullStepRange = caps.usesFullStepRange;
-  const fastAvailable = caps.supportsFast;
-  const exploreAvailable = caps.supportsExplore;
   const cfgAvailable = caps.supportsCfg;
   const decodeVaeAvailable = caps.supportsDecodeVae;
   const vaeDegridAvailable = caps.supportsVaeDegrid;
@@ -63,16 +59,15 @@ export function GenerationControls({
   const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? SCHEDULERS;
   const effectiveSampler = samplers.includes(values.sampler) ? values.sampler : (samplers[0] ?? values.sampler);
   const effectiveScheduler = schedulers.includes(values.scheduler) ? values.scheduler : (schedulers[0] ?? values.scheduler);
-  const fixedMode = values.performanceMode === "fast" ? "Fast"
-    : values.variationMode === "explore" ? "Explore" : null;
-  const steps = fixedMode === "Fast" ? 4 : fixedMode === "Explore" ? 8
-    : clampSteps(Number(values.steps) || (backend?.default_steps ?? DEFAULT_COMPOSER_STEPS), backend, activeWorkflowId);
-  const minimumSteps = fixedSteps ?? (fixedMode === "Fast" ? 4 : policy?.steps_min ?? (fullStepRange ? 1 : MIN_COMPOSER_STEPS));
+  // A fixed workflow is a complete sampling program the model declares.
+  const fixedWorkflow = workflow?.fixed_steps ? workflow : null;
+  const steps = clampSteps(Number(values.steps) || (backend?.default_steps ?? DEFAULT_COMPOSER_STEPS), backend, activeWorkflowId);
+  const minimumSteps = fixedSteps ?? (policy?.steps_min ?? (fullStepRange ? 1 : MIN_COMPOSER_STEPS));
   const maximumSteps = fixedSteps ?? (policy?.steps_max ?? (fullStepRange ? MAX_STEPS : MAX_COMPOSER_STEPS));
-  const samplingLocked = fixedMode !== null || fixedSteps != null;
+  const samplingLocked = fixedSteps != null;
   // A fixed workflow preset pins steps and samplers; only a fixed model
   // protocol (e.g. distilled DMD) or a fixed mode also pins CFG.
-  const cfgLocked = fixedMode !== null || protocolSteps != null;
+  const cfgLocked = fixedWorkflow?.cfg != null || protocolSteps != null;
   const modelChoices = allowedModels && allowedModels.length > 0
     ? allowedModels
     : (options?.models ?? []);
@@ -91,41 +86,12 @@ export function GenerationControls({
     : c("Filename or model ID only; paths are not accepted.");
   const stepsHint = policy && (policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
     ? c(policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
-    : fixedMode
-    ? c("{mode} uses a fixed sampling program.", { mode: c(fixedMode) })
+    : fixedWorkflow
+    ? c("{mode} uses a fixed sampling program.", { mode: c(fixedWorkflow.label) })
     : styleReferenceEnabled
       ? c("Style Reference fixes steps and CFG; other sampling controls remain available.")
-      : steps === DEFAULT_COMPOSER_STEPS
-        ? c("8 is the tuned default for this pipeline.")
-        : c(steps < DEFAULT_COMPOSER_STEPS
-          ? "Fewer steps render sooner with looser detail."
-          : "More steps sharpen detail and take longer.");
+      : c("Fewer steps render sooner; more steps sharpen detail.");
 
-  const samplingMode: "standard" | "fast" | "explore" =
-    values.performanceMode === "fast"
-      ? "fast"
-      : values.variationMode === "explore"
-        ? "explore"
-        : "standard";
-  const samplingModeOptions: Array<{ id: "standard" | "fast" | "explore"; label: string }> = [
-    { id: "standard", label: "Standard" },
-    ...(fastAvailable ? [{ id: "fast" as const, label: "Fast" }] : []),
-    ...(exploreAvailable ? [{ id: "explore" as const, label: "Explore" }] : []),
-  ];
-  const selectSamplingMode = (mode: "standard" | "fast" | "explore") => {
-    if (mode === "fast") {
-      onPerformanceChange("fast");
-    } else if (mode === "explore") {
-      onVariationChange("explore");
-    } else {
-      if (values.performanceMode === "fast") onPerformanceChange("standard");
-      if (values.variationMode === "explore") onVariationChange("stable");
-    }
-  };
-  const samplingModeError = errorFor("performanceMode") ?? errorFor("variationMode");
-  const samplingModeHint = c(
-    "Standard preserves recipe sampling; Fast uses a fixed 4-step acceleration; Explore uses 8 steps without LoRAs for wider variation.",
-  );
   const accelerationMode = values.accelerationMode ?? "standard";
   const accelerationModeError = errorFor("accelerationMode");
   const accelerationModeHint = c(
@@ -212,38 +178,13 @@ export function GenerationControls({
           )}
         </>
       )}
-      {samplingModeOptions.length > 1 && (
-        <Field
-          id="sampling-mode" label={c("Sampling mode")} groupLabel inline
-          error={samplingModeError}
-          hint={samplingModeHint}
-        >
-          <div
-            id="sampling-mode" className="segmented segmented--tight"
-            role="group" aria-labelledby="sampling-mode-label"
-            aria-describedby={description("sampling-mode", samplingModeError, samplingModeHint)}
-          >
-            {samplingModeOptions.map((option) => (
-              <button
-                key={option.id} type="button"
-                className={`segmented__option ${samplingMode === option.id ? "is-active" : ""}`}
-                aria-pressed={samplingMode === option.id}
-                disabled={styleReferenceEnabled}
-                onClick={() => selectSamplingMode(option.id)}
-              >
-                {c(option.label)}
-              </button>
-            ))}
-          </div>
-        </Field>
-      )}
       {workflowOptions.length > 0 && <Field
         id="model-workflow" label={c(policy?.workflow_label ?? "Workflow")} inline
         error={errorFor("workflow")}
         hint={policy?.workflow_hint ? c(policy.workflow_hint) : undefined}
       >
         <Select
-          id="model-workflow" compact value={activeWorkflowId}
+          id="model-workflow" compact value={activeWorkflowId} disabled={styleReferenceEnabled}
           invalid={Boolean(errorFor("workflow"))}
           describedBy={description("model-workflow", errorFor("workflow"),
             policy?.workflow_hint ? c(policy.workflow_hint) : "")}
@@ -318,11 +259,13 @@ export function GenerationControls({
           </label>
         </Field>
       )}
-      {(fixedMode || styleReferenceEnabled) && (
+      {(fixedWorkflow || styleReferenceEnabled) && (
         <p className="generation-settings__mode-note" role="status">
-          {fixedMode
-            ? c("{mode}: {steps} steps, euler / simple, CFG 1. Controlled by mode.", {
-              mode: c(fixedMode), steps,
+          {fixedWorkflow
+            ? c("{mode}: {steps} steps, {sampler} / {scheduler}. Set by the workflow.", {
+              mode: c(fixedWorkflow.label), steps,
+              sampler: fixedWorkflow.sampler ?? effectiveSampler,
+              scheduler: fixedWorkflow.scheduler ?? effectiveScheduler,
             })
             : c("Style Reference fixes steps and CFG; other sampling controls remain available.")}
         </p>
@@ -338,9 +281,9 @@ export function GenerationControls({
         id="generation-advanced" title={c("Advanced settings")}
         forceOpen={ADVANCED_FIELDS.some((field) => Boolean(errorFor(field)))}
       >
-        {fixedMode && (
+        {fixedWorkflow && (
           <p className="generation-settings__mode-note">
-            {c("Switch to Standard and Stable to edit these advanced controls.")}
+            {c("Switch to the Standard workflow to edit these advanced controls.")}
           </p>
         )}
         <Field id="sampler" label={c("Sampler")} inline error={errorFor("sampler")}>
