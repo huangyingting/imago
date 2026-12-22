@@ -131,7 +131,10 @@ export function FinishingControls({
             {strength(
               "final-cleanup-strength", "finalCleanupStrength", "Cleanup strength",
               limits?.final_cleanup_strength,
-              c("0.4 is validated for 4096-pixel output; stronger values may soften fine textures."),
+              limits && c(
+                "{strength} is validated for 4096-pixel output; stronger values may soften fine textures.",
+                { strength: String(limits.final_cleanup_strength.recommended) },
+              ),
             )}
           </div>
         )}

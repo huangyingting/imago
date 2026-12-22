@@ -157,6 +157,14 @@ export function useGuidanceWorkflows({
     } else if (target?.edit_mode) {
       applyGuidanceMode("off");
       const editMode = target.edit_mode;
+      // Clean starter defaults for edit/cutout: do not inherit heavy 4K upscaling from T2I recipes.
+      const stages = {
+        tiledRedrawEnabled: false,
+        colorMatchEnabled: false,
+        seedvr2Enabled: false,
+        blendEnabled: false,
+        modelUpscaleEnabled: false,
+      };
       dispatchForm({
         type: "patch-fields",
         values: {
@@ -165,14 +173,8 @@ export function useGuidanceWorkflows({
           editUseSourceSize: true,
           editResolution: "1024",
           outputFormat: "png",
-          // Clean starter defaults for edit/cutout: do not inherit heavy 4K upscaling from T2I recipes.
-          enhancementPreset: "base-only",
-          enhancementRevision: "1",
-          tiledRedrawEnabled: false,
-          colorMatchEnabled: false,
-          seedvr2Enabled: false,
-          blendEnabled: false,
-          modelUpscaleEnabled: false,
+          ...stages,
+          ...enhancementTypeFields(options?.enhancement?.presets ?? [], { ...latestValuesRef.current, ...stages }),
           negativePrompt: "",
           // Remove background hides the finishing controls; none may run unseen.
           ...(workflowId === "remove-background"

@@ -36,7 +36,9 @@ import {
   workflowLabel,
 } from "../i18n";
 import { ApiError, api, errorMessage } from "../lib/api";
+import { enhancementTypeFields } from "../features/studio/domain/presentation";
 import {
+  INITIAL_GENERATION_FORM,
   generationRemixFromMetadata,
   type GenerationRemix,
 } from "../lib/generation";
@@ -298,6 +300,13 @@ export function ImageDetailDrawer({
         { type: blob.type || "image/png" },
       );
       const uploaded = await api.uploadEditReference(file, "source");
+      const stages = {
+        tiledRedrawEnabled: false,
+        colorMatchEnabled: false,
+        seedvr2Enabled: false,
+        blendEnabled: false,
+        modelUpscaleEnabled: false,
+      };
       onRemix({
         source: image.path,
         values: {
@@ -317,13 +326,11 @@ export function ImageDetailDrawer({
           editResolution: "1024",
           editUseSourceSize: true,
           outputFormat: "png",
-          enhancementPreset: "base-only",
-          enhancementRevision: "1",
-          tiledRedrawEnabled: false,
-          colorMatchEnabled: false,
-          seedvr2Enabled: false,
-          blendEnabled: false,
-          modelUpscaleEnabled: false,
+          ...stages,
+          ...enhancementTypeFields(
+            defaults.options.enhancement?.presets ?? [],
+            { ...INITIAL_GENERATION_FORM, ...stages },
+          ),
           negativePrompt: "",
           // A workflow without finishing hides those controls; none may run unseen.
           ...(!workflow.supports_finishing

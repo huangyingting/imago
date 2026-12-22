@@ -532,8 +532,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Cleanup strength": "清理强度",
   "Suppresses low-contrast artifacts in flat regions while protecting hair, facial features, fabric, and structural edges.":
     "平滑背景里的细碎杂点，同时保护头发、五官、衣料和结构边缘。",
-  "0.4 is validated for 4096-pixel output; stronger values may soften fine textures.":
-    "4K 输出推荐 0.4；数值太高可能柔化细节纹理。",
+  "{strength} is validated for 4096-pixel output; stronger values may soften fine textures.":
+    "4K 输出推荐 {strength}；数值太高可能柔化细节纹理。",
   "Storage format": "保存格式",
   "Preserves image color while correcting a conservative global cast and mapping perceptual endpoints to deep black and true white.":
     "自动校正轻微偏色，让暗部更扎实、亮部更通透，不破坏原有色彩氛围。",
