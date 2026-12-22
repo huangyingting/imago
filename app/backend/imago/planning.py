@@ -712,9 +712,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
             if strategy == "visual-relay"
             else f"conditioning.{conditioning}"
         ),
-        f"denoise.{denoise.program_id}"
-        if denoise.program_id != "configured"
-        else "denoise.standard",
+        compiled.denoise_capability_id(),
         guidance_capability_id(denoise.guidance.mode),
     ]
     finish = _finish(cfg)

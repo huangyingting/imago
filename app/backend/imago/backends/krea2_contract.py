@@ -52,6 +52,8 @@ STYLE_REFERENCE_STEPS = 8
 FAST_PROGRAM_ID = f"{FAST.id}-{FAST.steps}"
 EXPLORE_PROGRAM_ID = f"{EXPLORE.id}-{EXPLORE.steps}"
 STYLE_REFERENCE_PROGRAM_ID = f"style-reference-{STYLE_REFERENCE_STEPS}"
+#: The request's own sampling, which satisfies ``denoise.standard``.
+CONFIGURED_PROGRAM_ID = "configured"
 
 
 def _style_reference_compatible(entry) -> bool:
@@ -393,6 +395,7 @@ def compile_render(cfg: SupportsPlanning) -> CompiledRender:
     return CompiledRender(
         strategy, conditioning, roles, replace(denoise, guidance=guidance),
         (*static, *identity), runtime,
+        denoise_capability="denoise.standard" if denoise.program_id == CONFIGURED_PROGRAM_ID else "",
     )
 
 
@@ -472,7 +475,7 @@ def _denoise_program(
         )
     return (
         DenoiseProgram(
-            "configured", 1, cfg.sampler_name, cfg.scheduler, cfg.steps, cfg.cfg,
+            CONFIGURED_PROGRAM_ID, 1, cfg.sampler_name, cfg.scheduler, cfg.steps, cfg.cfg,
             (DenoisePhase(0, cfg.steps),),
         ),
         selected, (),
