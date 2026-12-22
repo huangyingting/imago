@@ -63,8 +63,6 @@ MAX_ERROR_CHARS = 4_000
 FINISHED_JOB_STATES = frozenset({"succeeded", "failed", "cancelled"})
 FINISHED_JOB_JSON_CACHE_SIZE = 512
 MAX_JOB_ATTEMPTS = 3
-MAX_JOB_DIMENSION = 4_096
-MAX_JOB_PIXELS = 16_777_216
 MAX_JOB_STEPS = 100
 #: Images one job may render together from one prompt (seeds seed .. seed + n - 1).
 MAX_JOB_BATCH_SIZE = 8
@@ -1157,22 +1155,11 @@ class JobParameters:
         if "width" in normalized:
             width = normalized["width"]
             height = normalized["height"]
+            # The selected model's resolution policy checks the rest when
+            # the parameters are applied.
             if width <= 0 or height <= 0:
                 raise InvalidJobRequest(
                     "params.width and params.height must be greater than zero"
-                )
-            if width % 8 or height % 8:
-                raise InvalidJobRequest(
-                    "params.width and params.height must be multiples of 8"
-                )
-            if width > MAX_JOB_DIMENSION or height > MAX_JOB_DIMENSION:
-                raise InvalidJobRequest(
-                    "params.width and params.height must not exceed "
-                    f"{MAX_JOB_DIMENSION}"
-                )
-            if width * height > MAX_JOB_PIXELS:
-                raise InvalidJobRequest(
-                    f"job base image must not exceed {MAX_JOB_PIXELS} pixels"
                 )
 
         if "steps" in value:

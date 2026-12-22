@@ -1218,7 +1218,7 @@ def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):
                 "prompt": "ok",
                 "params": {"width": 4104, "height": 1024},
             },
-            "must not exceed 4096",
+            "must be at most 4096px",
         ),
         (
             {"prompt": "ok", "params": {"steps": 101}},

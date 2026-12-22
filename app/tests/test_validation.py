@@ -229,7 +229,7 @@ def test_mcp_service_requires_single_image_batches():
     [
         ({"batch_size": 0}, "batch-size must be greater than zero"),
         ({"width": 1024, "height": None}, "width and height must be configured together"),
-        ({"width": 1025, "height": 1024}, "width and height must be multiples of 8"),
+        ({"width": 1025, "height": 1024}, "dimensions must be multiples of 8"),
         ({"quality": 101}, "quality must be between 1 and 100"),
         (
             {"tiled_redraw_denoise": 1.1, "run_tiled_redraw": True},

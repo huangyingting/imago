@@ -17,6 +17,7 @@ from mcp import Client
 from imago.mcp_server import (
     ImagoApiClient,
     ImagoApiError,
+    ImagoApiUnavailable,
     ImagoImageContent,
     McpHttpServer,
     base_dimensions,
@@ -148,32 +149,46 @@ def test_api_client_accepts_only_fixed_loopback_origins():
 
 
 @pytest.mark.parametrize(
-    ("aspect_ratio", "scale_factor", "expected"),
+    ("aspect_ratio", "scale_factor", "multiple", "expected"),
     [
-        ("1:1", 1, (1024, 1024)),
-        ("16:9", 1, (1024, 576)),
-        ("9:16", 2, (1152, 2048)),
-        ("3:2", 2, (2048, 1368)),
-        ("4:1", 1, (1024, 256)),
+        ("1:1", 1, 8, (1024, 1024)),
+        ("16:9", 1, 8, (1024, 576)),
+        ("9:16", 2, 8, (1152, 2048)),
+        ("3:2", 2, 8, (2048, 1368)),
+        ("3:2", 2, 32, (2048, 1376)),
+        ("4:1", 1, 8, (1024, 256)),
     ],
 )
-def test_base_dimensions_uses_ratio_and_bounded_scale(
+def test_base_dimensions_uses_ratio_bounded_scale_and_model_multiple(
     aspect_ratio,
     scale_factor,
+    multiple,
     expected,
 ):
-    assert base_dimensions(aspect_ratio, scale_factor) == expected
+    assert base_dimensions(aspect_ratio, scale_factor, multiple=multiple) == expected
 
 
 @pytest.mark.parametrize("aspect_ratio", ["wide", "1:0", "5:1", "1.5:1"])
 def test_base_dimensions_rejects_invalid_ratios(aspect_ratio):
     with pytest.raises(ValueError, match="aspect_ratio"):
-        base_dimensions(aspect_ratio)
+        base_dimensions(aspect_ratio, multiple=8)
 
 
 def test_base_dimensions_rejects_scale_above_two():
     with pytest.raises(ValueError, match="scale_factor"):
-        base_dimensions("1:1", 3)
+        base_dimensions("1:1", 3, multiple=8)
+
+
+def test_api_client_reads_the_default_models_canvas_multiple():
+    defaults = {
+        "params": {"model": "qwen_image/model.safetensors"},
+        "options": {"model_backends": {"qwen_image/model.safetensors": {"resolution": {"multiple": 32}}}},
+    }
+    with StubApi(payload=defaults, path="/v1/defaults") as api:
+        assert ImagoApiClient(api.base_url).canvas_multiple() == 32
+    with StubApi(payload={"params": {}}, path="/v1/defaults") as api:
+        with pytest.raises(ImagoApiUnavailable, match="malformed generation defaults"):
+            ImagoApiClient(api.base_url).canvas_multiple()
 
 
 def test_api_client_preserves_structured_rest_errors():
@@ -217,6 +232,7 @@ async def test_mcp_lists_tools_and_delegates_generation(monkeypatch):
         }
 
     monkeypatch.setattr(client, "create_generation", create_generation)
+    monkeypatch.setattr(client, "canvas_multiple", lambda: 32)
     server = build_mcp_server(client)
 
     async with Client(server, raise_exceptions=True) as mcp:

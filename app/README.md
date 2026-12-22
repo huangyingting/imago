@@ -2347,7 +2347,7 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `seed` | Base-generation unsigned 64-bit integer or `"random"` |
 | `performance_mode` | `standard` or `fast`; Fast is a fixed direct-text Euler/simple four-step distillation kernel |
 | `variation_mode` | `stable` or `explore`; Explore requires Standard, no creative LoRAs or references, and gates SDA to the first two of eight Euler/simple steps |
-| `width`, `height` | Supplied together, multiples of 8, each at most 4096, base image at most 16,777,216 pixels |
+| `width`, `height` | Supplied together, within the selected model's resolution policy (its side multiple, maximum side and pixel count; at most 4096 and 16,777,216 pixels by default) |
 | `steps` | Integer from 1 through 100 |
 | `batch_size` | Integer from 1 through 8: images rendered together from this prompt, seeds `seed` … `seed + n − 1`; defaults to the service's `batch-size`. Not accepted with drafts, Visual Relay, structure control, or Style Reference, and not stored in recipes |
 | `model` | Existing model ID under `diffusion_models`, not a path |
@@ -2697,7 +2697,7 @@ The tool surface is intentionally limited to generation and retrieval:
 accepts integer ratios from `1:4` through `4:1`, such as `3:2`, `4:3`, or
 `16:9`. `scale_factor` is simple base-resolution math: `1` (the default) fixes
 the long edge at 1024, while `2` fixes it at 2048; the short edge follows the
-ratio and is rounded to a multiple of 8. An optional `seed` accepts an unsigned
+ratio and is rounded to the default model's side multiple. An optional `seed` accepts an unsigned
 64-bit integer or `random`.
 
 Every MCP job uses the service's currently configured base model, an empty

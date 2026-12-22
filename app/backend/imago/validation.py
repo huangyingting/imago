@@ -450,8 +450,6 @@ def _validate_canvas_and_loras(cfg: WorkflowConfig) -> None:
         _integer(cfg.height, "height")
         _positive(cfg.width, "width")
         _positive(cfg.height, "height")
-        if cfg.width % 8 or cfg.height % 8:
-            raise ValueError("width and height must be multiples of 8")
     else:
         cfg.resolve_size()
 
