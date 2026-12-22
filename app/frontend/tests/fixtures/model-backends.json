@@ -759,6 +759,7 @@
         "Fast · 4-step distilled": "快速 · 4 步加速",
         "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
         "High fidelity": "高保真",
+        "Identity Edit": "身份编辑",
         "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
         "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
         "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。"
@@ -1083,6 +1084,7 @@
         "Fast · 4-step distilled": "快速 · 4 步加速",
         "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
         "High fidelity": "高保真",
+        "Identity Edit": "身份编辑",
         "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
         "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
         "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。"
@@ -1407,6 +1409,7 @@
         "Fast · 4-step distilled": "快速 · 4 步加速",
         "Faster. Preserves composition with a reference image and depth guidance.": "速度更快；使用参考图和深度引导保留构图。",
         "High fidelity": "高保真",
+        "Identity Edit": "身份编辑",
         "Preserve composition and pose with visual grounding and Depth.": "通过视觉定位和 Depth 保留构图与姿势。",
         "Slower. Adds identity guidance to preserve the subject more closely.": "速度较慢；增加身份引导，更准确地保留主体。",
         "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled program; Explore uses 8 steps without LoRAs for wider variation.": "标准保留配方的采样设置；快速使用固定的 4 步加速程序；探索使用 8 步且不加载 LoRA，以获得更大的变化。"
