@@ -592,7 +592,7 @@ def test_zero_negative_guidance_does_not_build_negative_denoiser(monkeypatch):
         built.append(value)
         return lambda x, _sigma: torch.full_like(x, value)
 
-    def run_sample(make_denoiser, latent, *_args):
+    def run_sample(make_denoiser, latent, **_kwargs):
         denoiser = make_denoiser(latent)
         return denoiser(latent, torch.tensor(1.0))
 
@@ -843,7 +843,7 @@ def test_edit_cfg_reuses_projected_source_tokens(monkeypatch):
         prepared.append(prepared_sources)
         return lambda x, _sigma: x
 
-    def run_sample(make_denoiser, latent, *_args):
+    def run_sample(make_denoiser, latent, **_kwargs):
         make_denoiser(latent)
         return latent
 
@@ -879,7 +879,7 @@ def test_edit_sampling_cache_reuses_projected_sources(monkeypatch):
     def make_edit_denoiser(*_args, **_kwargs):
         return lambda x, _sigma: x
 
-    def run_sample(make_denoiser, latent, *_args):
+    def run_sample(make_denoiser, latent, **_kwargs):
         make_denoiser(latent)
         return latent
 
@@ -916,7 +916,7 @@ def test_style_reference_sampling_cache_reuses_projected_sources(monkeypatch):
     def make_denoiser(*_args, **_kwargs):
         return lambda x, _sigma: x
 
-    def run_sample(make_denoiser, latent, *_args):
+    def run_sample(make_denoiser, latent, **_kwargs):
         make_denoiser(latent)
         return latent
 
@@ -1099,3 +1099,20 @@ def test_krea_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatc
     pipeline.vae_decode(torch.zeros(2, 16, 4, 6), degrid=False)
 
     assert calls == [(1, 16, 1, 4, 6)] * 2
+
+
+def test_every_sampling_run_names_its_options():
+    """``_run_sample`` takes its options by keyword, so a caller cannot pass
+    them in a stale order (the relay once did, and failed only on the GPU)."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "backend" / "imago"
+    calls = [
+        (path.name, node.lineno, len(node.args))
+        for path in root.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "_run_sample"
+    ]
+    assert calls
+    assert [call for call in calls if call[2] > 2] == []
