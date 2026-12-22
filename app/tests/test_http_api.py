@@ -2472,6 +2472,10 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
         host, port = server.address
         base = f"http://{host}:{port}"
         defaults = json.loads(_request(base, "/v1/defaults")[2])
+        # The MCP server sizes its generations for the default model.
+        from imago.mcp_server import ImagoApiClient
+        default_backend = defaults["options"]["model_backends"][defaults["params"]["model"]]
+        assert ImagoApiClient(base).canvas_multiple() == default_backend["resolution"]["multiple"]
         capability = defaults["options"]["structure_control"]
         assert capability["available"] is True
         assert capability["compatible_models"] == [

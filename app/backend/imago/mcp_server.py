@@ -320,6 +320,19 @@ class ImagoApiClient:
     def create_generation(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self.request_json("POST", "/v1/jobs", payload=payload)
 
+    def canvas_multiple(self) -> int:
+        """The side multiple of the model a generation that names no model
+        renders with: the default recipe's model, as its descriptor declares."""
+        defaults = self.request_json("GET", "/v1/defaults")
+        try:
+            model = defaults["params"]["model"]
+            multiple = defaults["options"]["model_backends"][model]["resolution"]["multiple"]
+        except (KeyError, TypeError) as exc:
+            raise ImagoApiUnavailable("Imago API returned malformed generation defaults") from exc
+        if isinstance(multiple, bool) or not isinstance(multiple, int) or multiple <= 0:
+            raise ImagoApiUnavailable("Imago API returned malformed generation defaults")
+        return multiple
+
     def get_job(self, job_id: str) -> dict[str, Any]:
         return self.request_json(
             "GET",
@@ -346,8 +359,11 @@ def _call_api(operation: Callable[[], dict[str, Any]]) -> dict[str, Any]:
 def base_dimensions(
     aspect_ratio: str,
     scale_factor: Literal[1, 2] = 1,
+    *,
+    multiple: int,
 ) -> tuple[int, int]:
-    """Resolve an aspect ratio at a 1024 or 2048 pixel long edge."""
+    """Resolve an aspect ratio at a 1024 or 2048 pixel long edge, with the
+    short edge rounded to the model's side ``multiple``."""
 
     parts = aspect_ratio.split(":")
     if len(parts) != 2:
@@ -368,8 +384,8 @@ def base_dimensions(
         raise ValueError("scale_factor must be 1 or 2")
     long_edge = BASE_LONG_EDGE * scale_factor
     short_edge = round(
-        long_edge * short_ratio / long_ratio / 8
-    ) * 8
+        long_edge * short_ratio / long_ratio / multiple
+    ) * multiple
     if short_edge < MIN_BASE_SHORT_EDGE:
         raise ValueError(
             f"aspect_ratio produces an edge below {MIN_BASE_SHORT_EDGE} pixels"
@@ -424,8 +440,6 @@ def _validate_mcp_base_job(job: dict[str, Any]) -> None:
         or not isinstance(height, int)
         or max(width, height) not in {BASE_LONG_EDGE, BASE_LONG_EDGE * 2}
         or min(width, height) < MIN_BASE_SHORT_EDGE
-        or width % 8
-        or height % 8
         or not isinstance(enhancement, dict)
         or enhancement.get("preset") != MCP_ENHANCEMENT_PRESET
     ):
@@ -628,8 +642,9 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
     ) -> dict[str, Any]:
         """Queue one Base-only image with a 1024 or 2048 pixel long edge."""
 
+        multiple = _call_api(lambda: {"multiple": client.canvas_multiple()})["multiple"]
         try:
-            width, height = base_dimensions(aspect_ratio, scale_factor)
+            width, height = base_dimensions(aspect_ratio, scale_factor, multiple=multiple)
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
         payload = {
