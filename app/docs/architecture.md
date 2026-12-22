@@ -378,14 +378,14 @@ recipe revisions for the selected theme and expansion system prompt.
 
 ## Model architecture
 
-The Krea 2 model bundle consists of:
+A model bundle (declared in `infra/models.yml`) consists of:
 
-- Qwen3-VL text encoder for Krea 2 conditioning and optional image grounding;
-- single-stream Krea 2 diffusion transformer;
-- Qwen-Image/Wan VAE;
-- zero or more LoRAs;
-- optional tiled redraw and blend upscalers;
-- optional SeedVR2 DiT and VAE.
+- a diffusion transformer;
+- its text encoder and VAE, and optionally a separate decode VAE;
+- zero or more LoRAs or managed adapters;
+
+Finishing adds optional upscalers, SeedVR2 (DiT and VAE), restorers and
+DLSS5NR, shared by every model.
 
 Model paths are resolved below typed model-root folders:
 
@@ -408,12 +408,13 @@ device.
 
 ### Primary model cache
 
-The Krea2 backend (`backends/krea2.py`) owns the primary model cache and the
-shared text-encoder/VAE components; the workflow reaches them only through
-`resolve_backend(plan).runtime(...)`. It caches the complete immutable primary
-model bundle by its full model configuration. A cache hit reuses loaded weights, LoRAs, and compiled
-graphs. Changing a model identifier, LoRA set/strength, dtype, device, or
-quantization backend produces a distinct key.
+Every backend subclasses `ComponentBackend` (`backends/component_backend.py`):
+it declares `model_config(environment, plan)` and its runtime class, and the
+base keeps the runtime of the current model configuration, builds isolated
+runtimes, records model switches and releases. The workflow reaches it only
+through `resolve_backend(plan).runtime(...)`. A runtime is thin; a new
+configuration replaces it while the components both share stay loaded, so a
+switch reuses loaded weights, LoRAs and compiled graphs wherever they match.
 
 MOSS SFT and its eight-step DMD variant have separate lazy runtime factories
 and bundle identities. Their bundle components use the same typed model-root
@@ -423,11 +424,11 @@ A bundle may also declare `loras` (a name under `loras/` and a strength) that a
 configuration starting from it applies; the default bundle's become the default
 profile's LoRAs. Every other declared bundle gets a base and service profile of
 the same id: its own sampling preset (`BackendDescriptor.sampling_preset`) at
-1 MP without enhancement. A comparison renders each configuration with the
-comparison's sampler and scheduler when that model's backend takes them, and
-otherwise with the model's own preset. Steps come from the model unless the
-request or the LoRA's evaluation contract fixes them; CFG always comes from the
-model.
+1 MP without enhancement. A canonical comparison renders each configuration
+at its model's own preset; a sampling override (from the request or the LoRA's
+evaluation contract) applies where that model's backend takes it, and CFG
+always comes from the model. Tested combinations and robustness pairs are the
+base model's (`BackendDescriptor.sampling_presets` and `robustness_pairs`).
 The managed DMD adapter lives under `loras/_internal/` and remains an
 unmerged FP32 side branch at strength 1. Neither MOSS variant accepts arbitrary
 creative LoRAs or Krea latent/reference controls.
@@ -448,15 +449,16 @@ job is the queued one when known, otherwise assumed to resemble the current.
 
 Evicted components are parked in pinned host memory (`HOST_TIER`) and restored
 from there before any disk load. Its budget follows `MemAvailable`, leaving a
-reserve for everything else, and it pauses during an exclusive GPU lease.
+reserve for everything else.
 Components whose weights never change keep their host copy after a restore,
 so the next eviction copies only buffers. After a service job, parked
 components it used are prefetched into free GPU memory while outputs save.
 `GET /v1/memory` reports residents, host memory and how requests were served.
 The outer OOM handler releases every component.
 
-Theme expansion and descriptions keep the Krea Qwen3-VL conditioning helper;
-they do not replace the active diffusion backend.
+Theme expansion and descriptions use the runtime of the backend whose
+descriptor is `vision_language` (Krea 2's Qwen3-VL); they do not replace the
+active diffusion backend.
 
 Weighted negative syntax is resolved before conditioning. Negative-conditioning
 guidance keeps positive and weighted-negative conditioning independent and
@@ -650,11 +652,8 @@ Rendering adapters consume typed `RenderInputs` (conditioning, workflow,
 sampling, guidance and edit intent). Shared finishing is compiled to a typed
 `StageGraph` with explicit image ports and dependencies. Studio reads a
 versioned composer policy from the backend descriptor. Generic image editing
-is available only when an adapter explicitly declares edit modes and mask
-support; Krea's Identity Edit is a separate mode, and MOSS currently declares
-no editing.
-No Z-Image or Qwen-Image runtime is registered, and arbitrary graph editing is
-not exposed.
+is available only when a backend declares reference modes for it. Arbitrary
+graph editing is not exposed.
 
 ```mermaid
 flowchart TB
@@ -664,10 +663,8 @@ flowchart TB
     REG[BackendRegistry] --> V
     REG --> C[Descriptors and bundle catalog]
     P --> RES[Memory admission and residency]
-    RES --> B1[krea2 backend]
-    RES --> B2[moss_image backend]
-    RES --> B3[moss_image_dmd backend]
-    B1 & B2 & B3 --> F[Existing ordered finishing stages]
+    RES --> B[Backend named by the plan]
+    B --> F[Shared ordered finishing stages]
     F --> M[Manifest with backend identity and component hashes]
 ```
 
@@ -678,8 +675,8 @@ location, not a runtime dependency on that application. Set `model-root` in TOML
 `IMAGO_MODEL_ROOT` to use a separate root such as `/data/imago/models`.
 Provisioning and systemd use the configured path.
 
-A backend declares `required_roles`, supported tasks and edit modes, mask and
-unedited-region capabilities, and a `ComposerPolicy` (steps, workflow choices,
+A backend declares `required_roles`, supported tasks and reference modes,
+and a `ComposerPolicy` (steps, workflow choices,
 sampling overrides and translated hint keys). Shared finish specs live in
 `stages.py`, not in Krea's capability table. New adapters register their own
 conditioning/denoise contracts and reuse shared finish specs. Unknown known
@@ -707,17 +704,28 @@ backend named by the plan's foundation (defaulting to `krea2`). For a
 single-pass render the workflow calls `backend.runtime(cfg, plan)`, then
 `backend.prepare_render(runtime, RenderRequest(...))`, which returns a
 `RenderSession` that encodes conditioning once and exposes `sample(seed)`
-returning a BHWC image in `[0, 1]`. Review retries, finishing, and manifests
-stay in the workflow. A plan whose strategy is not `single-pass` (Krea 2's
+returning a BHWC image in `[0, 1]`. Finishing and manifests stay in the
+workflow. A plan whose strategy is not `single-pass` (Krea 2's
 `visual-relay` and `structure-control`) runs `backend.render_multipass(runtime,
 RenderRequest(...))` on `backend.isolated_runtime`; it returns a
 `MultipassRender` (base image, stage images, rendered prompt) and the workflow
-applies the same non-diffusion finish. A backend can also implement
-`validate_plan_assets(cfg, plan)` for assets its plans need beyond the bundle.
+applies the same non-diffusion finish. Hooks a model needs only for what its descriptor declares are optional
+protocols in `backends/base.py`, and a contract test ties each to the
+declaration: `validate_assets` (format checks beyond the shared completeness
+check), `validate_lora` (models implementing `loras`), `edit_canvas_dimensions`
+(reference modes with a source canvas), `conditioning_runtime` (the
+vision-language provider), `validate_plan_assets` (assets beyond the bundle),
+`generation_metadata` (model-specific manifest details) and `render_multipass`.
 The Studio offers a model's reference modes, their variants and visual relay
 only when `validation.conditioning_available` can plan them for that model and
 those assets are present, so availability needs no per-model code.
-`release_models()` releases every instantiated backend.
+Everything else is shared: GPU reservations come from the runtime's declared
+components and the descriptor's `MemoryProfile`; image metadata records the
+planned foundation; bundle completeness, LoRA support and installed-model
+listing are checked in the registry; a redraw runs through
+`refine_tiling.redraw`, so a runtime implements only `refine_frame` (one
+partial denoise of one frame); and turbo quantizes through
+`int8.quantize_turbo`.
 
 Planning is equally backend-scoped: `register_capabilities` binds a capability
 table to a pure render compiler returning `CompiledRender`. A backend cannot
@@ -731,7 +739,8 @@ All backends share the existing pixel finishing order, including model upscale,
 SeedVR2, blend, cleanup, restoration, tonal balance, and DLSS5NR. DLSS still
 runs exactly once at its selected `before-upscale` or `final` position, leaves
 the raw base artifact intact, and retains its enhancement-cache-only OOM retry.
-Krea-only tiled redraw and ColorMatch remain gated by backend capabilities.
+Tiled redraw and ColorMatch run for every model whose descriptor declares
+them, through the shared redraw.
 
 ### Layer ownership
 
@@ -742,7 +751,7 @@ Krea-only tiled redraw and ColorMatch remain gated by backend capabilities.
 | Planning (`planning.py`) | strategy, capability contracts, denoise program, guidance mode, fingerprint | tensors, model classes |
 | Backend runtime (`backends/<id>/`) | model classes, latent format, conditioning, adapter key mapping, sampling protocol | queueing, persistence, HTTP |
 | Residency | measured components, incoming memory budgets and eviction | request semantics |
-| Finishing | existing pixel stages and Krea's tiled redraw | choosing the render backend |
+| Finishing | shared pixel stages and the shared redraw | choosing the render backend |
 | Persistence (`jobs`, `metadata`, `recipes`) | versioned records with backend identity | validation rules |
 | Provisioning and catalog | bundles, assets, hashes, licenses, LoRA compatibility | runtime policy |
 | Assistant | prompt expansion, description | diffusion conditioning |
