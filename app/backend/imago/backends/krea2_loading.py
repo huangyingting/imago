@@ -13,11 +13,9 @@ from .. import accel
 from ..asset_checks import Shapes, lora_tensor_pairs, weight_shapes
 from ..loaders import (
     DEFAULT_MODEL_ROOT,
-    FP8LoadPlan,
-    Int8LoadPlan,
     _load_into,
     _require_family_lora,
-    _resolve_weight_only_fp8_backend,
+    load_quantized_into,
     load_state_dict,
     require_model,
 )
@@ -59,16 +57,7 @@ def load_dit(
     fp8_backend: str = "auto",
     int8_backend: str = "auto",
 ) -> SingleStreamDiT:
-    from ..marlin import dequantize_fp8_weight
-    from ..quantization import (
-        FLOAT8_DTYPES,
-        parse_quantized_checkpoint,
-        try_reserve_conversion,
-    )
-    from ..int8 import (
-        dequantize_int8_convrot,
-        resolve_int8_backend,
-    )
+    from ..quantization import parse_quantized_checkpoint
 
     path = require_krea2_model(name, model_root)
     logger.info("loading diffusion model %s", path)
@@ -83,116 +72,10 @@ def load_dit(
     logger.info("krea2 config: %s", config)
     with torch.device("meta"):
         model = SingleStreamDiT(config)
-    if checkpoint.kind == "int8":
-        selected_int8_backend = resolve_int8_backend(
-            int8_backend,
-            device,
-            dtype,
-        )
-        reservation = (
-            try_reserve_conversion(
-                device,
-                checkpoint.converted_nbytes(dtype),
-            )
-            if (
-                selected_int8_backend == "convert"
-                and int8_backend == "auto"
-            )
-            else None
-        )
-        try:
-            if selected_int8_backend == "convert":
-                sd = {
-                    key: dequantize_int8_convrot(
-                        value,
-                        checkpoint.int8_specs[key],
-                        dtype,
-                        device,
-                    )
-                    if key in checkpoint.int8_specs
-                    else value
-                    for key, value in sd.items()
-                }
-            model = _load_into(
-                model,
-                sd,
-                dtype,
-                device,
-                preserve_int8=selected_int8_backend == "kernel",
-            )
-        finally:
-            if reservation is not None:
-                reservation.release()
-        if selected_int8_backend == "kernel":
-            model._int8_load_plan = Int8LoadPlan(
-                selected_int8_backend,
-                dtype,
-                checkpoint.int8_specs,
-            )
-        return model
-
-    uses_float8 = checkpoint.kind == "fp8"
-    converted_bytes = checkpoint.converted_nbytes(dtype)
-    native_auto = (
-        uses_float8
-        and fp8_backend == "auto"
-        and _resolve_weight_only_fp8_backend(
-            fp8_backend,
-            device,
-            dtype,
-            converted_bytes,
-            available_bytes=0,
-        )
-        == "native"
+    return load_quantized_into(
+        model, checkpoint, device=device, dtype=dtype,
+        fp8_backend=fp8_backend, int8_backend=int8_backend, reserve_conversion=True,
     )
-    reservation = (
-        try_reserve_conversion(device, converted_bytes)
-        if uses_float8 and fp8_backend == "auto" and not native_auto
-        else None
-    )
-    try:
-        backend = (
-            "convert"
-            if reservation is not None
-            else _resolve_weight_only_fp8_backend(
-                fp8_backend,
-                device,
-                dtype,
-                converted_bytes,
-                available_bytes=0 if fp8_backend == "auto" else None,
-            )
-            if uses_float8
-            else "convert"
-        )
-        if backend == "convert":
-            sd = {
-                key: dequantize_fp8_weight(
-                    value,
-                    checkpoint.fp8_scales.get(key),
-                    dtype,
-                )
-                if value.dtype in FLOAT8_DTYPES
-                else value
-                for key, value in sd.items()
-            }
-        model = _load_into(
-            model,
-            sd,
-            dtype,
-            device,
-            preserve_float8=backend in {"native", "marlin"},
-        )
-    finally:
-        if reservation is not None:
-            reservation.release()
-    if backend in {"native", "marlin"}:
-        model._fp8_load_plan = FP8LoadPlan(
-            backend,
-            dtype,
-            checkpoint.fp8_scales,
-            checkpoint.scaled_fp8,
-        )
-    return model
 
 
 def load_vae(name: str, device="cuda",

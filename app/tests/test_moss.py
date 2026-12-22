@@ -709,9 +709,11 @@ def test_quantized_native_path_keeps_int8_weights_and_compute_dtype_activations(
 
     path = tmp_path / "finetune.safetensors"
     single_file_checkpoint(path, quantized=True)
-    monkeypatch.setattr(checkpoint, "resolve_int8_backend", lambda *args: "kernel")
+    from imago import int8
+
+    monkeypatch.setattr(int8, "resolve_int8_backend", lambda *args: "kernel")
     monkeypatch.setattr(
-        checkpoint, "dequantize_int8_convrot",
+        int8, "dequantize_int8_convrot",
         lambda *args: pytest.fail("kernel path must not expand checkpoint weights"),
     )
     calls = []
@@ -735,7 +737,7 @@ def test_quantized_native_path_keeps_int8_weights_and_compute_dtype_activations(
             setattr(parent, child, PackedLinear(getattr(parent, child), spec))
         return len(specs)
 
-    monkeypatch.setattr(checkpoint, "convert_int8_linears", convert)
+    monkeypatch.setattr(int8, "convert_int8_linears", convert)
     loaded = checkpoint.load_checkpoint(path, device="cpu", dtype=torch.bfloat16)
     with torch.inference_mode():
         actual = loaded(torch.randn(1, 8, 2, 3), torch.tensor(800), torch.randn(1, 5, 16))
@@ -768,7 +770,7 @@ def test_fp8_native_path_preserves_weights_and_uses_compute_dtype_activations(tm
 
     path = tmp_path / "fp8.safetensors"
     reference = single_file_checkpoint(path, fp8="row")
-    monkeypatch.setattr(loaders, "_resolve_weight_only_fp8_backend", lambda *args: "native")
+    monkeypatch.setattr(loaders, "_resolve_weight_only_fp8_backend", lambda *args, **kwargs: "native")
     calls = []
 
     class PackedLinear(torch.nn.Module):

@@ -30,7 +30,7 @@ from scipy.special import expit, ndtri
 from .. import accel
 from ..bundles import checkpoint_weight_files, checkpoint_weights_dir
 from ..loaders import attach_checkpoint_metadata
-from ..quantization import FLOAT8_DTYPES, parse_quantized_checkpoint
+from ..quantization import parse_quantized_checkpoint
 
 OUTPUT_IMAGE_INDICATOR = 2
 LLM_TOKEN_INDICATOR = 3
@@ -416,7 +416,6 @@ class Ideogram46Transformer(nn.Module):
             c.emb_dim, c.adaln_dim, c.in_channels,
         )
         self._compiled_blocks = False
-        self._prequantized_int8 = False
         self._checkpoint_int8_attention = False
 
     def _build_attn_mask(self, segment_ids: torch.Tensor | None) -> torch.Tensor | None:
@@ -564,7 +563,7 @@ class Ideogram46Transformer(nn.Module):
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
         dtype, device = self._compute_dtype_and_device()
-        if int8_turbo and not self._prequantized_int8:
+        if int8_turbo:
             from ..int8 import quantize_turbo
 
             quantize_turbo(self, self.layers, device, dtype, label="Ideogram 4.6")
@@ -749,94 +748,17 @@ def load_ideogram46_transformer(
     checkpoint = parse_quantized_checkpoint(state_with_meta, label="Ideogram 4.6")
     del state_with_meta
 
-    int8_specs = checkpoint.int8_specs
-    fp8_scales = checkpoint.fp8_scales
-    uses_int8 = bool(int8_specs)
-    uses_fp8 = checkpoint.kind == "fp8"
+    from ..loaders import finalize_dit_quantization, load_quantized_into
 
-    selected_int8_backend: str | None = None
-    if uses_int8:
-        from ..int8 import resolve_int8_backend
-
-        selected_int8_backend = resolve_int8_backend(int8_backend, target_device, dtype)
-
-    selected_fp8_backend = "convert"
-    if uses_fp8:
-        from .. import loaders
-
-        selected_fp8_backend = loaders._resolve_weight_only_fp8_backend(
-            fp8_backend,
-            target_device,
-            dtype,
-            checkpoint.converted_nbytes(dtype),
-        )
-
-    prepared: dict[str, torch.Tensor] = {}
-    if uses_int8:
-        from ..int8 import dequantize_int8_convrot
-
-        for key, value in checkpoint.state.items():
-            if key in int8_specs and selected_int8_backend == "convert":
-                prepared[key] = dequantize_int8_convrot(
-                    value, int8_specs[key], dtype, target_device,
-                )
-            elif key in int8_specs:
-                prepared[key] = value.to(target_device)
-            elif value.is_floating_point():
-                prepared[key] = value.to(device=target_device, dtype=dtype)
-            else:
-                prepared[key] = value.to(device=target_device)
-    elif uses_fp8:
-        from ..marlin import dequantize_fp8_weight
-
-        for key, value in checkpoint.state.items():
-            if value.dtype in FLOAT8_DTYPES and selected_fp8_backend in {"native", "marlin"}:
-                prepared[key] = value.to(target_device)
-            elif value.dtype in FLOAT8_DTYPES:
-                prepared[key] = dequantize_fp8_weight(
-                    value, fp8_scales.get(key), dtype,
-                ).to(target_device)
-            elif value.is_floating_point():
-                prepared[key] = value.to(device=target_device, dtype=dtype)
-            else:
-                prepared[key] = value.to(device=target_device)
-    else:
-        for key, value in checkpoint.state.items():
-            if value.is_floating_point() and value.dtype != dtype:
-                prepared[key] = value.to(device=target_device, dtype=dtype)
-            else:
-                prepared[key] = value.to(device=target_device)
-    del checkpoint
-
-    config = detect_ideogram46_config(prepared, config_json)
+    config = detect_ideogram46_config(checkpoint.state, config_json)
     with torch.device("meta"):
         model = Ideogram46Transformer(config)
-    model.requires_grad_(False)
-    missing, unexpected = model.load_state_dict(prepared, strict=False, assign=True)
-    if missing or unexpected:
-        raise RuntimeError(
-            f"Ideogram 4.6 checkpoint mismatch (missing={missing[:5]}, unexpected={unexpected[:5]})"
-        )
-    del prepared
-
-    if uses_int8 and selected_int8_backend == "kernel":
-        from ..int8 import convert_int8_linears
-
-        converted = convert_int8_linears(model, int8_specs, dtype)
-        if not converted:
-            raise RuntimeError(
-                "INT8 ConvRot selected but no compatible Ideogram 4.6 linear layers were found"
-            )
-        model._prequantized_int8 = True
-    elif uses_fp8 and selected_fp8_backend in {"native", "marlin"}:
-        if selected_fp8_backend == "native":
-            from ..native_fp8 import convert_native_fp8_linears
-
-            convert_native_fp8_linears(model, dtype, fp8_scales)
-        else:
-            from ..marlin import convert_fp8_linears
-
-            convert_fp8_linears(model, dtype, fp8_scales)
+    load_quantized_into(
+        model, checkpoint, device=target_device, dtype=dtype,
+        fp8_backend=fp8_backend, int8_backend=int8_backend,
+    )
+    del checkpoint
+    finalize_dit_quantization(model, label="Ideogram 4.6")
 
     model._checkpoint_int8_attention = checkpoint_int8_attention
 

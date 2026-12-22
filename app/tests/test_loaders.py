@@ -957,7 +957,7 @@ def test_int8_dit_auto_conversion_reserves_expanded_state(
         staticmethod(lambda _state: object()),
     )
     monkeypatch.setattr(krea2_loading, "SingleStreamDiT", lambda _config: model)
-    monkeypatch.setattr(krea2_loading, "_load_into", lambda loaded, *_args, **_kwargs: loaded)
+    monkeypatch.setattr(loaders, "_load_into", lambda loaded, *_args, **_kwargs: loaded)
     monkeypatch.setattr(
         int8,
         "resolve_int8_backend",
