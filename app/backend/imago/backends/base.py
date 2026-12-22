@@ -73,12 +73,14 @@ FEATURE_SETTINGS: Mapping[str, FeatureSettings] = {
     "negative_guidance": FeatureSettings(
         "negative-conditioning guidance", {"negative_guidance_strength": 0.0},
     ),
-    "magic_prompt": FeatureSettings("Magic Prompt", {"magic_prompt": False}),
     # Models without the toggle decode as they always do, so it is never rejected.
     "vae_degrid": FeatureSettings("VAE degridding", {"vae_degrid": True}, used=lambda _cfg: False),
+    "magic_prompt": FeatureSettings("Magic Prompt", {"magic_prompt": False}),
 }
-#: Request toggles a backend may honour through ``backend_params``.
-BACKEND_TOGGLES = frozenset(FEATURE_SETTINGS) - FEATURES
+#: Request toggles a backend may honour through ``backend_params``, in
+#: declaration order. Each is a boolean job parameter and configuration field
+#: of the same name, defaulting to the configuration's own default.
+BACKEND_TOGGLES: tuple[str, ...] = tuple(name for name in FEATURE_SETTINGS if name not in FEATURES)
 
 
 def features_off(names: Iterable[str]) -> dict[str, Any]:
@@ -587,7 +589,7 @@ class BackendDescriptor:
             raise ValueError("a backend declares visual relay modes exactly when it performs visual_relay")
         if set(self.backend_params) & FEATURES:
             raise ValueError("generation features are declared in features, not backend_params")
-        unknown_toggles = set(self.backend_params) - BACKEND_TOGGLES
+        unknown_toggles = set(self.backend_params).difference(BACKEND_TOGGLES)
         if unknown_toggles:
             raise ValueError(f"unknown backend toggles: {sorted(unknown_toggles)}")
         if not self.backend_id or not self.family:

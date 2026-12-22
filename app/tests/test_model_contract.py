@@ -198,7 +198,7 @@ def test_feature_settings_cover_every_feature_and_toggle():
 
     assert FEATURES <= FEATURE_SETTINGS.keys()
     for descriptor in registry.registered_descriptors():
-        assert set(descriptor.backend_params) <= BACKEND_TOGGLES
+        assert set(descriptor.backend_params) <= set(BACKEND_TOGGLES)
     # A model turns off exactly what it does not take.
     assert Z_IMAGE.settings_it_lacks()["vae_degrid"] is True
     assert "decode_vae_name" not in MOSS.settings_it_lacks()
