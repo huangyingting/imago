@@ -698,6 +698,7 @@ class Krea2Pipeline(ComponentRuntime):
         self,
         make_denoiser,
         latent: Tensor,
+        *,
         seed: int,
         steps: int,
         sampler_name: str,
@@ -872,16 +873,9 @@ class Krea2Pipeline(ComponentRuntime):
             return self._guided_denoiser(positive, negative, cfg)
 
         return self._run_sample(
-            make_denoiser,
-            latent,
-            seed,
-            steps,
-            sampler_name,
-            scheduler,
-            denoise,
-            disable_pbar,
-            latent_is_empty,
-            runtime_adapter_windows,
+            make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,
+            scheduler=scheduler, denoise=denoise, disable_pbar=disable_pbar,
+            latent_is_empty=latent_is_empty, runtime_adapter_windows=runtime_adapter_windows,
         )
 
     @torch.no_grad()
@@ -1013,15 +1007,8 @@ class Krea2Pipeline(ComponentRuntime):
             return self._guided_denoiser(positive, negative, cfg)
 
         return self._run_sample(
-            make_denoiser,
-            latent,
-            seed,
-            steps,
-            sampler_name,
-            scheduler,
-            1.0,
-            disable_pbar,
-            True,
+            make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,
+            scheduler=scheduler, denoise=1.0, disable_pbar=disable_pbar, latent_is_empty=True,
         )
 
     @torch.no_grad()
@@ -1059,13 +1046,6 @@ class Krea2Pipeline(ComponentRuntime):
             )
 
         return self._run_sample(
-            make_denoiser,
-            latent,
-            seed,
-            steps,
-            sampler_name,
-            scheduler,
-            1.0,
-            disable_pbar,
-            True,
+            make_denoiser, latent, seed=seed, steps=steps, sampler_name=sampler_name,
+            scheduler=scheduler, denoise=1.0, disable_pbar=disable_pbar, latent_is_empty=True,
         )
