@@ -33,6 +33,7 @@ from . import (
     loaders,
     performance,
     restoration,
+    visual_relay,
 )
 from .backends.base import import_model_libraries
 from .backends.registry import known_samplers, known_schedulers
@@ -697,8 +698,8 @@ def _add_visual_relay_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
     g.add_argument(
         "--visual-relay-mode",
         default=d.visual_relay_mode,
-        choices=("off", "fast", "fidelity"),
-        help="two-stage visual translation; fidelity adds Identity clean-latent",
+        choices=visual_relay.modes(),
+        help="two-stage visual translation through a model that declares relay modes",
     )
     g.add_argument(
         "--visual-relay-source-prefix",

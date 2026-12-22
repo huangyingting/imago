@@ -426,10 +426,8 @@ def _validate_sampling_and_edit(cfg: WorkflowConfig) -> None:
 
 def _validate_visual_guidance(cfg: WorkflowConfig) -> None:
     """Visual relay mode; the backend offering relay validates the rest."""
-    if cfg.visual_relay_mode not in visual_relay.MODES:
-        raise ValueError(
-            "visual-relay-mode must be off, fast, or fidelity"
-        )
+    if cfg.visual_relay_mode not in visual_relay.modes():
+        raise ValueError(f"visual-relay-mode must be one of: {', '.join(visual_relay.modes())}")
 
 
 def _validate_canvas_and_loras(cfg: WorkflowConfig) -> None:

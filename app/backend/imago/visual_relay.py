@@ -6,7 +6,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-MODES = frozenset({"off", "fast", "fidelity"})
+def modes() -> tuple[str, ...]:
+    """``off`` and every visual relay mode a registered backend declares."""
+    from .backends.registry import registered_descriptors
+
+    return ("off", *dict.fromkeys(
+        mode for descriptor in registered_descriptors() for mode in descriptor.visual_relay_modes
+    ))
 
 
 MAX_PREFIX_LENGTH = 4_096

@@ -1225,9 +1225,9 @@ class JobParameters:
                 value["visual_relay_mode"],
                 "params.visual_relay_mode",
             )
-            if relay_mode not in {"off", "fast", "fidelity"}:
+            if relay_mode not in visual_relay.modes():
                 raise InvalidJobRequest(
-                    "params.visual_relay_mode must be off, fast, or fidelity"
+                    f"params.visual_relay_mode must be one of: {', '.join(visual_relay.modes())}"
                 )
             normalized["visual_relay_mode"] = relay_mode
         for name in (

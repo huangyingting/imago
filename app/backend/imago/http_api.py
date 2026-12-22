@@ -616,7 +616,12 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         {model for models in structure_control_models_by_mode.values() for model in models},
         key=diffusion_models.index,
     )
-    visual_relay_models_by_mode = {mode: relay_models(mode) for mode in ("fast", "fidelity")}
+    # The visual relay modes the models declare, in declaration order.
+    relay_modes: dict[str, tuple[str, str]] = {}
+    for descriptor in registered_descriptors():
+        for mode, text in descriptor.visual_relay_modes.items():
+            relay_modes.setdefault(mode, text)
+    visual_relay_models_by_mode = {mode: relay_models(mode) for mode in relay_modes}
     upscale_models = available_models(
         "upscale_models",
         cfg.model_root,
@@ -632,8 +637,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     guidance_available = bool(
         structure_control_models
         or style_ref_available
-        or visual_relay_models_by_mode["fast"]
-        or visual_relay_models_by_mode["fidelity"]
+        or any(visual_relay_models_by_mode.values())
     )
     from .prompt_styles import prompt_style_options
     from .workflows import available_studio_workflows
@@ -693,29 +697,16 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 "description": "Generate the requested image directly.",
                 "available": True,
             },
-            {
-                "id": "fast",
-                "label": "Fast",
-                "description": (
-                    "Translate a flat source through grounded reference and Depth."
-                ),
-                "available": bool(visual_relay_models_by_mode["fast"]),
-                "compatible_models": visual_relay_models_by_mode["fast"],
-            },
-            {
-                "id": "fidelity",
-                "label": "Fidelity",
-                "description": (
-                    "Add Identity and a 1024 clean-latent reference for stronger "
-                    "expression and pose fidelity."
-                ),
-                "available": bool(
-                    visual_relay_models_by_mode["fidelity"]
-                ),
-                "compatible_models": (
-                    visual_relay_models_by_mode["fidelity"]
-                ),
-            },
+            *(
+                {
+                    "id": mode,
+                    "label": label,
+                    "description": description,
+                    "available": bool(visual_relay_models_by_mode[mode]),
+                    "compatible_models": visual_relay_models_by_mode[mode],
+                }
+                for mode, (label, description) in relay_modes.items()
+            ),
         ],
         "visual_relay_presets": {
             "source": [
