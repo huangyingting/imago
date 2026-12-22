@@ -527,9 +527,6 @@ class QwenImageRenderSession:
             degrid=self.vae_degrid,
         )
 
-    def sample(self, seed: int) -> Tensor:
-        return self.decode(self.sample_latent(seed))
-
 
 class QwenImageBackend(ComponentBackend):
     descriptor = DESCRIPTOR

@@ -685,8 +685,6 @@ class MossRenderSession:
     uncond_skip_end_percent: float = 1.0
     vae_degrid: bool = True
 
-    def sample(self, seed: int) -> Tensor:
-        return self.decode(self.sample_latent(seed))
 
     def decode(self, latent: Tensor) -> Tensor:
         return self.runtime.decode(latent, degrid=self.vae_degrid)

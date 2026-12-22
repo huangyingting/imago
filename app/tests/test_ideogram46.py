@@ -716,7 +716,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
     session = backend.prepare_render(
         runtime, req, stage=lambda _name: nullcontext(), say=lambda _msg: None,
     )
-    img = session.sample(seed=42)
+    img = session.decode(session.sample_latent(42))
     assert img.shape == (1, 64, 64, 3)
 
     # Single-reference edit (also exercises snapback)
@@ -734,7 +734,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
     )
     assert edit_session.snapback_source is not None
     assert edit_session.ref_grids == ((8, 8),)
-    edited = edit_session.sample(seed=7)
+    edited = edit_session.decode(edit_session.sample_latent(7))
     assert edited.shape == (1, 256, 256, 3)
 
     # Redraw / refine

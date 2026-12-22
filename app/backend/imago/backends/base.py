@@ -754,11 +754,17 @@ class ModelRuntime(Protocol):
 
 @runtime_checkable
 class RenderSession(Protocol):
-    """Encoded conditioning that can render several seeds without re-encoding."""
+    """Encoded conditioning that can render several seeds without
+    re-encoding. A session renders through the stages its descriptor
+    declares: ``sampling`` and ``decode`` (:class:`RenderStages`), or one
+    ``sample`` stage (:class:`SampleStage`)."""
 
     runtime: Any
     rendered_prompt: str
 
+
+@runtime_checkable
+class SampleStage(Protocol):
     def sample(self, seed: int) -> Tensor:
         """Return a BHWC float image in ``[0, 1]``."""
 

@@ -504,7 +504,6 @@ class Ideogram46Runtime(ComponentRuntime):
         return self.decode_vae(sampled, grid_h=h // 16, grid_w=w // 16, degrid=degrid)
 
 
-
 @dataclass
 class Ideogram46RenderSession:
     runtime: Ideogram46Runtime
@@ -547,9 +546,6 @@ class Ideogram46RenderSession:
         ):
             return diff_snapback(self.snapback_source, decoded)
         return decoded
-
-    def sample(self, seed: int) -> Tensor:
-        return self.decode(self.sample_latent(seed))
 
 
 class Ideogram46Backend(ComponentBackend):
