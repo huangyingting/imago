@@ -42,7 +42,7 @@ export interface UseGuidanceWorkflowsInputs {
   setStyleReferenceUploadError: Dispatch<SetStateAction<string | null>>;
   setSubmitError: Dispatch<SetStateAction<string | null>>;
   setVisualGuidanceSource: Dispatch<SetStateAction<VisualGuidanceSource>>;
-  structureControlCapability: { available: boolean; compatible_models: string[]; modes?: Array<ComposerChoiceOption<StructureControlMode> & { compatible_models: string[]; }>; types: Array<ComposerChoiceOption<StructureControlType>>; default_type: StructureControlType; default_mode?: StructureControlMode; default_strength: number; min_strength: number; max_strength: number; max_upload_bytes: number; } | undefined;
+  structureControlCapability: ComposerOptions["structure_control"];
   structureControlSourceAvailable: boolean;
   structureReference: IdentityReference | null;
   studioWorkflows: StudioWorkflowDefinition[];

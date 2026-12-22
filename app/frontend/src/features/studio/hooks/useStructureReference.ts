@@ -73,15 +73,7 @@ export function useStructureReference({
       const currentValues = latestValuesRef.current;
       const currentGuidanceSource =
         latestVisualGuidanceSourceRef.current;
-      const referenceStillAvailable = (
-        capability.modes ?? [{
-          id: "fast" as const,
-          label: "Fast",
-          description: "",
-          available: true,
-          compatible_models: capability.compatible_models,
-        }]
-      ).some(
+      const referenceStillAvailable = capability.modes.some(
         (mode) =>
           mode.available !== false &&
           mode.compatible_models.includes(currentValues.model),
