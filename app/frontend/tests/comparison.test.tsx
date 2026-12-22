@@ -54,11 +54,6 @@ const target: ComparisonLoraTarget = {
         "material.fabric-detail@1",
       ],
       recommended_scenario_ids: ["portrait.contemporary-headshot@1"],
-      canonical_sampling: {
-        sampler: "euler",
-        scheduler: "beta",
-        steps: 8,
-      },
     },
     effect_mode: "identity-triggered",
     trigger_strategy: "selected-one",
@@ -201,6 +196,7 @@ function comparisonImage(id: string) {
 }
 
 const modelSampling: ComparisonModelSampling = {
+  default: { sampler: "euler", scheduler: "beta", steps: 8 },
   samplers: ["euler", "heunpp2"],
   schedulers: ["beta", "simple"],
   robustness: true,

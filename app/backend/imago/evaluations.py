@@ -130,9 +130,6 @@ class EvaluationProfile:
     invariants: tuple[str, ...]
     artifact_checks: tuple[str, ...]
     protocol_anchors: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    sampler: str = "euler"
-    scheduler: str = "beta"
-    steps: int = 8
 
     def as_json(self) -> dict[str, Any]:
         recommended, _coverage = select_scenarios(
@@ -165,11 +162,6 @@ class EvaluationProfile:
             "protocol_anchors": {
                 protocol: list(scenarios)
                 for protocol, scenarios in self.protocol_anchors.items()
-            },
-            "canonical_sampling": {
-                "sampler": self.sampler,
-                "scheduler": self.scheduler,
-                "steps": self.steps,
             },
         }
 
@@ -3865,9 +3857,6 @@ def _profile(
         ("lighting", "framing"),
     ),
     protocol_anchors: dict[str, tuple[str, ...]] | None = None,
-    sampler: str = "euler",
-    scheduler: str = "beta",
-    steps: int = 8,
 ) -> EvaluationProfile:
     return EvaluationProfile(
         profile_id,
@@ -3883,9 +3872,6 @@ def _profile(
         invariants,
         artifacts,
         protocol_anchors or {},
-        sampler,
-        scheduler,
-        steps,
     )
 
 
@@ -4127,8 +4113,6 @@ _PROFILES = (
         budgets={"quick": 8, "standard": 16, "deep": 32},
         coverage_axes=("pose", "people", "shot", "framing", "angle"),
         coverage_pairs=(("pose", "people"), ("pose", "angle")),
-        sampler="er_sde",
-        scheduler="simple",
     ),
     _profile(
         "template.adult-capability@1",

@@ -318,7 +318,7 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
             {
                 "id": "canonical",
                 "label": "Canonical",
-                "description": "Use the profile or publisher sampling contract.",
+                "description": "Each model's own preset, or the LoRA's evaluation sampling.",
             },
             {
                 "id": "robustness",
@@ -356,7 +356,10 @@ def _model_sampling_options(model_root: str, model: str) -> dict[str, Any]:
     from .bundles import backend_for_model
 
     descriptor = descriptor_for(backend_for_model(model_root, model))
+    preset = descriptor.sampling_preset(model)
     return {
+        # What the model renders with when the comparison does not override it.
+        "default": {key: preset[key] for key in ("sampler", "scheduler", "steps")},
         "samplers": list(descriptor.samplers or sorted(sampling.SAMPLERS)),
         "schedulers": list(descriptor.schedulers or sorted(sampling.SCHEDULERS)),
         "presets": [preset.as_json() for preset in descriptor.sampling_presets],
@@ -905,8 +908,10 @@ def _assign_review_pairs(
         }
 
 
-def _resolve_comparison_sampling(kind: Any, profile: Any, sweep_target: Any, value: Any) -> tuple[str, str, str, Any, Any, Any, dict[str, Any]]:
-    """Sampling profile, sampler/scheduler, canvas, steps, and the shared job params."""
+def _resolve_comparison_sampling(kind: Any, sweep_target: Any, value: Any) -> tuple[str, str | None, str | None, Any, Any, Any, dict[str, Any]]:
+    """Sampling profile, the sampler/scheduler override (``None`` renders
+    every model at its own preset), canvas, fixed steps, and the shared job
+    params. Only the request or a LoRA's evaluation contract fixes sampling."""
     sampling_profile = value.get("sampling_profile", "canonical")
     if sampling_profile not in SAMPLING_PROFILES:
         raise InvalidComparisonRequest(
@@ -927,24 +932,17 @@ def _resolve_comparison_sampling(kind: Any, profile: Any, sweep_target: Any, val
         if sweep_target is not None
         else {}
     )
-    sampler = value.get(
-        "sampler",
-        sampling_contract.get("sampler", profile.sampler),
-    )
-    scheduler = value.get(
-        "scheduler",
-        sampling_contract.get("scheduler", profile.scheduler),
-    )
-    if sampler not in sampling.SAMPLERS:
+    sampler = value.get("sampler", sampling_contract.get("sampler"))
+    scheduler = value.get("scheduler", sampling_contract.get("scheduler"))
+    if (sampler is None) != (scheduler is None):
+        raise InvalidComparisonRequest("a sampling override names both a sampler and a scheduler")
+    if sampler is not None and sampler not in sampling.SAMPLERS:
         raise InvalidComparisonRequest(f"unsupported sampler {sampler!r}")
-    if scheduler not in sampling.SCHEDULERS:
+    if scheduler is not None and scheduler not in sampling.SCHEDULERS:
         raise InvalidComparisonRequest(f"unsupported scheduler {scheduler!r}")
     width = value.get("width", 1024)
     height = value.get("height", 1024)
-    steps = value.get(
-        "steps",
-        sampling_contract.get("steps", profile.steps),
-    )
+    steps = value.get("steps", sampling_contract.get("steps"))
     common_params = {
         "width": width,
         "height": height,
@@ -953,7 +951,7 @@ def _resolve_comparison_sampling(kind: Any, profile: Any, sweep_target: Any, val
         "workflow": "standard",
         # Steps the request or the LoRA's evaluation contract fixes; otherwise
         # every model renders its own preset count.
-        **({"steps": steps} if "steps" in value or "steps" in sampling_contract else {}),
+        **({"steps": steps} if steps is not None else {}),
         "negative_prompt": "",
         "negative_guidance_strength": 0,
         "negative_guidance_steps": 5,
@@ -1527,18 +1525,22 @@ def _sweep_prompt(
     return prompt_payload, scenario_ids, sweep_scenario
 
 
-def _model_sampling(model_root: str, model: str, sampler: str, scheduler: str, steps: Any) -> dict[str, Any]:
-    """The comparison's sampler and scheduler (and any fixed steps) where
-    ``model``'s backend takes them, with the model's own CFG and step count
-    otherwise; a model that takes neither renders its own preset."""
+def _model_sampling(
+    model_root: str, model: str, sampler: str | None, scheduler: str | None, steps: Any,
+) -> dict[str, Any]:
+    """``model``'s own preset, with the comparison's sampler and scheduler
+    override (and any fixed steps) where its backend takes them."""
     from .backends.registry import descriptor_for
     from .bundles import backend_for_model
 
     descriptor = descriptor_for(backend_for_model(model_root, model))
     preset = descriptor.sampling_preset(model)
+    fixed_steps = {"steps": steps} if steps is not None else {}
+    if sampler is None or scheduler is None:
+        return {**preset, **fixed_steps}
     if not descriptor.accepts_sampling(sampler, scheduler):
         return preset
-    return {**preset, "sampler": sampler, "scheduler": scheduler, **({"steps": steps} if steps is not None else {})}
+    return {**preset, "sampler": sampler, "scheduler": scheduler, **fixed_steps}
 
 
 def _plan_comparison_cases(
@@ -1549,6 +1551,7 @@ def _plan_comparison_cases(
     model_root: str,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Expand the selection into review cases and the job requests that render them."""
+    base_sampling = _model_sampling(model_root, selection.base_model, None, None, common_params.get("steps"))
     cases: list[dict[str, Any]] = []
     requests: list[dict[str, Any]] = []
     case_sources: list[
@@ -1816,8 +1819,10 @@ def _plan_comparison_cases(
                     if scenario is not None
                     else {"seed_batch": batch_index + 1}
                 ),
-                "sampler": case_sampler,
-                "scheduler": case_scheduler,
+                # What the base model renders with (each model its own preset
+                # unless the comparison overrides sampling).
+                "sampler": case_sampler or base_sampling["sampler"],
+                "scheduler": case_scheduler or base_sampling["scheduler"],
                 "variants": variants,
             }
         )
@@ -1919,15 +1924,18 @@ def _plan_unified_comparison(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     selection = _parse_comparison_selection(value, cfg)
 
-    sampling_profile, sampler, scheduler, width, height, steps, common_params = _resolve_comparison_sampling(selection.kind, selection.profile, selection.sweep_target, value)
+    sampling_profile, sampler, scheduler, width, height, steps, common_params = _resolve_comparison_sampling(
+        selection.kind, selection.sweep_target, value,
+    )
+    # The step count the base model renders with.
+    recorded_steps = _model_sampling(cfg.model_root, selection.base_model, None, None, steps)["steps"]
     try:
         JobParameters.from_json(
             {
                 **common_params,
                 "seed": 0,
                 "model": selection.base_model,
-                "sampler": sampler,
-                "scheduler": scheduler,
+                **({"sampler": sampler, "scheduler": scheduler} if sampler is not None else {}),
                 "loras": [],
             }
         )
@@ -2055,7 +2063,7 @@ def _plan_unified_comparison(
         "sampling_profile": sampling_profile,
         "width": width,
         "height": height,
-        "steps": steps,
+        "steps": recorded_steps,
         "cases": [
             {
                 "id": case["id"],
@@ -2115,7 +2123,7 @@ def _plan_unified_comparison(
         "sampling_profile": sampling_profile,
         "width": width,
         "height": height,
-        "steps": steps,
+        "steps": recorded_steps,
         "render_count": render_count,
         "pixel_count": pixel_count,
         "created_at": created_at,
