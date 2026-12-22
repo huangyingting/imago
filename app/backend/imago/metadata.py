@@ -95,6 +95,7 @@ def build_generation_manifest(
         "models": _model_metadata(cfg, execution_plan),
         "base": _base_metadata(
             cfg,
+            execution_plan,
             prompt,
             width,
             height,
@@ -174,6 +175,7 @@ def _model_metadata(cfg: WorkflowConfig, plan: ExecutionPlan) -> dict[str, Any]:
 
 def _base_metadata(
     cfg: WorkflowConfig,
+    plan: ExecutionPlan,
     prompt: str,
     width: int,
     height: int,
@@ -231,7 +233,7 @@ def _base_metadata(
             ),
         },
         "references": _references_metadata(cfg, reference_ids),
-        "visual_relay": _visual_relay_metadata(cfg, prompt),
+        "visual_relay": _visual_relay_metadata(cfg, plan, prompt),
     }
 
 
@@ -261,7 +263,11 @@ def _references_metadata(
     }
 
 
-def _visual_relay_metadata(cfg: WorkflowConfig, prompt: str) -> dict[str, Any]:
+def _visual_relay_metadata(cfg: WorkflowConfig, plan: ExecutionPlan, prompt: str) -> dict[str, Any]:
+    from .backends.registry import descriptor_for
+
+    declared = descriptor_for(plan.render.foundation.backend_id).visual_relay_modes.get(cfg.visual_relay_mode)
+    clean_latent = declared is not None and declared.clean_latent
     return {
         "enabled": cfg.visual_relay_mode != "off",
         "mode": cfg.visual_relay_mode,
@@ -291,12 +297,8 @@ def _visual_relay_metadata(cfg: WorkflowConfig, prompt: str) -> dict[str, Any]:
             cfg.visual_relay_grounding_system_prompt
         ),
         "depth_strength": cfg.visual_relay_depth_strength,
-        "clean_latent": cfg.visual_relay_mode == "fidelity",
-        "clean_reference_boost": (
-            cfg.visual_relay_clean_reference_boost
-            if cfg.visual_relay_mode == "fidelity"
-            else 0.0
-        ),
+        "clean_latent": clean_latent,
+        "clean_reference_boost": cfg.visual_relay_clean_reference_boost if clean_latent else 0.0,
     }
 
 

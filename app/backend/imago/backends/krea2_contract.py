@@ -9,6 +9,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from .base import (
+    VisualRelayMode,
     SamplingPreset,
     MemoryProfile,
     GUIDANCE_CFG,
@@ -250,8 +251,10 @@ DESCRIPTOR = BackendDescriptor(
         ("euler", "beta"), ("heunpp2", "simple"), ("exp_heun_2_x0", "sgm_uniform"), ("dpmpp_sde_gpu", "simple"),
     ),
     visual_relay_modes={
-        "fast": ("Fast", "Faster. Preserves composition with a reference image and depth guidance."),
-        "fidelity": ("Fidelity", "Slower. Adds identity guidance to preserve the subject more closely."),
+        "fast": VisualRelayMode("Fast", "Faster. Preserves composition with a reference image and depth guidance."),
+        "fidelity": VisualRelayMode(
+            "Fidelity", "Slower. Adds identity guidance to preserve the subject more closely.", clean_latent=True,
+        ),
     },
     # Visual relay and structure control condition on an estimated depth map.
     strategy_auxiliary_models={"visual-relay": ("depth",), "structure-control": ("depth",)},
