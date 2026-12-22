@@ -15,6 +15,15 @@ V = TypeVar("V")
 _MISSING = object()
 
 
+def tensor_version(tensor: Tensor) -> int | None:
+    """``tensor``'s in-place modification counter, to tell a cached tensor
+    changed under its key; ``None`` for tensors without one."""
+    try:
+        return tensor._version
+    except RuntimeError:
+        return None
+
+
 def _nbytes(value: object) -> int:
     if isinstance(value, Tensor):
         return value.nbytes
