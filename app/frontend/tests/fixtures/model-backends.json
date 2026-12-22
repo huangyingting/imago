@@ -100,7 +100,6 @@
     ],
     "id": "krea2",
     "latent": {
-      "arch": "krea2_16ch",
       "channels": 16,
       "downsample": 8
     },
@@ -385,7 +384,6 @@
     ],
     "id": "moss_image",
     "latent": {
-      "arch": "flux2_32ch",
       "channels": 128,
       "downsample": 16
     },
@@ -635,7 +633,6 @@
     ],
     "id": "moss_image",
     "latent": {
-      "arch": "flux2_32ch",
       "channels": 128,
       "downsample": 16
     },
@@ -854,7 +851,6 @@
     ],
     "id": "moss_image_dmd",
     "latent": {
-      "arch": "flux2_32ch",
       "channels": 128,
       "downsample": 16
     },
@@ -958,7 +954,6 @@
     ],
     "id": "qwen_image",
     "latent": {
-      "arch": "qwen_image_64ch_rgba",
       "channels": 64,
       "downsample": 16
     },
@@ -1120,7 +1115,6 @@
     ],
     "id": "z_image",
     "latent": {
-      "arch": "flux1_16ch",
       "channels": 16,
       "downsample": 8
     },
