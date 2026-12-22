@@ -17,13 +17,12 @@ from torch import Tensor, nn
 from ... import accel, loaders, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
-from ...models.flux2_vae import FLUX2_VAE_LOADER, load_flux2_vae
-from ...models.vae import decode_tiled, decode_within_memory, diffusers_tiling_suspended
+from ...models.flux2_vae import DECODE_BYTES_PER_PIXEL, FLUX2_VAE_LOADER, decode_flux2, load_flux2_vae
 from ...sampling import seeded_noise
 from ...memory_admission import GIB, batch_activation_bytes, weights_reservation
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ...residency import MemoryReservation
-from ..refine_tiling import refine_tiled
+from ..refine_tiling import refine_tiled, scale_for_redraw
 from ..base import RedrawRequest, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
 from ..moss_image_contract import (
@@ -36,7 +35,7 @@ from ..moss_image_contract import (
 
 #: Untiled FLUX.2 (FP32) VAE decode working set per output pixel (measured
 #: 4,102 B/px on an H100, 16 GiB at 2048x2048), with headroom.
-_DECODE_BYTES_PER_PIXEL = 4352
+_DECODE_BYTES_PER_PIXEL = DECODE_BYTES_PER_PIXEL
 
 logger = logging.getLogger(__name__)
 #: Loader name shared by the MOSS and MOSS DMD runtimes' components.
@@ -692,32 +691,13 @@ class MossRuntime(ComponentRuntime):
         return (z - bn.running_mean.view(1, -1, 1, 1)) / (bn.running_var + eps).sqrt().view(1, -1, 1, 1)
 
     @torch.inference_mode()
-    def decode(self, noise: Tensor) -> Tensor:
+    def decode(self, noise: Tensor, *, degrid: bool = True) -> Tensor:
         vae = self._ensure_vae()
         bn, eps = vae.bn, vae.config.batch_norm_eps
         z = noise * (bn.running_var + eps).sqrt().view(1, -1, 1, 1) + bn.running_mean.view(1, -1, 1, 1)
         b, c, h, w = z.shape
         z = z.reshape(b, c // 4, 2, 2, h, w).permute(0, 1, 4, 2, 5, 3).reshape(b, c // 4, 2 * h, 2 * w)
-        def decode(latent: Tensor) -> Tensor:
-            if latent.is_cuda:
-                latent = latent.contiguous(memory_format=torch.channels_last)
-            return vae.decode(latent, return_dict=False)[0]
-
-        # One item at a time: VAE activations grow with the batch, throughput
-        # does not. One pass when it fits, otherwise 1024 px tiles.
-        images = []
-        with diffusers_tiling_suspended(vae):
-            for item in z.split(1):
-                image = decode_within_memory(
-                    item,
-                    untiled=decode,
-                    tiled=lambda latent: decode_tiled(decode, latent, scale=8),
-                    bytes_needed=item.shape[-2] * item.shape[-1] * 8 * 8 * _DECODE_BYTES_PER_PIXEL,
-                    device=self.models.device,
-                    label="MOSS",
-                )
-                images.append(((image.float().clamp(-1, 1) + 1) / 2).movedim(1, -1).cpu())
-        return torch.cat(images)
+        return decode_flux2(vae, z, device=self.models.device, label="MOSS", degrid=degrid)
 
     @torch.inference_mode()
     def _refine_single_frame(
@@ -786,43 +766,20 @@ class MossRuntime(ComponentRuntime):
         positive: Tensor,
         negative: Tensor | None,
         *,
-        upscale_model: Any | None = None,
-        upscale_by: float,
         steps: int,
         denoise: float,
         cfg: float,
         seed: int,
         sampler: str,
         scheduler: str,
-        upscale_degrid: bool = True,
+        traversal: str = "linear",
     ) -> Tensor:
-        """Refine a BHWC [0, 1] RGB image, upscaled by ``upscale_by``, as the
-        descriptor's refine tiling declares (whole frames up to ~4.7 MP)."""
-        from ... import upscale as upscale_mod
-
+        """Refine a BHWC [0, 1] RGB image at its size, as the descriptor's
+        refine tiling declares (whole frames up to ~4.7 MP)."""
         strength = max(0.0, min(1.0, float(denoise)))
         if image.ndim == 3:
             image = image.unsqueeze(0)
-        _, h0, w0, _ = image.shape
-        target_w = max(16, round((w0 * float(upscale_by)) / 16.0) * 16)
-        target_h = max(16, round((h0 * float(upscale_by)) / 16.0) * 16)
-        if upscale_model is not None and (target_w != w0 or target_h != h0):
-            scaled = upscale_mod.upscale_with_model(
-                upscale_model,
-                image,
-                device=self.models.device,
-                output_size=(target_w, target_h),
-                **({} if upscale_degrid else {"degrid": False}),
-            )
-        elif target_w != w0 or target_h != h0:
-            scaled = torch.nn.functional.interpolate(
-                image.movedim(-1, 1).float(),
-                size=(target_h, target_w),
-                mode="bicubic",
-                align_corners=False,
-            ).movedim(1, -1).clamp(0.0, 1.0)
-        else:
-            scaled = image.detach().float().cpu()
+        scaled = image.detach().float().cpu()
 
         if strength <= 0.0:
             return scaled
@@ -841,7 +798,7 @@ class MossRuntime(ComponentRuntime):
                 sampler=eff_sampler, scheduler=eff_scheduler,
             )
 
-        return refine_tiled(scaled, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device)
+        return refine_tiled(scaled, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device, traversal=traversal)
 
     def release(self) -> None:
         """Drop this runtime's caches; its components stay shared until evicted."""
@@ -870,6 +827,7 @@ class MossRenderSession:
     uncond_skip_start_percent: float = 0.0
     uncond_skip_end_percent: float = 1.0
     split_stages: bool = True
+    vae_degrid: bool = True
 
     def sample(self, seed: int) -> Tensor:
         if self.split_stages:
@@ -880,7 +838,7 @@ class MossRenderSession:
             uncond_skip_start_percent=self.uncond_skip_start_percent, uncond_skip_end_percent=self.uncond_skip_end_percent)
 
     def decode(self, latent: Tensor) -> Tensor:
-        return self.runtime.decode(latent)
+        return self.runtime.decode(latent, degrid=self.vae_degrid)
 
     def sample_latent(self, seed: int) -> Tensor:
         return self.runtime.sample_latent(
@@ -1084,6 +1042,7 @@ class MossBackend:
             steps=denoise.steps,
             cfg=denoise.cfg,
             batch_size=request.inputs.batch_size,
+            vae_degrid=request.inputs.vae_degrid,
             sampler=denoise.sampler,
             scheduler=denoise.scheduler,
             uncond_skip_layers=profile.uncond_skip_layers,
@@ -1097,18 +1056,16 @@ class MossBackend:
             raise ValueError("MOSS DMD does not support tiled redraw")
         params = request.params
         return runtime.refine_image(
-            request.image,
+            scale_for_redraw(request, DESCRIPTOR.refine_tiling.multiple, runtime.models.device),
             request.conditioning,
             request.negative,
-            upscale_model=request.upscale_model,
-            upscale_by=params.upscale_by,
             steps=params.steps,
             denoise=params.denoise,
             cfg=params.cfg,
             seed=params.seed,
             sampler=params.sampler_name,
             scheduler=params.scheduler,
-            **({} if request.upscale_degrid else {"upscale_degrid": False}),
+            traversal=params.order,
         )
 
     def release(self):

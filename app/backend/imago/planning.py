@@ -604,7 +604,6 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
     features = {
         "loras": any(strength for _, strength in cfg.loras),
         "decode_vae": cfg.decode_vae_name is not None,
-        "anatomy_review": cfg.anatomy_review,
         "seed_variance": bool(cfg.seed_variance_strength),
         "prompt_adherence": bool(cfg.prompt_adherence_strength)
         or cfg.prompt_adherence_text_scale != 1,

@@ -113,7 +113,8 @@ function isDraft(value: unknown): value is GenerationDraft {
       return entry === "depth";
     }
     if (field === "structureControlMode") {
-      return entry === "fast" || entry === "fidelity";
+      // The Studio snaps it to a variant the selected model declares.
+      return typeof entry === "string" && /^[a-z][a-z0-9_-]*$/.test(entry);
     }
     if (field === "loras" || field === "tiledRedrawLoras") {
       return (

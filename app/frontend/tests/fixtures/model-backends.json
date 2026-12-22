@@ -1,17 +1,8 @@
 {
   "krea2/krea2-moody-mix__v7.0-bf16.safetensors": {
     "backend_params": [
-      "model",
       "decode_vae",
-      "vae_degrid",
-      "steps",
-      "cfg",
-      "sampler",
-      "scheduler",
-      "negative_guidance_strength",
-      "negative_guidance_steps",
-      "loras",
-      "workflow"
+      "vae_degrid"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -30,12 +21,12 @@
       "denoise.fast-4",
       "denoise.explore-8",
       "denoise.style-reference-8",
-      "review.anatomy",
       "guidance.none",
       "guidance.cfg",
       "guidance.krea2-negative",
       "finish.tiled-redraw",
-      "finish.color-match"
+      "finish.color-match",
+      "review.anatomy"
     ],
     "composer": {
       "fixed_steps": null,
@@ -98,7 +89,6 @@
     "family": "krea2",
     "family_label": "Krea 2",
     "features": [
-      "anatomy_review",
       "decode_vae",
       "loras",
       "negative_guidance",
@@ -167,6 +157,7 @@
         "source_canvas": false,
         "strength": null,
         "task": "edit",
+        "variant_text": {},
         "variants": []
       },
       {
@@ -186,6 +177,7 @@
         "source_canvas": false,
         "strength": null,
         "task": "style_reference",
+        "variant_text": {},
         "variants": []
       },
       {
@@ -208,6 +200,16 @@
           2.0
         ],
         "task": "structure_control",
+        "variant_text": {
+          "fast": {
+            "description": "Preserve composition and pose with visual grounding and Depth.",
+            "label": "Fast"
+          },
+          "fidelity": {
+            "description": "Also use Identity guidance and a clean source latent to retain the subject more closely.",
+            "label": "High fidelity"
+          }
+        },
         "variants": [
           "fast",
           "fidelity"
@@ -290,13 +292,8 @@
   },
   "moss_image/moss-moody-mix__v7.2-fp8.safetensors": {
     "backend_params": [
-      "model",
       "decode_vae",
-      "steps",
-      "seed",
-      "cfg",
-      "loras",
-      "workflow"
+      "vae_degrid"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -312,7 +309,8 @@
       "guidance.none",
       "guidance.cfg",
       "finish.tiled-redraw",
-      "finish.color-match"
+      "finish.color-match",
+      "review.anatomy"
     ],
     "composer": {
       "fixed_steps": null,
@@ -549,13 +547,8 @@
   },
   "moss_image_sft": {
     "backend_params": [
-      "model",
       "decode_vae",
-      "steps",
-      "seed",
-      "cfg",
-      "loras",
-      "workflow"
+      "vae_degrid"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -571,7 +564,8 @@
       "guidance.none",
       "guidance.cfg",
       "finish.tiled-redraw",
-      "finish.color-match"
+      "finish.color-match",
+      "review.anatomy"
     ],
     "composer": {
       "fixed_steps": null,
@@ -808,11 +802,8 @@
   },
   "moss_image_sft_dmd": {
     "backend_params": [
-      "model",
       "decode_vae",
-      "steps",
-      "seed",
-      "cfg"
+      "vae_degrid"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -919,13 +910,7 @@
   },
   "qwen_image/qwen-image-2.1__bf16.safetensors": {
     "backend_params": [
-      "model",
-      "vae_degrid",
-      "steps",
-      "seed",
-      "cfg",
-      "sampler",
-      "scheduler"
+      "vae_degrid"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -941,7 +926,8 @@
       "guidance.none",
       "guidance.cfg",
       "finish.tiled-redraw",
-      "finish.color-match"
+      "finish.color-match",
+      "review.anatomy"
     ],
     "composer": {
       "fixed_steps": null,
@@ -1013,6 +999,7 @@
         "source_canvas": true,
         "strength": null,
         "task": "edit",
+        "variant_text": {},
         "variants": []
       },
       {
@@ -1032,6 +1019,7 @@
         "source_canvas": true,
         "strength": null,
         "task": "edit",
+        "variant_text": {},
         "variants": []
       }
     ],
@@ -1090,12 +1078,7 @@
     ]
   },
   "z_image/z-image-turbo__bf16.safetensors": {
-    "backend_params": [
-      "model",
-      "steps",
-      "seed",
-      "cfg"
-    ],
+    "backend_params": [],
     "capabilities": [
       "finish.model-upscale",
       "finish.seedvr2",
@@ -1108,7 +1091,8 @@
       "denoise.z-image-turbo",
       "guidance.none",
       "finish.tiled-redraw",
-      "finish.color-match"
+      "finish.color-match",
+      "review.anatomy"
     ],
     "composer": {
       "fixed_steps": null,

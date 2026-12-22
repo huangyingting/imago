@@ -835,12 +835,11 @@ export function validateGenerationForm(
       errors.structureControl =
         "Structure control type must be depth.";
     }
-    if (
-      values.structureControlMode !== "fast" &&
-      values.structureControlMode !== "fidelity"
-    ) {
-      errors.structureControl =
-        "Structure control mode must be Fast or High fidelity.";
+    const structureVariants = backend?.reference_modes?.find(
+      (mode) => mode.task === "structure_control",
+    )?.variants;
+    if (structureVariants && !structureVariants.includes(values.structureControlMode)) {
+      errors.structureControl = "Choose a structure control mode this model offers.";
     }
     const structureStrength = parseFiniteNumber(
       values.structureControlStrength.trim(),

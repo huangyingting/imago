@@ -60,8 +60,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "请重新上传结构参考图。",
   "Structure control type must be depth.":
     "结构控制类型必须为 depth。",
-  "Structure control mode must be Fast or High fidelity.":
-    "结构控制模式必须为快速或高保真。",
+  "Choose a structure control mode this model offers.":
+    "请选择该模型提供的结构控制模式。",
   "Structure control requires CFG 1.":
     "结构控制要求 CFG 为 1。",
   "Structure control does not support negative guidance.":

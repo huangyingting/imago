@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 import torch
 from torch import Tensor
 
-from .. import accel, image_ops, loaders, performance, sampling, upscale
+from .. import accel, image_ops, loaders, performance, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
@@ -31,7 +31,7 @@ from ..residency import MemoryReservation
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
-from .refine_tiling import refine_tiled
+from .refine_tiling import refine_tiled, scale_for_redraw
 from .render_planning import CompiledRender, reference_roles
 
 logger = logging.getLogger(__name__)
@@ -492,6 +492,7 @@ class QwenImageRuntime(ComponentRuntime):
         sampler_name: str,
         scheduler: str,
         degrid: bool = True,
+        traversal: str = "linear",
     ) -> Tensor:
         channels = image.shape[-1]
         if denoise <= 0.0:
@@ -526,7 +527,7 @@ class QwenImageRuntime(ComponentRuntime):
             # a refine returns exactly the channels it was given.
             return self.decode_vae(samples, preserve_alpha=(out_ch == 4), degrid=degrid)[..., :out_ch]
 
-        return refine_tiled(image, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device)
+        return refine_tiled(image, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device, traversal=traversal)
 
     def _forget_prompts(self) -> None:
         self._prompt_cache.clear()
@@ -743,23 +744,8 @@ class QwenImageBackend:
         )
 
     def redraw(self, runtime: QwenImageRuntime, request: RedrawRequest) -> Tensor:
-        image = request.image
         params = request.params
-        _, src_h, src_w, _ = image.shape
-        target_w = max(32, int(round((src_w * float(params.upscale_by)) / 32.0)) * 32)
-        target_h = max(32, int(round((src_h * float(params.upscale_by)) / 32.0)) * 32)
-        prepared = image
-        if target_w != src_w or target_h != src_h:
-            if request.upscale_model is not None and prepared.shape[-1] == 3:
-                prepared = upscale.upscale_with_model(
-                    request.upscale_model,
-                    prepared,
-                    device=runtime.models.device,
-                    output_size=(target_w, target_h),
-                    **({} if request.upscale_degrid else {"degrid": False}),
-                )
-            else:
-                prepared = image_ops.resize_bhwc(prepared, "lanczos", target_w, target_h)
+        prepared = scale_for_redraw(request, DESCRIPTOR.refine_tiling.multiple, runtime.models.device)
         conditioning: str | Tensor = (
             request.prompt
             if request.prompt
@@ -776,6 +762,7 @@ class QwenImageBackend:
             sampler_name=params.sampler_name,
             scheduler=params.scheduler,
             degrid=request.vae_degrid,
+            traversal=params.order,
         )
 
     def release(self) -> None:

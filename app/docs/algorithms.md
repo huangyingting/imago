@@ -709,59 +709,38 @@ smooth overlap without retaining a full set of output tiles.
 
 ## Tiled redraw
 
-Tiled redraw first performs conventional whole-image upscale and then redraws
-overlapping tiles through the base diffusion pipeline.
+Every backend redraws the same way (`backends/refine_tiling.py`): it scales the
+image by `upscale_by`, then refines it with partial denoise as its descriptor's
+`refine_tiling` declares.
 
-### Target and model factors
-
-Target dimensions are:
-
-```text
-target_w = round_to_8(input_w * upscale_by)
-target_h = round_to_8(input_h * upscale_by)
-```
-
-If an upscale model is configured, the required model scale is decomposed into
-factors. The implementation prefers factor 4, then 3, then 2; a non-decomposable
-integer is incremented until a decomposition exists. After model passes, a
-Lanczos resize produces the exact target dimensions.
-
-The configured tile dimension derived by the workflow is:
+### Target size
 
 ```text
-round((base_dimension * upscale_by + 2 * padding) / 2)
+target_w = round(input_w * upscale_by / multiple) * multiple
+target_h = round(input_h * upscale_by / multiple) * multiple
 ```
 
-Canvas and processing dimensions are rounded to multiples of eight.
+`multiple` is the backend's latent patch. With an upscale model, the image is
+upscaled and then resized to the exact target; otherwise it is resized with
+Lanczos.
+
+### Whole frame or tiles
+
+A canvas up to `whole_frame_max_pixels` (4.2 MP by default) is refined in one
+pass, so the model sees the whole picture. A larger canvas is refined in
+overlapping tiles whose outputs are blended back with a feather ramp
+(`cosine`, `cosine-full` or `linear`) across the overlaps; each tile has its
+own seed derived from the request seed.
 
 ### Tile traversal
 
+Backends that declare `honors_traversal` (Krea 2, Ideogram 4.6) follow the
+requested order:
+
 | Traversal | Order |
 | --- | --- |
-| `disabled` | whole-image upscale only |
 | `linear` | row-major |
 | `checkerboard` | alternating tiles, then the remaining tiles |
-
-Checkerboard traversal reduces immediate adjacency between first-pass redraws.
-The parity formula is an implementation choice, not a general guarantee about
-all checkerboard tilers.
-
-### Tile processing
-
-For each tile:
-
-1. Paint the tile rectangle into a grayscale mask.
-2. Find the mask bounding box and expand it by tile padding.
-3. Optionally expand the crop to a uniform processing aspect.
-4. Blur the mask when `mask-blur > 0`.
-5. Crop all related images identically.
-6. Resize the crop to a multiple-of-eight processing size.
-7. VAE-encode, sample with partial denoise, and decode.
-8. Alpha-composite the sampled crop back through the blurred mask.
-
-Interior right and bottom crop boundaries receive the inherited one-pixel
-adjustment. No separate seam-fix pass is implemented; overlap, mask blur, tile
-padding, and traversal order are the seam controls.
 
 ## Color matching
 

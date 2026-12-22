@@ -366,19 +366,24 @@ class Krea2Backend:
 
     # --- rendering ----------------------------------------------------------
     def redraw(self, runtime, request: RedrawRequest) -> Tensor:
-        from .. import tiled_redraw
+        from .refine_tiling import scale_for_redraw
 
-        return tiled_redraw.run_tiled_redraw(
-            runtime,
-            request.image,
+        params = request.params
+        prepared = scale_for_redraw(request, DESCRIPTOR.refine_tiling.multiple, runtime.device)
+        return runtime.refine_image(
+            prepared,
             request.conditioning,
-            request.upscale_model,
-            request.params,
+            steps=params.steps,
+            cfg=params.cfg,
+            denoise=params.denoise,
+            seed=params.seed,
+            sampler_name=params.sampler_name,
+            scheduler=params.scheduler,
+            traversal=params.order,
             negative_cond=request.negative,
             negative_guidance_strength=request.negative_guidance_strength,
             negative_guidance_steps=request.negative_guidance_steps,
-            vae_degrid=request.vae_degrid,
-            upscale_degrid=request.upscale_degrid,
+            degrid=request.vae_degrid,
         )
 
     def prepare_render(

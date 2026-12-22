@@ -110,7 +110,6 @@ def test_moss_rejects_undeclared_shards(shared_bundle, shard):
         ),
         ({"visual_relay_mode": "fast"}, "visual relay"),
         ({"workflow": "explore"}, "does not offer the 'explore' workflow"),
-        ({"anatomy_review": True}, "anatomy review"),
         ({"negative_guidance_strength": 0.5}, "negative-conditioning guidance"),
         ({"decode_vae_name": "qwen-image-16ch__bf16.safetensors"}, "separate decode VAE"),
         ({"sampler_name": "heun"}, "sampler must be one of"),

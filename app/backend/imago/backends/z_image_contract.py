@@ -44,7 +44,7 @@ DESCRIPTOR = BackendDescriptor(
     latent_downsample=8,
     latent_arch="flux1_16ch",
     resolution=ResolutionPolicy(multiple=16),
-    backend_params=("model", "steps", "seed", "cfg"),
+    backend_params=(),
     samplers=("euler",),
     schedulers=("simple",),
     default_sampler="euler",

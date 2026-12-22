@@ -571,6 +571,55 @@ class Krea2Pipeline(ComponentRuntime):
             images.append(pixels.movedim(1, -1).cpu())
         return torch.cat(images)
 
+    def refine_image(
+        self,
+        image: Tensor,
+        cond: Tensor,
+        *,
+        steps: int,
+        cfg: float,
+        denoise: float,
+        seed: int,
+        sampler_name: str,
+        scheduler: str,
+        traversal: str = "linear",
+        negative_cond: Tensor | None = None,
+        negative_guidance_strength: float = 0.0,
+        negative_guidance_steps: int = 5,
+        degrid: bool = True,
+    ) -> Tensor:
+        """Redraw a BHWC ``[0, 1]`` image at its size, as the descriptor's
+        refine tiling declares: whole when it fits, else in blended tiles."""
+        from .krea2_contract import DESCRIPTOR
+        from .refine_tiling import refine_tiled
+
+        if denoise <= 0.0:
+            return image[..., :3].cpu()
+
+        def refine(frame: Tensor, frame_seed: int) -> Tensor:
+            samples = self.sample(
+                cond,
+                self.vae_encode(frame),
+                seed=frame_seed,
+                steps=steps,
+                cfg=cfg,
+                sampler_name=sampler_name,
+                scheduler=scheduler,
+                denoise=denoise,
+                force_full_denoise=False,
+                disable_pbar=True,
+                latent_is_empty=False,
+                negative_cond=negative_cond,
+                negative_guidance_strength=negative_guidance_strength,
+                negative_guidance_steps=negative_guidance_steps,
+            )
+            return self.vae_decode(samples, degrid=degrid)
+
+        return refine_tiled(
+            image[..., :3], refine, DESCRIPTOR.refine_tiling,
+            seed=seed, device=self.device, traversal=traversal,
+        )
+
     @staticmethod
     def _tensor_version(tensor: Tensor) -> int | None:
         try:

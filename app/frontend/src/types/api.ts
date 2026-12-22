@@ -230,7 +230,8 @@ export interface JobSubmitParams {
 }
 
 export type StructureControlType = "depth";
-export type StructureControlMode = "fast" | "fidelity";
+/** A structure reference mode variant, as the selected model declares it. */
+export type StructureControlMode = string;
 
 /** Uploaded images for one of the model's reference modes, by role. */
 export interface JobReferences {
@@ -258,6 +259,7 @@ export interface ReferenceMode {
   roles: ReferenceRole[];
   strength: [number, number] | null;
   variants: string[];
+  variant_text?: Record<string, { label: string; description: string }>;
   source_canvas: boolean;
   default_prompt: string;
   alpha_output: boolean;

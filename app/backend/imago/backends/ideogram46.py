@@ -19,7 +19,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from .. import image_ops, loaders, sampling, upscale
+from .. import image_ops, loaders, sampling
 from ..bundles import resolve_bundle
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ..loaders import normalize_model_root
@@ -42,14 +42,8 @@ from ..models.ideogram46_magic_prompt import (
     expand_magic_prompt as _expand_magic_prompt,
     is_magic_prompt_caption,
 )
-from ..models.flux2_vae import FLUX2_VAE_LOADER, load_flux2_vae
+from ..models.flux2_vae import DECODE_BYTES_PER_PIXEL, FLUX2_VAE_LOADER, decode_flux2, load_flux2_vae
 from ..models.text_encoder import QWEN3VL_8B_LOADER, load_qwen3vl_8b
-from ..models.vae import (
-    decode_tiled,
-    decode_within_memory,
-    diffusers_tiling_suspended,
-    suppress_vae_nyquist_grid,
-)
 from ..planning import (
     AdapterPlan,
     DenoisePhase,
@@ -61,7 +55,7 @@ from ..residency import MemoryReservation
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .ideogram46_contract import DESCRIPTOR
-from .refine_tiling import refine_tiled
+from .refine_tiling import refine_tiled, scale_for_redraw
 from .render_planning import CompiledRender, reference_roles
 
 logger = logging.getLogger(__name__)
@@ -71,7 +65,7 @@ _MAX_PIXELS = DESCRIPTOR.resolution.max_pixels
 _MIN_SIDE = DESCRIPTOR.resolution.min_dimension
 _MAX_SIDE = DESCRIPTOR.resolution.max_dimension
 # Flux2 32-channel VAE decode peak activation budget per output pixel.
-_DECODE_BYTES_PER_PIXEL = 4352
+_DECODE_BYTES_PER_PIXEL = DECODE_BYTES_PER_PIXEL
 
 
 def _snap_dimension(value: float, multiple: int) -> int:
@@ -402,27 +396,7 @@ class Ideogram46Runtime(ComponentRuntime):
             device=self.models.device, dtype=vae_dtype,
         )
 
-        def _decode(latent: Tensor) -> Tensor:
-            if latent.is_cuda:
-                latent = latent.contiguous(memory_format=torch.channels_last)
-            return vae.decode(latent, return_dict=False)[0]
-
-        images: list[Tensor] = []
-        with diffusers_tiling_suspended(vae):
-            for item in z_lat.split(1):
-                decoded = decode_within_memory(
-                    item,
-                    untiled=_decode,
-                    tiled=lambda latent: decode_tiled(_decode, latent, scale=8),
-                    bytes_needed=item.shape[-2] * item.shape[-1] * 8 * 8 * _DECODE_BYTES_PER_PIXEL,
-                    device=self.models.device,
-                    label="Ideogram 4.6",
-                )
-                rgb_bchw = (decoded.float().clamp(-1.0, 1.0) + 1.0) * 0.5
-                if degrid:
-                    rgb_bchw = suppress_vae_nyquist_grid(rgb_bchw)
-                images.append(rgb_bchw.movedim(1, -1).cpu())
-        return torch.cat(images, dim=0)
+        return decode_flux2(vae, z_lat, device=self.models.device, label="Ideogram 4.6", degrid=degrid)
 
     @torch.inference_mode()
     def sample_latent(
@@ -567,11 +541,7 @@ class Ideogram46Runtime(ComponentRuntime):
         traversal: str,
         degrid: bool = True,
     ) -> Tensor:
-        if traversal not in {"linear", "checkerboard", "disabled"}:
-            raise ValueError(
-                f"Ideogram 4.6 unsupported redraw traversal {traversal!r}"
-            )
-        if traversal == "disabled" or float(denoise) <= 0.0:
+        if float(denoise) <= 0.0:
             return image_bhwc[:, :, :, :3].float().clamp(0.0, 1.0)
         llm_features = (
             conditioning
@@ -844,48 +814,8 @@ class Ideogram46Backend:
         )
 
     def redraw(self, runtime: Ideogram46Runtime, request: RedrawRequest) -> Tensor:
-        image = request.image
         params = request.params
-        if params.order not in {"linear", "checkerboard", "disabled"}:
-            raise ValueError(
-                f"Ideogram 4.6 unsupported redraw traversal {params.order!r}"
-            )
-        _, src_h, src_w, _ = image.shape
-        target_w = max(_MIN_SIDE, int(round(src_w * float(params.upscale_by) / 16.0)) * 16)
-        target_h = max(_MIN_SIDE, int(round(src_h * float(params.upscale_by) / 16.0)) * 16)
-        if target_w > _MAX_SIDE or target_h > _MAX_SIDE:
-            raise ValueError(
-                f"Ideogram 4.6 redraw dimensions must be at most {_MAX_SIDE}px "
-                f"(got {target_w}x{target_h})"
-            )
-        if target_w * target_h > _MAX_PIXELS:
-            raise ValueError(
-                f"Ideogram 4.6 redraw pixel area must be at most {_MAX_PIXELS} "
-                f"(got {target_w}x{target_h})"
-            )
-        prepared = image[:, :, :, :3]
-        if target_w != src_w or target_h != src_h:
-            if request.upscale_model is not None:
-                prepared = upscale.upscale_with_model(
-                    request.upscale_model,
-                    prepared,
-                    device=runtime.models.device,
-                    output_size=(target_w, target_h),
-                    **({} if request.upscale_degrid else {"degrid": False}),
-                )
-            else:
-                prepared = image_ops.resize_bhwc(prepared, "lanczos", target_w, target_h)
-        if params.order == "disabled" or float(params.denoise) <= 0.0:
-            return prepared
-        if params.sampler_name not in DESCRIPTOR.samplers:
-            allowed = ", ".join(DESCRIPTOR.samplers)
-            raise ValueError(
-                f"Ideogram 4.6 redraw supports samplers ({allowed}) (got {params.sampler_name!r})"
-            )
-        if params.scheduler not in DESCRIPTOR.schedulers:
-            raise ValueError(
-                f"Ideogram 4.6 redraw requires scheduler 'logit_normal' (got {params.scheduler!r})"
-            )
+        prepared = scale_for_redraw(request, DESCRIPTOR.refine_tiling.multiple, runtime.models.device)[..., :3]
         conditioning: str | Tensor = (
             request.prompt
             if request.prompt

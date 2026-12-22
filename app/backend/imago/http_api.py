@@ -605,10 +605,20 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             )
         ]
 
+    # The structure variants the models declare, in declaration order.
+    structure_variants: dict[str, tuple[str, str]] = {}
+    for descriptor in registered_descriptors():
+        for mode in descriptor.reference_modes:
+            if mode.task == "structure_control":
+                for variant in mode.variants:
+                    structure_variants.setdefault(variant, mode.variant_text.get(variant, (variant, "")))
     structure_control_models_by_mode = {
-        mode: reference_models("structure_control", mode) for mode in ("fast", "fidelity")
+        variant: reference_models("structure_control", variant) for variant in structure_variants
     }
-    structure_control_models = structure_control_models_by_mode["fast"]
+    structure_control_models = sorted(
+        {model for models in structure_control_models_by_mode.values() for model in models},
+        key=diffusion_models.index,
+    )
     visual_relay_models_by_mode = {mode: relay_models(mode) for mode in ("fast", "fidelity")}
     upscale_models = available_models(
         "upscale_models",
@@ -654,33 +664,13 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "compatible_models": structure_control_models,
             "modes": [
                 {
-                    "id": "fast",
-                    "label": "Fast",
-                    "description": (
-                        "Preserve composition and pose with visual grounding "
-                        "and Depth."
-                    ),
-                    "available": bool(
-                        structure_control_models_by_mode["fast"]
-                    ),
-                    "compatible_models": (
-                        structure_control_models_by_mode["fast"]
-                    ),
-                },
-                {
-                    "id": "fidelity",
-                    "label": "High fidelity",
-                    "description": (
-                        "Also use Identity guidance and a clean source latent "
-                        "to retain the subject more closely."
-                    ),
-                    "available": bool(
-                        structure_control_models_by_mode["fidelity"]
-                    ),
-                    "compatible_models": (
-                        structure_control_models_by_mode["fidelity"]
-                    ),
-                },
+                    "id": variant,
+                    "label": label,
+                    "description": description,
+                    "available": bool(structure_control_models_by_mode[variant]),
+                    "compatible_models": structure_control_models_by_mode[variant],
+                }
+                for variant, (label, description) in structure_variants.items()
             ],
             "types": [
                 {
@@ -693,7 +683,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 },
             ],
             "default_type": "depth",
-            "default_mode": structure_modes[0].variants[0] if structure_modes else "fast",
+            "default_mode": next(iter(structure_variants), None),
             "default_strength": 1.0,
             "min_strength": min((mode.strength[0] for mode in structure_modes), default=1.0),
             "max_strength": max((mode.strength[1] for mode in structure_modes), default=1.0),

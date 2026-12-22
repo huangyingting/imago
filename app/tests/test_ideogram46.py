@@ -1213,7 +1213,7 @@ def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
         compile_render,
     )
 
-    assert "sampler" in IDEOGRAM46_DESCRIPTOR.backend_params
+    assert IDEOGRAM46_DESCRIPTOR.backend_params == ("vae_degrid", "magic_prompt")
     assert IDEOGRAM46_DESCRIPTOR.default_sampler == "euler"
     assert IDEOGRAM46_DESCRIPTOR.samplers == (
         "euler",
@@ -1517,54 +1517,15 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             conditioning=None,
             negative=None,
             upscale_model=None,
-            params=TiledRedrawParams(steps=2, denoise=0.4, upscale_by=2.0, order="disabled"),
+            params=TiledRedrawParams(steps=2, denoise=0.4, upscale_by=2.0, order="disabled", scheduler="logit_normal"),
             prompt="x",
         ),
     )
     assert out_disabled.shape == (1, 512, 512, 3)
     assert vae_encode_calls == vae_before
 
-    with pytest.raises(ValueError, match="scheduler"):
-        backend.redraw(
-            rt,
-            RedrawRequest(
-                image=base_img,
-                conditioning=None,
-                negative=None,
-                upscale_model=None,
-                params=TiledRedrawParams(steps=2, denoise=0.4, upscale_by=1.0, scheduler="simple"),
-                prompt="x",
-            ),
-        )
-    with pytest.raises(ValueError, match="samplers"):
-        backend.redraw(
-            rt,
-            RedrawRequest(
-                image=base_img,
-                conditioning=None,
-                negative=None,
-                upscale_model=None,
-                params=TiledRedrawParams(
-                    steps=2, denoise=0.4, upscale_by=1.0,
-                    sampler_name="dpmpp_2m", scheduler="logit_normal",
-                ),
-                prompt="x",
-            ),
-        )
-    with pytest.raises(ValueError, match="pixel area|at most"):
-        backend.redraw(
-            rt,
-            RedrawRequest(
-                image=torch.zeros((1, 2048, 2048, 3), dtype=torch.float32),
-                conditioning=None,
-                negative=None,
-                upscale_model=None,
-                params=TiledRedrawParams(
-                    steps=2, denoise=0.4, upscale_by=3.0, scheduler="logit_normal",
-                ),
-                prompt="x",
-            ),
-        )
+    # Shared validation rejects a refine sampler or scheduler the model does
+    # not declare, for every backend alike (tests/test_validation.py).
 
     # 7. CLI config parser accepts --tiled-redraw-scheduler logit_normal
     parser = cli.build_config_parser()

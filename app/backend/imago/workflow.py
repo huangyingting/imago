@@ -259,9 +259,6 @@ class WorkflowConfig:
     tiled_redraw_denoise: float = 0.1
     tiled_redraw_upscale_by: float = 2.0
     tiled_redraw_traversal: str = "checkerboard"
-    tiled_redraw_mask_blur: int = 64
-    tiled_redraw_tile_padding: int = 96
-    tiled_redraw_force_uniform_tiles: bool = True
 
     # --- anatomy review ---
     anatomy_review: bool = False
@@ -1618,12 +1615,8 @@ def _load_references(cfg: WorkflowConfig) -> _WorkflowInputs:
     )
 
 
-def _tiled_redraw_params(
-    cfg: WorkflowConfig,
-    width: int,
-    height: int,
-) -> tiled_redraw.TiledRedrawParams:
-    """Tiled-redraw settings for a ``width`` x ``height`` input."""
+def _tiled_redraw_params(cfg: WorkflowConfig) -> tiled_redraw.TiledRedrawParams:
+    """The tiled-redraw stage settings."""
     return tiled_redraw.TiledRedrawParams(
         upscale_by=cfg.tiled_redraw_upscale_by,
         seed=cfg.tiled_redraw_seed,
@@ -1633,19 +1626,6 @@ def _tiled_redraw_params(
         scheduler=cfg.tiled_redraw_scheduler,
         denoise=cfg.tiled_redraw_denoise,
         order=cfg.tiled_redraw_traversal,
-        tile_width=tiled_redraw.calculate_tile_dimension(
-            width,
-            cfg.tiled_redraw_upscale_by,
-            cfg.tiled_redraw_tile_padding,
-        ),
-        tile_height=tiled_redraw.calculate_tile_dimension(
-            height,
-            cfg.tiled_redraw_upscale_by,
-            cfg.tiled_redraw_tile_padding,
-        ),
-        mask_blur=cfg.tiled_redraw_mask_blur,
-        tile_padding=cfg.tiled_redraw_tile_padding,
-        force_uniform_tiles=cfg.tiled_redraw_force_uniform_tiles,
     )
 
 
@@ -1682,7 +1662,7 @@ def _run_promotion(
             upscale_model = _cached_upscale_model(
                 cfg.upscale_model_name, cfg.device, cfg.model_root
             )
-            params = _tiled_redraw_params(cfg, width, height)
+            params = _tiled_redraw_params(cfg)
             upscaled = _run_cross_model_redraw(
                 cfg,
                 finishing_input,
@@ -1922,8 +1902,9 @@ def _sample_reviewed_base(
             break
 
         with _stage(timings, "anatomy_review", cfg, width, height):
+            # The registered vision-language runtime reviews any model's base.
             verdict = anatomy.review_image(
-                pipe, base, review, attempt=attempt, seed=seed
+                _conditioning_pipeline(cfg), base, review, attempt=attempt, seed=seed
             )
         verdicts.append(verdict)
         if not verdict.flagged:
@@ -1953,14 +1934,12 @@ def _run_tiled_redraw(
     width: int,
     height: int,
 ) -> Tensor:
-    """Upscale and redraw the base in tiles, with the render's own conditioning
-    or, for another checkpoint or LoRA stack, an independent refine pass."""
-    bw, bh, _ = image_dimensions(finishing_rgb)
-    params = _tiled_redraw_params(cfg, bw, bh)
+    """Upscale and redraw the base, with the render's own conditioning or,
+    for another checkpoint or LoRA stack, an independent refine pass."""
+    params = _tiled_redraw_params(cfg)
     say(
-        f"[3/8] Tiled redraw x{cfg.tiled_redraw_upscale_by} "
-        f"(tiles {params.tile_width}x{params.tile_height}, {cfg.tiled_redraw_traversal}, "
-        f"seed {cfg.tiled_redraw_seed})"
+        f"[3/8] Redraw x{cfg.tiled_redraw_upscale_by} "
+        f"({cfg.tiled_redraw_traversal}, seed {cfg.tiled_redraw_seed})"
     )
     with _stage(timings, "tiled_redraw", cfg, width, height):
         upscale_model = _cached_upscale_model(

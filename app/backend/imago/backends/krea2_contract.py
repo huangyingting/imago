@@ -20,6 +20,7 @@ from .base import (
     LicensePolicy,
     ReferenceMode,
     RefineDefaults,
+    RefineTiling,
     ResolutionPolicy,
     WorkflowOption,
     guidance_contracts,
@@ -78,6 +79,13 @@ STRUCTURE = ReferenceMode(
     (ImageRole("structure", min=1),),
     strength=(0.01, 2.0),
     variants=("fast", "fidelity"),
+    variant_text={
+        "fast": ("Fast", "Preserve composition and pose with visual grounding and Depth."),
+        "fidelity": (
+            "High fidelity",
+            "Also use Identity guidance and a clean source latent to retain the subject more closely.",
+        ),
+    },
 )
 
 
@@ -127,7 +135,6 @@ CAPABILITIES = (
         exact_steps=8,
         allows_creative_adapters=False,
     ),
-    CapabilityContract("review.anatomy", 1, "review", "Qwen anatomy review before expensive finishing"),
     *guidance_contracts(
         GUIDANCE_NONE,
         GUIDANCE_CFG,
@@ -146,7 +153,7 @@ DESCRIPTOR = BackendDescriptor(
         "structure_control", "refine",
     }),
     features=frozenset({
-        "loras", "decode_vae", "anatomy_review", "seed_variance", "prompt_adherence",
+        "loras", "decode_vae", "seed_variance", "prompt_adherence",
         "negative_guidance",
     }),
     guidance_modes=("none", "cfg", "krea2_negative"),
@@ -161,10 +168,13 @@ DESCRIPTOR = BackendDescriptor(
         task_max_pixels={"visual_relay": 4_300_000, "structure_control": 4_300_000, "edit": 2_000_000},
         preset_long_side={"edit": 1_408},
     ),
-    backend_params=(
-        "model", "decode_vae", "vae_degrid", "steps", "cfg", "sampler", "scheduler",
-        "negative_guidance_strength", "negative_guidance_steps", "loras", "workflow",
+    # Whole-frame redraw up to the native canvas; larger canvases redraw in
+    # tiles of half the side plus 96 px, in the requested traversal.
+    refine_tiling=RefineTiling(
+        tile_from_half=96, max_tile=2048, overlap_quarter=(16, 192),
+        feather="cosine-full", honors_traversal=True,
     ),
+    backend_params=("decode_vae", "vae_degrid"),
     samplers=(
         "dpm_2_ancestral", "dpmpp_2s_ancestral", "dpmpp_sde_gpu", "er_sde",
         "euler", "euler_ancestral", "exp_heun_2_x0", "heun", "heunpp2",
