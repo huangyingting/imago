@@ -89,6 +89,16 @@ def registered_descriptors() -> tuple[BackendDescriptor, ...]:
     return tuple(descriptor_for(backend_id) for backend_id in registered_backends())
 
 
+def known_samplers() -> frozenset[str]:
+    """Every sampler some registered backend takes."""
+    return frozenset(name for descriptor in registered_descriptors() for name in descriptor.samplers)
+
+
+def known_schedulers() -> frozenset[str]:
+    """Every scheduler some registered backend takes."""
+    return frozenset(name for descriptor in registered_descriptors() for name in descriptor.schedulers)
+
+
 def get_backend(backend_id: str) -> ModelBackend:
     _ensure_builtin()
     with _LOCK:

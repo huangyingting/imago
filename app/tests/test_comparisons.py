@@ -2377,6 +2377,71 @@ def test_suite_configurations_on_other_backends_render_their_own_presets(tmp_pat
     assert [request["params"]["steps"] for request in fixed[:2]] == [14, 14]
 
 
+def test_comparison_sampling_takes_a_model_specific_scheduler(tmp_path, monkeypatch):
+    from imago import bundles, comparisons
+    from imago.backends.registry import descriptor_for
+
+    cfg = _config(tmp_path)
+    installed = comparisons.available_generation_models(cfg.model_root)
+    ideogram_model = "ideogram46/ideogram_4.6_bf16.safetensors"
+    monkeypatch.setattr(comparisons, "available_generation_models", lambda root: [*installed, ideogram_model])
+    backend_for_model = bundles.backend_for_model
+    monkeypatch.setattr(
+        bundles, "backend_for_model",
+        lambda root, model: "ideogram46" if model == ideogram_model else backend_for_model(root, model),
+    )
+    ideogram = descriptor_for("ideogram46")
+    sampler = next(name for name in ideogram.samplers if name != ideogram.sampling_preset(ideogram_model)["sampler"])
+
+    _plan, requests = plan_comparison(
+        {
+            "kind": "suite",
+            "configurations": [{"model": "krea2/base.safetensors"}, {"model": ideogram_model}],
+            "template_id": "template.visual-content@1",
+            "protocol": "quick",
+            "sampler": sampler,
+            "scheduler": "logit_normal",
+        },
+        cfg,
+    )
+
+    krea, ideogram_request = requests[:2]
+    # Only the model that takes the scheduler renders with the override.
+    assert (ideogram_request["params"]["sampler"], ideogram_request["params"]["scheduler"]) == (sampler, "logit_normal")
+    krea_preset = descriptor_for("krea2").sampling_preset("krea2/base.safetensors")
+    assert (krea["params"]["sampler"], krea["params"]["scheduler"]) == (krea_preset["sampler"], krea_preset["scheduler"])
+
+    with pytest.raises(InvalidComparisonRequest, match="unsupported scheduler"):
+        plan_comparison(
+            {
+                "kind": "suite",
+                "target_model": "krea2/target.safetensors",
+                "template_id": "template.visual-content@1",
+                "sampler": "euler",
+                "scheduler": "no-such-scheduler",
+            },
+            cfg,
+        )
+
+
+def test_evaluation_sampling_contract_takes_a_model_specific_scheduler(tmp_path):
+    cfg = _config(tmp_path)
+    _control_lora(cfg)
+    sidecar = Path(cfg.model_root) / "loras" / "krea2" / "controls" / (
+        ".imago-evaluation.json"
+    )
+    payload = json.loads(sidecar.read_text())
+    payload["defaults"]["sampling"] = {"sampler": "euler", "scheduler": "moss"}
+    sidecar.write_text(json.dumps(payload), encoding="utf-8")
+    assert comparison_options(cfg)["loras"][0]["evaluation"]["status"] != "invalid"
+
+    payload["defaults"]["sampling"] = {"sampler": "euler", "scheduler": "no-such-scheduler"}
+    sidecar.write_text(json.dumps(payload), encoding="utf-8")
+    evaluation = comparison_options(cfg)["loras"][0]["evaluation"]
+    assert evaluation["status"] == "invalid"
+    assert "sampling.scheduler" in evaluation["error"]
+
+
 def test_robustness_requires_the_base_models_declared_pairs(tmp_path, monkeypatch):
     from imago import bundles, comparisons
 

@@ -33,10 +33,9 @@ from . import (
     loaders,
     performance,
     restoration,
-    sampling,
 )
 from .backends.base import import_model_libraries
-from .backends.registry import registered_descriptors
+from .backends.registry import known_samplers, known_schedulers
 from .bundles import default_loras
 from .config import (
     apply_pipeline_profile,
@@ -605,10 +604,10 @@ def _add_sampling_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None
     g.add_argument("--cfg", type=float, default=d.cfg,
                    help="base guidance scale; 1 skips the negative-conditioning pass")
     g.add_argument("--sampler", dest="sampler_name", default=d.sampler_name,
-                   choices=sorted(sampling.SAMPLERS),
-                   help="base sampler; all native finalist samplers are supported")
+                   choices=sorted(known_samplers()),
+                   help="base sampler; each model accepts the samplers its preset lists")
     g.add_argument("--scheduler", default=d.scheduler,
-                   choices=sorted({name for backend in registered_descriptors() for name in backend.schedulers}),
+                   choices=sorted(known_schedulers()),
                    help="base scheduler; each model accepts the schedulers its preset lists")
 
 
@@ -805,12 +804,10 @@ def _add_tiled_redraw_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
     g.add_argument("--tiled-redraw-steps", type=int, default=d.tiled_redraw_steps,
                    help="diffusion steps per redraw tile")
     g.add_argument("--tiled-redraw-sampler", dest="tiled_redraw_sampler_name",
-                   default=d.tiled_redraw_sampler_name, choices=sorted(sampling.SAMPLERS),
-                   help="upscale sampler; all native finalist samplers are supported")
+                   default=d.tiled_redraw_sampler_name, choices=sorted(known_samplers()),
+                   help="upscale sampler; each model accepts the samplers its preset lists")
     g.add_argument("--tiled-redraw-scheduler", default=d.tiled_redraw_scheduler,
-                   choices=sorted(
-                       {name for backend in registered_descriptors() for name in backend.schedulers}
-                   ),
+                   choices=sorted(known_schedulers()),
                    help="upscale scheduler; each model accepts the schedulers its preset lists")
     g.add_argument("--tiled-redraw-denoise", type=float, default=d.tiled_redraw_denoise,
                    help="tile denoise strength from 0 to 1; higher values alter more detail")
@@ -1178,19 +1175,13 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         lora_trigger_buckets = defaults.lora_trigger_buckets
     else:
         loras, lora_trigger_buckets = parsed_loras
-    sampler_name = _require_choice(args.sampler_name, sampling.SAMPLERS, "sampler")
-    scheduler = _require_choice(
-        args.scheduler,
-        {name for backend in registered_descriptors() for name in backend.schedulers},
-        "scheduler",
-    )
+    sampler_name = _require_choice(args.sampler_name, known_samplers(), "sampler")
+    scheduler = _require_choice(args.scheduler, known_schedulers(), "scheduler")
     tiled_redraw_sampler = _require_choice(
-        args.tiled_redraw_sampler_name, sampling.SAMPLERS, "tiled-redraw-sampler"
+        args.tiled_redraw_sampler_name, known_samplers(), "tiled-redraw-sampler"
     )
     tiled_redraw_scheduler = _require_choice(
-        args.tiled_redraw_scheduler,
-        {name for backend in registered_descriptors() for name in backend.schedulers},
-        "tiled-redraw-scheduler",
+        args.tiled_redraw_scheduler, known_schedulers(), "tiled-redraw-scheduler"
     )
     color_method = _require_choice(
         args.color_match_method, color_match.METHODS, "color-match-method"

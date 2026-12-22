@@ -8,6 +8,7 @@ from imago import bundles, planning
 from imago.backends import registry
 from imago.backends.base import BackendDescriptor
 from imago.backends.render_planning import CompiledRender, compile_standard_render
+from imago.sampling import SAMPLERS, SCHEDULERS
 from imago.planning import (
     PLAN_SCHEMA,
     CapabilityContract,
@@ -42,6 +43,7 @@ def _fake_descriptor(**overrides):
         backend_id="fake", family="fake", display_name="Fake",
         tasks=frozenset({"text_to_image"}), guidance_modes=("none",),
         latent_channels=4, latent_downsample=8,
+        samplers=tuple(SAMPLERS), schedulers=tuple(SCHEDULERS),
         capabilities=(
             CapabilityContract("conditioning.text", 7, "conditioning", "Fake text"),
             CapabilityContract("denoise.standard", 1, "denoise", "Fake denoise"),

@@ -19,7 +19,6 @@ from .jobs import (
     normalize_job_output,
     validate_lora_trigger_policy,
 )
-from .sampling import SAMPLERS, SCHEDULERS
 from .backends.registry import descriptor_for
 from .bundles import BundleError, backend_for_model
 from .state import atomic_write_text
@@ -154,14 +153,6 @@ def normalize_settings(
             )
     if parsed.cfg is None or parsed.cfg <= 0:
         raise InvalidRecipeRequest("params.cfg must be greater than zero")
-    if parsed.sampler not in SAMPLERS:
-        raise InvalidRecipeRequest(
-            f"unsupported sampler {parsed.sampler!r}"
-        )
-    if parsed.scheduler not in SCHEDULERS and parsed.scheduler not in backend.schedulers:
-        raise InvalidRecipeRequest(
-            f"unsupported scheduler {parsed.scheduler!r}"
-        )
     if (
         parsed.negative_guidance_strength is None
         or not 0 <= parsed.negative_guidance_strength <= 1

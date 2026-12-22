@@ -177,6 +177,28 @@ def test_a_new_backend_needs_only_its_descriptor(new_family):
     assert next(s for s in refined.finish if s.stage_id == "tiled-redraw").backend_id == "z_image"
 
 
+def test_a_backends_own_scheduler_validates_only_for_that_backend():
+    # MOSS's own scheduler is not one of the shared sampler's schedules.
+    validate_settings(WorkflowConfig(
+        dit_model_name=MOSS_MODEL, loras=[], sampler_name="euler", scheduler="moss", cfg=MOSS.default_cfg,
+        run_seedvr2=False, run_blend=False,
+    ))
+    with pytest.raises(ValueError, match="scheduler must be one of: simple"):
+        validate_settings(WorkflowConfig(
+            dit_model_name=Z_MODEL, loras=[], sampler_name="euler", scheduler="moss",
+            run_seedvr2=False, run_blend=False,
+        ))
+
+
+def test_a_backend_declares_its_samplers_and_schedulers():
+    with pytest.raises(ValueError, match="must declare its samplers and schedulers"):
+        BackendDescriptor(
+            backend_id="bare", family="bare", display_name="Bare",
+            tasks=frozenset({"text_to_image"}), guidance_modes=("none",),
+            latent_channels=4, latent_downsample=8, samplers=("euler",),
+        )
+
+
 def test_finishing_stage_frees_diffusion_runtimes_and_retries_after_oom(monkeypatch):
     """A cross-model refine leaves two diffusion runtimes resident; SeedVR2 and
     the other post-diffusion stages then retry once after releasing them."""

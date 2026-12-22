@@ -6,6 +6,8 @@ def test_config_help_renders_literal_template_tokens():
 
     assert "%time" in help_text
     assert "%hostname" in help_text
-    assert "all native finalist samplers are" in help_text
-    assert "dpmpp_sde_gpu" in help_text
+    assert "each model accepts the samplers its preset lists" in " ".join(help_text.split())
+    # The choices are every registered model's samplers and schedulers,
+    # including model-specific ones.
     assert "sa_solver_pece" in help_text
+    assert "logit_normal" in help_text
