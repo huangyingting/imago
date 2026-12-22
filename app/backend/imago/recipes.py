@@ -19,6 +19,7 @@ from .jobs import (
     normalize_job_output,
     validate_lora_trigger_policy,
 )
+from .backends.base import BACKEND_TOGGLES
 from .backends.registry import descriptor_for
 from .bundles import BundleError, backend_for_model
 from .state import atomic_write_text
@@ -181,20 +182,14 @@ def normalize_settings(
     if parsed.tonal_balance is None:
         parsed = replace(parsed, tonal_balance=False)
         normalized["tonal_balance"] = False
-    if "vae_degrid" in backend.backend_params:
-        if parsed.vae_degrid is None:
-            parsed = replace(parsed, vae_degrid=True)
-            normalized["vae_degrid"] = True
-    else:
-        parsed = replace(parsed, vae_degrid=None)
-        normalized.pop("vae_degrid", None)
-    if "magic_prompt" in backend.backend_params:
-        if parsed.magic_prompt is None:
-            parsed = replace(parsed, magic_prompt=False)
-            normalized["magic_prompt"] = False
-    else:
-        parsed = replace(parsed, magic_prompt=None)
-        normalized.pop("magic_prompt", None)
+    for toggle in BACKEND_TOGGLES:
+        if toggle not in backend.backend_params:
+            parsed = replace(parsed, **{toggle: None})
+            normalized.pop(toggle, None)
+        elif getattr(parsed, toggle) is None:
+            default = getattr(WorkflowConfig(), toggle)
+            parsed = replace(parsed, **{toggle: default})
+            normalized[toggle] = default
     if parsed.prompt_style is None:
         parsed = replace(parsed, prompt_style="off")
         normalized["prompt_style"] = "off"

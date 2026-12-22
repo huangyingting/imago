@@ -24,6 +24,7 @@ from safetensors import SafetensorError
 
 from .lru import LruCache
 from . import loaders, restoration, visual_relay
+from .backends.base import BACKEND_TOGGLES
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import (
@@ -1287,16 +1288,9 @@ class JobParameters:
                 value["tonal_balance"],
                 "params.tonal_balance",
             )
-        if "vae_degrid" in value:
-            normalized["vae_degrid"] = _boolean(
-                value["vae_degrid"],
-                "params.vae_degrid",
-            )
-        if "magic_prompt" in value:
-            normalized["magic_prompt"] = _boolean(
-                value["magic_prompt"],
-                "params.magic_prompt",
-            )
+        for name in BACKEND_TOGGLES:
+            if name in value:
+                normalized[name] = _boolean(value[name], f"params.{name}")
         if "prompt_style" in value:
             from .prompt_styles import PROMPT_STYLE_CHOICES
 
@@ -1492,10 +1486,9 @@ class JobParameters:
             updates["dit_model_name"] = self.model
         if self.decode_vae is not None:
             updates["decode_vae_name"] = self.decode_vae
-        if self.vae_degrid is not None:
-            updates["vae_degrid"] = self.vae_degrid
-        if self.magic_prompt is not None:
-            updates["magic_prompt"] = self.magic_prompt
+        for name in BACKEND_TOGGLES:
+            if (toggle := getattr(self, name)) is not None:
+                updates[name] = toggle
         if self.sampler is not None:
             updates["sampler_name"] = self.sampler
         if self.loras is not None:
@@ -1621,16 +1614,11 @@ class JobParameters:
                     )
                 ) else {}
             ),
-            **(
-                {"vae_degrid": cfg.vae_degrid}
-                if "vae_degrid" in foundation_descriptor.backend_params
-                else {}
-            ),
-            **(
-                {"magic_prompt": cfg.magic_prompt}
-                if "magic_prompt" in foundation_descriptor.backend_params
-                else {}
-            ),
+            **{
+                name: getattr(cfg, name)
+                for name in BACKEND_TOGGLES
+                if name in foundation_descriptor.backend_params
+            },
             "negative_prompt": cfg.negative_prompt,
             "negative_guidance_strength": cfg.negative_guidance_strength,
             "negative_guidance_steps": cfg.negative_guidance_steps,
