@@ -183,7 +183,7 @@ def test_workflow_uses_positive_only_path_when_guidance_is_disabled(
             return latent
 
         @staticmethod
-        def vae_decode(_samples):
+        def vae_decode(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     prepare_workflow(monkeypatch, Pipeline())
@@ -237,7 +237,7 @@ def test_workflow_routes_weighted_negative_to_independent_branch(
             return latent
 
         @staticmethod
-        def vae_decode(_samples):
+        def vae_decode(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     prepare_workflow(monkeypatch, Pipeline())
@@ -301,7 +301,7 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
             return latent
 
         @staticmethod
-        def vae_decode(_samples):
+        def vae_decode(_samples, *, degrid=True):
             return torch.zeros(1, 32, 32, 3)
 
     loaded = workflow.LoadedInput(
