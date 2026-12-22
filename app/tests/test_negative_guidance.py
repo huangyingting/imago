@@ -9,7 +9,7 @@ from imago.cli import build_config_parser, config_from_args
 from imago.models.text_encoder import (
     KREA2_TEMPLATE,
     TOKENIZER_DIR,
-    Krea2TextEncoder,
+    Qwen3VLTextEncoder,
 )
 from imago.negative_prompt import (
     TokenWeight,
@@ -107,7 +107,7 @@ def test_weighted_span_maps_exact_production_tokens():
     parsed = parse_weighted_negative_prompt(
         "portrait, (extra limbs:1.5), watermark"
     )
-    conversation, prompt_start, _ = Krea2TextEncoder._format_prompt_template(
+    conversation, prompt_start, _ = Qwen3VLTextEncoder._format_prompt_template(
         KREA2_TEMPLATE,
         parsed.text,
     )
@@ -136,7 +136,7 @@ def test_conditioning_magnitudes_use_neutral_reference():
     current = torch.tensor([[[[1.0]], [[3.0]], [[5.0]]]])
     neutral = torch.tensor([[[[0.0]], [[1.0]], [[2.0]]]])
 
-    changed = Krea2TextEncoder._apply_token_magnitudes(
+    changed = Qwen3VLTextEncoder._apply_token_magnitudes(
         current,
         neutral,
         (
@@ -148,7 +148,7 @@ def test_conditioning_magnitudes_use_neutral_reference():
     assert changed.flatten().tolist() == [1.0, 5.0, 5.0]
     assert current.flatten().tolist() == [1.0, 3.0, 5.0]
     assert (
-        Krea2TextEncoder._apply_token_magnitudes(current, None, ())
+        Qwen3VLTextEncoder._apply_token_magnitudes(current, None, ())
         is current
     )
 

@@ -13,7 +13,7 @@ from imago.backends import krea2_edit as edit
 from imago.models.dit import (
     Krea2Config, LastLayer, SingleStreamDiT, SwiGLU, reference_attention,
 )
-from imago.models.text_encoder import IMAGE_PAD, Krea2TextEncoder, multimodal_position_ids
+from imago.models.text_encoder import IMAGE_PAD, Qwen3VLTextEncoder, multimodal_position_ids
 from imago.negative_prompt import TokenWeight
 from imago.backends import krea2_loading, registry as backend_registry
 from imago.backends.krea2 import Krea2Backend
@@ -350,7 +350,7 @@ def test_edit_head_only_projects_target_and_plain_head_layout_is_preserved():
 
 
 def stub_encoder():
-    encoder = Krea2TextEncoder.__new__(Krea2TextEncoder)
+    encoder = Qwen3VLTextEncoder.__new__(Qwen3VLTextEncoder)
     torch.nn.Module.__init__(encoder)
     encoder.device = torch.device("cpu")
     encoder.dtype = torch.float32

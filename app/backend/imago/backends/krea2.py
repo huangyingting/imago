@@ -23,10 +23,6 @@ if TYPE_CHECKING:
 
 BACKEND_ID = "krea2"
 
-# The Krea 2 pipeline is this backend's ModelRuntime.
-Krea2Runtime = Krea2Pipeline
-
-
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> Krea2Models:
     """Project a plan's foundation onto the Krea 2 model bundle key."""
     foundation = plan.render.foundation

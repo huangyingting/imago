@@ -455,7 +455,7 @@ def test_native_fp8_linear_matches_dequantized_reference(width, output_width, wi
 
 def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
     from imago.marlin import MarlinFP8Linear
-    from imago.models.text_encoder import Krea2TextEncoder
+    from imago.models.text_encoder import Qwen3VLTextEncoder
 
     checkpoint = (
         Path(model_root)
@@ -465,7 +465,7 @@ def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
     if not checkpoint.is_file():
         pytest.skip("public scaled FP8 Qwen checkpoint is not installed")
 
-    encoder = Krea2TextEncoder(
+    encoder = Qwen3VLTextEncoder(
         str(checkpoint),
         device="cuda",
         dtype=torch.bfloat16,
@@ -549,7 +549,7 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
 
 def test_public_int8_convrot_qwen_encodes(model_root):
     from imago.int8 import ConvRotInt8Linear
-    from imago.models.text_encoder import Krea2TextEncoder
+    from imago.models.text_encoder import Qwen3VLTextEncoder
 
     checkpoint = (
         Path(model_root)
@@ -559,7 +559,7 @@ def test_public_int8_convrot_qwen_encodes(model_root):
     if not checkpoint.is_file():
         pytest.skip("public INT8 ConvRot Qwen checkpoint is not installed")
 
-    encoder = Krea2TextEncoder(
+    encoder = Qwen3VLTextEncoder(
         str(checkpoint),
         device="cuda",
         dtype=torch.bfloat16,

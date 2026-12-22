@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import torch
 
 from imago.models import text_encoder as text_encoder_module
-from imago.models.text_encoder import Krea2TextEncoder
+from imago.models.text_encoder import Qwen3VLTextEncoder
 
 
 class _Tokenizer:
@@ -89,7 +89,7 @@ def test_text_encoder_restores_requested_dtype_after_assign_loading(monkeypatch)
         },
     )
 
-    encoder = Krea2TextEncoder(
+    encoder = Qwen3VLTextEncoder(
         "checkpoint.safetensors",
         device="cpu",
         dtype=torch.float16,
@@ -100,7 +100,7 @@ def test_text_encoder_restores_requested_dtype_after_assign_loading(monkeypatch)
 
 
 def test_qwen_expands_theme_with_official_system_prompt():
-    encoder = Krea2TextEncoder.__new__(Krea2TextEncoder)
+    encoder = Qwen3VLTextEncoder.__new__(Qwen3VLTextEncoder)
     torch.nn.Module.__init__(encoder)
     encoder.device = torch.device("cpu")
     encoder.model = _CausalTextModel()
@@ -115,7 +115,7 @@ def test_qwen_expands_theme_with_official_system_prompt():
 
 
 def test_qwen_uses_a_custom_system_prompt():
-    encoder = Krea2TextEncoder.__new__(Krea2TextEncoder)
+    encoder = Qwen3VLTextEncoder.__new__(Qwen3VLTextEncoder)
     torch.nn.Module.__init__(encoder)
     encoder.device = torch.device("cpu")
     encoder.model = _CausalTextModel()
@@ -136,7 +136,7 @@ def test_qwen_uses_a_custom_system_prompt():
 
 
 def test_qwen_rejects_empty_theme():
-    encoder = Krea2TextEncoder.__new__(Krea2TextEncoder)
+    encoder = Qwen3VLTextEncoder.__new__(Qwen3VLTextEncoder)
     torch.nn.Module.__init__(encoder)
     with torch.no_grad():
         try:

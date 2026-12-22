@@ -1900,5 +1900,3 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             raise RuntimeError("Qwen returned an empty expanded prompt")
         return text
 
-
-Krea2TextEncoder = Qwen3VLTextEncoder
