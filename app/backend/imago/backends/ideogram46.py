@@ -189,8 +189,9 @@ def validate_settings(cfg: Any) -> None:
         raise ValueError("Ideogram 4.6 is CFG-free and requires cfg=1")
     sampler = getattr(cfg, "sampler_name", "euler")
     if sampler not in IDEOGRAM46_DESCRIPTOR.samplers:
+        allowed = ", ".join(IDEOGRAM46_DESCRIPTOR.samplers)
         raise ValueError(
-            f"Ideogram 4.6 requires sampler 'euler' (got {sampler!r})"
+            f"Ideogram 4.6 supports samplers ({allowed}) (got {sampler!r})"
         )
     scheduler = getattr(cfg, "scheduler", "logit_normal")
     if scheduler not in IDEOGRAM46_DESCRIPTOR.schedulers:
@@ -487,6 +488,7 @@ class Ideogram46Runtime:
         steps: int,
         seed: int,
         batch_size: int = 1,
+        sampler_name: str = "euler",
         ref_tokens: Tensor | None = None,
         ref_grids: tuple[tuple[int, int], ...] = (),
         init_latent: Tensor | None = None,
@@ -521,27 +523,59 @@ class Ideogram46Runtime:
         pairs, t_start = compute_schedule_steps(
             height, width, steps, mu=mu, std=std, alpha=alpha, denoise=denoise,
         )
+        if sampler_name != "euler":
+            t_values = [pairs[0][0], *(t_next for _, t_next in pairs)]
+            sigmas = torch.tensor(
+                [0.0 if t >= 1.0 else max(0.0, min(1.0, 1.0 - t)) for t in t_values],
+                device=device,
+                dtype=torch.float32,
+            )
+            model_sampling = sampling.FlowModelSampling(shift=0.0)
+
+            def _denoise(x: Tensor, sigma: Tensor) -> Tensor:
+                t_tensor = (1.0 - sigma.float()).clamp(0.0, 1.0).to(device=device)
+                v = dit.forward_step(
+                    x, llm_embeds, ref_embeds, t_tensor, cos, sin, segment_ids=None,
+                )
+                return -v.float()
 
         results: list[Tensor] = []
         for idx in range(batch_size):
-            gen = torch.Generator(device="cpu").manual_seed(sampling.item_seed(seed, idx))
+            item_seed = sampling.item_seed(seed, idx)
+            gen = torch.Generator(device="cpu").manual_seed(item_seed)
             noise = torch.randn(
                 (1, n_img, dit.config.in_channels),
                 generator=gen,
                 dtype=torch.float32,
             ).to(device=device)
-            if init_latent is not None and denoise < 1.0:
-                clean = init_latent[idx : idx + 1].to(device=device, dtype=torch.float32)
-                z = t_start * clean + (1.0 - t_start) * noise
-            else:
-                z = noise
+            if sampler_name == "euler":
+                if init_latent is not None and denoise < 1.0:
+                    clean = init_latent[idx : idx + 1].to(device=device, dtype=torch.float32)
+                    z = t_start * clean + (1.0 - t_start) * noise
+                else:
+                    z = noise
 
-            for t_curr, t_next in pairs:
-                t_tensor = torch.full((1,), t_curr, device=device, dtype=torch.float32)
-                v = dit.forward_step(
-                    z, llm_embeds, ref_embeds, t_tensor, cos, sin, segment_ids=None,
+                for t_curr, t_next in pairs:
+                    t_tensor = torch.full((1,), t_curr, device=device, dtype=torch.float32)
+                    v = dit.forward_step(
+                        z, llm_embeds, ref_embeds, t_tensor, cos, sin, segment_ids=None,
+                    )
+                    z = z + v.float() * (t_next - t_curr)
+            else:
+                if init_latent is not None and denoise < 1.0:
+                    clean = init_latent[idx : idx + 1].to(device=device, dtype=torch.float32)
+                else:
+                    clean = torch.zeros_like(noise)
+                z = sampling.sample(
+                    _denoise,
+                    noise,
+                    clean,
+                    sigmas,
+                    sampler_name,
+                    model_sampling,
+                    seed=item_seed,
+                    disable_pbar=True,
                 )
-                z = z + v.float() * (t_next - t_curr)
             results.append(z)
         return torch.cat(results, dim=0)
 
@@ -554,6 +588,7 @@ class Ideogram46Runtime:
         steps: int,
         denoise: float,
         seed: int,
+        sampler_name: str = "euler",
         degrid: bool = True,
     ) -> Tensor:
         _, h, w, _ = image_bhwc.shape
@@ -565,6 +600,7 @@ class Ideogram46Runtime:
             steps=steps,
             seed=seed,
             batch_size=int(image_bhwc.shape[0]),
+            sampler_name=sampler_name,
             init_latent=init_lat,
             denoise=denoise,
         )
@@ -579,6 +615,7 @@ class Ideogram46Runtime:
         steps: int = 12,
         denoise: float = 0.35,
         seed: int = 0,
+        sampler_name: str = "euler",
         degrid: bool = True,
     ) -> Tensor:
         llm_features = (
@@ -589,7 +626,13 @@ class Ideogram46Runtime:
         _, target_h, target_w, _ = image_bhwc.shape
         if target_w * target_h <= _REFINE_TILED_THRESHOLD:
             return self._refine_single_frame(
-                image_bhwc, llm_features, steps=steps, denoise=denoise, seed=seed, degrid=degrid,
+                image_bhwc,
+                llm_features,
+                steps=steps,
+                denoise=denoise,
+                seed=seed,
+                sampler_name=sampler_name,
+                degrid=degrid,
             )
 
         tile_w = min(1536, (target_w // 16) * 16)
@@ -622,6 +665,7 @@ class Ideogram46Runtime:
                     steps=steps,
                     denoise=denoise,
                     seed=(seed + tile_idx) % (1 << 64),
+                    sampler_name=sampler_name,
                     degrid=degrid,
                 )
                 my = torch.ones(tile_h, dtype=torch.float32)
@@ -665,6 +709,7 @@ class Ideogram46RenderSession:
     width: int
     height: int
     steps: int
+    sampler_name: str = "euler"
     batch_size: int = 1
     ref_tokens: Tensor | None = None
     ref_grids: tuple[tuple[int, int], ...] = ()
@@ -680,6 +725,7 @@ class Ideogram46RenderSession:
             steps=self.steps,
             seed=seed,
             batch_size=self.batch_size,
+            sampler_name=self.sampler_name,
             ref_tokens=self.ref_tokens,
             ref_grids=self.ref_grids,
         )
@@ -908,6 +954,7 @@ class Ideogram46Backend:
             width=width,
             height=height,
             steps=denoise.steps,
+            sampler_name=denoise.sampler,
             batch_size=request.plan.intent.batch_size,
             ref_tokens=ref_tokens,
             ref_grids=tuple(ref_grids),
@@ -946,6 +993,7 @@ class Ideogram46Backend:
             steps=params.steps,
             denoise=params.denoise,
             seed=params.seed,
+            sampler_name=params.sampler_name,
             degrid=request.vae_degrid,
         )
 
