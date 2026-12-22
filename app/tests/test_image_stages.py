@@ -15,7 +15,6 @@ from imago import (
     image_output,
     metadata,
     resolution,
-    tiled_redraw,
 )
 
 
@@ -456,7 +455,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     for index, path in enumerate(paths):
         restored = metadata.read_generation_manifest(path)
         assert restored is not None
-        assert restored["schema_version"] == 17
+        assert restored["schema_version"] == 18
         assert restored["profile"] == {
             "config_schema": 3,
             "name": "balanced",
@@ -730,11 +729,6 @@ def test_workflow_defaults_match_the_json():
     assert cfg.seedvr2.resolution == 4096 and cfg.seedvr2.max_resolution == 4096
     assert cfg.seedvr2.seed == 1234567892
     assert cfg.seedvr2.color_correction == "lab"
-
-
-def test_tiled_upscale_dimension_includes_padding():
-    width, _ = resolution.resolve_dimensions("1:1 (Square)", 1.5, 32)
-    assert tiled_redraw.calculate_tile_dimension(width, 2.0, 96) == 1344
 
 
 def test_resolve_dimensions_accepts_short_aspect_ratio():

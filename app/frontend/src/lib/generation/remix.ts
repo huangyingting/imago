@@ -793,11 +793,11 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const strength = references?.strength ?? 1;
   if (
     structure &&
-    (references?.variant === undefined || references.variant === "fast" || references.variant === "fidelity") &&
+    (references?.variant === undefined || /^[a-z][a-z0-9_-]*$/.test(references.variant)) &&
     strength >= MIN_STRUCTURE_CONTROL_STRENGTH &&
     strength <= MAX_STRUCTURE_CONTROL_STRENGTH
   ) {
-    values.structureControlMode = references?.variant ?? "fast";
+    if (references?.variant !== undefined) values.structureControlMode = references.variant;
     values.structureControlStrength = String(strength);
   }
   const styleReferences = mode?.task === "style_reference" ? managed : [];

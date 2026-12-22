@@ -919,7 +919,6 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector("#decode-vae")?.textContent).toContain("Flux2 VAE · BF16");
     // MOSS-Image SFT publishes LoRA formats, so its own adapters are offered.
     expect(harness.container.querySelector("#style-stack")).not.toBeNull();
-    expect(harness.container.querySelector("#settings-checks")).toBeNull();
     expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(false);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({

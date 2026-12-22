@@ -35,7 +35,6 @@ TASKS = frozenset({
 FEATURES = frozenset({
     "loras",
     "decode_vae",
-    "anatomy_review",
     "seed_variance",
     "prompt_adherence",
     "negative_guidance",
@@ -43,7 +42,6 @@ FEATURES = frozenset({
 FEATURE_LABELS = {
     "loras": "LoRAs",
     "decode_vae": "a separate decode VAE",
-    "anatomy_review": "anatomy review",
     "seed_variance": "seed variance",
     "prompt_adherence": "prompt adherence",
     "negative_guidance": "negative-conditioning guidance",
@@ -98,6 +96,8 @@ GUIDANCE_CFG = ("cfg", "Classifier-free guidance")
 REFINE_CAPABILITIES = (
     CapabilityContract("finish.tiled-redraw", 1, "finish", "Tiled latent redraw"),
     CapabilityContract("finish.color-match", 1, "finish", "Base-to-redraw color matching"),
+    # Reviews the base image with the registered vision-language runtime.
+    CapabilityContract("review.anatomy", 1, "review", "Anatomy review before expensive finishing"),
 )
 
 
@@ -224,6 +224,8 @@ class ReferenceMode:
     strength: tuple[float, float] | None = None
     #: Named variants of the mode; the first is the default.
     variants: tuple[str, ...] = ()
+    #: Label and description the Studio shows for each variant.
+    variant_text: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     #: The first role is the image being edited: requests may render at its
     #: size or choose the resolution references are encoded at.
     source_canvas: bool = False
@@ -250,6 +252,10 @@ class ReferenceMode:
             "roles": [item.as_json() for item in self.roles],
             "strength": list(self.strength) if self.strength is not None else None,
             "variants": list(self.variants),
+            "variant_text": {
+                variant: {"label": label, "description": description}
+                for variant, (label, description) in self.variant_text.items()
+            },
             "source_canvas": self.source_canvas,
             "default_prompt": self.default_prompt,
             "alpha_output": self.alpha_output,
@@ -362,6 +368,8 @@ class BackendDescriptor:
     variant: str = ""
     version: str = "1"
     resolution: ResolutionPolicy = field(default_factory=ResolutionPolicy)
+    #: Optional request toggles the backend honours: ``decode_vae``,
+    #: ``vae_degrid`` and ``magic_prompt``.
     backend_params: tuple[str, ...] = ()
     samplers: tuple[str, ...] = ()
     schedulers: tuple[str, ...] = ()

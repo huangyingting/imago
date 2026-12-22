@@ -27,6 +27,14 @@ def test_a_canvas_within_the_limit_is_refined_in_one_pass():
     assert torch.equal(out, image)
 
 
+def test_the_disabled_traversal_keeps_the_image_for_every_backend():
+    calls, refine = recorder()
+    image = torch.rand(1, 64, 64, 3)
+    for tiling in (RefineTiling(), RefineTiling(honors_traversal=True)):
+        assert torch.equal(refine_tiled(image, refine, tiling, seed=7, device="cpu", traversal="disabled"), image)
+    assert calls == []
+
+
 @pytest.mark.parametrize("feather", ["cosine", "linear", "cosine-full"])
 def test_tiles_blend_back_to_the_unchanged_image(feather):
     calls, refine = recorder()
@@ -69,3 +77,32 @@ def test_only_backends_that_honour_traversal_reorder_tiles():
         orders[honours] = starts
     assert orders[False] == sorted(orders[False])
     assert orders[True] != orders[False] and sorted(orders[True]) == orders[False]
+
+
+def test_krea2_redraws_through_the_shared_refine_tiling(monkeypatch):
+    from types import SimpleNamespace
+
+    from imago.backends.base import RedrawRequest
+    from imago.backends.krea2 import Krea2Backend
+    from imago.backends.krea2_pipeline import Krea2Pipeline
+    from imago.tiled_redraw import TiledRedrawParams
+
+    sampled = []
+    pipe = SimpleNamespace(device="cpu")
+    pipe.vae_encode = lambda frame: frame.movedim(-1, 1)
+    pipe.vae_decode = lambda latent, degrid=True: latent.movedim(1, -1)
+
+    def sample(cond, latent, **kwargs):
+        sampled.append((tuple(latent.shape), kwargs["seed"], kwargs["denoise"]))
+        return latent
+
+    pipe.sample = sample
+    pipe.refine_image = lambda *args, **kwargs: Krea2Pipeline.refine_image(pipe, *args, **kwargs)
+    image = torch.rand(1, 64, 96, 3)
+    params = TiledRedrawParams(upscale_by=1.5, seed=11, steps=8, denoise=0.3, order="linear")
+
+    out = Krea2Backend().redraw(pipe, RedrawRequest(image, "cond", None, None, params))
+
+    # Like every other backend, a canvas within the declared limit is one pass.
+    assert out.shape == (1, 96, 144, 3)
+    assert sampled == [((1, 3, 96, 144), 11, 0.3)]

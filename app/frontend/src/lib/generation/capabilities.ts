@@ -83,7 +83,7 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
     supportsLoras: backend.features.includes("loras"),
     supportsCfg: backend.guidance_modes.includes("cfg"),
     supportsNegativeGuidance: backend.features.includes("negative_guidance"),
-    supportsAnatomyReview: backend.features.includes("anatomy_review"),
+    supportsAnatomyReview: backend.capabilities.includes("review.anatomy"),
     supportsDecodeVae: backend.features.includes("decode_vae"),
     supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
     supportsMagicPrompt: backend.backend_params.includes("magic_prompt"),

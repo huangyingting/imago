@@ -428,7 +428,9 @@ def test_dlss_placement_runs_once_at_actual_resolution(
     monkeypatch.setattr(workflow, "_cached_upscale_model", lambda *_args: object())
     monkeypatch.setattr(upscale, "upscale_to_resolution", lambda _model, image, *_args, **_kw: resize(image))
     monkeypatch.setattr(seedvr2, "seedvr2_upscale", lambda image, _cfg: resize(image))
-    monkeypatch.setattr(workflow.tiled_redraw, "run_tiled_redraw", lambda _pipe, image, *_args, **_kw: resize(image))
+    from imago.backends.krea2 import Krea2Backend
+
+    monkeypatch.setattr(Krea2Backend, "redraw", lambda _self, _runtime, request: resize(request.image))
     monkeypatch.setattr(workflow.color_match, "color_match", match)
     monkeypatch.setattr(workflow.blend, "upscale_and_blend", blend)
     monkeypatch.setattr(workflow.final_cleanup, "finish", finish("final_cleanup", 0.02))
@@ -629,7 +631,7 @@ def test_metadata_records_dlss_placement_and_direct_model_settings(seed, positio
     assert manifest["stages"]["dlss5"]["enabled"] is True
     assert manifest["stages"]["dlss5"]["intensity"] == 0.8
     stage = manifest["stages"]["dlss5"]
-    assert manifest["schema_version"] == 17
+    assert manifest["schema_version"] == 18
     assert stage["position"] == position
     assert stage["seed"] == (2**32 - 1 if seed == "generation" else seed)
     assert stage["configured_seed"] == seed

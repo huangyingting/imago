@@ -15,7 +15,7 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
-from .base import RefineTiling
+from .base import RedrawRequest, RefineTiling
 
 
 def _tile_size(tiling: RefineTiling, side: int) -> int:
@@ -85,7 +85,9 @@ def refine_tiled(
 ) -> Tensor:
     """Refine BHWC ``image`` with ``refine(frame, seed) -> BHWC``, in one pass
     when it fits and otherwise in feathered overlapping tiles. Returns a CPU
-    tensor."""
+    tensor. The ``disabled`` traversal keeps the image as it is (upscale only)."""
+    if traversal == "disabled":
+        return image.cpu()
     if tiling.per_image and image.shape[0] > 1:
         return torch.cat([
             refine_tiled(
@@ -129,3 +131,27 @@ def refine_tiled(
         accum[:, top : top + tile_h, left : left + tile_w, :] += out * mask
         weights[:, top : top + tile_h, left : left + tile_w, :] += mask
     return (accum / weights.clamp_min(1e-6)).clamp(0.0, 1.0).cpu()
+
+
+def scale_for_redraw(request: RedrawRequest, multiple: int, device: str | torch.device) -> Tensor:
+    """The redraw canvas: ``request.image`` scaled by ``upscale_by`` to a
+    multiple of ``multiple``, through the upscale model when one is set (RGB
+    only) and Lanczos otherwise."""
+    from .. import image_ops, upscale
+
+    image = request.image
+    _, src_h, src_w, channels = image.shape
+    scale = float(request.params.upscale_by)
+    target_w = max(multiple, round(src_w * scale / multiple) * multiple)
+    target_h = max(multiple, round(src_h * scale / multiple) * multiple)
+    if (target_w, target_h) == (src_w, src_h):
+        return image
+    if request.upscale_model is not None and channels == 3:
+        return upscale.upscale_with_model(
+            request.upscale_model,
+            image,
+            device=device,
+            output_size=(target_w, target_h),
+            **({} if request.upscale_degrid else {"degrid": False}),
+        )
+    return image_ops.resize_bhwc(image, "lanczos", target_w, target_h)

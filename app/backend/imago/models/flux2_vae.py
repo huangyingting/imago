@@ -83,3 +83,36 @@ def _read_flux2_vae(path: Path, device: str) -> Any:
                 converted[key] = converted[key].squeeze(-1).squeeze(-1)
     vae.load_state_dict(converted, strict=True)
     return vae.to(device=device, dtype=torch.float32).eval().requires_grad_(False)
+
+
+#: Peak decode activation bytes per output pixel, for the one-pass check.
+DECODE_BYTES_PER_PIXEL = 4352
+
+
+def decode_flux2(vae: Any, latents: torch.Tensor, *, device: str, label: str, degrid: bool = True) -> torch.Tensor:
+    """Decode ``(B, 32, h, w)`` FLUX.2 VAE latents to BHWC ``[0, 1]`` CPU
+    pixels, one item at a time, in one pass when it fits and otherwise tiled;
+    ``degrid`` removes the VAE's 2px lattice where it is measurable."""
+    from .vae import decode_tiled, decode_within_memory, diffusers_tiling_suspended, suppress_vae_nyquist_grid
+
+    def decode(latent: torch.Tensor) -> torch.Tensor:
+        if latent.is_cuda:
+            latent = latent.contiguous(memory_format=torch.channels_last)
+        return vae.decode(latent, return_dict=False)[0]
+
+    images = []
+    with diffusers_tiling_suspended(vae):
+        for item in latents.split(1):
+            pixels = decode_within_memory(
+                item,
+                untiled=decode,
+                tiled=lambda latent: decode_tiled(decode, latent, scale=8),
+                bytes_needed=item.shape[-2] * item.shape[-1] * 8 * 8 * DECODE_BYTES_PER_PIXEL,
+                device=device,
+                label=label,
+            )
+            pixels = (pixels.float().clamp(-1.0, 1.0) + 1.0) / 2.0
+            if degrid:
+                pixels = suppress_vae_nyquist_grid(pixels)
+            images.append(pixels.movedim(1, -1).cpu())
+    return torch.cat(images)

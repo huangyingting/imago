@@ -31,8 +31,9 @@ baselines.
 ## 2. Backend & compiler practices (`accel.py`)
 
 ### 2.1 Zero-cost global CUDA flags (`accel.tune_backends()`)
-- Keep `torch.backends.cudnn.benchmark = False`: the same seed must render the
-  same image after a restart (see the rejected benchmark search below).
+- Keep `torch.backends.cudnn.benchmark = False` and one Inductor compile
+  thread: the same seed must render the same image after a restart (see the
+  rejected parallel compile and benchmark search below).
 - Enable `torch.backends.cuda.matmul.allow_tf32 = True` and
   `torch.backends.cudnn.allow_tf32 = True` to accelerate FP32 projections and
   embeddings on Ampere/Hopper without changing BF16/FP16 paths.
@@ -245,6 +246,7 @@ baselines.
 | **MOSS Batched CFG (`batch=2` + `attn_mask`)** | `425 ms → 635 ms` (**0.67× slower**) + `12.6%` numerical drift | Passing a boolean `attn_mask` to pad unequal positive/negative text lengths forces SDPA off the fast unmasked FlashAttention kernel. Two unmasked `batch=1` calls are strictly faster and exact. |
 | **Two-pass MOSS 4 MP base sampling** | Softer detail, slower than 2 MP + SeedVR2 | Coarse-to-fine latent upscaling blurs fine skin pores and fabrics compared to 2.0 MP native + `SeedVR2 + Blend`. |
 | **8-step MOSS DMD at `strength=1.0`** | Fast (~3 s) but blurry and flat | Full distillation strength discards fine textures; semi-distilled `12 steps @ 0.50` retains sharp realism. |
+| **Parallel Inductor compile workers (`compile_threads` 32)** | Faster cold compiles (first MOSS render `26.8 s` vs `37.4 s`, Krea and Ideogram within `1 s`), same steady state | The same seed rendered differently from process to process once several models shared a run (max `4/255` on a refine, amplified up to `0.6` by later stages); `accel.compile_module` pins one compile thread, which made every Krea 2, Qwen-Image and Z-Image case of the 117-case matrix bit-identical across processes. The compile cache persists across restarts, so only a new release or new shapes pay the slower compile. |
 | **`cudnn.benchmark = True`** | No measurable gain on H100 (base renders of all five model families and SeedVR2 + blend within ±0.5%), but Ideogram 4.6 renders of one seed differed across processes (mean 0.002, max 0.57) | The search times convolution algorithms per process and may pick different ones each start; compiled sampling amplifies the numeric difference. With the heuristic choice, renders are bit-identical across processes. |
 | **SM80 `int8_attention` on H100 (SM90)** | Slower than native BF16 SDPA | Tuned specifically for Ampere/Ada; Hopper cuDNN WGMMA BF16 SDPA wins in both latency and precision. |
 | **Whole-block `torch.compile` of the SeedVR2 DiT** | >30 min of CPU-side retracing with the GPU idle; never finished | Blocks call the RoPE `lru_cache` (`get_axial_freqs`) and mutate a Python `Cache`, so Dynamo retraces endlessly. Compiling only the tensor submodules (`mlp`, norms) works but saves just `0.11 s` (`0.5%`) for ~`4 s` of cold compile — not worth it. |
@@ -298,10 +300,7 @@ busy `97%` of the time between jobs. Kernel-level tuning is close to
 exhausted, so the remaining levers change precision or work and need a visual
 quality review:
 
-1. **SeedVR2 FP8 DiT weights** (`seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16`):
-   halves DiT VRAM (`16.5 → 8.5 GB`), which matters most on A100s, and may
-   shorten the `2.5 s` DiT pass with native FP8 on H100.
-2. **Native pre-quantized FP8/INT8 loading for Qwen-Image-2.1:** Eliminates
+1. **Native pre-quantized FP8/INT8 loading for Qwen-Image-2.1:** Eliminates
    load-time dynamic quantization overhead and halves DiT VRAM.
 
 Asynchronous output encoding/saving is already in place (`OutputWriter`

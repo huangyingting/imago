@@ -142,7 +142,8 @@ describe("MOSS generation settings", () => {
       workflow: "explore",
     }, "en-US", { backend: moss });
     expect(result.payload).toBeNull();
-    expect(result.errors).toHaveProperty("anatomyReview");
+    // Anatomy review is a shared review stage every model offers.
+    expect(result.errors).not.toHaveProperty("anatomyReview");
     expect(result.errors).toHaveProperty("decodeVae");
     expect(result.errors).toHaveProperty("dimensions");
     expect(result.errors).toHaveProperty("workflow");
@@ -628,6 +629,25 @@ describe("validateGenerationForm", () => {
       variant: "fidelity",
       strength: 0.85,
     });
+
+    // Variants come from the model's declared structure mode.
+    const undeclared = validateGenerationForm(
+      {
+        ...COMPLETE_FORM,
+        model: KREA2_MODEL,
+        decodeVae: "",
+        prompt: "A paper city in this composition",
+        structureControlMode: "turbo",
+        structureControlStrength: "0.85",
+      },
+      "en-US",
+      {
+        backend: backendFor(KREA2_MODEL),
+        structureControlAvailable: true,
+        structureControlReference: reference,
+      },
+    );
+    expect(undeclared.errors.structureControl).toBe("Choose a structure control mode this model offers.");
   });
 
   it.each([
@@ -1798,7 +1818,7 @@ describe("validateGenerationSettings", () => {
     });
   });
 
-  it("submits independent vae_degrid and seedvr2.degrid toggles and omits vae_degrid for MOSS", () => {
+  it("submits independent vae_degrid and seedvr2.degrid toggles for every model that declares them", () => {
     const kreaResult = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "A quiet studio portrait",
@@ -1825,7 +1845,8 @@ describe("validateGenerationSettings", () => {
       seedvr2Degrid: false,
     }, "en-US", { backend: backendFor(MOSS_MODEL) });
     expect(mossResult.errors).toEqual({});
-    expect(mossResult.payload?.params).not.toHaveProperty("vae_degrid");
+    // MOSS decodes with the same FLUX.2 VAE as Ideogram and declares the toggle.
+    expect(mossResult.payload?.params?.vae_degrid).toBe(false);
     expect(mossResult.payload?.enhancement?.seedvr2.degrid).toBe(false);
   });
 

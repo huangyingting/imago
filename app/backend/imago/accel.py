@@ -143,6 +143,11 @@ def compile_module(module: M, **kwargs) -> M:
     """``torch.compile`` ``module``, falling back to eager on compile-time or lazy execution errors."""
     if _compile_disabled() or not torch.cuda.is_available():
         return module
+    import torch._inductor.config as inductor_config
+
+    # With Inductor's parallel compile workers, one seed rendered slightly
+    # differently from process to process; one thread makes it bit-identical.
+    inductor_config.compile_threads = 1
     try:
         compiled = torch.compile(module, **kwargs)
     except Exception as exc:  # pragma: no cover - depends on the local toolchain

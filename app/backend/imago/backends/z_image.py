@@ -15,7 +15,7 @@ import torch
 from PIL import Image
 from torch import Tensor
 
-from .. import accel, image_ops, loaders, performance, upscale
+from .. import accel, loaders, performance, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
@@ -24,7 +24,7 @@ from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from ..residency import MemoryReservation
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
-from .refine_tiling import refine_tiled
+from .refine_tiling import refine_tiled, scale_for_redraw
 from .z_image_contract import DESCRIPTOR
 from .render_planning import CompiledRender
 
@@ -463,10 +463,13 @@ class ZImageRuntime(ComponentRuntime):
         batch_size: int = 1,
     ) -> Tensor:
         pipe = self._t2i_pipeline()
-        generators = [
-            torch.Generator(device=self.models.device).manual_seed((seed + idx) % (1 << 64))
-            for idx in range(batch_size)
-        ]
+        # Seeded CPU noise, as every backend draws it: a seed renders the same
+        # image on any device, and each batch item equals its own seed alone.
+        latent_scale = pipe.vae_scale_factor * 2
+        noise = sampling.seeded_noise(
+            (batch_size, pipe.transformer.in_channels, 2 * (height // latent_scale), 2 * (width // latent_scale)),
+            seed,
+        ).to(self.models.device)
         out = pipe(
             prompt_embeds=prompt_embeds,
             height=height,
@@ -474,7 +477,7 @@ class ZImageRuntime(ComponentRuntime):
             num_inference_steps=steps,
             guidance_scale=0.0,
             num_images_per_prompt=batch_size,
-            generator=generators[0] if batch_size == 1 else generators,
+            latents=noise,
             output_type="latent",
         ).images
         return self.decode_latents(out)
@@ -512,6 +515,7 @@ class ZImageRuntime(ComponentRuntime):
         steps: int,
         denoise: float,
         seed: int,
+        traversal: str = "linear",
     ) -> Tensor:
         strength = max(0.0, min(1.0, float(denoise)))
         if strength <= 0.0:
@@ -534,7 +538,7 @@ class ZImageRuntime(ComponentRuntime):
             ).images
             return _output_to_bhwc(out, device=self.models.device)
 
-        return refine_tiled(image, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device)
+        return refine_tiled(image, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device, traversal=traversal)
 
     def _forget_prompts(self) -> None:
         self._prompt_cache.clear()
@@ -671,23 +675,8 @@ class ZImageBackend:
         )
 
     def redraw(self, runtime: ZImageRuntime, request: RedrawRequest) -> Tensor:
-        image = request.image
         params = request.params
-        _, src_h, src_w, _ = image.shape
-        target_w = max(16, int(round((src_w * float(params.upscale_by)) / 16.0)) * 16)
-        target_h = max(16, int(round((src_h * float(params.upscale_by)) / 16.0)) * 16)
-        prepared = image
-        if target_w != src_w or target_h != src_h:
-            if request.upscale_model is not None:
-                prepared = upscale.upscale_with_model(
-                    request.upscale_model,
-                    prepared,
-                    device=runtime.models.device,
-                    output_size=(target_w, target_h),
-                    **({} if request.upscale_degrid else {"degrid": False}),
-                )
-            else:
-                prepared = image_ops.resize_bhwc(prepared, "lanczos", target_w, target_h)
+        prepared = scale_for_redraw(request, DESCRIPTOR.refine_tiling.multiple, runtime.models.device)
         prompt_embeds = (
             request.conditioning
             if isinstance(request.conditioning, list)
@@ -702,6 +691,7 @@ class ZImageBackend:
             steps=params.steps,
             denoise=params.denoise,
             seed=params.seed,
+            traversal=params.order,
         )
 
     def release(self) -> None:

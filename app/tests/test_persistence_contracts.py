@@ -3,7 +3,7 @@ from imago import jobs, recipes
 
 def test_storage_versions_stay_stable():
     assert jobs.SubmittedJobQueue._SCHEMA_VERSION == 2
-    assert jobs.JOB_REQUEST_SCHEMA_VERSION == 19
+    assert jobs.JOB_REQUEST_SCHEMA_VERSION == 20
     assert recipes.RECIPE_STORE_VERSION == 2
 
 

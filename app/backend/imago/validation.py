@@ -481,8 +481,6 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
     if cfg.run_tiled_redraw:
         _integer(cfg.tiled_redraw_steps, "tiled-redraw-steps")
         _integer(cfg.tiled_redraw_seed, "tiled-redraw-seed")
-        _integer(cfg.tiled_redraw_mask_blur, "tiled redraw mask blur")
-        _integer(cfg.tiled_redraw_tile_padding, "tiled redraw tile padding")
         _number(cfg.tiled_redraw_upscale_by, "tiled-redraw-upscale-by")
         _number(cfg.tiled_redraw_denoise, "tiled-redraw-denoise")
         _number(cfg.tiled_redraw_cfg, "tiled redraw cfg")
@@ -520,10 +518,6 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
             raise ValueError("tiled-redraw-denoise must be between 0 and 1")
         if not 0 <= cfg.tiled_redraw_seed <= (1 << 64) - 1:
             raise ValueError("tiled-redraw-seed must be an unsigned 64-bit integer")
-        if cfg.tiled_redraw_mask_blur < 0:
-            raise ValueError("tiled redraw mask blur must be non-negative")
-        if cfg.tiled_redraw_tile_padding < 0:
-            raise ValueError("tiled redraw tile padding must be non-negative")
     if cfg.run_model_upscale:
         _string(cfg.model_upscale_name, "model-upscale-model")
         _integer(cfg.model_upscale_resolution, "model-upscale-resolution")

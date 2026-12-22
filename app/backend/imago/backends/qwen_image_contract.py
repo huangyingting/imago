@@ -72,7 +72,7 @@ DESCRIPTOR = BackendDescriptor(
         max_dimension=4_096,
         max_pixels=16_777_216,
     ),
-    backend_params=("model", "vae_degrid", "steps", "seed", "cfg", "sampler", "scheduler"),
+    backend_params=("vae_degrid",),
     samplers=("euler", "er_sde", "res_multistep"),
     schedulers=("simple", "beta", "normal"),
     default_sampler="euler",

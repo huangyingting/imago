@@ -235,6 +235,8 @@ def gated_workflow(monkeypatch):
             "_cached_pipeline",
             lambda _cfg, _plan=None: pipeline,
         )
+        # The review runs on the registered vision-language runtime.
+        monkeypatch.setattr(workflow, "_conditioning_pipeline", lambda _cfg: pipeline)
         cfg = workflow.WorkflowConfig(
             prompt="A portrait.",
             seed=1234,
@@ -392,6 +394,7 @@ def test_workflow_reports_the_retry_in_its_progress_messages(monkeypatch):
         "_cached_pipeline",
         lambda _cfg, _plan=None: pipeline,
     )
+    monkeypatch.setattr(workflow, "_conditioning_pipeline", lambda _cfg: pipeline)
 
     workflow.run_workflow(
         workflow.WorkflowConfig(

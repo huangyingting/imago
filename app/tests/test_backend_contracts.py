@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import types
 from pathlib import Path
 import pytest
 
@@ -323,6 +324,7 @@ def test_z_image_redraw_encodes_text_prompt_for_foreign_conditioning():
     class Runtime:
         def __init__(self):
             self.prompts = []
+            self.models = types.SimpleNamespace(device="cpu")
 
         def encode_prompt(self, prompt):
             self.prompts.append(prompt)

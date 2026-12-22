@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "imago.generation"
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 PNG_KEY = "imago"
 
 
@@ -353,9 +353,6 @@ def _stage_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
             "denoise": cfg.tiled_redraw_denoise,
             "upscale_by": cfg.tiled_redraw_upscale_by,
             "traversal": cfg.tiled_redraw_traversal,
-            "mask_blur": cfg.tiled_redraw_mask_blur,
-            "tile_padding": cfg.tiled_redraw_tile_padding,
-            "force_uniform_tiles": cfg.tiled_redraw_force_uniform_tiles,
         },
         "color_match": {
             "enabled": cfg.run_color_match,
