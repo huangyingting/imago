@@ -298,6 +298,14 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert "reconcile-interval" not in generated
     assert "# prompt-count = 0" in file.read_text()
     assert "# reconcile-interval = 300" in file.read_text()
+    # Example overrides show the default model's own sampling preset.
+    from imago.backends.registry import descriptor_for
+    from imago.bundles import default_bundle
+
+    bundle = default_bundle()
+    preset = descriptor_for(bundle.backend).sampling_preset(bundle.model)
+    assert f"# steps = {preset['steps']}\n" in file.read_text()
+    assert f'# sampler = "{preset["sampler"]}"\n' in file.read_text()
     assert "# theme = " in file.read_text()
     assert "# sources = " in file.read_text()
     assert "source-ignore" not in file.read_text()
