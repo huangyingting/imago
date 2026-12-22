@@ -502,6 +502,8 @@ class BackendDescriptor:
         unknown_features = set(self.features) - FEATURES
         if unknown_features:
             raise ValueError(f"unknown backend features: {sorted(unknown_features)}")
+        if not self.samplers or not self.schedulers:
+            raise ValueError(f"backend {self.backend_id!r} must declare its samplers and schedulers")
         for sampler, scheduler in (
             *((preset.sampler, preset.scheduler) for preset in self.sampling_presets),
             *self.robustness_pairs,
@@ -574,9 +576,9 @@ class BackendDescriptor:
         }
 
     def accepts_sampling(self, sampler: str, scheduler: str) -> bool:
-        return (not self.samplers or sampler in self.samplers) and (
-            not self.schedulers or scheduler in self.schedulers
-        )
+        """Whether the backend samples with ``sampler`` and ``scheduler``.
+        The descriptor's lists are the only source of what a model takes."""
+        return sampler in self.samplers and scheduler in self.schedulers
 
     def as_json(self) -> dict[str, Any]:
         return {

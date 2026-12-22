@@ -22,7 +22,6 @@ from . import (
     image_output,
     loaders,
     resolution,
-    sampling,
     tonal_balance,
     visual_relay,
 )
@@ -394,12 +393,9 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
             )
 
 
-def _validate_sampling_and_edit(cfg: WorkflowConfig, descriptor: BackendDescriptor) -> None:
-    """Sampler, seed variance, prompt adherence, and identity edit settings."""
-    if cfg.sampler_name not in sampling.SAMPLERS:
-        raise ValueError(f"unsupported sampler {cfg.sampler_name!r}")
-    if cfg.scheduler not in descriptor.schedulers:
-        raise ValueError(f"unsupported scheduler {cfg.scheduler!r}")
+def _validate_sampling_and_edit(cfg: WorkflowConfig) -> None:
+    """Seed variance, prompt adherence, and identity edit settings (the
+    sampler and scheduler are the backend's, checked when planning)."""
     if not 0 <= cfg.seed_variance_strength <= 100:
         raise ValueError("seed-variance-strength must be between 0 and 100")
     if not 0 < cfg.seed_variance_percent <= 100:
@@ -604,7 +600,7 @@ def validate_settings(cfg: WorkflowConfig) -> None:
     descriptor = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name))
     _validate_backend_inputs(cfg, descriptor)
     _validate_runtime_settings(cfg)
-    _validate_sampling_and_edit(cfg, descriptor)
+    _validate_sampling_and_edit(cfg)
     _validate_visual_guidance(cfg)
     _validate_canvas_and_loras(cfg)
     _validate_enhancements(cfg)

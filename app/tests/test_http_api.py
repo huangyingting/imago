@@ -3086,7 +3086,7 @@ def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
             headers={"Content-Type": "application/json"},
         )
         assert code == HTTPStatus.BAD_REQUEST
-        assert "unsupported sampler" in json.loads(body)["error"]["message"]
+        assert "sampler must be one of" in json.loads(body)["error"]["message"]
 
         invalid = _recipe_payload("Duplicate triggers")
         invalid["params"]["loras"][0]["triggers"] = ["grain", " grain "]

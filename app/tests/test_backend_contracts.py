@@ -22,6 +22,7 @@ from imago.backends.qwen_image import QwenImageRuntime
 from imago.backends.registry import get_backend, registered_backends
 from imago.backends.z_image import ZImageModels, ZImageRuntime
 from imago.components import ComponentRuntime
+from imago.sampling import SAMPLERS, SCHEDULERS
 from imago.models.text_encoder import Qwen3VLTextEncoder
 
 
@@ -261,6 +262,7 @@ def test_capability_revision_resolves_for_backend_fallback(monkeypatch):
             guidance_modes=("none",),
             latent_channels=16,
             latent_downsample=8,
+            samplers=tuple(SAMPLERS), schedulers=tuple(SCHEDULERS),
             capabilities=(
                 contract,
                 planning.CapabilityContract("guidance.none", 1, "guidance", "No CFG"),

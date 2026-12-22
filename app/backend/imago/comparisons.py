@@ -14,7 +14,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import asset_checks, sampling
+from . import asset_checks
+from .backends.registry import known_samplers, known_schedulers
 from .evaluations import (
     COMPARISON_TEMPLATE_PROFILE_IDS,
     EVALUATION_CATALOG_VERSION,
@@ -360,8 +361,8 @@ def _model_sampling_options(model_root: str, model: str) -> dict[str, Any]:
     return {
         # What the model renders with when the comparison does not override it.
         "default": {key: preset[key] for key in ("sampler", "scheduler", "steps")},
-        "samplers": list(descriptor.samplers or sorted(sampling.SAMPLERS)),
-        "schedulers": list(descriptor.schedulers or sorted(sampling.SCHEDULERS)),
+        "samplers": list(descriptor.samplers),
+        "schedulers": list(descriptor.schedulers),
         "presets": [preset.as_json() for preset in descriptor.sampling_presets],
         "robustness": bool(descriptor.robustness_pairs),
     }
@@ -936,9 +937,11 @@ def _resolve_comparison_sampling(kind: Any, sweep_target: Any, value: Any) -> tu
     scheduler = value.get("scheduler", sampling_contract.get("scheduler"))
     if (sampler is None) != (scheduler is None):
         raise InvalidComparisonRequest("a sampling override names both a sampler and a scheduler")
-    if sampler is not None and sampler not in sampling.SAMPLERS:
+    # The override applies to each compared model that takes it, so it must
+    # name a sampler and scheduler some model takes.
+    if sampler is not None and sampler not in known_samplers():
         raise InvalidComparisonRequest(f"unsupported sampler {sampler!r}")
-    if scheduler is not None and scheduler not in sampling.SCHEDULERS:
+    if scheduler is not None and scheduler not in known_schedulers():
         raise InvalidComparisonRequest(f"unsupported scheduler {scheduler!r}")
     width = value.get("width", 1024)
     height = value.get("height", 1024)

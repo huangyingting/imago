@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import sampling as sampling_options
+from .backends.registry import known_samplers, known_schedulers
 from .jobs import MAX_JOB_STEPS
 
 
@@ -4991,7 +4991,7 @@ def _contract(
     sampler = contract_sampling.get("sampler")
     if "sampler" in contract_sampling and (
         not isinstance(sampler, str)
-        or sampler not in sampling_options.SAMPLERS
+        or sampler not in known_samplers()
     ):
         raise InvalidEvaluationContract(
             f"{field}.sampling.sampler is not supported"
@@ -4999,7 +4999,7 @@ def _contract(
     scheduler = contract_sampling.get("scheduler")
     if "scheduler" in contract_sampling and (
         not isinstance(scheduler, str)
-        or scheduler not in sampling_options.SCHEDULERS
+        or scheduler not in known_schedulers()
     ):
         raise InvalidEvaluationContract(
             f"{field}.sampling.scheduler is not supported"

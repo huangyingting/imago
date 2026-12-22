@@ -610,12 +610,12 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
             f"{name} cannot use separate decode VAE {cfg.decode_vae_name!r}: "
             "it does not decode this model's latents"
         )
-    if descriptor.samplers and cfg.sampler_name not in descriptor.samplers:
+    if cfg.sampler_name not in descriptor.samplers:
         raise ValueError(
             f"{name} sampler must be one of: {', '.join(descriptor.samplers)} "
             f"(got {cfg.sampler_name!r})"
         )
-    if descriptor.schedulers and cfg.scheduler not in descriptor.schedulers:
+    if cfg.scheduler not in descriptor.schedulers:
         raise ValueError(
             f"{name} scheduler must be one of: {', '.join(descriptor.schedulers)} "
             f"(got {cfg.scheduler!r})"
