@@ -667,14 +667,15 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             embedding = model.embed_tokens
             embedding_scale = text_scales.get("embed_tokens.weight")
             if embedding.weight.dtype in FLOAT8_DTYPES:
-                linear_type = (
-                    NativeFP8Linear if backend == "native" else MarlinFP8Linear
-                )
-                self.lm_head = linear_type.from_weight(
-                    embedding.weight,
-                    dtype,
-                    weight_scale=embedding_scale,
-                )
+                if getattr(self.config.text_config, "tie_word_embeddings", True):
+                    linear_type = (
+                        NativeFP8Linear if backend == "native" else MarlinFP8Linear
+                    )
+                    self.lm_head = linear_type.from_weight(
+                        embedding.weight,
+                        dtype,
+                        weight_scale=embedding_scale,
+                    )
                 model.embed_tokens = ScaledFP8Embedding(
                     embedding.weight,
                     embedding_scale,

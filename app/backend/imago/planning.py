@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Protocol
 
 from .backends.render_planning import (
@@ -761,7 +762,13 @@ def guidance_capability_id(mode: str) -> str:
 
 
 def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str) -> FoundationPlan:
-    from .bundles import bundle_id_for_model, declared_bundle, template_bundle
+    from .bundles import (
+        _default_local_components,
+        bundle_id_for_model,
+        declared_bundle,
+        template_bundle,
+    )
+    from .loaders import normalize_model_root
 
     bundle_id = getattr(cfg, "bundle_id", None)
     model = cfg.dit_model_name
@@ -784,6 +791,15 @@ def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str
             text_encoder = names.get("text_encoder", text_encoder)
             vae = names.get("vae", vae)
             decode_vae = cfg.decode_vae_name or names.get("decode_vae", vae)
+        else:
+            model_root_str = getattr(cfg, "model_root", None)
+            root = Path(normalize_model_root(model_root_str)) if model_root_str else None
+            defaults = _default_local_components(backend_id, root)
+            if defaults:
+                names = {component.role: component.name for component in defaults}
+                text_encoder = names.get("text_encoder", text_encoder)
+                vae = names.get("vae", vae)
+                decode_vae = cfg.decode_vae_name or names.get("decode_vae", vae)
     return FoundationPlan(
         model=model,
         text_encoder=text_encoder,

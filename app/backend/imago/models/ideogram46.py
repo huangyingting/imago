@@ -422,6 +422,11 @@ class Ideogram46Transformer(nn.Module):
             h = layer(h, adaln_input, cos, sin, attn_mask=attn_mask)
         return h
 
+    def _compute_dtype_and_device(self) -> tuple[torch.dtype, torch.device]:
+        """Return compute dtype and device from an unquantized embedding parameter."""
+        ref = self.embed_image_indicator.weight
+        return ref.dtype, ref.device
+
     def project_conditioning(
         self,
         llm_features: torch.Tensor,
@@ -433,8 +438,7 @@ class Ideogram46Transformer(nn.Module):
         - text tokens: ``llm_cond_proj(llm_cond_norm(llm)) + img_ind[0] + ref_ind[0]``
         - ref tokens:  ``ref_latent_proj(ref) + img_ind[0] + ref_ind[1]``
         """
-        dtype = self.input_proj.weight.dtype
-        device = self.input_proj.weight.device
+        dtype, device = self._compute_dtype_and_device()
         img_ind_0 = self.embed_image_indicator.weight[0]
         ref_ind_0 = self.reference_latent_indicator.weight[0]
         ref_ind_1 = self.reference_latent_indicator.weight[1]
@@ -465,7 +469,7 @@ class Ideogram46Transformer(nn.Module):
         Returns velocity prediction for the ``N_img`` output image tokens only:
         shape ``(B, N_img, in_channels)``.
         """
-        dtype = self.input_proj.weight.dtype
+        dtype, _ = self._compute_dtype_and_device()
         img_ind_1 = self.embed_image_indicator.weight[1]
         ref_ind_0 = self.reference_latent_indicator.weight[0]
 
@@ -492,7 +496,7 @@ class Ideogram46Transformer(nn.Module):
         indicator: torch.Tensor,
     ) -> torch.Tensor:
         """Full-sequence forward returning ``(B, L, in_channels)``."""
-        dtype = self.input_proj.weight.dtype
+        dtype, _ = self._compute_dtype_and_device()
         is_img = indicator == OUTPUT_IMAGE_INDICATOR
         is_ref = indicator == INPUT_IMAGE_LATENT_INDICATOR
         is_llm = indicator == LLM_TOKEN_INDICATOR
@@ -532,8 +536,7 @@ class Ideogram46Transformer(nn.Module):
         return self.final_layer(h, adaln_input)
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
-        device = self.input_proj.weight.device
-        dtype = self.input_proj.weight.dtype
+        dtype, device = self._compute_dtype_and_device()
         if int8_turbo and not self._prequantized_int8:
             from ..int8 import device_supports_int8, quantize_blocks_to_int8_convrot
 
@@ -812,6 +815,7 @@ def load_ideogram46_transformer(
     config = detect_ideogram46_config(prepared, config_json)
     with torch.device("meta"):
         model = Ideogram46Transformer(config)
+    model.requires_grad_(False)
     missing, unexpected = model.load_state_dict(prepared, strict=False, assign=True)
     if missing or unexpected:
         raise RuntimeError(
@@ -1051,6 +1055,8 @@ def compute_schedule_steps(
     ts[0] = 1.0
     # In Ideogram 4.6: u=1 -> t≈0 (noise), u=0 -> t=1 (clean).
     # Full loop runs i = num_steps - 1 down to 0: t_curr = ts[i + 1], t_next = ts[i].
+    if float(denoise) <= 0.0:
+        return [], 1.0
     if denoise >= 1.0:
         start_idx = num_steps
     else:
