@@ -6,7 +6,7 @@ import math
 import threading
 from collections.abc import Callable, Hashable, Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from numbers import Real
 from pathlib import Path
 
@@ -21,8 +21,95 @@ from ..models.vae import WanVAE
 from ..prompting import EXPANSION_SYSTEM_PROMPT
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .base import RefineSettings
-from .krea2_contract import DESCRIPTOR, bundled_asset
+from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_TEMPLATE, bundled_asset
 from ..lru import LruCache, tensor_version
+
+if TYPE_CHECKING:
+    # Imported where used: the encoder module loads transformers.
+    from ..models.text_encoder import Qwen3VLTextEncoder
+
+#: Pixel budget of each style image the vision tower reads.
+STYLE_REFERENCE_VLM_PIXELS = 384 * 384
+
+
+def edit_template(image_count: int, system_prompt: str = "") -> str:
+    """Identity Edit's chat template: the reference images, then the prompt."""
+    from ..models.text_encoder import IMAGE_SLOT
+
+    if image_count < 1:
+        raise ValueError("grounded edit conditioning requires at least one image")
+    system = system_prompt.strip() or IDENTITY_EDIT_SYSTEM_PROMPT
+    vision = IMAGE_SLOT * image_count
+    return (
+        f"<|im_start|>system\n{system}<|im_end|>\n"
+        f"<|im_start|>user\n{vision}"
+        "{}<|im_end|>\n<|im_start|>assistant\n"
+    )
+
+
+def style_reference_template(image_count: int) -> str:
+    """The Ostris style-reference prompt inside Krea 2's chat template."""
+    from ..models.text_encoder import IMAGE_SLOT
+
+    if not 1 <= image_count <= 2:
+        raise ValueError("style reference requires one or two images")
+    vision = "".join(
+        f"Picture {index}: {IMAGE_SLOT}"
+        for index in range(1, image_count + 1)
+    )
+    return PROMPT_TEMPLATE.format(vision + "{}")
+
+
+def encode_grounded(
+    encoder: Qwen3VLTextEncoder,
+    prompt: str,
+    references: list[Tensor],
+    grounding_px: int = 768,
+    system_prompt: str = "",
+    *,
+    weighted: bool = False,
+    reference_keys: tuple[str, ...] | None = None,
+) -> Tensor:
+    """Identity Edit conditioning: ``prompt`` grounded on one or two
+    references (``weighted`` reads ``(concept:weight)`` negatives), or plain
+    text conditioning without any."""
+    if not references:
+        if weighted:
+            return encoder.encode_weighted(prompt, PROMPT_TEMPLATE)
+        return encoder.encode(prompt, PROMPT_TEMPLATE)
+    if len(references) > 2:
+        raise ValueError("identity edit supports at most two reference images")
+    encode = encoder.encode_grounded_weighted if weighted else encoder.encode_grounded
+    return encode(
+        prompt,
+        references,
+        edit_template(len(references), system_prompt),
+        grounding_px,
+        reference_keys=reference_keys,
+    )
+
+
+def encode_style_references(
+    encoder: Qwen3VLTextEncoder,
+    prompt: str,
+    references: list[Tensor],
+    *,
+    reference_keys: tuple[str, ...] | None = None,
+) -> Tensor:
+    """``prompt`` and its style references, as Ostris style LoRAs read them."""
+    if not 1 <= len(references) <= 2:
+        raise ValueError("style reference requires one or two images")
+    fitted = [
+        image_ops.fit_area_pixels(image, STYLE_REFERENCE_VLM_PIXELS)
+        for image in references
+    ]
+    return encoder.encode_grounded(
+        prompt,
+        fitted,
+        style_reference_template(len(fitted)),
+        0,
+        reference_keys=reference_keys,
+    )
 
 
 @dataclass(frozen=True)
@@ -263,7 +350,7 @@ class Krea2Pipeline(ComponentRuntime):
                 if version is not None and tensor_version(conditioning) == version:
                     return conditioning
                 self._cache("prompts").pop(prompt)
-        conditioning = self.text_encoder.encode(prompt)
+        conditioning = self.text_encoder.encode(prompt, PROMPT_TEMPLATE)
         with self._sampler_cache_lock:
             self._cache("prompts").put(prompt, (tensor_version(conditioning), conditioning))
         return conditioning
@@ -271,7 +358,7 @@ class Krea2Pipeline(ComponentRuntime):
     def encode_negative(self, prompt: str) -> Tensor:
         """Encode CFG negative text with ``(concept:weight)`` syntax."""
         return self._cache("weighted_prompts").get_or_compute(
-            prompt, lambda: self.text_encoder.encode_weighted(prompt),
+            prompt, lambda: self.text_encoder.encode_weighted(prompt, PROMPT_TEMPLATE),
         )
 
     def _remembered(self, cache: str, key: Hashable, stable: bool, compute: Callable[[], Any]) -> Any:
@@ -302,7 +389,8 @@ class Krea2Pipeline(ComponentRuntime):
             system_prompt,
             reference_keys,
         )
-        return self._remembered("grounded", cache_key, reference_keys is not None, lambda: self.text_encoder.encode_grounded(
+        return self._remembered("grounded", cache_key, reference_keys is not None, lambda: encode_grounded(
+            self.text_encoder,
             prompt,
             references,
             grounding_px,
@@ -327,11 +415,13 @@ class Krea2Pipeline(ComponentRuntime):
             system_prompt,
             reference_keys,
         )
-        return self._remembered("grounded", cache_key, reference_keys is not None, lambda: self.text_encoder.encode_grounded_weighted(
+        return self._remembered("grounded", cache_key, reference_keys is not None, lambda: encode_grounded(
+            self.text_encoder,
             prompt,
             references,
             grounding_px,
             system_prompt,
+            weighted=True,
             reference_keys=reference_keys,
         ))
 
@@ -348,7 +438,8 @@ class Krea2Pipeline(ComponentRuntime):
             prompt,
             reference_keys,
         )
-        return self._remembered("grounded", cache_key, reference_keys is not None, lambda: self.text_encoder.encode_style_references(
+        return self._remembered("grounded", cache_key, reference_keys is not None, lambda: encode_style_references(
+            self.text_encoder,
             prompt,
             references,
             reference_keys=reference_keys,

@@ -37,10 +37,11 @@ LLM_TOKEN_INDICATOR = 3
 INPUT_IMAGE_LATENT_INDICATOR = 5
 IMAGE_POSITION_OFFSET = 65536
 
-# Qwen3-VL-8B decoder layers tapped for text conditioning (13 x 4096 = 53248).
+#: Qwen3-VL-8B decoder layers tapped for text conditioning (13 x 4096 = 53248).
 QWEN3_VL_ACTIVATION_LAYERS: tuple[int, ...] = (
     0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 35,
 )
+#: Longest prompt, chat markers included, in Qwen3-VL tokens.
 IDEOGRAM46_MAX_TEXT_TOKENS = 2048
 
 DEFAULT_MU = 1.25

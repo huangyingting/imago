@@ -3,11 +3,11 @@ import torch
 
 from imago.backends import krea2_edit as edit
 from imago.models.dit import Krea2Config, SingleStreamDiT
+from imago.backends.krea2_contract import IDENTITY_EDIT_SYSTEM_PROMPT
+from imago.backends.krea2_pipeline import edit_template
 from imago.models.text_encoder import (
     IMAGE_PAD,
-    IDENTITY_EDIT_SYSTEM_PROMPT,
     image_analysis_template,
-    krea2_edit_template,
     multimodal_position_ids,
     prepare_grounding_image,
 )
@@ -70,7 +70,7 @@ def test_grounding_preparation_caps_and_patchifies_image():
 
 
 def test_grounded_template_repeats_reference_slots():
-    template = krea2_edit_template(2, "Inspect both references.")
+    template = edit_template(2, "Inspect both references.")
 
     assert template.count(IMAGE_PAD) == 2
     assert "Inspect both references." in template
@@ -80,7 +80,7 @@ def test_grounded_template_repeats_reference_slots():
 
 
 def test_grounded_template_defaults_to_face_identity_system_prompt():
-    template = krea2_edit_template(1)
+    template = edit_template(1)
 
     assert IDENTITY_EDIT_SYSTEM_PROMPT in template
     assert "stable facial identity features" in template

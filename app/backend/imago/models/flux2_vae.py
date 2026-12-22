@@ -14,6 +14,17 @@ from ..components import Component
 #: Loader name of the shared FLUX.2 VAE (see ``imago.components``).
 FLUX2_VAE_LOADER = "flux2-vae"
 
+# What a backend that decodes FLUX.2 latents declares about them. The VAE's
+# 32 channels at 1/8 scale reach the DiTs 2x2-patched: 128 channels at 1/16.
+FLUX2_LATENT_CHANNELS = 128
+FLUX2_LATENT_DOWNSAMPLE = 16
+FLUX2_LATENT_ARCH = "flux2_32ch"
+#: File-name prefixes of the VAE assets that decode these latents.
+FLUX2_VAE_PREFIXES = ("flux2-vae",)
+#: Working memory per output pixel of the decode: an untiled FP32 decode took
+#: 4,102 B/px on an H100 (16 GiB at 2048x2048; issue #220).
+FLUX2_DECODE_PER_PIXEL = 4352
+
 
 def flux2_vae_component(owner: str, path: Path, device: str) -> Component:
     """The FLUX.2 VAE component: every backend that declares it through here

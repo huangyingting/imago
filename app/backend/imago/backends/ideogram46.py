@@ -24,7 +24,9 @@ from ..models.ideogram46 import (
     DEFAULT_ALPHA,
     DEFAULT_MU,
     DEFAULT_STD,
+    IDEOGRAM46_MAX_TEXT_TOKENS,
     MAX_REFERENCE_TOKENS,
+    QWEN3_VL_ACTIVATION_LAYERS,
     build_sequence_positions,
     compute_schedule_steps,
     diff_snapback,
@@ -38,7 +40,7 @@ from ..models.ideogram46_magic_prompt import (
     is_magic_prompt_caption,
 )
 from ..models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
-from ..models.text_encoder import load_qwen3vl_8b, qwen3vl_8b_component
+from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b, qwen3vl_8b_component
 from ..planning import (
     AdapterPlan,
     ExecutionPlan,
@@ -55,6 +57,37 @@ BACKEND_ID = "ideogram46"
 _MAX_PIXELS = DESCRIPTOR.resolution.max_pixels
 _MIN_SIDE = DESCRIPTOR.resolution.min_dimension
 _MAX_SIDE = DESCRIPTOR.resolution.max_dimension
+
+
+def prompt_text(prompt: str, *, add_generation_prompt: bool = True) -> str:
+    """Format a user prompt with Qwen3-VL chat markers for Ideogram 4.6.
+
+    Text-to-image uses ``add_generation_prompt=True`` (trailing assistant turn
+    opener); reference-image editing uses ``add_generation_prompt=False``.
+    """
+    text = f"<|im_start|>user\n{prompt}<|im_end|>\n"
+    if add_generation_prompt:
+        text += "<|im_start|>assistant\n"
+    return text
+
+
+def encode_text(
+    encoder: Qwen3VLTextEncoder, prompt: str, *, add_generation_prompt: bool = True,
+) -> Tensor:
+    """Encode a prompt by tapping 13 Qwen3-VL-8B decoder layers.
+
+    Captures raw decoder-layer outputs (before the final RMSNorm) at
+    ``QWEN3_VL_ACTIVATION_LAYERS`` and interleaves them as ``(1, L, 4096 * 13)``
+    in ``(B, L, hidden, layer)`` order matching ``ideogram-oss/ideogram4.6``.
+    """
+    outputs, _ = encoder.decoder_layer_outputs(
+        prompt_text(prompt, add_generation_prompt=add_generation_prompt),
+        QWEN3_VL_ACTIVATION_LAYERS,
+        max_tokens=IDEOGRAM46_MAX_TEXT_TOKENS,
+    )
+    stacked = torch.stack(outputs, dim=0)
+    bsz, seq_len = stacked.shape[1], stacked.shape[2]
+    return stacked.permute(1, 2, 3, 0).contiguous().view(bsz, seq_len, -1)
 
 
 def _snap_dimension(value: float, multiple: int) -> int:
@@ -294,8 +327,8 @@ class Ideogram46Runtime(ComponentRuntime):
         # Kept on the CPU: a hit costs one copy, not resident encoder memory.
         features = self.role_cache("text_encoder", "prompts", max_entries=16).get_or_compute(
             (prompt, add_gen),
-            lambda: self._ensure_text_encoder().encode_ideogram46(
-                prompt, add_generation_prompt=add_gen,
+            lambda: encode_text(
+                self._ensure_text_encoder(), prompt, add_generation_prompt=add_gen,
             ).detach().cpu(),
         )
         return features.to(device=self.models.device)
@@ -482,7 +515,6 @@ class Ideogram46RenderSession:
     ref_grids: tuple[tuple[int, int], ...] = ()
     snapback_source: Tensor | None = None
     vae_degrid: bool = True
-    negative_conditioning: Any = None
 
     def sample_latent(self, seed: int) -> Tensor:
         return self.runtime.sample_latent(

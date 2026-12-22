@@ -350,20 +350,3 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
             out = self.final_linear_video(out.to(dtype))
             outputs.append(out.transpose(1, 2).reshape(1, -1, height, width))
         return torch.cat(outputs)
-
-
-def moss_sigmas(steps: int, shift: float = 5.0, total: int = 1000) -> Tensor:
-    """Official V2 shifted, nearest-training-grid schedule, followed by zero."""
-    if steps < 1 or shift <= 0:
-        raise ValueError("MOSS steps and shift must be positive")
-    lower = shift / (total + shift - 1)
-    values = torch.linspace(1, lower, steps)
-    sigmas = shift * values / (1 + (shift - 1) * values)
-    training = torch.linspace(1, 1 / total, total).flip(0)
-    upper = torch.searchsorted(training, sigmas).clamp(max=total - 1)
-    lower_index = (upper - 1).clamp(min=0)
-    nearest = torch.where(
-        (sigmas - training[lower_index]).abs() <= (training[upper] - sigmas).abs(),
-        lower_index, upper,
-    )
-    return torch.cat((torch.unique_consecutive(training[nearest]), torch.zeros(1)))

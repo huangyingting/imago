@@ -48,7 +48,7 @@ def test_model_switch_shares_components_and_conditioning(monkeypatch):
     class Encoder:
         calls = 0
 
-        def encode(self, prompt):
+        def encode(self, prompt, _template):
             self.calls += 1
             return torch.ones(1, 3, 8)
 
@@ -172,7 +172,7 @@ def test_positive_cache_is_bounded_and_invalidates_mutation():
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     calls = []
     pipe.install("text_encoder", SimpleNamespace(
-        encode=lambda prompt: calls.append(prompt) or torch.zeros(1, 2, 8)
+        encode=lambda prompt, _template: calls.append(prompt) or torch.zeros(1, 2, 8)
     ))
     first = pipe.encode_prompt("repeat")
     assert pipe.encode_prompt("repeat") is first
@@ -494,9 +494,9 @@ def test_unit_weight_skips_neutral_forward(weight, expected_calls, grounded):
     )
     prompt = f"(artifact:{weight})"
     if grounded:
-        result = encoder.encode_grounded_weighted(prompt, [torch.zeros(1, 32, 32, 3)])
+        result = encoder.encode_grounded_weighted(prompt, [torch.zeros(1, 32, 32, 3)], "{}")
     else:
-        result = encoder.encode_weighted(prompt)
+        result = encoder.encode_weighted(prompt, "{}")
     assert result.shape == (1, 3, 8)
     assert len(calls) == expected_calls
 

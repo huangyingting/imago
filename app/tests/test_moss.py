@@ -13,7 +13,8 @@ from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, m
 from imago.bundles import declared_bundle
 from imago.jobs import InvalidJobRequest, JobParameters
 from imago.metadata import build_generation_manifest
-from imago.models.moss_image import MOSSImageTransformer, moss_sigmas
+from imago.backends.moss_image.sampling import moss_sigmas
+from imago.models.moss_image import MOSSImageTransformer
 from imago.planning import resolve_execution_plan
 from imago.recipes import InvalidRecipeRequest, RecipeStore, normalize_settings
 from imago.validation import validate_models, validate_settings
