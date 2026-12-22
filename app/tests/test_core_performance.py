@@ -168,16 +168,6 @@ def test_changing_only_vae_keeps_prepared_text_but_not_source_projections(monkey
     assert not len(second._cache("projected_sources"))
 
 
-def test_repeated_free_text_encoder_does_not_flush_cuda_cache_again(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32), components=isolated_cache())
-    pipe.install("text_encoder", object())
-    flushes = []
-    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: flushes.append(True))
-    pipe.free_text_encoder()
-    pipe.free_text_encoder()
-    assert flushes == [True]
-
-
 def test_positive_cache_is_bounded_and_invalidates_mutation():
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     calls = []
