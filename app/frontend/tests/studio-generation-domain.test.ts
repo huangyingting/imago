@@ -319,10 +319,10 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
         editUseSourceSize: true,
       },
       "en-US",
-      { backend: qwenBackend },
+      { backend: qwenBackend, limits: COMPOSER_LIMITS },
     );
     expect(result.errors).toEqual({});
-    expect(result.payload?.output?.format).toBe("png");
+    expect(result.payload?.output?.format).toBe(COMPOSER_LIMITS.alpha_output_format);
     expect(result.payload?.references?.mode).toBe("remove_background");
   });
 });

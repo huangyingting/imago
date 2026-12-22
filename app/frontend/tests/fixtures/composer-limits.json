@@ -1,4 +1,5 @@
 {
+  "alpha_output_format": "png",
   "enhancement": {
     "blend": {
       "factor": {
@@ -87,6 +88,7 @@
   "max_steps": 100,
   "max_visual_relay_prefix_length": 4096,
   "min_dlss5_input_side": 33,
+  "negative_guidance_cfg": 1.0,
   "negative_guidance_strength": {
     "max": 1.0,
     "min": 0.0
@@ -97,6 +99,7 @@
     "webp"
   ],
   "reference_resolution": {
+    "default": 1024,
     "max": 4096,
     "min": 0,
     "multiple": 32

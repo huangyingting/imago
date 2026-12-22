@@ -66,8 +66,14 @@ from .identity_references import (
     IdentityReferenceStore,
 )
 from .backends.base import BACKEND_TOGGLES
-from .defaults import DLSS5_BRIGHT_NATURAL
-from .limits import MAX_MODEL_ID_LENGTH, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
+from .defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS
+from .limits import (
+    DEFAULT_REFERENCE_RESOLUTION,
+    MAX_MODEL_ID_LENGTH,
+    MAX_PROMPT_LENGTH,
+    MAX_SAMPLING_STEPS,
+    NEGATIVE_GUIDANCE_CFG,
+)
 from .jobs import (
     MAX_JOB_LORA_STRENGTH,
     MAX_JOB_LORAS,
@@ -314,7 +320,7 @@ def _blend_presets(
             continue
         if refiner is not None and refiner not in refiners:
             continue
-        presets.append(dict(preset))
+        presets.append({**preset, "mode": PIPELINE_DEFAULTS["blend_mode"]})
         if refiner is None:
             covered_models.add(upscaler)
     for name in upscale_models:
@@ -327,6 +333,7 @@ def _blend_presets(
             "description": meta.get("description", ""),
             "upscale_model": name,
             "refiner_model": None,
+            "mode": PIPELINE_DEFAULTS["blend_mode"],
         })
     return presets
 
@@ -416,7 +423,7 @@ def composer_limits() -> dict[str, Any]:
     submission and sizes its output with the same values instead of
     restating them."""
     from . import dlss5, final_cleanup, restoration, tiled_redraw, validation
-    from .image_output import OUTPUT_FORMATS
+    from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_FORMATS
     from .limits import (
         MAX_DECODE_VAE_ID_PARTS,
         MAX_LORA_ID_PARTS,
@@ -441,7 +448,10 @@ def composer_limits() -> dict[str, Any]:
         "max_decode_vae_id_parts": MAX_DECODE_VAE_ID_PARTS,
         "output_formats": list(OUTPUT_FORMATS),
         "restoration_modes": list(restoration.MODES),
+        "alpha_output_format": ALPHA_OUTPUT_FORMAT,
+        "negative_guidance_cfg": NEGATIVE_GUIDANCE_CFG,
         "reference_resolution": {
+            "default": DEFAULT_REFERENCE_RESOLUTION,
             "min": 0,
             "max": validation.MAX_REFERENCE_RESOLUTION,
             "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,

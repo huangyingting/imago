@@ -468,7 +468,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   Randomize: "改为随机",
   "Negative prompt": "负向提示词",
   "Artifacts, text, blur": "伪影、文字、模糊",
-  "Must be 1 when negative guidance is enabled.": "启用负向引导时必须为 1。",
+  "Must be {cfg} when negative guidance is enabled.": "启用负向引导时必须为 {cfg}。",
   Required: "必填",
   Strength: "强度",
   "Negative guidance strength, 0–1. Values above zero require a negative prompt.":

@@ -15,6 +15,7 @@ import torch
 from safetensors import safe_open
 
 from .backends.configuration import RuntimeEnvironment, model_dtype
+from .limits import DEFAULT_REFERENCE_RESOLUTION
 from .residency import ComponentKey, MemoryReservation, ResidencyManager
 
 if TYPE_CHECKING:
@@ -106,7 +107,7 @@ def render_reservation(
     memory = descriptor.memory
     width, height = request.resolve_size()
     references = len(plan.render.conditioning.reference_roles)
-    reference_pixels = min(descriptor.resolution.max_pixels, (request.reference_resolution or 1024) ** 2)
+    reference_pixels = min(descriptor.resolution.max_pixels, (request.reference_resolution or DEFAULT_REFERENCE_RESOLUTION) ** 2)
     # The model's declared working set: denoiser and VAE activations,
     # encoded references and temporary buffers.
     activations = memory.activation_bytes(

@@ -1,3 +1,4 @@
+import { COMPOSER_LIMITS } from "./backendFixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ImageDetailDrawer } from "../src/components/ImageDetailDrawer";
@@ -645,6 +646,7 @@ describe("Image detail dialog", () => {
   it("sends edits to the installed model for that edit mode", async () => {
     vi.spyOn(api, "cachedDefaults").mockReturnValue({
       options: {
+        limits: COMPOSER_LIMITS,
         workflows: [
           { id: "image-edit", edit_mode: "instruction", models: ["edit/model-a.safetensors"], supports_finishing: true },
           { id: "remove-background", edit_mode: "remove_background", models: ["cutout/model-b.safetensors"], supports_finishing: false },

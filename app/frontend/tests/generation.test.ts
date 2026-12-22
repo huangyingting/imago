@@ -1116,10 +1116,12 @@ describe("validateGenerationForm", () => {
       cfg: "2",
       negativeGuidanceStrength: "0.4",
       outputSubdir: "../private",
-    });
+    }, "en-US", WITH_LIMITS);
 
     expect(result.errors.negativePrompt).toMatch(/negative prompt/i);
-    expect(result.errors.cfg).toMatch(/must be 1/i);
+    expect(result.errors.cfg).toBe(
+      `CFG must be ${COMPOSER_LIMITS.negative_guidance_cfg} when negative guidance is enabled.`,
+    );
     expect(result.errors.outputSubdir).toMatch(/cannot contain/i);
   });
 

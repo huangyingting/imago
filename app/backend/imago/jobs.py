@@ -26,7 +26,7 @@ from .lru import LruCache
 from . import dlss5, loaders, restoration, visual_relay
 from .backends.base import BACKEND_TOGGLES
 from .identity_references import InvalidIdentityReference
-from .image_output import OUTPUT_EXTENSIONS
+from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_EXTENSIONS
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import (
     ACCELERATION_MODES,
@@ -1751,7 +1751,7 @@ class JobReferences:
                     backend_for_model(cfg.model_root, cfg.dit_model_name)
                 ).edit_canvas_dimensions(width, height, self.resolution)
             if mode.alpha_output:
-                updates["extension"] = "png"
+                updates["extension"] = ALPHA_OUTPUT_FORMAT
             cfg = replace(cfg, **updates)
             validate_settings(cfg)
             validate_reference_models(cfg)
@@ -2395,7 +2395,7 @@ class SubmittedJobQueue:
                 if render_config.reference_spec().alpha_output:
                     # The worker renders with output_format over the snapshot
                     # extension; keep the alpha result's forced PNG.
-                    output_format = "png"
+                    output_format = ALPHA_OUTPUT_FORMAT
                 if JobEnhancement.from_config(render_config) != JobEnhancement.from_config(before):
                     # The mode fixed finishing settings; record what runs.
                     enhancement = JobEnhancement.from_config(render_config)

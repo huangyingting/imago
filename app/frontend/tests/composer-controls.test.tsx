@@ -232,6 +232,7 @@ const OPTIONS: ComposerOptions = {
         description: "Fastest (~1–2s), natural skin pores, no stripes or color shift.",
         upscale_model: "4x-UltraSharpV2_Lite.pth",
         refiner_model: null,
+        mode: DEFAULT_ENHANCEMENT.blend.mode,
       },
       {
         id: "portrait-filmic",
@@ -239,6 +240,7 @@ const OPTIONS: ComposerOptions = {
         description: "Dedicated portrait model for soft, filmic human skin (~20s).",
         upscale_model: "4xFaceUpDAT.pth",
         refiner_model: null,
+        mode: DEFAULT_ENHANCEMENT.blend.mode,
       },
       {
         id: "archival-fidelity",
@@ -246,6 +248,7 @@ const OPTIONS: ComposerOptions = {
         description: "Non-GAN reconstruction for maximum source fidelity (~22s).",
         upscale_model: "001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth",
         refiner_model: null,
+        mode: DEFAULT_ENHANCEMENT.blend.mode,
       },
     ],
     upscale_model_options: [
@@ -2452,7 +2455,7 @@ describe("Configuration sections", () => {
         upscale_model: "4xFaceUpDAT.pth",
         refiner_model: null,
         factor: 0.65,
-        mode: "normal",
+        mode: DEFAULT_ENHANCEMENT.blend.mode,
       },
     });
     await harness.act(() => harness.container.querySelector<HTMLInputElement>("#pipeline-seedvr2")?.click());

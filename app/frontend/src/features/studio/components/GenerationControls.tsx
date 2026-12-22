@@ -36,6 +36,9 @@ export function GenerationControls({
   onRandomizeSeed, onBlur, errorFor, framing, text: c,
 }: Props) {
   const backend = options?.model_backends?.[values.model];
+  const cfgHint = options
+    ? c("Must be {cfg} when negative guidance is enabled.", { cfg: String(options.limits.negative_guidance_cfg) })
+    : undefined;
   const caps = resolveBackendCapabilities(backend);
   const policy = backend?.composer;
   // Every per-model preset (workflows, steps, samplers, schedulers) is
@@ -297,7 +300,7 @@ export function GenerationControls({
         </Field>
         <Field
           id="cfg" label="CFG" inline error={errorFor("cfg")}
-          hint={c("Must be 1 when negative guidance is enabled.")}
+          hint={cfgHint}
         >
           <input
             id="cfg" type="number" inputMode="decimal" min={backend?.minimum_cfg ?? 0.01} step="0.1"
@@ -307,7 +310,7 @@ export function GenerationControls({
             onBlur={() => onBlur("cfg")}
             placeholder={c("Required")}
             aria-invalid={Boolean(errorFor("cfg"))}
-            aria-describedby={description("cfg", errorFor("cfg"), c("Must be 1 when negative guidance is enabled."))}
+            aria-describedby={description("cfg", errorFor("cfg"), cfgHint)}
           />
         </Field>
         {decodeVaeAvailable && <Field
