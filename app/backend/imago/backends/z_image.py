@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import Tensor
 
-from .. import accel, performance, sampling
+from .. import accel, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..models.vae import decode_items, diffusers_tiling_suspended
@@ -243,35 +243,32 @@ class ZImageRuntime(ComponentRuntime):
         )
         from safetensors.torch import load_file
 
-        with performance.PERFORMANCE.measure(
-            "model_load", "z_image:dit", model=self.models.dit.name
-        ):
-            raw = load_file(str(self.models.dit))
-            converted = convert_z_image_transformer_checkpoint_to_diffusers(raw)
-            del raw
-            with torch.device("meta"):
-                model = ZImageTransformer2DModel()
-            model.load_state_dict(converted, strict=True, assign=True)
-            del converted
-            model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
-            is_cuda = torch.device(self.models.device).type == "cuda"
-            use_int8_attn = False
-            if self.models.acceleration_mode == "turbo" and hasattr(model, "layers"):
-                from ..int8 import device_supports_int8_attention, quantize_turbo
+        raw = load_file(str(self.models.dit))
+        converted = convert_z_image_transformer_checkpoint_to_diffusers(raw)
+        del raw
+        with torch.device("meta"):
+            model = ZImageTransformer2DModel()
+        model.load_state_dict(converted, strict=True, assign=True)
+        del converted
+        model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+        is_cuda = torch.device(self.models.device).type == "cuda"
+        use_int8_attn = False
+        if self.models.acceleration_mode == "turbo" and hasattr(model, "layers"):
+            from ..int8 import device_supports_int8_attention, quantize_turbo
 
-                quantize_turbo(model, model.layers, self.models.device, self.models.dtype, label="Z-Image")
-                use_int8_attn = device_supports_int8_attention(
-                    self.models.device, self.models.dtype
-                )
-            if is_cuda:
-                accel.tune_backends()
-                fused = _optimize_z_image_transformer(
-                    model, use_int8_attention=use_int8_attn
-                )
-                if fused > 0:
-                    torch.cuda.empty_cache()
-                if hasattr(model, "layers"):
-                    accel.compile_repeated_blocks(model.layers)
+            quantize_turbo(model, model.layers, self.models.device, self.models.dtype, label="Z-Image")
+            use_int8_attn = device_supports_int8_attention(
+                self.models.device, self.models.dtype
+            )
+        if is_cuda:
+            accel.tune_backends()
+            fused = _optimize_z_image_transformer(
+                model, use_int8_attention=use_int8_attn
+            )
+            if fused > 0:
+                torch.cuda.empty_cache()
+            if hasattr(model, "layers"):
+                accel.compile_repeated_blocks(model.layers)
         return model
 
     @property
@@ -298,33 +295,30 @@ class ZImageRuntime(ComponentRuntime):
         from transformers import Qwen3Config, Qwen3Model
         from transformers.models.qwen3.modeling_qwen3 import Qwen3RotaryEmbedding
 
-        with performance.PERFORMANCE.measure(
-            "model_load", "z_image:text_encoder", model=self.models.text_encoder.name
-        ):
-            qcfg = Qwen3Config(
-                vocab_size=151936,
-                hidden_size=2560,
-                intermediate_size=9728,
-                num_hidden_layers=36,
-                num_attention_heads=32,
-                num_key_value_heads=8,
-                head_dim=128,
-                rms_norm_eps=1e-6,
-                rope_theta=1000000.0,
-                max_position_embeddings=40960,
-                tie_word_embeddings=True,
-            )
-            with torch.device("meta"):
-                model = Qwen3Model(qcfg)
-            raw = load_file(str(self.models.text_encoder))
-            stripped = {
-                (k[6:] if k.startswith("model.") else k): v for k, v in raw.items()
-            }
-            del raw
-            model.load_state_dict(stripped, strict=True, assign=True)
-            del stripped
-            model.rotary_emb = Qwen3RotaryEmbedding(config=qcfg)
-            model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+        qcfg = Qwen3Config(
+            vocab_size=151936,
+            hidden_size=2560,
+            intermediate_size=9728,
+            num_hidden_layers=36,
+            num_attention_heads=32,
+            num_key_value_heads=8,
+            head_dim=128,
+            rms_norm_eps=1e-6,
+            rope_theta=1000000.0,
+            max_position_embeddings=40960,
+            tie_word_embeddings=True,
+        )
+        with torch.device("meta"):
+            model = Qwen3Model(qcfg)
+        raw = load_file(str(self.models.text_encoder))
+        stripped = {
+            (k[6:] if k.startswith("model.") else k): v for k, v in raw.items()
+        }
+        del raw
+        model.load_state_dict(stripped, strict=True, assign=True)
+        del stripped
+        model.rotary_emb = Qwen3RotaryEmbedding(config=qcfg)
+        model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
         return model
 
     @property
@@ -336,35 +330,32 @@ class ZImageRuntime(ComponentRuntime):
         from diffusers.loaders.single_file_utils import convert_ldm_vae_checkpoint
         from safetensors.torch import load_file
 
-        with performance.PERFORMANCE.measure(
-            "model_load", "z_image:vae", model=self.models.vae.name
-        ):
-            vae = AutoencoderKL(
-                in_channels=3,
-                out_channels=3,
-                down_block_types=("DownEncoderBlock2D",) * 4,
-                up_block_types=("UpDecoderBlock2D",) * 4,
-                block_out_channels=(128, 256, 512, 512),
-                layers_per_block=2,
-                act_fn="silu",
-                latent_channels=16,
-                norm_num_groups=32,
-                sample_size=1024,
-                scaling_factor=0.3611,
-                shift_factor=0.1159,
-                use_quant_conv=False,
-                use_post_quant_conv=False,
-            )
-            raw = load_file(str(self.models.vae))
-            converted = convert_ldm_vae_checkpoint(raw, vae.config)
-            del raw
-            vae.load_state_dict(converted, strict=True)
-            del converted
-            vae = vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
-            vae.enable_tiling()
-            if torch.device(self.models.device).type == "cuda":
-                accel.tune_backends()
-                vae = accel.channels_last(vae)
+        vae = AutoencoderKL(
+            in_channels=3,
+            out_channels=3,
+            down_block_types=("DownEncoderBlock2D",) * 4,
+            up_block_types=("UpDecoderBlock2D",) * 4,
+            block_out_channels=(128, 256, 512, 512),
+            layers_per_block=2,
+            act_fn="silu",
+            latent_channels=16,
+            norm_num_groups=32,
+            sample_size=1024,
+            scaling_factor=0.3611,
+            shift_factor=0.1159,
+            use_quant_conv=False,
+            use_post_quant_conv=False,
+        )
+        raw = load_file(str(self.models.vae))
+        converted = convert_ldm_vae_checkpoint(raw, vae.config)
+        del raw
+        vae.load_state_dict(converted, strict=True)
+        del converted
+        vae = vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+        vae.enable_tiling()
+        if torch.device(self.models.device).type == "cuda":
+            accel.tune_backends()
+            vae = accel.channels_last(vae)
         return vae
 
     def _t2i_pipeline(self):

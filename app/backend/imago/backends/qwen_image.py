@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 import torch
 from torch import Tensor
 
-from .. import accel, image_ops, performance, sampling
+from .. import accel, image_ops, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..models.qwen_image21 import (
@@ -223,32 +223,29 @@ class QwenImageRuntime(ComponentRuntime):
     def _load_dit(self) -> QwenImage21Transformer2DModel:
         from safetensors.torch import load_file
 
-        with performance.PERFORMANCE.measure(
-            "model_load", "qwen_image:dit", model=self.models.dit.name
-        ):
-            raw = load_file(str(self.models.dit))
-            stripped: dict[str, Tensor] = {}
-            for key, val in raw.items():
-                for prefix in ("model.diffusion_model.", "diffusion_model."):
-                    if key.startswith(prefix):
-                        key = key[len(prefix) :]
-                        break
-                stripped[key] = val
-            del raw
-            cfg_dict = _detect_dit_config(stripped)
-            with torch.device("meta"):
-                model = QwenImage21Transformer2DModel(**cfg_dict)
-            model.load_state_dict(stripped, strict=True, assign=True)
-            del stripped
-            model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
-            accel.tune_backends()
-            model.optimize_for_inference(int8_turbo=(self.models.acceleration_mode == "turbo"))
-            if torch.device(self.models.device).type == "cuda" and hasattr(model, "transformer_blocks"):
-                for block in model.transformer_blocks:
-                    block._compiled_cached = accel.compile_module(
-                        block._forward_cached_impl, dynamic=True
-                    )
-                accel.compile_repeated_blocks(model.transformer_blocks)
+        raw = load_file(str(self.models.dit))
+        stripped: dict[str, Tensor] = {}
+        for key, val in raw.items():
+            for prefix in ("model.diffusion_model.", "diffusion_model."):
+                if key.startswith(prefix):
+                    key = key[len(prefix) :]
+                    break
+            stripped[key] = val
+        del raw
+        cfg_dict = _detect_dit_config(stripped)
+        with torch.device("meta"):
+            model = QwenImage21Transformer2DModel(**cfg_dict)
+        model.load_state_dict(stripped, strict=True, assign=True)
+        del stripped
+        model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+        accel.tune_backends()
+        model.optimize_for_inference(int8_turbo=(self.models.acceleration_mode == "turbo"))
+        if torch.device(self.models.device).type == "cuda" and hasattr(model, "transformer_blocks"):
+            for block in model.transformer_blocks:
+                block._compiled_cached = accel.compile_module(
+                    block._forward_cached_impl, dynamic=True
+                )
+            accel.compile_repeated_blocks(model.transformer_blocks)
         return model
 
     @property
@@ -256,13 +253,10 @@ class QwenImageRuntime(ComponentRuntime):
         return self.component("text_encoder", self._load_text_encoder)
 
     def _load_text_encoder(self) -> Qwen3VLTextEncoder:
-        with performance.PERFORMANCE.measure(
-            "model_load", "qwen_image:text_encoder", model=self.models.text_encoder.name
-        ):
-            return load_qwen3vl_8b(
-                self.models.text_encoder, device=self.models.device, dtype=self.models.dtype,
-                fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
-            )
+        return load_qwen3vl_8b(
+            self.models.text_encoder, device=self.models.device, dtype=self.models.dtype,
+            fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
+        )
 
     @property
     def vae(self):
@@ -272,19 +266,16 @@ class QwenImageRuntime(ComponentRuntime):
         from diffusers import AutoencoderKLQwenImage21
         from safetensors.torch import load_file
 
-        with performance.PERFORMANCE.measure(
-            "model_load", "qwen_image:vae", model=self.models.vae.name
-        ):
-            with torch.device("meta"):
-                vae = AutoencoderKLQwenImage21()
-            state = load_file(str(self.models.vae))
-            vae.load_state_dict(state, strict=True, assign=True)
-            del state
-            vae = vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
-            if torch.device(self.models.device).type == "cuda":
-                # Compiled, the decoder runs ~1.4-1.7x faster; channels-last is slower here.
-                vae.decoder = accel.compile_module(vae.decoder)
-            return vae
+        with torch.device("meta"):
+            vae = AutoencoderKLQwenImage21()
+        state = load_file(str(self.models.vae))
+        vae.load_state_dict(state, strict=True, assign=True)
+        del state
+        vae = vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+        if torch.device(self.models.device).type == "cuda":
+            # Compiled, the decoder runs ~1.4-1.7x faster; channels-last is slower here.
+            vae.decoder = accel.compile_module(vae.decoder)
+        return vae
 
     @torch.no_grad()
     def encode_vae(self, image_rgba_bhwc: Tensor) -> Tensor:
