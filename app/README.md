@@ -2345,8 +2345,7 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | Job parameter | Accepted value |
 | --- | --- |
 | `seed` | Base-generation unsigned 64-bit integer or `"random"` |
-| `performance_mode` | `standard` or `fast`; Fast is a fixed direct-text Euler/simple four-step distillation kernel |
-| `variation_mode` | `stable` or `explore`; Explore requires Standard, no creative LoRAs or references, and gates SDA to the first two of eight Euler/simple steps |
+| `workflow` | A workflow the selected model publishes in `/v1/defaults` (`standard`, or a model's own such as Krea 2's `fast` and `explore`); switching it applies that workflow's sampling |
 | `width`, `height` | Supplied together, within the selected model's resolution policy (its side multiple, maximum side and pixel count; at most 4096 and 16,777,216 pixels by default) |
 | `steps` | Integer from 1 through 100 |
 | `batch_size` | Integer from 1 through 8: images rendered together from this prompt, seeds `seed` … `seed + n − 1`; defaults to the service's `batch-size`. Not accepted with drafts, Visual Relay, structure control, or Style Reference, and not stored in recipes |
@@ -2356,8 +2355,8 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `negative_guidance_strength` | Number from 0 through 1 |
 | `negative_guidance_steps` | Integer from 1 through 100 |
 | `cfg` | Positive finite number subject to the existing negative-guidance compatibility rules |
-| `sampler` | `dpm_2_ancestral`, `dpmpp_2s_ancestral`, `dpmpp_sde_gpu`, `er_sde`, `euler`, `euler_ancestral`, `exp_heun_2_x0`, `heun`, `heunpp2`, `res_multistep`, or `sa_solver_pece` |
-| `scheduler` | `beta`, `normal`, `sgm_uniform`, or `simple` |
+| `sampler` | One of the selected model's samplers (each model lists its own in `/v1/defaults`) |
+| `scheduler` | One of the selected model's schedulers |
 | `final_cleanup` | Boolean enabling edge-aware cleanup after blend and before tonal balance |
 | `final_cleanup_strength` | Finite number from 0 through 1; `0.4` is the validated 4096-pixel default |
 | `tonal_balance` | Boolean enabling color-preserving cast correction and conservative perceptual black/white-point mapping after all enhancement stages |
