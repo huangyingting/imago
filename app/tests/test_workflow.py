@@ -3,6 +3,7 @@ import torch
 from PIL import Image
 
 from imago import workflow
+from imago.backends.base import EDIT_GROUNDING_PX
 
 
 def _identity(**changes):
@@ -556,7 +557,7 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
             "ground",
             f"{workflow.DEFAULT_EDIT_PROMPT_PREFIX}. Change her coat to red.",
             (0, 2),
-            768,
+            EDIT_GROUNDING_PX,
             "",
         ),
         ("prepare", 2, 32, 32),

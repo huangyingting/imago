@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .backends.registry import descriptor_for
-from .backends.base import BackendDescriptor
+from .backends.base import EDIT_GROUNDING_PX, BackendDescriptor
 from .bundles import declared_bundles, default_bundle, default_loras
 from .visual_relay import (
     DEFAULT_GROUNDING_SYSTEM_PROMPT,
@@ -155,17 +155,18 @@ _ENHANCEMENT_VALUES = {
     "dlss5-seed": 0,
 }
 
+DEFAULT_EDIT_PROMPT_PREFIX = (
+    "Use only the reference person's facial identity for the main female character"
+)
+
 #: Grounded-edit tunables shared by every profile; a model's reference mode
 #: declares the sampling and adapters it needs.
 _GROUNDED_EDIT = {
     "edit-subject-boost": 1.0,
     "edit-scene-boost": 1.0,
-    "edit-grounding-px": 512,
+    "edit-grounding-px": EDIT_GROUNDING_PX,
     "edit-system-prompt": "",
-    "edit-prompt-prefix": (
-        "Use only the reference person's facial identity "
-        "for the main female character"
-    ),
+    "edit-prompt-prefix": DEFAULT_EDIT_PROMPT_PREFIX,
 }
 
 _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {

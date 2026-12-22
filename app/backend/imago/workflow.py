@@ -44,6 +44,7 @@ from . import (
 from .image_ops import image_dimensions
 from .backends import RenderRequest, instantiated_backends, resolve_backend
 from .backends.base import (
+    EDIT_GROUNDING_PX,
     ModelBackend,
     RedrawRequest,
     RefineRuntime,
@@ -59,6 +60,7 @@ from .planning import (
 )
 from .profiles import (
     CONFIG_SCHEMA,
+    DEFAULT_EDIT_PROMPT_PREFIX,
     DEFAULT_ENHANCEMENT_PRESET,
     DEFAULT_PROFILE,
     DEFAULT_PROFILE_REVISION,
@@ -79,9 +81,6 @@ MAX_PROMPT_LENGTH = 32_768
 DEFAULT_PROMPT = (
     "A moody cinematic portrait of a red fox in a misty pine forest at dawn, "
     "volumetric god rays, shallow depth of field, 85mm lens, rich film grain"
-)
-DEFAULT_EDIT_PROMPT_PREFIX = (
-    "Use only the reference person's facial identity for the main female character"
 )
 
 
@@ -254,7 +253,7 @@ class WorkflowConfig:
     # --- grounded edit ---
     edit_subject_boost: float = 1.0
     edit_scene_boost: float = 1.0
-    edit_grounding_px: int = 768
+    edit_grounding_px: int = EDIT_GROUNDING_PX
     edit_system_prompt: str = ""
     edit_prompt_prefix: str = DEFAULT_EDIT_PROMPT_PREFIX
 
