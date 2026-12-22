@@ -96,7 +96,8 @@ DESCRIPTOR = BackendDescriptor(
     ),
     required_roles=("dit", "text_encoder", "vae"),
     render_stages=("conditioning", "sampling", "decode"),
-    builtin_adapter_roles=("protocol", "distillation"),
+    # The bundled Magic Prompt adapter conditions the text encoder.
+    builtin_adapter_roles=("prompt",),
     runtime="imago.backends.ideogram46:Ideogram46Backend",
     capabilities=CAPABILITIES,
     render_compiler="imago.backends.ideogram46:compile_render",
