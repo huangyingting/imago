@@ -50,6 +50,7 @@ from ..models.vae import (
     suppress_vae_nyquist_grid,
 )
 from ..planning import (
+    AdapterPlan,
     DenoisePhase,
     DenoiseProgram,
     ExecutionPlan,
@@ -60,6 +61,7 @@ from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .ideogram46_contract import DESCRIPTOR
 from .moss_image import load_flux2_vae
+from .refine_tiling import refine_tiled
 from .render_planning import CompiledRender
 
 logger = logging.getLogger(__name__)
@@ -70,7 +72,6 @@ _MIN_SIDE = DESCRIPTOR.resolution.min_dimension
 _MAX_SIDE = DESCRIPTOR.resolution.max_dimension
 # Flux2 32-channel VAE decode peak activation budget per output pixel.
 _DECODE_BYTES_PER_PIXEL = 4352
-_REFINE_TILED_THRESHOLD = 4_200_000
 
 
 def _snap_dimension(value: float, multiple: int) -> int:
@@ -171,7 +172,20 @@ def compile_render(cfg: Any) -> CompiledRender:
             (DenoisePhase(0, steps),),
             guidance=GuidancePlan("none", 1.0),
         ),
-        static_adapters=(),
+        static_adapters=(_magic_prompt_adapter(),) if getattr(cfg, "magic_prompt", False) else (),
+    )
+
+
+def _magic_prompt_adapter() -> AdapterPlan:
+    """Magic Prompt hooks the bundle's adapter onto the text encoder while it
+    rewrites the prompt; the DiT is untouched."""
+    from ..bundles import template_bundle
+
+    bundle = template_bundle(BACKEND_ID)
+    if bundle is None:
+        raise ValueError("Ideogram 4.6 requires a declared model bundle")
+    return AdapterPlan(
+        "prompt.magic", bundle.component("magic_prompt_lora").name, 1.0, "prompt", "text-encoder-hook",
     )
 
 
@@ -196,8 +210,11 @@ def model_config(
     foundation = plan.render.foundation
     bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
     root = Path(normalize_model_root(environment.model_root))
-    lora = next((c for c in bundle.components if c.role == "magic_prompt_lora"), None)
-    lora_path = root / lora.asset if lora is not None else None
+    prompt_adapter = next((a for a in foundation.static_adapters if a.role == "prompt"), None)
+    lora_path = (
+        Path(loaders.resolve_model("loras", prompt_adapter.model, environment.model_root))
+        if prompt_adapter is not None else None
+    )
     files = dict.fromkeys(
         path for component in bundle.components for path in component.paths(environment.model_root)
     )
@@ -565,71 +582,21 @@ class Ideogram46Runtime(ComponentRuntime):
             if isinstance(conditioning, Tensor)
             else self.encode_prompt(str(conditioning or ""))
         )
-        _, target_h, target_w, _ = image_bhwc.shape
-        if target_w * target_h <= _REFINE_TILED_THRESHOLD:
+        def refine(frame: Tensor, frame_seed: int) -> Tensor:
             return self._refine_single_frame(
-                image_bhwc,
+                frame,
                 llm_features,
                 steps=steps,
                 denoise=denoise,
-                seed=seed,
+                seed=frame_seed,
                 sampler_name=sampler_name,
                 degrid=degrid,
             )
 
-        tile_w = min(1536, (target_w // 16) * 16)
-        tile_h = min(1536, (target_h // 16) * 16)
-        overlap_x = min(256, max(32, (tile_w // 4 // 16) * 16))
-        overlap_y = min(256, max(32, (tile_h // 4 // 16) * 16))
-
-        def _positions(full: int, size: int, ov: int) -> list[int]:
-            if full <= size:
-                return [0]
-            step = max(16, size - ov)
-            coords = list(range(0, full - size, step))
-            if not coords or coords[-1] != full - size:
-                coords.append(full - size)
-            return coords
-
-        xs = _positions(target_w, tile_w, overlap_x)
-        ys = _positions(target_h, tile_h, overlap_y)
-        acc = torch.zeros_like(image_bhwc, dtype=torch.float32)
-        wsum = torch.zeros((image_bhwc.shape[0], target_h, target_w, 1), dtype=torch.float32)
-        ramp_x = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, overlap_x)))
-        ramp_y = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, overlap_y)))
-        coords = [(yi, xi) for yi in range(len(ys)) for xi in range(len(xs))]
-        if traversal == "checkerboard":
-            coords = (
-                [c for c in coords if (c[0] + c[1]) % 2 == 0]
-                + [c for c in coords if (c[0] + c[1]) % 2 == 1]
-            )
-        for tile_idx, (yi, xi) in enumerate(coords):
-            y = ys[yi]
-            x = xs[xi]
-            tile = image_bhwc[:, y : y + tile_h, x : x + tile_w, :]
-            out_tile = self._refine_single_frame(
-                tile,
-                llm_features,
-                steps=steps,
-                denoise=denoise,
-                seed=(seed + tile_idx) % (1 << 64),
-                sampler_name=sampler_name,
-                degrid=degrid,
-            )
-            my = torch.ones(tile_h, dtype=torch.float32)
-            mx = torch.ones(tile_w, dtype=torch.float32)
-            if yi > 0:
-                my[:overlap_y] = ramp_y
-            if yi < len(ys) - 1:
-                my[-overlap_y:] = ramp_y.flip(0)
-            if xi > 0:
-                mx[:overlap_x] = ramp_x
-            if xi < len(xs) - 1:
-                mx[-overlap_x:] = ramp_x.flip(0)
-            mask = (my[:, None] * mx[None, :])[None, :, :, None]
-            acc[:, y : y + tile_h, x : x + tile_w, :] += out_tile * mask
-            wsum[:, y : y + tile_h, x : x + tile_w, :] += mask
-        return (acc / wsum.clamp_min(1e-6)).clamp(0.0, 1.0)
+        return refine_tiled(
+            image_bhwc, refine, DESCRIPTOR.refine_tiling,
+            seed=seed, device=self.models.device, traversal=traversal,
+        )
 
     def release(self) -> None:
         """Drop this runtime's caches; its components stay shared until evicted."""

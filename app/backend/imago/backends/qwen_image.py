@@ -31,6 +31,7 @@ from ..residency import MemoryReservation
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
+from .refine_tiling import refine_tiled
 from .render_planning import CompiledRender
 
 logger = logging.getLogger(__name__)
@@ -53,9 +54,6 @@ def prompt_requests_alpha(prompt: str) -> bool:
 TRANSPARENT_PROMPT_PREFIX = "This is an RGBA format image with transparency. "
 TRANSPARENT_PROMPT_SUFFIX = ". The image has an alpha channel and a transparent background."
 
-_FULL_FRAME_MAX_PIXELS = 4_200_000
-_REFINE_TILE_SIZE = 1536
-_REFINE_TILE_OVERLAP = 256
 _OPAQUE_ALPHA_THRESHOLD = 253.0 / 255.0
 # Fallback VAE decode tiles (pixels) when a one-pass decode does not fit.
 #: Untiled VAE decode working set per output pixel (measured 6,718 B/px on an
@@ -210,32 +208,6 @@ def _detect_dit_config(state_dict: dict[str, Tensor]) -> dict[str, Any]:
         "mlp_ratio": mlp_ratio,
         "fused_mlp": fused_mlp,
     }
-
-
-def _feather_mask(
-    tile_h: int,
-    tile_w: int,
-    top: int,
-    left: int,
-    full_h: int,
-    full_w: int,
-    overlap: int,
-) -> Tensor:
-    wy = torch.ones(tile_h, dtype=torch.float32)
-    wx = torch.ones(tile_w, dtype=torch.float32)
-    if top > 0 and overlap > 0:
-        r = min(overlap, tile_h)
-        wy[:r] = torch.linspace(0.0, 1.0, r + 2)[1:-1]
-    if top + tile_h < full_h and overlap > 0:
-        r = min(overlap, tile_h)
-        wy[-r:] = torch.linspace(1.0, 0.0, r + 2)[1:-1]
-    if left > 0 and overlap > 0:
-        r = min(overlap, tile_w)
-        wx[:r] = torch.linspace(0.0, 1.0, r + 2)[1:-1]
-    if left + tile_w < full_w and overlap > 0:
-        r = min(overlap, tile_w)
-        wx[-r:] = torch.linspace(1.0, 0.0, r + 2)[1:-1]
-    return (wy[:, None] * wx[None, :]).unsqueeze(-1)
 
 
 class QwenImageRuntime(ComponentRuntime):
@@ -523,7 +495,7 @@ class QwenImageRuntime(ComponentRuntime):
         scheduler: str,
         degrid: bool = True,
     ) -> Tensor:
-        _, full_h, full_w, channels = image.shape
+        channels = image.shape[-1]
         if denoise <= 0.0:
             # An empty sigma schedule would sample a zero-batch latent.
             return image
@@ -532,101 +504,31 @@ class QwenImageRuntime(ComponentRuntime):
             if isinstance(prompt, Tensor)
             else self.encode_conditioning(prompt)[0]
         )
-        if image.shape[0] > 1:
-            # The sampler and the tiled accumulator work on one image; refine
-            # each batch item with its own seed, as Z-Image does.
-            return torch.cat(
-                [
-                    self.refine_image(
-                        image[idx : idx + 1],
-                        positive,
-                        steps=steps,
-                        denoise=denoise,
-                        seed=(seed + idx) % (1 << 63),
-                        sampler_name=sampler_name,
-                        scheduler=scheduler,
-                        degrid=degrid,
-                    )
-                    for idx in range(image.shape[0])
-                ],
-                dim=0,
-            )
+        out_ch = 4 if channels == 4 else 3
 
-        if full_h * full_w <= _FULL_FRAME_MAX_PIXELS:
-            init_latent = self.encode_vae(image)
+        def refine(frame: Tensor, frame_seed: int) -> Tensor:
+            _, height, width, _ = frame.shape
             samples = self.sample_latent(
                 positive,
                 negative=None,
                 ref_latents=(),
                 image_slots=(),
                 negative_image_slots=(),
-                width=full_w,
-                height=full_h,
+                width=width,
+                height=height,
                 steps=steps,
                 cfg=1.0,
                 sampler_name=sampler_name,
                 scheduler=scheduler,
-                seed=seed,
-                init_latent=init_latent,
+                seed=frame_seed,
+                init_latent=self.encode_vae(frame),
                 denoise=denoise,
             )
             # decode_vae adds alpha whenever the decode is not fully opaque;
             # a refine returns exactly the channels it was given.
-            return self.decode_vae(
-                samples, preserve_alpha=(channels == 4), degrid=degrid
-            )[..., : 4 if channels == 4 else 3].cpu()
+            return self.decode_vae(samples, preserve_alpha=(out_ch == 4), degrid=degrid)[..., :out_ch]
 
-        tile_h = min(full_h, (_REFINE_TILE_SIZE // 32) * 32)
-        tile_w = min(full_w, (_REFINE_TILE_SIZE // 32) * 32)
-        step_y = max(32, tile_h - _REFINE_TILE_OVERLAP)
-        step_x = max(32, tile_w - _REFINE_TILE_OVERLAP)
-
-        def positions(full: int, size: int, step: int) -> list[int]:
-            if full <= size:
-                return [0]
-            coords = list(range(0, full - size, step))
-            if not coords or coords[-1] != full - size:
-                coords.append(full - size)
-            return coords
-
-        ys = positions(full_h, tile_h, step_y)
-        xs = positions(full_w, tile_w, step_x)
-        accum_device = self.models.device
-        out_ch = 4 if channels == 4 else 3
-        accum = torch.zeros((full_h, full_w, out_ch), dtype=torch.float32, device=accum_device)
-        weights = torch.zeros((full_h, full_w, 1), dtype=torch.float32, device=accum_device)
-        tile_index = 0
-        for top in ys:
-            for left in xs:
-                crop = image[:, top : top + tile_h, left : left + tile_w, :]
-                init_latent = self.encode_vae(crop)
-                samples = self.sample_latent(
-                    positive,
-                    negative=None,
-                    ref_latents=(),
-                    image_slots=(),
-                    negative_image_slots=(),
-                    width=tile_w,
-                    height=tile_h,
-                    steps=steps,
-                    cfg=1.0,
-                    sampler_name=sampler_name,
-                    scheduler=scheduler,
-                    seed=(seed + tile_index) % (1 << 63),
-                    init_latent=init_latent,
-                    denoise=denoise,
-                )
-                decoded = self.decode_vae(
-                    samples, preserve_alpha=(out_ch == 4), degrid=degrid
-                )[0][..., :out_ch].to(accum_device)
-                mask = _feather_mask(
-                    tile_h, tile_w, top, left, full_h, full_w, _REFINE_TILE_OVERLAP
-                ).to(accum_device)
-                accum[top : top + tile_h, left : left + tile_w, :] += decoded * mask
-                weights[top : top + tile_h, left : left + tile_w, :] += mask
-                tile_index += 1
-        blended = (accum / weights.clamp_min(1e-6)).clamp(0.0, 1.0)
-        return blended.unsqueeze(0).cpu()
+        return refine_tiled(image, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device)
 
     def _forget_prompts(self) -> None:
         self._prompt_cache.clear()

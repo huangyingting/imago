@@ -26,11 +26,19 @@ from .render_planning import CompiledRender, selected_adapters
 if TYPE_CHECKING:
     from ..planning import AdapterPlan, DenoiseProgram, SupportsPlanning
 
-DISTILL_ADAPTER = "_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors"
-SDA_ADAPTER = "_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors"
 SDA_ADAPTER_ID = "diversity.sda"
-STYLE_REFERENCE_ADAPTER = "_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors"
 STYLE_REFERENCE_ADAPTER_ID = "protocol.style-reference"
+
+
+def bundled_adapter(role: str) -> str:
+    """The adapter the Krea 2 bundle declares for ``role`` (``distillation``,
+    ``diversity`` or ``style_reference``), relative to ``loras``."""
+    from ..bundles import template_bundle
+
+    bundle = template_bundle("krea2")
+    if bundle is None:
+        raise ValueError("Krea 2 requires a declared model bundle")
+    return bundle.component(role).name
 
 CAPABILITIES = (
     CapabilityContract("conditioning.text", 1, "conditioning", "Text-only Qwen conditioning"),
@@ -43,7 +51,6 @@ CAPABILITIES = (
         "conditioning.style-reference", 1, "conditioning",
         "Ostris clean-latent style-reference conditioning",
         allows_creative_adapters=False,
-        required_assets=(STYLE_REFERENCE_ADAPTER,),
     ),
     CapabilityContract(
         "render.visual-relay", 1, "render", "Two-pass generated-reference visual translation",
@@ -53,7 +60,6 @@ CAPABILITIES = (
         "denoise.fast-4", 1, "denoise", "Four-step distilled Euler/simple denoising",
         allowed_conditioning=("text",),
         exact_sampler="euler", exact_scheduler="simple", exact_steps=4,
-        required_assets=(DISTILL_ADAPTER,),
     ),
     CapabilityContract(
         "denoise.explore-8", 1, "denoise",
@@ -61,14 +67,12 @@ CAPABILITIES = (
         allowed_conditioning=("text",),
         exact_sampler="euler", exact_scheduler="simple", exact_steps=8,
         allows_creative_adapters=False,
-        required_assets=(SDA_ADAPTER,),
     ),
     CapabilityContract(
         "denoise.style-reference-8", 1, "denoise", "Eight-step Ostris Style Reference denoising",
         allowed_conditioning=("style-reference",),
         exact_steps=8,
         allows_creative_adapters=False,
-        required_assets=(STYLE_REFERENCE_ADAPTER,),
     ),
     CapabilityContract("review.anatomy", 1, "review", "Qwen anatomy review before expensive finishing"),
     *guidance_contracts(
@@ -213,7 +217,7 @@ def _denoise_program(
                 "and only explicitly compatible LoRAs"
             )
         adapter = AdapterPlan(
-            STYLE_REFERENCE_ADAPTER_ID, STYLE_REFERENCE_ADAPTER, 1.0,
+            STYLE_REFERENCE_ADAPTER_ID, bundled_adapter("style_reference"), 1.0,
             "protocol", "static-merge",
         )
         return (
@@ -233,7 +237,7 @@ def _denoise_program(
         if cfg.run_tiled_redraw:
             raise ValueError("Fast performance does not support tiled redraw")
         adapter = AdapterPlan(
-            "distillation.fast-4", DISTILL_ADAPTER, 1.0, "protocol", "static-merge",
+            "distillation.fast-4", bundled_adapter("distillation"), 1.0, "protocol", "static-merge",
         )
         return (
             DenoiseProgram(
@@ -251,7 +255,7 @@ def _denoise_program(
         if selected:
             raise ValueError("Explore variation cannot be combined with creative or protocol LoRAs")
         adapter = AdapterPlan(
-            SDA_ADAPTER_ID, SDA_ADAPTER, 1.0, "scheduled", "runtime-gated",
+            SDA_ADAPTER_ID, bundled_adapter("diversity"), 1.0, "scheduled", "runtime-gated",
         )
         return (
             DenoiseProgram(

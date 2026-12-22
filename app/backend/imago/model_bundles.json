@@ -27,6 +27,27 @@
           "role": "decode_vae",
           "sha256": "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981",
           "size_bytes": 507609880
+        },
+        {
+          "asset": "loras/_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors",
+          "optional": true,
+          "role": "distillation",
+          "sha256": "27a3d1644fa1a8c137b8549591e50acc4746f8e9bc736fccff80e506a8ee8ac7",
+          "size_bytes": 438141176
+        },
+        {
+          "asset": "loras/_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors",
+          "optional": true,
+          "role": "diversity",
+          "sha256": "50002747327d3e315f34233df9b5a779bdee487bc06c4a3cdb7129d291046053",
+          "size_bytes": 469289928
+        },
+        {
+          "asset": "loras/_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors",
+          "optional": true,
+          "role": "style_reference",
+          "sha256": "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
+          "size_bytes": 457111760
         }
       ],
       "family": "krea2",
@@ -73,6 +94,27 @@
           "role": "decode_vae",
           "sha256": "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981",
           "size_bytes": 507609880
+        },
+        {
+          "asset": "loras/_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors",
+          "optional": true,
+          "role": "distillation",
+          "sha256": "27a3d1644fa1a8c137b8549591e50acc4746f8e9bc736fccff80e506a8ee8ac7",
+          "size_bytes": 438141176
+        },
+        {
+          "asset": "loras/_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors",
+          "optional": true,
+          "role": "diversity",
+          "sha256": "50002747327d3e315f34233df9b5a779bdee487bc06c4a3cdb7129d291046053",
+          "size_bytes": 469289928
+        },
+        {
+          "asset": "loras/_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors",
+          "optional": true,
+          "role": "style_reference",
+          "sha256": "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
+          "size_bytes": 457111760
         }
       ],
       "family": "krea2",

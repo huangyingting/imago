@@ -70,7 +70,6 @@ class CapabilityContract:
     exact_scheduler: str | None = None
     exact_steps: int | None = None
     allows_creative_adapters: bool = True
-    required_assets: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.slot not in CAPABILITY_SLOTS:
@@ -87,7 +86,6 @@ class CapabilityContract:
             "exact_scheduler": self.exact_scheduler,
             "exact_steps": self.exact_steps,
             "allows_creative_adapters": self.allows_creative_adapters,
-            "required_assets": list(self.required_assets),
         }
 
 
@@ -213,6 +211,36 @@ class ComposerPolicy:
 
 
 @dataclass(frozen=True)
+class RefineTiling:
+    """How a backend refines a canvas larger than one pass
+    (:func:`imago.backends.refine_tiling.refine_tiled`). Every field shapes the
+    output, so each backend declares exactly what its images were made with."""
+
+    #: Canvases up to this many pixels are refined in one pass.
+    whole_frame_max_pixels: int = 4_200_000
+    max_tile: int = 1536
+    #: Tile sides are multiples of this (the latent patch).
+    multiple: int = 16
+    #: Tiles are half the side plus this many pixels, up to ``max_tile``.
+    tile_from_half: int | None = None
+    #: Tiles stop at the side rounded down to ``multiple`` (else at the side).
+    align_side: bool = True
+    overlap: int = 256
+    #: Overlap a quarter of the tile, within ``(low, high)``, instead.
+    overlap_quarter: tuple[int, int] | None = None
+    min_step: int = 16
+    #: Blend ramp across overlaps: ``cosine`` (inside the overlap),
+    #: ``cosine-full`` (end to end) or ``linear``.
+    feather: str = "cosine"
+    seed_modulus: int = 1 << 64
+    #: Tile each image of a batch on its own (else the batch together).
+    per_image: bool = True
+    accumulate_on_device: bool = True
+    #: Follows the requested tile traversal (linear or checkerboard).
+    honors_traversal: bool = False
+
+
+@dataclass(frozen=True)
 class RefineDefaults:
     """The refine preset a backend publishes for redrawing as the second stage."""
 
@@ -269,9 +297,6 @@ class BackendDescriptor:
     version: str = "1"
     resolution: ResolutionPolicy = field(default_factory=ResolutionPolicy)
     backend_params: tuple[str, ...] = ()
-    #: Boolean backend parameters that need an optional bundle component when
-    #: enabled (param -> bundle role).
-    param_roles: dict[str, str] = field(default_factory=dict)
     samplers: tuple[str, ...] = ()
     schedulers: tuple[str, ...] = ()
     default_sampler: str | None = None
@@ -288,6 +313,7 @@ class BackendDescriptor:
     required_roles: tuple[str, ...] = ("dit",)
     render_stages: tuple[str, ...] = ("conditioning", "sample")
     refine_defaults: RefineDefaults | None = None
+    refine_tiling: RefineTiling = field(default_factory=RefineTiling)
     #: Negative prompt applied when a job switches to this backend without one.
     default_negative_prompt: str = ""
     #: ``(model, workflow) -> profile`` with ``profile_id``/``steps``/``cfg``/
@@ -413,7 +439,6 @@ class BackendDescriptor:
             "lora_formats": list(self.lora_formats),
             "lora_families": list(self.lora_families),
             "backend_params": list(self.backend_params),
-            "param_roles": dict(self.param_roles),
             "samplers": list(self.samplers),
             "schedulers": list(self.schedulers),
             "default_sampler": self.default_sampler,
