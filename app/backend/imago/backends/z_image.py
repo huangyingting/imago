@@ -266,20 +266,9 @@ class ZImageRuntime(ComponentRuntime):
             is_cuda = torch.device(self.models.device).type == "cuda"
             use_int8_attn = False
             if self.models.acceleration_mode == "turbo" and hasattr(model, "layers"):
-                from ..int8 import (
-                    device_supports_int8,
-                    device_supports_int8_attention,
-                    quantize_blocks_to_int8_convrot,
-                )
+                from ..int8 import device_supports_int8_attention, quantize_turbo
 
-                if device_supports_int8(self.models.device, self.models.dtype):
-                    converted = quantize_blocks_to_int8_convrot(model.layers)
-                    if converted > 0:
-                        torch.cuda.empty_cache()
-                        logger.info(
-                            "Z-Image: quantized %d transformer linears to ConvRot INT8 (turbo)",
-                            converted,
-                        )
+                quantize_turbo(model, model.layers, self.models.device, self.models.dtype, label="Z-Image")
                 use_int8_attn = device_supports_int8_attention(
                     self.models.device, self.models.dtype
                 )

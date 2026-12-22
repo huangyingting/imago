@@ -1,5 +1,5 @@
-from abc import ABC, abstractmethod
-from typing import Sequence, Union
+from abc import ABC
+from typing import Union
 import torch
 
 from ..types import SamplingDirection

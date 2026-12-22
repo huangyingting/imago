@@ -14,7 +14,7 @@
 
 from typing import Optional, Union
 import torch
-import diffusers  # Initialize the lazy package before any concurrent submodule import.
+import diffusers  # noqa: F401 -- initialize the lazy package before any concurrent submodule import.
 from diffusers.models.embeddings import get_timestep_embedding
 from torch import nn
 

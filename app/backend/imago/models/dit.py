@@ -23,11 +23,10 @@ from torch import Tensor
 from .. import enhancers
 from ..int8 import (
     ConvRotInt8Linear,
-    device_supports_int8,
     device_supports_int8_attention,
     fuse_parallel_linears,
     int8_attention,
-    quantize_blocks_to_int8_convrot,
+    quantize_turbo,
 )
 from ..native_fp8 import NativeFP8Linear, linear_group
 
@@ -438,19 +437,7 @@ class SingleStreamDiT(nn.Module):
                 param = next(self.buffers(), None)
             if param is not None and param.is_cuda:
                 compute_dtype = self.first.weight.dtype
-                already_quantized = bool(
-                    getattr(self, "_uses_int8", False)
-                    or getattr(self, "_uses_native_fp8", False)
-                    or getattr(self, "_uses_marlin", False)
-                )
-                if not already_quantized and device_supports_int8(
-                    param.device, compute_dtype
-                ):
-                    converted = quantize_blocks_to_int8_convrot(self.blocks)
-                    if converted > 0:
-                        self._uses_int8 = True
-                        torch.cuda.empty_cache()
-
+                quantize_turbo(self, self.blocks, param.device, compute_dtype, label="Krea 2")
                 if device_supports_int8_attention(param.device, compute_dtype):
                     for block in self.blocks:
                         block.attn._use_int8_attention = True

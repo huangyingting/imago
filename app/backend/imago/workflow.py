@@ -49,7 +49,6 @@ from .backends.base import (
     RefineRuntime,
     RenderInputs,
     RenderStages,
-    prefetch as _prefetch,
 )
 from .backends.configuration import RuntimeEnvironment
 from . import memory_admission

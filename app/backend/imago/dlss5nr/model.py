@@ -774,7 +774,7 @@ class DLSS5NR(torch.nn.Module):
             (32, 66, 69, 0, skip32),
         )
         for c, first, last, li, skip in decoder:
-            low, high = geometry.levels[li + 1], geometry.levels[li]
+            high = geometry.levels[li]
             projected = self.mm(x, f"transitions.{first - 1}_{first}.weight")
             merged_raw = self._upsample_residual(
                 projected,

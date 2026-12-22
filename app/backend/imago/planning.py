@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 from .backends.base import FEATURE_LABELS, BackendDescriptor, CapabilityContract, ReferenceMode
 from .backends.render_planning import CompiledRender

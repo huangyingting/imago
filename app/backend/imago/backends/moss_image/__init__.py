@@ -459,26 +459,11 @@ class MossRuntime(ComponentRuntime):
             ):
                 uses_split_qkv = True
             loaded_adapters.append((path, w, strength, managed, default_alpha))
-        if (
-            self.models.acceleration_mode == "turbo"
-            and not (
-                getattr(model, "_uses_int8", False)
-                or getattr(model, "_uses_native_fp8", False)
-                or getattr(model, "_uses_marlin", False)
-            )
-            and hasattr(model, "layers")
-        ):
-            from ...int8 import device_supports_int8, quantize_blocks_to_int8_convrot
+        if self.models.acceleration_mode == "turbo" and hasattr(model, "layers"):
+            # Before adapters attach, so their FP32 projections stay unquantized.
+            from ...int8 import quantize_turbo
 
-            if device_supports_int8(self.models.device, self.models.dtype):
-                converted = quantize_blocks_to_int8_convrot(model.layers)
-                if converted > 0:
-                    model._uses_int8 = True
-                    torch.cuda.empty_cache()
-                    logger.info(
-                        "MOSS: quantized %d transformer linears to ConvRot INT8 (turbo)",
-                        converted,
-                    )
+            quantize_turbo(model, model.layers, self.models.device, self.models.dtype, label="MOSS")
         accel.tune_backends()
         if not uses_split_qkv and hasattr(model, "optimize_for_inference"):
             model.optimize_for_inference(

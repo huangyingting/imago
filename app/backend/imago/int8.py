@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -581,6 +582,34 @@ def quantize_blocks_to_int8_convrot(
 
     for block in blocks:
         recurse(block)
+    return converted
+
+
+def prequantized(model: nn.Module) -> bool:
+    """Whether ``model`` already runs quantized weights (INT8, native FP8 or Marlin)."""
+    return any(getattr(model, flag, False) for flag in ("_uses_int8", "_uses_native_fp8", "_uses_marlin"))
+
+
+def quantize_turbo(
+    model: nn.Module,
+    blocks: nn.ModuleList | Sequence[nn.Module],
+    device: torch.device | str,
+    dtype: torch.dtype,
+    *,
+    label: str,
+) -> int:
+    """The turbo acceleration mode for every model: ConvRot INT8 for the
+    linears of ``blocks`` when ``model`` is not already quantized and the
+    device supports INT8. Returns how many linears were converted."""
+    if prequantized(model) or not device_supports_int8(device, dtype):
+        return 0
+    converted = quantize_blocks_to_int8_convrot(blocks)
+    if converted:
+        model._uses_int8 = True
+        torch.cuda.empty_cache()
+        logging.getLogger(__name__).info(
+            "%s: quantized %d linears to ConvRot INT8 (turbo)", label, converted,
+        )
     return converted
 
 

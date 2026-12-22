@@ -10,7 +10,7 @@ Changes: local module names, typed inputs, tensor output, and standalone schedul
 from __future__ import annotations
 
 import torch
-import diffusers  # Initialize the lazy package before any concurrent submodule import.
+import diffusers  # noqa: F401 -- initialize the lazy package before any concurrent submodule import.
 from diffusers.configuration_utils import ConfigMixin, register_to_config
 from diffusers.models.modeling_utils import ModelMixin
 from torch import Tensor, nn
@@ -228,20 +228,12 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
         """Fuse QKV projections, optionally quantize BF16 blocks to ConvRot INT8, and enable INT8 attention."""
-        prequantized = bool(
-            getattr(self, "_uses_int8", False)
-            or getattr(self, "_uses_native_fp8", False)
-            or getattr(self, "_uses_marlin", False)
-        )
-        param = self.final_norm_video.weight
-        if int8_turbo and not prequantized and param.is_cuda:
-            from ..int8 import device_supports_int8, quantize_blocks_to_int8_convrot
+        from ..int8 import prequantized as is_prequantized, quantize_turbo
 
-            if device_supports_int8(param.device, param.dtype):
-                converted = quantize_blocks_to_int8_convrot(self.layers)
-                if converted > 0:
-                    self._uses_int8 = True
-                    torch.cuda.empty_cache()
+        prequantized = is_prequantized(self)
+        param = self.final_norm_video.weight
+        if int8_turbo and param.is_cuda:
+            quantize_turbo(self, self.layers, param.device, param.dtype, label="MOSS")
         for layer in self.layers:
             layer.fuse_projections()
         if not (int8_turbo or prequantized):
