@@ -3,7 +3,11 @@ from dataclasses import replace
 import pytest
 
 from imago.loaders import LoraCatalogEntry
-from imago.backends.krea2_contract import DISTILL_ADAPTER, SDA_ADAPTER, STYLE_REFERENCE_ADAPTER
+from imago.backends.krea2_contract import bundled_adapter
+
+DISTILL_ADAPTER = bundled_adapter("distillation")
+SDA_ADAPTER = bundled_adapter("diversity")
+STYLE_REFERENCE_ADAPTER = bundled_adapter("style_reference")
 from imago.planning import (
     DenoisePhase,
     ExecutionPlan,

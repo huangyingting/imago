@@ -22,6 +22,7 @@ from ...sampling import seeded_noise
 from ...memory_admission import GIB, batch_activation_bytes, weights_reservation
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ...residency import MemoryReservation
+from ..refine_tiling import refine_tiled
 from ..base import RedrawRequest, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
 from ..moss_image_contract import (
@@ -859,7 +860,8 @@ class MossRuntime(ComponentRuntime):
         scheduler: str,
         upscale_degrid: bool = True,
     ) -> Tensor:
-        """Refine BHWC [0, 1] RGB image via whole-frame 2K MOSS img2img (or cosine-feathered tiles above ~4.7 MP)."""
+        """Refine a BHWC [0, 1] RGB image, upscaled by ``upscale_by``, as the
+        descriptor's refine tiling declares (whole frames up to ~4.7 MP)."""
         from ... import upscale as upscale_mod
 
         strength = max(0.0, min(1.0, float(denoise)))
@@ -896,63 +898,14 @@ class MossRuntime(ComponentRuntime):
         if eff_cfg != 1.0 and negative is None:
             negative = self.encode("")
 
-        # Prefer seamless whole-frame img2img up to ~2176x2176 (4.72 MP);
-        # automatically switch to cosine-feathered overlapping tiles for larger canvases.
-        whole_frame_max_pixels = 4_718_592
-        if target_w * target_h <= whole_frame_max_pixels:
+        def refine(frame: Tensor, frame_seed: int) -> Tensor:
             return self._refine_single_frame(
-                scaled, positive, negative,
-                steps=eff_steps, denoise=strength, cfg=eff_cfg, seed=seed,
+                frame, positive, negative,
+                steps=eff_steps, denoise=strength, cfg=eff_cfg, seed=frame_seed,
                 sampler=eff_sampler, scheduler=eff_scheduler,
             )
 
-        tile_w = max(64, min(1536, ((target_w // 2 + 96 + 15) // 16) * 16))
-        tile_h = max(64, min(1536, ((target_h // 2 + 96 + 15) // 16) * 16))
-        tile_w = min(tile_w, (target_w // 16) * 16)
-        tile_h = min(tile_h, (target_h // 16) * 16)
-        overlap_x = min(192, max(16, (tile_w // 4 // 16) * 16))
-        overlap_y = min(192, max(16, (tile_h // 4 // 16) * 16))
-
-        def positions(full: int, size: int, ov: int) -> list[int]:
-            if full <= size:
-                return [0]
-            step = max(16, size - ov)
-            coords = list(range(0, full - size, step))
-            if not coords or coords[-1] != full - size:
-                coords.append(full - size)
-            return coords
-
-        xs = positions(target_w, tile_w, overlap_x)
-        ys = positions(target_h, tile_h, overlap_y)
-        acc = torch.zeros_like(scaled, dtype=torch.float32)
-        wsum = torch.zeros((scaled.shape[0], target_h, target_w, 1), dtype=torch.float32)
-        ramp_x = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, overlap_x)))
-        ramp_y = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, overlap_y)))
-        tile_idx = 0
-        for yi, y in enumerate(ys):
-            for xi, x in enumerate(xs):
-                tile = scaled[:, y : y + tile_h, x : x + tile_w, :]
-                out_tile = self._refine_single_frame(
-                    tile, positive, negative,
-                    steps=eff_steps, denoise=strength, cfg=eff_cfg,
-                    seed=(seed + tile_idx) % (1 << 64),
-                    sampler=eff_sampler, scheduler=eff_scheduler,
-                )
-                my = torch.ones(tile_h, dtype=torch.float32)
-                mx = torch.ones(tile_w, dtype=torch.float32)
-                if yi > 0:
-                    my[:overlap_y] = ramp_y
-                if yi < len(ys) - 1:
-                    my[-overlap_y:] = ramp_y.flip(0)
-                if xi > 0:
-                    mx[:overlap_x] = ramp_x
-                if xi < len(xs) - 1:
-                    mx[-overlap_x:] = ramp_x.flip(0)
-                mask = (my[:, None] * mx[None, :])[None, :, :, None]
-                acc[:, y : y + tile_h, x : x + tile_w, :] += out_tile * mask
-                wsum[:, y : y + tile_h, x : x + tile_w, :] += mask
-                tile_idx += 1
-        return (acc / wsum.clamp_min(1e-6)).clamp(0.0, 1.0)
+        return refine_tiled(scaled, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device)
 
     def release(self) -> None:
         """Drop this runtime's caches; its components stay shared until evicted."""

@@ -1,0 +1,71 @@
+"""The shared refine tiling every backend declares its parameters for."""
+
+from __future__ import annotations
+
+import pytest
+import torch
+
+from imago.backends.base import RefineTiling
+from imago.backends.refine_tiling import refine_tiled
+
+
+def recorder():
+    calls = []
+
+    def refine(frame, seed):
+        calls.append((tuple(frame.shape), seed))
+        return frame.clone()
+
+    return calls, refine
+
+
+def test_a_canvas_within_the_limit_is_refined_in_one_pass():
+    calls, refine = recorder()
+    image = torch.rand(1, 64, 64, 3)
+    out = refine_tiled(image, refine, RefineTiling(whole_frame_max_pixels=64 * 64), seed=7, device="cpu")
+    assert calls == [((1, 64, 64, 3), 7)]
+    assert torch.equal(out, image)
+
+
+@pytest.mark.parametrize("feather", ["cosine", "linear", "cosine-full"])
+def test_tiles_blend_back_to_the_unchanged_image(feather):
+    calls, refine = recorder()
+    image = torch.rand(1, 96, 160, 3)
+    tiling = RefineTiling(whole_frame_max_pixels=1, max_tile=64, overlap=16, feather=feather)
+    out = refine_tiled(image, refine, tiling, seed=0, device="cpu")
+    assert len(calls) > 1 and all(shape[1:3] == (64, 64) for shape, _ in calls)
+    torch.testing.assert_close(out, image)
+
+
+def test_seeds_follow_tiles_and_wrap_at_the_declared_modulus():
+    calls, refine = recorder()
+    tiling = RefineTiling(whole_frame_max_pixels=1, max_tile=64, overlap=16, seed_modulus=1 << 63)
+    refine_tiled(torch.rand(1, 64, 112, 3), refine, tiling, seed=(1 << 63) - 1, device="cpu")
+    assert [seed for _, seed in calls] == [(1 << 63) - 1, 0]
+
+
+def test_batches_are_tiled_per_image_or_together_as_declared():
+    calls, refine = recorder()
+    image = torch.rand(2, 64, 64, 3)
+    refine_tiled(image, refine, RefineTiling(whole_frame_max_pixels=1 << 20), seed=5, device="cpu")
+    assert calls == [((1, 64, 64, 3), 5), ((1, 64, 64, 3), 6)]
+    calls.clear()
+    refine_tiled(image, refine, RefineTiling(whole_frame_max_pixels=1 << 20, per_image=False), seed=5, device="cpu")
+    assert calls == [((2, 64, 64, 3), 5)]
+
+
+def test_only_backends_that_honour_traversal_reorder_tiles():
+    image = torch.arange(64 * 160, dtype=torch.float32).reshape(1, 64, 160, 1).expand(1, 64, 160, 3) / (64 * 160)
+    orders = {}
+    for honours in (False, True):
+        starts = []
+
+        def refine(frame, seed, starts=starts):
+            starts.append(round(float(frame[0, 0, 0, 0]) * 64 * 160))
+            return frame.clone()
+
+        tiling = RefineTiling(whole_frame_max_pixels=1, max_tile=64, overlap=16, honors_traversal=honours)
+        refine_tiled(image, refine, tiling, seed=0, device="cpu", traversal="checkerboard")
+        orders[honours] = starts
+    assert orders[False] == sorted(orders[False])
+    assert orders[True] != orders[False] and sorted(orders[True]) == orders[False]

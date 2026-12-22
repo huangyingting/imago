@@ -24,6 +24,7 @@ from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from ..residency import MemoryReservation
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
+from .refine_tiling import refine_tiled
 from .z_image_contract import DESCRIPTOR
 from .render_planning import CompiledRender
 
@@ -41,14 +42,9 @@ _QWEN3_CHAT_TEMPLATE = (
     "{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}"
 )
 
-# Full-frame Z-Image img2img stays fast and seam-free up to ~4.2 MP (e.g. 2048x2048).
-# Larger canvases automatically switch to overlapping 1536px tiles with feathered blend.
-_FULL_FRAME_MAX_PIXELS = 4_200_000
 #: Untiled FLUX.1 AE decode working set per output pixel (measured 1,792 B/px
 #: on an H100, 7 GiB at 2048x2048), with headroom.
 _DECODE_BYTES_PER_PIXEL = 1920
-_REFINE_TILE_SIZE = 1536
-_REFINE_TILE_OVERLAP = 256
 
 
 @dataclass(frozen=True)
@@ -272,23 +268,6 @@ def _optimize_z_image_transformer(model: torch.nn.Module, *, use_int8_attention:
             mod.to_q = mod.to_k = mod.to_v = None
             fused_count += 1
     return fused_count
-
-
-def _feather_mask(h: int, w: int, top: int, left: int, full_h: int, full_w: int, overlap: int) -> Tensor:
-    wy = torch.ones(h, dtype=torch.float32)
-    wx = torch.ones(w, dtype=torch.float32)
-    ramp = min(overlap, h // 2, w // 2)
-    if ramp > 0:
-        curve = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, ramp + 2)[1:-1]))
-        if top > 0:
-            wy[:ramp] *= curve
-        if top + h < full_h:
-            wy[-ramp:] *= curve.flip(0)
-        if left > 0:
-            wx[:ramp] *= curve
-        if left + w < full_w:
-            wx[-ramp:] *= curve.flip(0)
-    return (wy[:, None] * wx[None, :]).unsqueeze(-1)
 
 
 class ZImageRuntime(ComponentRuntime):
@@ -572,91 +551,20 @@ class ZImageRuntime(ComponentRuntime):
         pipe = self._img2img_pipeline()
         if image.ndim == 3:
             image = image.unsqueeze(0)
-        batch_results: list[Tensor] = []
-        for idx in range(image.shape[0]):
-            item = image[idx : idx + 1]
-            _, h, w, _ = item.shape
-            item_seed = (seed + idx) % (1 << 64)
-            if h * w <= _FULL_FRAME_MAX_PIXELS:
-                gen = torch.Generator(device=self.models.device).manual_seed(item_seed)
-                item_bchw = item.detach().float().clamp(0.0, 1.0).movedim(-1, 1)
-                out = pipe(
-                    prompt_embeds=prompt_embeds,
-                    image=item_bchw,
-                    strength=strength,
-                    num_inference_steps=effective_steps,
-                    guidance_scale=0.0,
-                    generator=gen,
-                    output_type="pt",
-                ).images
-                batch_results.append(_output_to_bhwc(out, device="cpu"))
-            else:
-                batch_results.append(
-                    self._refine_tiled(
-                        pipe, item, prompt_embeds, effective_steps, strength, item_seed
-                    )
-                )
-        return torch.cat(batch_results, dim=0)
 
-    def _refine_tiled(
-        self,
-        pipe: Any,
-        image: Tensor,
-        prompt_embeds: list[Tensor],
-        steps: int,
-        strength: float,
-        seed: int,
-    ) -> Tensor:
-        _, full_h, full_w, _ = image.shape
-        tile_h = min(_REFINE_TILE_SIZE, (full_h // 16) * 16)
-        tile_w = min(_REFINE_TILE_SIZE, (full_w // 16) * 16)
-        step_y = max(16, tile_h - _REFINE_TILE_OVERLAP)
-        step_x = max(16, tile_w - _REFINE_TILE_OVERLAP)
+        def refine(frame: Tensor, frame_seed: int) -> Tensor:
+            out = pipe(
+                prompt_embeds=prompt_embeds,
+                image=frame.detach().float().clamp(0.0, 1.0).movedim(-1, 1),
+                strength=strength,
+                num_inference_steps=effective_steps,
+                guidance_scale=0.0,
+                generator=torch.Generator(device=self.models.device).manual_seed(frame_seed),
+                output_type="pt",
+            ).images
+            return _output_to_bhwc(out, device=self.models.device)
 
-        def positions(full: int, size: int, step: int) -> list[int]:
-            if full <= size:
-                return [0]
-            coords = list(range(0, full - size, step))
-            if not coords or coords[-1] != full - size:
-                coords.append(full - size)
-            return coords
-
-        ys = positions(full_h, tile_h, step_y)
-        xs = positions(full_w, tile_w, step_x)
-        accum_device = self.models.device
-        accum = torch.zeros((full_h, full_w, 3), dtype=torch.float32, device=accum_device)
-        weights = torch.zeros((full_h, full_w, 1), dtype=torch.float32, device=accum_device)
-        tile_index = 0
-        for top in ys:
-            for left in xs:
-                crop_bchw = (
-                    image[:, top : top + tile_h, left : left + tile_w, :]
-                    .detach()
-                    .float()
-                    .clamp(0.0, 1.0)
-                    .movedim(-1, 1)
-                )
-                gen = torch.Generator(device=self.models.device).manual_seed(
-                    (seed + tile_index) % (1 << 64)
-                )
-                out_raw = pipe(
-                    prompt_embeds=prompt_embeds,
-                    image=crop_bchw,
-                    strength=strength,
-                    num_inference_steps=steps,
-                    guidance_scale=0.0,
-                    generator=gen,
-                    output_type="pt",
-                ).images
-                out_t = _output_to_bhwc(out_raw, device=accum_device)[0]
-                mask = _feather_mask(
-                    tile_h, tile_w, top, left, full_h, full_w, _REFINE_TILE_OVERLAP
-                ).to(accum_device)
-                accum[top : top + tile_h, left : left + tile_w, :] += out_t * mask
-                weights[top : top + tile_h, left : left + tile_w, :] += mask
-                tile_index += 1
-        blended = (accum / weights.clamp_min(1e-6)).clamp(0.0, 1.0)
-        return blended.unsqueeze(0).cpu()
+        return refine_tiled(image, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device)
 
     def _forget_prompts(self) -> None:
         self._prompt_cache.clear()

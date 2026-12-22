@@ -17,6 +17,7 @@ from .base import (
     ComposerPolicy,
     LicensePolicy,
     RefineDefaults,
+    RefineTiling,
     ResolutionPolicy,
     WorkflowOption,
     guidance_contracts,
@@ -158,6 +159,11 @@ DESCRIPTOR = BackendDescriptor(
         guidance=True,
     ),
     minimum_cfg=1,
+    # Whole frames up to 2176 x 2176; about four tiles above that, the batch together.
+    refine_tiling=RefineTiling(
+        whole_frame_max_pixels=4_718_592, tile_from_half=96, overlap_quarter=(16, 192),
+        feather="cosine-full", per_image=False, accumulate_on_device=False,
+    ),
     required_roles=("dit", "text_encoder", "tokenizer", "vae"),
     render_stages=("conditioning", "sampling", "decode"),
     lora_families=("moss_image",),

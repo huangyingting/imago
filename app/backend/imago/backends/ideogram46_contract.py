@@ -14,6 +14,7 @@ from .base import (
     ComposerPolicy,
     LicensePolicy,
     RefineDefaults,
+    RefineTiling,
     ResolutionPolicy,
     guidance_contracts,
 )
@@ -60,8 +61,6 @@ DESCRIPTOR = BackendDescriptor(
         max_aspect=6.0,
     ),
     backend_params=("model", "vae_degrid", "magic_prompt", "steps", "seed", "cfg", "sampler"),
-    # Magic Prompt runs the bundle's optional Qwen3-VL adapter.
-    param_roles={"magic_prompt": "magic_prompt_lora"},
     samplers=("euler", "res_multistep", "er_sde", "sa_solver_pece"),
     schedulers=("logit_normal",),
     default_sampler="euler",
@@ -83,6 +82,10 @@ DESCRIPTOR = BackendDescriptor(
         large_canvas_upscale_by=1.0,
         large_canvas_threshold=1536,
         color_match=True,
+    ),
+    refine_tiling=RefineTiling(
+        overlap_quarter=(32, 256), feather="cosine-full", per_image=False,
+        accumulate_on_device=False, honors_traversal=True,
     ),
     required_roles=("dit", "text_encoder", "vae"),
     render_stages=("conditioning", "sampling", "decode"),

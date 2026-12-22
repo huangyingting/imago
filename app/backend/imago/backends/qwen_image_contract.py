@@ -15,6 +15,7 @@ from .base import (
     ComposerPolicy,
     LicensePolicy,
     RefineDefaults,
+    RefineTiling,
     ResolutionPolicy,
     guidance_contracts,
 )
@@ -82,6 +83,10 @@ DESCRIPTOR = BackendDescriptor(
         large_canvas_upscale_by=1.0,
         large_canvas_threshold=1536,
         color_match=True,
+    ),
+    # 32 px latent patches, linear ramp, tiles capped at the raw side.
+    refine_tiling=RefineTiling(
+        multiple=32, align_side=False, min_step=32, feather="linear", seed_modulus=1 << 63,
     ),
     required_roles=("dit", "text_encoder", "vae"),
     render_stages=("conditioning", "sampling", "decode"),

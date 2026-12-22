@@ -14,6 +14,7 @@ from .base import (
     ComposerPolicy,
     LicensePolicy,
     RefineDefaults,
+    RefineTiling,
     ResolutionPolicy,
     guidance_contracts,
 )
@@ -66,6 +67,8 @@ DESCRIPTOR = BackendDescriptor(
         large_canvas_threshold=1536,
         color_match=True,
     ),
+    # Single image at a time, cosine ramp inside the 256 px overlap.
+    refine_tiling=RefineTiling(feather="cosine"),
     required_roles=("dit", "text_encoder", "tokenizer", "vae"),
     render_stages=("conditioning", "sample"),
     builtin_adapter_roles=("protocol", "distillation"),

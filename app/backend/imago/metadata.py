@@ -14,7 +14,7 @@ from PIL import Image
 
 from . import __version__, enhancers, restoration, visual_relay
 from .anatomy_review import AnatomyVerdict
-from .backends.krea2_contract import STYLE_REFERENCE_ADAPTER
+from .backends import krea2_contract
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
 if TYPE_CHECKING:
@@ -316,7 +316,7 @@ def _style_reference_metadata(
         ),
         "adapter": (
             {
-                "name": _model_id(STYLE_REFERENCE_ADAPTER),
+                "name": _model_id(krea2_contract.bundled_adapter("style_reference")),
                 "strength": 1.0,
             }
             if cfg.style_reference_enabled

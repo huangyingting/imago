@@ -113,7 +113,6 @@
     "model_badge": "V7.0 · BF16",
     "model_label": "Moody Mix",
     "output_alpha": false,
-    "param_roles": {},
     "refine_defaults": {
       "cfg": 1.0,
       "color_match": true,
@@ -294,7 +293,6 @@
     "model_badge": "V7.2 · FP8",
     "model_label": "Moody Mix",
     "output_alpha": false,
-    "param_roles": {},
     "refine_defaults": {
       "cfg": 2.5,
       "color_match": false,
@@ -552,7 +550,6 @@
     "model_badge": "V2 · INT8",
     "model_label": "PornMaster",
     "output_alpha": false,
-    "param_roles": {},
     "refine_defaults": {
       "cfg": 2.5,
       "color_match": false,
@@ -810,7 +807,6 @@
     "model_badge": "",
     "model_label": "Moss Image SFT",
     "output_alpha": false,
-    "param_roles": {},
     "refine_defaults": {
       "cfg": 2.5,
       "color_match": false,
@@ -1033,7 +1029,6 @@
     "model_badge": "",
     "model_label": "Moss Image SFT DMD",
     "output_alpha": false,
-    "param_roles": {},
     "refine_defaults": null,
     "render_stages": [
       "conditioning",
@@ -1153,7 +1148,6 @@
     "model_badge": "BF16",
     "model_label": "2.1",
     "output_alpha": true,
-    "param_roles": {},
     "refine_defaults": {
       "cfg": 1.0,
       "color_match": true,
@@ -1277,7 +1271,6 @@
     "model_badge": "BF16",
     "model_label": "Turbo",
     "output_alpha": false,
-    "param_roles": {},
     "refine_defaults": {
       "cfg": 1.0,
       "color_match": true,

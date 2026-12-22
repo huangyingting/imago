@@ -43,7 +43,6 @@ from .seedvr2 import SeedVR2Config
 from .state import resolve_sqlite_state
 from .validation import (
     validate_enhancement_models,
-    validate_param_assets,
     validate_identity_edit_models,
     validate_settings,
     validate_style_reference_models,
@@ -1668,11 +1667,6 @@ class JobParameters:
         ):
             try:
                 validate_enhancement_models(cfg)
-            except (OSError, ValueError) as exc:
-                raise InvalidJobRequest(str(exc)) from exc
-        if validate_model:
-            try:
-                validate_param_assets(cfg)
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
         return cfg

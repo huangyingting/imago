@@ -24,6 +24,10 @@ model_bundles:
       - {role: text_encoder, asset: text_encoders/qwen3-vl-4b__bf16.safetensors}
       - {role: vae, asset: vae/qwen-image-16ch__bf16.safetensors}
       - {role: decode_vae, asset: vae/wan2.1-vae__f16.pth, optional: true}
+      # Adapters the Krea 2 compiler selects for Fast, Explore and Style Reference.
+      - {role: distillation, asset: loras/_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors, optional: true}
+      - {role: diversity, asset: loras/_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors, optional: true}
+      - {role: style_reference, asset: loras/_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors, optional: true}
 
   - id: krea2-turbo
     name: Krea 2 Turbo
@@ -38,6 +42,10 @@ model_bundles:
       - {role: text_encoder, asset: text_encoders/qwen3-vl-4b__bf16.safetensors}
       - {role: vae, asset: vae/qwen-image-16ch__bf16.safetensors}
       - {role: decode_vae, asset: vae/wan2.1-vae__f16.pth, optional: true}
+      # Adapters the Krea 2 compiler selects for Fast, Explore and Style Reference.
+      - {role: distillation, asset: loras/_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors, optional: true}
+      - {role: diversity, asset: loras/_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors, optional: true}
+      - {role: style_reference, asset: loras/_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors, optional: true}
 
   - id: moss-image-sft
     name: MOSS-Image SFT
