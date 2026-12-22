@@ -329,14 +329,6 @@ comfyui_model_assets:
     size_bytes: 16479334424
     sha256: 7b8241aa957606ab6cfb66edabc96d43234f9819c5392b44d2492d9f0b0bbe4a
 
-  - name: SeedVR2 7B mixed FP8 block 35 FP16
-    source: huggingface
-    url: >-
-      https://huggingface.co/AInVFX/SeedVR2_comfyUI/resolve/ac66d6d98fa49975d893b58c55bff7677191c862/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors
-    destination: SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors
-    size_bytes: 8466296338
-    sha256: 3d68b5ec0b295ae28092e355c8cad870edd00b817b26587d0cb8f9dd2df19bb2
-
   - name: SeedVR2 FP16 VAE
     source: huggingface
     url: >-

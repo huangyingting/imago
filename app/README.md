@@ -399,7 +399,6 @@ base = result.stages["base"]    # every intermediate stage is kept
 | `upscale_models/001_classicalSR_DF2K_s64w8_SwinIR-M_x4.pth` | Optional 4× SwinIR fidelity upscaler |
 | `upscale_models/1xSkinContrast-SuperUltraCompact.pth` | 1× portrait reference refiner |
 | `SEEDVR2/seedvr2_ema_7b_fp16.safetensors` | SeedVR2 7B DiT |
-| `SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors` | Optional mixed-FP8 SeedVR2 7B DiT |
 | `SEEDVR2/ema_vae_fp16.safetensors` | SeedVR2 video VAE |
 | `DLSS5NR/dlss5nr.safetensors` | Optional locally supplied DLSS5NR weights |
 | `DLSS5NR/config.json` | Matching converted DLSS5NR architecture metadata |
@@ -1349,7 +1348,8 @@ reduced that cost:
    rearrangements use PyTorch `movedim`/`permute` directly without changing
    tensor values.
 
-For the optional mixed-FP8 SeedVR2 checkpoint, `seedvr2-fp8-backend = "auto"`
+For a locally supplied mixed-FP8 SeedVR2 checkpoint (none is provisioned),
+`seedvr2-fp8-backend = "auto"`
 chooses native FP8 on Ada/Hopper/Blackwell (CUDA capability 8.9+). On older
 GPUs it chooses the faster BF16/FP16 conversion when the converted checkpoint
 plus 12 GiB of runtime headroom fit in currently available memory, then falls

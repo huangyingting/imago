@@ -814,7 +814,6 @@ class RaidContractTests(unittest.TestCase):
             "vae/qwen-image-16ch__bf16.safetensors",
             "text_encoders/qwen3-vl-4b__bf16.safetensors",
             "SEEDVR2/seedvr2_ema_7b_fp16.safetensors",
-            "SEEDVR2/seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors",
             "SEEDVR2/ema_vae_fp16.safetensors",
             "upscale_models/4x-UltraSharpV2_Lite.pth",
             "upscale_models/2xNomosUni_esrgan_multijpg.safetensors",
