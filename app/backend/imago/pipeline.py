@@ -15,6 +15,7 @@ import torch
 from torch import Tensor
 
 from . import accel, edit, loaders, performance, sampling, style_reference
+from .backends import krea2_loading
 from .models import vae as vae_module
 from .models.dit import SingleStreamDiT
 from .models.vae import WanVAE
@@ -180,7 +181,7 @@ class Krea2Pipeline(ComponentRuntime):
 
     def _load_dit(self) -> tuple[SingleStreamDiT, dict[str, Tensor]]:
         with performance.PERFORMANCE.measure("model_load", "krea2:dit", model=self.config.dit_model_name):
-            dit = loaders.load_dit(
+            dit = krea2_loading.load_dit(
                 self.config.dit_model_name,
                 self.device,
                 self.dtype,
@@ -230,7 +231,7 @@ class Krea2Pipeline(ComponentRuntime):
                     adapter_id=adapter_id,
                 )
             runtime_adapter_gates[adapter_id] = gate
-        loaders.finalize_dit_quantization(dit)
+        loaders.finalize_dit_quantization(dit, label="Krea2")
         if self.config.optimize_dit:
             with performance.PERFORMANCE.measure(
                 "model_load", "krea2:optimize", model=self.config.dit_model_name
@@ -256,7 +257,7 @@ class Krea2Pipeline(ComponentRuntime):
 
     def _load_vae(self) -> WanVAE:
         with performance.PERFORMANCE.measure("model_load", "krea2:vae", model=self.config.vae_name):
-            return loaders.load_vae(
+            return krea2_loading.load_vae(
                 self.config.vae_name, self.device, self.dtype, self.config.model_root
             )
 
@@ -268,7 +269,7 @@ class Krea2Pipeline(ComponentRuntime):
 
     def _load_decode_vae(self) -> WanVAE:
         with performance.PERFORMANCE.measure("model_load", "krea2:decode_vae", model=self.config.decode_vae_name):
-            return loaders.load_vae(
+            return krea2_loading.load_vae(
                 self.config.decode_vae_name, self.device, self.dtype, self.config.model_root,
             )
 
@@ -278,7 +279,7 @@ class Krea2Pipeline(ComponentRuntime):
 
     def _load_text_encoder(self):
         with performance.PERFORMANCE.measure("model_load", "krea2:text_encoder", model=self.config.text_encoder_model_name):
-            return loaders.load_text_encoder(
+            return krea2_loading.load_text_encoder(
                 self.config.text_encoder_model_name,
                 self.device,
                 self.dtype,

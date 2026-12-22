@@ -21,7 +21,7 @@ from .anatomy_review import (
     parse_anatomy_verification,
     review_head_match,
 )
-from .models.text_encoder import ANATOMY_VERIFICATION_SYSTEM_PROMPT
+from .models.text_encoder import ANATOMY_VERIFICATION_SYSTEM_PROMPT, Qwen3VLTextEncoder
 
 __all__ = [
     "DEFAULT_INSTRUCTION",
@@ -103,7 +103,7 @@ def _parser() -> argparse.ArgumentParser:
         "--grounding-px",
         type=int,
         default=768,
-        help="maximum image side presented to Qwen",
+        help="maximum image side presented to the vision-language encoder",
     )
     parser.add_argument(
         "--max-new-tokens",
@@ -145,11 +145,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     instruction = args.instruction.strip()
     if not instruction:
         raise ValueError("instruction must not be empty")
-    encoder = loaders.load_text_encoder(
-        args.text_encoder_model,
+    encoder = Qwen3VLTextEncoder(
+        loaders.require_model("text_encoders", args.text_encoder_model, args.model_root, "text encoder"),
         device="cuda",
         dtype=torch.bfloat16,
-        model_root=args.model_root,
     )
 
     with output.open("w", encoding="utf-8") as report:

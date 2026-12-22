@@ -8,6 +8,7 @@ import torch
 from safetensors.torch import save_file
 
 from imago import loaders
+from imago.backends import krea2_loading
 
 
 class _RestorationDescriptor:
@@ -952,15 +953,15 @@ def test_int8_dit_auto_conversion_reserves_expanded_state(
             released.append(True)
 
     model = object()
-    monkeypatch.setattr(loaders, "require_krea2_model", lambda *_args: str(checkpoint_path))
-    monkeypatch.setattr(loaders, "load_state_dict", lambda *_args, **_kwargs: state)
+    monkeypatch.setattr(krea2_loading, "require_krea2_model", lambda *_args: str(checkpoint_path))
+    monkeypatch.setattr(krea2_loading, "load_state_dict", lambda *_args, **_kwargs: state)
     monkeypatch.setattr(
-        loaders.Krea2Config,
+        krea2_loading.Krea2Config,
         "from_state_dict",
         staticmethod(lambda _state: object()),
     )
-    monkeypatch.setattr(loaders, "SingleStreamDiT", lambda _config: model)
-    monkeypatch.setattr(loaders, "_load_into", lambda loaded, *_args, **_kwargs: loaded)
+    monkeypatch.setattr(krea2_loading, "SingleStreamDiT", lambda _config: model)
+    monkeypatch.setattr(krea2_loading, "_load_into", lambda loaded, *_args, **_kwargs: loaded)
     monkeypatch.setattr(
         int8,
         "resolve_int8_backend",
@@ -977,7 +978,7 @@ def test_int8_dit_auto_conversion_reserves_expanded_state(
         lambda device, size: reservations.append((device, size)) or Reservation(),
     )
 
-    assert loaders.load_dit(
+    assert krea2_loading.load_dit(
         str(checkpoint_path),
         device="cuda",
         dtype=torch.bfloat16,
@@ -1183,7 +1184,7 @@ def test_krea2_loads_header_only_int8_checkpoint(tmp_path, monkeypatch, backend)
 
     if backend == "kernel":
         monkeypatch.setattr("imago.int8.resolve_int8_backend", lambda *_args: "kernel")
-    loaded = loaders.load_dit(str(path), device="cpu", dtype=torch.bfloat16,
+    loaded = krea2_loading.load_dit(str(path), device="cpu", dtype=torch.bfloat16,
                               int8_backend=backend)
 
     hadamard = regular_hadamard(4, device=torch.device("cpu"), dtype=torch.float32)
@@ -1540,7 +1541,7 @@ def test_native_fp8_finalization_preserves_packed_buffer_dtypes(monkeypatch):
         lambda *_args: NativeFP8Conversion(1, ()),
     )
 
-    loaders.finalize_dit_quantization(model)
+    loaders.finalize_dit_quantization(model, label="test")
 
     assert model.layer.weight.dtype == torch.float8_e4m3fn
     assert model.layer.weight_scale.dtype == torch.float32
