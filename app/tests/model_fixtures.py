@@ -61,3 +61,17 @@ def write_model_root(root, loras=()):
     vae.parent.mkdir(parents=True, exist_ok=True)
     vae.touch()
     return str(root)
+
+
+class FakeDit:
+    """A MOSS DiT stand-in around ``forward(latent, timestep, conditioning,
+    *, skip_layers)``; it prepares no conditioning."""
+
+    def __init__(self, forward):
+        self.forward = forward
+
+    def prepare_conditioning(self, conditioning, height, width):
+        return None
+
+    def __call__(self, latent, timestep, conditioning, *, skip_layers=(), prepared=None):
+        return self.forward(latent, timestep, conditioning, skip_layers=skip_layers)

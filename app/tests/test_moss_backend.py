@@ -6,6 +6,7 @@ import pytest
 import torch
 from PIL import Image
 
+from model_fixtures import FakeDit
 from imago import restoration, workflow
 from imago.backends import registry
 from imago.backends.configuration import RuntimeEnvironment
@@ -59,14 +60,14 @@ def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch
             self.latents.append(latent)
             return (torch.zeros(latent.shape[0], 3, 32, 32),)
 
-    pipe.install("dit", dit)
+    pipe.install("dit", FakeDit(dit))
     pipe.install("vae", VAE())
     conditioning = torch.zeros(1, 3, 16)
-    images = pipe.sample(
+    images = pipe.decode(pipe.sample_latent(
         conditioning, None if dmd else conditioning,
         width=32, height=32, steps=cfg.steps, cfg=cfg.cfg, seed=42,
         batch_size=batch_size,
-    )
+    ))
     # Batch 1 is the official noise; item i of a batch draws from seed + i so
     # it reproduces alone, and each item decodes on its own.
     noise = torch.cat([
@@ -151,10 +152,12 @@ def test_native_backend_uses_common_batched_image_output_and_metadata(tmp_path, 
         def encode_prompt(self, prompt):
             return torch.zeros(1, 3, 16)
 
-        def sample(self, positive, negative, **kwargs):
-            return torch.full(
-                (kwargs["batch_size"], kwargs["height"], kwargs["width"], 3), 0.5,
-            )
+        def sample_latent(self, positive, negative, **kwargs):
+            return torch.zeros(kwargs["batch_size"], 128, kwargs["height"] // 16, kwargs["width"] // 16)
+
+        def decode(self, latent, *, degrid=True):
+            batch, _channels, height, width = latent.shape
+            return torch.full((batch, height * 16, width * 16, 3), 0.5)
 
     backend = type("Backend", (MossBackend,), {"runtime_class": Runtime})()
     monkeypatch.setitem(registry._INSTANCES, "moss_image", backend)
@@ -319,7 +322,7 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
             b, _c, h, w = z.shape
             return (torch.zeros(b, 3, h * 8, w * 8),)
 
-    pipe.install("dit", dit)
+    pipe.install("dit", FakeDit(dit))
     pipe.install("vae", FakeVAE())
     img = torch.full((1, 64, 64, 3), 0.5)
     pos = neg = torch.zeros(1, 3, 16)

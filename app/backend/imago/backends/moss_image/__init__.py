@@ -528,10 +528,6 @@ class MossRuntime(ComponentRuntime):
         return text_encoder, tokenizer
 
     @torch.inference_mode()
-    def sample(self, positive: Tensor, negative: Tensor | None, **kwargs) -> Tensor:
-        return self.decode(self.sample_latent(positive, negative, **kwargs))
-
-    @torch.inference_mode()
     def sample_latent(
         self, positive: Tensor, negative: Tensor | None, *, width: int, height: int,
         steps: int, cfg: float, seed: int, batch_size: int = 1,
@@ -579,35 +575,17 @@ class MossRuntime(ComponentRuntime):
                 ])
             dit = self.dit
             if "pos" not in prepared_cache:
-                prepare = getattr(dit, "prepare_conditioning", None)
-                prepared_cache["pos"] = (
-                    prepare(positive, height // 16, width // 16)
-                    if callable(prepare) else None
-                )
+                prepared_cache["pos"] = dit.prepare_conditioning(positive, height // 16, width // 16)
                 prepared_cache["neg"] = (
-                    prepare(negative, height // 16, width // 16)
-                    if callable(prepare) and cfg != 1 and negative is not None else None
+                    dit.prepare_conditioning(negative, height // 16, width // 16)
+                    if cfg != 1 and negative is not None else None
                 )
-            pos_prepared = prepared_cache["pos"]
-            if pos_prepared is not None:
-                prediction = dit(
-                    latent, sigma * 1000, positive, prepared=pos_prepared,
-                ).float()
-            else:
-                prediction = dit(latent, sigma * 1000, positive).float()
+            prediction = dit(latent, sigma * 1000, positive, prepared=prepared_cache["pos"]).float()
             if cfg != 1:
-                neg_prepared = prepared_cache["neg"]
-                if neg_prepared is not None:
-                    uncond = dit(
-                        latent, sigma * 1000, negative,
-                        skip_layers=skip_layers_for(sigma),
-                        prepared=neg_prepared,
-                    ).float()
-                else:
-                    uncond = dit(
-                        latent, sigma * 1000, negative,
-                        skip_layers=skip_layers_for(sigma),
-                    ).float()
+                uncond = dit(
+                    latent, sigma * 1000, negative,
+                    skip_layers=skip_layers_for(sigma), prepared=prepared_cache["neg"],
+                ).float()
                 prediction = uncond + cfg * (prediction - uncond)
             return prediction
 
@@ -705,16 +683,10 @@ class MossRenderSession:
     uncond_skip_layers: tuple[int, ...] = (22,)
     uncond_skip_start_percent: float = 0.0
     uncond_skip_end_percent: float = 1.0
-    split_stages: bool = True
     vae_degrid: bool = True
 
     def sample(self, seed: int) -> Tensor:
-        if self.split_stages:
-            return self.decode(self.sample_latent(seed))
-        return self.runtime.sample(self.conditioning, self.negative_conditioning, width=self.width,
-            height=self.height, steps=self.steps, cfg=self.cfg, seed=seed, batch_size=self.batch_size,
-            sampler=self.sampler, scheduler=self.scheduler, uncond_skip_layers=self.uncond_skip_layers,
-            uncond_skip_start_percent=self.uncond_skip_start_percent, uncond_skip_end_percent=self.uncond_skip_end_percent)
+        return self.decode(self.sample_latent(seed))
 
     def decode(self, latent: Tensor) -> Tensor:
         return self.runtime.decode(latent, degrid=self.vae_degrid)
@@ -837,7 +809,6 @@ class MossBackend(ComponentBackend):
             uncond_skip_layers=profile.uncond_skip_layers,
             uncond_skip_start_percent=profile.uncond_skip_start_percent,
             uncond_skip_end_percent=profile.uncond_skip_end_percent,
-            split_stages=getattr(type(runtime), "sample", None) is MossRuntime.sample,
         )
 
 
