@@ -321,7 +321,7 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
     img = torch.full((1, 64, 64, 3), 0.5)
     pos = neg = torch.zeros(1, 3, 16)
     params = TiledRedrawParams(
-        upscale_by=1.5, seed=7, steps=25, cfg=2.5,
+        upscale_by=1.5, seed=7, steps=5, cfg=2.5,
         sampler_name="er_sde", scheduler="beta", denoise=0.2,
     )
     from imago.backends.base import RedrawRequest
@@ -337,7 +337,7 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
         ),
     )
     assert out.shape == (1, 96, 96, 3)
-    # 5 active denoising steps x 2 (the MOSS refine preset's CFG 2.5)
+    # The 5 requested steps all run, x 2 for CFG 2.5
     assert len(dit_calls) == 10
     assert all(shape == (1, 128, 6, 6) for shape in dit_calls)
 

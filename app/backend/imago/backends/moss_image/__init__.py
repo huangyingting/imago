@@ -721,11 +721,10 @@ class MossRuntime(ComponentRuntime):
         latent = self.encode_image(image)
         model_sampling = MossFlowSampling()
         if scheduler == "moss":
-            full_sigmas = moss_sigmas(steps)
+            sigmas = sampling.executed_sigmas(moss_sigmas, steps, denoise)
         else:
-            full_sigmas = sampling.calculate_sigmas(model_sampling, scheduler, steps)
-        start_step = max(0, min(steps - 1, int(round(steps * (1.0 - denoise)))))
-        sigmas = sampling.slice_sigmas(full_sigmas, start_step, steps, force_full_denoise=True).to(self.models.device)
+            sigmas = sampling.calculate_sigmas(model_sampling, scheduler, steps, denoise)
+        sigmas = sigmas.to(self.models.device)
 
         dit = self.dit
         prepare = getattr(dit, "prepare_conditioning", None)

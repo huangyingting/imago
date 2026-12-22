@@ -58,7 +58,7 @@ DESCRIPTOR = BackendDescriptor(
         steps_hint="Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
     ),
     refine_defaults=RefineDefaults(
-        steps=9,
+        steps=3,
         denoise=0.35,
         sampler="euler",
         scheduler="simple",

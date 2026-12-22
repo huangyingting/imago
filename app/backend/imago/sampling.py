@@ -138,13 +138,19 @@ def calculate_sigmas(model_sampling: FlowModelSampling, scheduler: str, steps: i
     """Calculate a schedule, including partial-denoise sigma slicing."""
     if scheduler not in SCHEDULERS:
         raise ValueError(f"unsupported scheduler {scheduler!r}")
+    return executed_sigmas(lambda count: SCHEDULERS[scheduler](model_sampling, count), steps, denoise)
+
+
+def executed_sigmas(schedule: Callable[[int], Tensor], steps: int, denoise: float | None) -> Tensor:
+    """The sigmas of a partial denoise that runs exactly ``steps`` steps: the
+    ``schedule`` stretched to ``steps / denoise`` steps, of which the last
+    ``steps`` run. Every backend's refine uses this, so a refine step count
+    means the same work on every model."""
     if denoise is None or denoise > 0.9999:
-        return SCHEDULERS[scheduler](model_sampling, steps)
+        return schedule(steps)
     if denoise <= 0.0:
         return torch.FloatTensor([])
-    new_steps = int(steps / denoise)
-    sigmas = SCHEDULERS[scheduler](model_sampling, new_steps)
-    return sigmas[-(steps + 1):]
+    return schedule(int(steps / denoise))[-(steps + 1):]
 
 
 # --- noise --------------------------------------------------------------------------

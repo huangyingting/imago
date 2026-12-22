@@ -1078,24 +1078,23 @@ def compute_schedule_steps(
 
     ``t`` progresses from near ``0`` (noise) toward near ``1`` (clean data):
     at each step, ``z = z + v * (t_next - t_curr)``.
-    For ``denoise < 1.0``, integration starts from ``t_start`` on the same
-    schedule and runs the final ``max(1, round(num_steps * denoise))`` steps.
+    For ``denoise < 1.0`` the schedule is stretched to ``num_steps / denoise``
+    steps and integration runs its final ``num_steps`` steps from ``t_start``
+    (:func:`imago.sampling.executed_sigmas`), so a step count means the same
+    work on every model.
     """
+    if float(denoise) <= 0.0:
+        return [], 1.0
+    total = num_steps if denoise >= 1.0 else max(num_steps, int(num_steps / float(denoise)))
     schedule = get_schedule_for_resolution(height, width, mu=mu, std=std, alpha=alpha)
-    u = np.linspace(0.0, 1.0, num_steps + 1, dtype=np.float64)
+    u = np.linspace(0.0, 1.0, total + 1, dtype=np.float64)
     ts = [float(v) for v in schedule(u)]
     # LogSNR clamp leaves ~6e-4 residual noise at u=0; force full denoise on the final step.
     ts[0] = 1.0
     # In Ideogram 4.6: u=1 -> t≈0 (noise), u=0 -> t=1 (clean).
     # Full loop runs i = num_steps - 1 down to 0: t_curr = ts[i + 1], t_next = ts[i].
-    if float(denoise) <= 0.0:
-        return [], 1.0
-    if denoise >= 1.0:
-        start_idx = num_steps
-    else:
-        start_idx = max(1, min(num_steps, int(round(num_steps * float(denoise)))))
-    pairs = [(ts[i + 1], ts[i]) for i in range(start_idx - 1, -1, -1)]
-    return pairs, ts[start_idx]
+    pairs = [(ts[i + 1], ts[i]) for i in range(num_steps - 1, -1, -1)]
+    return pairs, ts[num_steps]
 
 
 # ---------------------------------------------------------------------------

@@ -536,7 +536,7 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "guidance": True,
     }
     assert zimg_rd == {
-        "steps": 9,
+        "steps": 3,
         "denoise": 0.35,
         "sampler": "euler",
         "scheduler": "simple",
@@ -548,7 +548,7 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "guidance": False,
     }
     assert moss_rd == {
-        "steps": 25,
+        "steps": 5,
         "denoise": 0.2,
         "sampler": "er_sde",
         "scheduler": "beta",

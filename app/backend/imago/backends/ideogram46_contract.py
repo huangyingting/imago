@@ -81,7 +81,7 @@ DESCRIPTOR = BackendDescriptor(
         steps_hint="Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
     ),
     refine_defaults=RefineDefaults(
-        steps=12,
+        steps=4,
         denoise=0.35,
         sampler="euler",
         scheduler="logit_normal",
