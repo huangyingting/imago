@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import lru_cache
+from math import prod
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -33,6 +35,33 @@ def weight_shapes(path: str | Path) -> Shapes:
         str(path), stat.st_dev, stat.st_ino, stat.st_size,
         stat.st_mtime_ns, stat.st_ctime_ns,
     )
+
+
+def lora_tensor_pairs(
+    path: str | Path,
+    parse: Callable[[str], tuple[str, str] | None],
+    family: str,
+) -> dict[str, dict[str, tuple[int, ...]]]:
+    """A LoRA file's tensor shapes by target and slot (``parse`` maps a key
+    to them, or ``None`` when it is not one of the family's tensors).
+    Rejects unknown and duplicate tensors, empty files and non-scalar alphas;
+    the family checks each target's shapes."""
+    pairs: dict[str, dict[str, tuple[int, ...]]] = {}
+    for key, shape in weight_shapes(path).items():
+        parsed = parse(key)
+        if parsed is None:
+            raise ValueError(f"unsupported {family} LoRA tensor: {key}")
+        target, slot = parsed
+        pair = pairs.setdefault(target, {})
+        if slot in pair:
+            raise ValueError(f"duplicate {family} LoRA tensor: {key}")
+        pair[slot] = shape
+    if not pairs:
+        raise ValueError(f"no {family} LoRA tensor pairs: {path}")
+    for target, pair in pairs.items():
+        if "alpha" in pair and prod(pair["alpha"]) != 1:
+            raise ValueError(f"{family} LoRA alpha must be scalar: {target}")
+    return pairs
 
 
 def lora_declared_families(item: Mapping[str, Any]) -> tuple[str, ...]:

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from math import prod
 from pathlib import Path
 
-from ...asset_checks import weight_shapes
+from ...asset_checks import lora_tensor_pairs
 from ...loaders import DEFAULT_MODEL_ROOT, _require_family_lora
 
 
@@ -33,26 +32,12 @@ def validate_moss_lora(path: str | Path) -> None:
     """Validate a MOSS-Image-SFT LoRA (down/up or A/B, with or without ``.proj.``, including fused ``qkv``)."""
     from . import _normalize_moss_adapter_key
 
-    pairs: dict[str, dict[str, tuple[int, ...]]] = {}
-    for key, shape in weight_shapes(path).items():
-        parsed = _normalize_moss_adapter_key(key)
-        if parsed is None:
-            raise ValueError(f"unsupported MOSS LoRA tensor: {key}")
-        target, slot = parsed
-        pair = pairs.setdefault(target, {})
-        if slot in pair:
-            raise ValueError(f"duplicate MOSS LoRA tensor: {key}")
-        pair[slot] = shape
-    if not pairs:
-        raise ValueError(f"no MOSS LoRA tensor pairs: {path}")
-    for target, pair in pairs.items():
+    for target, pair in lora_tensor_pairs(path, _normalize_moss_adapter_key, "MOSS").items():
         parts = target.split(".")
         layer_idx = int(parts[1])
         proj = parts[2]
         if not 0 <= layer_idx < 42 or proj not in _MOSS_PROJ_SHAPES:
             raise ValueError(f"LoRA target is not compatible with MOSS: {target}")
-        if "alpha" in pair and prod(pair["alpha"]) != 1:
-            raise ValueError(f"MOSS LoRA alpha must be scalar: {target}")
         if "down" not in pair or "up" not in pair:
             raise ValueError(f"incomplete MOSS LoRA tensor pair: {target}")
         down, up = pair["down"], pair["up"]
