@@ -513,6 +513,17 @@ def template_bundle(backend_id: str) -> ModelBundle | None:
     return None
 
 
+def required_template_bundle(backend_id: str) -> ModelBundle:
+    """:func:`template_bundle` for a backend whose own assets (adapters,
+    controls, default components) come from its declared bundle."""
+    bundle = template_bundle(backend_id)
+    if bundle is None:
+        raise BundleError(
+            "model.bundle_undeclared", f"the {backend_id} backend requires a declared model bundle",
+        )
+    return bundle
+
+
 def default_loras(model: str | None) -> tuple[tuple[str, float], ...]:
     """The LoRAs ``model``'s declared bundle applies by default; none for any
     other model."""

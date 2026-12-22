@@ -32,6 +32,7 @@ from .render_planning import CompiledRender, reference_roles, selected_adapters
 if TYPE_CHECKING:
     from ..planning import AdapterPlan, DenoiseProgram, SupportsPlanning
 
+BACKEND_ID = "krea2"
 SDA_ADAPTER_ID = "diversity.sda"
 STYLE_REFERENCE_ADAPTER_ID = "protocol.style-reference"
 IDENTITY_ADAPTER_ID = "protocol.identity"
@@ -93,15 +94,12 @@ STRUCTURE = ReferenceMode(
 
 def bundled_asset(role: str) -> str:
     """The asset the Krea 2 bundle declares for ``role``, relative to its
-    category: the adapters (``distillation``, ``diversity``,
-    ``style_reference``, ``identity``) and depth control (``depth_control``,
-    ``depth_estimator``)."""
-    from ..bundles import template_bundle
+    category: the default components (``dit``, ``text_encoder``, ``vae``),
+    the adapters (``distillation``, ``diversity``, ``style_reference``,
+    ``identity``) and depth control (``depth_control``, ``depth_estimator``)."""
+    from ..bundles import required_template_bundle
 
-    bundle = template_bundle("krea2")
-    if bundle is None:
-        raise ValueError("Krea 2 requires a declared model bundle")
-    return bundle.component(role).name
+    return required_template_bundle(BACKEND_ID).component(role).name
 
 CAPABILITIES = (
     CapabilityContract("conditioning.text", 1, "conditioning", "Text-only Qwen conditioning"),
@@ -182,7 +180,7 @@ KREA2_SAMPLING_PRESETS = (
 
 
 DESCRIPTOR = BackendDescriptor(
-    backend_id="krea2",
+    backend_id=BACKEND_ID,
     family="krea2",
     family_label="Krea 2",
     display_name="Krea 2",

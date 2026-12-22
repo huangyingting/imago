@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...bundles import template_bundle
+from ...bundles import required_template_bundle
 from ..moss_image_contract import moss_profile
 from ..render_planning import CompiledRender, single_pass
 
@@ -28,9 +28,7 @@ def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
     fast_dmd = cfg.workflow == "fast" and not dmd
     profile = moss_profile(cfg.dit_model_name, cfg.workflow)
     if dmd or fast_dmd:
-        bundle = template_bundle("moss_image_dmd")
-        if bundle is None:
-            raise ValueError("MOSS DMD requires a declared component bundle")
+        bundle = required_template_bundle("moss_image_dmd")
         adapters.append(
             AdapterPlan(
                 adapter_id="distillation.moss-image-dmd",
