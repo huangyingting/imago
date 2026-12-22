@@ -595,8 +595,8 @@ def test_validation_rejects_unsupported_settings():
 
     with pytest.raises(ValueError, match="CFG-free"):
         validate_settings(workflow.WorkflowConfig(**{**base, "cfg": 2.0}))
-    with pytest.raises(ValueError, match="euler"):
-        validate_settings(workflow.WorkflowConfig(**{**base, "sampler_name": "er_sde"}))
+    with pytest.raises(ValueError, match="supports samplers"):
+        validate_settings(workflow.WorkflowConfig(**{**base, "sampler_name": "bogus_sampler"}))
     with pytest.raises(ValueError, match="logit_normal"):
         validate_settings(workflow.WorkflowConfig(**{**base, "scheduler": "simple"}))
     with pytest.raises(ValueError, match="multiples of 16"):
@@ -1165,4 +1165,103 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     assert "magic_prompt" in stages
     assert session.rendered_prompt.startswith('{"high_level_description":"A red barn"')
     assert encoded_prompts == [session.rendered_prompt]
+
+
+def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
+    from imago import sampling
+    from imago.backends.ideogram46 import (
+        Ideogram46Models,
+        Ideogram46Runtime,
+        compile_render,
+        validate_settings,
+    )
+
+    assert "sampler" in IDEOGRAM46_DESCRIPTOR.backend_params
+    assert IDEOGRAM46_DESCRIPTOR.default_sampler == "euler"
+    assert IDEOGRAM46_DESCRIPTOR.samplers == (
+        "euler",
+        "res_multistep",
+        "er_sde",
+        "sa_solver_pece",
+    )
+
+    base = dict(
+        dit_model_name="ideogram46/ideogram-4.6-dev",
+        loras=[],
+        width=1024,
+        height=1024,
+        steps=12,
+        cfg=1.0,
+        scheduler="logit_normal",
+    )
+    for name in IDEOGRAM46_DESCRIPTOR.samplers:
+        wf = workflow.WorkflowConfig(**{**base, "sampler_name": name})
+        validate_settings(wf)
+        compiled = compile_render(wf)
+        assert compiled.denoise.sampler == name
+
+    cfg = _tiny_config()
+    dit = Ideogram46Transformer(cfg).eval()
+    runtime = Ideogram46Runtime(
+        Ideogram46Models(
+            dit=tmp_path / "dit",
+            text_encoder=tmp_path / "te.safetensors",
+            vae=tmp_path / "vae.safetensors",
+            device="cpu",
+            dtype=torch.float32,
+        )
+    )
+    runtime._dit = dit
+    feats = torch.randn(1, 6, cfg.llm_features_dim)
+
+    outputs: dict[str, torch.Tensor] = {}
+    for name in IDEOGRAM46_DESCRIPTOR.samplers:
+        out = runtime.sample_latent(
+            feats, width=64, height=64, steps=4, seed=123, sampler_name=name,
+        )
+        assert out.shape == (1, 16, cfg.in_channels)
+        assert torch.isfinite(out).all()
+        refined = runtime.sample_latent(
+            feats,
+            width=64,
+            height=64,
+            steps=4,
+            seed=123,
+            sampler_name=name,
+            init_latent=out,
+            denoise=0.5,
+        )
+        assert refined.shape == out.shape
+        assert torch.isfinite(refined).all()
+        outputs[name] = out
+
+    # Non-Euler samplers should produce distinct trajectories from Euler
+    assert not torch.allclose(outputs["euler"], outputs["er_sde"])
+
+    # Verify CONST duality (sigma = 1 - t, model_output = -v) matches direct Euler exactly
+    llm_embeds, ref_embeds = dit.project_conditioning(feats, None)
+    pos_ids = build_sequence_positions(6, [], 4, 4, device=torch.device("cpu"))
+    cos, sin = dit.rotary_emb(pos_ids)
+    pairs, _ = compute_schedule_steps(64, 64, 4)
+    t_vals = [pairs[0][0], *(t_next for _, t_next in pairs)]
+    sigmas = torch.tensor([0.0 if t >= 1.0 else 1.0 - t for t in t_vals], dtype=torch.float32)
+    gen = torch.Generator(device="cpu").manual_seed(sampling.item_seed(123, 0))
+    noise = torch.randn((1, 16, cfg.in_channels), generator=gen, dtype=torch.float32)
+
+    def _denoise(x: torch.Tensor, sigma: torch.Tensor) -> torch.Tensor:
+        t_tensor = (1.0 - sigma.float()).clamp(0.0, 1.0)
+        return -dit.forward_step(x, llm_embeds, ref_embeds, t_tensor, cos, sin).float()
+
+    const_euler = sampling.sample(
+        _denoise,
+        noise,
+        torch.zeros_like(noise),
+        sigmas,
+        "euler",
+        sampling.FlowModelSampling(shift=0.0),
+        seed=sampling.item_seed(123, 0),
+        disable_pbar=True,
+    )
+    assert torch.allclose(outputs["euler"], const_euler, atol=1e-3)
+
 

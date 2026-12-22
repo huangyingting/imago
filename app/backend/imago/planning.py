@@ -334,9 +334,9 @@ IDEOGRAM46_CAPABILITIES = {
     ),
     "denoise.ideogram-4.6": CapabilityContract(
         "denoise.ideogram-4.6", 1, "denoise",
-        "Ideogram 4.6 dev CFG-free Euler sampling with resolution-shifted logit-normal schedule",
+        "Ideogram 4.6 dev CFG-free rectified-flow sampling with resolution-shifted logit-normal schedule",
         allowed_conditioning=("text", "edit"),
-        exact_sampler="euler", exact_scheduler="logit_normal",
+        exact_scheduler="logit_normal",
         allows_creative_adapters=False,
     ),
     "guidance.none": KREA2_CAPABILITIES["guidance.none"],
