@@ -88,10 +88,30 @@ FAST_DMD_MOSS_PROFILE = MossSamplingProfile(
 )
 
 
+#: The DMD distillation adapter (the DMD bundle's ``adapter`` component): the
+#: DMD variant runs it at full strength, the SFT Fast workflow at half.
+DMD_ADAPTER_REPO = "lodestones/MOSS-Image-SFT-8-steps-dmd"
+DMD_ADAPTER_STRENGTH = 1.0
+FAST_DMD_ADAPTER_STRENGTH = 0.5
+#: The DMD variant's one fixed program: no CFG, Euler on the MOSS schedule.
+DMD_STEPS = 8
+DMD_SAMPLER = "euler"
+DMD_SCHEDULER = "moss"
+DMD_PROGRAM_ID = f"moss-image-dmd-{DMD_STEPS}"
+
+
 def moss_profile(model: str | None, workflow: str) -> MossSamplingProfile:
     """Sampling preset for a MOSS workflow; every MOSS checkpoint shares them."""
     del model
     return FAST_DMD_MOSS_PROFILE if workflow == "fast" else UNIVERSAL_MOSS_PROFILE
+
+
+def _workflow_option(workflow_id: str, label: str, profile: MossSamplingProfile) -> WorkflowOption:
+    """The composer's option for ``profile``: its own steps and sampling."""
+    return WorkflowOption(
+        workflow_id, label, steps=profile.steps, sampler=profile.sampler,
+        scheduler=profile.scheduler, fixed_steps=profile.fixed_steps,
+    )
 
 
 CAPABILITIES = (
@@ -100,13 +120,14 @@ CAPABILITIES = (
         "Literal Qwen3.5 text and JSON layout conditioning",
     ),
     CapabilityContract(
-        "denoise.moss-image", 1, "denoise",
+        f"denoise.{UNIVERSAL_MOSS_PROFILE.program_id}", 1, "denoise",
         "MOSS universal FlowMatch sampling with full-model CFG",
         allowed_conditioning=("text",),
     ),
     CapabilityContract(
-        "denoise.moss-image-fast-dmd", 1, "denoise",
-        "MOSS 12-step semi-distilled sampling with built-in DMD LoRA at 0.5 strength",
+        f"denoise.{FAST_DMD_MOSS_PROFILE.program_id}", 1, "denoise",
+        f"MOSS {FAST_DMD_MOSS_PROFILE.steps}-step semi-distilled sampling with built-in "
+        f"DMD LoRA at {FAST_DMD_ADAPTER_STRENGTH} strength",
         allowed_conditioning=("text",),
     ),
     *guidance_contracts(GUIDANCE_NONE, GUIDANCE_CFG),
@@ -132,20 +153,29 @@ DESCRIPTOR = BackendDescriptor(
     backend_params=("vae_degrid",),
     samplers=("er_sde", "euler"),
     schedulers=("beta", "simple", "moss"),
-    default_sampler="er_sde",
-    default_scheduler="beta",
-    default_steps=25,
-    default_cfg=3,
+    default_sampler=UNIVERSAL_MOSS_PROFILE.sampler,
+    default_scheduler=UNIVERSAL_MOSS_PROFILE.scheduler,
+    default_steps=UNIVERSAL_MOSS_PROFILE.steps,
+    default_cfg=UNIVERSAL_MOSS_PROFILE.cfg,
     composer=ComposerPolicy(
         workflow_param="workflow", workflow_label="MOSS workflow",
-        workflow_hint="Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
+        workflow_hint=(
+            f"Standard ({UNIVERSAL_MOSS_PROFILE.steps} steps) is recommended for maximum stability; "
+            f"Fast ({FAST_DMD_MOSS_PROFILE.steps}-step DMD) halves sampling time using the built-in "
+            f"DMD LoRA at {FAST_DMD_ADAPTER_STRENGTH} strength."
+        ),
         workflows=(
-            WorkflowOption("standard", "Standard (25 steps)", steps=25, sampler="er_sde", scheduler="beta", fixed_steps=False),
-            WorkflowOption("fast", "Fast · 12-step DMD", steps=12, sampler="er_sde", scheduler="simple", fixed_steps=False),
+            _workflow_option("standard", f"Standard ({UNIVERSAL_MOSS_PROFILE.steps} steps)", UNIVERSAL_MOSS_PROFILE),
+            _workflow_option("fast", f"Fast · {FAST_DMD_MOSS_PROFILE.steps}-step DMD", FAST_DMD_MOSS_PROFILE),
         ),
         steps_hint=UNIVERSAL_MOSS_PROFILE.hint,
         steps_hints={
-            "fast": "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.",
+            "fast": (
+                f"Fast {FAST_DMD_MOSS_PROFILE.steps}-step DMD: attaches built-in DMD LoRA at "
+                f"{FAST_DMD_ADAPTER_STRENGTH:.2f} with CFG {FAST_DMD_MOSS_PROFILE.cfg:g}, ER-SDE, "
+                f"{FAST_DMD_MOSS_PROFILE.scheduler} schedule (~4.5s base). Raise steps to 16-20 "
+                "when pairing with character LoRAs."
+            ),
         },
     ),
     refine_defaults=RefineDefaults(
@@ -201,14 +231,14 @@ DMD_DESCRIPTOR = replace(
     features=frozenset({"decode_vae"}),
     guidance_modes=("none",),
     backend_params=("vae_degrid",),
-    samplers=("euler",),
-    schedulers=("moss",),
-    default_sampler="euler",
-    default_scheduler="moss",
-    default_steps=8,
+    samplers=(DMD_SAMPLER,),
+    schedulers=(DMD_SCHEDULER,),
+    default_sampler=DMD_SAMPLER,
+    default_scheduler=DMD_SCHEDULER,
+    default_steps=DMD_STEPS,
     default_cfg=1,
     refine_defaults=None,
-    composer=ComposerPolicy(fixed_steps=8, steps_hint="MOSS DMD: 8 steps, no CFG, Euler, shift 5."),
+    composer=ComposerPolicy(fixed_steps=DMD_STEPS, steps_hint=f"MOSS DMD: {DMD_STEPS} steps, no CFG, Euler, shift 5."),
     required_roles=("dit", "text_encoder", "tokenizer", "vae", "adapter"),
     lora_families=(),
     lora_formats=(),
@@ -217,10 +247,10 @@ DMD_DESCRIPTOR = replace(
     capabilities=(
         CAPABILITIES[0],
         CapabilityContract(
-            "denoise.moss-image-dmd-8", 1, "denoise",
+            f"denoise.{DMD_PROGRAM_ID}", 1, "denoise",
             "Managed eight-step MOSS DMD with no CFG",
             allowed_conditioning=("text",),
-            exact_sampler="euler", exact_scheduler="moss", exact_steps=8,
+            exact_sampler=DMD_SAMPLER, exact_scheduler=DMD_SCHEDULER, exact_steps=DMD_STEPS,
             allows_creative_adapters=False,
         ),
         *guidance_contracts(GUIDANCE_NONE),
