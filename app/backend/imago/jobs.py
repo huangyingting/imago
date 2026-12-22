@@ -1405,10 +1405,6 @@ class JobParameters:
         if self.model is not None and selected_backend != current_backend:
             descriptor = descriptor_for(selected_backend)
             updates.update(
-                steps=descriptor.default_steps,
-                cfg=descriptor.default_cfg,
-                sampler_name=descriptor.default_sampler,
-                scheduler=descriptor.default_scheduler,
                 workflow="standard",
                 loras=[],
                 lora_trigger_buckets=(),
@@ -1463,17 +1459,18 @@ class JobParameters:
                 raise InvalidJobRequest(f"model {selected_model!r} does not support workflow {self.workflow!r}")
             updates["workflow"] = self.workflow
         selected_workflow = updates.get("workflow", base.workflow)
-        if sampling_profile is not None and (
-            selected_workflow != base.workflow
-            or selected_backend != current_backend
-            or profile_changed
+        # A new model starts from its own preset; a checkpoint whose sampling
+        # profile depends on the workflow follows a workflow change.
+        if (self.model is not None and selected_backend != current_backend) or (
+            sampling_profile is not None
+            and (selected_workflow != base.workflow or profile_changed)
         ):
-            profile = sampling_profile(selected_model, selected_workflow)
+            preset = selected_descriptor.sampling_preset(selected_model, selected_workflow)
             updates.update(
-                steps=profile.steps,
-                cfg=profile.cfg,
-                sampler_name=profile.sampler,
-                scheduler=profile.scheduler,
+                steps=preset["steps"],
+                cfg=preset["cfg"],
+                sampler_name=preset["sampler"],
+                scheduler=preset["scheduler"],
             )
         for name in (
             "seed",
