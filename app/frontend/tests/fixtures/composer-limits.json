@@ -17,6 +17,10 @@
         "max": 2.0,
         "min": 0.0
       },
+      "positions": [
+        "before-upscale",
+        "final"
+      ],
       "seed": {
         "max": 4294967295,
         "min": 0
@@ -45,6 +49,7 @@
       }
     },
     "seedvr2": {
+      "output_multiple": 16,
       "seed": {
         "max": 4294967295,
         "min": 0
@@ -57,16 +62,24 @@
       "denoise": {
         "max": 1.0,
         "min": 0.0
-      }
+      },
+      "traversals": [
+        "checkerboard",
+        "linear",
+        "disabled"
+      ]
     }
   },
   "final_cleanup_strength": {
     "max": 1.0,
     "min": 0.0
   },
+  "max_decode_vae_id_parts": 1,
+  "max_lora_id_parts": 3,
   "max_lora_strength": 10.0,
   "max_loras": 16,
   "max_model_id_length": 255,
+  "max_model_id_parts": 2,
   "max_output_subdir_length": 1024,
   "max_prompt_length": 32768,
   "max_prompt_prefix_length": 2048,
@@ -77,11 +90,23 @@
     "max": 1.0,
     "min": 0.0
   },
+  "output_formats": [
+    "png",
+    "jpg",
+    "webp"
+  ],
   "reference_resolution": {
     "max": 4096,
     "min": 0,
     "multiple": 32
   },
+  "restoration_modes": [
+    "off",
+    "smart-sharpen",
+    "scunet-real-psnr",
+    "scunet-real-gan",
+    "dncnn-color-blind"
+  ],
   "restoration_strength": {
     "max": 1.0,
     "min": 0.0

@@ -1,7 +1,4 @@
 import type {
-  OutputFormat,
-  RestorationMode,
-  VisualRelayMode,
   ModelBackend,
   WorkflowOption,
 } from "../../types/api";
@@ -135,17 +132,3 @@ export function clampSteps(value: number, backend?: ModelBackend, workflow: stri
   const steps = Number.isFinite(value) ? Math.round(value) : (policy.defaultSteps ?? policy.minimum);
   return Math.min(policy.maximum ?? steps, Math.max(policy.minimum, steps));
 }
-
-
-export const OUTPUT_FORMATS: readonly OutputFormat[] = [
-  "png",
-  "jpg",
-  "webp",
-];
-export const RESTORATION_MODES: readonly RestorationMode[] = [
-  "off",
-  "smart-sharpen",
-  "scunet-real-psnr",
-  "scunet-real-gan",
-  "dncnn-color-blind",
-];

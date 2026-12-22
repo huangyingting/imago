@@ -22,6 +22,7 @@ from torchvision.transforms import Compose, Lambda, Normalize
 
 from ..components import COMPONENTS, Component, ComponentCache
 from ..models.vae import DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT, suppress_vae_nyquist_grid
+from ..resolution import SEEDVR2_MULTIPLE
 from .color_fix import apply_color_correction
 from .config import load_config
 from .infer import FP8_BACKENDS as FP8_BACKENDS, VideoDiffusionInfer
@@ -352,7 +353,7 @@ class SeedVR2Upscaler:
             NaResize(resolution=cfg.resolution, mode="side", downsample_only=False,
                      max_resolution=cfg.max_resolution),
             Lambda(lambda x: torch.clamp(x, 0.0, 1.0)),
-            DivisibleCrop((16, 16)),
+            DivisibleCrop((SEEDVR2_MULTIPLE, SEEDVR2_MULTIPLE)),
             Normalize(0.5, 0.5),
             Lambda(lambda x: x.permute(1, 0, 2, 3)),
         ])

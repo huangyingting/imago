@@ -226,6 +226,8 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
     lora_families: [],
     lora_formats: [],
     resolution: backendFor(QWEN_MODEL).resolution,
+    redraw_multiple: backendFor(QWEN_MODEL).redraw_multiple,
+    cfg_free_tasks: backendFor(QWEN_MODEL).cfg_free_tasks,
   };
 
   it("submits multi-image edit references and sizing metadata", () => {

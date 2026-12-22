@@ -222,6 +222,7 @@ DESCRIPTOR = BackendDescriptor(
         "negative_guidance",
     }),
     guidance_modes=("none", "cfg", "krea2_negative"),
+    cfg_free_tasks=frozenset({"style_reference", "visual_relay", "structure_control"}),
     latent_channels=16,
     latent_downsample=8,
     latent_arch="krea2_16ch",
@@ -314,11 +315,10 @@ DESCRIPTOR = BackendDescriptor(
 
 def _direct_only(cfg: SupportsPlanning, label: str) -> None:
     """Rules shared by Krea 2's programs that bypass guidance and finishing
-    redraws: Style Reference, structure control and visual relay."""
+    redraws: Style Reference, structure control and visual relay. Their CFG
+    is held to 1 by planning, as ``cfg_free_tasks`` declares."""
     if cfg.batch_size != 1:
         raise ValueError(f"{label} requires batch-size=1")
-    if cfg.cfg != 1.0:
-        raise ValueError(f"{label} requires CFG 1")
     if cfg.negative_guidance_strength:
         raise ValueError(f"{label} does not support negative-conditioning guidance")
     if cfg.seed_variance_strength:

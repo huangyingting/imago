@@ -27,6 +27,8 @@ PRESET_LONG_SIDE = 2048
 #: Matches the workflow's own ``multiple_of`` default, so a preset resolves to
 #: exactly what the service would have picked for the same framing.
 PRESET_MULTIPLE = 32
+#: SeedVR2 crops its output to multiples of this many pixels.
+SEEDVR2_MULTIPLE = 16
 _SHORT_ASPECT_RATIOS = {
     label.split(" ", 1)[0]: dimensions
     for label, dimensions in ASPECT_RATIOS.items()
@@ -65,26 +67,40 @@ def longest_side_dimensions(
     return max(1, round(width * scale)), max(1, round(height * scale))
 
 
+def redraw_dimensions(
+    width: int, height: int, upscale_by: float, multiple: int,
+) -> tuple[int, int]:
+    """The canvas a tiled redraw scales a ``width`` x ``height`` image to:
+    ``upscale_by`` times larger, rounded to the redraw model's tile multiple."""
+    return (
+        max(multiple, round(width * upscale_by / multiple) * multiple),
+        max(multiple, round(height * upscale_by / multiple) * multiple),
+    )
+
+
 def expected_output_dimensions(
     width: int,
     height: int,
     *,
     tiled_redraw_enabled: bool,
     tiled_redraw_upscale_by: float,
+    tiled_redraw_multiple: int,
     seedvr2_enabled: bool,
     seedvr2_resolution: int,
     seedvr2_max_resolution: int,
     model_upscale_enabled: bool = False,
     model_upscale_resolution: int = 4096,
 ) -> tuple[int, int]:
-    """Resolve the final pixel dimensions of the configured image pipeline."""
+    """Resolve the final pixel dimensions of the configured image pipeline.
+    ``tiled_redraw_multiple`` is the redraw model's refine tile multiple."""
     if width <= 0 or height <= 0:
         raise ValueError("base dimensions must be positive")
     if tiled_redraw_enabled:
         if tiled_redraw_upscale_by <= 0:
             raise ValueError("tiled redraw scale must be positive")
-        width = round(width * tiled_redraw_upscale_by / 8) * 8
-        height = round(height * tiled_redraw_upscale_by / 8) * 8
+        width, height = redraw_dimensions(
+            width, height, tiled_redraw_upscale_by, tiled_redraw_multiple,
+        )
     if model_upscale_enabled:
         width, height = longest_side_dimensions(
             width, height, model_upscale_resolution
@@ -105,7 +121,7 @@ def expected_output_dimensions(
     else:
         width = int(seedvr2_resolution * width / height)
         height = seedvr2_resolution
-    return width - width % 16, height - height % 16
+    return width - width % SEEDVR2_MULTIPLE, height - height % SEEDVR2_MULTIPLE
 
 
 def preset_dimensions(

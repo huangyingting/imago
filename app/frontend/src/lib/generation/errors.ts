@@ -10,8 +10,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "风格参考使用标准工作流。",
   "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.":
     "模型直接放大不能与分块重绘、SeedVR2 或混合同时启用。",
-  "Choose before upscaling or the final step for DLSS 5.":
-    "请选择在放大前或最后一步运行 DLSS 5。",
   "Use a relative path with forward slashes.": "请使用以正斜杠分隔的相对路径。",
   "Output subdirectory cannot contain “..”.":
     "输出子目录不能包含“..”。",
@@ -88,7 +86,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "启用负向引导时，请添加负向提示词。",
   "Choose a Visual Relay mode.":
     "请选择 Visual Relay 模式。",
-  "Choose PNG, JPEG, or WebP.": "请选择 PNG、JPEG 或 WebP。",
   "Choose a framing before saving reusable settings.":
     "保存可复用设置前，请选择画幅。",
   "Select a model before saving reusable settings.":
@@ -134,6 +131,8 @@ const ZH_GENERATION_LABELS: Record<string, string> = {
   "Negative guidance steps": "负向引导步数",
   "Restoration strength": "修复强度",
   "DLSS 5 intensity": "DLSS 5 强度",
+  "DLSS 5 position": "DLSS 5 处理顺序",
+  "Output format": "输出格式",
   "Reference resolution": "参考尺寸",
   "Visual Relay mode": "Visual Relay 模式",
   "Visual Relay source instructions": "视觉中继源媒介指令",
@@ -202,6 +201,8 @@ function localizeGenerationError(message: string, locale: Locale): string {
       `${label}必须介于 ${value} 和 ${max} 之间。`],
     [/^(.+) must be an unsigned integer\.$/, (label) =>
       `${label}必须是无符号整数。`],
+    [/^(.+) must be one of: (.+)\.$/, (label, choices) =>
+      `${label}必须是以下之一：${choices}。`],
     [/^Style Reference requires exactly (\d+) base-render steps\.$/, (steps) =>
       `风格参考要求基础渲染严格使用 ${steps} 步。`],
     [/^Style Reference requires CFG (.+)\.$/, (cfg) =>

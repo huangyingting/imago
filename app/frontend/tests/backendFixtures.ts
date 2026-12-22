@@ -52,6 +52,9 @@ export const GENERATION_DEFAULTS = generationDefaults as unknown as Omit<Generat
 /** The default recipe's params, the ones every recipe and the defaults carry. */
 export const DEFAULT_PARAMS = GENERATION_DEFAULTS.params;
 
+/** Every backend toggle at the service's configured value. */
+export const DEFAULT_TOGGLES = GENERATION_DEFAULTS.toggles;
+
 /** The finishing params every recipe and the defaults carry. */
 export const DEFAULT_FINISHING_PARAMS = {
   final_cleanup: DEFAULT_PARAMS.final_cleanup,

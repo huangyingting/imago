@@ -19,6 +19,12 @@ from .image_ops import tensor_to_pil
 
 logger = logging.getLogger(__name__)
 
+#: The image formats imago writes, by file extension.
+OUTPUT_FORMATS = ("png", "jpg", "webp")
+#: The extensions a request or the configuration may name: the formats, and
+#: ``jpeg`` for ``jpg``.
+OUTPUT_EXTENSIONS = (*OUTPUT_FORMATS, "jpeg")
+
 _JPEG_MAX_EXIF_BYTES = 65_531
 _JPEG_PROMPT_TRUNCATION_SUFFIX = "... [truncated for JPEG EXIF]"
 

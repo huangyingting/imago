@@ -24,7 +24,11 @@ __all__ = [
     "wavelet_reconstruction",
     "lab_color_transfer",
     "apply_color_correction",
+    "COLOR_CORRECTIONS",
 ]
+
+#: The ``color_correction`` names :func:`apply_color_correction` takes.
+COLOR_CORRECTIONS = ("none", "wavelet", "adain", "lab")
 
 
 # --- AdaIN -----------------------------------------------------------------

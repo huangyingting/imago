@@ -161,8 +161,31 @@ function roundTiesToEven(value: number): number {
   return Math.round(value);
 }
 
+/** The size rules the service publishes for the finishing stages: a redraw
+ * scales to its model's ``redraw_multiple`` and SeedVR2 crops to
+ * ``limits.enhancement.seedvr2.output_multiple``. Unknown until the service
+ * describes them. */
+export interface OutputSizeRules {
+  redrawMultiple: number | undefined;
+  seedvr2Multiple: number | undefined;
+}
+
+/** The output size rules of ``limits`` and the redraw model ``redrawBackend``. */
+export function outputSizeRules(
+  limits: ComposerLimits | undefined,
+  redrawBackend: ModelBackend | undefined,
+): OutputSizeRules {
+  return {
+    redrawMultiple: redrawBackend?.redraw_multiple,
+    seedvr2Multiple: limits?.enhancement.seedvr2.output_multiple,
+  };
+}
+
+/** The size the configured pipeline writes, as the service computes it;
+ * null when a stage's settings or size rule are unknown. */
 export function expectedOutputSize(
   values: OutputSizeValues,
+  rules: OutputSizeRules,
 ): { width: number; height: number } | null {
   let width = Number(values.width);
   let height = Number(values.height);
@@ -176,9 +199,10 @@ export function expectedOutputSize(
   }
   if (values.tiledRedrawEnabled) {
     const factor = Number(values.tiledRedrawUpscaleBy);
-    if (!Number.isFinite(factor) || factor <= 0) return null;
-    width = roundTiesToEven((width * factor) / 8) * 8;
-    height = roundTiesToEven((height * factor) / 8) * 8;
+    const multiple = rules.redrawMultiple;
+    if (!Number.isFinite(factor) || factor <= 0 || multiple === undefined) return null;
+    width = Math.max(multiple, roundTiesToEven((width * factor) / multiple) * multiple);
+    height = Math.max(multiple, roundTiesToEven((height * factor) / multiple) * multiple);
   }
   if (values.modelUpscaleEnabled) {
     const target = Number(values.modelUpscaleResolution);
@@ -190,11 +214,13 @@ export function expectedOutputSize(
   if (values.seedvr2Enabled) {
     const target = Number(values.seedvr2Resolution);
     const maximum = Number(values.seedvr2MaxResolution);
+    const multiple = rules.seedvr2Multiple;
     if (
       !Number.isFinite(target) ||
       !Number.isFinite(maximum) ||
       target <= 0 ||
-      maximum <= 0
+      maximum <= 0 ||
+      multiple === undefined
     ) {
       return null;
     }
@@ -210,8 +236,8 @@ export function expectedOutputSize(
       width = Math.floor((target * width) / height);
       height = target;
     }
-    width -= width % 16;
-    height -= height % 16;
+    width -= width % multiple;
+    height -= height % multiple;
   }
   return { width, height };
 }
@@ -254,6 +280,9 @@ export interface GenerationValidation {
 
 export interface GenerationValidationContext {
   backend?: ModelBackend;
+  /** The tiled redraw model's description (the selected model's when the
+   * redraw uses it). */
+  redrawBackend?: ModelBackend;
   /** The service's request bounds; absent until its options load. */
   limits?: ComposerLimits;
   structureControlAvailable?: boolean;
@@ -303,7 +332,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   seed: "",
   model: "",
   decodeVae: "",
-  vaeDegrid: true,
+  vaeDegrid: false,
   magicPrompt: false,
   negativePrompt: "",
   cfg: "",

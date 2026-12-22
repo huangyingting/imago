@@ -8,3 +8,11 @@ MAX_SEED = (1 << 64) - 1
 #: The longest model ID (a path relative to its model directory) a request
 #: may name.
 MAX_MODEL_ID_LENGTH = 255
+#: How many ``/``-separated parts a model ID may have: a family directory and
+#: a file. LoRA IDs may add a subdirectory within their collection; decode
+#: VAEs are bare file names.
+MAX_MODEL_ID_PARTS = 2
+MAX_LORA_ID_PARTS = 3
+MAX_DECODE_VAE_ID_PARTS = 1
+#: SeedVR2 seeds are unsigned 32-bit integers.
+MAX_SEEDVR2_SEED = (1 << 32) - 1

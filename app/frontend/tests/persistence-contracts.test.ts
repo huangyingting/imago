@@ -11,7 +11,6 @@ describe("persistence contracts", () => {
   it("keeps the Studio draft key and stored envelope", () => {
     expect(STUDIO_DRAFT_KEY).toBe("imago-studio-draft-v13");
     expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(75);
-    expect(INITIAL_GENERATION_FORM.vaeDegrid).toBe(true);
     expect(INITIAL_GENERATION_FORM.magicPrompt).toBe(false);
     expect(INITIAL_GENERATION_FORM.accelerationMode).toBe("standard");
     expect(INITIAL_GENERATION_FORM.promptStyle).toBe("off");
@@ -21,6 +20,7 @@ describe("persistence contracts", () => {
     expect(INITIAL_GENERATION_FORM.restorationMode).toBe("off");
     // Values the service's defaults supply stay empty until they load.
     expect(INITIAL_GENERATION_FORM.seedvr2Enabled).toBe(false);
+    expect(INITIAL_GENERATION_FORM.vaeDegrid).toBe(false);
     expect(INITIAL_GENERATION_FORM.dlss5Position).toBe("");
     expect(INITIAL_GENERATION_FORM.restorationStrength).toBe("");
     expect(INITIAL_GENERATION_FORM.outputFormat).toBe("");

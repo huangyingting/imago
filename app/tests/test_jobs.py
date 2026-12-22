@@ -1255,7 +1255,7 @@ def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):
         ),
         (
             {"prompt": "ok", "output": {"format": "gif"}},
-            "output.format must be png, jpg, jpeg, or webp",
+            "output.format must be one of: png, jpg, webp, jpeg",
         ),
     ],
 )

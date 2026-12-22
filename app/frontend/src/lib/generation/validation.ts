@@ -14,8 +14,6 @@ import type {
 import type { Locale } from "../../i18n";
 import {
   MAX_UINT64,
-  OUTPUT_FORMATS,
-  RESTORATION_MODES,
   composerWorkflow,
   stepPolicy,
   supportsLoras,
@@ -23,6 +21,7 @@ import {
 } from "./capabilities";
 import {
   expectedOutputSize,
+  outputSizeRules,
   type GenerationErrors,
   type GenerationField,
   type GenerationFormValues,
@@ -41,9 +40,26 @@ import {
 import { compatibleModel, compatibleVisualRelayMode } from "./remix";
 import { localizeGenerationErrors } from "./errors";
 
-/** Whether ``id`` is longer than the service lets a model ID be. */
-function modelIdTooLong(id: string, limits: ComposerLimits | undefined): boolean {
-  return limits !== undefined && id.length > limits.max_model_id_length;
+/** The limit on each kind of model ID's ``/``-separated parts. */
+const MAX_ID_PARTS = {
+  model: "max_model_id_parts",
+  lora: "max_lora_id_parts",
+  decodeVae: "max_decode_vae_id_parts",
+} as const;
+
+/** Whether ``id`` is not a model ID of ``kind`` the service accepts: a path,
+ * or, once the service's limits are known, too long or with too many parts. */
+function invalidModelId(
+  id: string,
+  limits: ComposerLimits | undefined,
+  kind: keyof typeof MAX_ID_PARTS = "model",
+): boolean {
+  return compatibleModel(id) === null || (
+    limits !== undefined && (
+      id.length > limits.max_model_id_length ||
+      id.split("/").length > limits[MAX_ID_PARTS[kind]]
+    )
+  );
 }
 
 function parseInteger(
@@ -137,14 +153,7 @@ export function validateLoras(
   const seen = new Set<string>();
   for (const entry of stack) {
     const name = entry.name.trim();
-    if (
-      !name ||
-      modelIdTooLong(name, limits) ||
-      name.includes("\\") ||
-      name.startsWith("/") ||
-      name.split("/").length > 3 ||
-      name.split("/").some((part) => !part || part === "." || part === "..")
-    ) {
+    if (!name || invalidModelId(name, limits, "lora")) {
       errors.loras = "Use a safe LoRA library identifier.";
       return null;
     }
@@ -203,6 +212,7 @@ function validateEnhancement(
   values: GenerationFormValues,
   errors: GenerationErrors,
   limits?: ComposerLimits,
+  redrawBackend?: ModelBackend,
 ): EnhancementSettings | null {
   const bounds = limits?.enhancement;
   const requiredText = (
@@ -216,6 +226,19 @@ function validateEnhancement(
     }
     return value;
   };
+  /** One of the service's ``choices``, once they are known. */
+  const choice = (
+    field: keyof GenerationFormValues,
+    label: string,
+    choices: readonly string[] | undefined,
+  ): string | null => {
+    const value = requiredText(field, label);
+    if (value !== null && choices && !choices.includes(value)) {
+      errors[field] = `${label} must be one of: ${choices.join(", ")}.`;
+      return null;
+    }
+    return value;
+  };
   const model = (
     field: keyof GenerationFormValues,
     label: string,
@@ -223,11 +246,11 @@ function validateEnhancement(
   ): string | null => {
     const value = String(values[field]).trim();
     if (optional && !value) return null;
-    const compatible = modelIdTooLong(value, limits) ? null : compatibleModel(value);
-    if (compatible === null) {
+    if (invalidModelId(value, limits)) {
       errors[field] = `${label} must be a model ID, not a path.`;
+      return null;
     }
-    return compatible;
+    return value;
   };
   const number = (
     field: keyof GenerationFormValues,
@@ -297,9 +320,10 @@ function validateEnhancement(
     "Tiled redraw CFG",
     bounds?.tiled_redraw.cfg,
   );
-  const tiledTraversal = requiredText(
+  const tiledTraversal = choice(
     "tiledRedrawTraversal",
     "Tiled redraw traversal",
+    bounds?.tiled_redraw.traversals,
   );
   const tiledSeedRaw = values.tiledRedrawSeed.trim();
   const tiledSeed = tiledSeedRaw.toLowerCase() === "random"
@@ -354,9 +378,7 @@ function validateEnhancement(
   );
   const dlss5 = bounds?.dlss5;
   const dlss5Intensity = number("dlss5Intensity", "DLSS 5 intensity", dlss5?.intensity);
-  if (!["before-upscale", "final"].includes(values.dlss5Position)) {
-    errors.dlss5Position = "Choose before upscaling or the final step for DLSS 5.";
-  }
+  const dlss5Position = choice("dlss5Position", "DLSS 5 position", dlss5?.positions);
   const dlss5Style = number("dlss5Style", "DLSS 5 style", dlss5?.style, true);
   const dlss5Tone = number("dlss5Tone", "DLSS 5 tone", dlss5?.tone);
   const dlss5Structure = number("dlss5Structure", "DLSS 5 structure", dlss5?.structure);
@@ -371,9 +393,10 @@ function validateEnhancement(
     errors.modelUpscaleEnabled =
       "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.";
   }
+  // DLSS 5 before upscaling runs on the base image.
   const dlssSize = values.dlss5Position === "before-upscale"
     ? { width: Number(values.width), height: Number(values.height) }
-    : expectedOutputSize(values);
+    : expectedOutputSize(values, outputSizeRules(limits, redrawBackend));
   if (
     limits && values.dlss5Enabled && Number(values.dlss5Intensity) > 0 &&
     dlssSize && Math.min(dlssSize.width, dlssSize.height) < limits.min_dlss5_input_side
@@ -420,6 +443,7 @@ function validateEnhancement(
     directModel === null ||
     directResolution === null ||
     dlss5Intensity === null ||
+    dlss5Position === null ||
     dlss5Style === null ||
     dlss5Tone === null ||
     dlss5Structure === null ||
@@ -438,7 +462,7 @@ function validateEnhancement(
     },
     dlss5: {
       enabled: values.dlss5Enabled,
-      position: values.dlss5Position,
+      position: dlss5Position,
       intensity: dlss5Intensity,
       style: dlss5Style,
       tone: dlss5Tone,
@@ -659,32 +683,16 @@ export function validateGenerationForm(
   const model = values.model.trim();
   if (!model) {
     errors.model = "Select a model.";
+  } else if (invalidModelId(model, limits)) {
+    errors.model = "Use a checkpoint ID or filename, not a path.";
   } else {
-    const modelParts = model.split("/");
-    if (
-      modelIdTooLong(model, limits) ||
-      model === "." ||
-      model === ".." ||
-      model.includes("\\") ||
-      modelParts.length > 2 ||
-      modelParts.some((part) => !part || part === "." || part === "..")
-    ) {
-      errors.model = "Use a checkpoint ID or filename, not a path.";
-    } else {
-      params.model = model;
-    }
+    params.model = model;
   }
   const decodeVae = values.decodeVae?.trim() ?? "";
   if (decodeVae) {
     if (backend && !backend.features.includes("decode_vae")) {
       errors.decodeVae = `${backend.display_name} does not support a separate decode VAE.`;
-    } else if (
-      modelIdTooLong(decodeVae, limits) ||
-      decodeVae === "." ||
-      decodeVae === ".." ||
-      decodeVae.includes("/") ||
-      decodeVae.includes("\\")
-    ) {
+    } else if (invalidModelId(decodeVae, limits, "decodeVae")) {
       errors.decodeVae = "Use a checkpoint ID or filename, not a path.";
     } else if (
       // The service lists the decode VAEs compatible with this model.
@@ -800,7 +808,7 @@ export function validateGenerationForm(
     "Restoration strength",
     errors,
   );
-  if (!RESTORATION_MODES.includes(values.restorationMode)) {
+  if (limits && !limits.restoration_modes.includes(values.restorationMode)) {
     errors.restorationMode = "Choose a supported restoration mode.";
   }
   if (restorationStrength !== null) {
@@ -868,8 +876,11 @@ export function validateGenerationForm(
     }
   }
 
+  // The tasks the model renders without classifier-free guidance hold CFG at 1.
+  const cfgFree = (task: string) =>
+    cfg !== null && cfg !== 1 && Boolean(backend?.cfg_free_tasks.includes(task));
   if (values.visualRelayMode !== "off") {
-    if (cfg !== null && cfg !== 1) {
+    if (cfgFree("visual_relay")) {
       errors.cfg = "Visual Relay requires CFG 1.";
     }
     if (guidanceStrength !== null && guidanceStrength > 0) {
@@ -922,7 +933,7 @@ export function validateGenerationForm(
       errors.structureControl =
         "Structure control cannot be combined with Visual Relay.";
     }
-    if (cfg !== null && cfg !== 1) {
+    if (cfgFree("structure_control")) {
       errors.cfg = "Structure control requires CFG 1.";
     }
     if (guidanceStrength !== null && guidanceStrength > 0) {
@@ -1017,11 +1028,13 @@ export function validateGenerationForm(
   }
 
   const subdir = validateOutputSubdir(values.outputSubdir, errors, limits);
-  const outputFormat = OUTPUT_FORMATS.find((format) => format === values.outputFormat);
+  const outputFormat = values.outputFormat;
   if (!outputFormat) {
-    errors.outputFormat = "Choose PNG, JPEG, or WebP.";
+    errors.outputFormat = "Output format is required.";
+  } else if (limits && !limits.output_formats.includes(outputFormat)) {
+    errors.outputFormat = `Output format must be one of: ${limits.output_formats.join(", ")}.`;
   }
-  const enhancement = validateEnhancement(values, errors, limits);
+  const enhancement = validateEnhancement(values, errors, limits, context.redrawBackend);
   if (backend) {
     const b = backend;
     const unsupported = `${b.display_name} does not support this feature.`;
@@ -1139,6 +1152,7 @@ export function validateGenerationSettings(
   locale: Locale = "en-US",
   backend?: ModelBackend,
   limits?: ComposerLimits,
+  redrawBackend?: ModelBackend,
 ): GenerationSettingsValidation {
   const validation = validateGenerationForm({
     ...values,
@@ -1154,7 +1168,7 @@ export function validateGenerationSettings(
             : {}),
         }
       : {}),
-  }, locale, { backend, limits });
+  }, locale, { backend, limits, redrawBackend });
   const errors = { ...validation.errors };
   delete errors.prompt;
   if (!values.width.trim() || !values.height.trim()) {

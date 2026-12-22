@@ -33,7 +33,6 @@ import { type MessageKey, serviceLabel, useI18n, workflowLabel } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { mergeRecentJobs } from "../lib/jobs";
 import {
-  expectedOutputSize,
   generationRemixFromJob,
   jobResubmission,
   type GenerationRemix,
@@ -160,24 +159,9 @@ const JobRow = memo(function JobRow({
   const baseHeight = effective?.height;
   const enhancement =
     job.effective?.enhancement ?? job.request.enhancement;
-  const calculatedOutput =
-    baseWidth !== undefined && baseHeight !== undefined
-      ? expectedOutputSize({
-          width: baseWidth,
-          height: baseHeight,
-          tiledRedrawEnabled: enhancement?.tiled_redraw.enabled ?? false,
-          tiledRedrawUpscaleBy: enhancement?.tiled_redraw.upscale_by ?? 1,
-          seedvr2Enabled: enhancement?.seedvr2.enabled ?? false,
-          seedvr2Resolution: enhancement?.seedvr2.resolution ?? 1,
-          seedvr2MaxResolution: enhancement?.seedvr2.max_resolution ?? 1,
-          modelUpscaleEnabled: enhancement?.model_upscale.enabled ?? false,
-          modelUpscaleResolution: enhancement?.model_upscale.resolution,
-        })
-      : null;
-  const outputWidth =
-    job.effective?.output.width ?? calculatedOutput?.width ?? baseWidth;
-  const outputHeight =
-    job.effective?.output.height ?? calculatedOutput?.height ?? baseHeight;
+  // The service computes the output size of every job it describes.
+  const outputWidth = job.effective?.output.width;
+  const outputHeight = job.effective?.output.height;
   const outputDiffersFromBase =
     outputWidth !== undefined &&
     outputHeight !== undefined &&

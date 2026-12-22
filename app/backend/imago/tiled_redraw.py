@@ -10,6 +10,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+#: Tile orders a redraw may request: backends whose refine tiling honours the
+#: order follow ``checkerboard`` or ``linear``; ``disabled`` keeps the scaled
+#: image without refining it.
+TRAVERSALS = ("checkerboard", "linear", "disabled")
+
 
 @dataclass
 class TiledRedrawParams:

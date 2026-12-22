@@ -67,8 +67,10 @@ function formFromSettings(
     steps: String(clampSteps(params.steps, backend, params.workflow)),
     model: params.model,
     decodeVae: compatibleDecodeVae(backend, params.decode_vae || decodeVae),
-    vaeDegrid: params.vae_degrid ?? true,
-    magicPrompt: params.magic_prompt ?? false,
+    // Settings leave out the toggles their model does not take; the form
+    // keeps the service's value for them.
+    vaeDegrid: params.vae_degrid ?? current.vaeDegrid,
+    magicPrompt: params.magic_prompt ?? current.magicPrompt,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,
@@ -106,7 +108,11 @@ export function formFromDefaults(
   const { options } = defaults;
   return {
     ...formFromSettings(
-      current,
+      {
+        ...current,
+        vaeDegrid: defaults.toggles.vae_degrid,
+        magicPrompt: defaults.toggles.magic_prompt,
+      },
       defaults.params,
       defaults.enhancement,
       options.model_backends?.[defaults.params.model],

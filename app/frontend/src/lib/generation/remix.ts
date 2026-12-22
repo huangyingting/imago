@@ -5,16 +5,12 @@ import type {
   JobSubmitParams,
   IdentityReference,
   LoraSelection,
-  OutputFormat,
-  RestorationMode,
   VisualRelayMode,
   Sampler,
   Scheduler,
 } from "../../types/api";
 import {
   MAX_UINT64,
-  OUTPUT_FORMATS,
-  RESTORATION_MODES,
 } from "./capabilities";
 import {
   generationFormFromEnhancement,
@@ -75,19 +71,16 @@ function compatibleSeed(value: unknown): string | null {
   }
 }
 
-/** A model ID's shape; the composer checks its length against the
- * service's limit. */
-export function compatibleModel(value: unknown, maxParts = 2): string | null {
+/** A model ID's shape: path parts without "." or "..". The composer checks
+ * its length and part count against the service's limits. */
+export function compatibleModel(value: unknown): string | null {
   if (typeof value !== "string") {
     return null;
   }
   const model = value.trim();
   const parts = model.split("/");
   return model &&
-    model !== "." &&
-    model !== ".." &&
     !model.includes("\\") &&
-    parts.length <= maxParts &&
     parts.every((part) => Boolean(part) && part !== "." && part !== "..")
     ? model
     : null;
@@ -268,11 +261,8 @@ export function generationRemixFromMetadata(
   const restoration = isRecord(stages?.restoration)
     ? stages.restoration
     : null;
-  if (
-    typeof restoration?.mode === "string" &&
-    RESTORATION_MODES.includes(restoration.mode as RestorationMode)
-  ) {
-    values.restorationMode = restoration.mode as RestorationMode;
+  if (typeof restoration?.mode === "string" && restoration.mode) {
+    values.restorationMode = restoration.mode;
   }
   if (
     typeof restoration?.strength === "number" &&
@@ -416,7 +406,7 @@ export function generationRemixFromMetadata(
     Number.isFinite(dlss5.intensity)
   ) {
     values.dlss5Enabled = dlss5.enabled;
-    if (dlss5.position === "before-upscale" || dlss5.position === "final") {
+    if (typeof dlss5.position === "string" && dlss5.position) {
       values.dlss5Position = dlss5.position;
     }
     values.dlss5Intensity = String(dlss5.intensity);
@@ -575,11 +565,8 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   }
   const restorationMode =
     requested?.restoration_mode ?? effective?.restoration_mode;
-  if (
-    typeof restorationMode === "string" &&
-    RESTORATION_MODES.includes(restorationMode as RestorationMode)
-  ) {
-    values.restorationMode = restorationMode as RestorationMode;
+  if (typeof restorationMode === "string" && restorationMode) {
+    values.restorationMode = restorationMode;
   }
   const restorationStrength =
     requested?.restoration_strength ?? effective?.restoration_strength;
@@ -702,8 +689,9 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   }
   const outputFormat =
     job.request.output?.format ?? job.effective?.output.format;
-  if ((OUTPUT_FORMATS as readonly unknown[]).includes(outputFormat)) {
-    values.outputFormat = outputFormat as OutputFormat;
+  // The composer checks the format against the service's.
+  if (typeof outputFormat === "string" && outputFormat) {
+    values.outputFormat = outputFormat;
   }
   // The job's reference images return to the Studio panel of their task,
   // in the order the mode's declaration gives that panel.

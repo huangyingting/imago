@@ -313,6 +313,7 @@ def test_direct_upscale_preserves_ratio_and_configured_device(monkeypatch):
     assert requested_sizes == [(128, 192)]
     assert resolution.expected_output_dimensions(
         64, 96, tiled_redraw_enabled=False, tiled_redraw_upscale_by=2,
+        tiled_redraw_multiple=16,
         seedvr2_enabled=False, seedvr2_resolution=4096,
         seedvr2_max_resolution=4096, model_upscale_enabled=True,
         model_upscale_resolution=192,

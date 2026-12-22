@@ -27,6 +27,7 @@ from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
 from imago.limits import MAX_MODEL_ID_LENGTH, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
+from imago import limits as limits_module
 
 from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
@@ -2720,6 +2721,11 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
             "format": "jpg",
             "root": str((tmp_path / "job-output").resolve()),
         }
+        # Every backend toggle at its configured value.
+        from imago.backends.base import BACKEND_TOGGLES
+        assert payload["toggles"] == {
+            toggle: getattr(config, toggle) for toggle in BACKEND_TOGGLES
+        }
         # The published defaults must match what an inheriting job renders.
         code, _content_type, submitted = _request(
             base,
@@ -3724,7 +3730,18 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
         "max_output_subdir_length": jobs_module.MAX_JOB_SUBDIR_CHARS,
         "max_model_id_length": MAX_MODEL_ID_LENGTH,
+        "max_model_id_parts": limits_module.MAX_MODEL_ID_PARTS,
+        "max_lora_id_parts": limits_module.MAX_LORA_ID_PARTS,
+        "max_decode_vae_id_parts": limits_module.MAX_DECODE_VAE_ID_PARTS,
     }
+    # Choices are the ones validation accepts.
+    from imago import image_output, restoration, tiled_redraw
+    assert limits["output_formats"] == list(image_output.OUTPUT_FORMATS)
+    assert limits["restoration_modes"] == list(restoration.MODES)
+    assert limits["enhancement"]["tiled_redraw"]["traversals"] == list(tiled_redraw.TRAVERSALS)
+    assert limits["enhancement"]["dlss5"]["positions"] == list(dlss5.POSITIONS)
+    from imago.resolution import SEEDVR2_MULTIPLE
+    assert limits["enhancement"]["seedvr2"]["output_multiple"] == SEEDVR2_MULTIPLE
     # Stage bounds are the ones validation enforces.
     low, high = validation.MODEL_UPSCALE_RESOLUTION_RANGE
     assert limits["enhancement"]["model_upscale"]["resolution"] == {"min": low, "max": high}
