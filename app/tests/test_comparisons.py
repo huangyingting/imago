@@ -2308,3 +2308,50 @@ def test_unpaired_review_rejects_decisions_and_accepts_preferred_variant(
     assert review["cases"][case["id"]]["preferred_variant_id"] == (
         case["variants"][1]["id"]
     )
+
+
+def test_suite_configurations_on_other_backends_render_their_own_presets(tmp_path, monkeypatch):
+    from imago import bundles
+    from imago.backends.registry import descriptor_for
+
+    cfg = _config(tmp_path)
+    installed = comparisons.available_generation_models(cfg.model_root)
+    monkeypatch.setattr(
+        comparisons, "available_generation_models",
+        lambda root: [*installed, "moss_image_sft", "ideogram46/ideogram_4.6_bf16.safetensors"],
+    )
+    backend_for_model = bundles.backend_for_model
+    monkeypatch.setattr(
+        bundles, "backend_for_model",
+        lambda root, model: {"moss_image_sft": "moss_image", "ideogram46/ideogram_4.6_bf16.safetensors": "ideogram46"}.get(model)
+        or backend_for_model(root, model),
+    )
+
+    plan, requests = plan_comparison(
+        {
+            "kind": "suite",
+            "configurations": [
+                {"model": "krea2/base.safetensors"},
+                {"model": "moss_image_sft"},
+                {"model": "ideogram46/ideogram_4.6_bf16.safetensors"},
+            ],
+            "template_id": "template.visual-content@1",
+            "protocol": "quick",
+            "sampler": "euler",
+            "scheduler": "beta",
+        },
+        cfg,
+    )
+
+    krea, moss, ideogram = requests[:3]
+    # The comparison's sampling where a backend takes it, with the model's own CFG.
+    assert {key: krea["params"][key] for key in ("sampler", "scheduler", "cfg")} == {
+        "sampler": "euler", "scheduler": "beta", "cfg": descriptor_for("krea2").sampling_preset("krea2/base.safetensors")["cfg"],
+    }
+    moss_preset = descriptor_for("moss_image").sampling_preset("moss_image_sft")
+    assert (moss["params"]["sampler"], moss["params"]["scheduler"], moss["params"]["cfg"]) == (
+        "euler", "beta", moss_preset["cfg"],
+    )
+    # Ideogram takes neither, so it renders its whole published preset.
+    ideogram_preset = descriptor_for("ideogram46").sampling_preset("ideogram46/ideogram_4.6_bf16.safetensors")
+    assert {key: ideogram["params"][key] for key in ideogram_preset} == ideogram_preset

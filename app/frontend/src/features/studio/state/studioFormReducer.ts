@@ -70,6 +70,14 @@ export function studioFormReducer(
         if (merged.decodeVae && backend.decode_vaes && !backend.decode_vaes.includes(merged.decodeVae)) {
           merged.decodeVae = "";
         }
+        // A recorded sampler or scheduler the model no longer declares falls
+        // back to its published default.
+        if (backend.samplers.length > 0 && !backend.samplers.includes(merged.sampler)) {
+          merged.sampler = backend.default_sampler;
+        }
+        if (backend.schedulers.length > 0 && !backend.schedulers.includes(merged.scheduler)) {
+          merged.scheduler = backend.default_scheduler;
+        }
         merged.steps = String(clampSteps(Number(merged.steps), backend, merged.workflow));
       }
       return {

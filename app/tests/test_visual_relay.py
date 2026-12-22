@@ -10,6 +10,7 @@ import torch
 
 from imago import metadata, visual_relay, workflow
 from imago.backends import krea2 as krea2_backend
+from imago.backends.krea2_contract import bundled_asset
 from imago.workflow import WorkflowConfig
 
 
@@ -162,8 +163,7 @@ def test_manifest_records_both_relay_prompts_and_atomic_fidelity():
     relay = manifest["base"]["visual_relay"]
 
     assert relay["mode"] == "fidelity"
-    assert relay["identity_edit"] is True
-    assert relay["identity_adapter"] == {
+    assert manifest["base"]["krea2"]["visual_relay"]["identity_adapter"] == {
         "name": "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
         "strength": 1.0,
     }
@@ -286,8 +286,8 @@ def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
     assert references["strength"] == 0.75
     assert references["images"]["structure"]["sha256"]
     assert control["type"] == "depth"
-    assert control["control_model"] == cfg.visual_relay_control_name
-    assert control["depth_model"] == cfg.visual_relay_depth_model_name
+    assert control["control_model"] == bundled_asset("depth_control")
+    assert control["depth_model"] == bundled_asset("depth_estimator")
     assert control["identity_adapter"] == {
         "name": "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
         "strength": 1.0,

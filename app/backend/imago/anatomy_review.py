@@ -124,7 +124,7 @@ def parse_anatomy_flag(analysis: str) -> bool:
     if first_line == "RESULT: FLAG":
         return True
     raise RuntimeError(
-        "Qwen anatomy analysis did not start with RESULT: PASS or RESULT: FLAG"
+        "Anatomy analysis did not start with RESULT: PASS or RESULT: FLAG"
     )
 
 
@@ -140,7 +140,7 @@ def parse_anatomy_verification(verification: str) -> bool:
     if first_line == "VERIFICATION: REJECTED":
         return False
     raise RuntimeError(
-        "Qwen anatomy verification did not return CONFIRMED or REJECTED"
+        "Anatomy verification did not return CONFIRMED or REJECTED"
     )
 
 

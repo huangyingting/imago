@@ -7,8 +7,6 @@ import {
   MAX_COMPOSER_STEPS,
   MIN_COMPOSER_STEPS,
   MAX_STEPS,
-  SAMPLERS,
-  SCHEDULERS,
   clampSteps,
   referenceMode,
   resolveBackendCapabilities,
@@ -56,8 +54,8 @@ export function GenerationControls({
   const decodeVaeAvailable = caps.supportsDecodeVae;
   const vaeDegridAvailable = caps.supportsVaeDegrid;
   const magicPromptAvailable = caps.supportsMagicPrompt;
-  const samplers = workflow?.fixed_steps && workflow.sampler ? [workflow.sampler] : backend?.samplers ?? SAMPLERS;
-  const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? SCHEDULERS;
+  const samplers = workflow?.fixed_steps && workflow.sampler ? [workflow.sampler] : backend?.samplers ?? [values.sampler];
+  const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? [values.scheduler];
   const effectiveSampler = samplers.includes(values.sampler) ? values.sampler : (samplers[0] ?? values.sampler);
   const effectiveScheduler = schedulers.includes(values.scheduler) ? values.scheduler : (schedulers[0] ?? values.scheduler);
   // A fixed workflow is a complete sampling program the model declares.

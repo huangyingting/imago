@@ -320,6 +320,9 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
     return {
         "models": available_generation_models(cfg.model_root),
         "default_model": cfg.dit_model_name,
+        # A sampling override applies to the configurations whose model takes it.
+        "samplers": sorted(sampling.SAMPLERS),
+        "schedulers": sorted(sampling.SCHEDULERS),
         "loras": [
             {
                 key: value
@@ -998,7 +1001,6 @@ def _resolve_comparison_sampling(kind: Any, profile: Any, sweep_target: Any, val
         "negative_prompt": "",
         "negative_guidance_strength": 0,
         "negative_guidance_steps": 5,
-        "cfg": 1,
         "anatomy_review": False,
         # Neutralize the default recipe's prompt style so it cannot prefix
         # every comparison prompt with a hidden style.
@@ -1570,11 +1572,25 @@ def _sweep_prompt(
     return prompt_payload, scenario_ids, sweep_scenario
 
 
+def _model_sampling(model_root: str, model: str, sampler: str, scheduler: str, steps: Any) -> dict[str, Any]:
+    """The comparison's sampler, scheduler and steps where ``model``'s backend
+    takes them, with the model's own CFG; otherwise the model's own preset."""
+    from .backends.registry import descriptor_for
+    from .bundles import backend_for_model
+
+    descriptor = descriptor_for(backend_for_model(model_root, model))
+    preset = descriptor.sampling_preset(model)
+    if not descriptor.accepts_sampling(sampler, scheduler):
+        return preset
+    return {**preset, "sampler": sampler, "scheduler": scheduler, "steps": steps}
+
+
 def _plan_comparison_cases(
     common_params: dict[str, Any],
     pairs: Any,
     run_id: str,
     selection: _ComparisonSelection,
+    model_root: str,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Expand the selection into review cases and the job requests that render them."""
     cases: list[dict[str, Any]] = []
@@ -1779,10 +1795,11 @@ def _plan_comparison_cases(
                     "prompt": request_prompt,
                     "params": {
                         **common_params,
+                        **_model_sampling(
+                            model_root, spec["model"], case_sampler, case_scheduler, common_params["steps"],
+                        ),
                         "seed": seed,
                         "model": spec["model"],
-                        "sampler": case_sampler,
-                        "scheduler": case_scheduler,
                         "loras": request_loras,
                     },
                     "enhancement": {"preset": "base-only", "revision": 1},
@@ -1973,7 +1990,7 @@ def _plan_unified_comparison(
         if sampling_profile == "canonical"
         else SAMPLING_PROFILES["robustness"]
     )
-    cases, requests = _plan_comparison_cases(common_params, pairs, run_id, selection)
+    cases, requests = _plan_comparison_cases(common_params, pairs, run_id, selection, cfg.model_root)
 
     render_count = sum(len(case["variants"]) for case in cases)
     pixel_count = _enforce_resource_limits(

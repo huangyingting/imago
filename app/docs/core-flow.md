@@ -170,7 +170,7 @@ interval.
 
 ## Theme flow
 
-Theme mode expands each indexed item with the resident Qwen text encoder before
+Theme mode expands each indexed item with the resident vision-language text encoder before
 running the image workflow.
 
 ```mermaid

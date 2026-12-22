@@ -344,14 +344,14 @@ def apply_adapter(
             else:
                 def _hook(mod, inputs, output):
                     result = output.float()
-                    for adapter in mod._moss_adapters:
+                    for adapter in mod._hooked_adapters:
                         result = result + adapter(inputs[0].float())
                     return result.to(output.dtype)
 
-                if not hasattr(module, "_moss_adapters"):
-                    module.add_module("_moss_adapters", nn.ModuleList())
+                if not hasattr(module, "_hooked_adapters"):
+                    module.add_module("_hooked_adapters", nn.ModuleList())
                     module.register_forward_hook(_hook)
-                module._moss_adapters.append(LowRankAdapter(down, up, scale, torch.float32, dev))
+                module._hooked_adapters.append(LowRankAdapter(down, up, scale, torch.float32, dev))
                 continue
         # NativeFP8Linear / ConvRotInt8Linear / _AdaptedLinear execute self.adapters
         # directly inside forward() so torch.compile traces every layer cleanly.

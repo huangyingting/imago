@@ -22,8 +22,6 @@ import {
   MIN_STRUCTURE_CONTROL_STRENGTH,
   OUTPUT_FORMATS,
   RESTORATION_MODES,
-  SAMPLERS,
-  SCHEDULERS,
   VISUAL_RELAY_MODES,
 } from "./capabilities";
 import {
@@ -37,6 +35,10 @@ import { validateLoras } from "./validation";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isSamplingName(value: unknown): value is Sampler & Scheduler {
+  return typeof value === "string" && /^[a-z0-9_]+$/.test(value);
 }
 
 function compatibleInteger(
@@ -229,11 +231,12 @@ export function generationRemixFromMetadata(
   ) {
     values.cfg = String(base.cfg);
   }
-  if ((SAMPLERS as readonly unknown[]).includes(base?.sampler)) {
-    values.sampler = base?.sampler as Sampler;
+  // The selected model's published lists validate these once loaded.
+  if (isSamplingName(base?.sampler)) {
+    values.sampler = base.sampler;
   }
-  if ((SCHEDULERS as readonly unknown[]).includes(base?.scheduler)) {
-    values.scheduler = base?.scheduler as Scheduler;
+  if (isSamplingName(base?.scheduler)) {
+    values.scheduler = base.scheduler;
   }
 
   const decodeVae = compatibleModel(models?.decode_vae);
@@ -734,11 +737,11 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     values.cfg = String(cfg);
   }
   const sampler = requested?.sampler ?? effective?.sampler;
-  if ((SAMPLERS as readonly unknown[]).includes(sampler)) {
-    values.sampler = sampler as Sampler;
+  if (isSamplingName(sampler)) {
+    values.sampler = sampler;
   }
-  if ((SCHEDULERS as readonly unknown[]).includes(scheduler)) {
-    values.scheduler = scheduler as Scheduler;
+  if (isSamplingName(scheduler)) {
+    values.scheduler = scheduler;
   }
   const decodeVae = compatibleModel(
     requested?.decode_vae ?? effective?.decode_vae,

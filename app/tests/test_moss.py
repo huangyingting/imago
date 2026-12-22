@@ -239,7 +239,7 @@ def test_dmd_rejects_incomplete_or_mismatched_adapters_before_mutation():
     weights[key] = down[:, :-1]
     with pytest.raises(ValueError, match="Invalid MOSS adapter"):
         apply_adapter(model, weights, complete=True)
-    assert not any(hasattr(module, "_moss_adapters") for module in model.modules())
+    assert not any(hasattr(module, "_hooked_adapters") for module in model.modules())
 
 
 def test_moss_metadata_records_actual_components_and_sampling_protocol():

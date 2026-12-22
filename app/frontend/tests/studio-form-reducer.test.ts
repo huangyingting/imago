@@ -117,5 +117,12 @@ describe("hydration applies the service's per-model presets", () => {
       { type: "hydrate-defaults", values: defaults, modelBackends },
     );
     expect(mossState.values).toMatchObject({ steps: "50", sampler: "euler", scheduler: moss.default_scheduler });
+
+    // Recorded sampling names the model does not declare fall back to its defaults.
+    const staleState = studioFormReducer(
+      initialStudioFormState({ model: QWEN_MODEL, sampler: "removed_sampler", scheduler: "removed_scheduler" }),
+      { type: "hydrate-defaults", values: defaults, modelBackends },
+    );
+    expect(staleState.values).toMatchObject({ sampler: qwen.default_sampler, scheduler: qwen.default_scheduler });
   });
 });

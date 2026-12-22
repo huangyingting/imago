@@ -32,6 +32,12 @@ model_bundles:
       - {role: diversity, asset: loras/_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors, optional: true}
       - {role: style_reference, asset: loras/_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors, optional: true}
       - {role: identity, asset: loras/_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors, optional: true}
+      # Depth control for visual relay and the structure reference mode.
+      - {role: depth_control, asset: controlnet/krea2/krea2-depth-control-lora__21889413.safetensors, optional: true}
+      - {role: depth_estimator, asset: depth_anything/Depth-Anything-V2-Large-hf__7581137e, optional: true}
+    # Style LoRAs a configuration starting from this bundle applies.
+    loras:
+      - {name: krea2/styles/krea2-atmospheric-photography__v1.0.0.safetensors, strength: 0.5}
 
   - id: krea2-turbo
     name: Krea 2 Turbo
@@ -52,6 +58,9 @@ model_bundles:
       - {role: diversity, asset: loras/_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors, optional: true}
       - {role: style_reference, asset: loras/_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors, optional: true}
       - {role: identity, asset: loras/_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors, optional: true}
+      # Depth control for visual relay and the structure reference mode.
+      - {role: depth_control, asset: controlnet/krea2/krea2-depth-control-lora__21889413.safetensors, optional: true}
+      - {role: depth_estimator, asset: depth_anything/Depth-Anything-V2-Large-hf__7581137e, optional: true}
 
   - id: moss-image-sft
     name: MOSS-Image SFT

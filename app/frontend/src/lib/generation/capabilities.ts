@@ -2,8 +2,6 @@ import type {
   OutputFormat,
   RestorationMode,
   VisualRelayMode,
-  Sampler,
-  Scheduler,
   ModelBackend,
 } from "../../types/api";
 
@@ -118,28 +116,7 @@ export function clampSteps(value: number, backend?: ModelBackend, workflow: stri
   );
 }
 
-export const SAMPLERS: readonly Sampler[] = [
-  "dpm_2_ancestral",
-  "dpmpp_2s_ancestral",
-  "dpmpp_sde_gpu",
-  "er_sde",
-  "euler",
-  "euler_ancestral",
-  "exp_heun_2_x0",
-  "heun",
-  "heunpp2",
-  "res_multistep",
-  "sa_solver_pece",
-];
 
-export const SCHEDULERS: readonly Scheduler[] = [
-  "beta",
-  "normal",
-  "sgm_uniform",
-  "simple",
-  "moss",
-  "logit_normal",
-];
 export const OUTPUT_FORMATS: readonly OutputFormat[] = [
   "png",
   "jpg",

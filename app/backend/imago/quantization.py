@@ -379,11 +379,11 @@ def add_low_rank_adapter(
         linear.add_module(_ADAPTERS_NAME, adapters)
     if gate is not None and not getattr(
         linear,
-        "_krea2_runtime_adapter_hook",
+        "_runtime_adapter_hook",
         False,
     ):
         linear.register_forward_hook(_apply_linear_adapters)
-        linear._krea2_runtime_adapter_hook = True
+        linear._runtime_adapter_hook = True
     adapters.append(
         LowRankAdapter(
             down,

@@ -71,10 +71,11 @@ prompt-mode = "source"
 # scan recovers missed events, and 0 consumes current files then exits
 # reconcile-interval = 300
 
-# THEME MODE: subject and requirements that resident Qwen expands into image prompts
-# theme = "A visual theme for Qwen to expand into varied prompts"
-# THEME MODE ONLY: editable Qwen expansion instructions; the generated value is Krea
-# 2's official system prompt
+# THEME MODE: subject and requirements that the resident vision-language model expands
+# into image prompts
+# theme = "A visual theme for the resident vision-language model to expand into varied prompts"
+# THEME MODE ONLY: editable expansion instructions; the generated value is the
+# official Krea 2 prompt-expansion system prompt
 theme-system-prompt = '''
 You are an expert prompt engineer for text-to-image models. Your task is to expand the user's prompt into a highly effective image-generation prompt.
 
@@ -138,13 +139,13 @@ seed = "random"
 # --- Reference images ---
 # reference-mode selects one of the model's declared modes; each reference entry is
 # ROLE=PATH for a role that mode takes.
-# A mode fixes the sampling, adapters and LoRAs it declares; Krea 2's identity mode
-# adds its bundled identity adapter.
+# A mode fixes the sampling, adapters and LoRAs it declares; an identity mode adds the
+# identity adapter its bundle declares.
 # Roles enter conditioning in the order the mode declares them, independent of the
 # order they are listed.
 #
-# One of the model's reference modes (for example a Krea 2 identity edit) applied to
-# every service render; omitted renders from text alone
+# One of the model's reference modes (for example an identity edit) applied to every
+# service render; omitted renders from text alone
 # reference-mode = "identity"
 # ROLE=PATH images for reference-mode, by the roles the mode declares (for example
 # subject=..., scene=...)
@@ -252,8 +253,8 @@ mcp-host = "127.0.0.1"
 # Unused TCP port from 1 to 65535 for MCP; it must differ from api-port
 mcp-port = 8790
 # --- Anatomy review ---
-# The review reuses the Qwen3-VL text encoder already resident for prompt encoding, so
-# it costs a short generation rather than a model load.
+# The review reuses the vision-language text encoder already resident for prompt
+# encoding, so it costs a short generation rather than a model load.
 # It runs on the base render only, before tiled redraw, SeedVR2 and blend, so a
 # rejected image is discarded before the expensive stages run.
 # A first-pass flag is re-checked with a stricter verification prompt and only a

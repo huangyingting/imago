@@ -225,7 +225,7 @@ class ImageRoutes:
             self._error(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 "description_failed",
-                "Qwen could not describe the image",
+                "The vision-language model could not describe the image",
             )
             return
         finally:
@@ -356,7 +356,7 @@ class ImageRoutes:
             self._error(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 "description_failed",
-                "Qwen could not describe the image",
+                "The vision-language model could not describe the image",
             )
             return
         finally:
