@@ -15,13 +15,14 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
-MODEL_FAMILIES: tuple[str, ...] = ("krea2", "moss_image", "qwen_image", "z_image")
+MODEL_FAMILIES: tuple[str, ...] = ("krea2", "moss_image", "qwen_image", "z_image", "ideogram46")
 
 FAMILY_LABELS: dict[str, str] = {
     "krea2": "Krea 2",
     "moss_image": "MOSS-Image",
     "qwen_image": "Qwen Image 2.1",
     "z_image": "Z-Image Turbo",
+    "ideogram46": "Ideogram 4.6",
 }
 
 FAMILY_ORDER: dict[str, int] = {
@@ -41,12 +42,15 @@ DEFAULT_KREA2_STYLE_REF_LORA = "_internal/krea2/ostris-krea2-style-reference__v1
 DEFAULT_MOSS_DMD_LORA = "_internal/moss_image/lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors"
 DEFAULT_MOSS_INT8_TEXT_ENCODER = "qwen3.5-9b__int8_convrot.safetensors"
 DEFAULT_MOSS_BF16_TEXT_ENCODER = "qwen3.5-9b__bf16"
+DEFAULT_IDEOGRAM46_TEXT_ENCODER = "qwen3-vl-8b__bf16.safetensors"
+DEFAULT_IDEOGRAM46_VAE = "flux2-vae__f32.safetensors"
 
 _FAMILY_SLUG_PREFIXES: dict[str, tuple[str, ...]] = {
     "krea2": ("krea2-", "krea-"),
     "moss_image": ("moss-", "moss_image_"),
     "qwen_image": ("qwen-image-", "qwen_image_"),
     "z_image": ("z-image-", "z_image_"),
+    "ideogram46": ("ideogram46-",),
 }
 
 _TOKEN_MAP: dict[str, str] = {
@@ -64,6 +68,7 @@ _TOKEN_MAP: dict[str, str] = {
     "premium": "Premium",
     "sft": "SFT",
     "dmd": "DMD",
+    "dev": "Dev",
     "rgba": "RGBA",
     "vae": "VAE",
     "pro": "Pro",
