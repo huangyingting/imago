@@ -16,7 +16,11 @@ A model family is one backend. Everything specific to it lives in two modules un
 - `<id>_contract.py`: the `BackendDescriptor`. It declares tasks, features, capability contracts, presets (sampling defaults, workflows via `sampling_profile`, `refine_defaults`), the checkpoint signature, VAE prefixes, edit-mode prompts, the render compiler, and the runtime class.
 - The runtime module: the `ModelBackend` that loads weights, renders, and redraws. The backend subclasses `ComponentBackend` and declares `model_config` and its runtime class. The runtime subclasses `ComponentRuntime`, declares each model part as a `Component` with a loader, and implements `refine_frame` for redraws. The shared code handles residency, eviction, host-memory parking, prefetch, GPU reservations, redraw tiling, bundle checks and metadata. Optional hooks (`validate_assets`, `validate_lora`, `edit_canvas_dimensions`, `conditioning_runtime`) are implemented only when the descriptor declares what they serve.
 
-To add a model, write those two modules, list the descriptor in `backends/descriptors.py`, and declare its bundle in `infra/models.yml`. Planning, jobs, validation, Studio workflows, comparisons and the UI read the descriptor; never name a model family in them. Regenerate `frontend/tests/fixtures/model-backends.json` with `tools/export_backend_fixtures.py` after a descriptor change.
+To add a model, write those two modules, list the descriptor in `backends/descriptors.py`, and declare its bundle in `infra/models.yml`. Planning, jobs, validation, Studio workflows, comparisons and the UI read the descriptor; never name a model family in them. Then regenerate the two generated files, in this order (tests fail while either is stale):
+1. `backend/imago/model_bundles.json`, the packaged bundle catalog: `cd app && .venv/bin/python -m imago.bundles --write` after any change to `infra/models.yml`.
+2. `frontend/tests/fixtures/model-backends.json`: `cd app && .venv/bin/python tools/export_backend_fixtures.py` after a descriptor or bundle change. It exports every declared bundle's model plus one local finetune per backend.
+
+Install a declared bundle's pinned components on a machine with `cd app && .venv/bin/python tools/install_bundle.py --bundle <id>`.
 
 ## 2. Build & Test
 Run these from the repo root:

@@ -12,10 +12,6 @@ class Level:
     width: int
     height: int
 
-    @property
-    def rows(self) -> int:
-        return self.width * self.height
-
 
 @dataclass(frozen=True)
 class Geometry:
@@ -24,18 +20,6 @@ class Geometry:
     full_width: int
     full_height: int
     levels: tuple[Level, ...]
-
-    @property
-    def full_rows(self) -> int:
-        return self.full_width * self.full_height
-
-    @property
-    def vit_tokens(self) -> int:
-        return self.levels[5].rows
-
-    @property
-    def padded_vit_tokens(self) -> int:
-        return align_up(self.vit_tokens, 64)
 
 
 def geometry_from_valid(valid_width: int, valid_height: int) -> Geometry:

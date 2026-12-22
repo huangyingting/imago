@@ -4,12 +4,12 @@ A backend owns everything that depends on a model family: model classes,
 latent format, conditioning, adapter key mapping, and the sampling protocol.
 Its ``<id>_contract`` module declares the :class:`BackendDescriptor`
 (tasks, features, capabilities, presets, checkpoint signature, compiler and
-runtime); planning, jobs, validation, finishing and persistence read only
-that descriptor and talk to the runtime through :class:`ModelBackend`.
-Krea 2's private runtime modules (``pipeline`` and ``models``) must not be
-imported by orchestration (``workflow``, ``jobs``, ``tiled_redraw``,
-``planning``); this is enforced by ``tests/test_backends.py``. ``edit``,
-``style_reference``, ``visual_relay``, and ``lora`` are Krea 2 helpers.
+runtime) and its runtime module implements :class:`ModelBackend`;
+``descriptors`` lists the built-in descriptors. Planning, jobs, validation,
+finishing and persistence read only the descriptor (through ``registry``) and
+talk to the runtime through :class:`ModelBackend`. They never import a
+family's own modules (``<id>``, ``<id>_*``) or its model classes in
+``imago.models``; ``tests/test_backends.py`` enforces this for orchestration.
 """
 
 from __future__ import annotations

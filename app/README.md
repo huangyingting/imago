@@ -57,26 +57,27 @@ Install the pinned official bundle (about 26 GiB) with:
 ```bash
 cd app
 uv sync
-uv run python tools/download_moss_image.py --model-root /data/ComfyUI/models
+uv run python tools/install_bundle.py --bundle moss-image-sft --model-root /data/ComfyUI/models
 ```
 
-Components use the same shared library categories as Krea, not a private
-Hugging Face snapshot nested inside a checkpoint directory:
+`tools/install_bundle.py --bundle <id>` installs any bundle declared in
+`infra/models.yml`. Components use the same shared library categories as Krea,
+not a private Hugging Face snapshot nested inside a checkpoint directory:
 
 ```text
 /data/ComfyUI/models/
-  diffusion_models/moss_image_sft/          # config, index, transformer shards
-  text_encoders/moss_image_qwen35_9b/       # config, index, encoder shards
-  text_encoders/moss_image_tokenizer/      # tokenizer and chat template
-  vae/moss_image_flux2/                    # config and VAE weights
-  loras/_internal/
+  diffusion_models/moss_image/moss-image-sft/  # config, index, transformer shards
+  text_encoders/qwen3.5-9b__bf16/              # config, index, encoder shards
+  text_encoders/qwen3.5-9b.tokenizer/          # tokenizer and chat template
+  vae/flux2-vae__f32.safetensors
+  loras/_internal/moss_image/
     lodestones-moss-image-sft-8step-dmd__v1.0.0.safetensors
 ```
 
 `infra/models.yml` declares each bundle and pins every component
 file's revision, size, and SHA-256. The installer verifies existing assets and
 downloads each shared component only once. Both model choices use the same
-`moss_image_sft/` transformer directory; the DMD bundle adds only its internal
+`moss_image/moss-image-sft/` transformer directory; the DMD bundle adds only its internal
 adapter. Model IDs are independent of component directory names.
 Regenerate the packaged catalog after manifest changes with
 `uv run python -m imago.bundles --write`.
@@ -150,11 +151,12 @@ guidance are explicitly unsupported on MOSS.
 #### Eight-step MOSS DMD
 
 [lodestones/MOSS-Image-SFT-8-steps-dmd](https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd)
-is available as the `moss_image_dmd` backend. Install its pinned `lora.safetensors`
-(about 1.1 GiB) alongside the official base bundle:
+is available as the `moss_image_dmd` backend. Its bundle is the official base
+bundle plus the pinned `lora.safetensors` (about 1.1 GiB); installing it adds
+only the adapter when the base bundle is already present:
 
 ```bash
-uv run python tools/download_moss_image.py --variant dmd --model-root /data/ComfyUI/models
+uv run python tools/install_bundle.py --bundle moss-image-sft-dmd --model-root /data/ComfyUI/models
 ```
 
 Select **moss_image_sft_dmd** in Studio, or apply the CLI profile

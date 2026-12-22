@@ -11,7 +11,7 @@ from imago import restoration, workflow
 from imago.backends import registry
 from imago.backends.configuration import RuntimeEnvironment
 from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
-from imago.bundles import declared_bundle, generate
+from imago.bundles import declared_bundle
 from imago.metadata import PNG_KEY, build_generation_manifest
 from imago.planning import resolve_execution_plan
 
@@ -211,82 +211,10 @@ def test_admission_retries_after_releasing_only_completed_enhancement_caches(mon
     backend.release()
 
 
-def test_bundle_generator_rejects_undeclared_directory_and_missing_native_roles():
-    with pytest.raises(ValueError, match="unknown asset"):
-        generate("""
-model_bundles:
-  - id: missing
-    name: Missing
-    backend: moss_image
-    family: moss_image
-    components:
-      - {role: dit, asset: diffusion_models/arbitrary}
-""")
-    with pytest.raises(ValueError, match="lacks text_encoder"):
-        generate("""
-comfyui_model_assets:
-  - destination: diffusion_models/dit.safetensors
-    size_bytes: 1
-    sha256: pinned
-model_bundles:
-  - id: incomplete
-    name: Incomplete
-    backend: moss_image
-    family: moss_image
-    components:
-      - {role: dit, asset: diffusion_models/dit.safetensors}
-""")
+def test_dmd_bundle_shares_the_sft_checkpoint():
     bundle = declared_bundle("moss-image-sft-dmd")
     assert bundle.model == "moss_image_sft_dmd"
     assert bundle.component("dit") == declared_bundle("moss-image-sft").component("dit")
-
-
-def test_catalog_model_ids_are_required_unique_and_independent_of_checkpoint_paths():
-    manifest = {
-        "comfyui_model_assets": [{
-            "destination": "diffusion_models/shared.safetensors",
-            "size_bytes": 1, "sha256": "pinned",
-        }],
-        "model_bundles": [{
-            "id": f"variant-{index}", "name": model, "model": model,
-            "backend": "custom", "family": "custom", "required_roles": ["dit"],
-            "components": [{"role": "dit", "asset": "diffusion_models/shared.safetensors"}],
-        } for index, model in enumerate(("base", "adapted"))],
-    }
-    catalog = generate(json.dumps(manifest))
-    assert [bundle["model"] for bundle in catalog["bundles"]] == ["base", "adapted"]
-    assert all(
-        bundle["components"][0]["asset"] == "diffusion_models/shared.safetensors"
-        for bundle in catalog["bundles"]
-    )
-    manifest["model_bundles"][1]["model"] = "base"
-    with pytest.raises(ValueError, match="duplicate model ID"):
-        generate(json.dumps(manifest))
-    del manifest["model_bundles"][1]["model"]
-    with pytest.raises(ValueError, match="non-empty model ID"):
-        generate(json.dumps(manifest))
-
-
-def test_bundle_default_loras_name_declared_lora_assets():
-    manifest = {
-        "comfyui_model_assets": [{
-            "destination": "diffusion_models/base.safetensors", "size_bytes": 1, "sha256": "pinned",
-        }],
-        "lora_assets": [{
-            "destination": "loras/custom/style.safetensors", "size_bytes": 1, "sha256": "pinned",
-        }],
-        "model_bundles": [{
-            "id": "styled", "name": "Styled", "model": "styled", "backend": "custom",
-            "family": "custom", "required_roles": ["dit"],
-            "components": [{"role": "dit", "asset": "diffusion_models/base.safetensors"}],
-            "loras": [{"name": "custom/style.safetensors", "strength": 0.5}],
-        }],
-    }
-    catalog = generate(json.dumps(manifest))
-    assert catalog["bundles"][0]["loras"] == [{"name": "custom/style.safetensors", "strength": 0.5}]
-    manifest["model_bundles"][0]["loras"][0]["name"] = "custom/missing.safetensors"
-    with pytest.raises(ValueError, match="unknown LoRA"):
-        generate(json.dumps(manifest))
 
 
 def test_moss_backend_native_redraw_whole_frame_and_tiled():

@@ -66,40 +66,10 @@ STYLE_COLLECTION_PATH = (
 STYLE_METADATA_PATH = (
     ROOT / "lora-catalog" / "krea2" / "styles" / ".imago-metadata.json"
 )
-LORA_COLLECTION_PATHS = tuple(
-    ROOT / "lora-catalog" / directory / ".imago-collection.json"
-    for directory in (
-        "krea2/characters",
-        "krea2/human-controls",
-        "krea2/image-controls",
-        "krea2/independent-characters",
-        "krea2/styles",
-        "moss_image/human-controls",
-        "moss_image/styles",
-    )
-)
-LORA_METADATA_PATHS = tuple(
-    ROOT / "lora-catalog" / directory / ".imago-metadata.json"
-    for directory in (
-        "krea2/characters",
-        "krea2/human-controls",
-        "krea2/image-controls",
-        "krea2/independent-characters",
-        "krea2/styles",
-        "moss_image/human-controls",
-        "moss_image/styles",
-    )
-)
-LORA_EVALUATION_PATHS = tuple(
-    ROOT / "lora-catalog" / directory / ".imago-evaluation.json"
-    for directory in (
-        "krea2/characters",
-        "krea2/human-controls",
-        "krea2/image-controls",
-        "krea2/independent-characters",
-        "krea2/styles",
-    )
-)
+#: Every published LoRA collection: ``lora-catalog/<family>/<collection>/``.
+LORA_COLLECTION_PATHS = tuple(sorted(ROOT.glob("lora-catalog/*/*/.imago-collection.json")))
+LORA_METADATA_PATHS = tuple(sorted(ROOT.glob("lora-catalog/*/*/.imago-metadata.json")))
+LORA_EVALUATION_PATHS = tuple(sorted(ROOT.glob("lora-catalog/*/*/.imago-evaluation.json")))
 BICEP = (ROOT / "azure" / "main.bicep").read_text()
 DEPLOY = (ROOT / "azure" / "deploy.ps1").read_text()
 VM01_DEPLOY = (ROOT / "azure" / "deploy-vm01.ps1").read_text()
@@ -1022,18 +992,16 @@ class RaidContractTests(unittest.TestCase):
             for path in LORA_METADATA_PATHS
         }
 
-        self.assertEqual(
-            set(collections),
-            {
-                "krea2/characters",
-                "krea2/human-controls",
-                "krea2/image-controls",
-                "krea2/independent-characters",
-                "krea2/styles",
-                "moss_image/human-controls",
-                "moss_image/styles",
-            },
-        )
+        catalogs = {
+            path.relative_to(ROOT / "lora-catalog").as_posix()
+            for path in ROOT.glob("lora-catalog/*/*/")
+        }
+        self.assertTrue(collections)
+        self.assertEqual(set(collections), catalogs)
+        self.assertEqual(set(metadata), catalogs)
+        # Collections belong to a family that a declared bundle renders.
+        families = set(re.findall(r"^    family: (\S+)$", MODEL_MANIFEST, re.M))
+        self.assertLessEqual({directory.split("/")[0] for directory in catalogs}, families)
         for directory, collection in collections.items():
             self.assertTrue(collection["items"], directory)
             self.assertEqual(
@@ -1300,6 +1268,10 @@ class RaidContractTests(unittest.TestCase):
             "krea2/independent-characters": ("independent-characters", 0),
             "krea2/styles": ("styles", 11),
         }
+        self.assertEqual(
+            {path.parent.relative_to(ROOT / "lora-catalog").as_posix() for path in LORA_EVALUATION_PATHS},
+            set(expected),
+        )
 
         for path in LORA_EVALUATION_PATHS:
             payload = json.loads(path.read_text(encoding="utf-8"))
