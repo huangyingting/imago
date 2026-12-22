@@ -12,7 +12,13 @@ import type {
   Recipe,
   ServiceStatus,
 } from "../src/types/api";
-import { KREA2_MODEL, backendFor, backendLike, studioWorkflows } from "./backendFixtures";
+import {
+  DEFAULT_ENHANCEMENT,
+  KREA2_MODEL,
+  backendFor,
+  backendLike,
+  studioWorkflows,
+} from "./backendFixtures";
 import { overlay, render } from "./harness";
 
 const STATUS: ServiceStatus = {
@@ -132,6 +138,7 @@ const DEFAULTS: GenerationDefaults = {
     },
     structure_control: STRUCTURE_CONTROL,
   },
+  enhancement: DEFAULT_ENHANCEMENT,
 };
 
 function galleryImage(id: string, path: string): ImageRecord {
