@@ -15,7 +15,7 @@ from torch import Tensor, nn
 from ... import accel, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
-from ...models.flux2_vae import FLUX2_VAE_LOADER, decode_flux2, load_flux2_vae
+from ...models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
 from ...sampling import seeded_noise
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 
@@ -405,7 +405,7 @@ class MossRuntime(ComponentRuntime):
                 owner, "text_encoder", (models.text_encoder, models.tokenizer), (dtype,), models.device,
                 immutable=True, loader=LOADER,
             ),
-            "vae": Component(owner, "vae", (models.vae,), (), models.device, immutable=True, loader=FLUX2_VAE_LOADER),
+            "vae": flux2_vae_component(owner, models.vae, models.device),
         }
 
     @property

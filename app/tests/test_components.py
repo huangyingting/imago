@@ -221,3 +221,16 @@ def test_runtime_cache_rebuilds_a_runtime_whose_files_changed(tmp_path):
     assert cache.get("models") is first
     weights.write_bytes(b"two, longer")
     assert cache.get("models") is not first
+
+
+def test_backends_declaring_a_shared_part_name_the_same_component(tmp_path):
+    from imago.models.flux2_vae import flux2_vae_component
+    from imago.models.text_encoder import qwen3vl_8b_component
+
+    encoder = tmp_path / "qwen3-vl-8b.safetensors"
+    vae = tmp_path / "flux2-vae.safetensors"
+    encoder.write_bytes(b"e")
+    vae.write_bytes(b"v")
+    options = dict(device="cpu", dtype=torch.bfloat16, fp8_backend="auto", int8_backend="auto")
+    assert qwen3vl_8b_component("qwen_image", encoder, **options) == qwen3vl_8b_component("ideogram46", encoder, **options)
+    assert flux2_vae_component("moss_image", vae, "cpu") == flux2_vae_component("ideogram46", vae, "cpu")
