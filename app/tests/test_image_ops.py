@@ -306,7 +306,7 @@ def test_upscale_retries_cpu_stitching_before_reducing_tile(monkeypatch):
 # --- tiled-redraw stage settings -------------------------------------------------
 
 def test_tiled_redraw_params_defaults_match_the_workflow():
-    params = tiled_redraw.TiledRedrawParams()
+    params = tiled_redraw.TiledRedrawParams(upscale_by=2.0, steps=2, sampler_name="euler", scheduler="simple", denoise=0.1)
     assert params.order == "checkerboard"
 
 
