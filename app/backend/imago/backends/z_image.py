@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import gc
 import logging
-import math
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -520,8 +519,11 @@ class ZImageRuntime(ComponentRuntime):
         strength = max(0.0, min(1.0, float(denoise)))
         if strength <= 0.0:
             return image.detach().float().cpu()
-        # Ensure at least one active denoising step in diffusers img2img schedule.
-        effective_steps = max(int(steps), int(math.ceil(1.0 / max(strength, 1e-3))))
+        # Diffusers runs int(num_inference_steps * strength) steps; size the
+        # schedule so exactly ``steps`` run, as every backend's refine does.
+        inference_steps = max(int(steps), round(int(steps) / strength))
+        while int(inference_steps * strength) < int(steps):
+            inference_steps += 1
         pipe = self._img2img_pipeline()
         if image.ndim == 3:
             image = image.unsqueeze(0)
@@ -531,9 +533,10 @@ class ZImageRuntime(ComponentRuntime):
                 prompt_embeds=prompt_embeds,
                 image=frame.detach().float().clamp(0.0, 1.0).movedim(-1, 1),
                 strength=strength,
-                num_inference_steps=effective_steps,
+                num_inference_steps=inference_steps,
                 guidance_scale=0.0,
-                generator=torch.Generator(device=self.models.device).manual_seed(frame_seed),
+                # Seeded on the CPU, like every backend's noise.
+                generator=torch.Generator(device="cpu").manual_seed(frame_seed),
                 output_type="pt",
             ).images
             return _output_to_bhwc(out, device=self.models.device)

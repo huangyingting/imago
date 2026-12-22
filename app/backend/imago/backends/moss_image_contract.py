@@ -145,7 +145,7 @@ DESCRIPTOR = BackendDescriptor(
         },
     ),
     refine_defaults=RefineDefaults(
-        steps=25,
+        steps=5,
         denoise=0.2,
         sampler="er_sde",
         scheduler="beta",

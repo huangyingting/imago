@@ -106,3 +106,17 @@ def test_krea2_redraws_through_the_shared_refine_tiling(monkeypatch):
     # Like every other backend, a canvas within the declared limit is one pass.
     assert out.shape == (1, 96, 144, 3)
     assert sampled == [((1, 3, 96, 144), 11, 0.3)]
+
+
+def test_a_refine_runs_exactly_the_requested_steps_on_every_schedule():
+    from imago import sampling
+
+    def schedule(count):
+        return torch.linspace(1.0, 0.0, count + 1)
+
+    for steps, denoise in ((2, 0.1), (5, 0.2), (4, 0.35), (12, 1.0)):
+        sigmas = sampling.executed_sigmas(schedule, steps, denoise)
+        assert len(sigmas) == steps + 1
+        assert float(sigmas[-1]) == 0.0
+        if denoise < 1.0:
+            assert torch.equal(sigmas, schedule(int(steps / denoise))[-(steps + 1):])

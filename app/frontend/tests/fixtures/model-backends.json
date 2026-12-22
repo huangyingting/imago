@@ -404,7 +404,7 @@
       "large_canvas_upscale_by": 1.5,
       "sampler": "er_sde",
       "scheduler": "beta",
-      "steps": 25,
+      "steps": 5,
       "upscale_by": 1.5
     },
     "render_stages": [
@@ -658,7 +658,7 @@
       "large_canvas_upscale_by": 1.5,
       "sampler": "er_sde",
       "scheduler": "beta",
-      "steps": 25,
+      "steps": 5,
       "upscale_by": 1.5
     },
     "render_stages": [
@@ -1144,7 +1144,7 @@
       "large_canvas_upscale_by": 1.0,
       "sampler": "euler",
       "scheduler": "simple",
-      "steps": 9,
+      "steps": 3,
       "upscale_by": 1.5
     },
     "render_stages": [

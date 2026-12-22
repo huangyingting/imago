@@ -389,11 +389,14 @@ def test_logit_normal_schedule_and_denoise_slice():
     pairs_1024, _ = compute_schedule_steps(1024, 1024, 12)
     assert pairs_1024[6][0] < pairs_512[6][0]
 
-    # Partial denoise runs the final round(steps * denoise) intervals
-    pairs_ref, t_start_ref = compute_schedule_steps(1024, 1024, 12, denoise=0.35)
+    # Partial denoise runs exactly ``steps`` intervals of the schedule
+    # stretched to steps / denoise, ending clean (executed-steps semantics).
+    pairs_ref, t_start_ref = compute_schedule_steps(1024, 1024, 4, denoise=0.35)
     assert len(pairs_ref) == 4
     assert pairs_ref[0][0] == pytest.approx(t_start_ref)
     assert pairs_ref[-1][1] == pytest.approx(pairs_1024[-1][1])
+    stretched, _ = compute_schedule_steps(1024, 1024, int(4 / 0.35))
+    assert pairs_ref == stretched[-4:]
 
 
 def test_diff_snapback_preserves_unedited_pixels():
