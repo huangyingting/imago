@@ -204,7 +204,6 @@ DESCRIPTOR = BackendDescriptor(
     resolution=ResolutionPolicy(
         multiple=8,
         task_max_pixels={"visual_relay": 4_300_000, "structure_control": 4_300_000, "edit": 2_000_000},
-        preset_long_side={"edit": 1_408},
     ),
     # Whole-frame redraw up to the native canvas; larger canvases redraw in
     # tiles of half the side plus 96 px, in the requested traversal.

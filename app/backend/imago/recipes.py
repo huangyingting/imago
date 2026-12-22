@@ -678,17 +678,6 @@ class RecipeStore:
                     "is missing"
                 ) from exc
 
-    def get_original(self) -> Recipe:
-        with self._lock:
-            self._load_locked()
-            try:
-                return self._recipes[self.original_recipe_id]
-            except KeyError as exc:  # Defensive: _load_locked enforces this.
-                raise OSError(
-                    f"configured original recipe {self.original_recipe_id!r} "
-                    "is missing"
-                ) from exc
-
     @staticmethod
     def _resolve_recipe(
         recipe: Recipe,

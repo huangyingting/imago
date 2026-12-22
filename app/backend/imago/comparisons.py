@@ -2641,9 +2641,6 @@ class ComparisonStore:
             return empty_comparison_review(run_id)
         return self._decode_review(row[0])
 
-    def get_review(self, run_id: str) -> dict[str, Any]:
-        return self.get_review_for_run(self.get(run_id))
-
     def save_review(
         self,
         run_id: str,

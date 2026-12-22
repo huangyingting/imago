@@ -12,19 +12,23 @@ def _identity(**changes):
     )
 
 
+def _prefixed(cfg):
+    return cfg.apply_edit_prompt_prefix(cfg.resolve_user_prompt())
+
+
 def test_edit_prompt_prefix_is_applied_once_and_only_in_modes_that_take_it():
     original = "Three people walking through a rainy city."
     prefix = workflow.DEFAULT_EDIT_PROMPT_PREFIX
 
-    assert workflow.WorkflowConfig(prompt=original).resolve_prompt() == original
-    assert _identity(prompt=original).resolve_prompt() == f"{prefix}. {original}"
-    assert _identity(prompt=f"{prefix}. {original}").resolve_prompt() == f"{prefix}. {original}"
-    assert _identity(prompt=original, edit_prompt_prefix="").resolve_prompt() == original
+    assert _prefixed(workflow.WorkflowConfig(prompt=original)) == original
+    assert _prefixed(_identity(prompt=original)) == f"{prefix}. {original}"
+    assert _prefixed(_identity(prompt=f"{prefix}. {original}")) == f"{prefix}. {original}"
+    assert _prefixed(_identity(prompt=original, edit_prompt_prefix="")) == original
     # Style Reference does not declare a prompt prefix.
     style = workflow.WorkflowConfig(prompt=original).with_references(
         "style", (("style", "style.png", ""),),
     )
-    assert style.resolve_prompt() == original
+    assert _prefixed(style) == original
 
 
 def test_effective_prompt_preserves_bucket_order_and_user_text():

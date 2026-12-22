@@ -258,10 +258,6 @@
       "max_pixels": 16777216,
       "min_dimension": 0,
       "multiple": 8,
-      "preset_long_side": {
-        "edit": 1408
-      },
-      "presets": [],
       "task_max_pixels": {
         "edit": 2000000,
         "structure_control": 4300000,
@@ -436,8 +432,6 @@
       "max_pixels": 16777216,
       "min_dimension": 0,
       "multiple": 16,
-      "preset_long_side": {},
-      "presets": [],
       "task_max_pixels": {}
     },
     "samplers": [
@@ -687,8 +681,6 @@
       "max_pixels": 16777216,
       "min_dimension": 0,
       "multiple": 16,
-      "preset_long_side": {},
-      "presets": [],
       "task_max_pixels": {}
     },
     "samplers": [
@@ -892,8 +884,6 @@
       "max_pixels": 16777216,
       "min_dimension": 0,
       "multiple": 16,
-      "preset_long_side": {},
-      "presets": [],
       "task_max_pixels": {}
     },
     "samplers": [
@@ -1054,8 +1044,6 @@
       "max_pixels": 16777216,
       "min_dimension": 0,
       "multiple": 32,
-      "preset_long_side": {},
-      "presets": [],
       "task_max_pixels": {}
     },
     "samplers": [
@@ -1168,8 +1156,6 @@
       "max_pixels": 16777216,
       "min_dimension": 0,
       "multiple": 16,
-      "preset_long_side": {},
-      "presets": [],
       "task_max_pixels": {}
     },
     "samplers": [

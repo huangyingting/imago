@@ -450,23 +450,6 @@ def resolve_bundle(
     return bundle
 
 
-def bundle_for_model(
-    cfg: Any,
-    model: str,
-    backend_id: str,
-) -> ModelBundle:
-    """Resolve ``model`` to a complete bundle for ``backend_id`` or raise."""
-    bundle = resolve_bundle(cfg, model, backend_id)
-    missing = bundle.missing(cfg.model_root)
-    if missing:
-        detail = ", ".join(f"{c.role} ({c.asset})" for c in missing)
-        raise BundleError(
-            "model.bundle_incomplete",
-            f"model bundle {bundle.bundle_id!r} is incomplete: missing {detail}",
-        )
-    return bundle
-
-
 def backend_for_model(model_root: str, model: str | None) -> str:
     """Backend that renders ``model``: its declared bundle's, else its layout's.
 

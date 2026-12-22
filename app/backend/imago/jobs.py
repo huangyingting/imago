@@ -2699,16 +2699,12 @@ class SubmittedJobQueue:
         self._notify_change("cancelled", cancelled)
         return cancelled
 
-    def cancel_queued(self) -> int:
-        """Clear the entire backlog, returning how many jobs were dropped.
+    def cancel_queued_jobs(self) -> tuple[SubmittedJob, ...]:
+        """Clear the backlog and return immutable snapshots of dropped jobs.
 
         Running work is left alone: the queue only owns what has not yet
         been claimed.
         """
-        return len(self.cancel_queued_jobs())
-
-    def cancel_queued_jobs(self) -> tuple[SubmittedJob, ...]:
-        """Clear the backlog and return immutable snapshots of dropped jobs."""
 
         with self._lock, self._db:
             rows = self._db.execute(
