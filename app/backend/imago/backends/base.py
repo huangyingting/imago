@@ -687,7 +687,6 @@ class BackendDescriptor:
             "latent": {
                 "channels": self.latent_channels,
                 "downsample": self.latent_downsample,
-                "arch": self.latent_arch,
             },
             "latent_arch": self.latent_arch,
             "resolution": self.resolution.as_json(),
