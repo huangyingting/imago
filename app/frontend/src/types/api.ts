@@ -459,7 +459,7 @@ export interface ModelBackend {
   sampling_profile?: string;
   default_sampler: Sampler;
   default_scheduler: Scheduler;
-  composer?: ModelComposerPolicy;
+  composer: ModelComposerPolicy;
   output_alpha?: boolean;
   reference_modes?: ReferenceMode[];
   render_stages?: string[];

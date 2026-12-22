@@ -41,6 +41,7 @@ describe("persistence contracts", () => {
       width: "2048",
       height: "2048",
       model: "base.safetensors",
+      steps: "8",
       cfg: "1",
       sampler: "er_sde",
       scheduler: "simple",

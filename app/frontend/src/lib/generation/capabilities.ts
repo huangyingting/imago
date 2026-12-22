@@ -22,15 +22,6 @@ export const DEFAULT_VISUAL_RELAY_TARGET_PREFIX =
   "composition, character count, poses, gestures, expressions, framing, and " +
   "deliberately exaggerated proportions from the reference.";
 
-/**
- * The composer offers a step slider rather than a number field, so it exposes
- * the band this pipeline is actually tuned for instead of the service's own
- * 1-100 safety limit.
- */
-export const MIN_COMPOSER_STEPS = 6;
-export const MAX_COMPOSER_STEPS = 12;
-export const DEFAULT_COMPOSER_STEPS = 8;
-
 export const MAX_LORAS = 16;
 export const MAX_LORA_STRENGTH = 10;
 
@@ -48,12 +39,11 @@ export interface BackendCapabilities {
   supportsDecodeVae: boolean;
   supportsVaeDegrid: boolean;
   supportsMagicPrompt: boolean;
-  usesFullStepRange: boolean;
 }
 
 /** A distilled protocol: one fixed step count and no classifier-free guidance. */
 export function isFixedProtocol(backend: ModelBackend): boolean {
-  const fixed = backend.composer?.fixed_steps ?? backend.fixed_steps;
+  const fixed = backend.composer.fixed_steps;
   return Boolean(fixed) && !backend.guidance_modes.includes("cfg");
 }
 
@@ -68,7 +58,6 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
       supportsDecodeVae: true,
       supportsVaeDegrid: true,
       supportsMagicPrompt: false,
-      usesFullStepRange: true,
     };
   }
   return {
@@ -80,33 +69,24 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
     supportsDecodeVae: backend.features.includes("decode_vae"),
     supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
     supportsMagicPrompt: backend.backend_params.includes("magic_prompt"),
-    usesFullStepRange: backend.composer
-      ? backend.composer.steps_max > MAX_COMPOSER_STEPS
-      : true,
   };
 }
 
 /** The composer workflow preset with ``workflowId``, as the service publishes it. */
 export function composerWorkflow(backend: ModelBackend | undefined, workflowId: string | undefined) {
-  return backend?.composer?.workflows.find((item) => item.id === workflowId);
+  return backend?.composer.workflows.find((item) => item.id === workflowId);
 }
 
-/** Clamp steps to the selected model's published range. Without a server
- * description only the global bound applies. */
+/** Clamp steps to the selected model's published range; a missing value
+ * takes the workflow's published steps. Without a server description only
+ * the global bound applies. */
 export function clampSteps(value: number, backend?: ModelBackend, workflow: string = "standard"): number {
   const policy = backend?.composer;
   const option = composerWorkflow(backend, workflow);
   if (option?.fixed_steps && option.steps != null) return option.steps;
-  const fixed = policy ? policy.fixed_steps : backend?.fixed_steps;
-  if (fixed != null) return fixed;
-  if (!Number.isFinite(value)) {
-    return option?.steps ?? backend?.default_steps ?? DEFAULT_COMPOSER_STEPS;
-  }
-  const fullRange = resolveBackendCapabilities(backend).usesFullStepRange;
-  return Math.min(
-    policy?.steps_max ?? (fullRange ? MAX_STEPS : MAX_COMPOSER_STEPS),
-    Math.max(policy?.steps_min ?? (fullRange ? 1 : MIN_COMPOSER_STEPS), Math.round(value)),
-  );
+  if (policy?.fixed_steps != null) return policy.fixed_steps;
+  const steps = Number.isFinite(value) ? Math.round(value) : (option?.steps ?? backend?.default_steps ?? 1);
+  return Math.min(policy?.steps_max ?? MAX_STEPS, Math.max(policy?.steps_min ?? 1, steps));
 }
 
 

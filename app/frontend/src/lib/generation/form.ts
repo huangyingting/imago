@@ -15,7 +15,6 @@ import type {
   ModelBackend,
 } from "../../types/api";
 import {
-  DEFAULT_COMPOSER_STEPS,
   DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
   DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
 } from "./capabilities";
@@ -281,7 +280,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   workflow: "standard",
   width: "",
   height: "",
-  steps: String(DEFAULT_COMPOSER_STEPS),
+  steps: "",
   seed: "random",
   model: "",
   decodeVae: "",

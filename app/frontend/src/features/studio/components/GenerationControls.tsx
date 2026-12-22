@@ -3,9 +3,6 @@ import { Dices } from "lucide-react";
 
 import { Select } from "../../../components/Select";
 import {
-  DEFAULT_COMPOSER_STEPS,
-  MAX_COMPOSER_STEPS,
-  MIN_COMPOSER_STEPS,
   MAX_STEPS,
   clampSteps,
   referenceMode,
@@ -47,9 +44,8 @@ export function GenerationControls({
     ? values.workflow
     : (workflowOptions[0]?.id ?? "standard");
   const workflow = workflowOptions.find((item) => item.id === activeWorkflowId);
-  const protocolSteps = policy ? policy.fixed_steps : backend?.fixed_steps;
+  const protocolSteps = policy?.fixed_steps;
   const fixedSteps = workflow?.fixed_steps ? workflow.steps : protocolSteps;
-  const fullStepRange = caps.usesFullStepRange;
   const cfgAvailable = caps.supportsCfg;
   const decodeVaeAvailable = caps.supportsDecodeVae;
   const vaeDegridAvailable = caps.supportsVaeDegrid;
@@ -60,9 +56,9 @@ export function GenerationControls({
   const effectiveScheduler = schedulers.includes(values.scheduler) ? values.scheduler : (schedulers[0] ?? values.scheduler);
   // A fixed workflow is a complete sampling program the model declares.
   const fixedWorkflow = workflow?.fixed_steps ? workflow : null;
-  const steps = clampSteps(Number(values.steps) || (backend?.default_steps ?? DEFAULT_COMPOSER_STEPS), backend, activeWorkflowId);
-  const minimumSteps = fixedSteps ?? (policy?.steps_min ?? (fullStepRange ? 1 : MIN_COMPOSER_STEPS));
-  const maximumSteps = fixedSteps ?? (policy?.steps_max ?? (fullStepRange ? MAX_STEPS : MAX_COMPOSER_STEPS));
+  const steps = clampSteps(Number(values.steps || Number.NaN), backend, activeWorkflowId);
+  const minimumSteps = fixedSteps ?? policy?.steps_min ?? 1;
+  const maximumSteps = fixedSteps ?? policy?.steps_max ?? MAX_STEPS;
   const samplingLocked = fixedSteps != null;
   // A fixed workflow preset pins steps and samplers; only a fixed model
   // protocol (e.g. distilled DMD) or a fixed mode also pins CFG.
