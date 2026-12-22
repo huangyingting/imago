@@ -43,6 +43,7 @@ from .seedvr2 import SeedVR2Config
 from .state import resolve_sqlite_state
 from .validation import (
     validate_enhancement_models,
+    validate_param_assets,
     validate_identity_edit_models,
     validate_settings,
     validate_style_reference_models,
@@ -106,6 +107,7 @@ JOB_PARAMETER_NAMES = frozenset(
         "model",
         "decode_vae",
         "vae_degrid",
+        "magic_prompt",
         "negative_prompt",
         "negative_guidance_strength",
         "negative_guidance_steps",
@@ -1133,6 +1135,7 @@ class JobParameters:
     model: str | None = None
     decode_vae: str | None = None
     vae_degrid: bool | None = None
+    magic_prompt: bool | None = None
     negative_prompt: str | None = None
     negative_guidance_strength: float | None = None
     negative_guidance_steps: int | None = None
@@ -1361,6 +1364,11 @@ class JobParameters:
                 value["vae_degrid"],
                 "params.vae_degrid",
             )
+        if "magic_prompt" in value:
+            normalized["magic_prompt"] = _boolean(
+                value["magic_prompt"],
+                "params.magic_prompt",
+            )
         if "prompt_style" in value:
             from .prompt_styles import PROMPT_STYLE_CHOICES
 
@@ -1467,6 +1475,7 @@ class JobParameters:
                 lora_trigger_buckets=(),
                 decode_vae_name=None,
                 anatomy_review=False,
+                magic_prompt=False,
                 visual_relay_mode="off",
                 edit_subject_image=None,
                 edit_scene_image=None,
@@ -1573,6 +1582,8 @@ class JobParameters:
             updates["decode_vae_name"] = self.decode_vae
         if self.vae_degrid is not None:
             updates["vae_degrid"] = self.vae_degrid
+        if self.magic_prompt is not None:
+            updates["magic_prompt"] = self.magic_prompt
         if self.sampler is not None:
             updates["sampler_name"] = self.sampler
         if self.loras is not None:
@@ -1659,6 +1670,11 @@ class JobParameters:
                 validate_enhancement_models(cfg)
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
+        if validate_model:
+            try:
+                validate_param_assets(cfg)
+            except (OSError, ValueError) as exc:
+                raise InvalidJobRequest(str(exc)) from exc
         return cfg
 
     @staticmethod
@@ -1698,6 +1714,11 @@ class JobParameters:
             **(
                 {"vae_degrid": cfg.vae_degrid}
                 if "vae_degrid" in foundation_descriptor.backend_params
+                else {}
+            ),
+            **(
+                {"magic_prompt": cfg.magic_prompt}
+                if "magic_prompt" in foundation_descriptor.backend_params
                 else {}
             ),
             "negative_prompt": cfg.negative_prompt,

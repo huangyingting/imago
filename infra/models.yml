@@ -110,6 +110,55 @@ model_bundles:
       - {role: text_encoder, asset: text_encoders/qwen3-vl-8b__bf16.safetensors}
       - {role: vae, asset: vae/qwen-image-64ch-rgba__f32.safetensors}
 
+  - id: ideogram-46-dev
+    name: Ideogram 4.6 dev
+    model: ideogram46/ideogram_4.6_bf16.safetensors
+    backend: ideogram46
+    family: ideogram46
+    variant: dev
+    license:
+      id: ideogram-4-6-non-commercial
+      commercial_use: true
+      terms: >-
+        Non-commercial use and commercial use under USD 1M trailing annual
+        revenue; higher revenue requires an Ideogram commercial license.
+      url: https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy
+    requirements:
+      dtypes: [bfloat16]
+      revision: d93b2476272e07ca999f8931ed950b7d8691c2ac
+    components:
+      - {role: dit, asset: diffusion_models/ideogram46/ideogram_4.6_bf16.safetensors}
+      # The same files the Ideogram repository ships as qwen3vl_8b_bf16 and flux2-vae.
+      - {role: text_encoder, asset: text_encoders/qwen3-vl-8b__bf16.safetensors}
+      - {role: vae, asset: vae/flux2-vae__f32.safetensors}
+      - role: magic_prompt_lora
+        asset: loras/_internal/ideogram46/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors
+        optional: true
+
+  - id: ideogram-46-dev-int8
+    name: Ideogram 4.6 dev INT8
+    model: ideogram46/ideogram_4.6_int8_convrot.safetensors
+    backend: ideogram46
+    family: ideogram46
+    variant: dev
+    license:
+      id: ideogram-4-6-non-commercial
+      commercial_use: true
+      terms: >-
+        Non-commercial use and commercial use under USD 1M trailing annual
+        revenue; higher revenue requires an Ideogram commercial license.
+      url: https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy
+    requirements:
+      dtypes: [bfloat16]
+      revision: d93b2476272e07ca999f8931ed950b7d8691c2ac
+    components:
+      - {role: dit, asset: diffusion_models/ideogram46/ideogram_4.6_int8_convrot.safetensors}
+      - {role: text_encoder, asset: text_encoders/qwen3-vl-8b__int8_convrot.safetensors}
+      - {role: vae, asset: vae/flux2-vae__f32.safetensors}
+      - role: magic_prompt_lora
+        asset: loras/_internal/ideogram46/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors
+        optional: true
+
 # Destinations are relative to /data/ComfyUI/models. URLs are pinned to an
 # immutable revision where the source supports one, and every download is
 # accepted only after its exact byte size and SHA-256 have been verified.
@@ -419,6 +468,38 @@ comfyui_model_assets:
     destination: vae/qwen-image-64ch-rgba__f32.safetensors
     size_bytes: 1350989512
     sha256: a07a1b7c4ee2966a1b3bdc37de9b4f983d56937e46619f709a80b6e490675417
+
+  - name: Ideogram 4.6 dev BF16
+    source: huggingface
+    url: >-
+      https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/d93b2476272e07ca999f8931ed950b7d8691c2ac/diffusion_models/ideogram_4.6_bf16.safetensors
+    destination: diffusion_models/ideogram46/ideogram_4.6_bf16.safetensors
+    size_bytes: 18563372656
+    sha256: 33efa1039530cd9e1545fd8d169e11c2d68dcac6988f447b2f4be53cf7b30d29
+
+  - name: Ideogram 4.6 dev INT8 ConvRot
+    source: huggingface
+    url: >-
+      https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/d93b2476272e07ca999f8931ed950b7d8691c2ac/diffusion_models/ideogram_4.6_int8_convrot.safetensors
+    destination: diffusion_models/ideogram46/ideogram_4.6_int8_convrot.safetensors
+    size_bytes: 9588217306
+    sha256: 065b12b2ccd96cf7a79a89d8bb8bd932e7fd756b24ed249c980d1a712042d5af
+
+  - name: Qwen3-VL 8B INT8 ConvRot text encoder (Ideogram 4.6)
+    source: huggingface
+    url: >-
+      https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/d93b2476272e07ca999f8931ed950b7d8691c2ac/text_encoders/qwen3vl_8b_int8_convrot.safetensors
+    destination: text_encoders/qwen3-vl-8b__int8_convrot.safetensors
+    size_bytes: 9350798360
+    sha256: 8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f
+
+  - name: Ideogram 4.6 Magic Prompt Qwen3-VL adapter
+    source: huggingface
+    url: >-
+      https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy/resolve/d93b2476272e07ca999f8931ed950b7d8691c2ac/loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors
+    destination: loras/_internal/ideogram46/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors
+    size_bytes: 840052936
+    sha256: 6619532aa6cd3ee869a5efeb7f808b35fbdf48c0e96e52bcba24fdcedf2670c0
 
 comfyui_lora_assets:
   - name: Atmospheric Photography Krea 2 LoRA

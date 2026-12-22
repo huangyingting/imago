@@ -333,6 +333,26 @@ def _validate_backend_inputs(cfg: WorkflowConfig, descriptor: BackendDescriptor)
         validate_negative_prompt(cfg.negative_prompt)
 
 
+def validate_param_assets(cfg: WorkflowConfig) -> None:
+    """Enabled backend parameters need the bundle component their backend
+    names for them (``BackendDescriptor.param_roles``) to be installed."""
+    from .backends.configuration import RuntimeEnvironment
+    from .backends.registry import descriptor_for
+    from .bundles import resolve_bundle
+
+    foundation = resolve_execution_plan(cfg).render.foundation
+    descriptor = descriptor_for(foundation.backend_id)
+    enabled = [(param, role) for param, role in descriptor.param_roles.items() if getattr(cfg, param, False)]
+    if not enabled:
+        return
+    bundle = resolve_bundle(RuntimeEnvironment.from_config(cfg), foundation.model, foundation.backend_id)
+    for param, role in enabled:
+        component = next((c for c in bundle.components if c.role == role), None)
+        if component is None or not component.installed(cfg.model_root):
+            asset = f" ({component.asset})" if component is not None else ""
+            raise ValueError(f"{param} needs the {descriptor.display_name} {role} asset{asset}")
+
+
 def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
     """Ranges, numeric backends, output format, and service addresses."""
     loaders.normalize_model_root(cfg.model_root)
@@ -698,13 +718,6 @@ def _validate_canvas_and_loras(cfg: WorkflowConfig) -> None:
             raise ValueError("width and height must be multiples of 8")
     else:
         cfg.resolve_size()
-    if cfg.visual_relay_mode != "off" or cfg.structure_control_enabled:
-        relay_width, relay_height = cfg.resolve_size()
-        if relay_width * relay_height > 4_300_000:
-            raise ValueError(
-                "depth-controlled target must not exceed 4,300,000 pixels; "
-                "use SeedVR2 for larger output"
-            )
 
 
 def _validate_enhancements(cfg: WorkflowConfig) -> None:

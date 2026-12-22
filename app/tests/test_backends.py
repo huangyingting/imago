@@ -24,7 +24,7 @@ from imago.components import Component, ComponentCache
 from imago.residency import HostTier, ResidencyManager
 
 SRC = Path(__file__).resolve().parents[1] / "backend" / "imago"
-BUILTIN_IDS = ("krea2", "moss_image", "moss_image_dmd", "qwen_image", "z_image")
+BUILTIN_IDS = ("ideogram46", "krea2", "moss_image", "moss_image_dmd", "qwen_image", "z_image")
 
 
 FAKE_CAPABILITIES = (
@@ -122,7 +122,7 @@ def test_builtin_backends_are_lazy_and_built_from_their_descriptors(isolated_reg
 
 
 def test_unknown_backend_names_the_registered_ids(isolated_registry):
-    with pytest.raises(registry.UnknownBackend, match="registered: krea2"):
+    with pytest.raises(registry.UnknownBackend, match="registered: ideogram46, krea2"):
         isolated_registry.get_backend("qwen-image-2.1")
 
 

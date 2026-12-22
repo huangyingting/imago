@@ -259,6 +259,9 @@ export function generationRemixFromMetadata(
   if (typeof base?.vae_degrid === "boolean") {
     values.vaeDegrid = base.vae_degrid;
   }
+  if (typeof base?.magic_prompt === "boolean") {
+    values.magicPrompt = base.magic_prompt;
+  }
   const loras = compatibleLoras(models?.loras);
   if (loras !== null) {
     values.loras = loras;
@@ -786,6 +789,10 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const vaeDegrid = requested?.vae_degrid ?? effective?.vae_degrid;
   if (typeof vaeDegrid === "boolean") {
     values.vaeDegrid = vaeDegrid;
+  }
+  const magicPrompt = requested?.magic_prompt ?? effective?.magic_prompt;
+  if (typeof magicPrompt === "boolean") {
+    values.magicPrompt = magicPrompt;
   }
   const loras = compatibleLoras(requested?.loras ?? effective?.loras);
   if (loras !== null) {

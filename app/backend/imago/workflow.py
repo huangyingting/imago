@@ -156,6 +156,7 @@ class WorkflowConfig:
     vae_name: str = "qwen-image-16ch__bf16.safetensors"
     decode_vae_name: str | None = None
     vae_degrid: bool = True
+    magic_prompt: bool = False
     loras: list[tuple[str, float]] = field(
         default_factory=lambda: [
             (

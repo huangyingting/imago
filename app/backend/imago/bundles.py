@@ -44,7 +44,7 @@ BUNDLE_SCHEMA_VERSION = 2
 LOCAL_BUNDLE_PREFIX = "local:"
 
 _HEADER_LIMIT = 64 * 1024 * 1024
-_STRIPPED_PREFIXES = ("model.diffusion_model.", "diffusion_model.")
+_STRIPPED_PREFIXES = ("model.diffusion_model.", "diffusion_model.", "transformer.")
 
 
 @dataclass(frozen=True)
@@ -204,19 +204,17 @@ def declared_bundles() -> tuple[ModelBundle, ...]:
 
 
 @lru_cache(maxsize=256)
-def _sniff_family(path: str, size: int, mtime_ns: int) -> str | None:
-    """The one family whose declared key layout matches the checkpoint header."""
+def _header_keys(path: str, size: int, mtime_ns: int) -> frozenset[str]:
+    """Tensor names in a safetensors header, without wrapper prefixes."""
     del size, mtime_ns  # cache key only
-    from .backends.registry import registered_descriptors
-
     try:
         with open(path, "rb") as handle:
             (length,) = struct.unpack("<Q", handle.read(8))
             if not 0 < length <= _HEADER_LIMIT:
-                return None
+                return frozenset()
             header = json.loads(handle.read(length))
     except (OSError, ValueError, struct.error):
-        return None
+        return frozenset()
     keys = set()
     for key in header:
         for prefix in _STRIPPED_PREFIXES:
@@ -224,14 +222,52 @@ def _sniff_family(path: str, size: int, mtime_ns: int) -> str | None:
                 key = key[len(prefix):]
                 break
         keys.add(key)
-    frozen = frozenset(keys)
+    return frozenset(keys)
+
+
+def _sniff_family(paths: Iterable[Path]) -> str | None:
+    """The one family whose declared key layout matches the checkpoint's
+    tensors (across every shard of a sharded checkpoint)."""
+    from .backends.registry import registered_descriptors
+
+    keys: frozenset[str] = frozenset()
+    for path in paths:
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        keys |= _header_keys(str(path), stat.st_size, stat.st_mtime_ns)
     families = {
         descriptor.family
         for descriptor in registered_descriptors()
         if descriptor.checkpoint_signature is not None
-        and descriptor.checkpoint_signature.matches(frozen)
+        and descriptor.checkpoint_signature.matches(keys)
     }
     return families.pop() if len(families) == 1 else None
+
+
+def _weights_dir(path: Path) -> Path:
+    """Diffusers repositories keep the transformer weights under ``transformer/``."""
+    return path / "transformer" if (path / "transformer").is_dir() else path
+
+
+def directory_checkpoint_files(path: Path) -> tuple[str, ...]:
+    """The weight files of a directory checkpoint, relative to
+    :func:`_weights_dir`: the shards its index names, else its safetensors."""
+    base = _weights_dir(path)
+    for index_name in ("diffusion_pytorch_model.safetensors.index.json", "model.safetensors.index.json"):
+        try:
+            weight_map = json.loads((base / index_name).read_text(encoding="utf-8")).get("weight_map")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(weight_map, dict):
+            files = tuple(dict.fromkeys(
+                name for name in weight_map.values()
+                if isinstance(name, str) and Path(name).name == name
+            ))
+            if files:
+                return files
+    return tuple(sorted(p.name for p in base.glob("*.safetensors") if p.is_file()))
 
 
 def checkpoint_family(model_root: str, name: str) -> str | None:
@@ -241,25 +277,28 @@ def checkpoint_family(model_root: str, name: str) -> str | None:
 
     path = Path(normalize_model_root(model_root)) / "diffusion_models" / name
     if path.is_dir():
+        base = _weights_dir(path)
         try:
-            config = json.loads((path / "config.json").read_text(encoding="utf-8"))
+            config = json.loads((base / "config.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return family_from_model_path(name)
+            config = None
         class_name = config.get("_class_name") if isinstance(config, dict) else None
-        return next(
+        family = next(
             (
                 descriptor.family for descriptor in registered_descriptors()
                 if class_name in descriptor.checkpoint_class_names
             ),
-            family_from_model_path(name),
+            None,
+        )
+        files = directory_checkpoint_files(path)
+        return (
+            family
+            or (_sniff_family(base / file for file in files) if files else None)
+            or family_from_model_path(name)
         )
     if path.suffix.lower() not in {".safetensors", ".sft"}:
         return family_from_model_path(name)
-    try:
-        stat = path.stat()
-    except OSError:
-        return family_from_model_path(name)
-    return _sniff_family(str(path), stat.st_size, stat.st_mtime_ns) or family_from_model_path(name)
+    return _sniff_family((path,)) or family_from_model_path(name)
 
 
 def _family_backends(family: str) -> tuple[str, ...]:
@@ -279,7 +318,13 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     from .backends.registry import descriptor_for
 
     descriptor = descriptor_for(backend_id)
-    components = [BundleComponent("dit", f"diffusion_models/{name}")]
+    path = Path(normalize_model_root(cfg.model_root)) / "diffusion_models" / name
+    if path.is_dir():
+        weights = _weights_dir(path).relative_to(path.parent.parent)
+        dit = BundleComponent("dit", f"diffusion_models/{weights}", files=directory_checkpoint_files(path))
+    else:
+        dit = BundleComponent("dit", f"diffusion_models/{name}")
+    components = [dit]
     requirements = {}
     if descriptor.local_finetune_assets == "configured":
         # An undeclared checkpoint makes no completeness promise: only the
@@ -315,6 +360,18 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     )
 
 
+def _directory_checkpoints(model_root: Path) -> set[str]:
+    """``family/name`` directories under ``diffusion_models`` that hold weights."""
+    found = set()
+    for family_dir in sorted((model_root / "diffusion_models").glob("*/")):
+        if family_dir.name.startswith((".", "_")):
+            continue
+        for child in family_dir.iterdir():
+            if child.is_dir() and not child.name.startswith((".", "_")) and directory_checkpoint_files(child):
+                found.add(f"{family_dir.name}/{child.name}")
+    return found
+
+
 def installed_bundles(
     cfg: Any,
     backend_id: str,
@@ -341,7 +398,7 @@ def installed_bundles(
         name
         for name in available_models("diffusion_models", cfg.model_root, recursive=True)
         if len(name.split("/")) == 2 and not name.split("/")[0].startswith((".", "_"))
-    }
+    } | _directory_checkpoints(model_root)
     for name in sorted(names, key=str.casefold):
         if name in declared_assets:
             continue

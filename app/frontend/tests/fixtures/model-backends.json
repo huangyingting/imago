@@ -113,6 +113,7 @@
     "model_badge": "V7.0 · BF16",
     "model_label": "Moody Mix",
     "output_alpha": false,
+    "param_roles": {},
     "refine_defaults": {
       "cfg": 1.0,
       "color_match": true,
@@ -136,8 +137,10 @@
       "vae"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 8,
       "preset_long_side": {
         "edit": 1408
@@ -291,6 +294,7 @@
     "model_badge": "V7.2 · FP8",
     "model_label": "Moody Mix",
     "output_alpha": false,
+    "param_roles": {},
     "refine_defaults": {
       "cfg": 2.5,
       "color_match": false,
@@ -315,8 +319,10 @@
       "vae"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 16,
       "preset_long_side": {},
       "presets": [],
@@ -546,6 +552,7 @@
     "model_badge": "V2 · INT8",
     "model_label": "PornMaster",
     "output_alpha": false,
+    "param_roles": {},
     "refine_defaults": {
       "cfg": 2.5,
       "color_match": false,
@@ -570,8 +577,10 @@
       "vae"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 16,
       "preset_long_side": {},
       "presets": [],
@@ -801,6 +810,7 @@
     "model_badge": "",
     "model_label": "Moss Image SFT",
     "output_alpha": false,
+    "param_roles": {},
     "refine_defaults": {
       "cfg": 2.5,
       "color_match": false,
@@ -825,8 +835,10 @@
       "vae"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 16,
       "preset_long_side": {},
       "presets": [],
@@ -1021,6 +1033,7 @@
     "model_badge": "",
     "model_label": "Moss Image SFT DMD",
     "output_alpha": false,
+    "param_roles": {},
     "refine_defaults": null,
     "render_stages": [
       "conditioning",
@@ -1035,8 +1048,10 @@
       "adapter"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 16,
       "preset_long_side": {},
       "presets": [],
@@ -1138,6 +1153,7 @@
     "model_badge": "BF16",
     "model_label": "2.1",
     "output_alpha": true,
+    "param_roles": {},
     "refine_defaults": {
       "cfg": 1.0,
       "color_match": true,
@@ -1161,8 +1177,10 @@
       "vae"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 32,
       "preset_long_side": {},
       "presets": [],
@@ -1259,6 +1277,7 @@
     "model_badge": "BF16",
     "model_label": "Turbo",
     "output_alpha": false,
+    "param_roles": {},
     "refine_defaults": {
       "cfg": 1.0,
       "color_match": true,
@@ -1282,8 +1301,10 @@
       "vae"
     ],
     "resolution": {
+      "max_aspect": null,
       "max_dimension": 4096,
       "max_pixels": 16777216,
+      "min_dimension": 0,
       "multiple": 16,
       "preset_long_side": {},
       "presets": [],

@@ -2,7 +2,9 @@
 
 from dataclasses import replace
 
-from . import krea2_contract, moss_image_contract, qwen_image_contract, z_image_contract
+from . import (
+    ideogram46_contract, krea2_contract, moss_image_contract, qwen_image_contract, z_image_contract,
+)
 from .base import BackendDescriptor
 
 
@@ -42,5 +44,6 @@ BUILTIN_DESCRIPTORS = {
         moss_image_contract.DMD_DESCRIPTOR,
         z_image_contract.DESCRIPTOR,
         qwen_image_contract.DESCRIPTOR,
+        ideogram46_contract.DESCRIPTOR,
     )
 }

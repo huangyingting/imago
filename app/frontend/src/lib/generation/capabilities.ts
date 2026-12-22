@@ -52,6 +52,7 @@ export interface BackendCapabilities {
   supportsAnatomyReview: boolean;
   supportsDecodeVae: boolean;
   supportsVaeDegrid: boolean;
+  supportsMagicPrompt: boolean;
   supportsFast: boolean;
   supportsExplore: boolean;
   usesFullStepRange: boolean;
@@ -75,6 +76,7 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
       supportsAnatomyReview: true,
       supportsDecodeVae: true,
       supportsVaeDegrid: true,
+      supportsMagicPrompt: false,
       supportsFast: true,
       supportsExplore: true,
       usesFullStepRange: true,
@@ -90,6 +92,7 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
     supportsAnatomyReview: backend.features.includes("anatomy_review"),
     supportsDecodeVae: backend.features.includes("decode_vae"),
     supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
+    supportsMagicPrompt: backend.backend_params.includes("magic_prompt"),
     supportsFast: backend.features.includes("fast_performance"),
     supportsExplore: backend.features.includes("explore_variation"),
     usesFullStepRange: backend.composer
@@ -141,6 +144,7 @@ export const SCHEDULERS: readonly Scheduler[] = [
   "sgm_uniform",
   "simple",
   "moss",
+  "logit_normal",
 ];
 export const OUTPUT_FORMATS: readonly OutputFormat[] = [
   "png",

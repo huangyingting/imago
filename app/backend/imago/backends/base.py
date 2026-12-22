@@ -134,8 +134,11 @@ class ResolutionPolicy:
     """Canvas constraints for a model family's native renderer."""
 
     multiple: int = 8
+    min_dimension: int = 0
     max_dimension: int = 4_096
     max_pixels: int = 16_777_216
+    #: Longest over shortest side; ``None`` allows any aspect ratio.
+    max_aspect: float | None = None
     presets: tuple[tuple[int, int], ...] = ()
     task_max_pixels: Mapping[str, int] = field(default_factory=dict)
     preset_long_side: Mapping[str, int] = field(default_factory=dict)
@@ -143,8 +146,10 @@ class ResolutionPolicy:
     def as_json(self) -> dict[str, Any]:
         return {
             "multiple": self.multiple,
+            "min_dimension": self.min_dimension,
             "max_dimension": self.max_dimension,
             "max_pixels": self.max_pixels,
+            "max_aspect": self.max_aspect,
             "presets": [list(item) for item in self.presets],
             "task_max_pixels": dict(self.task_max_pixels),
             "preset_long_side": dict(self.preset_long_side),
@@ -264,6 +269,9 @@ class BackendDescriptor:
     version: str = "1"
     resolution: ResolutionPolicy = field(default_factory=ResolutionPolicy)
     backend_params: tuple[str, ...] = ()
+    #: Boolean backend parameters that need an optional bundle component when
+    #: enabled (param -> bundle role).
+    param_roles: dict[str, str] = field(default_factory=dict)
     samplers: tuple[str, ...] = ()
     schedulers: tuple[str, ...] = ()
     default_sampler: str | None = None
@@ -405,6 +413,7 @@ class BackendDescriptor:
             "lora_formats": list(self.lora_formats),
             "lora_families": list(self.lora_families),
             "backend_params": list(self.backend_params),
+            "param_roles": dict(self.param_roles),
             "samplers": list(self.samplers),
             "schedulers": list(self.schedulers),
             "default_sampler": self.default_sampler,
@@ -461,6 +470,7 @@ class RenderInputs:
     edit_resolution: int | None = None
     edit_use_source_size: bool = False
     vae_degrid: bool = True
+    magic_prompt: bool = False
 
     @classmethod
     def from_config(cls, cfg: WorkflowConfig) -> RenderInputs:
