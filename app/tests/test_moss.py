@@ -360,9 +360,11 @@ def test_moss_workflow_loads_dit_after_text_encoder_without_prefetch(monkeypatch
             calls.append("dit")
             return object()
 
-        def encode(self, prompt):
+        def encode_prompt(self, prompt):
             calls.append(prompt)
             return torch.zeros(1, 3, 16)
+
+        encode_negative = encode_prompt
 
         def sample(self, *_args, **_kwargs):
             self.dit
@@ -403,7 +405,7 @@ def test_moss_token_limit_rejects_instead_of_truncating_layout(shared_bundle):
     pipe = MossRuntime(model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg)))
     pipe.install("text_encoder", (object(), Tokenizer()))
     with pytest.raises(ValueError, match="4096 tokens"):
-        pipe.encode('{"items":[{"text":"KEEP ME"}]}')
+        pipe.encode_prompt('{"items":[{"text":"KEEP ME"}]}')
 
 
 def tiny_dit():

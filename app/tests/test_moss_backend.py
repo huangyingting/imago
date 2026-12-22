@@ -148,7 +148,7 @@ def test_managed_adapter_and_every_shard_are_recorded_in_common_provenance():
 
 def test_native_backend_uses_common_batched_image_output_and_metadata(tmp_path, monkeypatch):
     class Runtime(MossRuntime):
-        def encode(self, prompt):
+        def encode_prompt(self, prompt):
             return torch.zeros(1, 3, 16)
 
         def sample(self, positive, negative, **kwargs):
