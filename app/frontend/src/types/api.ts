@@ -410,15 +410,6 @@ export interface StageGraph {
   outputs: Record<string, StageRef>;
 }
 
-export interface GenerationPlanPreview {
-  fingerprint: string;
-  program_version?: number;
-  finish: Array<{ id: string }>;
-  render_graph?: StageGraph;
-  finish_graph?: StageGraph;
-  program_graph?: StageGraph;
-}
-
 export interface RefineDefaults {
   steps: number;
   denoise: number;
@@ -513,7 +504,6 @@ export interface ComposerOptions {
   model_backends?: Record<string, ModelBackend>;
   workflows?: StudioWorkflowDefinition[];
   prompt_styles?: PromptStyleOption[];
-  program_preview?: boolean;
   decode_vaes?: string[];
   /** Display labels the server publishes for ``decode_vaes``. */
   decode_vae_labels?: Record<string, string>;

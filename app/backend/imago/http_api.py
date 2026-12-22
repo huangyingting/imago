@@ -718,7 +718,6 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 for preset in visual_relay.TARGET_PRESETS
             ],
         },
-        "program_preview": True,
         "enhancement": {
             "presets": presets,
             "refinement_models": (refinement_models := [
@@ -3129,7 +3128,7 @@ class HandlerCore(BaseHTTPRequestHandler):
             self._describe_catalog_image(parts[2], target.query)
             return
         is_program_preview = target.path == "/v1/program/preview"
-        is_generation_preview = target.path in {"/v1/generation/validate", "/v1/plans/preview", "/v1/program/preview"} and self.submitted_jobs is not None and self.job_config is not None
+        is_generation_preview = target.path in {"/v1/generation/validate", "/v1/program/preview"} and self.submitted_jobs is not None and self.job_config is not None
         is_jobs = target.path == "/v1/jobs" and self.submitted_jobs is not None
         is_promote = len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "promote" and self.submitted_jobs is not None and self.job_config is not None
         is_bulk_delete = target.path == "/v1/images/delete"

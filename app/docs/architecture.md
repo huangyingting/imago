@@ -688,7 +688,7 @@ external inputs, shared outputs, and explicit fan-in edges such as ColorMatch
 render this diagram or expose graph editing.
 
 `GET /v1/capabilities` returns model policies and typed finish ports.
-`POST /v1/generation/validate` (alias `/v1/plans/preview`) compiles the same job
+`POST /v1/generation/validate` compiles the same job
 request used by submission without persisting a job or loading models. A
 `references` block names one of the model's reference modes (each descriptor
 declares its modes: the task, the image roles with their counts, and any

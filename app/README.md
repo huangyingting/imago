@@ -2435,7 +2435,7 @@ library, thumbnail cache, or release environments.
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
 | `GET /v1/capabilities` | Model-specific composer policies and shared typed finish ports. |
-| `POST /v1/generation/validate` | Preview the same plan as submission without enqueueing or loading models; `/v1/plans/preview` is an alias. |
+| `POST /v1/generation/validate` | Preview the same plan as submission without enqueueing or loading models. |
 | `POST /v1/edit-references?kind=source\|mask` | Upload a lossless source or mask for generic editing; existing `/v1/identity-references/{id}` URLs can read either. |
 | `POST /v1/jobs` | Queue a prompt with optional `params`, complete normalized `enhancement`, one mutually exclusive managed conditioning request (`identity`, depth `control`, one/two ordered `style_reference.images` ids, or adapter-declared `edit` with `source`, `mode`, optional `mask` and `strength`), and `output.subdir`; return HTTP 202 with requested and effective settings. `effective.params.width/height` are the base render canvas, while `effective.output.width/height` are the final pipeline output dimensions. |
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
