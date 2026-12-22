@@ -1489,7 +1489,7 @@ class JobParameters:
         selected_descriptor = descriptor_for(selected_backend)
         from .model_layout import vae_latent_arch
         if self.decode_vae is None and (
-            "decode_vae" not in selected_descriptor.backend_params
+            not selected_descriptor.implements("decode_vae")
             or (
                 base.decode_vae_name is not None
                 and selected_descriptor.latent_arch
@@ -1671,8 +1671,11 @@ class JobParameters:
             **(
                 {"decode_vae": Path(plan.render.foundation.decode_vae).expanduser().name}
                 if (
-                    "decode_vae" in foundation_descriptor.backend_params
-                    and (foundation_descriptor.records_decode_vae or cfg.decode_vae_name is not None)
+                    foundation_descriptor.implements("decode_vae")
+                    and (
+                        foundation_descriptor.local_finetune_assets == "configured"
+                        or cfg.decode_vae_name is not None
+                    )
                 ) else {}
             ),
             **(

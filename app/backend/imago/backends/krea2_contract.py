@@ -180,7 +180,7 @@ DESCRIPTOR = BackendDescriptor(
         tile_from_half=96, max_tile=2048, overlap_quarter=(16, 192),
         feather="cosine-full", honors_traversal=True,
     ),
-    backend_params=("decode_vae", "vae_degrid"),
+    backend_params=("vae_degrid",),
     samplers=(
         "dpm_2_ancestral", "dpmpp_2s_ancestral", "dpmpp_sde_gpu", "er_sde",
         "euler", "euler_ancestral", "exp_heun_2_x0", "heun", "heunpp2",
@@ -215,7 +215,6 @@ DESCRIPTOR = BackendDescriptor(
     lora_formats=(
         "peft_transformer", "native_diffusion_model", "kohya_lora_unet", "lokr",
     ),
-    records_decode_vae=True,
     local_finetune_assets="configured",
     vision_language=True,
     runtime="imago.backends.krea2:Krea2Backend",

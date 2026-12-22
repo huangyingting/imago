@@ -608,7 +608,7 @@ export function validateGenerationForm(
   }
   const decodeVae = values.decodeVae?.trim() ?? "";
   if (decodeVae) {
-    if (backend && !backend.backend_params.includes("decode_vae")) {
+    if (backend && !backend.features.includes("decode_vae")) {
       errors.decodeVae = `${backend.display_name} does not support a separate decode VAE.`;
     } else if (
       decodeVae.length > 255 ||

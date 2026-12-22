@@ -55,7 +55,7 @@ export function studioFormReducer(
       );
       const merged = { ...event.values, ...overrides };
       const backend = event.modelBackends?.[merged.model];
-      if (backend && !backend.backend_params.includes("decode_vae") && !overrides.decodeVae) {
+      if (backend && !backend.features.includes("decode_vae") && !overrides.decodeVae) {
         merged.decodeVae = "";
       }
       if (backend) {

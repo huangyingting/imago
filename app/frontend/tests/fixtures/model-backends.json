@@ -1,7 +1,6 @@
 {
   "krea2/krea2-moody-mix__v7.0-bf16.safetensors": {
     "backend_params": [
-      "decode_vae",
       "vae_degrid"
     ],
     "capabilities": [
@@ -290,7 +289,6 @@
   },
   "moss_image/moss-moody-mix__v7.2-fp8.safetensors": {
     "backend_params": [
-      "decode_vae",
       "vae_degrid"
     ],
     "capabilities": [
@@ -543,7 +541,6 @@
   },
   "moss_image_sft": {
     "backend_params": [
-      "decode_vae",
       "vae_degrid"
     ],
     "capabilities": [
@@ -796,7 +793,6 @@
   },
   "moss_image_sft_dmd": {
     "backend_params": [
-      "decode_vae",
       "vae_degrid"
     ],
     "capabilities": [

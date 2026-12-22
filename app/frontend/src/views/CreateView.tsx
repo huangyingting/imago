@@ -704,7 +704,7 @@ function CreateViewComponent({
           nextBackend.lora_formats.length > 0,
         );
         const nextDecodeVae = (() => {
-          if (nextBackend && !nextBackend.backend_params.includes("decode_vae")) return "";
+          if (nextBackend && !nextBackend.features.includes("decode_vae")) return "";
           const allowed = nextBackend?.decode_vaes ?? [];
           const currentVae = latestValuesRef.current.decodeVae;
           if (allowed.length > 0) {
