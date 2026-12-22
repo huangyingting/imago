@@ -137,13 +137,11 @@ describe("MOSS generation settings", () => {
 
   it("rejects incompatible controls and VAE overrides", () => {
     const result = validateGenerationForm({
-      ...form, prompt: "A poster", anatomyReview: true,
+      ...form, prompt: "A poster",
       decodeVae: "qwen_image_vae.safetensors", width: "1016",
       workflow: "explore",
     }, "en-US", { backend: moss });
     expect(result.payload).toBeNull();
-    // Anatomy review is a shared review stage every model offers.
-    expect(result.errors).not.toHaveProperty("anatomyReview");
     expect(result.errors).toHaveProperty("decodeVae");
     expect(result.errors).toHaveProperty("dimensions");
     expect(result.errors).toHaveProperty("workflow");
@@ -521,7 +519,6 @@ describe("validateGenerationForm", () => {
     const off = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
-      anatomyReview: false,
       finalCleanup: false,
       restorationMode: "off",
       tonalBalance: false,
@@ -530,19 +527,16 @@ describe("validateGenerationForm", () => {
     const on = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
-      anatomyReview: true,
       finalCleanup: true,
       restorationMode: "scunet-real-psnr",
       tonalBalance: true,
     });
 
-    expect(off.payload?.params?.anatomy_review).toBe(false);
     expect(off.payload?.params?.final_cleanup).toBe(false);
     expect(off.payload?.params?.final_cleanup_strength).toBe(0.4);
     expect(off.payload?.params?.restoration_mode).toBe("off");
     expect(off.payload?.params?.restoration_strength).toBe(1);
     expect(off.payload?.params?.tonal_balance).toBe(false);
-    expect(on.payload?.params?.anatomy_review).toBe(true);
     expect(on.payload?.params?.final_cleanup).toBe(true);
     expect(on.payload?.params?.restoration_mode).toBe(
       "scunet-real-psnr",
@@ -556,11 +550,6 @@ describe("validateGenerationForm", () => {
       "negativeGuidanceStrength",
       { negativeGuidanceStrength: "0.2", negativePrompt: "blur" },
       "Visual Relay does not support negative guidance.",
-    ],
-    [
-      "anatomyReview",
-      { anatomyReview: true },
-      "Visual Relay does not support anatomy review.",
     ],
     [
       "tiledRedrawEnabled",
@@ -767,7 +756,6 @@ describe("validateGenerationForm", () => {
       scheduler: "simple",
       negativeGuidanceStrength: "0",
       negativeGuidanceSteps: "5",
-      anatomyReview: false,
       visualRelayMode: "fast",
       outputSubdir: "editorial/dusk",
       loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
@@ -790,7 +778,6 @@ describe("validateGenerationForm", () => {
         scheduler: "simple",
         negative_guidance_strength: 0,
         negative_guidance_steps: 5,
-        anatomy_review: false,
         final_cleanup: false,
         final_cleanup_strength: 0.4,
         restoration_mode: "off",
@@ -1401,7 +1388,6 @@ describe("generationRemixFromMetadata", () => {
             strength: 0,
             steps: 5,
           },
-          anatomy_review: { enabled: true },
           visual_relay: {
             mode: "fidelity",
             source_prefix: "A custom line-art source.",
@@ -1438,7 +1424,6 @@ describe("generationRemixFromMetadata", () => {
         model: "moodyKrea2Mix_v50BF16.safetensors",
         negativeGuidanceStrength: "0",
         negativeGuidanceSteps: "5",
-        anatomyReview: false,
         finalCleanup: true,
         finalCleanupStrength: "0.55",
         restorationMode: "off",
@@ -1486,7 +1471,6 @@ describe("generationRemixFromMetadata", () => {
       modelUpscaleEnabled: false,
       dlss5Enabled: false,
       dlss5Position: "final",
-      anatomyReview: false,
       finalCleanup: false,
       finalCleanupStrength: "0.4",
       restorationMode: "off",
@@ -1589,7 +1573,7 @@ describe("generationRemixFromJob", () => {
         seed: 1, width: 2048, height: 2048, steps: 8,
         model: "base.safetensors", negative_prompt: "Effective negative text",
         negative_guidance_strength: 0.2, negative_guidance_steps: 5,
-        cfg: 1, sampler: "euler", scheduler: "simple", anatomy_review: false,
+        cfg: 1, sampler: "euler", scheduler: "simple",
         final_cleanup: false, final_cleanup_strength: 0.4,
         tonal_balance: false,
         visual_relay_mode: "off",
@@ -1632,7 +1616,6 @@ describe("generationRemixFromJob", () => {
         cfg: 1,
         sampler: "euler",
         scheduler: "simple",
-        anatomy_review: false,
         final_cleanup: false,
         final_cleanup_strength: 0.4,
         restoration_mode: "off",
@@ -1800,7 +1783,6 @@ describe("validateGenerationSettings", () => {
         cfg: 1,
         sampler: "er_sde",
         scheduler: "simple",
-        anatomy_review: false,
         final_cleanup: false,
         final_cleanup_strength: 0.4,
         restoration_mode: "off",

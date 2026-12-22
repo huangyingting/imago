@@ -71,7 +71,7 @@ MAX_JOB_BATCH_SIZE = 8
 MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
-JOB_REQUEST_SCHEMA_VERSION = 20
+JOB_REQUEST_SCHEMA_VERSION = 21
 JOB_REQUEST_FIELDS = frozenset(
     {
         "prompt",
@@ -102,7 +102,6 @@ JOB_PARAMETER_NAMES = frozenset(
         "cfg",
         "sampler",
         "scheduler",
-        "anatomy_review",
         "visual_relay_mode",
         "visual_relay_source_prefix",
         "visual_relay_target_prefix",
@@ -1131,7 +1130,6 @@ class JobParameters:
     cfg: float | None = None
     sampler: str | None = None
     scheduler: str | None = None
-    anatomy_review: bool | None = None
     visual_relay_mode: str | None = None
     visual_relay_source_prefix: str | None = None
     visual_relay_target_prefix: str | None = None
@@ -1274,11 +1272,6 @@ class JobParameters:
                     value[name],
                     f"params.{name}",
                 )
-        if "anatomy_review" in value:
-            flag = value["anatomy_review"]
-            if not isinstance(flag, bool):
-                raise InvalidJobRequest("params.anatomy_review must be a boolean")
-            normalized["anatomy_review"] = flag
         if "visual_relay_mode" in value:
             relay_mode = _text(
                 value["visual_relay_mode"],
@@ -1459,7 +1452,6 @@ class JobParameters:
                 loras=[],
                 lora_trigger_buckets=(),
                 decode_vae_name=None,
-                anatomy_review=False,
                 magic_prompt=False,
                 visual_relay_mode="off",
                 reference_mode=None,
@@ -1534,7 +1526,6 @@ class JobParameters:
             "negative_guidance_steps",
             "cfg",
             "scheduler",
-            "anatomy_review",
             "visual_relay_mode",
             "visual_relay_source_prefix",
             "visual_relay_target_prefix",
@@ -1701,7 +1692,6 @@ class JobParameters:
             "cfg": denoise.cfg,
             "sampler": denoise.sampler,
             "scheduler": denoise.scheduler,
-            "anatomy_review": cfg.anatomy_review,
             "visual_relay_mode": cfg.visual_relay_mode,
             "visual_relay_source_prefix": cfg.visual_relay_source_prefix,
             "visual_relay_target_prefix": cfg.visual_relay_target_prefix,

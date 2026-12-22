@@ -38,7 +38,7 @@
 # Use [pipeline-overrides] at the end of this file for intentional deviations.
 #
 # Configuration schema version; must be 4
-config-schema = 4
+config-schema = 5
 # Versioned packaged profile controlling pixel-affecting settings
 pipeline-profile = "balanced"
 # Pinned packaged profile revision
@@ -252,26 +252,6 @@ mcp-enabled = true
 mcp-host = "127.0.0.1"
 # Unused TCP port from 1 to 65535 for MCP; it must differ from api-port
 mcp-port = 8790
-# --- Anatomy review ---
-# The review reuses the vision-language text encoder already resident for prompt
-# encoding, so it costs a short generation rather than a model load.
-# It runs on the base render only, before tiled redraw, SeedVR2 and blend, so a
-# rejected image is discarded before the expensive stages run.
-# A first-pass flag is re-checked with a stricter verification prompt and only a
-# confirmed flag rejects the candidate.
-#
-# Review the base render with the vision model and retry or abort when anatomy is
-# clearly broken
-anatomy-review = false
-# Base renders to try before giving up; 1 gates without retrying
-anatomy-review-attempts = 3
-# What to do once every attempt was flagged
-anatomy-review-on-reject = "abort"
-# Longest edge the reviewed image is resized to
-anatomy-review-grounding-px = 768
-# Token budget for each review pass
-anatomy-review-max-new-tokens = 128
-
 # --- Stages / runtime ---
 # Disabled stages are skipped entirely, including their model validation and loading.
 #

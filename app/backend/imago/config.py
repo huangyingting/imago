@@ -73,7 +73,6 @@ _RECIPE_PARAMETER_KEYS = {
     "cfg": "cfg",
     "sampler": "sampler",
     "scheduler": "scheduler",
-    "anatomy_review": "anatomy-review",
     "visual_relay_mode": "visual-relay-mode",
     "visual_relay_source_prefix": "visual-relay-source-prefix",
     "visual_relay_target_prefix": "visual-relay-target-prefix",
@@ -146,9 +145,8 @@ _TEMPLATE_HIDE: set[str] = {
     "seed",
     "tiled_redraw_seed",
     "seedvr2_seed",
-    "anatomy_review",
 }
-_TEMPLATE_COMMENTED_DEFAULTS: set[str] = {"anatomy_review_instruction"}
+_TEMPLATE_COMMENTED_DEFAULTS: set[str] = set()
 _PLACEHOLDERS: dict[str, Any] = {
     "sources": [
         "/data/imago/prompts/**/*.txt",
@@ -237,11 +235,6 @@ _GROUP_INTROS = {
         "Submitted jobs and source/theme work always take priority; one idle job is held in a separate lowest-priority queue and written under media-dir/idle.",
         "A running render finishes safely, then newly arrived foreground work runs before the next idle job.",
         "Failed idle jobs use exponential backoff instead of creating a tight retry loop.",
-    ),
-    "anatomy review": (
-        "The review reuses the vision-language text encoder already resident for prompt encoding, so it costs a short generation rather than a model load.",
-        "It runs on the base render only, before tiled redraw, SeedVR2 and blend, so a rejected image is discarded before the expensive stages run.",
-        "A first-pass flag is re-checked with a stricter verification prompt and only a confirmed flag rejects the candidate.",
     ),
     "resolution": (
         "Width and height override aspect-ratio and megapixels only when both are set.",

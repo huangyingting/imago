@@ -82,7 +82,6 @@ const DEFAULTS: GenerationDefaults = {
     cfg: 1,
     sampler: "er_sde",
     scheduler: "simple",
-    anatomy_review: false,
     tonal_balance: false,
     visual_relay_mode: "off",
     loras: [],

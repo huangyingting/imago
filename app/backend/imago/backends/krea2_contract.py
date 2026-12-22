@@ -67,7 +67,7 @@ STYLE = ReferenceMode(
         "workflow": STANDARD.id, "steps": 8, "cfg": 1.0, "batch_size": 1,
         "visual_relay_mode": "off", "seed_variance_strength": 0.0,
         "prompt_adherence_strength": 0.0, "prompt_adherence_text_scale": 1.0,
-        "negative_guidance_strength": 0.0, "anatomy_review": False,
+        "negative_guidance_strength": 0.0,
         "run_tiled_redraw": False, "run_color_match": False,
     },
     keeps_lora=_style_reference_compatible,
@@ -244,8 +244,6 @@ def _direct_only(cfg: SupportsPlanning, label: str) -> None:
         raise ValueError(f"{label} does not support seed variance")
     if cfg.prompt_adherence_strength or cfg.prompt_adherence_text_scale != 1.0:
         raise ValueError(f"{label} requires prompt adherence to be disabled")
-    if cfg.anatomy_review:
-        raise ValueError(f"{label} does not support anatomy review")
     if cfg.run_tiled_redraw:
         raise ValueError(f"{label} does not support tiled redraw")
 

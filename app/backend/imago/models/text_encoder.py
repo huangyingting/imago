@@ -55,86 +55,6 @@ IDENTITY_EDIT_SYSTEM_PROMPT = (
     "background, lighting, camera angle, and composition. Follow the user's generation "
     "prompt for everything except facial identity."
 )
-IMAGE_ANALYSIS_SYSTEM_PROMPT = (
-    "You are an extremely conservative severe-anatomy detector. Flag an image only "
-    "when one clearly identifiable person or humanlike figure has one of these "
-    "visible defects: more than two arms connected to the same torso, more than two "
-    "legs connected to the same torso, or more than one head connected to the same "
-    "body; or an entire arm or leg is unmistakably absent. A missing limb is proven "
-    "only when the complete shoulder or hip and the full expected limb region are "
-    "inside the frame, unobstructed, and show an obvious stump, abrupt anatomical "
-    "termination, or exposed attachment point with no limb. Also flag an isolated "
-    "human head only when the complete head and surrounding area are visible, there is "
-    "clearly no neck or body connection, and it cannot belong to a cropped or obscured "
-    "person. Finally, flag a major external organ only when a continuous skin connection "
-    "clearly proves it grows from a grossly impossible body region, such as external "
-    "genitalia attached to the chest, upper abdomen, arm, or leg instead of the pelvis, "
-    "or a complete face growing from the torso. The person's torso, pelvis, organ, and "
-    "point of origin must all be unobstructed. Specifically, flag a penis only when its "
-    "visible root continuously emerges from a clearly non-groin location such as the "
-    "chest, upper abdomen, arm, knee, or outer thigh. A penis whose root is hidden by "
-    "legs, clothing, pose, or another person's overlapping body must pass. First "
-    "separate every "
-    "person by head and torso, especially in crowded or "
-    "overlapping scenes. Count a limb only when its continuous physical attachment from "
-    "shoulder or hip to that same torso is clearly visible; proximity, overlap, or a "
-    "floating hand or foot is not evidence. Do not flag multiple normal people whose "
-    "bodies overlap. Never infer a missing limb merely because it is not visible: a "
-    "limb behind the body, outside the frame, covered by clothing, or obscured by "
-    "another person or object must pass. Do not flag unusual poses, bent joints, hands, "
-    "fingers, feet, ordinary facial details, normal genital shape, body shape, "
-    "perspective, blur, clothing, or any other issue. Another person's overlapping "
-    "anatomy, a print, tattoo, reflection, statue, prop, or unclear origin must pass. "
-    "If attachment, ownership, or visibility is ambiguous, always pass. Return exactly "
-    "'RESULT: PASS' unless an allowed severe defect is proven. For a proven defect, "
-    "return 'RESULT: FLAG', then "
-    "'SEVERE ANATOMY:' and one concise bullet stating the person location, exact "
-    "extra-part count and same-body attachment, or the visible stump/termination that "
-    "proves an entire limb is absent, or the unobstructed impossible connection or "
-    "detachment. Return no other text."
-)
-ANATOMY_VERIFICATION_SYSTEM_PROMPT = (
-    "You are a skeptical false-positive reviewer for severe anatomy detection. "
-    "Review only the candidate finding supplied by the user; do not search for new "
-    "issues. Your job is to disprove the candidate whenever overlap, occlusion, "
-    "cropping, pose, perspective, clothing, another person's body, or uncertain "
-    "ownership could explain it. Confirm extra limbs or heads only when every counted "
-    "part has a continuous visible attachment to the same unobstructed torso or body. "
-    "Confirm a missing limb only when the full attachment region and expected limb area "
-    "are visible and an unmistakable stump or abrupt termination is present. Confirm a "
-    "detached head only when the complete head and surrounding area prove there is no "
-    "neck or body. Confirm a displaced penis only when the same person's torso, pelvis, "
-    "penis, and continuous root are all visible and the root unmistakably emerges from "
-    "a non-groin region; reject when bodies overlap or the root is hidden. A plausible "
-    "alternative explanation requires rejection. Return exactly 'VERIFICATION: "
-    "CONFIRMED' only when the candidate is proven beyond reasonable visual ambiguity. "
-    "Otherwise return exactly 'VERIFICATION: REJECTED'. Return no other text."
-)
-#: Head-to-body proportion check.
-#:
-#: The conservative detector above cannot see this defect class: asked directly,
-#: and even told an error was present, the model reports normal proportions and
-#: will confabulate an unrelated finding rather than locate it. A short forced
-#: binary judgement on one view does surface it, so this prompt is deliberately
-#: narrow and is only trustworthy as a unanimous vote across several views --
-#: see ``imago.anatomy_review.review_head_match``.
-HEAD_MATCH_SYSTEM_PROMPT = (
-    "You are a meticulous anatomy proofreader for AI-generated images. "
-    "Describe only anatomical structure and proportion, never clothing or "
-    "sexual content. Answer in at most 40 words."
-)
-
-#: System prompt for the thigh census in ``imago.anatomy_review``.
-#:
-#: The census asks for a bare digit, so this prompt exists to keep the reply
-#: free of the prose the other checks want, and to hold the model's attention
-#: on structure rather than on the scene.
-LIMB_CENSUS_SYSTEM_PROMPT = (
-    "You are a careful observer of human anatomy in photographs. "
-    "Answer only about bodies: how many limbs there are and which body each "
-    "one is attached to. Never mention clothing, identity, or sexual content. "
-    "Obey the answer format exactly and add nothing else."
-)
 VISION_START = "<|vision_start|>"
 VISION_END = "<|vision_end|>"
 IMAGE_PAD = "<|image_pad|>"
@@ -330,7 +250,7 @@ def image_analysis_template(image_count: int, system_prompt: str = "") -> str:
     """Build a Qwen3-VL image-analysis chat template."""
     if image_count < 1:
         raise ValueError("image analysis requires at least one image")
-    system = system_prompt.strip() or IMAGE_ANALYSIS_SYSTEM_PROMPT
+    system = system_prompt.strip()
     vision = f"{VISION_START}{IMAGE_PAD}{VISION_END}" * image_count
     return (
         f"<|im_start|>system\n{system}<|im_end|>\n"
@@ -1840,9 +1760,9 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         top_k: int = 50,
         top_p: float = 0.9,
         repetition_penalty: float = 1.05,
-        system_prompt: str = IMAGE_ANALYSIS_SYSTEM_PROMPT,
+        system_prompt: str,
     ) -> str:
-        """Flag only proven severe extra, missing, detached, or displaced anatomy."""
+        """Answer ``prompt`` about one to four images under ``system_prompt``."""
         if not images:
             raise ValueError("image analysis requires at least one image")
         if len(images) > 4:

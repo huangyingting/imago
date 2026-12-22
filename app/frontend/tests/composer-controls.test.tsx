@@ -299,7 +299,6 @@ const DEFAULTS: GenerationDefaults = {
     cfg: 1,
     sampler: "euler",
     scheduler: "simple",
-    anatomy_review: false,
     tonal_balance: false,
     visual_relay_mode: "off",
     loras: [{ name: "grain.safetensors", strength: 0.5, triggers: [] }],
@@ -923,7 +922,7 @@ describe("Composer model selection", () => {
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
       model: "moss_image_sft", steps: 25, cfg: 3, sampler: "er_sde", scheduler: "beta",
-      loras: [], anatomy_review: false, decode_vae: "flux2-vae__bf16.safetensors",
+      loras: [], decode_vae: "flux2-vae__bf16.safetensors",
     });
     await openMenu(harness, "model");
     await chooseOption(harness, "krea2-flux");
@@ -2178,14 +2177,13 @@ describe("Composer multiline prompt queue", () => {
 });
 
 describe("Configuration sections", () => {
-  it("separates image enhancements, generation checks, and saving", async () => {
+  it("separates image enhancements and saving", async () => {
     const harness = await mount();
     for (const [control, section] of [
       ["final-cleanup", "finishing"],
       ["restoration-mode", "finishing"],
       ["tonal-balance", "finishing"],
       ["dlss5-enabled", "finishing"],
-      ["anatomy-review", "checks"],
       ["output-format", "delivery"],
     ]) {
       expect(harness.container.querySelector(`#settings-${section} #${control}`))
@@ -3061,7 +3059,6 @@ describe("Composer rail density", () => {
       "Sampler",
       "Scheduler",
       "CFG",
-      "Check anatomy and retry",
       "Automatic tonal correction",
       "Storage format",
       "Processing type",
@@ -3082,7 +3079,6 @@ describe("Composer rail density", () => {
       "Base generation",
       "Style",
       "Negative prompt",
-      "Generation checks",
       "Image pipeline",
       "Image enhancements",
       "Saving",

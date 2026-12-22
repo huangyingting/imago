@@ -19,7 +19,7 @@ from .loaders import LoraCatalogEntry
 from .stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, StageGraph, finish_graph, program_graph, render_graph
 
 
-PLAN_SCHEMA = 3
+PLAN_SCHEMA = 4
 PROGRAM_SCHEMA = 2
 ACCELERATION_MODES = frozenset({"standard", "turbo"})
 
@@ -62,7 +62,6 @@ class SupportsPlanning(Protocol):
     run_model_upscale: bool
     run_dlss5: bool
     dlss5_position: str
-    anatomy_review: bool
     loras: list[tuple[str, float]]
     seed_variance_strength: float
     prompt_adherence_strength: float
@@ -313,15 +312,6 @@ class FinishStagePlan:
 
 
 @dataclass(frozen=True)
-class ReviewGatePlan:
-    gate_id: str
-    revision: int = 1
-
-    def as_json(self) -> dict[str, Any]:
-        return {"id": self.gate_id, "revision": self.revision}
-
-
-@dataclass(frozen=True)
 class DeliveryPlan:
     extension: str
     quality: int
@@ -342,7 +332,6 @@ class ExecutionPlan:
     intent: GenerationIntent
     render: RenderPlan
     finish: tuple[FinishStagePlan, ...]
-    reviews: tuple[ReviewGatePlan, ...]
     delivery: DeliveryPlan
     policy_id: str
     policy_revision: int
@@ -354,7 +343,7 @@ class ExecutionPlan:
 
     @property
     def program_graph(self) -> StageGraph:
-        return program_graph(self.render_graph, self.finish_graph, tuple(gate.gate_id for gate in self.reviews))
+        return program_graph(self.render_graph, self.finish_graph)
 
     @property
     def finish_graph(self) -> StageGraph:
@@ -409,7 +398,6 @@ class ExecutionPlan:
             "program_graph": self.program_graph.as_json(),
             "finish": [stage.as_json() for stage in self.finish],
             "finish_graph": self.finish_graph.as_json(),
-            "reviews": [gate.as_json() for gate in self.reviews],
             "delivery": self.delivery.as_json(),
         }
         if include_fingerprint:
@@ -741,12 +729,6 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     ]
     finish = _finish(cfg)
     capability_ids.extend(f"finish.{stage.stage_id}" for stage in finish)
-    reviews = (
-        (ReviewGatePlan("anatomy"),)
-        if cfg.anatomy_review
-        else ()
-    )
-    capability_ids.extend(f"review.{gate.gate_id}" for gate in reviews)
     plan = ExecutionPlan(
         intent=GenerationIntent(
             width,
@@ -764,7 +746,6 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
             denoise,
         ),
         finish=finish,
-        reviews=reviews,
         delivery=DeliveryPlan(cfg.extension, cfg.quality),
         policy_id=cfg.pipeline_profile,
         policy_revision=cfg.profile_revision,

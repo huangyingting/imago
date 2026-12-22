@@ -35,7 +35,6 @@ from . import (
     restoration,
     sampling,
 )
-from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .backends.base import import_model_libraries
 from .backends.registry import registered_descriptors
 from .bundles import default_loras
@@ -61,7 +60,6 @@ from .http_api import (
 )
 from .idle_prompt import TemplatePromptGenerator, load_bundled_generator
 from .int8 import INT8_BACKENDS
-from .labels import LabelStore
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .mcp_server import McpHttpServer, loopback_http_url
 from .planning import ACCELERATION_MODES
@@ -82,7 +80,6 @@ from .validation import (
     DeviceConfigurationError, preflight, prepare_writable_directory, validate_settings,
 )
 from .workflow import (
-    AnatomyReviewRejected,
     LoraTriggerBucket,
     OutputWriter,
     PipelineOutOfMemoryError,
@@ -1008,34 +1005,6 @@ def _add_http_service_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
     )
 
 
-def _add_anatomy_review_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
-    g.add_argument("--anatomy-review", action="store_true",
-                   help="review the base render with the vision model and "
-                        "retry or abort when anatomy is clearly broken")
-    g.add_argument("--anatomy-review-attempts", type=int,
-                   default=d.anatomy_review_attempts,
-                   help="base renders to try before giving up; 1 gates without "
-                        "retrying")
-    g.add_argument("--anatomy-review-on-reject",
-                   default=d.anatomy_review_on_reject,
-                   choices=sorted(ANATOMY_ON_REJECT_ACTIONS),
-                   help="what to do once every attempt was flagged")
-    g.add_argument("--anatomy-review-grounding-px", type=int,
-                   default=d.anatomy_review_grounding_px,
-                   help="longest edge the reviewed image is resized to")
-    g.add_argument("--anatomy-review-max-new-tokens", type=int,
-                   default=d.anatomy_review_max_new_tokens,
-                   help="token budget for each review pass")
-    g.add_argument("--anatomy-review-instruction",
-                   default=d.anatomy_review_instruction,
-                   help="instruction sent to the vision model for each review")
-    g.add_argument("--no-anatomy-review-head-match",
-                   dest="anatomy_review_head_match", action="store_false",
-                   default=d.anatomy_review_head_match,
-                   help="skip the multi-view vote that catches a head grossly "
-                        "mismatched to its body")
-
-
 def _add_stages_runtime_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--no-tiled-redraw", dest="run_tiled_redraw", action="store_false",
                    default=d.run_tiled_redraw,
@@ -1078,7 +1047,6 @@ _CONFIG_OPTION_GROUPS: tuple[
     ("Model upscale and DLSS 5", _add_model_upscale_and_dlss_5_options),
     ("output", _add_output_options),
     ("HTTP service", _add_http_service_options),
-    ("anatomy review", _add_anatomy_review_options),
     ("stages / runtime", _add_stages_runtime_options),
 )
 
@@ -1369,13 +1337,6 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         mcp_enabled=args.mcp_enabled,
         mcp_host=args.mcp_host,
         mcp_port=args.mcp_port,
-        anatomy_review=args.anatomy_review,
-        anatomy_review_attempts=args.anatomy_review_attempts,
-        anatomy_review_on_reject=args.anatomy_review_on_reject,
-        anatomy_review_grounding_px=args.anatomy_review_grounding_px,
-        anatomy_review_max_new_tokens=args.anatomy_review_max_new_tokens,
-        anatomy_review_instruction=args.anatomy_review_instruction,
-        anatomy_review_head_match=args.anatomy_review_head_match,
         run_tiled_redraw=args.run_tiled_redraw,
         run_seedvr2=args.run_seedvr2,
         run_blend=args.run_blend,
@@ -1590,8 +1551,6 @@ def _render_next_submitted(
         _fail_runtime(runtime, exc, token)
         if isinstance(exc, (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError)):
             logger.error("%s job %s ran out of CUDA memory: %s", source, job.job_id, exc)
-        elif isinstance(exc, AnatomyReviewRejected):
-            logger.info("%s job %s rejected: %s", source, job.job_id, exc)
         else:
             logger.exception("%s job %s failed", source, job.job_id)
 
@@ -1852,12 +1811,6 @@ def _render_pending(
                     if runtime is not None:
                         _update_source_status(queue, runtime)
                     logger.warning("source prompt %s:%d ran out of CUDA memory (%s): %s", prompt.file, prompt.line, "retry scheduled" if retry else "retries exhausted", exc)
-                elif isinstance(exc, AnatomyReviewRejected):
-                    queue.reject(prompt, str(exc))
-                    _fail_runtime(runtime, exc, token)
-                    if runtime is not None:
-                        _update_source_status(queue, runtime)
-                    logger.info("source prompt %s:%d rejected: %s", prompt.file, prompt.line, exc)
                 else:
                     if runtime is not None:
                         runtime.fail(exc)
@@ -1876,20 +1829,6 @@ def _render_pending(
                 prompt.file,
                 prompt.line,
                 "retry scheduled" if retry else "retries exhausted",
-                exc,
-            )
-            if max_prompts is not None and rendered >= max_prompts:
-                break
-            continue
-        except AnatomyReviewRejected as exc:
-            queue.reject(prompt, str(exc))
-            if runtime is not None:
-                runtime.job_failed(exc)
-                _update_source_status(queue, runtime)
-            logger.info(
-                "source prompt %s:%d rejected: %s",
-                prompt.file,
-                prompt.line,
                 exc,
             )
             if max_prompts is not None and rendered >= max_prompts:
@@ -2854,7 +2793,6 @@ def _start_service_endpoints(
             runtime,
             submitted_jobs,
             cfg,
-            labels=LabelStore(cfg.state_dir),
             image_describer=lambda data, content_type: describe_image(
                 _generation_config_snapshot(cfg),
                 data,

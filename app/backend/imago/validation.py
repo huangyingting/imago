@@ -26,7 +26,6 @@ from . import (
     tonal_balance,
     visual_relay,
 )
-from .anatomy_review import ON_REJECT_ACTIONS as ANATOMY_ON_REJECT_ACTIONS
 from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
@@ -297,7 +296,6 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
         ("save-intermediates", cfg.save_intermediates),
         ("service-mode", cfg.service_mode),
         ("mcp-enabled", cfg.mcp_enabled),
-        ("anatomy-review", cfg.anatomy_review),
         ("vae-degrid", cfg.vae_degrid),
         ("seedvr2-degrid", cfg.seedvr2.degrid),
     ):
@@ -321,20 +319,6 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
     _positive(cfg.multiple_of, "multiple-of")
     if cfg.multiple_of % 8:
         raise ValueError("multiple-of must be divisible by 8")
-    if cfg.anatomy_review:
-        _positive(cfg.anatomy_review_attempts, "anatomy-review-attempts")
-        _positive(cfg.anatomy_review_grounding_px, "anatomy-review-grounding-px")
-        _positive(
-            cfg.anatomy_review_max_new_tokens,
-            "anatomy-review-max-new-tokens",
-        )
-        if cfg.anatomy_review_on_reject not in ANATOMY_ON_REJECT_ACTIONS:
-            choices = ", ".join(ANATOMY_ON_REJECT_ACTIONS)
-            raise ValueError(
-                f"anatomy-review-on-reject must be one of: {choices}"
-            )
-        if not cfg.anatomy_review_instruction.strip():
-            raise ValueError("anatomy-review-instruction must not be empty")
     _positive(cfg.quality, "quality")
     if cfg.quality > 100:
         raise ValueError("quality must be between 1 and 100")

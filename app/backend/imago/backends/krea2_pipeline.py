@@ -519,7 +519,7 @@ class Krea2Pipeline(ComponentRuntime):
         prompt: str,
         **kwargs,
     ) -> str:
-        """Flag only proven severe extra, missing, detached, or displaced anatomy."""
+        """Answer ``prompt`` about ``images`` with the vision-language encoder."""
         return self.text_encoder.analyze_images(images, prompt, **kwargs)
 
     @staticmethod

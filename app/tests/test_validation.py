@@ -352,7 +352,6 @@ def test_visual_relay_limits_direct_target_to_four_megapixels():
         ),
         ({"seed_variance_strength": 0.2}, "seed variance"),
         ({"prompt_adherence_strength": 0.2}, "prompt adherence"),
-        ({"anatomy_review": True}, "anatomy review"),
         ({"run_tiled_redraw": True}, "tiled redraw"),
     ],
 )
@@ -407,7 +406,6 @@ def test_structure_control_fidelity_requires_clean_reference_boost():
         ),
         ({"seed_variance_strength": 0.2}, "seed variance"),
         ({"prompt_adherence_strength": 0.2}, "prompt adherence"),
-        ({"anatomy_review": True}, "anatomy review"),
         ({"run_tiled_redraw": True}, "tiled redraw"),
     ],
 )
@@ -500,7 +498,6 @@ def test_style_reference_policy_normalizes_inherited_generation_settings():
         scheduler="beta",
         run_tiled_redraw=True,
         run_color_match=True,
-        anatomy_review=True,
     ).with_references("style", (("style", "style.png", ""),))
 
     validation.validate_settings(cfg)
@@ -513,7 +510,6 @@ def test_style_reference_policy_normalizes_inherited_generation_settings():
     assert cfg.steps == 8
     assert cfg.run_tiled_redraw is False
     assert cfg.run_color_match is False
-    assert cfg.anatomy_review is False
 
 
 def test_structure_control_limits_direct_target_to_four_megapixels():

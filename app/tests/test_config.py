@@ -48,7 +48,7 @@ def _write_config(file: Path, text: str) -> None:
         if key not in overrides
     }
     values = {
-        "config-schema": 4,
+        "config-schema": 5,
         "pipeline-profile": "balanced",
         "profile-revision": 1,
         **operational,
@@ -80,7 +80,7 @@ def test_toml_config_supplies_service_options(tmp_path):
 def test_dlss_toml_overrides(tmp_path):
     file = tmp_path / "dlss.toml"
     file.write_text(
-        'config-schema = 4\n'
+        'config-schema = 5\n'
         'pipeline-profile = "fast"\n'
         'profile-revision = 1\n'
         '[pipeline-overrides]\n'
@@ -240,7 +240,7 @@ def test_config_rejects_implicit_schema_v1(tmp_path):
 
     with pytest.raises(
         SystemExit,
-        match="schema-4 configuration requires",
+        match="schema-5 configuration requires",
     ):
         parse_args(["--config", str(file)])
 
@@ -264,7 +264,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
 
     with file.open("rb") as fh:
         generated = tomllib.load(fh)
-    assert generated["config-schema"] == 4
+    assert generated["config-schema"] == 5
     assert generated["pipeline-profile"] == "balanced"
     assert generated["profile-revision"] == 1
     assert "reference-mode" not in generated
@@ -330,7 +330,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert "idle-output-dir" not in generated
 
     args = parse_args(["--config", str(file)])
-    assert args.config_schema == 4
+    assert args.config_schema == 5
     assert args.pipeline_profile == "balanced"
     assert args.profile_revision == 1
     assert args.reference_mode is None
@@ -347,7 +347,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert args.probe_output_dir == "media/evaluations"
     assert args.service_mode is False
     cfg = config_from_args(args)
-    assert cfg.config_schema == 4
+    assert cfg.config_schema == 5
     assert cfg.pipeline_profile == "balanced"
     assert cfg.profile_revision == 1
     assert 0 <= cfg.seed <= cli.MAX_SEED
@@ -359,7 +359,7 @@ def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 4\n"
+        "config-schema = 5\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         'media-dir = "custom-media"\n\n'
@@ -381,7 +381,7 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 4\n"
+        "config-schema = 5\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "steps = 6\n"
@@ -394,7 +394,7 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
 @pytest.mark.parametrize(
     "metadata",
     [
-        "config-schema = 4\n",
+        "config-schema = 5\n",
         "profile-revision = 1\n",
     ],
 )
@@ -402,7 +402,7 @@ def test_profile_metadata_requires_complete_schema_3_header(tmp_path, metadata):
     file = tmp_path / "imago.toml"
     _write_config(file, metadata)
 
-    with pytest.raises(SystemExit, match="schema-4 configuration requires"):
+    with pytest.raises(SystemExit, match="schema-5 configuration requires"):
         parse_args(["--config", str(file)])
 
 
@@ -441,7 +441,7 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
     ]) == 0
 
     applied = tomllib.loads(file.read_text())
-    assert applied["config-schema"] == 4
+    assert applied["config-schema"] == 5
     assert applied["pipeline-profile"] == "balanced"
     assert applied["profile-revision"] == 1
     assert applied["media-dir"] == "kept-media"
@@ -458,7 +458,7 @@ def test_apply_profile_replaces_unresolvable_profile_metadata(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 4\n"
+        "config-schema = 5\n"
         'pipeline-profile = "removed-profile"\n'
         "profile-revision = 1\n"
         'media-dir = "kept-media"\n',
@@ -482,7 +482,7 @@ def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
 
     with pytest.raises(
         SystemExit,
-        match="schema-4 configuration requires",
+        match="schema-5 configuration requires",
     ):
         main([
             "--config",
@@ -634,7 +634,7 @@ def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 4\n"
+        "config-schema = 5\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         'media-dir = "media"\n'
@@ -1146,76 +1146,6 @@ def test_source_worker_rejects_oversized_prompt_and_continues(
     assert "rejected: effective prompt must be at most" in caplog.text
 
 
-@pytest.mark.parametrize("rejection", ["oom", "anatomy"])
-@pytest.mark.parametrize("max_prompts", [None, 1])
-def test_source_worker_persists_rejection_and_continues(
-    tmp_path,
-    monkeypatch,
-    caplog,
-    capsys,
-    rejection,
-    max_prompts,
-):
-    from imago import batch
-    from imago.anatomy_review import AnatomyReviewRejected, AnatomyVerdict
-    from imago.workflow import PipelineOutOfMemoryError, WorkflowConfig
-
-    caplog.set_level("INFO")
-    source = tmp_path / "prompts.txt"
-    source.write_text("rejected render\nvalid prompt\n")
-    rendered = []
-    error = (
-        AnatomyReviewRejected([
-            AnatomyVerdict(1, 0, True, "RESULT: FLAG\nSevere anatomy defect"),
-        ])
-        if rejection == "anatomy"
-        else PipelineOutOfMemoryError("CUDA out of memory during dlss5")
-    )
-    runtime = Mock(spec=cli.RuntimeStatus)
-
-    def render(cfg, _runtime):
-        rendered.append(cfg.prompt)
-        if cfg.prompt == "rejected render":
-            raise error
-        return SimpleNamespace(paths=["image.jpg"])
-
-    monkeypatch.setattr(cli, "_render", render)
-    cfg = WorkflowConfig(output_dir=str(tmp_path / "output"), anatomy_review=True)
-
-    with batch.SourceQueue(source, tmp_path / "state") as queue:
-        queue.reconcile()
-        assert cli._render_pending(
-            cfg, queue, max_prompts=max_prompts, runtime=runtime,
-            announce_empty=True,
-        ) == (1 if max_prompts else 2)
-        assert queue.failure_count() == (1 if rejection == "anatomy" else 0)
-        assert queue.counts() == (
-            (2, 0, 2) if rejection == "oom" and max_prompts
-            else (2, 1, 1) if rejection == "oom"
-            else (2, 0, 1) if max_prompts else (2, 1, 0)
-        )
-
-    with batch.SourceQueue(source, tmp_path / "state") as queue:
-        queue.reconcile()
-        assert queue.failure_count() == (1 if rejection == "anatomy" else 0)
-        assert cli._render_pending(
-            cfg, queue, max_prompts=max_prompts, runtime=runtime,
-            announce_empty=True,
-        ) == (1 if max_prompts else 0)
-        assert queue.counts() == ((2, 1, 1) if rejection == "oom" else (2, 1, 0))
-
-    assert rendered == ["rejected render", "valid prompt"]
-    runtime.job_failed.assert_called_once_with(error)
-    runtime.fail.assert_not_called()
-    runtime.complete.assert_called_once_with(["image.jpg"])
-    if rejection == "anatomy":
-        runtime.set_queue.assert_any_call(total=2, completed=0, pending=1, failed=1)
-    output = capsys.readouterr().out
-    assert "=== [2 pending]" in output
-    if rejection == "anatomy" or not max_prompts:
-        assert "=== [1 pending]" in output
-    assert str(error) in caplog.text
-    assert all(record.exc_info is None for record in caplog.records)
 
 
 def test_source_worker_finishes_current_prompt_before_shutdown(
@@ -1432,7 +1362,6 @@ def test_service_reconciles_source_before_reporting_ready(
     monkeypatch.setattr(cli, "HttpApiServer", ApiServer)
     monkeypatch.setattr(cli, "McpHttpServer", McpServer)
     monkeypatch.setattr(cli, "ImageCatalog", lambda *_args: object())
-    monkeypatch.setattr(cli, "LabelStore", lambda *_args: object())
     monkeypatch.setattr(cli.RuntimeStatus, "ready", ready)
     monkeypatch.setattr(cli, "_wait_for_deployment_start", wait)
     monkeypatch.setattr(cli, "preflight", lambda _cfg: events.append("preflight"))

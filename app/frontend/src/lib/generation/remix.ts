@@ -173,7 +173,6 @@ export function generationRemixFromMetadata(
     dlss5Position: "final",
     // Experimental anatomy screening must never be re-enabled implicitly by
     // historical metadata.
-    anatomyReview: false,
     finalCleanup: false,
     finalCleanupStrength: "0.4",
     restorationMode: "off",
@@ -598,7 +597,6 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
       requested?.acceleration_mode ?? effective?.acceleration_mode ?? "standard",
     workflow: requested?.workflow ?? effective?.workflow ?? "standard",
     // Experimental anatomy screening must never be re-enabled implicitly.
-    anatomyReview: false,
     finalCleanup: false,
     finalCleanupStrength: "0.4",
     restorationMode: "off",

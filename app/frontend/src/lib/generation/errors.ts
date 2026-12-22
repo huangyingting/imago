@@ -46,8 +46,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Visual Relay requires CFG 1.": "Visual Relay 要求 CFG 为 1。",
   "Visual Relay does not support negative guidance.":
     "Visual Relay 不支持负向引导。",
-  "Visual Relay does not support anatomy review.":
-    "Visual Relay 不支持人体结构审查。",
   "Visual Relay does not support tiled redraw.":
     "Visual Relay 不支持分块重绘。",
   "Visual Relay cannot be combined with uploaded Identity Edit references.":
@@ -66,8 +64,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "结构控制要求 CFG 为 1。",
   "Structure control does not support negative guidance.":
     "结构控制不支持负向引导。",
-  "Structure control does not support anatomy review.":
-    "结构控制不支持人体结构审查。",
   "Structure control does not support tiled redraw.":
     "结构控制不支持分块重绘。",
   "Structure control cannot be combined with Visual Relay.":
@@ -96,8 +92,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "风格参考支持一个角色，并且仅可同时使用工作节点清单中明确标记为兼容的 LoRA。",
   "Style Reference does not support negative guidance.":
     "风格参考不支持负向引导。",
-  "Style Reference does not support anatomy review.":
-    "风格参考不支持人体结构审查。",
   "Style Reference does not support tiled redraw.":
     "风格参考不支持分块重绘。",
   "Enter a prompt to generate an image.": "请输入用于生成图像的提示词。",

@@ -317,7 +317,6 @@ function CreateViewComponent({
   const loraControlsAvailable = backendCaps.supportsLoras;
   const cfgAvailable = backendCaps.supportsCfg;
   const negativeGuidanceAvailable = backendCaps.supportsNegativeGuidance;
-  const anatomyReviewAvailable = backendCaps.supportsAnatomyReview;
   latestValuesRef.current = values;
   const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
   latestVisualGuidanceSourceRef.current = visualGuidanceSource;
@@ -737,7 +736,7 @@ function CreateViewComponent({
             // Refine LoRAs follow the main model when Refine reuses it.
             ...(sameLoraFamily || latestValuesRef.current.tiledRedrawModel ? {} : { tiledRedrawLoras: [] }),
             decodeVae: nextDecodeVae,
-            negativeGuidanceStrength: "0", anatomyReview: false,
+            negativeGuidanceStrength: "0",
             visualRelayMode: "off",
             ...(() => {
               const currentNeg = latestValuesRef.current.negativePrompt.trim();
@@ -1513,11 +1512,10 @@ function CreateViewComponent({
   const outputFormatLabel =
     values.outputFormat === "jpg" ? "JPEG" : values.outputFormat.toUpperCase();
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
-    if (activeWorkflowId === "remove-background" && ["style", "character", "negative", "checks"].includes(group)) return false;
+    if (activeWorkflowId === "remove-background" && ["style", "character", "negative"].includes(group)) return false;
     if (!cfgAvailable && group === "negative") return false;
     if (group === "negative" && activeWorkflowId === "image-edit" && (Number(values.cfg) || 1) <= 1 && !values.negativePrompt.trim()) return false;
     if (!loraControlsAvailable && ["style", "character"].includes(group)) return false;
-    if (!anatomyReviewAvailable && group === "checks") return false;
     if (group === "character") return characterItems.length > 0;
     return true;
   });
@@ -2003,49 +2001,6 @@ function CreateViewComponent({
               />
                 )}
 
-              {anatomyReviewAvailable && <SettingsSection
-                id="settings-checks"
-                title={c("Generation checks")}
-                summary={c(values.anatomyReview ? "Anatomy check on" : "Off by default")}
-                open={openSettings.has("checks")}
-                onToggle={() => toggleSettings("checks")}
-              >
-                <div className="advanced-grid">
-                  <Field
-                    id="anatomy-review"
-                    label={c("Check anatomy and retry")}
-                    inline
-                    optional
-                    error={displayedError("anatomyReview")}
-                    hint={c(
-                      "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.",
-                    )}
-                    className="field--wide"
-                  >
-                    <label className="field__switch" htmlFor="anatomy-review">
-                      <input
-                        id="anatomy-review"
-                        type="checkbox"
-                        checked={values.anatomyReview}
-                        onChange={(event) =>
-                          setField("anatomyReview", event.target.checked)
-                        }
-                        aria-invalid={Boolean(
-                          displayedError("anatomyReview"),
-                        )}
-                        aria-describedby={controlDescription(
-                          "anatomy-review",
-                          displayedError("anatomyReview"),
-                          c(
-                            "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.",
-                          ),
-                        )}
-                      />
-                      <span>{c(values.anatomyReview ? "On" : "Off")}</span>
-                    </label>
-                  </Field>
-                </div>
-              </SettingsSection>}
 
               <SettingsSection
                 id="settings-delivery"

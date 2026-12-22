@@ -7,13 +7,12 @@ import json
 import os
 from pathlib import Path
 from struct import error as StructError
-from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence, runtime_checkable
+from typing import TYPE_CHECKING, Any, Mapping, Protocol, runtime_checkable
 
 import torch
 from PIL import Image
 
 from . import __version__, enhancers, restoration, visual_relay
-from .anatomy_review import AnatomyVerdict
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
 if TYPE_CHECKING:
@@ -21,7 +20,7 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "imago.generation"
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 PNG_KEY = "imago"
 
 
@@ -63,7 +62,6 @@ def build_generation_manifest(
     execution_plan: ExecutionPlan | None = None,
     reference_ids: Mapping[str, Mapping[str, str]] | None = None,
     rendered_prompt: str | None = None,
-    anatomy_verdicts: Sequence[AnatomyVerdict] = (),
 ) -> dict[str, Any]:
     """Capture all settings that affect generated pixels in a JSON-safe mapping."""
     manifest = {
@@ -93,7 +91,6 @@ def build_generation_manifest(
             width,
             height,
             reference_ids,
-            anatomy_verdicts,
         ),
         "stages": _stage_metadata(cfg),
         "output": {
@@ -172,7 +169,6 @@ def _base_metadata(
     width: int,
     height: int,
     reference_ids: Mapping[str, Mapping[str, str]] | None,
-    anatomy_verdicts: Sequence[AnatomyVerdict],
 ) -> dict[str, Any]:
     """Base-render settings, including every conditioning layer."""
     return {
@@ -214,15 +210,6 @@ def _base_metadata(
             ),
             "strength": cfg.prompt_adherence_strength,
             "text_scale": cfg.prompt_adherence_text_scale,
-        },
-        "anatomy_review": {
-            "enabled": cfg.anatomy_review,
-            "attempts": cfg.anatomy_review_attempts,
-            "on_reject": cfg.anatomy_review_on_reject,
-            "head_match": cfg.anatomy_review_head_match,
-            "verdicts": [
-                verdict.as_json() for verdict in anatomy_verdicts
-            ],
         },
         "negative_guidance": {
             "enabled": bool(cfg.negative_guidance_strength),

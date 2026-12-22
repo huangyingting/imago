@@ -32,7 +32,7 @@ from .workflow import (
 MAX_RECIPES = 100
 MAX_RECIPE_NAME = 80
 MAX_RECIPE_DESCRIPTION = 280
-RECIPE_STORE_VERSION = 2
+RECIPE_STORE_VERSION = 3
 REQUIRED_RECIPE_PARAMS = frozenset(
     {
         "seed",
@@ -46,7 +46,6 @@ REQUIRED_RECIPE_PARAMS = frozenset(
         "cfg",
         "sampler",
         "scheduler",
-        "anatomy_review",
         "loras",
     }
 )

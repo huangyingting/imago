@@ -80,7 +80,6 @@ export function useStyleReferences({
           steps: values.steps,
           cfg: values.cfg,
           negativeGuidanceStrength: values.negativeGuidanceStrength,
-          anatomyReview: values.anatomyReview,
           visualRelayMode: values.visualRelayMode,
           loras: values.loras,
           enhancementPreset: values.enhancementPreset,
@@ -96,7 +95,6 @@ export function useStyleReferences({
             steps: "8",
             cfg: "1",
             negativeGuidanceStrength: "0",
-            anatomyReview: false,
             visualRelayMode: "off",
             loras: values.loras.filter(({ name }) =>
               styleReferenceCompatiblePaths.has(name)

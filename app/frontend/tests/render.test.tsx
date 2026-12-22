@@ -103,7 +103,6 @@ describe("App", () => {
       "Base generation",
       "Style",
       "Image enhancements",
-      "Generation checks",
       "Saving",
       "Image pipeline",
     ]) {

@@ -160,7 +160,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Image enhancements": "画面增强（可选后期）",
   "Tonal correction": "明暗与白平衡",
   Seed: "种子",
-  "Generation checks": "生成检查",
   "Saving": "保存设置",
   "Optional enhancements": "按需开启，不改变放大方式",
   "Off by default": "默认关闭",
@@ -390,12 +389,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "Depth 会保留参考图的布局和姿势，新图内容由提示词控制。",
   "Higher values follow depth more strictly; lower values give the prompt more freedom.":
     "数值越高越严格遵循深度结构；数值越低，提示词发挥空间越大。",
-  "Requires CFG 1. Visual Relay, negative guidance, anatomy review, and tiled redraw must be off.":
-    "要求 CFG 为 1，并关闭 Visual Relay、负向引导、人体结构审查和分块重绘。",
-  "Uploading a reference turns generated-reference transfer off. Requires CFG 1; negative guidance, anatomy review, and tiled redraw must be off.":
-    "上传参考图后会关闭系统生成参考图转换。要求 CFG 为 1，并关闭负向引导、人体结构审查和分块重绘。",
-  "The uploaded image is used directly as the reference. Requires CFG 1; negative guidance, anatomy review, and tiled redraw must be off.":
-    "上传图片会直接作为参考图。要求 CFG 为 1，并关闭负向引导、人体结构审查和分块重绘。",
   "Upload an image to preserve its layout": "上传图片以保留其布局",
   "Depth · {width} × {height}": "Depth · {width} × {height}",
   "{mode} · Depth · {width} × {height}":
@@ -480,8 +473,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Textured linen canvas with visible oil brushstrokes, translucent glazes, and tactile painterly depth.": "古典画布油画，清晰可见的油画层次与画布织纹，纯绘画媒介。",
   "UE5 / Octane 3D animated film frame with stylized sculpt, subsurface skin shader, and PBR materials.": "电影级 UE5/Octane 3D CG 动画帧，次表面皮肤与发丝布料物理渲染。",
   "Theatrical 2D Japanese anime frame with crisp ink linework, cel-and-watercolor shading, and 2D artwork.": "电影级 2D 动漫帧，清晰手绘线条、水彩明暗上色与纯 2D 背景美术。",
-  "Anatomy check on": "人体检查已开启",
-  "Anatomy check off": "人体检查已关闭",
   "Artifact cleanup on": "杂纹清理已开启",
   "Artifact cleanup off": "杂纹清理已关闭",
   "Tonal correction on": "色调校正已开启",
@@ -585,7 +576,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Negative guidance strength": "避开程度",
   "Steps using negative guidance": "前几步生效",
   "Finishing & safety checks": "后期处理与自动检查",
-  "Check anatomy and retry": "自动检查人体畸形并重试",
   "Artifact cleanup": "背景杂纹清理",
   "VAE degrid": "VAE 去网格",
   "Removes the faint 2px Nyquist lattice some VAE decoders leave before upscaling, without softening real detail.":
@@ -645,9 +635,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "How many leading sampling steps evaluate negative guidance.":
     "使用负向引导的前导采样步数。",
   "Delivery & safety": "交付与安全",
-  "Anatomy review": "自动检查人体结构",
-  "Screens the base render with the vision model and retries with a new seed, or aborts, when anatomy is clearly broken.":
-    "生成基础图后自动检查肢体和五官是否明显畸形；异常时会换种子重试或中止。",
   "Visual Relay": "两步转绘",
   Fidelity: "高保真转换",
   "Generates an intermediate first, then translates it to the target medium. Selecting it removes an uploaded reference.":

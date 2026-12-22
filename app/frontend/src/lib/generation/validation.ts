@@ -668,7 +668,6 @@ export function validateGenerationForm(
     errors.cfg = "This workflow uses a fixed CFG.";
   }
 
-  params.anatomy_review = values.anatomyReview;
   params.final_cleanup = values.finalCleanup;
   params.restoration_mode = values.restorationMode;
   params.tonal_balance = values.tonalBalance;
@@ -812,10 +811,6 @@ export function validateGenerationForm(
       errors.negativeGuidanceStrength =
         "Visual Relay does not support negative guidance.";
     }
-    if (values.anatomyReview) {
-      errors.anatomyReview =
-        "Visual Relay does not support anatomy review.";
-    }
     if (values.tiledRedrawEnabled) {
       errors.tiledRedrawEnabled =
         "Visual Relay does not support tiled redraw.";
@@ -880,10 +875,6 @@ export function validateGenerationForm(
     if (guidanceStrength !== null && guidanceStrength > 0) {
       errors.negativeGuidanceStrength =
         "Structure control does not support negative guidance.";
-    }
-    if (values.anatomyReview) {
-      errors.anatomyReview =
-        "Structure control does not support anatomy review.";
     }
     if (values.tiledRedrawEnabled) {
       errors.tiledRedrawEnabled =
@@ -967,10 +958,6 @@ export function validateGenerationForm(
       errors.negativeGuidanceStrength =
         "Style Reference does not support negative guidance.";
     }
-    if (values.anatomyReview) {
-      errors.anatomyReview =
-        "Style Reference does not support anatomy review.";
-    }
     if (values.tiledRedrawEnabled) {
       errors.tiledRedrawEnabled =
         "Style Reference does not support tiled redraw.";
@@ -1009,9 +996,6 @@ export function validateGenerationForm(
     }
     if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim() && !b.capabilities.includes("finish.tiled-redraw")) {
       errors.tiledRedrawEnabled = unsupported;
-    }
-    if (values.anatomyReview && !b.capabilities.includes("review.anatomy")) {
-      errors.anatomyReview = unsupported;
     }
     if (Number(values.negativeGuidanceStrength) !== 0 && !b.features.includes("negative_guidance")) {
       errors.negativeGuidanceStrength = unsupported;
@@ -1187,7 +1171,6 @@ export function validateGenerationSettings(
         cfg: params.cfg ?? Number(values.cfg),
         sampler: values.sampler as Sampler,
         scheduler: values.scheduler as Scheduler,
-        anatomy_review: values.anatomyReview,
         final_cleanup: values.finalCleanup,
         final_cleanup_strength: Number(values.finalCleanupStrength),
         restoration_mode: values.restorationMode,

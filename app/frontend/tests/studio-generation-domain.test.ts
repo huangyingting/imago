@@ -28,7 +28,6 @@ const FORM: GenerationFormValues = {
   scheduler: "simple",
   negativeGuidanceStrength: "0",
   negativeGuidanceSteps: "5",
-  anatomyReview: false,
   finalCleanup: true,
   finalCleanupStrength: "0.35",
   restorationMode: "scunet-real-gan",
@@ -106,7 +105,6 @@ describe("planPromptQueue", () => {
   const queueForm: GenerationFormValues = {
     ...FORM,
     visualRelayMode: "off",
-    anatomyReview: false,
     loras: [],
   };
 
@@ -231,7 +229,6 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
         sampler: "euler",
         scheduler: "simple",
         loras: [],
-        anatomyReview: false,
         visualRelayMode: "off",
         tiledRedrawEnabled: false,
         negativeGuidanceStrength: "0",
@@ -269,7 +266,6 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
         sampler: "euler",
         scheduler: "simple",
         loras: [],
-        anatomyReview: false,
         visualRelayMode: "off",
         tiledRedrawEnabled: false,
         negativeGuidanceStrength: "0",

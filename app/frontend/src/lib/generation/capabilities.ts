@@ -47,7 +47,6 @@ export interface BackendCapabilities {
   supportsLoras: boolean;
   supportsCfg: boolean;
   supportsNegativeGuidance: boolean;
-  supportsAnatomyReview: boolean;
   supportsDecodeVae: boolean;
   supportsVaeDegrid: boolean;
   supportsMagicPrompt: boolean;
@@ -69,7 +68,6 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
       supportsLoras: true,
       supportsCfg: true,
       supportsNegativeGuidance: true,
-      supportsAnatomyReview: true,
       supportsDecodeVae: true,
       supportsVaeDegrid: true,
       supportsMagicPrompt: false,
@@ -83,7 +81,6 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
     supportsLoras: backend.features.includes("loras"),
     supportsCfg: backend.guidance_modes.includes("cfg"),
     supportsNegativeGuidance: backend.features.includes("negative_guidance"),
-    supportsAnatomyReview: backend.capabilities.includes("review.anatomy"),
     supportsDecodeVae: backend.features.includes("decode_vae"),
     supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
     supportsMagicPrompt: backend.backend_params.includes("magic_prompt"),
