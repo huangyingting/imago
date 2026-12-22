@@ -21,11 +21,9 @@ const EN_US = {
   "Compare settings": "Compare settings",
   "Studio": "Studio",
   "Idle": "Idle",
-  "Face transfer": "Face transfer",
   "Gallery": "Gallery",
   "Compare": "Compare",
   "Models": "Models",
-  "LoRA": "LoRA",
   "Style LoRA": "Style LoRA",
   "Character LoRA": "Character LoRA",
   "Human control": "Human control",
@@ -39,14 +37,10 @@ const EN_US = {
   "Compare LoRA off, LoRA on without its trigger, and LoRA on with its trigger.":
     "Compare LoRA off, LoRA on without its trigger, and LoRA on with its trigger.",
   "Comparison workflow": "Comparison workflow",
-  "Compare two complete configurations":
-    "Compare two complete configurations",
   "Compare one to N complete configurations":
     "Compare 1–N complete configurations",
   "Find a LoRA's useful range": "Find a LoRA's useful range",
   "Choose a prompt template": "Choose a prompt template",
-  "A template is a reusable set of built-in prompts. Both configurations receive the same prompt and seed.":
-    "A template is a reusable set of built-in prompts. Both configurations receive the same prompt and seed.",
   "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.":
     "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.",
   "People, clothing, mechanical objects, motion, and complex-scene retention.":
@@ -80,13 +74,9 @@ const EN_US = {
   "Base configuration": "Base configuration",
   "versus": "versus",
   "Copy baseline": "Copy baseline",
-  "Change model, LoRA order, or strength in configuration B.":
-    "Change model, LoRA order, or strength in configuration B.",
   "Every configuration must use a unique model and LoRA stack.":
     "Every configuration must use a unique model and LoRA stack.",
   "Require one meaningful change": "Require one meaningful change",
-  "Reject the plan if model, LoRA membership, order, or strength changes in more than one meaningful way.":
-    "Reject the plan if model, LoRA membership, order, or strength changes in more than one meaningful way.",
   "Require every alternative to differ from configuration A in exactly one meaningful way.":
     "Require every alternative to differ from configuration A in exactly one meaningful way.",
   "Strict attribution is on": "Strict attribution is on",
@@ -178,8 +168,6 @@ const EN_US = {
   "Profile": "Profile",
   "Strengths": "Strengths",
   "Fixed variables": "Fixed variables",
-  "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.":
-    "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.",
   "Prompt, seed, size, steps, and sampling stay matched within every configuration group.":
     "Prompt, seed, size, steps, and sampling stay matched within every configuration group.",
   "Evaluation settings": "Settings",
@@ -188,7 +176,6 @@ const EN_US = {
   "Workflow": "Workflow",
   "Fast": "Fast",
   "INT8 Turbo": "INT8 Turbo",
-  "Stable": "Stable",
   "Explore": "Explore",
   "Sampling coverage": "Sampling",
   "Canonical profile": "Profile",
@@ -214,11 +201,8 @@ const EN_US = {
   "LoRA stack": "LoRA stack",
   "Add LoRA": "Add LoRA",
   "Strength for {label}": "Strength for {label}",
-  "Same effective prompt and settings within every pair.":
-    "Same effective prompt and settings within every pair.",
   "Same effective prompt and settings within every configuration group.":
     "Same effective prompt and settings within every configuration group.",
-  "Queuing…": "Queuing…",
   "Queue comparison": "Run comparison",
   "Comparison queued": "Comparison queued",
   "Generating comparison": "Generating comparison",
@@ -244,8 +228,6 @@ const EN_US = {
   "Delete after completion": "Available after generation finishes",
   "Delete comparison": "Delete comparison",
   "Comparison name": "Comparison name",
-  "The target model is no longer installed.":
-    "The target model is no longer installed.",
   "One or more models are no longer installed.":
     "One or more models are no longer installed.",
   "One or more LoRAs are no longer installed.":
@@ -253,8 +235,6 @@ const EN_US = {
   "Comparison renamed": "Comparison renamed",
   "Comparison deleted": "Comparison deleted",
   "Review": "Review results",
-  "Record decisions, defects, and notes, then save explicitly.":
-    "Review each case, mark problems, choose an overall recommendation, then save.",
   "Blind A/B": "Blind A/B",
   "Blind review": "Blind review",
   "Blind comparison": "Blind comparison",
@@ -305,9 +285,6 @@ const EN_US = {
   "Queued": "Queued",
   "Complete": "Complete",
   "steps": "steps",
-  "View prompt": "View prompt",
-  "Fixed: effective prompt, seed, dimensions, steps and sampling":
-    "Fixed: effective prompt, seed, dimensions, steps and sampling",
   "Open {label} result": "Open {label} result",
   "Show {label} details": "Show {label} details",
   "Hide {label} details": "Hide {label} details",
@@ -366,14 +343,10 @@ const EN_US = {
     "Live updates unavailable — checking periodically instead",
   "Polling": "Auto-refresh",
   "Up {duration}": "Service up {duration}",
-  "{count} done": "{count} done",
-  "{count} pending": "{count} pending",
   "done": "done",
   "pending": "pending",
   "Hide the job queue": "Hide the job queue",
   "Show the job queue": "Show the job queue",
-  "Hide": "Hide",
-  "Show": "Show",
   "{count} active jobs": "{count} active jobs",
   "Connecting": "Connecting",
   "Warming up": "Warming up",
@@ -490,16 +463,7 @@ const EN_US = {
   "Optional": "Optional",
   "Required": "Required",
   "Remove {label}": "Remove {label}",
-  "Prepared reference": "Prepared reference",
-  "Preparing locally…": "Preparing locally…",
   "resized": "resized",
-  "Stored on this machine": "Stored on this machine",
-  "Replace {label}": "Replace {label}",
-  "Choose, paste, or drop": "Choose, paste, or drop",
-  "Recent references": "Recent references",
-  "stored image": "stored image",
-  "Use recent reference {index}, {dimensions}":
-    "Use recent reference {index}, {dimensions}",
   "Select": "Select",
   "On": "On",
   "Off": "Off",
@@ -544,12 +508,10 @@ const EN_US = {
   "Could not load image preview": "Could not load image preview",
   "Load original": "Load original",
   "Delete image": "Delete image",
-  "Close (Esc)": "Close (Esc)",
   "Close image detail": "Close image detail",
   "Delete this image permanently?": "Delete this image permanently?",
   "This removes the local file and cannot be undone.":
     "This removes the local file and cannot be undone.",
-  "Deleting…": "Deleting…",
   "Delete permanently": "Delete permanently",
   "Previous image": "Previous image",
   "Next image": "Next image",
@@ -572,11 +534,7 @@ const EN_US = {
   "Applied": "Applied",
   "Not applied": "Not applied",
   "Describe": "Describe",
-  "Loading metadata": "Loading metadata",
   "No embedded generation data": "No embedded generation data",
-  "The image is still available to view.":
-    "The image is still available to view.",
-  "Metadata unavailable": "Metadata unavailable",
   "Raw generation data": "Raw generation data",
   "Image deleted": "Image deleted",
   "Could not delete that image": "Could not delete that image",
@@ -641,14 +599,6 @@ const EN_US = {
   "Generated and imported images will appear in this local gallery.":
     "Generated and imported images will appear in this local gallery.",
   "Clear filters": "Clear filters",
-  "Flag anatomical defects. Unflagged images are saved as clean.":
-    "Review each image. Mark visible anatomy defects; unmarked images will be saved as clear.",
-  "About labelling": "About anatomy defect review",
-  "Saving…": "Saving…",
-  "Every image has been labelled. Generate more, or reload to revisit.":
-    "Every image has been reviewed. Generate more images, or load another batch to review again.",
-  "Unflag {path}": "Remove the anatomy defect mark from {path}",
-  "Flag {path}": "Mark an anatomy defect in {path}",
   "Succeeded": "Succeeded",
   "Unknown time": "Unknown time",
   "Something went wrong. Please try again.":
@@ -677,11 +627,9 @@ const ZH_CN: Record<MessageKey, string> = {
   "Compare settings": "配置对比",
   "Studio": "创作",
   "Idle": "空闲生成",
-  "Face transfer": "换脸",
   "Gallery": "图库",
   "Compare": "对比",
   "Models": "模型",
-  "LoRA": "LoRA",
   "Style LoRA": "风格 LoRA",
   "Character LoRA": "角色 LoRA",
   "Human control": "人物控制",
@@ -695,12 +643,9 @@ const ZH_CN: Record<MessageKey, string> = {
   "Compare LoRA off, LoRA on without its trigger, and LoRA on with its trigger.":
     "对比不启用 LoRA、启用 LoRA 但不加触发词，以及启用 LoRA 并加入触发词。",
   "Comparison workflow": "选择对比方式",
-  "Compare two complete configurations": "用相同内容对比两套配置",
   "Compare one to N complete configurations": "用相同内容对比 1–N 套配置",
   "Find a LoRA's useful range": "找出 LoRA 合适的强度",
   "Choose a prompt template": "选择一组测试内容",
-  "A template is a reusable set of built-in prompts. Both configurations receive the same prompt and seed.":
-    "系统会用这组内置提示词生成图片；配置 A 和 B 使用相同的提示词和随机种子。",
   "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.":
     "系统会用这组内置提示词生成图片；所有配置使用相同的提示词和随机种子。",
   "People, clothing, mechanical objects, motion, and complex-scene retention.":
@@ -733,13 +678,9 @@ const ZH_CN: Record<MessageKey, string> = {
   "Base configuration": "保持不变的配置",
   "versus": "与",
   "Copy baseline": "复制配置 A",
-  "Change model, LoRA order, or strength in configuration B.":
-    "请让配置 B 与 A 有所不同：更改模型、LoRA 顺序或强度。",
   "Every configuration must use a unique model and LoRA stack.":
     "每套配置必须使用不同的模型或 LoRA 堆栈。",
   "Require one meaningful change": "每次只比较一个改动",
-  "Reject the plan if model, LoRA membership, order, or strength changes in more than one meaningful way.":
-    "如果模型、LoRA 增减、顺序或强度中有多个有效变化，则拒绝此计划。",
   "Require every alternative to differ from configuration A in exactly one meaningful way.":
     "要求每套备选配置相对配置 A 恰好只有一个有效变量发生变化。",
   "Strict attribution is on": "已确保结果只对应一个改动",
@@ -830,8 +771,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Profile": "对比规模",
   "Strengths": "强度",
   "Fixed variables": "保持不变的设置",
-  "Prompt, seed, size, steps, and sampling stay matched within every comparison pair.":
-    "每组对比的提示词、种子、尺寸、步数和采样设置保持一致。",
   "Prompt, seed, size, steps, and sampling stay matched within every configuration group.":
     "每组配置的提示词、种子、尺寸、步数和采样设置保持一致。",
   "Evaluation settings": "更多生成设置",
@@ -840,7 +779,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Workflow": "工作流",
   "Fast": "快速",
   "INT8 Turbo": "INT8 加速",
-  "Stable": "稳定",
   "Explore": "探索",
   "Sampling coverage": "采样设置范围",
   "Canonical profile": "只用默认设置",
@@ -866,11 +804,8 @@ const ZH_CN: Record<MessageKey, string> = {
   "LoRA stack": "LoRA 列表",
   "Add LoRA": "添加 LoRA",
   "Strength for {label}": "{label} 的强度",
-  "Same effective prompt and settings within every pair.":
-    "每组保持最终提示词和所有设置完全相同。",
   "Same effective prompt and settings within every configuration group.":
     "每组配置保持最终提示词和所有生成设置完全相同。",
-  "Queuing…": "正在提交…",
   "Queue comparison": "开始生成",
   "Comparison queued": "已提交，正在等待生成",
   "Generating comparison": "正在生成对比",
@@ -896,14 +831,11 @@ const ZH_CN: Record<MessageKey, string> = {
   "Delete after completion": "生成完成后才能删除",
   "Delete comparison": "删除对比",
   "Comparison name": "对比名称",
-  "The target model is no longer installed.": "目标模型已不在本机。",
   "One or more models are no longer installed.": "一个或多个模型已不在本机。",
   "One or more LoRAs are no longer installed.": "一个或多个 LoRA 已不在本机。",
   "Comparison renamed": "对比已重命名",
   "Comparison deleted": "对比已删除",
   "Review": "评审结果",
-  "Record decisions, defects, and notes, then save explicitly.":
-    "逐组选择较优结果、标记问题，填写总体建议后保存。",
   "Blind A/B": "盲测 A/B",
   "Blind review": "盲测",
   "Blind comparison": "盲测对比",
@@ -954,9 +886,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Queued": "排队中",
   "Complete": "已完成",
   "steps": "步",
-  "View prompt": "查看提示词",
-  "Fixed: effective prompt, seed, dimensions, steps and sampling":
-    "固定：最终提示词、种子、尺寸、步数和采样设置",
   "Open {label} result": "查看 {label} 图片",
   "Show {label} details": "查看 {label} 的生成信息",
   "Hide {label} details": "收起 {label} 的生成信息",
@@ -1015,14 +944,10 @@ const ZH_CN: Record<MessageKey, string> = {
     "实时更新不可用，已改为定时检查",
   "Polling": "定时更新",
   "Up {duration}": "服务已运行 {duration}",
-  "{count} done": "已完成 {count}",
-  "{count} pending": "待处理 {count}",
   "done": "已完成",
   "pending": "待处理",
   "Hide the job queue": "隐藏任务队列",
   "Show the job queue": "显示任务队列",
-  "Hide": "隐藏",
-  "Show": "显示",
   "{count} active jobs": "{count} 个活动任务",
   "Connecting": "正在连接",
   "Warming up": "正在预热",
@@ -1130,15 +1055,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Optional": "可选",
   "Required": "必填",
   "Remove {label}": "移除{label}",
-  "Prepared reference": "已处理的参考图",
-  "Preparing locally…": "正在本地处理…",
   "resized": "已调整尺寸",
-  "Stored on this machine": "存储在本机",
-  "Replace {label}": "替换{label}",
-  "Choose, paste, or drop": "选择、粘贴或拖放",
-  "Recent references": "最近使用的参考图",
-  "stored image": "已存储图像",
-  "Use recent reference {index}, {dimensions}": "使用最近参考图 {index}，{dimensions}",
   "Select": "请选择",
   "On": "开启",
   "Off": "关闭",
@@ -1178,11 +1095,9 @@ const ZH_CN: Record<MessageKey, string> = {
   "Could not load image preview": "无法加载图像预览",
   "Load original": "加载原图",
   "Delete image": "删除图像",
-  "Close (Esc)": "关闭（Esc）",
   "Close image detail": "关闭图片查看器",
   "Delete this image permanently?": "永久删除此图像？",
   "This removes the local file and cannot be undone.": "这将删除本地文件，且无法撤销。",
-  "Deleting…": "正在删除…",
   "Delete permanently": "永久删除",
   "Previous image": "上一张图像",
   "Next image": "下一张图像",
@@ -1203,10 +1118,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Applied": "已应用",
   "Not applied": "未应用",
   "Describe": "描述",
-  "Loading metadata": "正在加载元数据",
   "No embedded generation data": "没有嵌入的生成数据",
-  "The image is still available to view.": "仍可查看此图像。",
-  "Metadata unavailable": "元数据不可用",
   "Raw generation data": "原始生成数据",
   "Image deleted": "图像已删除",
   "Could not delete that image": "无法删除该图像",
@@ -1266,14 +1178,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Try a different prompt, filename, model, or image source.": "请尝试其他提示词、文件名、模型或图像来源。",
   "Generated and imported images will appear in this local gallery.": "生成和导入的图像会显示在此本地图库中。",
   "Clear filters": "清除筛选条件",
-  "Flag anatomical defects. Unflagged images are saved as clean.":
-    "逐张检查图像；发现明显人体结构缺陷时请标记，未标记图像会保存为“未发现缺陷”。",
-  "About labelling": "关于人体缺陷检查",
-  "Saving…": "正在保存…",
-  "Every image has been labelled. Generate more, or reload to revisit.":
-    "所有图像都已检查。可以生成更多图像，或加载另一批重新检查。",
-  "Unflag {path}": "移除 {path} 的人体缺陷标记",
-  "Flag {path}": "标记 {path} 中的人体缺陷",
   "Succeeded": "成功",
   "Unknown time": "未知时间",
   "Something went wrong. Please try again.": "出现问题，请重试。",
