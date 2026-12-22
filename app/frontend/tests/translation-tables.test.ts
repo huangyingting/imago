@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 
 // Every translation must serve a string the Studio renders: a literal in the
 // Studio source, or a label the service publishes (a string constant in the
-// backend, possibly capitalized the way `workflowLabel` turns IDs into labels).
+// backend or in the exported descriptors, possibly capitalized the way
+// `workflowLabel` turns IDs into labels).
 
 const SRC = resolve("frontend/src");
 const BACKEND = resolve("backend/imago");
@@ -106,6 +107,14 @@ const studioSource = files(SRC, [".ts", ".tsx"])
 const serviceStrings = new Set(
   files(BACKEND, [".py"]).flatMap((path) => pythonStrings(readFileSync(path, "utf8"))),
 );
+// Descriptors build some labels and hints from their presets; the exported
+// descriptor fixture holds them as the service publishes them.
+function addStrings(value: unknown): void {
+  if (typeof value === "string") serviceStrings.add(value);
+  else if (Array.isArray(value)) value.forEach(addStrings);
+  else if (value && typeof value === "object") Object.values(value).forEach(addStrings);
+}
+addStrings(JSON.parse(readFileSync(resolve("frontend/tests/fixtures/model-backends.json"), "utf8")));
 for (const value of [...serviceStrings]) {
   serviceStrings.add(value.charAt(0).toUpperCase() + value.slice(1));
 }
