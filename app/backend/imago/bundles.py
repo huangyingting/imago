@@ -49,13 +49,21 @@ REQUIRED_ROLES = {
     "moss_image_dmd": ("dit", "text_encoder", "tokenizer", "vae", "adapter"),
     "z_image": ("dit", "text_encoder", "tokenizer", "vae"),
     "qwen_image": ("dit", "text_encoder", "vae"),
+    "ideogram46": ("dit", "text_encoder", "vae"),
 }
 
 _HEADER_LIMIT = 64 * 1024 * 1024
-_STRIPPED_PREFIXES = ("model.diffusion_model.", "diffusion_model.")
+_STRIPPED_PREFIXES = ("model.diffusion_model.", "diffusion_model.", "transformer.")
 _KREA2_KEY = re.compile(r"^blocks\.\d+\.attn\.qknorm\.")
 _ZIMAGE_KEY = re.compile(r"^cap_embedder\.")
 _QWEN_IMAGE_KEY = re.compile(r"^txt_in\.text_norm\.")
+_IDEOGRAM46_KEYS = frozenset({
+    "input_proj.weight",
+    "ref_latent_proj.weight",
+    "llm_cond_proj.weight",
+    "embed_image_indicator.weight",
+    "reference_latent_indicator.weight",
+})
 
 
 @dataclass(frozen=True)
@@ -246,7 +254,55 @@ def _sniff_family(path: str, size: int, mtime_ns: int) -> str | None:
         name in keys for name in ("layers.0.proj.q.weight", "layers.0.proj.qkv.weight")
     ):
         return "moss_image"
+    if _IDEOGRAM46_KEYS <= keys:
+        return "ideogram46"
     return "z_image" if zimage else None
+
+
+def _read_dir_config(path: Path) -> dict[str, Any] | None:
+    for candidate in (path / "config.json", path / "transformer" / "config.json"):
+        if candidate.is_file():
+            try:
+                data = json.loads(candidate.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except (OSError, ValueError):
+                continue
+    return None
+
+
+def _dir_checkpoint_files(path: Path) -> tuple[str, tuple[str, ...]]:
+    """Return ``(relative_subpath, shard_filenames)`` for a directory DiT checkpoint."""
+    sub = ""
+    base = path
+    if (path / "transformer").is_dir():
+        sub = "/transformer"
+        base = path / "transformer"
+    for index_name in (
+        "diffusion_pytorch_model.safetensors.index.json",
+        "model.safetensors.index.json",
+    ):
+        index_path = base / index_name
+        if index_path.is_file():
+            try:
+                payload = json.loads(index_path.read_text(encoding="utf-8"))
+                weight_map = payload.get("weight_map")
+                if isinstance(weight_map, dict) and weight_map:
+                    seen: set[str] = set()
+                    files: list[str] = []
+                    for rel in weight_map.values():
+                        if isinstance(rel, str) and Path(rel).name == rel and rel not in seen:
+                            seen.add(rel)
+                            files.append(rel)
+                    if files:
+                        return sub, tuple(files)
+            except (OSError, ValueError):
+                pass
+    for single_name in ("diffusion_pytorch_model.safetensors", "model.safetensors"):
+        if (base / single_name).is_file():
+            return sub, (single_name,)
+    shards = sorted(p.name for p in base.glob("*.safetensors") if p.is_file())
+    return sub, tuple(shards)
 
 
 def checkpoint_family(model_root: str, name: str) -> str | None:
@@ -255,11 +311,16 @@ def checkpoint_family(model_root: str, name: str) -> str | None:
 
     path = Path(normalize_model_root(model_root)) / "diffusion_models" / name
     if path.is_dir():
-        try:
-            config = json.loads((path / "config.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return family_from_model_path(name)
-        return "moss_image" if isinstance(config, dict) and config.get("_class_name") == "MOSSImageTransformer" else family_from_model_path(name)
+        config = _read_dir_config(path)
+        if config is not None:
+            cls_name = config.get("_class_name")
+            if cls_name == "MOSSImageTransformer":
+                return "moss_image"
+            if cls_name in {"Ideogram46Transformer2DModel", "Ideogram4_6Transformer"} or (
+                config.get("emb_dim") == 4608 and config.get("ref_in_channels") == 512
+            ):
+                return "ideogram46"
+        return family_from_model_path(name)
     if path.suffix.lower() not in {".safetensors", ".sft"}:
         return family_from_model_path(name)
     try:
@@ -282,11 +343,28 @@ def _finetune_backends(family: str) -> tuple[str, ...]:
     return tuple(b for b in _family_backends(family) if descriptor_for(b).local_finetunes)
 
 
+def _default_local_components(backend_id: str) -> tuple[BundleComponent, ...]:
+    if backend_id == "ideogram46":
+        from .model_layout import DEFAULT_IDEOGRAM46_TEXT_ENCODER, DEFAULT_IDEOGRAM46_VAE
+
+        return (
+            BundleComponent("text_encoder", f"text_encoders/{DEFAULT_IDEOGRAM46_TEXT_ENCODER}"),
+            BundleComponent("vae", f"vae/{DEFAULT_IDEOGRAM46_VAE}"),
+        )
+    return ()
+
+
 def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     from .backends.registry import descriptor_for
 
     descriptor = descriptor_for(backend_id)
-    components = [BundleComponent("dit", f"diffusion_models/{name}")]
+    dit_path = Path(normalize_model_root(cfg.model_root)) / "diffusion_models" / name
+    if dit_path.is_dir():
+        sub, files = _dir_checkpoint_files(dit_path)
+        dit_component = BundleComponent("dit", f"diffusion_models/{name}{sub}", files=files)
+    else:
+        dit_component = BundleComponent("dit", f"diffusion_models/{name}")
+    components = [dit_component]
     requirements = {}
     if descriptor.local_finetune_assets == "configured":
         # An undeclared checkpoint makes no completeness promise: only the
@@ -303,11 +381,14 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
         ]
     else:
         # Finetunes of other families reuse the conditioning and VAE of the
-        # family's declared bundle; the checkpoint alone cannot render.
+        # family's declared bundle (or canonical shared defaults); the checkpoint
+        # alone cannot render.
         template = template_bundle(descriptor.backend_id)
         if template is not None:
             components += [c for c in template.components if c.role != "dit"]
             requirements = {**template.requirements, "base_bundle": template.bundle_id}
+        else:
+            components += list(_default_local_components(descriptor.backend_id))
     return ModelBundle(
         bundle_id=f"{LOCAL_BUNDLE_PREFIX}{name}",
         name=Path(name).stem,
@@ -320,6 +401,32 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
         requirements=requirements,
         declared=False,
     )
+
+
+def _local_checkpoint_dirs(model_root: Path) -> set[str]:
+    """Discover directory-based checkpoints under ``diffusion_models/<family>/<dir>``."""
+    diff_root = model_root / "diffusion_models"
+    found: set[str] = set()
+    if not diff_root.is_dir():
+        return found
+    try:
+        family_entries = list(diff_root.iterdir())
+    except OSError:
+        return found
+    for family_dir in family_entries:
+        if not family_dir.is_dir() or family_dir.name.startswith((".", "_")):
+            continue
+        try:
+            children = list(family_dir.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if not child.is_dir() or child.name.startswith((".", "_")):
+                continue
+            _, files = _dir_checkpoint_files(child)
+            if files:
+                found.add(f"{family_dir.name}/{child.name}")
+    return found
 
 
 def installed_bundles(
@@ -349,6 +456,7 @@ def installed_bundles(
         for name in available_models("diffusion_models", cfg.model_root, recursive=True)
         if len(name.split("/")) == 2 and not name.split("/")[0].startswith((".", "_"))
     }
+    names |= _local_checkpoint_dirs(model_root)
     for name in sorted(names, key=str.casefold):
         if name in declared_assets:
             continue
