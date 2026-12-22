@@ -1265,3 +1265,293 @@ def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
     assert torch.allclose(outputs["euler"], const_euler, atol=1e-3)
 
 
+def test_rubber_duck_fixes_quantized_dit_and_magic_prompt_json(tmp_path: Path):
+    from imago.models.ideogram46_magic_prompt import (
+        _normalize_t2i_caption,
+        extract_first_json_object,
+    )
+
+    # 1. Truncated outer JSON must return None rather than extracting nested dicts
+    assert extract_first_json_object('{"outer": {"inner": 1}') is None
+    assert extract_first_json_object('```json\n{"outer": {"inner": 1}\n```') is None
+    with pytest.raises(ValueError, match="high_level_description"):
+        _normalize_t2i_caption({"compositional_deconstruction": {"background": "sky"}})
+    with pytest.raises(ValueError, match="compositional_deconstruction"):
+        _normalize_t2i_caption({"high_level_description": "ok", "compositional_deconstruction": "bad"})
+
+    # 2. Wrapped input_proj without .weight must still work in project_conditioning/forward_step/forward
+    cfg = _tiny_config()
+    dit = Ideogram46Transformer(cfg).eval()
+    inner_proj = dit.input_proj
+
+    class _WrappedNoWeight(nn.Module):
+        def __init__(self, mod: nn.Module) -> None:
+            super().__init__()
+            self._mod = mod
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return self._mod(x)
+
+    dit.input_proj = _WrappedNoWeight(inner_proj)
+    feats = torch.randn(1, 4, cfg.llm_features_dim)
+    x_img = torch.randn(1, 16, cfg.in_channels)
+    llm_h, ref_h = dit.project_conditioning(feats, None)
+    assert ref_h is None
+    pos_ids = build_sequence_positions(4, [], 4, 4, device=torch.device("cpu"))
+    cos, sin = dit.rotary_emb(pos_ids)
+    step_out = dit.forward_step(x_img, llm_h, None, torch.tensor([0.5]), cos, sin)
+    assert step_out.shape == (1, 16, cfg.in_channels)
+
+    # 3. compute_schedule_steps with denoise=0 returns empty pairs
+    assert compute_schedule_steps(1024, 1024, 12, denoise=0.0) == ([], 1.0)
+
+
+def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_path: Path):
+    from safetensors.torch import save_file
+    from imago import cli
+    from imago.backends.configuration import RuntimeEnvironment
+    from imago.backends.ideogram46 import Ideogram46Backend, model_config, validate_settings
+    from imago.planning import resolve_execution_plan
+
+    _create_shared_pool(tmp_path)
+    save_file({"w": torch.zeros((4, 4), dtype=torch.bfloat16)}, str(tmp_path / "text_encoders" / DEFAULT_IDEOGRAM46_TEXT_ENCODER))
+    save_file({"w": torch.zeros((4, 4), dtype=torch.bfloat16)}, str(tmp_path / "vae" / DEFAULT_IDEOGRAM46_VAE))
+    dit_dir = tmp_path / "diffusion_models" / "ideogram46" / "ideogram-4.6-dev"
+    dit_dir.mkdir(parents=True, exist_ok=True)
+    (dit_dir / "config.json").write_text('{"emb_dim": 4608, "ref_in_channels": 512}', encoding="utf-8")
+    save_file({"w1": torch.zeros((8, 8), dtype=torch.bfloat16)}, str(dit_dir / "model-00001-of-00002.safetensors"))
+    save_file({"w2": torch.zeros((8, 8), dtype=torch.bfloat16)}, str(dit_dir / "model-00002-of-00002.safetensors"))
+
+    # 1. validate_settings rejects non-1.0 edit_strength when editing
+    bad_edit_cfg = workflow.WorkflowConfig(
+        model_root=str(tmp_path),
+        dit_model_name="ideogram46/ideogram-4.6-dev",
+        loras=[],
+        width=1024,
+        height=1024,
+        steps=12,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="logit_normal",
+        edit_source_image="src.png",
+        edit_strength=0.6,
+    )
+    with pytest.raises(ValueError, match="edit.strength=1"):
+        validate_settings(bad_edit_cfg)
+
+    # 2. Planning resolves Ideogram's real Qwen3-VL-8B & Flux2 VAE (not Krea defaults)
+    #    and model_config propagates fp8_backend / int8_backend
+    wf_cfg = workflow.WorkflowConfig(
+        model_root=str(tmp_path),
+        dit_model_name="ideogram46/ideogram-4.6-dev",
+        loras=[],
+        width=1024,
+        height=1024,
+        steps=12,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="logit_normal",
+        fp8_backend="native",
+        int8_backend="convrot",
+    )
+    plan = resolve_execution_plan(wf_cfg)
+    assert plan.render.foundation.text_encoder == DEFAULT_IDEOGRAM46_TEXT_ENCODER
+    assert plan.render.foundation.vae == DEFAULT_IDEOGRAM46_VAE
+    assert plan.render.foundation.decode_vae == DEFAULT_IDEOGRAM46_VAE
+    env = RuntimeEnvironment.from_config(wf_cfg)
+    models = model_config(env, plan)
+    assert models.fp8_backend == "native"
+    assert models.int8_backend == "convrot"
+
+    # 3. Sharded memory reservation normalizes DiT asset label to directory name
+    #    and does not discount unquantized turbo peak weights
+    cuda_env = RuntimeEnvironment(model_root=str(tmp_path), device="cuda")
+    res_std = Ideogram46Backend().memory_reservation(cuda_env, wf_cfg, plan)
+    assert res_std is not None
+    assert res_std.assets == (
+        ("dit", "ideogram-4.6-dev"),
+        ("text_encoder", DEFAULT_IDEOGRAM46_TEXT_ENCODER),
+        ("vae", DEFAULT_IDEOGRAM46_VAE),
+    )
+    turbo_cfg = workflow.WorkflowConfig(
+        model_root=str(tmp_path),
+        dit_model_name="ideogram46/ideogram-4.6-dev",
+        loras=[],
+        width=1024,
+        height=1024,
+        steps=12,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="logit_normal",
+        acceleration_mode="turbo",
+    )
+    res_turbo = Ideogram46Backend().memory_reservation(
+        cuda_env, turbo_cfg, resolve_execution_plan(turbo_cfg),
+    )
+    assert res_turbo is not None
+    assert res_turbo.weights_bytes == res_std.weights_bytes
+
+    # 4. expand_magic_prompt short-circuits structured caption even without LoRA
+    rt = Ideogram46Runtime(
+        Ideogram46Models(
+            dit=dit_dir,
+            text_encoder=tmp_path / "te.safetensors",
+            vae=tmp_path / "vae.safetensors",
+            magic_prompt_lora=None,
+            device="cpu",
+            dtype=torch.float32,
+        )
+    )
+    structured = '{"high_level_description":"A red barn"}'
+    assert rt.expand_magic_prompt(structured, width=1024, height=1024) == structured
+    assert rt.expand_magic_prompt("   ", width=1024, height=1024) == "   "
+
+    # 5. prepare_render: edit_use_source_size matches edit_canvas_dimensions (16-aligned)
+    #    and over-budget reference tokens fail BEFORE VAE encode
+    vae_encode_calls = 0
+
+    class _CountingVAE(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.dummy = nn.Parameter(torch.zeros(1))
+
+        def encode(self, x: torch.Tensor):
+            nonlocal vae_encode_calls
+            vae_encode_calls += 1
+            b, _, h, w = x.shape
+            mean = torch.zeros((b, 32, h // 8, w // 8), dtype=torch.float32)
+            return SimpleNamespace(latent_dist=SimpleNamespace(mode=lambda: mean))
+
+    class _SimpleTE:
+        def encode_ideogram46(self, prompt: str, *, add_generation_prompt: bool = True):
+            return torch.randn(1, 4, _tiny_config().llm_features_dim)
+
+    rt._vae = _CountingVAE()
+    rt._text_encoder = _SimpleTE()
+    denoise_plan = planning.DenoiseProgram(
+        "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (planning.DenoisePhase(0, 2),),
+        guidance=planning.GuidancePlan("none", 1.0),
+    )
+    fake_plan = SimpleNamespace(
+        render=SimpleNamespace(denoise=denoise_plan),
+        intent=SimpleNamespace(batch_size=1),
+    )
+    backend = Ideogram46Backend()
+
+    # Over-budget refs: 2 refs each at 4096x4096 -> 2 * 16384 = 32768 > MAX_REFERENCE_TOKENS
+    huge_ref = torch.zeros((1, 4096, 4096, 3), dtype=torch.float32)
+    with pytest.raises(ValueError, match="reference tokens"):
+        backend.prepare_render(
+            rt,
+            RenderRequest(
+                plan=fake_plan,
+                inputs=RenderInputs(edit_mode="instruction", vae_degrid=False),
+                prompt="edit",
+                width=1024,
+                height=1024,
+                references=(huge_ref, huge_ref),
+            ),
+            stage=lambda _n: nullcontext(),
+            say=lambda _m: None,
+        )
+    assert vae_encode_calls == 0
+
+    # Source-size 1000x500 -> planned edit_canvas_dimensions is (992, 496)
+    src_1000x500 = torch.full((1, 500, 1000, 3), 0.3, dtype=torch.float32)
+    session = backend.prepare_render(
+        rt,
+        RenderRequest(
+            plan=fake_plan,
+            inputs=RenderInputs(edit_mode="instruction", edit_use_source_size=True, vae_degrid=False),
+            prompt="edit",
+            width=992,
+            height=496,
+            references=(src_1000x500,),
+        ),
+        stage=lambda _n: nullcontext(),
+        say=lambda _m: None,
+    )
+    assert (session.width, session.height) == (992, 496)
+    assert session.snapback_source is not None
+    assert session.snapback_source.shape == (1, 496, 992, 3)
+
+    # 6. redraw: disabled / denoise=0 skip sampling; invalid sampler/scheduler/size raise
+    base_img = torch.full((1, 256, 256, 3), 0.4, dtype=torch.float32)
+    vae_before = vae_encode_calls
+    out_zero = backend.redraw(
+        rt,
+        RedrawRequest(
+            image=base_img,
+            conditioning=None,
+            negative=None,
+            upscale_model=None,
+            params=TiledRedrawParams(steps=2, denoise=0.0, upscale_by=1.0, scheduler="logit_normal"),
+            prompt="x",
+        ),
+    )
+    assert torch.equal(out_zero, base_img)
+    assert vae_encode_calls == vae_before
+
+    out_disabled = backend.redraw(
+        rt,
+        RedrawRequest(
+            image=base_img,
+            conditioning=None,
+            negative=None,
+            upscale_model=None,
+            params=TiledRedrawParams(steps=2, denoise=0.4, upscale_by=2.0, order="disabled"),
+            prompt="x",
+        ),
+    )
+    assert out_disabled.shape == (1, 512, 512, 3)
+    assert vae_encode_calls == vae_before
+
+    with pytest.raises(ValueError, match="scheduler"):
+        backend.redraw(
+            rt,
+            RedrawRequest(
+                image=base_img,
+                conditioning=None,
+                negative=None,
+                upscale_model=None,
+                params=TiledRedrawParams(steps=2, denoise=0.4, upscale_by=1.0, scheduler="simple"),
+                prompt="x",
+            ),
+        )
+    with pytest.raises(ValueError, match="samplers"):
+        backend.redraw(
+            rt,
+            RedrawRequest(
+                image=base_img,
+                conditioning=None,
+                negative=None,
+                upscale_model=None,
+                params=TiledRedrawParams(
+                    steps=2, denoise=0.4, upscale_by=1.0,
+                    sampler_name="dpmpp_2m", scheduler="logit_normal",
+                ),
+                prompt="x",
+            ),
+        )
+    with pytest.raises(ValueError, match="pixel area|at most"):
+        backend.redraw(
+            rt,
+            RedrawRequest(
+                image=torch.zeros((1, 2048, 2048, 3), dtype=torch.float32),
+                conditioning=None,
+                negative=None,
+                upscale_model=None,
+                params=TiledRedrawParams(
+                    steps=2, denoise=0.4, upscale_by=3.0, scheduler="logit_normal",
+                ),
+                prompt="x",
+            ),
+        )
+
+    # 7. CLI config parser accepts --tiled-redraw-scheduler logit_normal
+    parser = cli.build_config_parser()
+    parsed = parser.parse_args(["--tiled-redraw-scheduler", "logit_normal"])
+    assert parsed.tiled_redraw_scheduler == "logit_normal"
+
+
+

@@ -31,7 +31,6 @@ from ..models.ideogram46 import (
     DEFAULT_STD,
     MAX_REFERENCE_TOKENS,
     build_sequence_positions,
-    checkpoint_is_quantized,
     compute_schedule_steps,
     diff_snapback,
     load_ideogram46_transformer,
@@ -40,7 +39,10 @@ from ..models.ideogram46 import (
     resolve_dit_files,
     unpatch_and_denormalize_latent,
 )
-from ..models.ideogram46_magic_prompt import expand_magic_prompt as _expand_magic_prompt
+from ..models.ideogram46_magic_prompt import (
+    expand_magic_prompt as _expand_magic_prompt,
+    is_magic_prompt_caption,
+)
 from ..models.vae import (
     decode_tiled,
     decode_within_memory,
@@ -177,6 +179,10 @@ def validate_settings(cfg: Any) -> None:
     if getattr(cfg, "edit_mask_image", None) is not None:
         raise ValueError("Ideogram 4.6 does not support masked inpainting")
     edit_source = getattr(cfg, "edit_source_image", None)
+    if edit_source and float(getattr(cfg, "edit_strength", 1.0)) != 1.0:
+        raise ValueError(
+            "Ideogram 4.6 instruction editing requires edit.strength=1"
+        )
     extra_refs = tuple(getattr(cfg, "edit_reference_images", ()) or ())
     total_refs = (1 if edit_source else 0) + len(extra_refs)
     if total_refs > IDEOGRAM46_DESCRIPTOR.max_references["edit"]:
@@ -296,6 +302,8 @@ def model_config(
             for stat in (path.stat(),)
         ),
         acceleration_mode=foundation.acceleration_mode,
+        fp8_backend=foundation.fp8_backend,
+        int8_backend=foundation.int8_backend,
     )
 
 
@@ -355,6 +363,10 @@ class Ideogram46Runtime:
         seed: int = 0,
     ) -> str:
         """Expand ``prompt`` via the Ideogram 4.6 Magic Prompt LoRA (reversible hooks)."""
+        if not prompt or not prompt.strip():
+            return prompt
+        if is_magic_prompt_caption(prompt):
+            return prompt.strip()
         lora_path = self.models.magic_prompt_lora
         if lora_path is None or not lora_path.is_file():
             raise FileNotFoundError(
@@ -404,12 +416,12 @@ class Ideogram46Runtime:
         cached = self._prompt_cache.get(cache_key)
         if cached is not None:
             self._prompt_cache.move_to_end(cache_key)
-            return cached
+            return cached.to(device=self.models.device)
         encoder = self._ensure_text_encoder()
         features = encoder.encode_ideogram46(
             prompt, add_generation_prompt=add_gen,
         )
-        self._prompt_cache[cache_key] = features
+        self._prompt_cache[cache_key] = features.detach().cpu()
         if len(self._prompt_cache) > 16:
             self._prompt_cache.popitem(last=False)
         return features
@@ -418,11 +430,10 @@ class Ideogram46Runtime:
     def _encode_vae_raw(self, image_bhwc: Tensor) -> Tensor:
         vae = self._ensure_vae()
         vae_dtype = next(vae.parameters()).dtype
-        # BHWC [0, 1] -> BCHW [-1, 1]
+        # BHWC [0, 1] -> BCHW [-1, 1]; keep diffusers' own VAE tiling active for encoding.
         x = (image_bhwc[:, :, :, :3].permute(0, 3, 1, 2).float() * 2.0 - 1.0)
         x = x.to(device=self.models.device, dtype=vae_dtype)
-        with diffusers_tiling_suspended(vae):
-            encoded = vae.encode(x)
+        encoded = vae.encode(x)
         return encoded.latent_dist.mode().float()
 
     @torch.inference_mode()
@@ -591,6 +602,8 @@ class Ideogram46Runtime:
         sampler_name: str = "euler",
         degrid: bool = True,
     ) -> Tensor:
+        if float(denoise) <= 0.0:
+            return image_bhwc[:, :, :, :3].float().clamp(0.0, 1.0)
         _, h, w, _ = image_bhwc.shape
         init_lat = self.encode_output_latent(image_bhwc)
         sampled = self.sample_latent(
@@ -616,8 +629,15 @@ class Ideogram46Runtime:
         denoise: float = 0.35,
         seed: int = 0,
         sampler_name: str = "euler",
+        traversal: str = "linear",
         degrid: bool = True,
     ) -> Tensor:
+        if traversal not in {"linear", "checkerboard", "disabled"}:
+            raise ValueError(
+                f"Ideogram 4.6 unsupported redraw traversal {traversal!r}"
+            )
+        if traversal == "disabled" or float(denoise) <= 0.0:
+            return image_bhwc[:, :, :, :3].float().clamp(0.0, 1.0)
         llm_features = (
             conditioning
             if isinstance(conditioning, Tensor)
@@ -655,33 +675,38 @@ class Ideogram46Runtime:
         wsum = torch.zeros((image_bhwc.shape[0], target_h, target_w, 1), dtype=torch.float32)
         ramp_x = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, overlap_x)))
         ramp_y = 0.5 * (1.0 - torch.cos(torch.linspace(0.0, math.pi, overlap_y)))
-        tile_idx = 0
-        for yi, y in enumerate(ys):
-            for xi, x in enumerate(xs):
-                tile = image_bhwc[:, y : y + tile_h, x : x + tile_w, :]
-                out_tile = self._refine_single_frame(
-                    tile,
-                    llm_features,
-                    steps=steps,
-                    denoise=denoise,
-                    seed=(seed + tile_idx) % (1 << 64),
-                    sampler_name=sampler_name,
-                    degrid=degrid,
-                )
-                my = torch.ones(tile_h, dtype=torch.float32)
-                mx = torch.ones(tile_w, dtype=torch.float32)
-                if yi > 0:
-                    my[:overlap_y] = ramp_y
-                if yi < len(ys) - 1:
-                    my[-overlap_y:] = ramp_y.flip(0)
-                if xi > 0:
-                    mx[:overlap_x] = ramp_x
-                if xi < len(xs) - 1:
-                    mx[-overlap_x:] = ramp_x.flip(0)
-                mask = (my[:, None] * mx[None, :])[None, :, :, None]
-                acc[:, y : y + tile_h, x : x + tile_w, :] += out_tile * mask
-                wsum[:, y : y + tile_h, x : x + tile_w, :] += mask
-                tile_idx += 1
+        coords = [(yi, xi) for yi in range(len(ys)) for xi in range(len(xs))]
+        if traversal == "checkerboard":
+            coords = (
+                [c for c in coords if (c[0] + c[1]) % 2 == 0]
+                + [c for c in coords if (c[0] + c[1]) % 2 == 1]
+            )
+        for tile_idx, (yi, xi) in enumerate(coords):
+            y = ys[yi]
+            x = xs[xi]
+            tile = image_bhwc[:, y : y + tile_h, x : x + tile_w, :]
+            out_tile = self._refine_single_frame(
+                tile,
+                llm_features,
+                steps=steps,
+                denoise=denoise,
+                seed=(seed + tile_idx) % (1 << 64),
+                sampler_name=sampler_name,
+                degrid=degrid,
+            )
+            my = torch.ones(tile_h, dtype=torch.float32)
+            mx = torch.ones(tile_w, dtype=torch.float32)
+            if yi > 0:
+                my[:overlap_y] = ramp_y
+            if yi < len(ys) - 1:
+                my[-overlap_y:] = ramp_y.flip(0)
+            if xi > 0:
+                mx[:overlap_x] = ramp_x
+            if xi < len(xs) - 1:
+                mx[-overlap_x:] = ramp_x.flip(0)
+            mask = (my[:, None] * mx[None, :])[None, :, :, None]
+            acc[:, y : y + tile_h, x : x + tile_w, :] += out_tile * mask
+            wsum[:, y : y + tile_h, x : x + tile_w, :] += mask
         return (acc / wsum.clamp_min(1e-6)).clamp(0.0, 1.0)
 
     def component_bytes(self, role: str) -> int:
@@ -833,6 +858,13 @@ class Ideogram46Backend:
                 extra_per_pixel=128,
             ),
         )
+        edit_source = getattr(cfg, "edit_source_image", None)
+        extra_refs = tuple(getattr(cfg, "edit_reference_images", ()) or ())
+        num_refs = (1 if edit_source else 0) + len(extra_refs)
+        if num_refs > 0:
+            ref_res = int(getattr(cfg, "edit_resolution", None) or 1024)
+            ref_pixels = min(_MAX_PIXELS, ref_res * ref_res)
+            activations += max(512 * (1 << 20), ref_pixels * 256)
         dit_files = resolve_dit_files(models.dit)
         assets = tuple(("dit", shard) for shard in dit_files) + (
             ("text_encoder", models.text_encoder),
@@ -853,16 +885,19 @@ class Ideogram46Backend:
                 width,
                 height,
                 cfg.batch_size,
+                num_refs,
             ),
         )
-        if (
-            res is not None
-            and models.acceleration_mode == "turbo"
-            and not checkpoint_is_quantized(models.dit)
-        ):
-            dit_bytes = sum(shard.stat().st_size for shard in dit_files if shard.is_file())
-            saved = int(dit_bytes * 0.45)
-            res = replace(res, weights_bytes=max(GIB, res.weights_bytes - saved))
+        if res is not None:
+            # Normalize sharded DiT asset labels to match _register_runtime keys.
+            res = replace(
+                res,
+                assets=(
+                    ("dit", models.dit.name),
+                    ("text_encoder", models.text_encoder.name),
+                    ("vae", models.vae.name),
+                ),
+            )
         return res
 
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Ideogram46Runtime:
@@ -913,19 +948,39 @@ class Ideogram46Backend:
             )
             with stage("edit_source_encode"):
                 resolution = getattr(inputs, "edit_resolution", None)
-                for index, ref in enumerate(raw_refs):
-                    prepared = prepare_reference_image(ref, resolution=resolution)
-                    if index == 0 and getattr(inputs, "edit_use_source_size", False):
-                        height, width = int(prepared.shape[1]), int(prepared.shape[2])
-                    if index == 0 and len(raw_refs) == 1:
-                        snapback_source = prepared
+                prepared_refs = [
+                    prepare_reference_image(ref, resolution=resolution) for ref in raw_refs
+                ]
+                total_ref_tokens = sum(
+                    (int(ref.shape[1]) // 32) * (int(ref.shape[2]) // 32)
+                    for ref in prepared_refs
+                )
+                if total_ref_tokens > MAX_REFERENCE_TOKENS:
+                    raise ValueError(
+                        f"Ideogram 4.6 reference tokens ({total_ref_tokens}) exceed "
+                        f"limit of {MAX_REFERENCE_TOKENS} (~4096px² total). "
+                        "Reduce edit_resolution or the number of reference images."
+                    )
+                use_source_size = bool(getattr(inputs, "edit_use_source_size", False))
+                if use_source_size:
+                    width, height = edit_canvas_dimensions(
+                        int(raw_refs[0].shape[2]),
+                        int(raw_refs[0].shape[1]),
+                        resolution,
+                    )
+                if len(raw_refs) == 1:
+                    if prepared_refs[0].shape[1:3] == (height, width):
+                        snapback_source = prepared_refs[0]
+                    elif use_source_size:
+                        snapback_source = image_ops.resize_bhwc(
+                            raw_refs[0][:, :, :, :3], "lanczos", width, height,
+                        )
+                for prepared in prepared_refs:
                     tokens, grid = runtime.encode_reference_image(prepared, resolution=None)
                     ref_tokens_list.append(tokens)
                     ref_grids.append(grid)
 
         ref_tokens = torch.cat(ref_tokens_list, dim=0) if ref_tokens_list else None
-        if snapback_source is not None and snapback_source.shape[1:3] != (height, width):
-            snapback_source = None
 
         effective_prompt = request.prompt
         if inputs.magic_prompt:
@@ -965,9 +1020,23 @@ class Ideogram46Backend:
     def redraw(self, runtime: Ideogram46Runtime, request: RedrawRequest) -> Tensor:
         image = request.image
         params = request.params
+        if params.order not in {"linear", "checkerboard", "disabled"}:
+            raise ValueError(
+                f"Ideogram 4.6 unsupported redraw traversal {params.order!r}"
+            )
         _, src_h, src_w, _ = image.shape
-        target_w = _snap_dimension(src_w * float(params.upscale_by), 16)
-        target_h = _snap_dimension(src_h * float(params.upscale_by), 16)
+        target_w = max(_MIN_SIDE, int(round(src_w * float(params.upscale_by) / 16.0)) * 16)
+        target_h = max(_MIN_SIDE, int(round(src_h * float(params.upscale_by) / 16.0)) * 16)
+        if target_w > _MAX_SIDE or target_h > _MAX_SIDE:
+            raise ValueError(
+                f"Ideogram 4.6 redraw dimensions must be at most {_MAX_SIDE}px "
+                f"(got {target_w}x{target_h})"
+            )
+        if target_w * target_h > _MAX_PIXELS:
+            raise ValueError(
+                f"Ideogram 4.6 redraw pixel area must be at most {_MAX_PIXELS} "
+                f"(got {target_w}x{target_h})"
+            )
         prepared = image[:, :, :, :3]
         if target_w != src_w or target_h != src_h:
             if request.upscale_model is not None:
@@ -980,6 +1049,17 @@ class Ideogram46Backend:
                 )
             else:
                 prepared = image_ops.resize_bhwc(prepared, "lanczos", target_w, target_h)
+        if params.order == "disabled" or float(params.denoise) <= 0.0:
+            return prepared
+        if params.sampler_name not in IDEOGRAM46_DESCRIPTOR.samplers:
+            allowed = ", ".join(IDEOGRAM46_DESCRIPTOR.samplers)
+            raise ValueError(
+                f"Ideogram 4.6 redraw supports samplers ({allowed}) (got {params.sampler_name!r})"
+            )
+        if params.scheduler not in IDEOGRAM46_DESCRIPTOR.schedulers:
+            raise ValueError(
+                f"Ideogram 4.6 redraw requires scheduler 'logit_normal' (got {params.scheduler!r})"
+            )
         conditioning: str | Tensor = (
             request.prompt
             if request.prompt
@@ -994,6 +1074,7 @@ class Ideogram46Backend:
             denoise=params.denoise,
             seed=params.seed,
             sampler_name=params.sampler_name,
+            traversal=params.order,
             degrid=request.vae_degrid,
         )
 

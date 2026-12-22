@@ -844,8 +844,10 @@ def _add_tiled_redraw_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
                    default=d.tiled_redraw_sampler_name, choices=sorted(sampling.SAMPLERS),
                    help="upscale sampler; all native finalist samplers are supported")
     g.add_argument("--tiled-redraw-scheduler", default=d.tiled_redraw_scheduler,
-                   choices=sorted(sampling.SCHEDULERS),
-                   help="upscale scheduler: beta, normal, sgm_uniform, or simple")
+                   choices=sorted(
+                       {name for backend in registered_descriptors() for name in backend.schedulers}
+                   ),
+                   help="upscale scheduler: beta, normal, sgm_uniform, simple, moss, or logit_normal")
     g.add_argument("--tiled-redraw-denoise", type=float, default=d.tiled_redraw_denoise,
                    help="tile denoise strength from 0 to 1; higher values alter more detail")
     g.add_argument(
@@ -1260,7 +1262,9 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         args.tiled_redraw_sampler_name, sampling.SAMPLERS, "tiled-redraw-sampler"
     )
     tiled_redraw_scheduler = _require_choice(
-        args.tiled_redraw_scheduler, sampling.SCHEDULERS, "tiled-redraw-scheduler"
+        args.tiled_redraw_scheduler,
+        {name for backend in registered_descriptors() for name in backend.schedulers},
+        "tiled-redraw-scheduler",
     )
     color_method = _require_choice(
         args.color_match_method, color_match.METHODS, "color-match-method"
