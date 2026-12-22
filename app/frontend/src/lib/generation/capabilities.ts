@@ -144,6 +144,7 @@ export const SCHEDULERS: readonly Scheduler[] = [
   "sgm_uniform",
   "simple",
   "moss",
+  "logit_normal",
 ];
 export const OUTPUT_FORMATS: readonly OutputFormat[] = [
   "png",

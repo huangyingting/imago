@@ -150,21 +150,27 @@ def prepare_magic_prompt_reference(image: Tensor) -> Tensor:
 
 
 def extract_first_json_object(text: str) -> dict[str, Any] | None:
-    """Extract the first balanced JSON object from model output text."""
-    decoder = json.JSONDecoder()
-    pos = 0
-    while True:
-        start = text.find("{", pos)
-        if start < 0:
-            return None
-        try:
-            obj, _ = decoder.raw_decode(text, start)
-        except json.JSONDecodeError:
-            pos = start + 1
-            continue
-        if isinstance(obj, dict):
-            return obj
-        pos = start + 1
+    """Extract the top-level JSON object from model output text.
+
+    Decodes strictly from the first outermost ``{`` so a truncated outer JSON
+    object is rejected instead of silently returning an arbitrary nested dict.
+    """
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        lines = stripped.splitlines()
+        if lines:
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        stripped = "\n".join(lines).strip()
+    start = stripped.find("{")
+    if start < 0:
+        return None
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(stripped, start)
+    except json.JSONDecodeError:
+        return None
+    return obj if isinstance(obj, dict) else None
 
 
 _BRIEF_REQUIRED_KEYS: tuple[str, ...] = (
@@ -202,9 +208,18 @@ def is_magic_prompt_caption(prompt: str) -> bool:
 
 
 def _normalize_t2i_caption(caption: dict[str, Any]) -> dict[str, Any]:
+    hld = caption.get("high_level_description")
+    if not isinstance(hld, str) or not hld.strip():
+        raise ValueError(
+            "Magic Prompt T2I caption response is missing non-empty 'high_level_description'"
+        )
     cleaned = dict(caption)
     cleaned.pop("aspect_ratio", None)
     composition = cleaned.get("compositional_deconstruction")
+    if composition is not None and not isinstance(composition, dict):
+        raise ValueError(
+            "Magic Prompt T2I caption 'compositional_deconstruction' must be a JSON object"
+        )
     if isinstance(composition, dict) and isinstance(composition.get("elements"), list):
         composition = dict(composition)
         normalized_elements = []
