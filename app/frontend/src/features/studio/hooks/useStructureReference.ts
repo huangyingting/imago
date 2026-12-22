@@ -101,7 +101,7 @@ export function useStructureReference({
       );
       setField(
         "structureControlMode",
-        capability.default_mode ?? "fast",
+        capability.default_mode ?? capability.modes[0]?.id ?? "",
       );
       setField("visualRelayMode", "off");
       setTouched((current) => {

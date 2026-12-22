@@ -120,6 +120,19 @@ it("hydrates separate MOSS two-pass defaults and recipes without clamping custom
   });
 });
 
+it("restores any relay mode a model publishes and turns a missing one off", () => {
+  const params = { ...DEFAULTS.params, visual_relay_mode: "balanced" };
+  expect(formFromDefaults(INITIAL_GENERATION_FORM, { ...DEFAULTS, params }))
+    .toMatchObject({ visualRelayMode: "balanced" });
+  const recipe: Recipe = {
+    id: "no-relay", name: "No relay", description: "",
+    params: { ...DEFAULTS.params, visual_relay_mode: "" },
+    output: { subdir: "" }, created_at: "", updated_at: "",
+  };
+  expect(formFromRecipe(INITIAL_GENERATION_FORM, recipe))
+    .toMatchObject({ visualRelayMode: "off" });
+});
+
 function view(
   remix: PendingGenerationRemix | null = null,
   onRemixHandled: (token: number) => void = () => {},

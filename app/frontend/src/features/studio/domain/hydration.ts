@@ -1,6 +1,7 @@
 import {
   clampSteps,
   compatibleDecodeVae,
+  compatibleVisualRelayMode,
   generationFormFromEnhancement,
   type GenerationFormValues,
 } from "../../../lib/generation";
@@ -10,13 +11,8 @@ import type {
   GenerationDefaults,
   ModelBackend,
   Recipe,
-  VisualRelayMode,
   VisualRelayPresetOption,
 } from "../../../types/api";
-
-function normalizeVisualRelayMode(value: unknown): VisualRelayMode {
-  return value === "fast" || value === "fidelity" ? value : "off";
-}
 
 export function matchingVisualRelayPreset(
   prefix: string,
@@ -86,7 +82,8 @@ function formFromSettings(
     tonalBalance: params.tonal_balance ?? false,
     promptStyle: params.prompt_style ?? "off",
     promptPrefix: params.prompt_prefix ?? "",
-    visualRelayMode: normalizeVisualRelayMode(params.visual_relay_mode),
+    visualRelayMode: compatibleVisualRelayMode(params.visual_relay_mode) ??
+      "off",
     visualRelaySourcePreset: matchingVisualRelayPreset(
       sourcePrefix,
       presets?.source,
