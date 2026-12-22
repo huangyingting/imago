@@ -936,6 +936,81 @@ def _load_into(
     return model
 
 
+def load_quantized_into(
+    model: torch.nn.Module,
+    checkpoint: Any,
+    *,
+    device: str | torch.device,
+    dtype: torch.dtype,
+    fp8_backend: str,
+    int8_backend: str,
+    reserve_conversion: bool = False,
+) -> torch.nn.Module:
+    """Assign a parsed (``parse_quantized_checkpoint``) checkpoint to a
+    meta-device model with the INT8 or FP8 backend it selects: ``convert``
+    dequantizes to ``dtype``; a kernel backend keeps the quantized weights and
+    leaves a load plan for :func:`finalize_dit_quantization`.
+    ``reserve_conversion`` makes an ``auto`` choice convert only when the
+    dequantized weights can reserve their device memory."""
+    from .int8 import dequantize_int8_convrot, resolve_int8_backend
+    from .marlin import dequantize_fp8_weight
+    from .quantization import FLOAT8_DTYPES, try_reserve_conversion
+
+    state = checkpoint.state
+    if checkpoint.kind == "int8":
+        backend = resolve_int8_backend(int8_backend, device, dtype)
+        reservation = (
+            try_reserve_conversion(device, checkpoint.converted_nbytes(dtype))
+            if reserve_conversion and backend == "convert" and int8_backend == "auto"
+            else None
+        )
+        try:
+            if backend == "convert":
+                state = {
+                    key: dequantize_int8_convrot(value, checkpoint.int8_specs[key], dtype, device)
+                    if key in checkpoint.int8_specs else value
+                    for key, value in state.items()
+                }
+            _load_into(model, state, dtype, device, preserve_int8=backend == "kernel")
+        finally:
+            if reservation is not None:
+                reservation.release()
+        if backend == "kernel":
+            model._int8_load_plan = Int8LoadPlan(backend, dtype, checkpoint.int8_specs)
+        return model
+
+    uses_float8 = checkpoint.kind == "fp8"
+    converted_bytes = checkpoint.converted_nbytes(dtype)
+    reservation = None
+    if reserve_conversion and uses_float8 and fp8_backend == "auto":
+        native_auto = _resolve_weight_only_fp8_backend(
+            fp8_backend, device, dtype, converted_bytes, available_bytes=0,
+        ) == "native"
+        reservation = None if native_auto else try_reserve_conversion(device, converted_bytes)
+    try:
+        backend = (
+            "convert" if reservation is not None
+            else _resolve_weight_only_fp8_backend(
+                fp8_backend, device, dtype, converted_bytes,
+                available_bytes=0 if reserve_conversion and fp8_backend == "auto" else None,
+            )
+            if uses_float8 else "convert"
+        )
+        if backend == "convert":
+            state = {
+                key: dequantize_fp8_weight(value, checkpoint.fp8_scales.get(key), dtype)
+                if value.dtype in FLOAT8_DTYPES else value
+                for key, value in state.items()
+            }
+        _load_into(model, state, dtype, device, preserve_float8=backend in {"native", "marlin"})
+    finally:
+        if reservation is not None:
+            reservation.release()
+    if backend in {"native", "marlin"}:
+        model._fp8_load_plan = FP8LoadPlan(backend, dtype, checkpoint.fp8_scales, checkpoint.scaled_fp8)
+    return model
+
+
 def finalize_dit_quantization(model: torch.nn.Module, *, label: str) -> None:
     int8_plan = getattr(model, "_int8_load_plan", None)
     if int8_plan is not None:
