@@ -2493,7 +2493,7 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
             ("fast", True, [config.dit_model_name]),
             ("fidelity", False, []),
         ]
-        assert [item["id"] for item in capability["types"]] == ["depth"]
+        assert "types" not in capability and "default_type" not in capability
         assert [
             (
                 mode["id"],
@@ -3709,9 +3709,16 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         ("fast", False, []),
         ("fidelity", False, []),
     ]
-    assert [item["id"] for item in options["structure_control"]["types"]] == [
-        "depth"
-    ]
+    assert "types" not in options["structure_control"]
+    from imago import prompt_styles, visual_relay
+    assert options["limits"] == {
+        "max_prompt_length": jobs_module.MAX_PROMPT_CHARS,
+        "max_prompt_prefix_length": prompt_styles.MAX_PROMPT_PREFIX_LENGTH,
+        "max_steps": jobs_module.MAX_JOB_STEPS,
+        "max_loras": jobs_module.MAX_JOB_LORAS,
+        "max_lora_strength": jobs_module.MAX_JOB_LORA_STRENGTH,
+        "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
+    }
     relay_modes = options["visual_relay_modes"]
     assert [mode["id"] for mode in relay_modes] == [
         "off",

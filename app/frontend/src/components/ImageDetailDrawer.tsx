@@ -135,8 +135,7 @@ export function describeNegativeUse(
     base && isRecord(base.negative_guidance) ? base.negative_guidance : null;
   const cfg = numberValue(base?.cfg);
   const strength = numberValue(guidance?.strength) ?? 0;
-  const steps =
-    numberValue(guidance?.effective_steps) ?? numberValue(guidance?.steps) ?? 0;
+  const steps = numberValue(guidance?.effective_steps) ?? 0;
 
   if (guidance?.enabled === true && strength > 0 && steps > 0) {
     return {

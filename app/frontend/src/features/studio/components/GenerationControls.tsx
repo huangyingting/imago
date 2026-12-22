@@ -80,6 +80,7 @@ export function GenerationControls({
       ? c("Style Reference fixes steps and CFG; other sampling controls remain available.")
       : c("Fewer steps render sooner; more steps sharpen detail.");
 
+  const vaeDegridHint = c("Removes the faint 2px Nyquist lattice some VAE decoders leave before upscaling, without softening real detail.");
   const accelerationMode = values.accelerationMode ?? "standard";
   const accelerationModeError = errorFor("accelerationMode");
   const accelerationModeHint = c(
@@ -211,7 +212,7 @@ export function GenerationControls({
         <div className="generation-settings__steps">
           <input
             id="steps" className="slider" type="range"
-            min={sampling.minimum} max={sampling.maximum} step={1}
+            min={sampling.minimum} max={sampling.maximum ?? options?.limits.max_steps} step={1}
             disabled={samplingLocked || styleReferenceEnabled}
             value={steps}
             onChange={(event) => onFieldChange("steps", event.target.value)}
@@ -334,7 +335,7 @@ export function GenerationControls({
           label={c("VAE degrid")}
           inline
           error={errorFor("vaeDegrid")}
-          hint={c("Removes the faint 2px Nyquist lattice some VAE decoders leave before upscaling, without softening real detail.")}
+          hint={vaeDegridHint}
         >
           <label className="field__switch" htmlFor="vae-degrid">
             <input
@@ -346,7 +347,7 @@ export function GenerationControls({
               aria-describedby={description(
                 "vae-degrid",
                 errorFor("vaeDegrid"),
-                c("Removes the faint 2px Nyquist lattice produced by Qwen/Wan VAEs before upscaling without softening real detail."),
+                vaeDegridHint,
               )}
             />
             <span>{c(values.vaeDegrid ? "On" : "Off")}</span>

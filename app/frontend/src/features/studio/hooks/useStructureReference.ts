@@ -96,10 +96,6 @@ export function useStructureReference({
       }
       lastVisualGuidanceSourceRef.current = "reference";
       setField(
-        "structureControlType",
-        capability.default_type,
-      );
-      setField(
         "structureControlMode",
         capability.default_mode ?? capability.modes[0]?.id ?? "",
       );

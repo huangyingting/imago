@@ -8,9 +8,6 @@ import {
   generationRemixFromJob,
   generationRemixFromMetadata,
   INITIAL_GENERATION_FORM,
-  MAX_LORAS,
-  MAX_LORA_STRENGTH,
-  MAX_PROMPT_LENGTH,
   MAX_UINT64,
   compatibleDecodeVae,
   jobResubmission,
@@ -20,13 +17,21 @@ import {
   validateGenerationSettings,
 } from "../src/lib/generation";
 import {
+  COMPOSER_LIMITS,
   DEFAULT_ENHANCEMENT_FORM,
+  IDEOGRAM_MODEL,
   KREA2_MODEL,
   MOSS_DMD_MODEL,
   MOSS_MODEL,
   QWEN_MODEL,
   backendFor,
 } from "./backendFixtures";
+
+const {
+  max_loras: MAX_LORAS,
+  max_lora_strength: MAX_LORA_STRENGTH,
+  max_prompt_length: MAX_PROMPT_LENGTH,
+} = COMPOSER_LIMITS;
 
 const COMPLETE_FORM = {
   ...INITIAL_GENERATION_FORM,
@@ -131,7 +136,7 @@ describe("MOSS generation settings", () => {
       fixedSteps: dmdBackend.composer.fixed_steps, distilled: true, fixedCfg: 1,
     });
     expect(stepPolicy(undefined)).toMatchObject({
-      fixedSteps: null, minimum: 1, maximum: 100, defaultSteps: null, fixedCfg: null,
+      fixedSteps: null, minimum: 1, maximum: null, defaultSteps: null, fixedCfg: null,
     });
   });
 
@@ -146,7 +151,7 @@ describe("MOSS generation settings", () => {
 
   it("carries LoRAs only between models that take them and share a LoRA family", () => {
     const krea = backendFor(KREA2_MODEL);
-    expect(lorasCarryOver(moss, backendFor("moss_image/moss-moody-mix__v7.2-fp8.safetensors"))).toBe(true);
+    expect(lorasCarryOver(moss, backendFor("moss_image/moss-local-finetune__bf16.safetensors"))).toBe(true);
     expect(lorasCarryOver(krea, moss)).toBe(false);
     expect(lorasCarryOver(moss, dmdBackend)).toBe(false);
     expect(lorasCarryOver(undefined, moss)).toBe(false);
@@ -428,21 +433,21 @@ describe("validateGenerationForm", () => {
         ...COMPLETE_FORM,
         prompt: "A quiet street",
         loras,
-      });
+      }, "en-US", { limits: COMPOSER_LIMITS });
       expect(result.errors).toEqual({});
       expect(result.payload?.params?.loras).toEqual(loras);
     },
   );
 
-  it.each([-10.01, 10.01, NaN, Infinity, -Infinity])(
+  it.each([-MAX_LORA_STRENGTH - 0.01, MAX_LORA_STRENGTH + 0.01, NaN, Infinity, -Infinity])(
     "rejects an invalid LoRA strength of %s",
     (strength) => {
       const result = validateGenerationForm({
         ...COMPLETE_FORM,
         prompt: "A quiet street",
         loras: [{ name: "grain.safetensors", strength, triggers: [] }],
-      });
-      expect(result.errors.loras).toContain("between -10 and 10");
+      }, "en-US", { limits: COMPOSER_LIMITS });
+      expect(result.errors.loras).toContain(`between -${MAX_LORA_STRENGTH} and ${MAX_LORA_STRENGTH}`);
       expect(result.payload).toBeNull();
     },
   );
@@ -515,7 +520,7 @@ describe("validateGenerationForm", () => {
     expect(contradictory.payload).toBeNull();
   });
 
-  it("accepts 16 LoRAs and rejects a seventeenth", () => {
+  it("accepts the published LoRA stack size and rejects one more", () => {
     const stack = Array.from({ length: MAX_LORAS }, (_, index) => ({
       name: `${index}.safetensors`,
       strength: 1,
@@ -525,7 +530,7 @@ describe("validateGenerationForm", () => {
       ...COMPLETE_FORM,
       prompt: "A quiet street",
       loras: stack,
-    });
+    }, "en-US", { limits: COMPOSER_LIMITS });
     const rejected = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "A quiet street",
@@ -533,11 +538,11 @@ describe("validateGenerationForm", () => {
         ...stack,
         { name: `${MAX_LORAS}.safetensors`, strength: 1, triggers: [] },
       ],
-    });
+    }, "en-US", { limits: COMPOSER_LIMITS });
 
     expect(accepted.errors).toEqual({});
-    expect(accepted.payload?.params?.loras).toHaveLength(16);
-    expect(rejected.errors.loras).toBe("Use at most 16 LoRAs.");
+    expect(accepted.payload?.params?.loras).toHaveLength(MAX_LORAS);
+    expect(rejected.errors.loras).toBe(`Use at most ${MAX_LORAS} LoRAs.`);
     expect(rejected.payload).toBeNull();
   });
 
@@ -617,19 +622,28 @@ describe("validateGenerationForm", () => {
     },
   );
 
-  it("rejects Visual Relay canvases above the runtime pixel limit", () => {
-    const result = validateGenerationForm({
+  it("rejects canvases above the selected model's visual relay pixel budget", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const budget = krea.resolution.task_max_pixels.visual_relay;
+    const height = 2048;
+    const width = Math.ceil((budget + 1) / height / krea.resolution.multiple) * krea.resolution.multiple;
+    const form = {
       ...COMPLETE_FORM,
+      model: KREA2_MODEL,
       prompt: "A quiet street",
-      width: "4096",
-      height: "4096",
-      visualRelayMode: "fast",
-    });
+      width: String(width),
+      height: String(height),
+    };
+    const result = validateGenerationForm(
+      { ...form, visualRelayMode: "fast" }, "en-US", { backend: krea },
+    );
 
     expect(result.errors.dimensions).toBe(
-      "Visual Relay target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.",
+      `Visual Relay target must not exceed ${budget.toLocaleString("en-US")} pixels; use SeedVR2 for larger output.`,
     );
     expect(result.payload).toBeNull();
+    // A direct render takes the model's full canvas.
+    expect(validateGenerationForm(form, "en-US", { backend: krea }).errors.dimensions).toBeUndefined();
   });
 
   it("submits an uploaded depth reference as per-job control", () => {
@@ -685,6 +699,10 @@ describe("validateGenerationForm", () => {
     expect(undeclared.errors.structureControl).toBe("Choose a structure control mode this model offers.");
   });
 
+  const kreaStructure = backendFor(KREA2_MODEL).reference_modes!
+    .find((mode) => mode.task === "structure_control")!;
+  const [minStructure, maxStructure] = kreaStructure.strength!;
+
   it.each([
     [
       { structureControlAvailable: false },
@@ -692,9 +710,9 @@ describe("validateGenerationForm", () => {
       "Structure control is unavailable on this worker.",
     ],
     [
-      { structureControlAvailable: true },
+      { structureControlAvailable: true, backend: backendFor(KREA2_MODEL) },
       "structureControlStrength",
-      "Structure strength must be between 0.01 and 2.",
+      `Structure strength must be between ${minStructure} and ${maxStructure}.`,
     ],
   ] as const)(
     "rejects unusable structure control",
@@ -703,7 +721,8 @@ describe("validateGenerationForm", () => {
         {
           ...COMPLETE_FORM,
           prompt: "A paper city",
-          structureControlStrength: "3",
+          structureControlMode: kreaStructure.variants[0],
+          structureControlStrength: String(maxStructure + 1),
         },
         "en-US",
         {
@@ -920,17 +939,18 @@ describe("validateGenerationForm", () => {
   });
 
   it("rejects oversized visual relay instructions", () => {
+    const limit = COMPOSER_LIMITS.max_visual_relay_prefix_length;
     const result = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "A relay scene",
       visualRelayMode: "fast",
       visualRelayTargetPreset: "custom",
-      visualRelayTargetPrefix: "x".repeat(4097),
-    });
+      visualRelayTargetPrefix: "x".repeat(limit + 1),
+    }, "en-US", { limits: COMPOSER_LIMITS });
 
     expect(result.payload).toBeNull();
-    expect(result.errors.visualRelayTargetPrefix).toMatch(
-      /at most 4,096 characters/,
+    expect(result.errors.visualRelayTargetPrefix).toBe(
+      `Visual Relay target instructions must be at most ${limit.toLocaleString("en-US")} characters.`,
     );
   });
 
@@ -944,24 +964,59 @@ describe("validateGenerationForm", () => {
 
     expect(unpaired.errors.dimensions).toMatch(/framing/i);
 
+    const krea = backendFor(KREA2_MODEL);
+    const { multiple, max_dimension: maxDimension } = krea.resolution;
     const unaligned = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
-      width: "1025",
+      width: String(1024 + 1),
       height: "1024",
-    });
-    expect(unaligned.errors.dimensions).toMatch(/multiples of 8/i);
+    }, "en-US", { backend: krea });
+    expect(unaligned.errors.dimensions).toBe(
+      `${krea.display_name} dimensions must be multiples of ${multiple}.`,
+    );
 
     const oversized = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
-      width: "4096",
-      height: "4104",
-      steps: "101",
-    }, "en-US", { backend: backendFor(KREA2_MODEL) });
-    expect(oversized.errors.dimensions).toMatch(/cannot exceed 4,096 px/i);
+      width: String(maxDimension),
+      height: String(maxDimension + multiple),
+      steps: String(krea.composer.steps_max + 1),
+    }, "en-US", { backend: krea });
+    expect(oversized.errors.dimensions).toBe(
+      `${krea.display_name} dimensions cannot exceed ${maxDimension.toLocaleString("en-US")} px.`,
+    );
     // Krea 2's published composer range.
-    expect(oversized.errors.steps).toMatch(/between 6 and 12/i);
+    expect(oversized.errors.steps).toBe(
+      `Steps must be between ${krea.composer.steps_min} and ${krea.composer.steps_max}.`,
+    );
+  });
+
+  it("holds each model to its own published canvas", () => {
+    const ideogram = backendFor(IDEOGRAM_MODEL);
+    const krea = backendFor(KREA2_MODEL);
+    const { max_dimension: longest, max_pixels: pixels, max_aspect: aspect } = ideogram.resolution;
+    // Ideogram renders past the other models' longest side.
+    expect(longest).toBeGreaterThan(krea.resolution.max_dimension);
+    const wide = { ...COMPLETE_FORM, prompt: "test", width: String(longest), height: String(pixels / longest) };
+    expect(validateGenerationForm({ ...wide, model: IDEOGRAM_MODEL }, "en-US", { backend: ideogram }).errors.dimensions)
+      .toBeUndefined();
+    expect(validateGenerationForm({ ...wide, model: KREA2_MODEL }, "en-US", { backend: krea }).errors.dimensions)
+      .toBe(`${krea.display_name} dimensions cannot exceed ${krea.resolution.max_dimension.toLocaleString("en-US")} px.`);
+
+    const small = ideogram.resolution.min_dimension - ideogram.resolution.multiple;
+    expect(validateGenerationForm(
+      { ...COMPLETE_FORM, prompt: "test", model: IDEOGRAM_MODEL, width: String(small), height: String(small) },
+      "en-US", { backend: ideogram },
+    ).errors.dimensions).toBe(
+      `${ideogram.display_name} dimensions must be at least ${ideogram.resolution.min_dimension} px.`,
+    );
+    const narrow = ideogram.resolution.min_dimension;
+    const tall = Math.ceil((narrow * aspect! + 1) / ideogram.resolution.multiple) * ideogram.resolution.multiple;
+    expect(validateGenerationForm(
+      { ...COMPLETE_FORM, prompt: "test", model: IDEOGRAM_MODEL, width: String(narrow), height: String(tall) },
+      "en-US", { backend: ideogram },
+    ).errors.dimensions).toBe(`${ideogram.display_name} aspect ratio must be at most ${aspect}:1.`);
   });
 
   it("rejects enhancement stages whose prerequisites are disabled", () => {
@@ -1493,20 +1548,20 @@ describe("generationRemixFromMetadata", () => {
     ).toEqual({});
   });
 
-  it("omits invalid metadata values instead of creating an invalid form", () => {
+  it("omits malformed metadata values instead of creating an invalid form", () => {
     const remix = generationRemixFromMetadata(
       {
         prompt: { positive: "safe prompt", user: "safe prompt" },
         models: { diffusion: "../private/model.safetensors" },
         base: {
-          width: 1025,
-          height: 1024,
-          steps: 101,
+          width: 1024.5,
+          height: 0,
+          steps: -1,
           seed: "18446744073709551616",
           cfg: 0,
           sampler: "../escape",
           scheduler: 7,
-          negative_guidance: { strength: 4, steps: 200 },
+          negative_guidance: { strength: 4, steps: 0 },
         },
       },
       "unsupported.jpg",
@@ -1527,6 +1582,25 @@ describe("generationRemixFromMetadata", () => {
       promptPrefix: "",
       visualRelayMode: "off",
     });
+  });
+
+  it("restores out-of-range metadata for the selected model's validation to report", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const steps = krea.composer.steps_max + 1;
+    const remix = generationRemixFromMetadata(
+      {
+        prompt: { positive: "safe prompt", user: "safe prompt" },
+        base: { width: 1025, height: 1024, steps },
+      },
+      "other-model.jpg",
+    );
+    expect(remix?.values).toMatchObject({ width: "1025", height: "1024", steps: String(steps) });
+
+    const result = validateGenerationForm(
+      { ...COMPLETE_FORM, ...remix!.values, model: KREA2_MODEL }, "en-US", { backend: krea },
+    );
+    expect(result.errors.dimensions).toBe(`${krea.display_name} dimensions must be multiples of ${krea.resolution.multiple}.`);
+    expect(result.errors.steps).toBe(`Steps must be between ${krea.composer.steps_min} and ${krea.composer.steps_max}.`);
   });
 
   it("does not offer remixing when no usable positive prompt exists", () => {
@@ -1885,7 +1959,7 @@ describe("validateGenerationSettings", () => {
     const result = validateGenerationSettings({
       ...COMPLETE_FORM,
       prompt: "x".repeat(MAX_PROMPT_LENGTH + 1),
-    });
+    }, "en-US", undefined, COMPOSER_LIMITS);
 
     expect(result.errors.prompt).toBeUndefined();
     expect(result.settings).not.toBeNull();

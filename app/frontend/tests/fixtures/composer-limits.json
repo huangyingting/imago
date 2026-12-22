@@ -1,0 +1,8 @@
+{
+  "max_lora_strength": 10.0,
+  "max_loras": 16,
+  "max_prompt_length": 32768,
+  "max_prompt_prefix_length": 2048,
+  "max_steps": 100,
+  "max_visual_relay_prefix_length": 4096
+}

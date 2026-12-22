@@ -4,10 +4,6 @@ import { AppShell } from "../src/components/AppShell";
 import type { Locale } from "../src/i18n";
 import { api } from "../src/lib/api";
 import {
-  DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
-  DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
-  MAX_LORA_STRENGTH,
-  MAX_PROMPT_LENGTH,
   type GenerationDraft,
   INITIAL_OPTIONAL_STAGES,
 } from "../src/lib/generation";
@@ -20,6 +16,7 @@ import type {
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
 import {
+  COMPOSER_LIMITS,
   KREA2_MODEL,
   MOSS_DMD_MODEL,
   MOSS_MODEL,
@@ -29,6 +26,11 @@ import {
   withPublishedWorkflows,
 } from "./backendFixtures";
 import { render, type RenderHarness } from "./harness";
+
+// The relay instructions a service publishes as its first presets and defaults.
+const SOURCE_PREFIX = "Flat editorial caricature with bold contours.";
+const TARGET_PREFIX = "A realistic cinematic photograph of the same scene.";
+const { max_lora_strength: MAX_LORA_STRENGTH, max_prompt_length: MAX_PROMPT_LENGTH } = COMPOSER_LIMITS;
 
 const ENHANCEMENT: EnhancementSettings = {
   ...INITIAL_OPTIONAL_STAGES,
@@ -66,6 +68,7 @@ const ENHANCEMENT: EnhancementSettings = {
 };
 
 const OPTIONS: ComposerOptions = {
+  limits: COMPOSER_LIMITS,
   sizes: [
     {
       ratio: "1:1",
@@ -129,7 +132,7 @@ const OPTIONS: ComposerOptions = {
         id: "editorial-caricature",
         label: "Editorial caricature",
         description: "Bold flat source.",
-        prefix: DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
+        prefix: SOURCE_PREFIX,
       },
     ],
     target: [
@@ -137,7 +140,7 @@ const OPTIONS: ComposerOptions = {
         id: "cinematic-photo",
         label: "Cinematic photograph",
         description: "Realistic photo.",
-        prefix: DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
+        prefix: TARGET_PREFIX,
       },
       {
         id: "cinematic-3d",
@@ -301,6 +304,8 @@ const DEFAULTS: GenerationDefaults = {
     scheduler: "simple",
     tonal_balance: false,
     visual_relay_mode: "off",
+    visual_relay_source_prefix: SOURCE_PREFIX,
+    visual_relay_target_prefix: TARGET_PREFIX,
     loras: [{ name: "grain.safetensors", strength: 0.5, triggers: [] }],
   },
   enhancement: ENHANCEMENT,
@@ -472,7 +477,7 @@ describe("Composer model selection", () => {
     composer: { ...backendFor(MOSS_MODEL).composer, workflows: [] },
     lora_families: [],
     lora_formats: [],
-    resolution: { multiple: 16, max_dimension: 4096, max_pixels: 16777216 },
+    resolution: backendFor(MOSS_MODEL).resolution,
   };
 
   it("keeps the workbench focused without a processing-flow panel or automatic preview", async () => {
@@ -2166,7 +2171,7 @@ describe("Composer multiline prompt queue", () => {
 
     expect(submit).not.toHaveBeenCalled();
     expect(harness.container.querySelector(".composer__error-summary")?.textContent)
-      .toContain("Prompt must be at most 32,768 characters.");
+      .toContain(`Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString("en-US")} characters.`);
     expect(harness.container.querySelector("#prompt-error")?.textContent)
       .toContain("Line 2");
     harness.unmount();
@@ -2737,7 +2742,7 @@ describe("Configuration sections", () => {
     );
     expect(
       submit.mock.calls[0]?.[0]?.params?.visual_relay_source_prefix,
-    ).toBe(DEFAULT_VISUAL_RELAY_SOURCE_PREFIX);
+    ).toBe(SOURCE_PREFIX);
     expect(
       submit.mock.calls[0]?.[0]?.params?.visual_relay_target_prefix,
     ).toBe("A polished cinematic 3D character render.");
@@ -2880,7 +2885,7 @@ describe("Configuration sections", () => {
             composer: { ...backendFor(MOSS_MODEL).composer, workflows: [] },
             default_steps: 9,
             default_cfg: 1,
-            resolution: { multiple: 16, max_dimension: 4096, max_pixels: 16777216 },
+            resolution: backendFor(MOSS_MODEL).resolution,
             refine_defaults: {
               steps: 9,
               denoise: 0.35,

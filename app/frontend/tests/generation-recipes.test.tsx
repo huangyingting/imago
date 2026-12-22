@@ -8,7 +8,7 @@ import type {
   Recipe,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
-import { DEFAULT_ENHANCEMENT } from "./backendFixtures";
+import { COMPOSER_LIMITS, DEFAULT_ENHANCEMENT } from "./backendFixtures";
 import { overlay, render, type RenderHarness } from "./harness";
 
 const DEFAULTS: GenerationDefaults = {
@@ -37,6 +37,7 @@ const DEFAULTS: GenerationDefaults = {
     root: "/data/imago/jobs",
   },
   options: {
+    limits: COMPOSER_LIMITS,
     sizes: [
       {
         ratio: "1:1",

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { ArrowLeftRight, ChevronDown, Compass, Layers, LoaderCircle, Palette, Upload, X } from "lucide-react";
 
 import { Select } from "../../../components/Select";
-import { MAX_VISUAL_RELAY_PREFIX_LENGTH } from "../../../lib/generation";
 import type {
   IdentityReference,
   StructureControlMode,
@@ -53,6 +52,8 @@ interface GuidanceCanvasProps {
   targetPrefix: string;
   sourcePrefixError?: string;
   targetPrefixError?: string;
+  /** The service's instruction length limit; unknown until its options load. */
+  prefixMaxLength?: number;
   sourcePresets: VisualRelayPresetOption[];
   targetPresets: VisualRelayPresetOption[];
   onRelayModeChange: (mode: Exclude<VisualRelayMode, "off">) => void;
@@ -87,8 +88,8 @@ export function GuidanceCanvas({
   depthModes,
   depthStrength,
   depthStrengthError,
-  depthMinStrength = 0.05,
-  depthMaxStrength = 2,
+  depthMinStrength,
+  depthMaxStrength,
   onUploadDepthReference,
   onRemoveDepthReference,
   onDepthModeChange,
@@ -101,6 +102,7 @@ export function GuidanceCanvas({
   targetPrefix,
   sourcePrefixError,
   targetPrefixError,
+  prefixMaxLength,
   sourcePresets,
   targetPresets,
   onRelayModeChange,
@@ -525,7 +527,7 @@ export function GuidanceCanvas({
                   <textarea
                     id="visual-relay-source-prefix"
                     rows={2}
-                    maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
+                    maxLength={prefixMaxLength === undefined ? undefined : prefixMaxLength + 1}
                     value={sourcePrefix}
                     onChange={(event) => onSourcePrefixChange(event.target.value)}
                     onBlur={onBlurSourcePrefix}
@@ -542,7 +544,7 @@ export function GuidanceCanvas({
                   <textarea
                     id="visual-relay-target-prefix"
                     rows={2}
-                    maxLength={MAX_VISUAL_RELAY_PREFIX_LENGTH + 1}
+                    maxLength={prefixMaxLength === undefined ? undefined : prefixMaxLength + 1}
                     value={targetPrefix}
                     onChange={(event) => onTargetPrefixChange(event.target.value)}
                     onBlur={onBlurTargetPrefix}

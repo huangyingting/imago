@@ -12,14 +12,7 @@ import type {
   Scheduler,
 } from "../../types/api";
 import {
-  MAX_DIMENSION,
-  MAX_PIXELS,
-  MAX_PROMPT_LENGTH,
-  MAX_STEPS,
-  MAX_STRUCTURE_CONTROL_STRENGTH,
   MAX_UINT64,
-  MAX_VISUAL_RELAY_PREFIX_LENGTH,
-  MIN_STRUCTURE_CONTROL_STRENGTH,
   OUTPUT_FORMATS,
   RESTORATION_MODES,
 } from "./capabilities";
@@ -61,10 +54,7 @@ export function compatibleVisualRelayMode(
 }
 
 function compatibleVisualRelayPrefix(value: unknown): string | null {
-  return typeof value === "string" &&
-      value.length <= MAX_VISUAL_RELAY_PREFIX_LENGTH
-    ? value
-    : null;
+  return typeof value === "string" ? value : null;
 }
 
 function compatibleSeed(value: unknown): string | null {
@@ -136,8 +126,9 @@ function compatibleLoras(value: unknown): LoraSelection[] | null {
 /**
  * Converts portable image metadata into safe composer overrides.
  *
- * Unknown or unsupported settings are deliberately omitted so portable image
- * metadata can never leave the current composer in an invalid state.
+ * Unknown or malformed settings are deliberately omitted. Bounds that the
+ * service or the selected model publishes (prompt length, steps, canvas) are
+ * left to the composer's validation, which knows the selected model.
  */
 export function generationRemixFromMetadata(
   data: GenerationData,
@@ -153,7 +144,7 @@ export function generationRemixFromMetadata(
     ? executionPlan.intent
     : null;
   const positive = typeof prompt?.user === "string" ? prompt.user.trim() : "";
-  if (!positive || positive.length > MAX_PROMPT_LENGTH) {
+  if (!positive) {
     return null;
   }
 
@@ -180,22 +171,13 @@ export function generationRemixFromMetadata(
   ) {
     values.accelerationMode = base.acceleration_mode;
   }
-  if (
-    typeof prompt?.negative === "string" &&
-    prompt.negative.length <= MAX_PROMPT_LENGTH
-  ) {
+  if (typeof prompt?.negative === "string") {
     values.negativePrompt = prompt.negative;
   }
 
-  const width = compatibleInteger(base?.width, 1, MAX_DIMENSION);
-  const height = compatibleInteger(base?.height, 1, MAX_DIMENSION);
-  if (
-    width !== null &&
-    height !== null &&
-    width % 8 === 0 &&
-    height % 8 === 0 &&
-    width * height <= MAX_PIXELS
-  ) {
+  const width = compatibleInteger(base?.width, 1, Number.MAX_SAFE_INTEGER);
+  const height = compatibleInteger(base?.height, 1, Number.MAX_SAFE_INTEGER);
+  if (width !== null && height !== null) {
     values.width = String(width);
     values.height = String(height);
   }
@@ -206,7 +188,7 @@ export function generationRemixFromMetadata(
   }
   // Recorded values are restored verbatim; the composer re-applies the
   // selected model's published presets once the model list is loaded.
-  const steps = compatibleInteger(base?.steps, 1, MAX_STEPS);
+  const steps = compatibleInteger(base?.steps, 1, Number.MAX_SAFE_INTEGER);
   if (steps !== null) {
     values.steps = String(steps);
   }
@@ -474,7 +456,7 @@ export function generationRemixFromMetadata(
   ) {
     values.negativeGuidanceStrength = String(guidance.strength);
   }
-  const guidanceSteps = compatibleInteger(guidance?.steps, 1, MAX_STEPS);
+  const guidanceSteps = compatibleInteger(guidance?.steps, 1, Number.MAX_SAFE_INTEGER);
   if (guidanceSteps !== null) {
     values.negativeGuidanceSteps = String(guidanceSteps);
   }
@@ -512,7 +494,7 @@ export function generationRemixFromMetadata(
  */
 export function jobResubmission(job: Job): JobSubmission | null {
   const prompt = job.request.prompt.trim();
-  if (!prompt || prompt.length > MAX_PROMPT_LENGTH) {
+  if (!prompt) {
     return null;
   }
   const submission: JobSubmission = { prompt };
@@ -561,7 +543,7 @@ export function jobResubmission(job: Job): JobSubmission | null {
  */
 export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const prompt = job.request.prompt.trim();
-  if (!prompt || prompt.length > MAX_PROMPT_LENGTH) {
+  if (!prompt) {
     return null;
   }
   const requested = job.request.params;
@@ -647,7 +629,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   }
   const negativePrompt = requested?.negative_prompt ??
     job.effective?.params.negative_prompt;
-  if (typeof negativePrompt === "string" && negativePrompt.length <= MAX_PROMPT_LENGTH) {
+  if (typeof negativePrompt === "string") {
     values.negativePrompt = negativePrompt;
   }
   const guidanceStrength = requested?.negative_guidance_strength ??
@@ -663,7 +645,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const guidanceSteps = compatibleInteger(
     requested?.negative_guidance_steps ?? job.effective?.params.negative_guidance_steps,
     1,
-    MAX_STEPS,
+    Number.MAX_SAFE_INTEGER,
   );
   if (guidanceSteps !== null) {
     values.negativeGuidanceSteps = String(guidanceSteps);
@@ -671,20 +653,14 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const width = compatibleInteger(
     requested?.width ?? effective?.width,
     1,
-    MAX_DIMENSION,
+    Number.MAX_SAFE_INTEGER,
   );
   const height = compatibleInteger(
     requested?.height ?? effective?.height,
     1,
-    MAX_DIMENSION,
+    Number.MAX_SAFE_INTEGER,
   );
-  if (
-    width !== null &&
-    height !== null &&
-    width % 8 === 0 &&
-    height % 8 === 0 &&
-    width * height <= MAX_PIXELS
-  ) {
+  if (width !== null && height !== null) {
     values.width = String(width);
     values.height = String(height);
   }
@@ -696,7 +672,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const steps = compatibleInteger(
     requested?.steps ?? effective?.steps,
     1,
-    MAX_STEPS,
+    Number.MAX_SAFE_INTEGER,
   );
   if (steps !== null) {
     values.steps = String(steps);
@@ -766,9 +742,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const strength = references?.strength ?? 1;
   if (
     structure &&
-    (references?.variant === undefined || /^[a-z][a-z0-9_-]*$/.test(references.variant)) &&
-    strength >= MIN_STRUCTURE_CONTROL_STRENGTH &&
-    strength <= MAX_STRUCTURE_CONTROL_STRENGTH
+    (references?.variant === undefined || /^[a-z][a-z0-9_-]*$/.test(references.variant))
   ) {
     if (references?.variant !== undefined) values.structureControlMode = references.variant;
     values.structureControlStrength = String(strength);

@@ -116,7 +116,6 @@ export function formFromDefaults(
     prompt: defaults.prompt,
     ...(options.structure_control
       ? {
-          structureControlType: options.structure_control.default_type,
           structureControlMode: options.structure_control.default_mode ?? "",
           structureControlStrength: String(options.structure_control.default_strength),
         }

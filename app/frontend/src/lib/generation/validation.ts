@@ -1,4 +1,5 @@
 import type {
+  ComposerLimits,
   EnhancementSettings,
   JobReferences,
   JobSubmission,
@@ -11,17 +12,7 @@ import type {
 } from "../../types/api";
 import type { Locale } from "../../i18n";
 import {
-  MAX_DIMENSION,
-  MAX_LORAS,
-  MAX_LORA_STRENGTH,
-  MAX_PIXELS,
-  MAX_PROMPT_LENGTH,
-  MAX_STEPS,
-  MAX_STRUCTURE_CONTROL_STRENGTH,
   MAX_UINT64,
-  MAX_VISUAL_RELAY_PIXELS,
-  MAX_VISUAL_RELAY_PREFIX_LENGTH,
-  MIN_STRUCTURE_CONTROL_STRENGTH,
   OUTPUT_FORMATS,
   RESTORATION_MODES,
   composerWorkflow,
@@ -114,12 +105,15 @@ function validateOutputSubdir(
   return errors.outputSubdir ? null : value;
 }
 
+/** Checks a LoRA stack; the service's ``limits`` bound its size, strengths
+ * and triggers once they are known. */
 export function validateLoras(
   stack: LoraSelection[],
   errors: GenerationErrors,
+  limits?: ComposerLimits,
 ): LoraSelection[] | null {
-  if (stack.length > MAX_LORAS) {
-    errors.loras = `Use at most ${MAX_LORAS} LoRAs.`;
+  if (limits && stack.length > limits.max_loras) {
+    errors.loras = `Use at most ${limits.max_loras} LoRAs.`;
     return null;
   }
   const seen = new Set<string>();
@@ -143,11 +137,12 @@ export function validateLoras(
     seen.add(name);
     if (
       !Number.isFinite(entry.strength) ||
-      Math.abs(entry.strength) > MAX_LORA_STRENGTH
+      (limits && Math.abs(entry.strength) > limits.max_lora_strength)
     ) {
-      errors.loras =
-        `LoRA strength must be between -${MAX_LORA_STRENGTH} and ` +
-        `${MAX_LORA_STRENGTH}.`;
+      errors.loras = limits
+        ? `LoRA strength must be between -${limits.max_lora_strength} and ` +
+          `${limits.max_lora_strength}.`
+        : "LoRA strength must be a finite number.";
       return null;
     }
     if (
@@ -165,7 +160,7 @@ export function validateLoras(
     const triggers = new Set<string>();
     for (const trigger of entry.triggers) {
       const normalized = trigger.trim();
-      if (!normalized || trigger.length > MAX_PROMPT_LENGTH) {
+      if (!normalized || (limits && trigger.length > limits.max_prompt_length)) {
         errors.loras = "Use valid LoRA prompt triggers.";
         return null;
       }
@@ -258,11 +253,12 @@ function validateEnhancement(
     "Tiled redraw scale",
     0.01,
   );
+  // The service bounds redraw steps only from below.
   const tiledSteps = number(
     "tiledRedrawSteps",
     "Tiled redraw steps",
     1,
-    MAX_STEPS,
+    undefined,
     true,
   );
   const tiledSampler = requiredText(
@@ -478,6 +474,57 @@ function validateEnhancement(
   };
 }
 
+/** The task whose pixel budget a request's canvas falls under, the way the
+ * service picks it: visual relay, else the active reference mode's task. */
+function canvasTask(
+  values: GenerationFormValues,
+  context: GenerationValidationContext,
+): string | null {
+  if (values.visualRelayMode !== "off") return "visual_relay";
+  if (context.structureControlReference) return "structure_control";
+  if (context.styleReferenceEnabled) return "style_reference";
+  return referenceMode(context.backend, values.editMode)?.task ?? null;
+}
+
+/** What the selected model's published resolution policy rejects about a
+ * ``width`` x ``height`` canvas for ``task``, if anything. */
+function canvasError(
+  backend: ModelBackend,
+  width: number,
+  height: number,
+  task: string | null,
+): string | null {
+  const { display_name: name, resolution: policy } = backend;
+  const pixels = width * height;
+  if (width % policy.multiple || height % policy.multiple) {
+    return `${name} dimensions must be multiples of ${policy.multiple}.`;
+  }
+  if (Math.min(width, height) < policy.min_dimension) {
+    return `${name} dimensions must be at least ${policy.min_dimension.toLocaleString("en-US")} px.`;
+  }
+  if (Math.max(width, height) > policy.max_dimension) {
+    return `${name} dimensions cannot exceed ${policy.max_dimension.toLocaleString("en-US")} px.`;
+  }
+  if (pixels > policy.max_pixels) {
+    return `${name} canvas cannot exceed ${policy.max_pixels.toLocaleString("en-US")} pixels.`;
+  }
+  if (policy.max_aspect !== null && Math.max(width, height) / Math.min(width, height) > policy.max_aspect) {
+    return `${name} aspect ratio must be at most ${policy.max_aspect}:1.`;
+  }
+  const limit = task ? policy.task_max_pixels[task] : undefined;
+  if (limit !== undefined && pixels > limit) {
+    const budget = limit.toLocaleString("en-US");
+    if (task === "visual_relay") {
+      return `Visual Relay target must not exceed ${budget} pixels; use SeedVR2 for larger output.`;
+    }
+    if (task === "structure_control") {
+      return `Structure-controlled target must not exceed ${budget} pixels; use SeedVR2 for larger output.`;
+    }
+    return `${name} cannot render this canvas above ${budget} pixels; use SeedVR2 for larger output.`;
+  }
+  return null;
+}
+
 export function validateGenerationForm(
   values: GenerationFormValues,
   locale: Locale = "en-US",
@@ -486,6 +533,7 @@ export function validateGenerationForm(
   // Every family rule below reads descriptor fields; ``backend`` is the
   // service's description, or a name-based stand-in before it loads.
   const backend = context.backend;
+  const limits = context.limits;
   const errors: GenerationErrors = {};
   const prompt = values.prompt.trim();
   const params: NonNullable<JobSubmission["params"]> = {};
@@ -494,8 +542,8 @@ export function validateGenerationForm(
   // A mode that supplies its own prompt runs without one.
   if (!prompt && !referenceMode(context.backend, values.editMode)?.default_prompt) {
     errors.prompt = "Enter a prompt to generate an image.";
-  } else if (prompt.length > MAX_PROMPT_LENGTH) {
-    errors.prompt = `Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`;
+  } else if (limits && prompt.length > limits.max_prompt_length) {
+    errors.prompt = `Prompt must be at most ${limits.max_prompt_length.toLocaleString("en-US")} characters.`;
   }
 
   params.acceleration_mode = values.accelerationMode;
@@ -525,14 +573,17 @@ export function validateGenerationForm(
       errors,
     );
     if (width !== null && height !== null) {
-      if (width < 1 || height < 1) {
-        errors.dimensions = "Dimensions must be greater than zero.";
-      } else if (width % 8 !== 0 || height % 8 !== 0) {
-        errors.dimensions = "Dimensions must be multiples of 8.";
-      } else if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
-        errors.dimensions = `Dimensions cannot exceed ${MAX_DIMENSION.toLocaleString()} px.`;
-      } else if (width * height > MAX_PIXELS) {
-        errors.dimensions = "Base image cannot exceed 16,777,216 pixels.";
+      // An edit on the source canvas renders at the size the service
+      // derives from the source image, so only the selected model's policy
+      // for a requested canvas applies here.
+      const usingSourceCanvas = Boolean(values.editMode && values.editUseSourceSize);
+      const problem = width < 1 || height < 1
+        ? "Dimensions must be greater than zero."
+        : backend && !usingSourceCanvas
+          ? canvasError(backend, width, height, canvasTask(values, context))
+          : null;
+      if (problem) {
+        errors.dimensions = problem;
       } else {
         params.width = width;
         params.height = height;
@@ -552,11 +603,12 @@ export function validateGenerationForm(
     );
     if (steps !== null) {
       // Ranges are published per model; without a description only the
-      // global bound applies and the service validates the rest.
-      if (steps < sampling.minimum || steps > sampling.maximum) {
-        errors.steps =
-          `Steps must be between ${sampling.minimum} and ` +
-          `${sampling.maximum}.`;
+      // service's own bound applies.
+      const maximum = sampling.maximum ?? limits?.max_steps;
+      if (steps < sampling.minimum || (maximum !== undefined && steps > maximum)) {
+        errors.steps = maximum === undefined
+          ? `Steps must be at least ${sampling.minimum}.`
+          : `Steps must be between ${sampling.minimum} and ${maximum}.`;
       } else {
         params.steps = steps;
       }
@@ -640,9 +692,9 @@ export function validateGenerationForm(
   }
 
   const negativePrompt = values.negativePrompt.trim();
-  if (negativePrompt.length > MAX_PROMPT_LENGTH) {
+  if (limits && negativePrompt.length > limits.max_prompt_length) {
     errors.negativePrompt =
-      "Negative prompt must be at most 32,768 characters.";
+      `Negative prompt must be at most ${limits.max_prompt_length.toLocaleString("en-US")} characters.`;
   } else {
     params.negative_prompt = negativePrompt;
   }
@@ -672,8 +724,9 @@ export function validateGenerationForm(
   params.prompt_style = promptStyle;
   if (promptStyle === "custom") {
     const prefix = values.promptPrefix.trim();
-    if (prefix.length > 2_048) {
-      errors.promptPrefix = "Custom prefix must be at most 2,048 characters.";
+    if (limits && prefix.length > limits.max_prompt_prefix_length) {
+      errors.promptPrefix =
+        `Custom prefix must be at most ${limits.max_prompt_prefix_length.toLocaleString("en-US")} characters.`;
     } else {
       params.prompt_prefix = prefix;
     }
@@ -692,17 +745,18 @@ export function validateGenerationForm(
     if (visualRelayMode !== "off") {
       const sourcePrefix = values.visualRelaySourcePrefix.trim();
       const targetPrefix = values.visualRelayTargetPrefix.trim();
-      if (sourcePrefix.length > MAX_VISUAL_RELAY_PREFIX_LENGTH) {
+      const prefixLimit = limits?.max_visual_relay_prefix_length;
+      if (prefixLimit !== undefined && sourcePrefix.length > prefixLimit) {
         errors.visualRelaySourcePrefix =
           `Visual Relay source instructions must be at most ` +
-          `${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`;
+          `${prefixLimit.toLocaleString("en-US")} characters.`;
       } else {
         params.visual_relay_source_prefix = sourcePrefix;
       }
-      if (targetPrefix.length > MAX_VISUAL_RELAY_PREFIX_LENGTH) {
+      if (prefixLimit !== undefined && targetPrefix.length > prefixLimit) {
         errors.visualRelayTargetPrefix =
           `Visual Relay target instructions must be at most ` +
-          `${MAX_VISUAL_RELAY_PREFIX_LENGTH.toLocaleString()} characters.`;
+          `${prefixLimit.toLocaleString("en-US")} characters.`;
       } else {
         params.visual_relay_target_prefix = targetPrefix;
       }
@@ -776,9 +830,10 @@ export function validateGenerationForm(
       errors,
     );
     if (guidanceSteps !== null) {
-      if (guidanceSteps < 1 || guidanceSteps > MAX_STEPS) {
-        errors.negativeGuidanceSteps =
-          "Negative guidance steps must be between 1 and 100.";
+      if (guidanceSteps < 1 || (limits && guidanceSteps > limits.max_steps)) {
+        errors.negativeGuidanceSteps = limits
+          ? `Negative guidance steps must be between 1 and ${limits.max_steps}.`
+          : "Negative guidance steps must be at least 1.";
       } else {
         params.negative_guidance_steps = guidanceSteps;
       }
@@ -796,14 +851,6 @@ export function validateGenerationForm(
   }
 
   if (values.visualRelayMode !== "off") {
-    if (
-      params.width !== undefined &&
-      params.height !== undefined &&
-      params.width * params.height > MAX_VISUAL_RELAY_PIXELS
-    ) {
-      errors.dimensions =
-        "Visual Relay target must not exceed 4,300,000 pixels; use SeedVR2 for larger output.";
-    }
     if (cfg !== null && cfg !== 1) {
       errors.cfg = "Visual Relay requires CFG 1.";
     }
@@ -826,14 +873,8 @@ export function validateGenerationForm(
     if (!/^[0-9a-f]{32}$/.test(structureReference.id)) {
       errors.structureControl = "Upload the structure reference again.";
     }
-    if (values.structureControlType !== "depth") {
-      errors.structureControl =
-        "Structure control type must be depth.";
-    }
-    const structureVariants = backend?.reference_modes?.find(
-      (mode) => mode.task === "structure_control",
-    )?.variants;
-    if (structureVariants && !structureVariants.includes(values.structureControlMode)) {
+    const structureMode = referenceModeForTask(context.backend, "structure_control");
+    if (structureMode && !(structureMode.variants.length ? structureMode.variants : [""]).includes(values.structureControlMode)) {
       errors.structureControl = "Choose a structure control mode this model offers.";
     }
     const structureStrength = parseFiniteNumber(
@@ -843,26 +884,20 @@ export function validateGenerationForm(
       errors,
     );
     if (structureStrength !== null) {
-      if (
-        structureStrength < MIN_STRUCTURE_CONTROL_STRENGTH ||
-        structureStrength > MAX_STRUCTURE_CONTROL_STRENGTH
-      ) {
+      // The selected model declares the strength range of its mode.
+      const range = structureMode?.strength;
+      if (range && (structureStrength < range[0] || structureStrength > range[1])) {
         errors.structureControlStrength =
-          `Structure strength must be between ` +
-          `${MIN_STRUCTURE_CONTROL_STRENGTH} and ` +
-          `${MAX_STRUCTURE_CONTROL_STRENGTH}.`;
-      } else if (values.structureControlType === "depth") {
-        const mode = referenceModeForTask(context.backend, "structure_control");
-        if (mode) {
-          control = {
-            mode: mode.id,
-            images: panelImages(mode, [structureReference.id]),
-            variant: values.structureControlMode,
-            strength: structureStrength,
-          };
-        } else {
-          errors.structureControl = "This model does not offer structure control.";
-        }
+          `Structure strength must be between ${range[0]} and ${range[1]}.`;
+      } else if (structureMode) {
+        control = {
+          mode: structureMode.id,
+          images: panelImages(structureMode, [structureReference.id]),
+          variant: values.structureControlMode,
+          strength: structureStrength,
+        };
+      } else {
+        errors.structureControl ??= "This model does not offer structure control.";
       }
     }
     if (values.visualRelayMode !== "off") {
@@ -880,18 +915,9 @@ export function validateGenerationForm(
       errors.tiledRedrawEnabled =
         "Structure control does not support tiled redraw.";
     }
-    if (
-      params.width !== undefined &&
-      params.height !== undefined &&
-      params.width * params.height > MAX_VISUAL_RELAY_PIXELS
-    ) {
-      errors.dimensions =
-        "Structure-controlled target must not exceed 4,300,000 pixels; " +
-        "use SeedVR2 for larger output.";
-    }
   }
 
-  const loras = validateLoras(values.loras, errors);
+  const loras = validateLoras(values.loras, errors, limits);
   if (loras !== null) {
     params.loras = loras;
   }
@@ -1011,11 +1037,6 @@ export function validateGenerationForm(
     if (context.styleReferenceEnabled && !b.tasks.includes("style_reference")) {
       errors.styleReference = unsupported;
     }
-    const multiple = b.resolution.multiple;
-    const usingSourceCanvas = Boolean(values.editMode && values.editUseSourceSize);
-    if (!usingSourceCanvas && multiple > 1 && (Number(values.width) % multiple || Number(values.height) % multiple)) {
-      errors.dimensions = `${b.display_name} dimensions must be multiples of ${multiple}.`;
-    }
   }
   // The edit panel's images fill the roles the selected mode declares.
   const editMode = referenceMode(context.backend, values.editMode);
@@ -1087,6 +1108,7 @@ export function validateGenerationSettings(
   values: GenerationFormValues,
   locale: Locale = "en-US",
   backend?: ModelBackend,
+  limits?: ComposerLimits,
 ): GenerationSettingsValidation {
   const validation = validateGenerationForm({
     ...values,
@@ -1102,7 +1124,7 @@ export function validateGenerationSettings(
             : {}),
         }
       : {}),
-  }, locale, { backend });
+  }, locale, { backend, limits });
   const errors = { ...validation.errors };
   delete errors.prompt;
   if (!values.width.trim() || !values.height.trim()) {

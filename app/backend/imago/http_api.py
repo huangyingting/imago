@@ -66,6 +66,10 @@ from .identity_references import (
     IdentityReferenceStore,
 )
 from .jobs import (
+    MAX_JOB_LORA_STRENGTH,
+    MAX_JOB_LORAS,
+    MAX_JOB_STEPS,
+    MAX_PROMPT_CHARS,
     JobEnhancement,
     JobNotFoundError,
     SubmittedJobQueue,
@@ -399,6 +403,21 @@ class _ModelLibraryCache:
             return deepcopy(self._value)
 
 
+def composer_limits() -> dict[str, Any]:
+    """The request bounds job validation enforces, published so the Studio
+    checks a submission against the same numbers instead of restating them."""
+    from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH
+
+    return {
+        "max_prompt_length": MAX_PROMPT_CHARS,
+        "max_prompt_prefix_length": MAX_PROMPT_PREFIX_LENGTH,
+        "max_steps": MAX_JOB_STEPS,
+        "max_loras": MAX_JOB_LORAS,
+        "max_lora_strength": MAX_JOB_LORA_STRENGTH,
+        "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
+    }
+
+
 def model_backend_payload(
     model: str,
     backend_id: str,
@@ -647,6 +666,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         guidance_available=guidance_available,
     )
     return {
+        "limits": composer_limits(),
         "sizes": aspect_ratio_presets(),
         "models": diffusion_models,
         "model_backends": model_backends,
@@ -673,17 +693,6 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 }
                 for variant, (label, description) in structure_variants.items()
             ],
-            "types": [
-                {
-                    "id": "depth",
-                    "label": "Depth",
-                    "description": (
-                        "Preserve the uploaded image's spatial structure "
-                        "while generating from the prompt."
-                    ),
-                },
-            ],
-            "default_type": "depth",
             "default_mode": next(iter(structure_variants), None),
             "default_strength": 1.0,
             "min_strength": min((mode.strength[0] for mode in structure_modes), default=1.0),

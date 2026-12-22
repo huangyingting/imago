@@ -6,7 +6,7 @@ import {
 } from "../lib/generation";
 import type { NotificationInput } from "./useNotifications";
 
-export const STUDIO_DRAFT_KEY = "imago-studio-draft-v12";
+export const STUDIO_DRAFT_KEY = "imago-studio-draft-v13";
 export const STUDIO_DRAFT_DELAY_MS = 400;
 
 function isIdentityReference(value: unknown): boolean {
@@ -106,9 +106,6 @@ function isDraft(value: unknown): value is GenerationDraft {
     }
     if (field === "editUseSourceSize") {
       return typeof entry === "boolean";
-    }
-    if (field === "structureControlType") {
-      return entry === "depth";
     }
     if (field === "structureControlMode") {
       // The Studio snaps it to a variant the selected model declares.

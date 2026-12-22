@@ -2,19 +2,7 @@
 // import from saved metadata and jobs, validation, and localized errors.
 // Cross-module helpers stay internal; this lists the public surface.
 export {
-  MAX_PROMPT_LENGTH,
-  MAX_DIMENSION,
-  MAX_PIXELS,
-  MAX_VISUAL_RELAY_PIXELS,
-  MIN_STRUCTURE_CONTROL_STRENGTH,
-  MAX_STRUCTURE_CONTROL_STRENGTH,
-  MAX_STEPS,
   MAX_UINT64,
-  MAX_VISUAL_RELAY_PREFIX_LENGTH,
-  DEFAULT_VISUAL_RELAY_SOURCE_PREFIX,
-  DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
-  MAX_LORAS,
-  MAX_LORA_STRENGTH,
   resolveBackendCapabilities,
   composerWorkflow,
   clampSteps,
