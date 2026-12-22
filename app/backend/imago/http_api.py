@@ -447,7 +447,11 @@ def composer_limits() -> dict[str, Any]:
             "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,
         },
         "negative_guidance_strength": _range(validation.NEGATIVE_GUIDANCE_STRENGTH_RANGE),
-        "final_cleanup_strength": _range(final_cleanup.STRENGTH_RANGE),
+        # The strength tested on 4096-pixel output, which the Studio recommends.
+        "final_cleanup_strength": {
+            **_range(final_cleanup.STRENGTH_RANGE),
+            "recommended": final_cleanup.DEFAULT_STRENGTH,
+        },
         "restoration_strength": _range(restoration.STRENGTH_RANGE),
         "min_dlss5_input_side": dlss5.MIN_INPUT_SIDE,
         # Keyed like the request's enhancement stages and their fields.

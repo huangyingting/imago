@@ -894,16 +894,18 @@ def _add_model_upscale_and_dlss_5_options(g: argparse._ArgumentGroup, d: Workflo
     g.add_argument("--dlss5-position", choices=dlss5.POSITIONS, default=d.dlss5_position,
                    help="run DLSS5NR before upscaling or after all processing (default: %(default)s)")
     g.add_argument("--dlss5-intensity", type=float, default=d.dlss5_intensity,
-                   help="DLSS5NR residual strength from 0 to 2")
+                   help="DLSS5NR residual strength from {:g} to {:g}".format(*dlss5.INTENSITY_RANGE))
     g.add_argument("--dlss5-style", type=int, choices=dlss5.STYLES, default=d.dlss5_style,
                    help="DLSS5NR learned style index")
     g.add_argument("--dlss5-tone", type=float, default=d.dlss5_tone,
                    help="DLSS5NR tone conditioning from {:g} to {:g}; bright-natural uses {:g}".format(
                        *dlss5.CONTROL_RANGES["tone"], DLSS5_BRIGHT_NATURAL["tone"]))
     g.add_argument("--dlss5-structure", type=float, default=d.dlss5_structure,
-                   help="DLSS5NR structure conditioning from 0 to 2")
+                   help="DLSS5NR structure conditioning from {:g} to {:g}".format(
+                       *dlss5.CONTROL_RANGES["structure"]))
     g.add_argument("--dlss5-skin", type=float, default=d.dlss5_skin,
-                   help="DLSS5NR skin response from -1 (automatic) to 2; not exposure")
+                   help="DLSS5NR skin response from {:g} (automatic) to {:g}; not exposure".format(
+                       *dlss5.CONTROL_RANGES["skin"]))
     g.add_argument("--dlss5-auto-mask", action=argparse.BooleanOptionalAction,
                    default=d.dlss5_auto_mask, help="automatic DLSS5NR mask conditioning")
     g.add_argument("--dlss5-seed", default=d.dlss5_seed,

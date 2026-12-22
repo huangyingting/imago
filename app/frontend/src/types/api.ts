@@ -525,7 +525,7 @@ export interface ComposerLimits {
   restoration_modes: RestorationMode[];
   reference_resolution: Required<NumericRange> & { multiple: number };
   negative_guidance_strength: Required<NumericRange>;
-  final_cleanup_strength: Required<NumericRange>;
+  final_cleanup_strength: Required<NumericRange> & { recommended: number };
   restoration_strength: Required<NumericRange>;
   min_dlss5_input_side: number;
   /** Keyed like the request's enhancement stages and their fields. */
