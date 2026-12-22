@@ -41,17 +41,14 @@ from ..models.flux2_vae import FLUX2_VAE_LOADER, decode_flux2, load_flux2_vae
 from ..models.text_encoder import QWEN3VL_8B_LOADER, load_qwen3vl_8b
 from ..planning import (
     AdapterPlan,
-    DenoisePhase,
-    DenoiseProgram,
     ExecutionPlan,
-    GuidancePlan,
 )
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .ideogram46_contract import DESCRIPTOR
 
-from .render_planning import CompiledRender, reference_roles
+from .render_planning import CompiledRender, single_pass
 
 
 BACKEND_ID = "ideogram46"
@@ -135,24 +132,9 @@ def prepare_reference_image(
 
 def compile_render(cfg: Any) -> CompiledRender:
     """Compile an Ideogram 4.6 render plan from a validated WorkflowConfig."""
-    roles = reference_roles(cfg)
-    conditioning = "edit" if roles else "text"
-    steps = int(cfg.steps)
-    return CompiledRender(
-        strategy="single-pass",
-        conditioning=conditioning,
-        roles=roles,
-        denoise=DenoiseProgram(
-            "ideogram-4.6",
-            1,
-            cfg.sampler_name,
-            cfg.scheduler,
-            steps,
-            1.0,
-            (DenoisePhase(0, steps),),
-            guidance=GuidancePlan("none", 1.0),
-        ),
-        static_adapters=(_magic_prompt_adapter(),) if getattr(cfg, "magic_prompt", False) else (),
+    return single_pass(
+        cfg, "ideogram-4.6", cfg_scale=1.0,
+        adapters=(_magic_prompt_adapter(),) if getattr(cfg, "magic_prompt", False) else (),
     )
 
 

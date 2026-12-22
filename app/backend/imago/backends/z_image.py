@@ -19,7 +19,7 @@ from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .z_image_contract import DESCRIPTOR
-from .render_planning import CompiledRender
+from .render_planning import CompiledRender, single_pass
 
 
 if TYPE_CHECKING:
@@ -62,24 +62,7 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> ZImage
 
 
 def compile_render(cfg: WorkflowConfig) -> CompiledRender:
-    from ..planning import DenoisePhase, DenoiseProgram, GuidancePlan
-
-    return CompiledRender(
-        strategy="single-pass",
-        conditioning="text",
-        roles=(),
-        denoise=DenoiseProgram(
-            "z-image-turbo",
-            1,
-            "euler",
-            "simple",
-            cfg.steps,
-            1.0,
-            (DenoisePhase(0, cfg.steps),),
-            guidance=GuidancePlan("none", 1.0),
-        ),
-        static_adapters=(),
-    )
+    return single_pass(cfg, "z-image-turbo", cfg_scale=1.0, sampler="euler", scheduler="simple")
 
 
 def _apply_rotary_emb_real(x_in: Tensor, freqs_cis: Tensor) -> Tensor:
