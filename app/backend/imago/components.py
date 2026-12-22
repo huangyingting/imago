@@ -304,8 +304,9 @@ class ComponentCache:
         if torch.device(component.device).type != "cuda" or not modules:
             return
         size = sum(tensor_bytes(module, device_type="cuda") for module in modules)
+        budget = self.residency.budget_bytes or device_budget(component.device)
         if size >= RESERVE_MIN_BYTES and (
-            self.residency.resident_bytes() + size > RESERVE_PRESSURE_FRACTION * device_budget(component.device)
+            self.residency.resident_bytes() + size > RESERVE_PRESSURE_FRACTION * budget
         ):
             self.host.reserve(modules)
 
