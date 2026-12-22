@@ -45,11 +45,13 @@ from .image_ops import image_dimensions
 from .backends import RenderRequest, instantiated_backends, resolve_backend
 from .backends.base import (
     EDIT_GROUNDING_PX,
+    FEATURES,
     ModelBackend,
     RedrawRequest,
     RefineRuntime,
     RenderInputs,
     RenderStages,
+    features_off,
 )
 from .backends.configuration import RuntimeEnvironment
 from . import memory_admission
@@ -1496,8 +1498,10 @@ def _redraw(
         # The job's negative prompt, else the refine model's own default.
         negative_prompt = cfg.negative_prompt or descriptor.default_negative_prompt
         negative_guidance = 0.0
-        refine_cfg = replace(
-            cfg.without_references(),
+        # A redraw uses none of the base render's generation features, nor
+        # toggles the refine model does not take.
+        redraw_settings = {**features_off(FEATURES), **descriptor.settings_it_lacks()}
+        redraw_settings.update(
             dit_model_name=refine_model,
             loras=refine_loras,
             visual_relay_mode="off",
@@ -1508,11 +1512,6 @@ def _redraw(
             run_seedvr2=False,
             run_blend=False,
             run_dlss5=False,
-            negative_guidance_strength=0.0,
-            seed_variance_strength=0.0,
-            prompt_adherence_strength=0.0,
-            prompt_adherence_text_scale=1.0,
-            decode_vae_name=None,
             width=max(multiple, (width // multiple) * multiple),
             height=max(multiple, (height // multiple) * multiple),
             steps=cfg.tiled_redraw_steps,
@@ -1521,6 +1520,7 @@ def _redraw(
             scheduler=params.scheduler,
             negative_prompt=negative_prompt,
         )
+        refine_cfg = replace(cfg.without_references(), **redraw_settings)
         refine_plan = resolve_execution_plan(refine_cfg)
         runtime = _cached_pipeline(refine_cfg, refine_plan)
     if not isinstance(runtime, RefineRuntime):

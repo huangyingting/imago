@@ -8,7 +8,7 @@ import threading
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Protocol, runtime_checkable
 
 from torch import Tensor
 
@@ -37,13 +37,59 @@ FEATURES = frozenset({
     "prompt_adherence",
     "negative_guidance",
 })
-FEATURE_LABELS = {
-    "loras": "LoRAs",
-    "decode_vae": "a separate decode VAE",
-    "seed_variance": "seed variance",
-    "prompt_adherence": "prompt adherence",
-    "negative_guidance": "negative-conditioning guidance",
+
+
+@dataclass(frozen=True)
+class FeatureSettings:
+    """The configuration one optional feature or backend toggle owns."""
+
+    label: str
+    #: Each configuration field with the value that leaves the feature off.
+    off: Mapping[str, Any]
+    #: Whether a configuration uses the feature (by default, whether a field
+    #: differs from ``off``); a backend that does not take it rejects it.
+    used: Callable[[Any], bool] | None = field(default=None, compare=False)
+
+    def in_use(self, cfg: Any) -> bool:
+        if self.used is not None:
+            return self.used(cfg)
+        return any(getattr(cfg, name, value) != value for name, value in self.off.items())
+
+
+#: The configuration each of :data:`FEATURES` and each backend toggle
+#: (``backend_params``) owns. Planning rejects what the selected backend does
+#: not take, a job switching models turns off what the new one lacks, and a
+#: redraw runs without the base render's generation features.
+FEATURE_SETTINGS: Mapping[str, FeatureSettings] = {
+    "loras": FeatureSettings(
+        "LoRAs", {"loras": [], "lora_trigger_buckets": ()},
+        used=lambda cfg: any(strength for _, strength in cfg.loras),
+    ),
+    "decode_vae": FeatureSettings("a separate decode VAE", {"decode_vae_name": None}),
+    "seed_variance": FeatureSettings("seed variance", {"seed_variance_strength": 0.0}),
+    "prompt_adherence": FeatureSettings(
+        "prompt adherence", {"prompt_adherence_strength": 0.0, "prompt_adherence_text_scale": 1.0},
+    ),
+    "negative_guidance": FeatureSettings(
+        "negative-conditioning guidance", {"negative_guidance_strength": 0.0},
+    ),
+    "magic_prompt": FeatureSettings("Magic Prompt", {"magic_prompt": False}),
+    # Models without the toggle decode as they always do, so it is never rejected.
+    "vae_degrid": FeatureSettings("VAE degridding", {"vae_degrid": True}, used=lambda _cfg: False),
 }
+#: Request toggles a backend may honour through ``backend_params``.
+BACKEND_TOGGLES = frozenset(FEATURE_SETTINGS) - FEATURES
+
+
+def features_off(names: Iterable[str]) -> dict[str, Any]:
+    """The configuration that turns the named features and toggles off."""
+    return {
+        # Each configuration gets its own list.
+        field_name: list(value) if isinstance(value, list) else value
+        for name in names
+        for field_name, value in FEATURE_SETTINGS[name].off.items()
+    }
+
 CAPABILITY_SLOTS = frozenset({
     "conditioning", "denoise", "render", "guidance", "finish",
 })
@@ -421,8 +467,7 @@ class BackendDescriptor:
     variant: str = ""
     version: str = "1"
     resolution: ResolutionPolicy = field(default_factory=ResolutionPolicy)
-    #: Optional request toggles the backend honours: ``decode_vae``,
-    #: ``vae_degrid`` and ``magic_prompt``.
+    #: Request toggles from :data:`BACKEND_TOGGLES` the backend honours.
     backend_params: tuple[str, ...] = ()
     samplers: tuple[str, ...] = ()
     schedulers: tuple[str, ...] = ()
@@ -512,6 +557,9 @@ class BackendDescriptor:
                 raise ValueError(f"{self.backend_id} does not take {sampler}/{scheduler}")
         if set(self.backend_params) & FEATURES:
             raise ValueError("generation features are declared in features, not backend_params")
+        unknown_toggles = set(self.backend_params) - BACKEND_TOGGLES
+        if unknown_toggles:
+            raise ValueError(f"unknown backend toggles: {sorted(unknown_toggles)}")
         if not self.backend_id or not self.family:
             raise ValueError("backend_id and family are required")
         if self.local_finetune_assets not in {"configured", "template"}:
@@ -540,6 +588,15 @@ class BackendDescriptor:
 
     def implements(self, feature: str) -> bool:
         return feature in self.features
+
+    def takes(self, name: str) -> bool:
+        """Whether the backend implements feature ``name`` or honours the toggle."""
+        return name in self.features or name in self.backend_params
+
+    def settings_it_lacks(self) -> dict[str, Any]:
+        """The configuration turning off every feature and toggle the backend
+        does not take (:data:`FEATURE_SETTINGS`)."""
+        return features_off(name for name in FEATURE_SETTINGS if not self.takes(name))
 
     def compiler(self) -> Callable[[Any], Any]:
         """The backend's render compiler, imported on first use."""

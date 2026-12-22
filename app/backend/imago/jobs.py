@@ -1391,12 +1391,14 @@ class JobParameters:
         )
         if self.model is not None and selected_backend != current_backend:
             descriptor = descriptor_for(selected_backend)
+            # Features and toggles the new model lacks turn off; a decode VAE
+            # it takes stays while it decodes the model's latents (below).
+            updates.update(descriptor.settings_it_lacks())
             updates.update(
                 workflow="standard",
+                # LoRAs are trained for one family.
                 loras=[],
                 lora_trigger_buckets=(),
-                decode_vae_name=None,
-                magic_prompt=False,
                 visual_relay_mode="off",
                 reference_mode=None,
                 references=(),
@@ -1404,10 +1406,6 @@ class JobParameters:
                 run_color_match=False,
                 tiled_redraw_model_name=None,
                 tiled_redraw_loras=(),
-                negative_guidance_strength=0.0,
-                seed_variance_strength=0.0,
-                prompt_adherence_strength=0.0,
-                prompt_adherence_text_scale=1.0,
             )
             previous_default = descriptor_for(current_backend).default_negative_prompt
             if "cfg" not in descriptor.guidance_modes:

@@ -13,7 +13,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from .backends.base import FEATURE_LABELS, BackendDescriptor, CapabilityContract, ReferenceMode
+from .backends.base import FEATURE_SETTINGS, BackendDescriptor, CapabilityContract, ReferenceMode
 from .backends.render_planning import CompiledRender
 from .loaders import LoraCatalogEntry
 from .stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, StageGraph, finish_graph, program_graph, render_graph
@@ -589,17 +589,9 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
     from .model_layout import vae_latent_arch
 
     name = descriptor.display_name
-    features = {
-        "loras": any(strength for _, strength in cfg.loras),
-        "decode_vae": cfg.decode_vae_name is not None,
-        "seed_variance": bool(cfg.seed_variance_strength),
-        "prompt_adherence": bool(cfg.prompt_adherence_strength)
-        or cfg.prompt_adherence_text_scale != 1,
-        "negative_guidance": bool(cfg.negative_guidance_strength),
-    }
-    for feature, used in features.items():
-        if used and not descriptor.implements(feature):
-            raise ValueError(f"{name} does not support {FEATURE_LABELS[feature]}")
+    for feature, settings in FEATURE_SETTINGS.items():
+        if settings.in_use(cfg) and not descriptor.takes(feature):
+            raise ValueError(f"{name} does not support {settings.label}")
     if cfg.visual_relay_mode != "off" and not descriptor.supports("visual_relay"):
         raise ValueError(f"{name} does not support visual relay")
     _validate_references(cfg, descriptor)
@@ -624,8 +616,6 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
         raise ValueError(f"{name} requires CFG 1 (no CFG)")
     if descriptor.minimum_cfg is not None and cfg.cfg < descriptor.minimum_cfg:
         raise ValueError(f"{name} requires CFG >= {descriptor.minimum_cfg:g}")
-    if getattr(cfg, "magic_prompt", False) and "magic_prompt" not in descriptor.backend_params:
-        raise ValueError(f"{name} does not support Magic Prompt")
     _validate_canvas(cfg, descriptor)
 
 

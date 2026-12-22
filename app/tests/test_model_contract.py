@@ -3,6 +3,8 @@ code (jobs, planning, validation, Studio workflows) only reads them."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from imago import planning
@@ -19,6 +21,7 @@ KREA = "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
 MOSS_MODEL = "moss_image_sft"
 Z_MODEL = "z_image/z-image-turbo__bf16.safetensors"
 QWEN_MODEL = "qwen_image/qwen-image-2.1__bf16.safetensors"
+IDEOGRAM_MODEL = "ideogram46/ideogram_4.6_bf16.safetensors"
 
 
 def _refine(model, *, source=KREA, request=None, canvas=(1024, 1024), configured=None):
@@ -188,6 +191,61 @@ def test_a_backends_own_scheduler_validates_only_for_that_backend():
             dit_model_name=Z_MODEL, loras=[], sampler_name="euler", scheduler="moss",
             run_seedvr2=False, run_blend=False,
         ))
+
+
+def test_feature_settings_cover_every_feature_and_toggle():
+    from imago.backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS, FEATURES
+
+    assert FEATURES <= FEATURE_SETTINGS.keys()
+    for descriptor in registry.registered_descriptors():
+        assert set(descriptor.backend_params) <= BACKEND_TOGGLES
+    # A model turns off exactly what it does not take.
+    assert Z_IMAGE.settings_it_lacks()["vae_degrid"] is True
+    assert "decode_vae_name" not in MOSS.settings_it_lacks()
+    assert MOSS.settings_it_lacks()["seed_variance_strength"] == 0.0
+    with pytest.raises(ValueError, match="unknown backend toggles"):
+        BackendDescriptor(
+            backend_id="bare", family="bare", display_name="Bare",
+            tasks=frozenset({"text_to_image"}), guidance_modes=("none",),
+            latent_channels=4, latent_downsample=8, samplers=("euler",), schedulers=("simple",),
+            backend_params=("upside_down",),
+        )
+
+
+def test_a_model_switch_turns_off_what_the_new_model_lacks():
+    krea = WorkflowConfig(
+        dit_model_name=KREA, loras=[], seed_variance_strength=20.0, prompt_adherence_strength=1.0,
+        run_seedvr2=False, run_blend=False,
+    )
+    moss = JobParameters(model=MOSS_MODEL).apply_recipe(krea, "a poster")
+    assert (moss.seed_variance_strength, moss.prompt_adherence_strength) == (0.0, 0.0)
+    ideogram = JobParameters(model=IDEOGRAM_MODEL).apply_recipe(krea, "a poster")
+    assert ideogram.magic_prompt is False
+    with_magic_prompt = replace(ideogram, magic_prompt=True)
+    validate_settings(with_magic_prompt)
+    assert JobParameters(model=KREA).apply_recipe(with_magic_prompt, "a poster").magic_prompt is False
+
+
+def test_a_redraw_on_another_model_drops_toggles_it_does_not_take(monkeypatch):
+    from imago import tiled_redraw, workflow
+
+    redrawn = []
+
+    def cached_pipeline(cfg, _plan):
+        redrawn.append(cfg)
+        raise LookupError("stop")
+
+    monkeypatch.setattr(workflow, "_cached_pipeline", cached_pipeline)
+    cfg = WorkflowConfig(
+        dit_model_name=IDEOGRAM_MODEL, loras=[], magic_prompt=True, tiled_redraw_model_name=KREA,
+        run_seedvr2=False, run_blend=False,
+    )
+    params = tiled_redraw.TiledRedrawParams(
+        upscale_by=1.0, steps=8, denoise=0.3, seed=1, order="linear", sampler_name="euler", scheduler="simple",
+    )
+    with pytest.raises(LookupError):
+        workflow._redraw(cfg, None, "a poster", None, params, 1024, 1024)
+    assert redrawn[0].dit_model_name == KREA and redrawn[0].magic_prompt is False
 
 
 def test_a_backend_declares_its_samplers_and_schedulers():
