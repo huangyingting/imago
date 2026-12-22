@@ -307,8 +307,38 @@ class Ideogram46MLP(nn.Module):
         self.w1 = nn.Linear(emb_dim, intermediate_size, bias=False)
         self.w2 = nn.Linear(intermediate_size, emb_dim, bias=False)
         self.w3 = nn.Linear(emb_dim, intermediate_size, bias=False)
+        self._gate_up: nn.Module | None = None
+        self._fused_swiglu_down = False
+
+    def fuse_projections(self) -> bool:
+        """Run the gate (``w1``) and up (``w3``) projections as one GEMM and,
+        on ConvRot INT8, fold SwiGLU into the down projection. Call after
+        quantizing, so the fused layer is quantized too."""
+        from ..int8 import ConvRotInt8Linear, fuse_parallel_linears
+
+        if self._gate_up is None:
+            fused = fuse_parallel_linears((self.w1, self.w3))
+            if fused is None:
+                return False
+            self._gate_up = fused
+            del self.w1, self.w3
+        down = self.w2
+        self._fused_swiglu_down = (
+            isinstance(down, ConvRotInt8Linear)
+            and len(down.adapters) == 0
+            and down.convrot
+            and down.group_size > 0
+            and down.in_features % down.group_size == 0
+        )
+        return True
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self._gate_up is not None:
+            gate_up = self._gate_up(x)
+            if self._fused_swiglu_down:
+                return self.w2(gate_up, input_act="swiglu")
+            gate, up = gate_up.chunk(2, dim=-1)
+            return self.w2(F.silu(gate).mul_(up))
         return self.w2(F.silu(self.w1(x)) * self.w3(x))
 
 
@@ -548,6 +578,9 @@ class Ideogram46Transformer(nn.Module):
             use_int8_attn = device_supports_int8_attention(device, dtype)
             for layer in self.layers:
                 layer.attention._use_int8_attention = use_int8_attn
+        # Quantize first, then fuse, so the fused projection is quantized too.
+        for layer in self.layers:
+            layer.feed_forward.fuse_projections()
         if not self._compiled_blocks and device.type == "cuda":
             accel.compile_repeated_blocks(self.layers)
             self._compiled_blocks = True

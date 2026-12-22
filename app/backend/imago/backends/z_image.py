@@ -210,7 +210,7 @@ def _build_z_attn_processor(use_int8_attention: bool):
 
 def _optimize_z_image_transformer(model: torch.nn.Module, *, use_int8_attention: bool = False) -> int:
     """Fuse QKV projections and install the TorchInductor-friendly attention processor."""
-    from ..int8 import ConvRotInt8Linear, fuse_convrot_int8_linears
+    from ..int8 import fuse_parallel_linears
 
     proc = _build_z_attn_processor(use_int8_attention)
     fused_count = 0
@@ -230,43 +230,13 @@ def _optimize_z_image_transformer(model: torch.nn.Module, *, use_int8_attention:
             continue
         if any(getattr(layer, "_forward_hooks", None) for layer in (q, k, v)):
             continue
-        if all(isinstance(layer, ConvRotInt8Linear) for layer in (q, k, v)):
-            mod._fused_qkv = fuse_convrot_int8_linears([q, k, v])
-            mod._fused_qkv_dims = (q.out_features, k.out_features, v.out_features)
-            mod.to_q = mod.to_k = mod.to_v = None
-            fused_count += 1
-        elif all(type(layer) is torch.nn.Linear for layer in (q, k, v)):
-            has_bias = any(layer.bias is not None for layer in (q, k, v))
-            out_dim = q.out_features + k.out_features + v.out_features
-            fused = torch.nn.Linear(
-                q.in_features,
-                out_dim,
-                bias=has_bias,
-                device=q.weight.device,
-                dtype=q.weight.dtype,
-            )
-            with torch.no_grad():
-                fused.weight.copy_(torch.cat([q.weight, k.weight, v.weight], dim=0))
-                if has_bias:
-                    fused.bias.copy_(
-                        torch.cat(
-                            [
-                                layer.bias
-                                if layer.bias is not None
-                                else torch.zeros(
-                                    layer.out_features,
-                                    device=q.weight.device,
-                                    dtype=q.weight.dtype,
-                                )
-                                for layer in (q, k, v)
-                            ],
-                            dim=0,
-                        )
-                    )
-            mod._fused_qkv = fused
-            mod._fused_qkv_dims = (q.out_features, k.out_features, v.out_features)
-            mod.to_q = mod.to_k = mod.to_v = None
-            fused_count += 1
+        fused = fuse_parallel_linears((q, k, v))
+        if fused is None:
+            continue
+        mod._fused_qkv = fused
+        mod._fused_qkv_dims = (q.out_features, k.out_features, v.out_features)
+        mod.to_q = mod.to_k = mod.to_v = None
+        fused_count += 1
     return fused_count
 
 

@@ -42,6 +42,7 @@ from ..models.ideogram46_magic_prompt import (
     expand_magic_prompt as _expand_magic_prompt,
     is_magic_prompt_caption,
 )
+from ..models.flux2_vae import FLUX2_VAE_LOADER, load_flux2_vae
 from ..models.text_encoder import QWEN3VL_8B_LOADER, load_qwen3vl_8b
 from ..models.vae import (
     decode_tiled,
@@ -60,7 +61,6 @@ from ..residency import MemoryReservation
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .ideogram46_contract import DESCRIPTOR
-from .moss_image import load_flux2_vae
 from .refine_tiling import refine_tiled
 from .render_planning import CompiledRender, reference_roles
 
@@ -251,7 +251,9 @@ class Ideogram46Runtime(ComponentRuntime):
                 BACKEND_ID, "text_encoder", (models.text_encoder,), quantization, models.device,
                 immutable=True, loader=QWEN3VL_8B_LOADER,
             ),
-            "vae": Component(BACKEND_ID, "vae", (models.vae,), (), models.device, immutable=True),
+            "vae": Component(
+                BACKEND_ID, "vae", (models.vae,), (), models.device, immutable=True, loader=FLUX2_VAE_LOADER,
+            ),
         }
         self._prompt_cache: OrderedDict[tuple[str, bool], Tensor] = OrderedDict()
         self._magic_prompt_cache: OrderedDict[tuple[Any, ...], str] = OrderedDict()
