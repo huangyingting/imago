@@ -38,7 +38,7 @@ Run these from the repo root:
 ## 4. Stored Data
 - **No compatibility code.** Do not add readers for old formats, back-fills, aliases, tombstones, or migrations.
 - Each store accepts only its current version. The versions are the `*_SCHEMA_VERSION` / `*_STORE_VERSION` constants in `jobs.py`, `metadata.py`, `comparisons.py`, `batch.py`, `recipes.py` and `bundles.py`.
-- **When a stored format changes, reset the job queues**, one node at a time:
+- **When a stored format changes, reset the job queues** on every node (nodes are independent, so in parallel):
   1. Stop imago.
   2. Export the queued and running jobs.
   3. Move the job databases and idle-generation state aside. This drops completed jobs and comparison runs.
