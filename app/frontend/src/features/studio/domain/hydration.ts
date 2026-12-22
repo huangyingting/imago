@@ -6,6 +6,7 @@ import {
 } from "../../../lib/generation";
 import type {
   ComposerOptions,
+  EnhancementSettings,
   GenerationDefaults,
   ModelBackend,
   Recipe,
@@ -45,81 +46,17 @@ export function restoreVisualRelayPresetSelections(
   return restored;
 }
 
-export function formFromDefaults(
+/** The form fields saved settings set: the defaults' or a recipe's params
+ * and enhancement. A decode VAE the params leave out falls back to
+ * ``decodeVae`` where the model lists it. */
+function formFromSettings(
   current: GenerationFormValues,
-  defaults: GenerationDefaults,
+  params: GenerationDefaults["params"] | Recipe["params"],
+  enhancement: EnhancementSettings | undefined,
+  backend: ModelBackend | undefined,
+  decodeVae: string | undefined,
+  presets: ComposerOptions["visual_relay_presets"],
 ): GenerationFormValues {
-  const params = defaults.params;
-  const backend = defaults.options.model_backends?.[params.model];
-  const sourcePrefix =
-    params.visual_relay_source_prefix ?? current.visualRelaySourcePrefix;
-  const targetPrefix =
-    params.visual_relay_target_prefix ?? current.visualRelayTargetPrefix;
-  return {
-    ...current,
-    prompt: defaults.prompt,
-    accelerationMode: params.acceleration_mode ?? "standard",
-    workflow: params.workflow ?? "standard",
-    width: String(params.width),
-    height: String(params.height),
-    seed: String(params.seed),
-    steps: String(clampSteps(params.steps, backend, params.workflow)),
-    model: params.model,
-    decodeVae: compatibleDecodeVae(backend, params.decode_vae || current.decodeVae),
-    vaeDegrid: params.vae_degrid ?? true,
-    magicPrompt: params.magic_prompt ?? false,
-    negativePrompt: params.negative_prompt,
-    cfg: String(params.cfg),
-    sampler: params.sampler,
-    scheduler: params.scheduler,
-    negativeGuidanceStrength: String(params.negative_guidance_strength),
-    negativeGuidanceSteps: String(params.negative_guidance_steps),
-    finalCleanup: params.final_cleanup ?? false,
-    finalCleanupStrength: String(params.final_cleanup_strength ?? 0.4),
-    restorationMode: params.restoration_mode ?? "off",
-    restorationStrength: String(params.restoration_strength ?? 1),
-    tonalBalance: params.tonal_balance ?? false,
-    promptStyle: params.prompt_style ?? "off",
-    promptPrefix: params.prompt_prefix ?? "",
-    visualRelayMode: normalizeVisualRelayMode(params.visual_relay_mode),
-    visualRelaySourcePreset: matchingVisualRelayPreset(
-      sourcePrefix,
-      defaults.options.visual_relay_presets?.source,
-    ),
-    visualRelaySourcePrefix: sourcePrefix,
-    visualRelayTargetPreset: matchingVisualRelayPreset(
-      targetPrefix,
-      defaults.options.visual_relay_presets?.target,
-    ),
-    visualRelayTargetPrefix: targetPrefix,
-    ...(defaults.options.structure_control
-      ? {
-          structureControlType:
-            defaults.options.structure_control.default_type,
-          structureControlMode:
-            defaults.options.structure_control.default_mode ?? "fast",
-          structureControlStrength: String(
-            defaults.options.structure_control.default_strength,
-          ),
-        }
-      : {}),
-    outputSubdir: defaults.output.subdir,
-    outputFormat: defaults.output.format,
-    loras: structuredClone(params.loras),
-    ...(defaults.enhancement
-      ? generationFormFromEnhancement(defaults.enhancement)
-      : {}),
-  };
-}
-
-export function formFromRecipe(
-  current: GenerationFormValues,
-  recipe: Recipe,
-  presets?: ComposerOptions["visual_relay_presets"],
-  defaultDecodeVae?: string,
-  backend?: ModelBackend,
-): GenerationFormValues {
-  const params = recipe.params;
   const sourcePrefix =
     params.visual_relay_source_prefix ?? current.visualRelaySourcePrefix;
   const targetPrefix =
@@ -130,10 +67,10 @@ export function formFromRecipe(
     workflow: params.workflow ?? "standard",
     width: String(params.width),
     height: String(params.height),
-    steps: String(clampSteps(params.steps, backend, params.workflow)),
     seed: String(params.seed),
+    steps: String(clampSteps(params.steps, backend, params.workflow)),
     model: params.model,
-    decodeVae: compatibleDecodeVae(backend, params.decode_vae || (defaultDecodeVae ?? current.decodeVae)),
+    decodeVae: compatibleDecodeVae(backend, params.decode_vae || decodeVae),
     vaeDegrid: params.vae_degrid ?? true,
     magicPrompt: params.magic_prompt ?? false,
     negativePrompt: params.negative_prompt,
@@ -160,11 +97,55 @@ export function formFromRecipe(
       presets?.target,
     ),
     visualRelayTargetPrefix: targetPrefix,
+    loras: structuredClone(params.loras),
+    ...(enhancement ? generationFormFromEnhancement(enhancement) : {}),
+  };
+}
+
+export function formFromDefaults(
+  current: GenerationFormValues,
+  defaults: GenerationDefaults,
+): GenerationFormValues {
+  const { options } = defaults;
+  return {
+    ...formFromSettings(
+      current,
+      defaults.params,
+      defaults.enhancement,
+      options.model_backends?.[defaults.params.model],
+      current.decodeVae,
+      options.visual_relay_presets,
+    ),
+    prompt: defaults.prompt,
+    ...(options.structure_control
+      ? {
+          structureControlType: options.structure_control.default_type,
+          structureControlMode: options.structure_control.default_mode ?? "fast",
+          structureControlStrength: String(options.structure_control.default_strength),
+        }
+      : {}),
+    outputSubdir: defaults.output.subdir,
+    outputFormat: defaults.output.format,
+  };
+}
+
+export function formFromRecipe(
+  current: GenerationFormValues,
+  recipe: Recipe,
+  presets?: ComposerOptions["visual_relay_presets"],
+  defaultDecodeVae?: string,
+  backend?: ModelBackend,
+): GenerationFormValues {
+  return {
+    ...formFromSettings(
+      current,
+      recipe.params,
+      recipe.enhancement,
+      backend,
+      defaultDecodeVae ?? current.decodeVae,
+      presets,
+    ),
     outputSubdir: recipe.output.subdir,
     outputFormat: recipe.output.format ?? current.outputFormat,
-    loras: structuredClone(params.loras),
-    ...(recipe.enhancement
-      ? generationFormFromEnhancement(recipe.enhancement)
-      : {}),
   };
 }
