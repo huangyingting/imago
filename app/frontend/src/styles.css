@@ -4705,52 +4705,6 @@ textarea:focus-visible {
   letter-spacing: 0.06em;
 }
 
-.state-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 11px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--ink-soft);
-  font-family: var(--font-mono);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.state-badge--compact {
-  padding: 3px 8px;
-  font-size: 0.56rem;
-}
-
-.state-badge--running,
-.state-badge--ready {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent);
-}
-
-.state-badge--succeeded {
-  background: var(--teal-soft);
-  border-color: color-mix(in srgb, var(--teal) 40%, transparent);
-  color: var(--teal);
-}
-
-.state-badge--failed,
-.state-badge--degraded {
-  background: var(--hot-soft);
-  border-color: color-mix(in srgb, var(--hot) 40%, transparent);
-  color: var(--hot);
-}
-
-.state-badge--queued {
-  background: var(--surface-3);
-}
-
 /* ---------------------------------------------------------- gallery grid */
 
 .gallery-discovery {
