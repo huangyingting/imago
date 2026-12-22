@@ -9,7 +9,7 @@ from imago.backends import registry
 from imago.backends.base import BackendDescriptor
 from imago.identity_references import IdentityReferenceStore
 from imago.jobs import InvalidJobRequest, SubmittedJobQueue
-from imago.planning import CapabilityContract
+from imago.backends.base import CapabilityContract
 from imago.workflow import WorkflowConfig
 
 
@@ -44,17 +44,16 @@ def test_krea_generic_identity_keeps_legacy_canvas_limit(tmp_path):
 def test_generic_edit_is_declared_validated_durable_and_protected(tmp_path, monkeypatch):
     descriptor = BackendDescriptor("fake", "fake", "Fake", frozenset({"text_to_image", "edit"}),
                                    ("none",), 4, 8, samplers=("er_sde",), schedulers=("simple",), edit_modes=("instruction", "inpaint"), edit_mask=True,
-                                   edit_preserve_unedited=True)
+                                   edit_preserve_unedited=True,
+                                   capabilities=(CapabilityContract("conditioning.text", 1, "conditioning", "text"),
+                                                 CapabilityContract("conditioning.edit", 1, "conditioning", "edit"),
+                                                 CapabilityContract("denoise.standard", 1, "denoise", "denoise"),
+                                                 CapabilityContract("guidance.none", 1, "guidance", "none")))
     monkeypatch.setattr(registry, "_FACTORIES", {})
     monkeypatch.setattr(registry, "_INSTANCES", {})
     monkeypatch.setattr(registry, "_DESCRIPTORS", {})
-    monkeypatch.setattr(planning, "_CAPABILITY_TABLES", dict(planning._CAPABILITY_TABLES))
-    monkeypatch.setattr(planning, "_RENDER_PLANNERS", dict(planning._RENDER_PLANNERS))
+    monkeypatch.setattr(registry, "_BUILTINS_LOADED", False)
     registry.register_backend("fake", lambda: None, descriptor=descriptor)
-    planning.register_capabilities("fake", [CapabilityContract("conditioning.text", 1, "conditioning", "text"),
-        CapabilityContract("conditioning.edit", 1, "conditioning", "edit"),
-        CapabilityContract("denoise.standard", 1, "denoise", "denoise"),
-        CapabilityContract("guidance.none", 1, "guidance", "none")])
     monkeypatch.setattr(bundles, "backend_for_model", lambda *_: "fake")
     monkeypatch.setattr(validation, "backend_for_model", lambda *_: "fake")
     store = IdentityReferenceStore(tmp_path)

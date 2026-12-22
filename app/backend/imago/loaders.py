@@ -821,54 +821,33 @@ def lora_catalog_entries(
     return result
 
 
-def available_krea2_lora_collections(
-    model_root: str = DEFAULT_MODEL_ROOT,
-) -> list[dict[str, Any]]:
-    """Filter validated collections by both declarations and tensor structure."""
-    collections = []
-    for collection in available_lora_collections(model_root):
-        items = []
-        for item in collection["items"]:
-            try:
-                asset_checks.validate_lora_metadata(item)
-                asset_checks.validate_krea2_lora(
-                    resolve_model("loras", item["path"], model_root),
-                )
-            except (OSError, ValueError) as exc:
-                logger.warning("excluding incompatible LoRA %s: %s", item["path"], exc)
-            else:
-                items.append(item)
-        if items:
-            collections.append({**collection, "items": items})
-    return collections
-
-
 def available_supported_lora_collections(
     model_root: str = DEFAULT_MODEL_ROOT,
 ) -> list[dict[str, Any]]:
-    """Return validated LoRA collections across all supported families (Krea2 and MOSS)."""
+    """Return LoRA collections whose items a registered backend of each
+    declared family validates."""
+    from .backends.registry import get_backend, registered_descriptors
+
+    lora_backends: dict[str, str] = {}
+    for descriptor in registered_descriptors():
+        if descriptor.implements("loras"):
+            lora_backends.setdefault(descriptor.family, descriptor.backend_id)
     collections = []
     for collection in available_lora_collections(model_root):
         items = []
         for item in collection["items"]:
             try:
                 families = asset_checks.lora_declared_families(item)
-                lora_path = resolve_model("loras", item["path"], model_root)
-                matched_any = False
-                if "krea2" in families:
-                    asset_checks.validate_lora_metadata(item, required_family="krea2")
-                    asset_checks.validate_krea2_lora(lora_path)
-                    matched_any = True
-                if "moss_image" in families:
-                    asset_checks.validate_lora_metadata(item, required_family="moss_image")
-                    asset_checks.validate_moss_lora(lora_path)
-                    matched_any = True
-                if not matched_any:
+                supported = [family for family in families if family in lora_backends]
+                if not supported:
                     raise ValueError(f"unsupported LoRA families: {families}")
+                for family in supported:
+                    get_backend(lora_backends[family]).validate_lora(item["path"], model_root)
             except (OSError, ValueError) as exc:
                 logger.warning("excluding incompatible LoRA %s: %s", item["path"], exc)
             else:
-                items.append(item)
+                # The families a registered backend loaded the item for.
+                items.append({**item, "families": supported})
         if items:
             collections.append({**collection, "items": items})
     return collections

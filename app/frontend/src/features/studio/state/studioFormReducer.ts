@@ -71,10 +71,7 @@ export function studioFormReducer(
           merged.decodeVae = "";
         }
         if (merged.performanceMode !== "fast" && merged.variationMode !== "explore") {
-          const workflow = merged.workflow && merged.workflow !== "standard"
-            ? merged.workflow
-            : merged.mossWorkflow;
-          merged.steps = String(clampSteps(Number(merged.steps), backend, workflow));
+          merged.steps = String(clampSteps(Number(merged.steps), backend, merged.workflow));
         }
       }
       return {

@@ -47,6 +47,9 @@
       "workflow_param": null,
       "workflows": []
     },
+    "decode_vae_labels": {
+      "qwen-image-16ch__bf16.safetensors": "Qwen Image 16ch · BF16"
+    },
     "decode_vaes": [
       "qwen-image-16ch__bf16.safetensors"
     ],
@@ -63,6 +66,16 @@
     "edit_preserve_unedited": false,
     "family": "krea2",
     "family_label": "Krea 2",
+    "features": [
+      "anatomy_review",
+      "decode_vae",
+      "explore_variation",
+      "fast_performance",
+      "loras",
+      "negative_guidance",
+      "prompt_adherence",
+      "seed_variance"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none",
@@ -101,8 +114,10 @@
     "model_label": "Moody Mix",
     "output_alpha": false,
     "refine_defaults": {
+      "cfg": 1.0,
       "color_match": true,
       "denoise": 0.1,
+      "guidance": true,
       "large_canvas_threshold": 1536,
       "large_canvas_upscale_by": 2.0,
       "sampler": "euler",
@@ -162,7 +177,10 @@
       "visual_relay"
     ],
     "variant": "",
-    "version": "1"
+    "version": "1",
+    "workflows": [
+      "standard"
+    ]
   },
   "moss_image/moss-moody-mix__v7.2-fp8.safetensors": {
     "backend_params": [
@@ -172,7 +190,7 @@
       "seed",
       "cfg",
       "loras",
-      "moss_workflow"
+      "workflow"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -185,10 +203,10 @@
       "conditioning.text",
       "denoise.moss-image",
       "denoise.moss-image-fast-dmd",
-      "finish.tiled-redraw",
-      "finish.color-match",
       "guidance.none",
-      "guidance.cfg"
+      "guidance.cfg",
+      "finish.tiled-redraw",
+      "finish.color-match"
     ],
     "composer": {
       "fixed_steps": null,
@@ -200,7 +218,7 @@
       "steps_min": 1,
       "workflow_hint": "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
       "workflow_label": "MOSS workflow",
-      "workflow_param": "moss_workflow",
+      "workflow_param": "workflow",
       "workflows": [
         {
           "description": "",
@@ -222,6 +240,9 @@
         }
       ]
     },
+    "decode_vae_labels": {
+      "flux2-vae__bf16.safetensors": "Flux2 VAE · BF16"
+    },
     "decode_vaes": [
       "flux2-vae__bf16.safetensors"
     ],
@@ -236,6 +257,10 @@
     "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
+    "features": [
+      "decode_vae",
+      "loras"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none",
@@ -267,9 +292,10 @@
     "model_label": "Moody Mix",
     "output_alpha": false,
     "refine_defaults": {
+      "cfg": 2.5,
       "color_match": false,
-      "default_cfg": 2.5,
       "denoise": 0.2,
+      "guidance": true,
       "large_canvas_threshold": 1536,
       "large_canvas_upscale_by": 1.5,
       "sampler": "er_sde",
@@ -405,7 +431,11 @@
       "text_to_image"
     ],
     "variant": "sft",
-    "version": "1"
+    "version": "1",
+    "workflows": [
+      "standard",
+      "fast"
+    ]
   },
   "moss_image/moss-pornmaster__v2-int8_convrot.safetensors": {
     "backend_params": [
@@ -415,7 +445,7 @@
       "seed",
       "cfg",
       "loras",
-      "moss_workflow"
+      "workflow"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -428,10 +458,10 @@
       "conditioning.text",
       "denoise.moss-image",
       "denoise.moss-image-fast-dmd",
-      "finish.tiled-redraw",
-      "finish.color-match",
       "guidance.none",
-      "guidance.cfg"
+      "guidance.cfg",
+      "finish.tiled-redraw",
+      "finish.color-match"
     ],
     "composer": {
       "fixed_steps": null,
@@ -443,7 +473,7 @@
       "steps_min": 1,
       "workflow_hint": "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
       "workflow_label": "MOSS workflow",
-      "workflow_param": "moss_workflow",
+      "workflow_param": "workflow",
       "workflows": [
         {
           "description": "",
@@ -465,6 +495,9 @@
         }
       ]
     },
+    "decode_vae_labels": {
+      "flux2-vae__bf16.safetensors": "Flux2 VAE · BF16"
+    },
     "decode_vaes": [
       "flux2-vae__bf16.safetensors"
     ],
@@ -479,6 +512,10 @@
     "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
+    "features": [
+      "decode_vae",
+      "loras"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none",
@@ -510,9 +547,10 @@
     "model_label": "PornMaster",
     "output_alpha": false,
     "refine_defaults": {
+      "cfg": 2.5,
       "color_match": false,
-      "default_cfg": 2.5,
       "denoise": 0.2,
+      "guidance": true,
       "large_canvas_threshold": 1536,
       "large_canvas_upscale_by": 1.5,
       "sampler": "er_sde",
@@ -648,7 +686,11 @@
       "text_to_image"
     ],
     "variant": "sft",
-    "version": "1"
+    "version": "1",
+    "workflows": [
+      "standard",
+      "fast"
+    ]
   },
   "moss_image_sft": {
     "backend_params": [
@@ -658,7 +700,7 @@
       "seed",
       "cfg",
       "loras",
-      "moss_workflow"
+      "workflow"
     ],
     "capabilities": [
       "finish.model-upscale",
@@ -671,10 +713,10 @@
       "conditioning.text",
       "denoise.moss-image",
       "denoise.moss-image-fast-dmd",
-      "finish.tiled-redraw",
-      "finish.color-match",
       "guidance.none",
-      "guidance.cfg"
+      "guidance.cfg",
+      "finish.tiled-redraw",
+      "finish.color-match"
     ],
     "composer": {
       "fixed_steps": null,
@@ -686,7 +728,7 @@
       "steps_min": 1,
       "workflow_hint": "Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
       "workflow_label": "MOSS workflow",
-      "workflow_param": "moss_workflow",
+      "workflow_param": "workflow",
       "workflows": [
         {
           "description": "",
@@ -708,6 +750,9 @@
         }
       ]
     },
+    "decode_vae_labels": {
+      "flux2-vae__bf16.safetensors": "Flux2 VAE · BF16"
+    },
     "decode_vaes": [
       "flux2-vae__bf16.safetensors"
     ],
@@ -722,6 +767,10 @@
     "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
+    "features": [
+      "decode_vae",
+      "loras"
+    ],
     "fixed_steps": null,
     "guidance_modes": [
       "none",
@@ -753,9 +802,10 @@
     "model_label": "Moss Image SFT",
     "output_alpha": false,
     "refine_defaults": {
+      "cfg": 2.5,
       "color_match": false,
-      "default_cfg": 2.5,
       "denoise": 0.2,
+      "guidance": true,
       "large_canvas_threshold": 1536,
       "large_canvas_upscale_by": 1.5,
       "sampler": "er_sde",
@@ -891,7 +941,11 @@
       "text_to_image"
     ],
     "variant": "sft",
-    "version": "1"
+    "version": "1",
+    "workflows": [
+      "standard",
+      "fast"
+    ]
   },
   "moss_image_sft_dmd": {
     "backend_params": [
@@ -910,8 +964,8 @@
       "finish.tonal-balance",
       "finish.dlss5",
       "conditioning.text",
-      "guidance.none",
-      "denoise.moss-image-dmd-8"
+      "denoise.moss-image-dmd-8",
+      "guidance.none"
     ],
     "composer": {
       "fixed_steps": 8,
@@ -923,6 +977,9 @@
       "workflow_label": "Workflow",
       "workflow_param": null,
       "workflows": []
+    },
+    "decode_vae_labels": {
+      "flux2-vae__bf16.safetensors": "Flux2 VAE · BF16"
     },
     "decode_vaes": [
       "flux2-vae__bf16.safetensors"
@@ -938,6 +995,9 @@
     "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
+    "features": [
+      "decode_vae"
+    ],
     "fixed_steps": 8,
     "guidance_modes": [
       "none"
@@ -993,7 +1053,10 @@
       "text_to_image"
     ],
     "variant": "dmd",
-    "version": "1"
+    "version": "1",
+    "workflows": [
+      "standard"
+    ]
   },
   "qwen_image/qwen-image-2.1__bf16.safetensors": {
     "backend_params": [
@@ -1032,6 +1095,7 @@
       "workflow_param": null,
       "workflows": []
     },
+    "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1,
     "default_negative_prompt": "",
@@ -1047,6 +1111,7 @@
     "edit_preserve_unedited": false,
     "family": "qwen_image",
     "family_label": "Qwen Image 2.1",
+    "features": [],
     "fixed_steps": null,
     "guidance_modes": [
       "none",
@@ -1074,8 +1139,10 @@
     "model_label": "2.1",
     "output_alpha": true,
     "refine_defaults": {
+      "cfg": 1.0,
       "color_match": true,
       "denoise": 0.35,
+      "guidance": false,
       "large_canvas_threshold": 1536,
       "large_canvas_upscale_by": 1.0,
       "sampler": "euler",
@@ -1118,7 +1185,10 @@
       "text_to_image"
     ],
     "variant": "base",
-    "version": "1"
+    "version": "1",
+    "workflows": [
+      "standard"
+    ]
   },
   "z_image/z-image-turbo__bf16.safetensors": {
     "backend_params": [
@@ -1152,6 +1222,7 @@
       "workflow_param": null,
       "workflows": []
     },
+    "decode_vae_labels": {},
     "decode_vaes": [],
     "default_cfg": 1,
     "default_negative_prompt": "",
@@ -1164,6 +1235,7 @@
     "edit_preserve_unedited": false,
     "family": "z_image",
     "family_label": "Z-Image Turbo",
+    "features": [],
     "fixed_steps": null,
     "guidance_modes": [
       "none"
@@ -1188,8 +1260,10 @@
     "model_label": "Turbo",
     "output_alpha": false,
     "refine_defaults": {
+      "cfg": 1.0,
       "color_match": true,
       "denoise": 0.35,
+      "guidance": false,
       "large_canvas_threshold": 1536,
       "large_canvas_upscale_by": 1.0,
       "sampler": "euler",
@@ -1227,6 +1301,9 @@
       "text_to_image"
     ],
     "variant": "turbo",
-    "version": "1"
+    "version": "1",
+    "workflows": [
+      "standard"
+    ]
   }
 }

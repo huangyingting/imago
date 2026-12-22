@@ -271,7 +271,23 @@ export function ImageDetailDrawer({
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
   const [promoting, setPromoting] = useState(false);
   const [sendingEdit, setSendingEdit] = useState<"instruction" | "remove_background" | null>(null);
-  const [promoteMode, setPromoteMode] = useState<"default" | "seedvr2-blend" | "model-upscale" | "z-image-4k">("default");
+  // "refine:<model>" refines the draft with that installed refinement model.
+  const [promoteMode, setPromoteMode] = useState<string>("default");
+  const [refineModels, setRefineModels] = useState<Array<{ id: string; label: string }>>([]);
+  useEffect(() => {
+    if (metadata?.draft !== true) return undefined;
+    let live = true;
+    void (async () => {
+      const defaults = api.cachedDefaults() ?? (await api.defaults());
+      if (!live) return;
+      const backends = defaults.options.model_backends ?? {};
+      setRefineModels((defaults.options.enhancement?.refinement_models ?? []).map((id) => ({
+        id,
+        label: backends[id]?.model_label || backends[id]?.display_name || id,
+      })));
+    })().catch(() => undefined);
+    return () => { live = false; };
+  }, [metadata?.draft]);
 
   const sendToEditWorkflow = async (mode: "instruction" | "remove_background") => {
     if (!onRemix) return;
@@ -308,7 +324,6 @@ export function ImageDetailDrawer({
           anatomyReview: false,
           performanceMode: "standard",
           variationMode: "stable",
-          mossWorkflow: "standard",
           workflow: "standard",
           visualRelayMode: "off",
           editMode: mode,
@@ -824,13 +839,17 @@ export function ImageDetailDrawer({
                     aria-label={t("Refinish pipeline")}
                     value={promoteMode}
                     disabled={promoting}
-                    onChange={(event) => setPromoteMode(event.target.value as typeof promoteMode)}
+                    onChange={(event) => setPromoteMode(event.target.value)}
                     className="image-detail__promote-select"
                   >
                     <option value="default">{t("Default 4K")}</option>
                     <option value="seedvr2-blend">{t("Standard 4K")}</option>
                     <option value="model-upscale">{t("Direct upscale 4K")}</option>
-                    <option value="z-image-4k">{t("Z-Image refine + 4K")}</option>
+                    {refineModels.map((model) => (
+                      <option key={model.id} value={`refine:${model.id}`}>
+                        {t("Refine with {model} + 4K", { model: model.label })}
+                      </option>
+                    ))}
                   </select>
                   <button
                     type="button"
@@ -851,16 +870,17 @@ export function ImageDetailDrawer({
                                     model_upscale: { enabled: false },
                                     tiled_redraw: {
                                       enabled: true,
-                                      // The service fills steps/denoise/sampler/scheduler
-                                      // from the refine model's published presets.
-                                      model: "z_image/z-image-turbo__bf16.safetensors",
-                                      // Z-Image takes no LoRAs; do not inherit the
-                                      // default recipe's Refine LoRAs.
+                                      // The service fills steps, denoise, sampler,
+                                      // scheduler and CFG from the refine model's
+                                      // published preset.
+                                      model: promoteMode.slice("refine:".length),
+                                      // The default recipe's Refine LoRAs may belong
+                                      // to another family; refine without them.
                                       loras: [],
                                       upscale_by: 1,
                                       seed: "random",
                                     },
-                                    color_match: { enabled: true },
+
                                     seedvr2: { enabled: true },
                                     blend: { enabled: true },
                                   };

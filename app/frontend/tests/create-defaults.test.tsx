@@ -106,18 +106,18 @@ const DEFAULTS: GenerationDefaults = {
 it("hydrates separate MOSS two-pass defaults and recipes without clamping custom checkpoints to Krea steps", () => {
   const params = {
     ...DEFAULTS.params, model: "pornmasterMoss_v1.safetensors",
-    moss_workflow: "two-pass" as const, steps: 25, cfg: 3,
+    workflow: "two-pass" as const, steps: 25, cfg: 3,
     sampler: "er_sde" as const, scheduler: "beta" as const,
   };
   expect(formFromDefaults(INITIAL_GENERATION_FORM, { ...DEFAULTS, params })).toMatchObject({
-    mossWorkflow: "two-pass", steps: "25", decodeVae: "",
+    workflow: "two-pass", steps: "25", decodeVae: "",
   });
   const recipe: Recipe = {
     id: "two-pass", name: "Two-pass", description: "", params,
     output: { subdir: "" }, created_at: "", updated_at: "",
   };
   expect(formFromRecipe(INITIAL_GENERATION_FORM, recipe)).toMatchObject({
-    mossWorkflow: "two-pass", steps: "25", decodeVae: "",
+    workflow: "two-pass", steps: "25", decodeVae: "",
   });
 });
 

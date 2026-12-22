@@ -1,6 +1,6 @@
 import type { ActionDispatch, Dispatch, SetStateAction } from "react";
 import type { GenerationFormValues } from "../../../lib/generation";
-import { dlss5FormValues, generationFormFromEnhancement } from "../../../lib/generation/form";
+import { dlss5FormValues, generationFormFromEnhancement, refinePresetFields } from "../../../lib/generation/form";
 import type { ComposerOptions, ModelBackend, SizePresetOption } from "../../../types/api";
 import { enhancementTypeFields, remapFraming } from "../domain/presentation";
 import type { StudioFormEvent } from "../state/studioFormReducer";
@@ -29,22 +29,7 @@ export function useEnhancementActions({
     modelName: string,
     width: string,
     height: string,
-  ): Partial<GenerationFormValues> => {
-    const rd = options?.model_backends?.[modelName]?.refine_defaults;
-    if (!rd) return {};
-    const longestSide = Math.max(Number(width) || 0, Number(height) || 0);
-    const upscaleBy = longestSide >= rd.large_canvas_threshold
-      ? rd.large_canvas_upscale_by
-      : rd.upscale_by;
-    return {
-      tiledRedrawSteps: String(rd.steps),
-      tiledRedrawDenoise: String(rd.denoise),
-      tiledRedrawSampler: rd.sampler,
-      tiledRedrawScheduler: rd.scheduler,
-      tiledRedrawUpscaleBy: String(upscaleBy),
-      colorMatchEnabled: rd.color_match,
-    };
-  };
+  ): Partial<GenerationFormValues> => refinePresetFields(options?.model_backends?.[modelName], width, height);
 
   const selectEnhancementPreset = (presetId: string) => {
     const preset = options?.enhancement?.presets.find(

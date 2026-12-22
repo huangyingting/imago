@@ -418,6 +418,23 @@ _CACHED: dict[tuple, SeedVR2Upscaler] = {}
 _CACHE_LOCK = threading.RLock()
 
 
+def _cache_key(cfg: SeedVR2Config) -> tuple:
+    return (cfg.dit_model, cfg.vae_model, cfg.variant, cfg.model_dir, cfg.device,
+            cfg.dtype, cfg.fp8_backend, cfg.acceleration_mode)
+
+
+def upscaler_loaded(cfg: SeedVR2Config) -> bool:
+    """Whether ``cfg``'s models are already resident from an earlier call."""
+    with _CACHE_LOCK:
+        return _cache_key(cfg) in _CACHED
+
+
+def weight_paths(cfg: SeedVR2Config) -> tuple[Path, Path]:
+    """The DiT and VAE checkpoints ``cfg`` loads."""
+    model_dir = cfg.model_dir or default_model_dir()
+    return Path(_resolve(cfg.dit_model, model_dir)), Path(_resolve(cfg.vae_model, model_dir))
+
+
 def release_upscaler() -> None:
     """Drop the cached upscaler and free its VRAM."""
     with _CACHE_LOCK:
@@ -435,8 +452,7 @@ def seedvr2_upscale(image: Tensor, cfg: SeedVR2Config | None = None, **overrides
     cfg = cfg or SeedVR2Config()
     if overrides:
         cfg = SeedVR2Config(**{**cfg.__dict__, **overrides})
-    key = (cfg.dit_model, cfg.vae_model, cfg.variant, cfg.model_dir, cfg.device,
-           cfg.dtype, cfg.fp8_backend, cfg.acceleration_mode)
+    key = _cache_key(cfg)
     with _CACHE_LOCK:
         upscaler = _CACHED.get(key)
         if upscaler is None:

@@ -20,13 +20,17 @@ from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
 from ...models.vae import decode_tiled, decode_within_memory, diffusers_tiling_suspended
 from ...sampling import seeded_noise
-from ...model_layout import DEFAULT_MOSS_INT8_TEXT_ENCODER
 from ...memory_admission import GIB, batch_activation_bytes, weights_reservation
-from ...moss_profiles import moss_profile
 from ...residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from ..base import RedrawRequest, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
-from ..descriptors import MOSS_IMAGE_DESCRIPTOR, MOSS_IMAGE_DMD_DESCRIPTOR
+from ..moss_image_contract import (
+    BF16_TEXT_ENCODER,
+    DESCRIPTOR,
+    DMD_DESCRIPTOR,
+    INT8_TEXT_ENCODER,
+    moss_profile,
+)
 
 #: Untiled FLUX.2 (FP32) VAE decode working set per output pixel (measured
 #: 4,102 B/px on an H100, 16 GiB at 2048x2048), with headroom.
@@ -62,7 +66,7 @@ def _environment(cfg: Any) -> RuntimeEnvironment:
 def _uses_int8_text_encoder(model_root: str | Path, device: str) -> bool:
     """The INT8 ConvRot Qwen3.5-9B encoder replaces the bundle's on CUDA when installed."""
     return (
-        (Path(normalize_model_root(model_root)) / "text_encoders" / DEFAULT_MOSS_INT8_TEXT_ENCODER).is_file()
+        (Path(normalize_model_root(model_root)) / "text_encoders" / INT8_TEXT_ENCODER).is_file()
         and torch.device(device).type == "cuda"
         and torch.cuda.is_available()
     )
@@ -74,7 +78,7 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
     root = Path(normalize_model_root(environment.model_root))
     vae_name = foundation.decode_vae or foundation.vae
     vae_path = root / "vae" / vae_name
-    int8_te = root / "text_encoders" / DEFAULT_MOSS_INT8_TEXT_ENCODER
+    int8_te = root / "text_encoders" / INT8_TEXT_ENCODER
     use_int8_te = _uses_int8_text_encoder(environment.model_root, environment.device)
     te_path = int8_te if use_int8_te else root / "text_encoders" / foundation.text_encoder
     files = dict.fromkeys((
@@ -548,8 +552,7 @@ class MossRuntime:
                     self.models.tokenizer, local_files_only=True, trust_remote_code=False,
                 )
                 if self.models.text_encoder.is_file():
-                    from ...model_layout import DEFAULT_MOSS_BF16_TEXT_ENCODER
-                    config_dir = self.models.text_encoder.parent / DEFAULT_MOSS_BF16_TEXT_ENCODER
+                    config_dir = self.models.text_encoder.parent / BF16_TEXT_ENCODER
                     self._text_encoder = _load_int8_qwen35_text_encoder(
                         self.models.text_encoder,
                         config_dir,
@@ -857,10 +860,10 @@ class MossRuntime:
         if strength <= 0.0:
             return scaled
 
-        eff_sampler = sampler if sampler in MOSS_IMAGE_DESCRIPTOR.samplers else "er_sde"
-        eff_scheduler = scheduler if scheduler in MOSS_IMAGE_DESCRIPTOR.schedulers else "beta"
+        eff_sampler = sampler
+        eff_scheduler = scheduler
         eff_steps = max(1, int(steps))
-        eff_cfg = 2.5 if (not self.models.dmd and float(cfg) <= 1.0) else float(cfg)
+        eff_cfg = float(cfg)
         if eff_cfg != 1.0 and negative is None:
             negative = self.encode("")
 
@@ -981,24 +984,12 @@ class MossRenderSession:
 
 
 class MossBackend:
-    descriptor = MOSS_IMAGE_DESCRIPTOR
+    descriptor = DESCRIPTOR
 
     def __init__(self, residency=RESIDENCY, runtime_factory=MossRuntime):
         self.residency, self.runtime_factory = residency, runtime_factory
         self._runtime = self._models = None
         self._lock = threading.RLock()
-
-    @staticmethod
-    def capabilities() -> dict[str, Any]:
-        from ...planning import MOSS_IMAGE_CAPABILITIES
-
-        return dict(MOSS_IMAGE_CAPABILITIES)
-
-    @staticmethod
-    def compile_render(cfg: Any) -> Any:
-        from .planning import compile_render
-
-        return compile_render(cfg)
 
     @staticmethod
     def validate_assets(model_root, bundle):
@@ -1029,7 +1020,7 @@ class MossBackend:
     def generation_metadata(self, cfg, plan=None):
         model = plan.render.foundation.model if plan is not None else cfg.dit_model_name
         bundle = resolve_bundle(cfg, model, self.descriptor.backend_id)
-        profile = moss_profile(model, cfg.moss_workflow)
+        profile = moss_profile(model, cfg.workflow)
         skip_layers = (
             ()
             if self.descriptor.variant == "dmd"
@@ -1046,12 +1037,12 @@ class MossBackend:
             "max_sequence_length": 4096,
             "noise_dtype": "float32",
             "vae_dtype": "float32",
-            "workflow": cfg.moss_workflow,
+            "workflow": cfg.workflow,
             "sampling_profile": (
                 "dmd" if self.descriptor.variant == "dmd" else profile.profile_id
             ),
         }
-        if self.descriptor.variant == "dmd" or cfg.moss_workflow == "fast":
+        if self.descriptor.variant == "dmd" or cfg.workflow == "fast":
             from ...bundles import template_bundle
 
             dmd_bundle = bundle if self.descriptor.variant == "dmd" else template_bundle("moss_image_dmd")
@@ -1075,7 +1066,7 @@ class MossBackend:
                 "diffusion": bundle.model,
                 # Record the encoder that actually ran (see model_config).
                 "text_encoder": (
-                    DEFAULT_MOSS_INT8_TEXT_ENCODER
+                    INT8_TEXT_ENCODER
                     if _uses_int8_text_encoder(cfg.model_root, cfg.device)
                     else bundle.component("text_encoder").name
                 ),
@@ -1310,16 +1301,4 @@ class MossBackend:
 
 
 class MossDmdBackend(MossBackend):
-    descriptor = MOSS_IMAGE_DMD_DESCRIPTOR
-
-    @staticmethod
-    def capabilities() -> dict[str, Any]:
-        from ...planning import MOSS_IMAGE_DMD_CAPABILITIES
-
-        return dict(MOSS_IMAGE_DMD_CAPABILITIES)
-
-    @staticmethod
-    def compile_render(cfg: Any) -> Any:
-        from .planning import compile_dmd_render
-
-        return compile_dmd_render(cfg)
+    descriptor = DMD_DESCRIPTOR

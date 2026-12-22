@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import threading
 from typing import TYPE_CHECKING, Callable
 
@@ -11,12 +12,11 @@ from .descriptors import BUILTIN_DESCRIPTORS
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
 
-DEFAULT_BACKEND_ID = "krea2"
-
 _LOCK = threading.Lock()
 _FACTORIES: dict[str, Callable[[], ModelBackend]] = {}
 _INSTANCES: dict[str, ModelBackend] = {}
 _DESCRIPTORS: dict[str, BackendDescriptor] = {}
+_BUILTINS_LOADED = False
 
 
 class UnknownBackend(ValueError):
@@ -48,8 +48,8 @@ def register_backend(
 
 
 def unregister_backend(backend_id: str) -> None:
-    if backend_id == DEFAULT_BACKEND_ID:
-        raise ValueError("the default backend cannot be unregistered")
+    if backend_id in BUILTIN_DESCRIPTORS:
+        raise ValueError("built-in backends cannot be unregistered")
     with _LOCK:
         _FACTORIES.pop(backend_id, None)
         _INSTANCES.pop(backend_id, None)
@@ -68,7 +68,7 @@ def instantiated_backends() -> tuple[ModelBackend, ...]:
         return tuple(_INSTANCES.values())
 
 
-def descriptor_for(backend_id: str = DEFAULT_BACKEND_ID) -> BackendDescriptor:
+def descriptor_for(backend_id: str) -> BackendDescriptor:
     """Describe built-in backends without importing their runtime modules."""
     with _LOCK:
         instance = _INSTANCES.get(backend_id)
@@ -87,7 +87,7 @@ def registered_descriptors() -> tuple[BackendDescriptor, ...]:
     return tuple(descriptor_for(backend_id) for backend_id in registered_backends())
 
 
-def get_backend(backend_id: str = DEFAULT_BACKEND_ID) -> ModelBackend:
+def get_backend(backend_id: str) -> ModelBackend:
     _ensure_builtin()
     with _LOCK:
         backend = _INSTANCES.get(backend_id)
@@ -109,50 +109,24 @@ def get_backend(backend_id: str = DEFAULT_BACKEND_ID) -> ModelBackend:
         return backend
 
 
-def resolve_backend(plan: ExecutionPlan | None = None) -> ModelBackend:
+def resolve_backend(plan: ExecutionPlan) -> ModelBackend:
     """Return the backend that must execute ``plan``."""
-    backend_id = DEFAULT_BACKEND_ID
-    if plan is not None:
-        backend_id = getattr(
-            plan.render.foundation,
-            "backend_id",
-            DEFAULT_BACKEND_ID,
-        )
-    return get_backend(backend_id)
+    return get_backend(plan.render.foundation.backend_id)
+
+
+def _runtime_factory(descriptor: BackendDescriptor) -> Callable[[], ModelBackend]:
+    def build() -> ModelBackend:
+        module, _, name = descriptor.runtime.partition(":")
+        return getattr(importlib.import_module(module), name)()
+
+    return build
 
 
 def _ensure_builtin() -> None:
+    global _BUILTINS_LOADED
     with _LOCK:
-        if DEFAULT_BACKEND_ID in _FACTORIES:
+        if _BUILTINS_LOADED:
             return
-    def krea2_backend() -> ModelBackend:
-        from .krea2 import Krea2Backend
-
-        return Krea2Backend()
-
-    def moss_backend() -> ModelBackend:
-        from .moss_image import MossBackend
-
-        return MossBackend()
-
-    def moss_dmd_backend() -> ModelBackend:
-        from .moss_image import MossDmdBackend
-
-        return MossDmdBackend()
-
-    def z_image_backend() -> ModelBackend:
-        from .z_image import ZImageBackend
-
-        return ZImageBackend()
-
-    def qwen_image_backend() -> ModelBackend:
-        from .qwen_image import QwenImageBackend
-
-        return QwenImageBackend()
-
-    with _LOCK:
-        _FACTORIES.setdefault(DEFAULT_BACKEND_ID, krea2_backend)
-        _FACTORIES.setdefault("moss_image", moss_backend)
-        _FACTORIES.setdefault("moss_image_dmd", moss_dmd_backend)
-        _FACTORIES.setdefault("z_image", z_image_backend)
-        _FACTORIES.setdefault("qwen_image", qwen_image_backend)
+        for descriptor in BUILTIN_DESCRIPTORS.values():
+            _FACTORIES.setdefault(descriptor.backend_id, _runtime_factory(descriptor))
+        _BUILTINS_LOADED = True

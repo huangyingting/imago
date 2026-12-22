@@ -30,7 +30,7 @@ from ..models.vae import decode_tiled, decode_within_memory, suppress_vae_nyquis
 from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
-from .descriptors import QWEN_IMAGE_DESCRIPTOR
+from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
 from .render_planning import CompiledRender
 
 logger = logging.getLogger(__name__)
@@ -41,7 +41,6 @@ if TYPE_CHECKING:
 
 BACKEND_ID = "qwen_image"
 QWEN_IMAGE21_SHIFT = 0.69
-REMOVE_BACKGROUND_PROMPT = "Remove the background, and output a PNG image"
 _ALPHA_PROMPT_RE = re.compile(
     r"transparent|alpha\s+channel|\brgba\b|output\s+a\s+png|透明|去背景|无背景",
     re.IGNORECASE,
@@ -148,49 +147,9 @@ def prepare_reference_image(
     return vlm_rgb, vae_rgba
 
 
-def validate_settings(cfg: WorkflowConfig) -> None:
-    unsupported = {
-        "LoRAs": any(strength for _, strength in cfg.loras),
-        "Identity Edit": cfg.edit_enabled,
-        "Style Reference": cfg.style_reference_enabled,
-        "structure control": cfg.structure_control_enabled,
-        "visual relay": cfg.visual_relay_mode != "off",
-        "Fast performance": cfg.performance_mode != "standard",
-        "Explore variation": cfg.variation_mode != "stable",
-        "anatomy review": cfg.anatomy_review,
-        "seed variance": bool(cfg.seed_variance_strength),
-        "prompt adherence": bool(cfg.prompt_adherence_strength) or cfg.prompt_adherence_text_scale != 1,
-        "negative-conditioning guidance": bool(cfg.negative_guidance_strength),
-        "separate decode VAE": cfg.decode_vae_name is not None,
-    }
-    for feature, enabled in unsupported.items():
-        if enabled:
-            raise ValueError(f"Qwen Image 2.1 does not support {feature}")
-    if cfg.edit_mode is not None and cfg.edit_mode not in QWEN_IMAGE_DESCRIPTOR.edit_modes:
-        raise ValueError(f"Qwen Image 2.1 does not support edit mode {cfg.edit_mode!r}")
-    if cfg.edit_mask_image is not None:
-        raise ValueError("Qwen Image 2.1 does not use separate mask files; mark regions directly or describe them in the prompt")
-    if cfg.sampler_name not in QWEN_IMAGE_DESCRIPTOR.samplers:
-        raise ValueError(
-            f"Qwen Image 2.1 does not support sampler {cfg.sampler_name!r}; "
-            f"choose one of {', '.join(QWEN_IMAGE_DESCRIPTOR.samplers)}"
-        )
-    if cfg.scheduler not in QWEN_IMAGE_DESCRIPTOR.schedulers:
-        raise ValueError(
-            f"Qwen Image 2.1 does not support scheduler {cfg.scheduler!r}; "
-            f"choose one of {', '.join(QWEN_IMAGE_DESCRIPTOR.schedulers)}"
-        )
-    if cfg.cfg < 1.0:
-        raise ValueError("Qwen Image 2.1 requires CFG >= 1")
-    width, height = cfg.resolve_size()
-    if width % 32 or height % 32:
-        raise ValueError("Qwen Image 2.1 dimensions must be multiples of 32")
-
-
 def compile_render(cfg: WorkflowConfig) -> CompiledRender:
     from ..planning import DenoisePhase, DenoiseProgram, GuidancePlan
 
-    validate_settings(cfg)
     editing = bool(cfg.edit_source_image)
     extra_refs = tuple(cfg.edit_reference_images)
     roles = (
@@ -720,7 +679,7 @@ class QwenImageRenderSession:
 
 
 class QwenImageBackend:
-    descriptor = QWEN_IMAGE_DESCRIPTOR
+    descriptor = DESCRIPTOR
 
     def __init__(self, residency=RESIDENCY):
         self._lock = threading.RLock()
@@ -745,16 +704,6 @@ class QwenImageBackend:
                 lambda rt=runtime, name=role: rt.component_bytes(name),
             )
         return runtime
-
-    @staticmethod
-    def capabilities() -> dict[str, Any]:
-        from ..planning import QWEN_IMAGE_CAPABILITIES
-
-        return dict(QWEN_IMAGE_CAPABILITIES)
-
-    @staticmethod
-    def compile_render(cfg: Any) -> CompiledRender:
-        return compile_render(cfg)
 
     def validate_assets(self, model_root: str, bundle) -> None:
         missing = bundle.missing(model_root)
@@ -950,8 +899,8 @@ class QwenImageBackend:
             steps=params.steps,
             denoise=params.denoise,
             seed=params.seed,
-            sampler_name=params.sampler_name if params.sampler_name in QWEN_IMAGE_DESCRIPTOR.samplers else "euler",
-            scheduler=params.scheduler if params.scheduler in QWEN_IMAGE_DESCRIPTOR.schedulers else "simple",
+            sampler_name=params.sampler_name,
+            scheduler=params.scheduler,
             degrid=request.vae_degrid,
         )
 

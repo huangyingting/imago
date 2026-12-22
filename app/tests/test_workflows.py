@@ -24,14 +24,17 @@ def test_available_studio_workflows_filters_by_installed_families_and_capabiliti
     model_backends = {
         "krea2/krea2-moody-mix__v8-int8_convrot.safetensors": {
             "family": "krea2",
+            "tasks": ["edit", "refine", "structure_control", "style_reference", "text_to_image", "visual_relay"],
             "edit_modes": ["identity"],
         },
         "moss_image/moss-moody-mix__v7.2-fp8.safetensors": {
             "family": "moss_image",
+            "tasks": ["refine", "text_to_image"],
             "edit_modes": [],
         },
         "qwen_image/qwen-image-2.1__bf16.safetensors": {
             "family": "qwen_image",
+            "tasks": ["edit", "refine", "text_to_image"],
             "edit_modes": ["instruction", "remove_background"],
         },
     }

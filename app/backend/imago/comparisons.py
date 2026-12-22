@@ -14,7 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import sampling
+from . import asset_checks, sampling
 from .evaluations import (
     COMPARISON_TEMPLATE_PROFILE_IDS,
     EVALUATION_CATALOG_VERSION,
@@ -35,7 +35,7 @@ from .jobs import (
     InvalidJobRequest,
     JobParameters,
 )
-from .loaders import available_krea2_lora_collections, available_krea2_models
+from .loaders import available_generation_models, available_supported_lora_collections
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 
 if TYPE_CHECKING:
@@ -260,7 +260,7 @@ def _classify_control(collection: dict[str, Any], item: dict[str, Any]) -> str:
 
 def _lora_targets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
     targets: list[dict[str, Any]] = []
-    collections = available_krea2_lora_collections(cfg.model_root)
+    collections = available_supported_lora_collections(cfg.model_root)
     contracts = load_evaluation_contracts(cfg.model_root, collections)
     for collection in collections:
         kind = collection["kind"]
@@ -280,6 +280,7 @@ def _lora_targets(cfg: WorkflowConfig) -> list[dict[str, Any]]:
                     "collection_id": collection["id"],
                     "collection_label": collection["label"],
                     "category": category,
+                    "families": list(asset_checks.lora_declared_families(item)),
                     "description": item["description"],
                     "default_strength": item["default_strength"],
                     "min_strength": item["min_strength"],
@@ -317,7 +318,7 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
 
     targets = _lora_targets(cfg)
     return {
-        "models": available_krea2_models(cfg.model_root),
+        "models": available_generation_models(cfg.model_root),
         "default_model": cfg.dit_model_name,
         "loras": [
             {
@@ -412,6 +413,24 @@ def _variant_slug(label: str) -> str:
         for char in label
     )
     return "-".join(part for part in slug.split("-") if part)[:48] or "target"
+
+
+def _require_family_compatible(
+    model_root: str, model: str, stack: list[dict[str, Any]],
+) -> None:
+    """Every LoRA in ``stack`` must belong to ``model``'s family."""
+    if not stack:
+        return
+    from .backends.registry import descriptor_for
+    from .bundles import backend_for_model
+
+    descriptor = descriptor_for(backend_for_model(model_root, model))
+    for target in stack:
+        if not descriptor.implements("loras") or descriptor.family not in target["families"]:
+            raise InvalidComparisonRequest(
+                f"{target['label']} cannot load on {model!r} "
+                f"({descriptor.family_label or descriptor.display_name})"
+            )
 
 
 def _fixed_lora_stack(
@@ -1072,7 +1091,7 @@ def _parse_comparison_selection(
     if not isinstance(include_sensitive, bool):
         raise InvalidComparisonRequest("include_sensitive must be a boolean")
 
-    models = available_krea2_models(cfg.model_root)
+    models = available_generation_models(cfg.model_root)
     published = {target["id"]: target for target in _lora_targets(cfg)}
     if kind == "suite":
         suite_configurations = _explicit_configurations(
@@ -1155,6 +1174,16 @@ def _parse_comparison_selection(
         raise InvalidComparisonRequest(
             "the selected LoRA configuration requires include_sensitive=true"
         )
+    pairs = (
+        [(item["model"], item["stack"]) for item in suite_configurations]
+        if kind == "suite"
+        else [
+            (base_model, [*base_stack, *([sweep_target] if sweep_target else [])]),
+            (fields["target_model"] or base_model, target_stack),
+        ]
+    )
+    for model, stack in pairs:
+        _require_family_compatible(cfg.model_root, model, stack)
     return _ComparisonSelection(
         kind=kind,
         include_sensitive=include_sensitive,

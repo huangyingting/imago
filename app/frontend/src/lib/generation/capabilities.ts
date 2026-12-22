@@ -41,8 +41,8 @@ export const MAX_LORA_STRENGTH = 10;
  * model. Without one, every control stays available and the service, which
  * owns all per-model presets, validates the submission. */
 export interface BackendCapabilities {
-  /** The backend accepts MOSS workflows (``moss_workflow``). */
-  usesMossWorkflow: boolean;
+  /** The model offers workflows beyond "standard". */
+  hasWorkflows: boolean;
   /** A distilled protocol: one fixed step count and no CFG. */
   fixedProtocol: boolean;
   supportsRefine: boolean;
@@ -66,7 +66,7 @@ export function isFixedProtocol(backend: ModelBackend): boolean {
 export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapabilities {
   if (!backend) {
     return {
-      usesMossWorkflow: false,
+      hasWorkflows: false,
       fixedProtocol: false,
       supportsRefine: true,
       supportsLoras: true,
@@ -81,20 +81,20 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
     };
   }
   return {
-    usesMossWorkflow: backend.composer?.workflow_param === "moss_workflow",
+    hasWorkflows: backend.workflows.length > 1,
     fixedProtocol: isFixedProtocol(backend),
     supportsRefine: backend.tasks.includes("refine"),
-    supportsLoras: backend.lora_formats.length > 0,
+    supportsLoras: backend.features.includes("loras"),
     supportsCfg: backend.guidance_modes.includes("cfg"),
-    supportsNegativeGuidance: backend.guidance_modes.includes("krea2_negative"),
-    supportsAnatomyReview: backend.capabilities.includes("review.anatomy"),
-    supportsDecodeVae: backend.backend_params.includes("decode_vae"),
+    supportsNegativeGuidance: backend.features.includes("negative_guidance"),
+    supportsAnatomyReview: backend.features.includes("anatomy_review"),
+    supportsDecodeVae: backend.features.includes("decode_vae"),
     supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
-    supportsFast: backend.capabilities.includes("denoise.fast-4"),
-    supportsExplore: backend.capabilities.includes("denoise.explore-8"),
+    supportsFast: backend.features.includes("fast_performance"),
+    supportsExplore: backend.features.includes("explore_variation"),
     usesFullStepRange: backend.composer
       ? backend.composer.steps_max > MAX_COMPOSER_STEPS
-      : !backend.capabilities.includes("denoise.fast-4"),
+      : !backend.features.includes("fast_performance"),
   };
 }
 

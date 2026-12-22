@@ -13,32 +13,17 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from .backends.render_planning import (
-    CompiledRender,
-    compile_krea2_render,
-    compile_standard_render,
-)
+from .backends.base import FEATURE_LABELS, BackendDescriptor, CapabilityContract
+from .backends.render_planning import CompiledRender
 from .loaders import LoraCatalogEntry
 from .stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, StageGraph, finish_graph, program_graph, render_graph
 
 
 PLAN_SCHEMA = 2
 PROGRAM_SCHEMA = 2
-DEFAULT_BACKEND_ID = "krea2"
-DEFAULT_BUNDLE_ID = "krea2"
-GUIDANCE_MODES = frozenset({"none", "cfg", "true_cfg", "krea2_negative"})
 PERFORMANCE_MODES = frozenset({"standard", "fast"})
 ACCELERATION_MODES = frozenset({"standard", "turbo"})
 VARIATION_MODES = frozenset({"stable", "explore"})
-DISTILL_ADAPTER = (
-    "_internal/krea2/krea2-turbo-distill-4step__v1.1.0.safetensors"
-)
-SDA_ADAPTER = "_internal/krea2/krea2-turbo-sda__v1.0.0.safetensors"
-SDA_ADAPTER_ID = "diversity.sda"
-STYLE_REFERENCE_ADAPTER = (
-    "_internal/krea2/ostris-krea2-style-reference__v1.0.0.safetensors"
-)
-STYLE_REFERENCE_ADAPTER_ID = "protocol.style-reference"
 
 
 class SupportsPlanning(Protocol):
@@ -57,6 +42,7 @@ class SupportsPlanning(Protocol):
     acceleration_mode: str
     performance_mode: str
     variation_mode: str
+    workflow: str
     sampler_name: str
     scheduler: str
     steps: int
@@ -79,6 +65,14 @@ class SupportsPlanning(Protocol):
     run_dlss5: bool
     dlss5_position: str
     anatomy_review: bool
+    loras: list[tuple[str, float]]
+    seed_variance_strength: float
+    prompt_adherence_strength: float
+    prompt_adherence_text_scale: float
+    negative_guidance_strength: float
+    edit_source_image: str | None
+    edit_mode: str | None
+    edit_mask_image: str | None
     extension: str
     quality: int
 
@@ -89,36 +83,7 @@ class SupportsPlanning(Protocol):
     def resolve_lora_catalog(self) -> dict[str, LoraCatalogEntry]: ...
 
 
-@dataclass(frozen=True)
-class CapabilityContract:
-    """One explicitly registered capability and its composition slot."""
-
-    capability_id: str
-    revision: int
-    slot: str
-    description: str
-    allowed_conditioning: tuple[str, ...] = ()
-    exact_sampler: str | None = None
-    exact_scheduler: str | None = None
-    exact_steps: int | None = None
-    allows_creative_adapters: bool = True
-    required_assets: tuple[str, ...] = ()
-
-    def as_json(self) -> dict[str, Any]:
-        return {
-            "id": self.capability_id,
-            "revision": self.revision,
-            "slot": self.slot,
-            "description": self.description,
-            "allowed_conditioning": list(self.allowed_conditioning),
-            "exact_sampler": self.exact_sampler,
-            "exact_scheduler": self.exact_scheduler,
-            "exact_steps": self.exact_steps,
-            "allows_creative_adapters": self.allows_creative_adapters,
-            "required_assets": list(self.required_assets),
-        }
-
-
+#: Model-independent finishing stages every backend's plan may use.
 SHARED_FINISH_CAPABILITIES = {
     item.capability_id: item for item in (
         CapabilityContract(f"finish.{name}", 1, "finish", description)
@@ -134,290 +99,26 @@ SHARED_FINISH_CAPABILITIES = {
     )
 }
 
-KREA2_CAPABILITIES = {
-    item.capability_id: item
-    for item in (
-        CapabilityContract(
-            "conditioning.text",
-            1,
-            "conditioning",
-            "Text-only Qwen conditioning",
-        ),
-        CapabilityContract(
-            "conditioning.identity",
-            1,
-            "conditioning",
-            "Conrad Locke clean-latent Identity Edit conditioning",
-        ),
-        CapabilityContract(
-            "conditioning.structure",
-            1,
-            "conditioning",
-            "Uploaded structural control",
-        ),
-        CapabilityContract(
-            "conditioning.style-reference",
-            1,
-            "conditioning",
-            "Ostris clean-latent style-reference conditioning",
-            allows_creative_adapters=False,
-            required_assets=(STYLE_REFERENCE_ADAPTER,),
-        ),
-        CapabilityContract(
-            "render.visual-relay",
-            1,
-            "render",
-            "Two-pass generated-reference visual translation",
-        ),
-        CapabilityContract(
-            "denoise.standard",
-            1,
-            "denoise",
-            "Configured single-schedule denoising",
-        ),
-        CapabilityContract(
-            "denoise.fast-4",
-            1,
-            "denoise",
-            "Four-step distilled Euler/simple denoising",
-            allowed_conditioning=("text",),
-            exact_sampler="euler",
-            exact_scheduler="simple",
-            exact_steps=4,
-            required_assets=(DISTILL_ADAPTER,),
-        ),
-        CapabilityContract(
-            "denoise.explore-8",
-            1,
-            "denoise",
-            "Eight-step Euler/simple denoising with SDA on steps zero and one",
-            allowed_conditioning=("text",),
-            exact_sampler="euler",
-            exact_scheduler="simple",
-            exact_steps=8,
-            allows_creative_adapters=False,
-            required_assets=(SDA_ADAPTER,),
-        ),
-        CapabilityContract(
-            "denoise.style-reference-8",
-            1,
-            "denoise",
-            "Eight-step Ostris Style Reference denoising",
-            allowed_conditioning=("style-reference",),
-            exact_steps=8,
-            allows_creative_adapters=False,
-            required_assets=(STYLE_REFERENCE_ADAPTER,),
-        ),
-        CapabilityContract(
-            "review.anatomy",
-            1,
-            "review",
-            "Qwen anatomy review before expensive finishing",
-        ),
-        *(
-            CapabilityContract(
-                f"guidance.{name}", 1, "guidance", description,
-            )
-            for name, description in (
-                ("none", "Positive prediction only"),
-                ("cfg", "Classifier-free guidance"),
-                ("krea2-negative", "Weighted-negative guidance on early steps"),
-            )
-        ),
-        *(
-            CapabilityContract(
-                f"finish.{name}",
-                1,
-                "finish",
-                description,
-            )
-            for name, description in (
-                ("tiled-redraw", "Tiled latent redraw"),
-                ("color-match", "Base-to-redraw color matching"),
-            )
-        ),
-        *SHARED_FINISH_CAPABILITIES.values(),
-    )
-}
-
-CAPABILITIES = KREA2_CAPABILITIES
-MOSS_IMAGE_CAPABILITIES = {
-    "conditioning.text": CapabilityContract(
-        "conditioning.text", 1, "conditioning",
-        "Literal Qwen3.5 text and JSON layout conditioning",
-    ),
-    "denoise.moss-image": CapabilityContract(
-        "denoise.moss-image", 1, "denoise",
-        "MOSS universal FlowMatch sampling with full-model CFG",
-        allowed_conditioning=("text",),
-        allows_creative_adapters=True,
-    ),
-    "denoise.moss-image-fast-dmd": CapabilityContract(
-        "denoise.moss-image-fast-dmd", 1, "denoise",
-        "MOSS 12-step semi-distilled sampling with built-in DMD LoRA at 0.5 strength",
-        allowed_conditioning=("text",),
-        allows_creative_adapters=True,
-    ),
-    "finish.tiled-redraw": KREA2_CAPABILITIES["finish.tiled-redraw"],
-    "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
-    **SHARED_FINISH_CAPABILITIES,
-    **{
-        key: KREA2_CAPABILITIES[key]
-        for key in ("guidance.none", "guidance.cfg")
-    },
-}
-MOSS_IMAGE_DMD_CAPABILITIES = {
-    **{
-        key: contract for key, contract in MOSS_IMAGE_CAPABILITIES.items()
-        if key not in {
-            "guidance.cfg",
-            "finish.tiled-redraw",
-            "finish.color-match",
-            "denoise.moss-image",
-            "denoise.moss-image-fast-dmd",
-        }
-    },
-    "denoise.moss-image-dmd-8": CapabilityContract(
-        "denoise.moss-image-dmd-8", 1, "denoise",
-        "Managed eight-step MOSS DMD with no CFG",
-        allowed_conditioning=("text",),
-        exact_sampler="euler", exact_scheduler="moss", exact_steps=8,
-        allows_creative_adapters=False,
-    ),
-}
-Z_IMAGE_CAPABILITIES = {
-    "conditioning.text": CapabilityContract(
-        "conditioning.text", 1, "conditioning",
-        "Qwen3 4B text conditioning",
-    ),
-    "denoise.z-image-turbo": CapabilityContract(
-        "denoise.z-image-turbo", 1, "denoise",
-        "Z-Image Turbo FlowMatch Euler sampling with no CFG",
-        allowed_conditioning=("text",),
-        exact_sampler="euler", exact_scheduler="simple",
-        allows_creative_adapters=False,
-    ),
-    "guidance.none": KREA2_CAPABILITIES["guidance.none"],
-    "finish.tiled-redraw": KREA2_CAPABILITIES["finish.tiled-redraw"],
-    "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
-    **SHARED_FINISH_CAPABILITIES,
-}
-QWEN_IMAGE_CAPABILITIES = {
-    "conditioning.text": CapabilityContract(
-        "conditioning.text", 1, "conditioning",
-        "Qwen3-VL 8B text conditioning for Qwen Image 2.1",
-    ),
-    "conditioning.edit": CapabilityContract(
-        "conditioning.edit", 1, "conditioning",
-        "Qwen3-VL 8B multi-image instruction editing with reference VAE latents",
-    ),
-    "denoise.qwen-image-2.1": CapabilityContract(
-        "denoise.qwen-image-2.1", 1, "denoise",
-        "Qwen Image 2.1 FlowMatch sampling with Prefix KV Cache",
-        allowed_conditioning=("text", "edit"),
-        allows_creative_adapters=False,
-    ),
-    "guidance.none": KREA2_CAPABILITIES["guidance.none"],
-    "guidance.cfg": KREA2_CAPABILITIES["guidance.cfg"],
-    "finish.tiled-redraw": KREA2_CAPABILITIES["finish.tiled-redraw"],
-    "finish.color-match": KREA2_CAPABILITIES["finish.color-match"],
-    **SHARED_FINISH_CAPABILITIES,
-}
-
-
-def _compile_moss_render(cfg: SupportsPlanning) -> CompiledRender:
-    from .backends.moss_image.planning import compile_render
-
-    return compile_render(cfg)
-
-
-def _compile_moss_dmd_render(cfg: SupportsPlanning) -> CompiledRender:
-    from .backends.moss_image.planning import compile_dmd_render
-
-    return compile_dmd_render(cfg)
-
-
-def _compile_z_image_render(cfg: SupportsPlanning) -> CompiledRender:
-    from .backends.z_image import compile_render
-
-    return compile_render(cfg)
-
-
-def _compile_qwen_image_render(cfg: SupportsPlanning) -> CompiledRender:
-    from .backends.qwen_image import compile_render
-
-    return compile_render(cfg)
-
-
-_CAPABILITY_TABLES: dict[str, dict[str, CapabilityContract]] = {
-    "krea2": KREA2_CAPABILITIES,
-    "moss_image": MOSS_IMAGE_CAPABILITIES,
-    "moss_image_dmd": MOSS_IMAGE_DMD_CAPABILITIES,
-    "z_image": Z_IMAGE_CAPABILITIES,
-    "qwen_image": QWEN_IMAGE_CAPABILITIES,
-}
-_RENDER_PLANNERS: dict[str, Callable[[SupportsPlanning], CompiledRender]] = {
-    "krea2": compile_krea2_render,
-    "moss_image": _compile_moss_render,
-    "moss_image_dmd": _compile_moss_dmd_render,
-    "z_image": _compile_z_image_render,
-    "qwen_image": _compile_qwen_image_render,
-}
-
-
-def register_capabilities(
-    backend_id: str,
-    contracts: tuple[CapabilityContract, ...] | list[CapabilityContract],
-    *,
-    replace: bool = False,
-    render_planner: Callable[[SupportsPlanning], CompiledRender] = compile_standard_render,
-) -> None:
-    """Register a backend's contracts and pure render compiler together."""
-    if backend_id in _CAPABILITY_TABLES and not replace:
-        raise ValueError(f"capabilities for backend {backend_id!r} are already registered")
-    table = {}
-    for contract in contracts:
-        if contract.capability_id in table:
-            raise ValueError(
-                f"duplicate capability {contract.capability_id!r} for backend {backend_id!r}"
-            )
-        table[contract.capability_id] = contract
-    _CAPABILITY_TABLES[backend_id] = table
-    _RENDER_PLANNERS[backend_id] = render_planner
-
-
-def unregister_capabilities(backend_id: str) -> None:
-    if backend_id == DEFAULT_BACKEND_ID:
-        raise ValueError("the default backend's capabilities are permanent")
-    _CAPABILITY_TABLES.pop(backend_id, None)
-    _RENDER_PLANNERS.pop(backend_id, None)
-
 
 def capabilities_for(backend_id: str) -> dict[str, CapabilityContract]:
-    table = _CAPABILITY_TABLES.get(backend_id)
-    if table is None:
-        from .backends.registry import UnknownBackend, get_backend
+    """The capability contracts ``backend_id`` declares, plus shared finishing."""
+    from .backends.registry import descriptor_for
 
-        try:
-            backend = get_backend(backend_id)
-        except UnknownBackend:
-            backend = None
-        if backend is not None and hasattr(backend, "capabilities"):
-            table = backend.capabilities()
-    if table is None:
+    descriptor = descriptor_for(backend_id)
+    if not descriptor.capabilities:
         raise ValueError(
             f"no capability contracts registered for backend {backend_id!r}"
         )
-    return {**SHARED_FINISH_CAPABILITIES, **table}
+    return {
+        **SHARED_FINISH_CAPABILITIES,
+        **{contract.capability_id: contract for contract in descriptor.capabilities},
+    }
 
 
 def _compile_for_backend(backend_id: str, cfg: SupportsPlanning) -> CompiledRender:
-    planner = _RENDER_PLANNERS.get(backend_id)
-    if planner is not None:
-        return planner(cfg)
-    from .backends.registry import get_backend
+    from .backends.registry import descriptor_for
 
-    return get_backend(backend_id).compile_render(cfg)
+    return descriptor_for(backend_id).compiler()(cfg)
 
 
 @dataclass(frozen=True)
@@ -491,12 +192,12 @@ class GuidancePlan:
     negative_steps: int = 0
 
     def __post_init__(self) -> None:
-        if self.mode not in GUIDANCE_MODES:
-            raise ValueError(f"unknown guidance mode {self.mode!r}")
+        if not self.mode:
+            raise ValueError("guidance mode is required")
 
     def as_json(self) -> dict[str, Any]:
         payload = {"mode": self.mode, "scale": self.scale}
-        if self.mode == "krea2_negative":
+        if self.negative_strength:
             payload.update(
                 negative_strength=self.negative_strength,
                 negative_steps=self.negative_steps,
@@ -553,10 +254,10 @@ class FoundationPlan:
     dtype: str
     fp8_backend: str
     int8_backend: str
+    backend_id: str
+    bundle_id: str
     static_adapters: tuple[AdapterPlan, ...] = ()
     runtime_adapters: tuple[AdapterPlan, ...] = ()
-    backend_id: str = DEFAULT_BACKEND_ID
-    bundle_id: str = DEFAULT_BUNDLE_ID
     acceleration_mode: str = "standard"
 
     def as_json(self) -> dict[str, Any]:
@@ -732,23 +433,23 @@ def guidance_capability_id(mode: str) -> str:
 
 
 def _foundation(cfg: SupportsPlanning, compiled: CompiledRender, backend_id: str) -> FoundationPlan:
+    from .backends.registry import descriptor_for
     from .bundles import bundle_id_for_model, declared_bundle, template_bundle
 
-    bundle_id = getattr(cfg, "bundle_id", None)
     model = cfg.dit_model_name
     text_encoder, vae = cfg.text_encoder_model_name, cfg.vae_name
     decode_vae = cfg.decode_vae_name or vae
-    if backend_id == DEFAULT_BACKEND_ID:
-        bundle_id = bundle_id or bundle_id_for_model(model) or DEFAULT_BUNDLE_ID
-    else:
-        bundle_id = bundle_id or bundle_id_for_model(cfg.dit_model_name) or backend_id
-        bundle = declared_bundle(bundle_id)
-        if bundle is not None and bundle.backend != backend_id:
-            raise ValueError(
-                f"model bundle {bundle_id!r} belongs to {bundle.backend!r}, not {backend_id!r}"
-            )
-        if bundle is not None:
-            model = bundle.model
+    bundle_id = getattr(cfg, "bundle_id", None) or bundle_id_for_model(model) or backend_id
+    bundle = declared_bundle(bundle_id)
+    if bundle is not None and bundle.backend != backend_id:
+        raise ValueError(
+            f"model bundle {bundle_id!r} belongs to {bundle.backend!r}, not {backend_id!r}"
+        )
+    if bundle is not None:
+        model = bundle.model
+    # Backends whose components follow the service configuration keep the
+    # configured text encoder and VAE; others take their bundle's.
+    if descriptor_for(backend_id).local_finetune_assets == "template":
         bundle = bundle or template_bundle(backend_id)
         if bundle is not None:
             names = {component.role: component.name for component in bundle.components}
@@ -851,24 +552,23 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
         )
     backend_id = plan.render.foundation.backend_id
     contracts = capabilities_for(backend_id)
+    # The backend that redraws owns the refine capabilities: a named refine
+    # model's backend, otherwise the render's own.
     redraw_stage = next((s for s in plan.finish if s.stage_id == "tiled-redraw"), None)
-    redraw_contracts = (
-        capabilities_for(redraw_stage.backend_id)
+    redraw_backend_id = (
+        redraw_stage.backend_id
         if redraw_stage is not None and redraw_stage.backend_id is not None
-        else None
+        else backend_id
     )
+    redraw_contracts = capabilities_for(redraw_backend_id)
     slots: dict[str, str] = {}
     for capability_id in plan.capability_ids:
-        contract = contracts.get(capability_id)
-        if (
-            contract is None
-            and capability_id in {"finish.tiled-redraw", "finish.color-match"}
-            and redraw_contracts is not None
-        ):
-            contract = redraw_contracts.get(capability_id)
+        refine = capability_id in {"finish.tiled-redraw", "finish.color-match"}
+        owner = redraw_backend_id if refine else backend_id
+        contract = (redraw_contracts if refine else contracts).get(capability_id)
         if contract is None:
             raise ValueError(
-                f"capability {capability_id!r} is not registered for backend {backend_id!r}"
+                f"capability {capability_id!r} is not registered for backend {owner!r}"
             )
         if contract.slot in {"conditioning", "denoise", "render", "guidance"}:
             previous = slots.setdefault(contract.slot, capability_id)
@@ -905,6 +605,75 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
             )
 
 
+_TASK_LABELS = {
+    "style_reference": "Style Reference",
+    "visual_relay": "visual relay",
+    "structure_control": "structure control",
+}
+
+
+def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> None:
+    """Reject settings the selected backend does not declare it supports."""
+    from .model_layout import vae_latent_arch
+
+    name = descriptor.display_name
+    features = {
+        "loras": any(strength for _, strength in cfg.loras),
+        "decode_vae": cfg.decode_vae_name is not None,
+        "anatomy_review": cfg.anatomy_review,
+        "seed_variance": bool(cfg.seed_variance_strength),
+        "prompt_adherence": bool(cfg.prompt_adherence_strength)
+        or cfg.prompt_adherence_text_scale != 1,
+        "negative_guidance": bool(cfg.negative_guidance_strength),
+        "fast_performance": cfg.performance_mode != "standard",
+        "explore_variation": cfg.variation_mode != "stable",
+    }
+    for feature, used in features.items():
+        if used and not descriptor.implements(feature):
+            raise ValueError(f"{name} does not support {FEATURE_LABELS[feature]}")
+    tasks = {
+        "style_reference": cfg.style_reference_enabled,
+        "visual_relay": cfg.visual_relay_mode != "off",
+        "structure_control": cfg.structure_control_enabled,
+    }
+    for task, used in tasks.items():
+        if used and not descriptor.supports(task):
+            raise ValueError(f"{name} does not support {_TASK_LABELS[task]}")
+    if cfg.edit_enabled and "identity" not in descriptor.edit_modes:
+        raise ValueError(f"{name} does not support Identity Edit")
+    if cfg.edit_source_image and (
+        not descriptor.supports("edit") or cfg.edit_mode not in descriptor.edit_modes
+    ):
+        raise ValueError(f"{name} does not support edit mode {cfg.edit_mode!r}")
+    if cfg.edit_mask_image and not descriptor.edit_mask:
+        raise ValueError(f"{name} does not support edit masks")
+    if cfg.decode_vae_name is not None and vae_latent_arch(cfg.decode_vae_name) not in {
+        None, descriptor.latent_arch,
+    }:
+        raise ValueError(
+            f"{name} cannot use separate decode VAE {cfg.decode_vae_name!r}: "
+            "it does not decode this model's latents"
+        )
+    if descriptor.samplers and cfg.sampler_name not in descriptor.samplers:
+        raise ValueError(
+            f"{name} sampler must be one of: {', '.join(descriptor.samplers)} "
+            f"(got {cfg.sampler_name!r})"
+        )
+    if descriptor.schedulers and cfg.scheduler not in descriptor.schedulers:
+        raise ValueError(
+            f"{name} scheduler must be one of: {', '.join(descriptor.schedulers)} "
+            f"(got {cfg.scheduler!r})"
+        )
+    if descriptor.guidance_modes == ("none",) and cfg.cfg != 1:
+        raise ValueError(f"{name} requires CFG 1 (no CFG)")
+    if descriptor.minimum_cfg is not None and cfg.cfg < descriptor.minimum_cfg:
+        raise ValueError(f"{name} requires CFG >= {descriptor.minimum_cfg:g}")
+    width, height = cfg.resolve_size()
+    multiple = descriptor.resolution.multiple
+    if width % multiple or height % multiple:
+        raise ValueError(f"{name} dimensions must be multiples of {multiple}")
+
+
 def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     """Compile a validated immutable plan from one workflow snapshot."""
     from .backends.registry import descriptor_for
@@ -920,17 +689,14 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
     backend_id = getattr(cfg, "backend_id", None) or backend_for_model(
         cfg.model_root, cfg.dit_model_name,
     )
-    from .moss_profiles import MOSS_WORKFLOWS
-
-    moss_workflow = cfg.moss_workflow
-    if moss_workflow not in MOSS_WORKFLOWS:
-        choices = ", ".join(MOSS_WORKFLOWS)
-        raise ValueError(f"moss-workflow must be one of: {choices}")
-    if (
-        moss_workflow != "standard"
-        and descriptor_for(backend_id).composer.workflow_param != "moss_workflow"
-    ):
-        raise ValueError(f"MOSS {moss_workflow} workflow requires a MOSS SFT model or finetune")
+    descriptor = descriptor_for(backend_id)
+    if cfg.workflow not in descriptor.workflow_ids():
+        choices = ", ".join(descriptor.workflow_ids())
+        raise ValueError(
+            f"{descriptor.display_name} does not offer the {cfg.workflow!r} workflow; "
+            f"choose one of: {choices}"
+        )
+    validate_backend_request(cfg, descriptor)
     capabilities_for(backend_id)
     compiled = _compile_for_backend(backend_id, cfg)
     strategy, conditioning, roles = compiled.strategy, compiled.conditioning, compiled.roles

@@ -15,7 +15,7 @@ Derived from the official ByteDance-Seed/SeedVR repository (Apache-2.0; see
 """
 
 from .runner import (FP8_BACKENDS, SeedVR2Config, SeedVR2Upscaler,
-                     release_upscaler, seedvr2_upscale)
+                     release_upscaler, seedvr2_upscale, upscaler_loaded, weight_paths)
 
 __all__ = [
     "FP8_BACKENDS",
@@ -23,4 +23,6 @@ __all__ = [
     "SeedVR2Upscaler",
     "release_upscaler",
     "seedvr2_upscale",
+    "upscaler_loaded",
+    "weight_paths",
 ]

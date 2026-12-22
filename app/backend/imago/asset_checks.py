@@ -97,13 +97,19 @@ def lora_declared_families(item: Mapping[str, Any]) -> tuple[str, ...]:
         for value in values:
             if value not in found:
                 found.append(value)
-    return tuple(found) if found else ("krea2",)
+    if found:
+        return tuple(found)
+    # Undeclared items belong to the family their ``<family>/`` folder names.
+    from .model_layout import family_from_model_path
+
+    family = family_from_model_path(str(item.get("path", "")))
+    return (family,) if family else ()
 
 
 def validate_lora_metadata(
     item: Mapping[str, Any],
     *,
-    required_family: str = "krea2",
+    required_family: str,
 ) -> None:
     compatibility = item.get("compatibility", {})
     for field in ("families", "base_models", "backends"):
@@ -116,13 +122,15 @@ def validate_lora_metadata(
             or required_family not in values
         ):
             raise ValueError(f"LoRA compatibility.{field} does not include {required_family}")
-    family_label = "Krea2" if required_family == "krea2" else required_family
+    from .model_layout import family_descriptor
+
+    descriptor = family_descriptor(required_family)
+    family_label = descriptor.family_label if descriptor is not None else required_family
+    formats = set(descriptor.lora_formats) if descriptor is not None else set()
     for declaration in (compatibility, item):
         adapter_format = declaration.get("format")
         if adapter_format is not None and (
-            not isinstance(adapter_format, str) or adapter_format not in {
-                "native_diffusion_model", "peft_transformer", "kohya_lora_unet", "lokr",
-            }
+            not isinstance(adapter_format, str) or adapter_format not in formats
         ):
             raise ValueError(f"unsupported {family_label} LoRA format: {adapter_format}")
         targets = declaration.get("targets")

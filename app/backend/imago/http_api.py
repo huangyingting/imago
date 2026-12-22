@@ -423,7 +423,7 @@ def model_backend_payload(
     the checkpoint's own sampling profile. The UI never restates these."""
     from .backends.descriptors import composer_for_model
     from .backends.registry import descriptor_for
-    from .model_layout import FAMILY_LABELS, filter_decode_vaes, parse_checkpoint_display
+    from .model_layout import filter_decode_vaes, parse_checkpoint_display
     from .planning import capabilities_for
 
     descriptor = descriptor_for(backend_id)
@@ -454,12 +454,15 @@ def model_backend_payload(
         **descriptor.as_json(),
         "model_label": model_label,
         "model_badge": model_badge,
-        "family_label": FAMILY_LABELS.get(descriptor.family, descriptor.display_name),
         "decode_vaes": (
-            filter_decode_vaes(list(decode_vaes), descriptor.latent_arch)
-            if "decode_vae" in descriptor.backend_params and descriptor.latent_arch
+            compatible_vaes := filter_decode_vaes(list(decode_vaes), descriptor.latent_arch)
+            if descriptor.implements("decode_vae") and descriptor.latent_arch
             else []
         ),
+        "decode_vae_labels": {
+            name: " · ".join(part for part in parse_checkpoint_display(name) if part)
+            for name in compatible_vaes
+        },
         "composer": composer_for_model(descriptor, model),
         "capabilities": list(contracts),
         "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
@@ -534,8 +537,13 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     except OSError:
         seedvr2_models = []
     diffusion_models = available_generation_models(cfg.model_root)
+    from .backends.registry import registered_descriptors
     from .bundles import backend_for_model, declared_bundles
-    from .model_layout import FAMILY_ORDER
+
+    family_order = {
+        family: index
+        for index, family in enumerate(dict.fromkeys(d.family for d in registered_descriptors()))
+    }
 
     declared_names = {bundle.model: bundle.name for bundle in declared_bundles()}
     decode_vaes = available_models("vae", cfg.model_root)
@@ -551,7 +559,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     diffusion_models = sorted(
         diffusion_models,
         key=lambda m: (
-            FAMILY_ORDER.get(model_backends[m]["family"], 99),
+            family_order.get(model_backends[m]["family"], len(family_order)),
             model_backends[m]["model_label"].casefold(),
             m.casefold(),
         ),
@@ -3796,7 +3804,6 @@ class HttpApiServer:
             "width",
             "height",
             "steps",
-            "moss_workflow",
             "workflow",
             "dit_model_name",
             "decode_vae_name",

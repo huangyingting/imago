@@ -77,7 +77,7 @@ MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
 MAX_IDENTITY_PIXELS = 2_000_000
-JOB_REQUEST_SCHEMA_VERSION = 16
+JOB_REQUEST_SCHEMA_VERSION = 17
 JOB_REQUEST_FIELDS = frozenset(
     {
         "prompt",
@@ -98,7 +98,6 @@ JOB_PARAMETER_NAMES = frozenset(
         "performance_mode",
         "acceleration_mode",
         "variation_mode",
-        "moss_workflow",
         "workflow",
         "width",
         "height",
@@ -510,6 +509,28 @@ def _apply_enhancement_values(
     )
 
 
+def _edit_mode_prompt(
+    params: object, mode: str, base_config: WorkflowConfig | None,
+) -> str | None:
+    """Prompt the job's model publishes for ``mode`` when the request has none."""
+    from .backends.registry import descriptor_for
+    from .bundles import BundleError, backend_for_model
+
+    if base_config is None:
+        return None
+    raw_model = params.get("model") if isinstance(params, dict) else None
+    model = (
+        _model_id(raw_model, "params.model", max_parts=2)
+        if raw_model is not None
+        else base_config.dit_model_name
+    )
+    try:
+        backend_id = backend_for_model(base_config.model_root, model)
+    except (BundleError, FileNotFoundError):
+        return None
+    return descriptor_for(backend_id).edit_prompts.get(mode)
+
+
 def _refine_defaults(model_root: str, model: object) -> Any:
     """``RefineDefaults`` published by ``model``'s backend, if any."""
     from .backends.registry import descriptor_for
@@ -519,7 +540,7 @@ def _refine_defaults(model_root: str, model: object) -> Any:
         return None
     try:
         return descriptor_for(backend_for_model(model_root, model)).refine_defaults
-    except (BundleError, ValueError):
+    except (ValueError, FileNotFoundError):
         return None
 
 
@@ -531,7 +552,7 @@ def _refine_backend(model_root: str, model: object) -> str | None:
         return None
     try:
         return backend_for_model(model_root, model)
-    except (BundleError, ValueError):
+    except (ValueError, FileNotFoundError):
         return None
 
 
@@ -548,6 +569,7 @@ class JobTiledRedraw:
     seed: int
     model: str | None = None
     loras: tuple[JobLora, ...] = ()
+    cfg: float = 1.0
 
     def as_json(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -654,6 +676,7 @@ _ENHANCEMENT_STAGE_PARSERS: dict[str, dict[str, Callable[[object, str], Any]]] =
         "sampler": _text,
         "scheduler": _text,
         "denoise": _number,
+        "cfg": _number,
         "traversal": _text,
         "seed": _tiled_redraw_seed,
     },
@@ -765,6 +788,7 @@ class JobEnhancement:
                 sampler=cfg.tiled_redraw_sampler_name,
                 scheduler=cfg.tiled_redraw_scheduler,
                 denoise=cfg.tiled_redraw_denoise,
+                cfg=cfg.tiled_redraw_cfg,
                 traversal=cfg.tiled_redraw_traversal,
                 seed=cfg.tiled_redraw_seed,
             ),
@@ -806,9 +830,19 @@ class JobEnhancement:
         cls,
         value: object,
         base: WorkflowConfig,
+        *,
+        source_model: str | None = None,
+        canvas: tuple[int, int] | None = None,
     ) -> JobEnhancement:
+        """Merge request ``value`` over ``base``'s configured enhancement.
+
+        ``base.dit_model_name`` is the job's main model; ``source_model`` is the
+        main model the configured refine settings were made for (``base``'s
+        own when omitted) and ``canvas`` the base size the refine scale is
+        chosen for.
+        """
         if value is None:
-            return cls.from_config(base)
+            value = {}
         if not isinstance(value, dict):
             raise InvalidJobRequest("enhancement must be a JSON object")
         unknown = set(value) - {
@@ -860,37 +894,54 @@ class JobEnhancement:
         }
         tiled = sections["tiled_redraw"]
         current = cls.from_config(configured)
-        # A newly named refine model brings its own published refine presets
-        # for whatever the request leaves out.
-        redraw_defaults = (
-            _refine_defaults(
-                base.model_root,
-                # Validate before the name reaches filesystem lookups.
-                _model_id(tiled["model"], "enhancement.tiled_redraw.model"),
+        if "model" in tiled:
+            # Validate before the name reaches filesystem lookups.
+            tiled = {
+                **tiled,
+                "model": (
+                    None if tiled["model"] in (None, "")
+                    else _model_id(tiled["model"], "enhancement.tiled_redraw.model")
+                ),
+            }
+            sections["tiled_redraw"] = tiled
+        # The configured refine settings were made for one refine backend:
+        # the configured refine model's, or the configured main model's when
+        # Refine reuses it. An empty refine model means the job's main model.
+        refine_model = tiled["model"] if "model" in tiled else current.tiled_redraw.model
+        configured_backend = _refine_backend(
+            base.model_root, current.tiled_redraw.model or source_model or base.dit_model_name,
+        )
+        refine_backend = _refine_backend(base.model_root, refine_model or base.dit_model_name)
+        # The refine model's published preset fills whatever the request leaves
+        # out whenever the configured values were not made for it: a packaged
+        # preset, a newly named refine model, or a different refine backend.
+        refine_preset = (
+            _refine_defaults(base.model_root, refine_model or base.dit_model_name)
+            if (
+                preset != "custom"
+                or (refine_model and refine_model != current.tiled_redraw.model)
+                or refine_backend != configured_backend
             )
-            if tiled.get("model") and tiled["model"] != current.tiled_redraw.model
             else None
         )
-        redraw_fallbacks = (
-            {
-                "steps": redraw_defaults.steps,
-                "sampler": redraw_defaults.sampler,
-                "scheduler": redraw_defaults.scheduler,
-                "denoise": redraw_defaults.denoise,
+        redraw_fallbacks: dict[str, Any] = {}
+        color_match_fallbacks: dict[str, Any] = {}
+        if refine_preset is not None:
+            width, height = canvas or base.resolve_size()
+            redraw_fallbacks = {
+                "steps": refine_preset.steps,
+                "sampler": refine_preset.sampler,
+                "scheduler": refine_preset.scheduler,
+                "denoise": refine_preset.denoise,
+                "cfg": refine_preset.cfg,
+                "upscale_by": refine_preset.upscale_for(width, height),
             }
-            if redraw_defaults is not None
-            else {}
-        )
-        if "model" in tiled and (tiled["model"] or None) != current.tiled_redraw.model:
-            # LoRAs of the previous refine model's backend cannot load on
-            # another backend; an omitted list then means none. An empty
-            # model means Refine reuses the main model.
-            previous_refine = current.tiled_redraw.model or base.dit_model_name
-            next_refine = tiled["model"] or base.dit_model_name
-            if _refine_backend(base.model_root, next_refine) != _refine_backend(
-                base.model_root, previous_refine
-            ):
-                redraw_fallbacks = {**redraw_fallbacks, "loras": ()}
+            if tiled.get("enabled", current.tiled_redraw.enabled):
+                color_match_fallbacks = {"enabled": refine_preset.color_match}
+        if refine_backend != configured_backend:
+            # LoRAs of another backend cannot load here; an omitted list
+            # then means none.
+            redraw_fallbacks["loras"] = ()
 
         def merged(stage: str, fallbacks: Mapping[str, Any] | None = None) -> Any:
             return _merge_stage(
@@ -906,7 +957,7 @@ class JobEnhancement:
             model_upscale=merged("model_upscale"),
             dlss5=merged("dlss5"),
             tiled_redraw=merged("tiled_redraw", redraw_fallbacks),
-            color_match=merged("color_match"),
+            color_match=merged("color_match", color_match_fallbacks),
             seedvr2=merged("seedvr2"),
             blend=merged("blend"),
         )
@@ -1035,6 +1086,7 @@ class JobEnhancement:
             tiled_redraw_sampler_name=self.tiled_redraw.sampler,
             tiled_redraw_scheduler=self.tiled_redraw.scheduler,
             tiled_redraw_denoise=self.tiled_redraw.denoise,
+            tiled_redraw_cfg=self.tiled_redraw.cfg,
             tiled_redraw_traversal=self.tiled_redraw.traversal,
             tiled_redraw_seed=self.tiled_redraw.seed,
             run_color_match=self.color_match.enabled,
@@ -1073,7 +1125,6 @@ class JobParameters:
     performance_mode: str | None = None
     acceleration_mode: str | None = None
     variation_mode: str | None = None
-    moss_workflow: str | None = None
     workflow: str | None = None
     width: int | None = None
     height: int | None = None
@@ -1126,13 +1177,10 @@ class JobParameters:
                         "or 'random'"
                     )
                 normalized["seed"] = seed
-        from .moss_profiles import MOSS_WORKFLOWS
-
         for name, choices in (
             ("performance_mode", PERFORMANCE_MODES),
             ("acceleration_mode", ACCELERATION_MODES),
             ("variation_mode", VARIATION_MODES),
-            ("moss_workflow", set(MOSS_WORKFLOWS)),
         ):
             if name not in value:
                 continue
@@ -1394,7 +1442,7 @@ class JobParameters:
         try:
             current_backend = backend_for_model(base.model_root, base.dit_model_name)
             selected_backend = backend_for_model(base.model_root, selected_model)
-        except BundleError as exc:
+        except (BundleError, FileNotFoundError) as exc:
             raise InvalidJobRequest(str(exc)) from exc
         sampling_profile = descriptor_for(selected_backend).sampling_profile
         # Checkpoints of one backend may carry different sampling defaults.
@@ -1414,7 +1462,7 @@ class JobParameters:
                 scheduler=descriptor.default_scheduler,
                 performance_mode="standard",
                 variation_mode="stable",
-                moss_workflow="standard",
+                workflow="standard",
                 loras=[],
                 lora_trigger_buckets=(),
                 decode_vae_name=None,
@@ -1469,18 +1517,12 @@ class JobParameters:
         ):
             updates["decode_vae_name"] = None
         if self.workflow is not None:
-            options = selected_descriptor.composer.workflows
-            if not options or self.workflow not in {option.id for option in options}:
+            if self.workflow not in selected_descriptor.workflow_ids():
                 raise InvalidJobRequest(f"model {selected_model!r} does not support workflow {self.workflow!r}")
-            if selected_descriptor.composer.workflow_param == "moss_workflow":
-                if self.moss_workflow is not None and self.moss_workflow != self.workflow:
-                    raise InvalidJobRequest("params.workflow and params.moss_workflow disagree")
-                updates["moss_workflow"] = self.workflow
-            else:
-                updates["workflow"] = self.workflow
-        selected_workflow = self.moss_workflow or updates.get("moss_workflow", base.moss_workflow)
+            updates["workflow"] = self.workflow
+        selected_workflow = updates.get("workflow", base.workflow)
         if sampling_profile is not None and (
-            selected_workflow != base.moss_workflow
+            selected_workflow != base.workflow
             or selected_backend != current_backend
             or profile_changed
         ):
@@ -1496,7 +1538,6 @@ class JobParameters:
             "performance_mode",
             "acceleration_mode",
             "variation_mode",
-            "moss_workflow",
             "width",
             "height",
             "steps",
@@ -1584,17 +1625,18 @@ class JobParameters:
                 )
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
-        if validate_model and (
-            cfg.performance_mode == "fast"
-            or cfg.variation_mode == "explore"
-            or cfg.moss_workflow == "fast"
-        ):
+        if validate_model:
+            # Protocol adapters (distillation, style reference, ...) are
+            # chosen by the model's compiler; their files must be installed.
             try:
                 foundation = resolve_execution_plan(cfg).render.foundation
+                requested = {name for name, _strength in cfg.resolve_loras()}
                 for adapter in (
                     *foundation.static_adapters,
                     *foundation.runtime_adapters,
                 ):
+                    if adapter.model in requested:
+                        continue
                     loaders.require_model(
                         "loras",
                         adapter.model,
@@ -1634,11 +1676,10 @@ class JobParameters:
             "acceleration_mode": plan.render.foundation.acceleration_mode,
             "variation_mode": plan.intent.variation,
             **(
-                {"moss_workflow": cfg.moss_workflow}
-                if foundation_descriptor.composer.workflow_param == "moss_workflow"
+                {"workflow": cfg.workflow}
+                if foundation_descriptor.workflow_ids() != ("standard",)
                 else {}
             ),
-            **({"workflow": cfg.workflow} if cfg.workflow != "standard" else {}),
             "width": width,
             "height": height,
             "steps": denoise.steps,
@@ -2602,8 +2643,7 @@ class SubmittedJobQueue:
             and edit.mode == "remove_background"
             and (raw_prompt is None or (isinstance(raw_prompt, str) and not raw_prompt.strip()))
         ):
-            from .backends.qwen_image import REMOVE_BACKGROUND_PROMPT
-            raw_prompt = REMOVE_BACKGROUND_PROMPT
+            raw_prompt = _edit_mode_prompt(payload.get("params"), edit.mode, base_config)
         normalized = self._normalize_prompt(raw_prompt)
         draft = payload.get("draft", False)
         if not isinstance(draft, bool):
@@ -2655,23 +2695,16 @@ class SubmittedJobQueue:
                 normalized,
                 output_subdir,
             )
-            # A model switch to another backend drops the configured Refine
-            # LoRAs; when Refine reuses the main model, an omitted LoRA list
-            # must not bring them back. An empty Refine model in the request
-            # means the job's main model, not the recipe's.
+            # An empty Refine model in the request means the job's main
+            # model, not the recipe's.
             enhancement_source = replace(
-                base_config,
-                dit_model_name=render_config.dit_model_name,
-                **(
-                    {"tiled_redraw_loras": ()}
-                    if base_config.tiled_redraw_model_name is None
-                    and not render_config.tiled_redraw_loras
-                    else {}
-                ),
+                base_config, dit_model_name=render_config.dit_model_name,
             )
             enhancement = JobEnhancement.from_json(
                 {"preset": "base-only", "revision": 1} if draft else raw_enhancement,
                 enhancement_source,
+                source_model=base_config.dit_model_name,
+                canvas=render_config.resolve_size(),
             )
             raw_tiled_redraw = (
                 raw_enhancement.get("tiled_redraw")
@@ -2705,7 +2738,12 @@ class SubmittedJobQueue:
                     if raw_enhancement is None
                     else base_config
                 )
-                enhancement = JobEnhancement.from_json(raw_enhancement, enhancement_base)
+                enhancement = JobEnhancement.from_json(
+                    raw_enhancement,
+                    replace(enhancement_base, dit_model_name=render_config.dit_model_name),
+                    source_model=base_config.dit_model_name,
+                    canvas=render_config.resolve_size(),
+                )
                 if enhancement.tiled_redraw.enabled and not enhancement.tiled_redraw.model:
                     raise InvalidJobRequest("promotion cannot rerun tiled redraw or color matching")
                 if enhancement.color_match.enabled and not (

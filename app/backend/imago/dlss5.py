@@ -96,6 +96,11 @@ def _load_model(
     return DLSS5NR(weights, config, device=device)
 
 
+def model_loaded() -> bool:
+    """Whether the DLSS model is resident from an earlier call."""
+    return _load_model.cache_info().currsize > 0
+
+
 def release_model() -> None:
     """Drop the cached DLSS model and release its accelerator allocations."""
     _load_model.cache_clear()

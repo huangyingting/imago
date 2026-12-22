@@ -10,7 +10,6 @@ import type {
   VisualRelayMode,
   Sampler,
   Scheduler,
-  MossWorkflow,
 } from "../../types/api";
 import {
   MAX_DIMENSION,
@@ -146,6 +145,10 @@ export function generationRemixFromMetadata(
 ): GenerationRemix | null {
   const prompt = isRecord(data.prompt) ? data.prompt : null;
   const base = isRecord(data.base) ? data.base : null;
+  const renderingBackend = isRecord(data.backend) ? data.backend : null;
+  const familySection = typeof renderingBackend?.family === "string" && isRecord(base?.[renderingBackend.family])
+    ? base[renderingBackend.family] as Record<string, unknown>
+    : null;
   const models = isRecord(data.models) ? data.models : null;
   const executionPlan = isRecord(data.execution_plan)
     ? data.execution_plan
@@ -165,9 +168,8 @@ export function generationRemixFromMetadata(
 
   const values: Partial<GenerationFormValues> = {
     prompt: positive,
-    mossWorkflow: isRecord(base?.moss_image) && base.moss_image.workflow === "fast"
-      ? (base.moss_image.workflow as MossWorkflow)
-      : "standard",
+    // The rendering family's own base section records the model workflow.
+    workflow: typeof familySection?.workflow === "string" ? familySection.workflow : "standard",
     modelUpscaleEnabled: false,
     dlss5Enabled: false,
     dlss5Position: "final",
@@ -422,6 +424,7 @@ export function generationRemixFromMetadata(
           sampler: tiled.sampler as string,
           scheduler: tiled.scheduler as string,
           denoise: tiled.denoise as number,
+          cfg: tiled.cfg as number,
           traversal: tiled.traversal as string,
           seed: tiled.seed as number | string,
         },
@@ -620,8 +623,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
       requested?.acceleration_mode ?? effective?.acceleration_mode ?? "standard",
     variationMode:
       requested?.variation_mode ?? effective?.variation_mode ?? "stable",
-    mossWorkflow: requested?.moss_workflow ?? effective?.moss_workflow ?? "standard",
-    workflow: requested?.workflow,
+    workflow: requested?.workflow ?? effective?.workflow ?? "standard",
     editMode: job.request.edit?.mode,
     editSource: job.request.edit?.source,
     editReferences: job.request.edit?.references ? [...job.request.edit.references] : undefined,

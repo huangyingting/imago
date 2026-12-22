@@ -58,6 +58,7 @@ from .backends.base import (
     prefetch as _prefetch,
 )
 from .backends.configuration import RuntimeEnvironment
+from . import memory_admission
 from .memory_admission import admit_render
 from .planning import (
     ExecutionPlan,
@@ -220,7 +221,6 @@ class WorkflowConfig:
     performance_mode: str = "standard"
     acceleration_mode: str = "standard"
     variation_mode: str = "stable"
-    moss_workflow: str = "standard"
     workflow: str = "standard"
     steps: int = 8
     cfg: float = 1.0
@@ -879,8 +879,17 @@ def _admit_runtime(
 
 
 def _conditioning_pipeline(cfg: WorkflowConfig):
-    """Descriptions and expansion must not evict the active diffusion model."""
-    return resolve_backend().conditioning_runtime(cfg)
+    """The vision-language runtime for descriptions and prompt expansion; it
+    must not evict the active diffusion model."""
+    from .backends.registry import get_backend, registered_descriptors
+
+    provider = next(
+        (descriptor for descriptor in registered_descriptors() if descriptor.vision_language),
+        None,
+    )
+    if provider is None:
+        raise RuntimeError("no registered backend provides a vision-language runtime")
+    return get_backend(provider.backend_id).conditioning_runtime(cfg)
 
 
 def _cached_upscale_model(model_name: str, device: str, model_root: str):
@@ -1114,11 +1123,18 @@ def _run_dlss5(
             seed=cfg.resolve_dlss5_seed(),
         )
 
+    # A redraw may still need the render's own runtime after an early DLSS.
+    protected = (
+        (RESIDENCY.status()["active_backend"],)
+        if position == "before-upscale" and RESIDENCY.status()["active_backend"]
+        else ()
+    )
     retry_dlss = False
     try:
         with _stage(timings, "dlss5", cfg, width, height):
+            _admit_finishing(cfg, "dlss5", image, protected_owners=protected)
             image = enhance()
-    except PipelineOutOfMemoryError:
+    except (PipelineOutOfMemoryError, MemoryAdmissionError):
         retry_dlss = True
         logger.warning(
             "DLSS 5 exhausted CUDA memory with enhancement models "
@@ -1131,6 +1147,108 @@ def _run_dlss5(
             image = enhance()
     stages["dlss5"] = image
     return image
+
+
+def _release_diffusion_runtimes() -> None:
+    """Drop every resident diffusion runtime; finishing models stay cached."""
+    RESIDENCY.release_all()
+    for backend in instantiated_backends():
+        backend.release()
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+def _admit_finishing(
+    cfg: WorkflowConfig,
+    stage: str,
+    image: Tensor,
+    *,
+    protected_owners: tuple[str, ...] = (),
+) -> None:
+    """Make room for ``stage`` on ``image`` before it runs: its weights unless
+    resident, plus its measured working set (see ``memory_admission``).
+    Resident components are evicted, least recently used first, only as far
+    as the estimate requires."""
+    environment = RuntimeEnvironment.from_config(cfg)
+    if not memory_admission.uses_cuda(environment):
+        return
+    pixels = int(image.shape[1]) * int(image.shape[2])
+    if stage == "seedvr2":
+        from .seedvr2 import upscaler_loaded, weight_paths
+
+        seedvr2 = cfg.resolve_seedvr2()
+        dit, vae = weight_paths(seedvr2)
+        assets = (("dit", dit), ("vae", vae))
+        loaded = upscaler_loaded(seedvr2)
+        tile_pixels = (seedvr2.vae_tile or 1088) ** 2
+        activation = int(memory_admission.SEEDVR2_WORKING_BYTES * max(
+            1.0, tile_pixels / memory_admission.SEEDVR2_REFERENCE_TILE_PIXELS,
+        ))
+        signature = (seedvr2.dit_model, seedvr2.vae_model, seedvr2.vae_tile)
+    elif stage == "dlss5":
+        weights, _config = dlss5.require_models(cfg.model_root)
+        assets, loaded = (("model", Path(weights)),), dlss5.model_loaded()
+        activation = pixels * memory_admission.DLSS5_BYTES_PER_PIXEL
+        signature = (int(image.shape[1]), int(image.shape[2]))
+    elif stage in {"model_upscale", "blend"}:
+        names = (
+            (cfg.model_upscale_name,) if stage == "model_upscale"
+            else tuple(name for name in (cfg.blend_upscale_model_name, cfg.blend_refiner_model_name) if name)
+        )
+        assets = tuple(
+            ("upscaler", Path(loaders.resolve_model("upscale_models", name, cfg.model_root)))
+            for name in names
+        )
+        loaded = all((cfg.model_root, name, cfg.device) in _UPSCALERS for name in names)
+        activation = memory_admission.UPSCALER_WORKING_BYTES
+        signature = names
+    elif stage == "restoration":
+        name = restoration.required_model_name(cfg.restoration_mode)
+        assets = (
+            (("restorer", Path(loaders.resolve_model("restoration_models", name, cfg.model_root))),)
+            if name else ()
+        )
+        loaded = name is None or (cfg.model_root, name, cfg.device) in _RESTORERS
+        activation = memory_admission.RESTORATION_WORKING_BYTES
+        signature = (cfg.restoration_mode,)
+    else:
+        return
+    memory_admission.admit_finishing(RESIDENCY, memory_admission.finishing_reservation(
+        stage, environment, assets=assets, loaded=loaded, activation_bytes=activation,
+        signature=signature, protected_owners=protected_owners,
+    ))
+
+
+def _finish_stage(
+    timings: dict[str, float],
+    name: str,
+    cfg: WorkflowConfig,
+    width: int,
+    height: int,
+    image: Tensor,
+    run: Callable[[], Tensor],
+) -> Tensor:
+    """Run one post-diffusion stage after admitting its estimated memory.
+
+    Sampling is over by now, so any resident diffusion runtime may make room.
+    An estimate that still proves short releases them all and retries once;
+    the observed peak then corrects that stage's next estimate.
+    """
+    environment = RuntimeEnvironment.from_config(cfg)
+    try:
+        with _stage(timings, name, cfg, width, height):
+            _admit_finishing(cfg, name, image)
+            with memory_admission.observe_memory(RESIDENCY, environment):
+                return run()
+    except (PipelineOutOfMemoryError, MemoryAdmissionError):
+        logger.warning(
+            "%s did not fit beside the resident diffusion models; "
+            "releasing them and retrying", name,
+        )
+    # Retried outside the handler so the failed attempt's tensors are freed.
+    _release_diffusion_runtimes()
+    with _stage(timings, name, cfg, width, height):
+        return run()
 
 
 def _run_nondiffusion_enhancements(
@@ -1169,34 +1287,40 @@ def _run_nondiffusion_enhancements(
 
         if node.stage_id == "model-upscale":
             say(f"Model upscale -> {cfg.model_upscale_resolution}px longest side")
-            with _stage(timings, "model_upscale", cfg, width, height):
-                image = upscale.upscale_to_resolution(
+            image = _finish_stage(
+                timings, "model_upscale", cfg, width, height, value(),
+                lambda: upscale.upscale_to_resolution(
                     _cached_upscale_model(cfg.model_upscale_name, cfg.device, cfg.model_root),
                     value(), cfg.model_upscale_resolution, device=cfg.device,
                     **({} if cfg.seedvr2.degrid else {"degrid": False}),
-                )
+                ),
+            )
             stages["model_upscale"] = image
         elif node.stage_id == "seedvr2":
             say(f"[5/8] SeedVR2 -> {cfg.seedvr2.resolution}px")
-            with _stage(timings, "seedvr2", cfg, width, height):
-                from .seedvr2 import seedvr2_upscale
+            from .seedvr2 import seedvr2_upscale
 
-                image = seedvr2_upscale(value(), cfg.resolve_seedvr2())
+            image = _finish_stage(
+                timings, "seedvr2", cfg, width, height, value(),
+                lambda: seedvr2_upscale(value(), cfg.resolve_seedvr2()),
+            )
             stages["seedvr2"] = image
         elif node.stage_id == "blend" and cfg.blend_factor != 0:
             base, seed_out = value("base"), value("seedvr2")
             target_width, target_height, _ = image_dimensions(seed_out)
             refinement = " + 1x refinement" if cfg.blend_refiner_model_name else ""
             say(f"[6/8] model upscale + lanczos to {target_width}x{target_height}{refinement} + blend {cfg.blend_factor}")
-            with _stage(timings, "blend", cfg, width, height):
-                image = blend.upscale_and_blend(
+            image = _finish_stage(
+                timings, "blend", cfg, width, height, seed_out,
+                lambda: blend.upscale_and_blend(
                     _cached_upscale_model(cfg.blend_upscale_model_name, cfg.device, cfg.model_root),
                     base, seed_out, cfg.blend_factor, cfg.blend_mode,
                     _cached_upscale_model(cfg.blend_refiner_model_name, cfg.device, cfg.model_root)
                     if cfg.blend_refiner_model_name else None,
                     device=cfg.device,
                     **({} if cfg.seedvr2.degrid else {"degrid": False}),
-                )
+                ),
+            )
             stages["blend"] = image
         elif node.stage_id == "cleanup":
             say(f"[7/8] edge-aware final cleanup @ {cfg.final_cleanup_strength:g}")
@@ -1206,12 +1330,14 @@ def _run_nondiffusion_enhancements(
         elif node.stage_id == "restoration":
             say(f"Restoration {cfg.restoration_mode} @ {cfg.restoration_strength:g}")
             model_name = restoration.required_model_name(cfg.restoration_mode)
-            with _stage(timings, "restoration", cfg, width, height):
-                image = restoration.apply(
+            image = _finish_stage(
+                timings, "restoration", cfg, width, height, value(),
+                lambda: restoration.apply(
                     value(), cfg.restoration_mode, cfg.restoration_strength,
                     model=_cached_restoration_model(model_name, cfg.device, cfg.model_root)
                     if model_name is not None else None, device=cfg.device,
-                )
+                ),
+            )
             stages["restoration"] = image
         elif node.stage_id == "tonal-balance":
             say("[8/8] neutral tonal balance " f"{cfg.tonal_balance_black_percentile:g}–{cfg.tonal_balance_white_percentile:g} percentiles")
@@ -1552,34 +1678,11 @@ def _run_cross_model_redraw(
     refine_loras = [
         (name, strength) for name, strength in cfg.tiled_redraw_loras if strength
     ]
-    refine_sampler = (
-        params.sampler_name
-        if params.sampler_name in refine_desc.samplers
-        else (refine_desc.default_sampler or refine_desc.samplers[0])
-    )
-    refine_scheduler = (
-        params.scheduler
-        if params.scheduler in refine_desc.schedulers
-        else (refine_desc.default_scheduler or refine_desc.schedulers[0])
-    )
-    refine_default_cfg = (
-        refine_desc.refine_defaults.default_cfg
-        if refine_desc.refine_defaults is not None
-        else None
-    )
-    refine_cfg_scale = (
-        1.0
-        if refine_desc.guidance_modes == ("none",)
-        else refine_default_cfg
-        if refine_default_cfg is not None and float(params.cfg) <= 1.0
-        else float(params.cfg)
-    )
-    refine_params = replace(
-        params,
-        cfg=refine_cfg_scale,
-        sampler_name=refine_sampler,
-        scheduler=refine_scheduler,
-    )
+    # Validation already holds the refine settings to the refine model's
+    # samplers, schedulers and CFG support.
+    refine_cfg_scale = float(params.cfg)
+    # The job's negative prompt, else the refine model's own default.
+    refine_negative_prompt = cfg.negative_prompt or refine_desc.default_negative_prompt
     refine_cfg = replace(
         cfg,
         dit_model_name=redraw_model,
@@ -1598,7 +1701,6 @@ def _run_cross_model_redraw(
         visual_relay_mode="off",
         performance_mode="standard",
         variation_mode="stable",
-        moss_workflow="standard",
         workflow="standard",
         anatomy_review=False,
         run_tiled_redraw=False,
@@ -1616,8 +1718,9 @@ def _run_cross_model_redraw(
         height=max(refine_desc.resolution.multiple, (height // refine_desc.resolution.multiple) * refine_desc.resolution.multiple),
         steps=cfg.tiled_redraw_steps,
         cfg=refine_cfg_scale,
-        sampler_name=refine_sampler,
-        scheduler=refine_scheduler,
+        sampler_name=params.sampler_name,
+        scheduler=params.scheduler,
+        negative_prompt=refine_negative_prompt,
     )
     refine_plan = resolve_execution_plan(refine_cfg)
     refine_backend = resolve_backend(refine_plan)
@@ -1628,8 +1731,8 @@ def _run_cross_model_redraw(
     refine_pipe = _cached_pipeline(refine_cfg, refine_plan)
     refine_cond = refine_pipe.encode_prompt(rendered_prompt)
     refine_neg = (
-        refine_pipe.encode_prompt(cfg.negative_prompt)
-        if refine_desc.guidance_modes != ("none",) and refine_cfg_scale != 1.0
+        refine_pipe.encode_prompt(refine_negative_prompt)
+        if refine_cfg_scale != 1.0
         else None
     )
     try:
@@ -1640,7 +1743,7 @@ def _run_cross_model_redraw(
                 conditioning=refine_cond,
                 negative=refine_neg,
                 upscale_model=upscale_model,
-                params=refine_params,
+                params=params,
                 prompt=rendered_prompt,
                 negative_guidance_strength=0.0,
                 negative_guidance_steps=max(1, cfg.negative_guidance_steps),

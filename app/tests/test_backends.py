@@ -16,11 +16,19 @@ from imago.backends import (
     RenderSession,
     registry,
 )
+from imago.backends.base import CapabilityContract
 from imago.backends.krea2 import DESCRIPTOR as KREA2, Krea2Backend
 from imago.residency import ResidencyManager
 
 SRC = Path(__file__).resolve().parents[1] / "backend" / "imago"
 BUILTIN_IDS = ("krea2", "moss_image", "moss_image_dmd", "qwen_image", "z_image")
+
+
+FAKE_CAPABILITIES = (
+    CapabilityContract("conditioning.text", 1, "conditioning", "Fake text"),
+    CapabilityContract("denoise.standard", 1, "denoise", "Fake denoise"),
+    CapabilityContract("guidance.none", 1, "guidance", "No CFG"),
+)
 
 
 def _descriptor(backend_id="fake", **overrides):
@@ -32,6 +40,7 @@ def _descriptor(backend_id="fake", **overrides):
         guidance_modes=("none",),
         latent_channels=4,
         latent_downsample=8,
+        capabilities=FAKE_CAPABILITIES,
     )
     values.update(overrides)
     return BackendDescriptor(**values)
@@ -92,14 +101,15 @@ def isolated_registry(monkeypatch):
     monkeypatch.setattr(registry, "_FACTORIES", {})
     monkeypatch.setattr(registry, "_INSTANCES", {})
     monkeypatch.setattr(registry, "_DESCRIPTORS", {})
+    monkeypatch.setattr(registry, "_BUILTINS_LOADED", False)
     monkeypatch.setattr(workflow, "RESIDENCY", ResidencyManager())
     return registry
 
 
-def test_krea2_is_the_lazy_default_backend(isolated_registry):
+def test_builtin_backends_are_lazy_and_built_from_their_descriptors(isolated_registry):
     assert isolated_registry.registered_backends() == BUILTIN_IDS
     assert isolated_registry.instantiated_backends() == ()
-    backend = isolated_registry.resolve_backend()
+    backend = isolated_registry.get_backend("krea2")
     assert isinstance(backend, Krea2Backend)
     assert isinstance(backend, ModelBackend)
     assert backend.descriptor is KREA2
@@ -121,7 +131,7 @@ def test_register_replace_and_unregister(isolated_registry):
     assert isolated_registry.get_backend("fake") is not first
     isolated_registry.unregister_backend("fake")
     assert isolated_registry.registered_backends() == BUILTIN_IDS
-    with pytest.raises(ValueError, match="cannot be unregistered"):
+    with pytest.raises(ValueError, match="built-in backends cannot be unregistered"):
         isolated_registry.unregister_backend("krea2")
 
 
@@ -146,11 +156,15 @@ def test_resolve_backend_reads_the_plan_foundation(isolated_registry):
     assert isinstance(isolated_registry.resolve_backend(Plan()), FakeBackend)
 
 
-def test_descriptor_rejects_unknown_tasks_and_guidance():
+def test_descriptor_rejects_inconsistent_contracts():
     with pytest.raises(ValueError, match="unknown backend tasks"):
         _descriptor(tasks=frozenset({"video"}))
-    with pytest.raises(ValueError, match="unknown guidance modes"):
-        _descriptor(guidance_modes=("magic",))
+    with pytest.raises(ValueError, match="unknown backend features"):
+        _descriptor(features=frozenset({"telepathy"}))
+    with pytest.raises(ValueError, match="guidance without contracts"):
+        _descriptor(guidance_modes=("none", "magic"))
+    with pytest.raises(ValueError, match="refine task and the finish.tiled-redraw"):
+        _descriptor(tasks=frozenset({"text_to_image", "refine"}))
     with pytest.raises(ValueError, match="required"):
         _descriptor(backend_id="")
 
@@ -204,9 +218,6 @@ def test_custom_descriptor_is_lazy_and_must_match_registration(isolated_registry
 def fake_backend(monkeypatch, isolated_registry):
     backend = FakeBackend()
     isolated_registry.register_backend("fake", lambda: backend, descriptor=backend.descriptor)
-    monkeypatch.setattr(planning, "_CAPABILITY_TABLES", dict(planning._CAPABILITY_TABLES))
-    monkeypatch.setattr(planning, "_RENDER_PLANNERS", dict(planning._RENDER_PLANNERS))
-    planning.register_capabilities("fake", list(planning.KREA2_CAPABILITIES.values()))
     monkeypatch.setattr(bundles, "backend_for_model", lambda *_args: "fake")
     return backend
 
@@ -460,7 +471,7 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         )
     )
     assert any(s.stage_id == "tiled-redraw" for s in native_moss_plan.finish)
-    with pytest.raises(ValueError, match="tiled redraw"):
+    with pytest.raises(ValueError, match="finish.tiled-redraw.*moss_image_dmd"):
         planning.resolve_execution_plan(
             workflow.WorkflowConfig(
                 dit_model_name="moss_image_sft_dmd",
@@ -507,6 +518,8 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "large_canvas_upscale_by": 2.0,
         "large_canvas_threshold": 1536,
         "color_match": True,
+        "cfg": 1.0,
+        "guidance": True,
     }
     assert zimg_rd == {
         "steps": 9,
@@ -517,6 +530,8 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "large_canvas_upscale_by": 1.0,
         "large_canvas_threshold": 1536,
         "color_match": True,
+        "cfg": 1.0,
+        "guidance": False,
     }
     assert moss_rd == {
         "steps": 25,
@@ -527,7 +542,8 @@ def test_cross_model_tiled_redraw_planning_and_job_roundtrip():
         "large_canvas_upscale_by": 1.5,
         "large_canvas_threshold": 1536,
         "color_match": False,
-        "default_cfg": 2.5,
+        "cfg": 2.5,
+        "guidance": True,
     }
 
 

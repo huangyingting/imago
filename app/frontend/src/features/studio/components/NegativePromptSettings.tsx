@@ -83,17 +83,17 @@ export function NegativePromptSettings({
       <div className="advanced-grid">
         {defaultNegGuard && (
           <Field
-            id="moss-negative-guard"
+            id="default-negative-guard"
             label={c("Built-in anatomy filter")}
             inline
             className="field--wide"
             hint={c(
-              "Applies tested anti-distortion negative terms automatically on MOSS CFG runs (zero extra render time).",
+              "Applies the model's tested anti-distortion negative terms automatically on CFG runs (zero extra render time).",
             )}
           >
-            <label className="field__switch" htmlFor="moss-negative-guard">
+            <label className="field__switch" htmlFor="default-negative-guard">
               <input
-                id="moss-negative-guard"
+                id="default-negative-guard"
                 type="checkbox"
                 checked={guardEnabled}
                 onChange={(event) => toggleNegGuard(event.target.checked)}

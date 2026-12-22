@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .backends import krea2_contract, moss_image_contract
+from .backends.base import BackendDescriptor
 from .visual_relay import (
     DEFAULT_GROUNDING_SYSTEM_PROMPT,
     DEFAULT_SOURCE_PREFIX,
@@ -18,6 +20,25 @@ VISUAL_RELAY_BASE_PROFILE = "visual-relay"
 DEFAULT_ENHANCEMENT_PRESET = "seedvr2-blend"
 DEFAULT_PROFILE = "balanced"
 DEFAULT_PROFILE_REVISION = 1
+
+
+def _sampling(descriptor: BackendDescriptor, model: str) -> dict[str, Any]:
+    """Base-profile sampling values taken from ``model``'s own preset."""
+    profile = (
+        descriptor.sampling_profile(model, "standard")
+        if descriptor.sampling_profile is not None
+        else None
+    )
+    return {
+        "dit-model": model,
+        "steps": profile.steps if profile else descriptor.default_steps,
+        "cfg": float(profile.cfg if profile else descriptor.default_cfg),
+        "sampler": profile.sampler if profile else descriptor.default_sampler,
+        "scheduler": profile.scheduler if profile else descriptor.default_scheduler,
+    }
+
+
+_KREA2_REFINE = krea2_contract.DESCRIPTOR.refine_defaults
 
 
 @dataclass(frozen=True)
@@ -76,13 +97,10 @@ _BASE_VALUES = {
     "performance-mode": "standard",
     "acceleration-mode": "standard",
     "variation-mode": "stable",
-    "moss-workflow": "standard",
+    "workflow": "standard",
     "prompt-style": "off",
     "prompt-prefix": "",
-    "steps": 8,
-    "cfg": 1.0,
-    "sampler": "er_sde",
-    "scheduler": "simple",
+    **_sampling(krea2_contract.DESCRIPTOR, "krea2/krea2-moody-mix__v7.0-bf16.safetensors"),
     "seed-variance-strength": 0.0,
     "seed-variance-percent": 50.0,
     "seed-variance-distribution": "uniform",
@@ -93,7 +111,6 @@ _BASE_VALUES = {
     "prompt-adherence-text-scale": 1.0,
     "negative-guidance-strength": 0.0,
     "negative-guidance-steps": 5,
-    "dit-model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
     "text-encoder-model": "qwen3-vl-4b__bf16.safetensors",
     "vae": "qwen-image-16ch__bf16.safetensors",
     "fp8-backend": "auto",
@@ -121,11 +138,13 @@ _BASE_VALUES = {
 
 _ENHANCEMENT_VALUES = {
     "upscale-model": "4x-UltraSharpV2_Lite.pth",
-    "tiled-redraw-upscale-by": 2.0,
-    "tiled-redraw-steps": 2,
-    "tiled-redraw-sampler": "euler",
-    "tiled-redraw-scheduler": "simple",
-    "tiled-redraw-denoise": 0.1,
+    # The default model's refine preset; a job refining with another model
+    # takes that model's preset instead.
+    "tiled-redraw-upscale-by": _KREA2_REFINE.upscale_by,
+    "tiled-redraw-steps": _KREA2_REFINE.steps,
+    "tiled-redraw-sampler": _KREA2_REFINE.sampler,
+    "tiled-redraw-scheduler": _KREA2_REFINE.scheduler,
+    "tiled-redraw-denoise": _KREA2_REFINE.denoise,
     "tiled-redraw-traversal": "checkerboard",
     "run-tiled-redraw": False,
     "run-color-match": False,
@@ -182,12 +201,8 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
             description="MOSS-Image-SFT distilled with managed LoRA, 8 steps and no CFG",
             values={
                 **_BASE_VALUES,
-                "dit-model": "moss_image_sft_dmd",
+                **_sampling(moss_image_contract.DMD_DESCRIPTOR, "moss_image_sft_dmd"),
                 "megapixels": 1.0,
-                "steps": 8,
-                "cfg": 1.0,
-                "sampler": "euler",
-                "scheduler": "moss",
                 "loras": [],
             },
         ),
@@ -196,15 +211,11 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
         1: BaseProfile(
             name="moss-image-sft",
             revision=1,
-            description="MOSS-Image-SFT with official 50-step Euler/shift-5 defaults",
+            description="MOSS-Image-SFT with the MOSS universal sampling preset",
             values={
                 **_BASE_VALUES,
-                "dit-model": "moss_image_sft",
+                **_sampling(moss_image_contract.DESCRIPTOR, "moss_image_sft"),
                 "megapixels": 1.0,
-                "steps": 50,
-                "cfg": 3.0,
-                "sampler": "euler",
-                "scheduler": "moss",
                 "loras": [],
             },
         ),

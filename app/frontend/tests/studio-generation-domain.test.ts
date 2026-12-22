@@ -81,7 +81,7 @@ describe("canonicalRecipeFingerprint", () => {
   });
 
   it("distinguishes MOSS workflows and every DLSS setting", () => {
-    expect(canonicalRecipeFingerprint({ ...FORM, mossWorkflow: "two-pass" }))
+    expect(canonicalRecipeFingerprint({ ...FORM, workflow: "two-pass" }))
       .not.toBe(canonicalRecipeFingerprint(FORM));
     const dlss = {
       ...FORM, dlss5Enabled: true, dlss5Position: "final", dlss5Intensity: "0.7",
@@ -190,6 +190,7 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
     variant: "2.1",
     display_name: "Qwen Image 2.1",
     tasks: ["text_to_image", "edit", "refine"],
+    features: [], workflows: ["standard"],
     capabilities: ["denoise.qwen-image"],
     guidance_modes: ["none", "cfg"],
     backend_params: ["model", "steps", "seed", "cfg", "sampler", "scheduler"],

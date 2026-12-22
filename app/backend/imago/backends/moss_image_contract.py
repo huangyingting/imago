@@ -1,0 +1,227 @@
+"""MOSS-Image model contract: descriptors, capabilities, and sampling profiles.
+
+Pure data only; the runtime lives in :mod:`imago.backends.moss_image`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+from .base import (
+    GUIDANCE_CFG,
+    GUIDANCE_NONE,
+    REFINE_CAPABILITIES,
+    BackendDescriptor,
+    CapabilityContract,
+    CheckpointSignature,
+    ComposerPolicy,
+    LicensePolicy,
+    RefineDefaults,
+    ResolutionPolicy,
+    WorkflowOption,
+    guidance_contracts,
+)
+
+#: Text encoder assets the runtime prefers when installed.
+INT8_TEXT_ENCODER = "qwen3.5-9b__int8_convrot.safetensors"
+BF16_TEXT_ENCODER = "qwen3.5-9b__bf16"
+#: Adapter roles the MOSS protocol attaches itself.
+BUILTIN_ADAPTER_ROLES = ("protocol", "distillation")
+
+
+@dataclass(frozen=True)
+class MossSamplingProfile:
+    profile_id: str
+    program_id: str
+    label: str
+    steps: int
+    fixed_steps: bool
+    cfg: float
+    sampler: str
+    scheduler: str
+    megapixels: float
+    multiple: int
+    uncond_skip_layers: tuple[int, ...]
+    uncond_skip_start_percent: float
+    uncond_skip_end_percent: float
+    hint: str = ""
+
+
+MOSS_WORKFLOWS = ("standard", "fast")
+
+DEFAULT_MOSS_NEGATIVE_PROMPT = (
+    "Amputee, severed hands, severed feet, twisted arms, twisted legs, "
+    "multiple arms, multiple thighs, extra fingers, fused fingers, melted limbs, "
+    "worst quality, bad anatomy, watermark, jpeg artifacts"
+)
+
+UNIVERSAL_MOSS_PROFILE = MossSamplingProfile(
+    profile_id="universal",
+    program_id="moss-image",
+    label="MOSS Universal",
+    steps=25,
+    fixed_steps=False,
+    cfg=3.0,
+    sampler="er_sde",
+    scheduler="beta",
+    megapixels=2.0,
+    multiple=32,
+    uncond_skip_layers=(),
+    uncond_skip_start_percent=0.0,
+    uncond_skip_end_percent=0.0,
+    hint="MOSS Universal: 25 steps, CFG 3, ER-SDE, beta schedule, 2 MP (works across all MOSS models).",
+)
+FAST_DMD_MOSS_PROFILE = MossSamplingProfile(
+    profile_id="fast-dmd",
+    program_id="moss-image-fast-dmd",
+    label="MOSS Fast (12-step DMD)",
+    steps=12,
+    fixed_steps=False,
+    cfg=3.0,
+    sampler="er_sde",
+    scheduler="simple",
+    megapixels=1.5,
+    multiple=32,
+    uncond_skip_layers=(22,),
+    uncond_skip_start_percent=0.0,
+    uncond_skip_end_percent=0.5,
+)
+
+
+def moss_profile(model: str | None, workflow: str) -> MossSamplingProfile:
+    """Sampling preset for a MOSS workflow; every MOSS checkpoint shares them."""
+    del model
+    return FAST_DMD_MOSS_PROFILE if workflow == "fast" else UNIVERSAL_MOSS_PROFILE
+
+
+CAPABILITIES = (
+    CapabilityContract(
+        "conditioning.text", 1, "conditioning",
+        "Literal Qwen3.5 text and JSON layout conditioning",
+    ),
+    CapabilityContract(
+        "denoise.moss-image", 1, "denoise",
+        "MOSS universal FlowMatch sampling with full-model CFG",
+        allowed_conditioning=("text",),
+    ),
+    CapabilityContract(
+        "denoise.moss-image-fast-dmd", 1, "denoise",
+        "MOSS 12-step semi-distilled sampling with built-in DMD LoRA at 0.5 strength",
+        allowed_conditioning=("text",),
+    ),
+    *guidance_contracts(GUIDANCE_NONE, GUIDANCE_CFG),
+    *REFINE_CAPABILITIES,
+)
+
+DESCRIPTOR = BackendDescriptor(
+    backend_id="moss_image",
+    family="moss_image",
+    family_label="MOSS-Image",
+    display_name="MOSS-Image SFT",
+    variant="sft",
+    tasks=frozenset({"text_to_image", "refine"}),
+    features=frozenset({"loras", "decode_vae"}),
+    guidance_modes=("none", "cfg"),
+    latent_channels=128,
+    latent_downsample=16,
+    latent_arch="flux2_32ch",
+    resolution=ResolutionPolicy(multiple=16),
+    backend_params=("model", "decode_vae", "steps", "seed", "cfg", "loras", "workflow"),
+    samplers=("er_sde", "euler"),
+    schedulers=("beta", "simple", "moss"),
+    default_sampler="er_sde",
+    default_scheduler="beta",
+    default_steps=25,
+    default_cfg=3,
+    composer=ComposerPolicy(
+        workflow_param="workflow", workflow_label="MOSS workflow",
+        workflow_hint="Standard (25 steps) is recommended for maximum stability; Fast (12-step DMD) halves sampling time using the built-in DMD LoRA at 0.5 strength.",
+        workflows=(
+            WorkflowOption("standard", "Standard (25 steps)", steps=25, sampler="er_sde", scheduler="beta", fixed_steps=False),
+            WorkflowOption("fast", "Fast · 12-step DMD", steps=12, sampler="er_sde", scheduler="simple", fixed_steps=False),
+        ),
+        steps_hint=UNIVERSAL_MOSS_PROFILE.hint,
+        steps_hints={
+            "fast": "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.",
+        },
+    ),
+    refine_defaults=RefineDefaults(
+        steps=25,
+        denoise=0.2,
+        sampler="er_sde",
+        scheduler="beta",
+        cfg=2.5,
+        upscale_by=1.5,
+        large_canvas_upscale_by=1.5,
+        large_canvas_threshold=1536,
+        color_match=False,
+        guidance=True,
+    ),
+    minimum_cfg=1,
+    required_roles=("dit", "text_encoder", "tokenizer", "vae"),
+    render_stages=("conditioning", "sampling", "decode"),
+    lora_families=("moss_image",),
+    lora_formats=("native_diffusion_model", "peft_transformer", "kohya_lora_unet"),
+    default_negative_prompt=DEFAULT_MOSS_NEGATIVE_PROMPT,
+    sampling_profile=moss_profile,
+    sampling_workflows=MOSS_WORKFLOWS,
+    builtin_adapter_roles=BUILTIN_ADAPTER_ROLES,
+    runtime="imago.backends.moss_image:MossBackend",
+    capabilities=CAPABILITIES,
+    render_compiler="imago.backends.moss_image.planning:compile_render",
+    checkpoint_signature=CheckpointSignature(
+        all_keys=frozenset({
+            "video_embedder.weight", "text_embedder.proj.weight",
+            "shared_block_modulation.weight", "video_head_modulation.weight",
+        }),
+        any_of=frozenset({"layers.0.proj.q.weight", "layers.0.proj.qkv.weight"}),
+    ),
+    checkpoint_class_names=("MOSSImageTransformer",),
+    checkpoint_prefixes=("moss-", "moss_image_"),
+    vae_prefixes=("flux2-vae",),
+    license=LicensePolicy(
+        license_id="apache-2.0",
+        commercial_use=True,
+        url="https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT",
+    ),
+)
+
+DMD_DESCRIPTOR = replace(
+    DESCRIPTOR,
+    backend_id="moss_image_dmd",
+    display_name="MOSS-Image SFT (8-step DMD)",
+    variant="dmd",
+    tasks=frozenset({"text_to_image"}),
+    features=frozenset({"decode_vae"}),
+    guidance_modes=("none",),
+    backend_params=("model", "decode_vae", "steps", "seed", "cfg"),
+    samplers=("euler",),
+    schedulers=("moss",),
+    default_sampler="euler",
+    default_scheduler="moss",
+    default_steps=8,
+    default_cfg=1,
+    refine_defaults=None,
+    composer=ComposerPolicy(fixed_steps=8, steps_hint="MOSS DMD: 8 steps, no CFG, Euler, shift 5."),
+    required_roles=("dit", "text_encoder", "tokenizer", "vae", "adapter"),
+    lora_families=(),
+    lora_formats=(),
+    default_negative_prompt="",
+    sampling_profile=None,
+    sampling_workflows=("standard",),
+    capabilities=(
+        CAPABILITIES[0],
+        CapabilityContract(
+            "denoise.moss-image-dmd-8", 1, "denoise",
+            "Managed eight-step MOSS DMD with no CFG",
+            allowed_conditioning=("text",),
+            exact_sampler="euler", exact_scheduler="moss", exact_steps=8,
+            allows_creative_adapters=False,
+        ),
+        *guidance_contracts(GUIDANCE_NONE),
+    ),
+    runtime="imago.backends.moss_image:MossDmdBackend",
+    render_compiler="imago.backends.moss_image.planning:compile_dmd_render",
+    # A standalone finetune uses SFT sampling, never an implicit DMD adapter.
+    local_finetunes=False,
+)

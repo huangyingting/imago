@@ -1,4 +1,4 @@
-import type { ModelBackend } from "../src/types/api";
+import type { ComposerOptions, ModelBackend, StudioWorkflowDefinition } from "../src/types/api";
 import fixtures from "./fixtures/model-backends.json";
 
 /**
@@ -26,4 +26,47 @@ export function backendFor(model: string): ModelBackend {
 export function backendLike(model: string): ModelBackend {
   const { model_label: _label, model_badge: _badge, ...presets } = structuredClone(backendFor(model));
   return presets;
+}
+
+/** Studio workflows as ``/v1/defaults`` publishes them for a deployment whose
+ * ``models`` all render text and whose ``guidanceModels`` offer visual guidance. */
+export function studioWorkflows(models: string[], guidanceModels: string[] = []): StudioWorkflowDefinition[] {
+  const shared = {
+    edit_mode: null, prompt_optional: false, supports_alpha: false, forces_png: false,
+    supports_finishing: true, allowed_families: [],
+  };
+  return [
+    {
+      ...shared, id: "text-to-image", label: "Text to image",
+      description: "Generate from a prompt.", canvas: "prompt", models,
+      sections: ["generation", "style", "character", "negative", "checks", "upscale", "finishing", "delivery"],
+      max_references: 0, supports_refine: true,
+    },
+    ...(guidanceModels.length > 0 ? [{
+      ...shared, id: "visual-guidance", label: "Visual guidance",
+      description: "Guide composition or aesthetics.", canvas: "guidance-references" as const,
+      models: guidanceModels,
+      sections: ["generation", "guidance", "style", "character", "negative", "upscale", "finishing", "delivery"],
+      max_references: 2, supports_refine: false,
+    }] : []),
+  ];
+}
+
+/** ``defaults`` with the Studio workflows the service would publish for its
+ * options, unless the test states them. */
+export function withPublishedWorkflows<T extends { options: ComposerOptions }>(defaults: T): T {
+  const options = defaults.options;
+  if (options.workflows) return defaults;
+  const models = options.models ?? [];
+  const guidanceAvailable = Boolean(
+    options.style_reference?.available
+    || options.structure_control?.available
+    || (options.visual_relay_modes ?? []).some((mode) => mode.id !== "off"),
+  );
+  const compatible = Array.from(new Set([
+    ...(options.structure_control?.compatible_models ?? []),
+    ...(options.visual_relay_modes ?? []).flatMap((mode) => mode.compatible_models ?? []),
+  ]));
+  const guidanceModels = guidanceAvailable ? (compatible.length > 0 ? compatible : models) : [];
+  return { ...defaults, options: { ...options, workflows: studioWorkflows(models, guidanceModels) } };
 }

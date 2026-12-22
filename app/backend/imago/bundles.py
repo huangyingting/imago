@@ -15,10 +15,9 @@ validation, not while loading tensors, when:
 - the file belongs to a different model family.
 
 Checkpoints that are installed but not declared stay usable. Their family is
-read from the safetensors key layout. Krea2-shaped files become implicit
-``local:<file>`` bundles that require only the checkpoint itself, which keeps
-earlier behavior; preflight still reports a missing text encoder or VAE.
-Files positively identified as another family are kept out of Krea2 choices.
+read from the safetensors key layout each backend descriptor declares
+(``checkpoint_signature``) and they become implicit ``local:<file>`` bundles of
+that family's backend. Files no backend recognizes are not offered.
 """
 
 from __future__ import annotations
@@ -43,19 +42,9 @@ PROVISIONING_MANIFEST = (
 )
 BUNDLE_SCHEMA_VERSION = 2
 LOCAL_BUNDLE_PREFIX = "local:"
-REQUIRED_ROLES = {
-    "krea2": ("dit", "text_encoder", "vae"),
-    "moss_image": ("dit", "text_encoder", "tokenizer", "vae"),
-    "moss_image_dmd": ("dit", "text_encoder", "tokenizer", "vae", "adapter"),
-    "z_image": ("dit", "text_encoder", "tokenizer", "vae"),
-    "qwen_image": ("dit", "text_encoder", "vae"),
-}
 
 _HEADER_LIMIT = 64 * 1024 * 1024
 _STRIPPED_PREFIXES = ("model.diffusion_model.", "diffusion_model.")
-_KREA2_KEY = re.compile(r"^blocks\.\d+\.attn\.qknorm\.")
-_ZIMAGE_KEY = re.compile(r"^cap_embedder\.")
-_QWEN_IMAGE_KEY = re.compile(r"^txt_in\.text_norm\.")
 
 
 @dataclass(frozen=True)
@@ -216,7 +205,10 @@ def declared_bundles() -> tuple[ModelBundle, ...]:
 
 @lru_cache(maxsize=256)
 def _sniff_family(path: str, size: int, mtime_ns: int) -> str | None:
+    """The one family whose declared key layout matches the checkpoint header."""
     del size, mtime_ns  # cache key only
+    from .backends.registry import registered_descriptors
+
     try:
         with open(path, "rb") as handle:
             (length,) = struct.unpack("<Q", handle.read(8))
@@ -225,7 +217,6 @@ def _sniff_family(path: str, size: int, mtime_ns: int) -> str | None:
             header = json.loads(handle.read(length))
     except (OSError, ValueError, struct.error):
         return None
-    zimage = False
     keys = set()
     for key in header:
         for prefix in _STRIPPED_PREFIXES:
@@ -233,24 +224,19 @@ def _sniff_family(path: str, size: int, mtime_ns: int) -> str | None:
                 key = key[len(prefix):]
                 break
         keys.add(key)
-        if _KREA2_KEY.match(key):
-            return "krea2"
-        if _ZIMAGE_KEY.match(key):
-            zimage = True
-        if _QWEN_IMAGE_KEY.match(key):
-            return "qwen_image"
-    if {
-        "video_embedder.weight", "text_embedder.proj.weight",
-        "shared_block_modulation.weight", "video_head_modulation.weight",
-    } <= keys and any(
-        name in keys for name in ("layers.0.proj.q.weight", "layers.0.proj.qkv.weight")
-    ):
-        return "moss_image"
-    return "z_image" if zimage else None
+    frozen = frozenset(keys)
+    families = {
+        descriptor.family
+        for descriptor in registered_descriptors()
+        if descriptor.checkpoint_signature is not None
+        and descriptor.checkpoint_signature.matches(frozen)
+    }
+    return families.pop() if len(families) == 1 else None
 
 
 def checkpoint_family(model_root: str, name: str) -> str | None:
     """Return the family a diffusion checkpoint's directory + key layout identifies."""
+    from .backends.registry import registered_descriptors
     from .model_layout import family_from_model_path
 
     path = Path(normalize_model_root(model_root)) / "diffusion_models" / name
@@ -259,7 +245,14 @@ def checkpoint_family(model_root: str, name: str) -> str | None:
             config = json.loads((path / "config.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return family_from_model_path(name)
-        return "moss_image" if isinstance(config, dict) and config.get("_class_name") == "MOSSImageTransformer" else family_from_model_path(name)
+        class_name = config.get("_class_name") if isinstance(config, dict) else None
+        return next(
+            (
+                descriptor.family for descriptor in registered_descriptors()
+                if class_name in descriptor.checkpoint_class_names
+            ),
+            family_from_model_path(name),
+        )
     if path.suffix.lower() not in {".safetensors", ".sft"}:
         return family_from_model_path(name)
     try:
@@ -324,7 +317,7 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
 
 def installed_bundles(
     cfg: Any,
-    backend_id: str = "krea2",
+    backend_id: str,
 ) -> list[ModelBundle]:
     """Bundles whose diffusion checkpoint is installed, in picker order.
 
@@ -352,13 +345,13 @@ def installed_bundles(
     for name in sorted(names, key=str.casefold):
         if name in declared_assets:
             continue
-        family = checkpoint_family(cfg.model_root, name) or "krea2"
-        if _finetune_backends(family) == (backend_id,):
+        family = checkpoint_family(cfg.model_root, name)
+        if family is not None and _finetune_backends(family) == (backend_id,):
             bundles.append(_local_bundle(cfg, name, backend_id))
     return sorted(bundles, key=lambda bundle: bundle.model.casefold())
 
 
-def installed_model_names(cfg: Any, backend_id: str = "krea2") -> list[str]:
+def installed_model_names(cfg: Any, backend_id: str) -> list[str]:
     """Diffusion checkpoint names a composer may offer for ``backend_id``."""
     return [bundle.model for bundle in installed_bundles(cfg, backend_id)]
 
@@ -366,7 +359,7 @@ def installed_model_names(cfg: Any, backend_id: str = "krea2") -> list[str]:
 def resolve_bundle(
     cfg: Any,
     model: str,
-    backend_id: str = "krea2",
+    backend_id: str,
 ) -> ModelBundle:
     """Resolve declared or local component identities without requiring weights."""
     for bundle in declared_bundles():
@@ -394,7 +387,7 @@ def resolve_bundle(
 def bundle_for_model(
     cfg: Any,
     model: str,
-    backend_id: str = "krea2",
+    backend_id: str,
 ) -> ModelBundle:
     """Resolve ``model`` to a complete bundle for ``backend_id`` or raise."""
     bundle = resolve_bundle(cfg, model, backend_id)
@@ -411,11 +404,11 @@ def bundle_for_model(
 def backend_for_model(model_root: str, model: str | None) -> str:
     """Backend that renders ``model``: its declared bundle's, else its layout's.
 
-    Unrecognized or missing checkpoints stay on the default Krea 2 backend so
-    existing requests keep their plans.
+    A missing checkpoint resolves by its ``<family>/`` directory so stored
+    jobs naming a deleted finetune still load and fail at render time.
     """
     if not model:
-        return "krea2"
+        raise BundleError("model.missing", "no diffusion model selected")
     for bundle in declared_bundles():
         if model == bundle.model:
             return bundle.backend
@@ -425,8 +418,6 @@ def backend_for_model(model_root: str, model: str | None) -> str:
     ).is_dir():
         # A standalone finetune resolves to the one variant that accepts
         # local finetunes (e.g. MOSS SFT, never an implicit DMD adapter).
-        # A missing file resolves the same way so stored jobs naming a
-        # deleted finetune still load and fail at render time.
         finetune = _finetune_backends(family)
         if len(finetune) == 1:
             return finetune[0]
@@ -437,9 +428,16 @@ def backend_for_model(model_root: str, model: str | None) -> str:
             f"{model} has the {family} architecture but its variant is unknown; "
             "declare a model bundle with the correct backend before using it",
         )
-    if family and not candidates:
+    if not family:
+        if not (Path(normalize_model_root(model_root)) / "diffusion_models" / model).exists():
+            raise FileNotFoundError(f"diffusion model not found: {model}")
+        raise BundleError(
+            "model.unrecognized",
+            f"{model} is not a diffusion checkpoint any registered backend recognizes",
+        )
+    if not candidates:
         raise BundleError("model.backend_unavailable", f"{model} is a {family} checkpoint but no backend is registered for it")
-    return candidates[0] if candidates else "krea2"
+    return candidates[0]
 
 
 def declared_bundle(bundle_id: str) -> ModelBundle | None:
@@ -489,6 +487,8 @@ def bundle_id_for_model(model: str | None) -> str | None:
 def generate(manifest_text: str) -> dict[str, Any]:
     import yaml
 
+    from .backends.registry import descriptor_for
+
     manifest = yaml.safe_load(manifest_text)
     assets = {
         asset["destination"]: asset
@@ -526,7 +526,8 @@ def generate(manifest_text: str) -> dict[str, Any]:
         roles = [component["role"] for component in components]
         if roles.count("dit") != 1:
             raise ValueError(f"bundle {entry['id']!r} needs exactly one dit")
-        for role in entry.get("required_roles", REQUIRED_ROLES.get(entry["backend"], ("dit",))):
+        required = entry.get("required_roles") or descriptor_for(entry["backend"]).required_roles
+        for role in required:
             if role not in roles:
                 raise ValueError(f"bundle {entry['id']!r} lacks {role}")
         model = entry.get("model")

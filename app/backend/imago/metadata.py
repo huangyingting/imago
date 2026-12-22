@@ -14,7 +14,7 @@ from PIL import Image
 
 from . import __version__, enhancers, restoration, visual_relay
 from .anatomy_review import AnatomyVerdict
-from .planning import STYLE_REFERENCE_ADAPTER
+from .backends.krea2_contract import STYLE_REFERENCE_ADAPTER
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
 if TYPE_CHECKING:
