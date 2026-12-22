@@ -45,6 +45,15 @@ baselines.
   `dynamic=True`. All layers share one Inductor graph, cutting cold-compile
   time from minutes to ~3–10 s while keeping one graph across aspect ratios and
   tile sizes.
+- **Every compiled module gets one dynamic graph from the first call, with
+  duck sizing off** (`accel.compile_module`). The FLUX.2 VAE decoder compiled
+  with default specialization ran different kernels for the same latent
+  after other sizes had been decoded (a first square input built a
+  square-only graph that later calls bypassed; max `0.002`); the dynamic
+  graph is history-independent and decodes as fast (`0.62 s` vs `0.64 s` at
+  2048 px). What remains between a fresh and a long mixed session is
+  kernel-level rounding: about `0.4%` of 8-bit values differ by one level on
+  MOSS and Ideogram.
 - **Keep persistent Inductor disk caches** (`/tmp/torchinductor_$USER` or
   `TORCHINDUCTOR_CACHE_DIR`) across service restarts.
 - **Compile cached-step paths too:** For models with a separate KV-cached step
