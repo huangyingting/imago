@@ -177,7 +177,6 @@ class Ideogram46Models:
     magic_prompt_lora: Path | None = None
     device: str = "cuda"
     dtype: torch.dtype = torch.bfloat16
-    asset_identity: tuple[tuple[str, int, int, int, int], ...] = ()
     acceleration_mode: str = "standard"
     fp8_backend: str = "auto"
     int8_backend: str = "auto"
@@ -195,9 +194,6 @@ def model_config(
         Path(loaders.resolve_model("loras", prompt_adapter.model, environment.model_root))
         if prompt_adapter is not None else None
     )
-    files = dict.fromkeys(
-        path for component in bundle.components for path in component.paths(environment.model_root)
-    )
     return Ideogram46Models(
         dit=root / bundle.component("dit").asset,
         text_encoder=root / bundle.component("text_encoder").asset,
@@ -205,12 +201,6 @@ def model_config(
         magic_prompt_lora=lora_path,
         device=environment.device,
         dtype=model_dtype(plan),
-        asset_identity=tuple(
-            (str(path), stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino)
-            for path in files
-            if path.is_file()
-            for stat in (path.stat(),)
-        ),
         acceleration_mode=foundation.acceleration_mode,
         fp8_backend=foundation.fp8_backend,
         int8_backend=foundation.int8_backend,

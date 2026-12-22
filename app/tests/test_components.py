@@ -198,3 +198,26 @@ def test_lru_cache_bounds_entries_and_bytes():
     assert lru.get_or_compute("d", lambda: torch.zeros(2)).numel() == 2
     assert list(lru) == ["d"]
 
+
+
+def test_runtime_cache_rebuilds_a_runtime_whose_files_changed(tmp_path):
+    from imago.components import Component, RuntimeCache
+
+    weights = tmp_path / "dit.safetensors"
+    weights.write_bytes(b"one")
+
+    class Runtime:
+        def __init__(self, models):
+            self.components = {"dit": Component("fake", "dit", (weights,), (), "cpu")}
+
+        def inherit(self, previous):
+            pass
+
+        def release(self):
+            pass
+
+    cache = RuntimeCache(Runtime)
+    first = cache.get("models")
+    assert cache.get("models") is first
+    weights.write_bytes(b"two, longer")
+    assert cache.get("models") is not first

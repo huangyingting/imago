@@ -342,12 +342,15 @@ def test_native_cache_identity_covers_every_shard_config_and_managed_adapter(sha
     plan = resolve_execution_plan(cfg)
     environment = RuntimeEnvironment.from_config(cfg)
     bundle = declared_bundle(plan.render.foundation.bundle_id)
+    # Every bundle file is an asset of a runtime component, so replacing any
+    # of them gives the next request a runtime of the new files.
     for component in bundle.components:
         for path in component.paths(cfg.model_root):
-            before = model_config(environment, plan)
+            runtime = MossRuntime(model_config(environment, plan))
+            assert not any(part.changed_on_disk() for part in runtime.components.values())
             original = path.read_bytes()
             path.write_bytes(original + b"\n")
-            assert model_config(environment, plan) != before, path
+            assert any(part.changed_on_disk() for part in runtime.components.values()), path
             path.write_bytes(original)
 
 

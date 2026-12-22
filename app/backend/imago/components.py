@@ -99,6 +99,10 @@ class Component:
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Component) and self.identity == other.identity
 
+    def changed_on_disk(self) -> bool:
+        """Whether an asset file was replaced, resized or touched since."""
+        return self.identity[-1] != tuple(stat for asset in self.assets for stat in _asset_stats(asset))
+
     def __hash__(self) -> int:
         return hash(self.identity)
 
@@ -467,7 +471,11 @@ class RuntimeCache(Generic[R]):
 
     def get(self, models: Hashable) -> R:
         with self._lock:
-            if self._runtime is None or self._models != models:
+            if (
+                self._runtime is None or self._models != models
+                # A checkpoint replaced on disk needs a runtime of the new files.
+                or any(component.changed_on_disk() for component in self._runtime.components.values())
+            ):
                 runtime = self.factory(models)
                 if self._runtime is not None:
                     runtime.inherit(self._runtime)

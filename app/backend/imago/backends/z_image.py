@@ -43,7 +43,6 @@ class ZImageModels:
     vae: Path
     device: str
     dtype: torch.dtype
-    asset_identity: tuple[tuple[str, int, int, int, int], ...] = ()
     acceleration_mode: str = "standard"
 
 
@@ -51,9 +50,6 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> ZImage
     foundation = plan.render.foundation
     bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
     root = Path(normalize_model_root(environment.model_root))
-    files = dict.fromkeys(
-        path for component in bundle.components for path in component.paths(environment.model_root)
-    )
     return ZImageModels(
         dit=root / bundle.component("dit").asset,
         text_encoder=root / bundle.component("text_encoder").asset,
@@ -61,12 +57,6 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> ZImage
         vae=root / bundle.component("vae").asset,
         device=environment.device,
         dtype=model_dtype(plan),
-        asset_identity=tuple(
-            (str(path), stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino)
-            for path in files
-            if path.is_file()
-            for stat in (path.stat(),)
-        ),
         acceleration_mode=foundation.acceleration_mode,
     )
 
