@@ -266,6 +266,27 @@ QWEN3VL_8B_CONFIG = {
 }
 
 
+#: Loader name of the shared Qwen3-VL 8B encoder: backends that load it
+#: through :func:`load_qwen3vl_8b` share one copy (see ``imago.components``).
+QWEN3VL_8B_LOADER = "qwen3-vl-8b"
+
+
+def load_qwen3vl_8b(
+    checkpoint: str | Path, *, device: str, dtype: torch.dtype,
+    fp8_backend: str, int8_backend: str,
+) -> Qwen3VLTextEncoder:
+    """The Qwen3-VL 8B encoder as every backend that conditions on it loads it."""
+    return Qwen3VLTextEncoder(
+        str(checkpoint),
+        device=device,
+        dtype=dtype,
+        keep_loaded=True,
+        fp8_backend=fp8_backend,
+        int8_backend=int8_backend,
+        model_config=QWEN3VL_8B_CONFIG,
+    )
+
+
 def qwen_image21_template(image_count: int) -> str:
     """Build the Qwen-Image-2.1 chat template with ``<image1>...<imageN>`` slots."""
     if image_count <= 0:

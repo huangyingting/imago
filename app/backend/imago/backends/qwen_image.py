@@ -24,7 +24,7 @@ from ..models.qwen_image21 import (
     process_latent_in,
     process_latent_out,
 )
-from ..models.text_encoder import QWEN3VL_8B_CONFIG, Qwen3VLTextEncoder
+from ..models.text_encoder import QWEN3VL_8B_LOADER, Qwen3VLTextEncoder, load_qwen3vl_8b
 from ..models.vae import decode_tiled, decode_within_memory, suppress_vae_nyquist_grid
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ..residency import MemoryReservation
@@ -72,6 +72,8 @@ class QwenImageModels:
     dtype: torch.dtype
     asset_identity: tuple[tuple[str, int, int, int, int], ...] = ()
     acceleration_mode: str = "standard"
+    fp8_backend: str = "auto"
+    int8_backend: str = "auto"
 
 
 def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> QwenImageModels:
@@ -94,6 +96,8 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> QwenIm
             for stat in (path.stat(),)
         ),
         acceleration_mode=foundation.acceleration_mode,
+        fp8_backend=foundation.fp8_backend,
+        int8_backend=foundation.int8_backend,
     )
 
 
@@ -243,7 +247,11 @@ class QwenImageRuntime(ComponentRuntime):
         dtype = str(models.dtype)
         self.components = {
             "dit": Component(BACKEND_ID, "dit", (models.dit,), (dtype, models.acceleration_mode), models.device, immutable=True),
-            "text_encoder": Component(BACKEND_ID, "text_encoder", (models.text_encoder,), (dtype,), models.device, immutable=True),
+            "text_encoder": Component(
+                BACKEND_ID, "text_encoder", (models.text_encoder,),
+                (dtype, models.fp8_backend, models.int8_backend), models.device,
+                immutable=True, loader=QWEN3VL_8B_LOADER,
+            ),
             "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
         }
         self._model_sampling = sampling.FlowModelSampling(shift=QWEN_IMAGE21_SHIFT)
@@ -299,12 +307,9 @@ class QwenImageRuntime(ComponentRuntime):
         with performance.PERFORMANCE.measure(
             "model_load", "qwen_image:text_encoder", model=self.models.text_encoder.name
         ):
-            return Qwen3VLTextEncoder(
-                str(self.models.text_encoder),
-                device=self.models.device,
-                dtype=self.models.dtype,
-                keep_loaded=True,
-                model_config=QWEN3VL_8B_CONFIG,
+            return load_qwen3vl_8b(
+                self.models.text_encoder, device=self.models.device, dtype=self.models.dtype,
+                fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
             )
 
     @property

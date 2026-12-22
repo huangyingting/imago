@@ -125,3 +125,45 @@ def test_sizes_are_measured_once_per_use_not_on_every_admission():
         assert len(calls) == 2
     finally:
         components_module.tensor_bytes = real
+
+
+def test_backends_loading_the_same_files_the_same_way_share_one_copy(tmp_path):
+    from imago.backends.ideogram46 import Ideogram46Models, Ideogram46Runtime
+    from imago.backends.qwen_image import QwenImageModels, QwenImageRuntime
+
+    encoder = tmp_path / "qwen3-vl-8b.safetensors"
+    encoder.write_bytes(b"te")
+    shared = cache()
+    qwen = QwenImageRuntime(QwenImageModels(
+        dit=tmp_path / "qwen-dit", text_encoder=encoder, vae=tmp_path / "qwen-vae",
+        device="cpu", dtype=torch.float32,
+    ), shared)
+    ideogram = Ideogram46Runtime(Ideogram46Models(
+        dit=tmp_path / "ideogram-dit", text_encoder=encoder, vae=tmp_path / "flux2-vae",
+        device="cpu", dtype=torch.float32,
+    ), shared)
+    assert qwen.components["text_encoder"] == ideogram.components["text_encoder"]
+    assert qwen.components["vae"] != ideogram.components["vae"]
+
+    loaded = torch.nn.Linear(2, 2)
+    qwen.install("text_encoder", loaded)
+    assert ideogram._ensure_text_encoder() is loaded
+    [entry] = [item for item in shared.status()["loaded"] if item["role"] == "text_encoder"]
+    assert entry["users"] == ["ideogram46", "qwen_image"]
+
+
+def test_moss_and_its_distilled_variant_share_everything_but_the_dit(tmp_path):
+    from imago.backends.moss_image import MossModels, MossRuntime
+
+    def models(dmd: bool) -> MossModels:
+        return MossModels(
+            dit=tmp_path / "dit", text_encoder=tmp_path / "te", tokenizer=tmp_path / "tok",
+            vae=tmp_path / "vae", adapters=((tmp_path / "dmd", 1.0, True),) if dmd else (),
+            device="cpu", dtype=torch.float32, dmd=dmd,
+        )
+
+    base = MossRuntime(models(False), cache(), "moss_image")
+    dmd = MossRuntime(models(True), cache(), "moss_image_dmd")
+    assert base.components["text_encoder"] == dmd.components["text_encoder"]
+    assert base.components["vae"] == dmd.components["vae"]
+    assert base.components["dit"] != dmd.components["dit"]

@@ -70,3 +70,13 @@ def test_a_finished_stage_needs_its_models_only_as_much_as_the_next_job_does():
     )
     assert released == ["render:dit"]
     manager.end_job()
+
+
+def test_a_shared_component_stays_while_any_of_its_users_is_needed():
+    manager, released = ResidencyManager(budget_bytes=100), []
+    key = ComponentKey("shared-loader", "text_encoder", "encoder")
+    manager.register(key, lambda: released.append("shared"), lambda: 40, lambda: frozenset({"a", "b"}))
+    resident(manager, "idle", "dit", 40, released)
+    manager.plan_job({"b"})
+    admit(manager, 60)  # 20 short
+    assert released == ["idle:dit"]
