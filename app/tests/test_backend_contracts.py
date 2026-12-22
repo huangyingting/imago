@@ -104,7 +104,7 @@ def test_redraw_request_defaults_keep_non_krea2_backends_clean():
         conditioning=None,
         negative=None,
         upscale_model=None,
-        params=TiledRedrawParams(),
+        params=TiledRedrawParams(upscale_by=2.0, steps=2, sampler_name="euler", scheduler="simple", denoise=0.1),
     )
     assert req.negative_guidance_strength == 0.0
     assert req.negative_guidance_steps == 5
@@ -379,13 +379,13 @@ def test_every_model_redraws_through_the_shared_redraw():
     image = torch.zeros(1, 16, 16, 3)
     request = RedrawRequest(
         image=image, conditioning="cond", negative="neg", upscale_model=None,
-        params=TiledRedrawParams(upscale_by=2.0, steps=3, denoise=0.3, seed=9, order="linear"),
+        params=TiledRedrawParams(upscale_by=2.0, steps=3, denoise=0.3, seed=9, order="linear", sampler_name="euler", scheduler="simple"),
     )
     out = redraw(RefineTiling(multiple=16), runtime, request)
     # The canvas is scaled once, then refined whole with the runtime's own encoding.
     assert out.shape == (1, 32, 32, 3)
     assert runtime.frames == [((1, 32, 32, 3), "cond", "neg", 9, 3)]
-    unchanged = redraw(RefineTiling(), runtime, replace(request, params=TiledRedrawParams(upscale_by=1.0, denoise=0.0)))
+    unchanged = redraw(RefineTiling(), runtime, replace(request, params=TiledRedrawParams(upscale_by=1.0, denoise=0.0, steps=2, sampler_name="euler", scheduler="simple")))
     assert torch.equal(unchanged, image) and len(runtime.frames) == 1
 
 

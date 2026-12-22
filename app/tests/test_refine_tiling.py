@@ -100,7 +100,7 @@ def test_krea2_refines_a_frame_like_every_model():
     pipe.sample = sample
     pipe.refine_frame = lambda *args: Krea2Pipeline.refine_frame(pipe, *args)
     image = torch.rand(1, 64, 96, 3)
-    params = TiledRedrawParams(upscale_by=1.5, seed=11, steps=8, denoise=0.3, order="linear")
+    params = TiledRedrawParams(upscale_by=1.5, seed=11, steps=8, denoise=0.3, order="linear", sampler_name="euler", scheduler="simple")
 
     out = redraw(DESCRIPTOR.refine_tiling, pipe, RedrawRequest(image, "cond", None, None, params))
 

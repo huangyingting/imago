@@ -13,13 +13,15 @@ from dataclasses import dataclass
 
 @dataclass
 class TiledRedrawParams:
-    upscale_by: float = 2.0
+    """One redraw's settings; the refine model's preset fills them."""
+
+    upscale_by: float
+    steps: int
+    sampler_name: str
+    scheduler: str
+    denoise: float
     seed: int = 0
-    steps: int = 2
     cfg: float = 1.0
-    sampler_name: str = "euler"
-    scheduler: str = "simple"
-    denoise: float = 0.1
     #: Tile order (``linear`` or ``checkerboard``) for backends whose refine
     #: tiling honours it.
     order: str = "checkerboard"

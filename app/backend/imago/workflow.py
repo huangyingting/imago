@@ -126,6 +126,23 @@ def _default_component(role: str) -> str:
     return bundle.model if role == "dit" else bundle.component(role).name
 
 
+def _default_sampling(key: str) -> Any:
+    """The default bundle's own sampling preset value for ``key``."""
+    from .backends.registry import descriptor_for
+    from .bundles import default_bundle
+
+    bundle = default_bundle()
+    return descriptor_for(bundle.backend).sampling_preset(bundle.model)[key]
+
+
+def _default_refine(key: str) -> Any:
+    """The default bundle's refine preset value for ``key``."""
+    from .backends.registry import descriptor_for
+    from .bundles import default_bundle
+
+    return getattr(descriptor_for(default_bundle().backend).refine_defaults, key)
+
+
 @dataclass
 class WorkflowConfig:
     """Configuration for every standalone pipeline stage."""
@@ -217,10 +234,11 @@ class WorkflowConfig:
     seed: int = 1099257494857840
     acceleration_mode: str = "standard"
     workflow: str = "standard"
-    steps: int = 8
-    cfg: float = 1.0
-    sampler_name: str = "er_sde"
-    scheduler: str = "simple"
+    # Sampling and refine defaults are the default model's own presets.
+    steps: int = field(default_factory=lambda: _default_sampling("steps"))
+    cfg: float = field(default_factory=lambda: _default_sampling("cfg"))
+    sampler_name: str = field(default_factory=lambda: _default_sampling("sampler"))
+    scheduler: str = field(default_factory=lambda: _default_sampling("scheduler"))
 
     # --- conditioning enhancers ---
     seed_variance_strength: float = 0.0
@@ -245,12 +263,12 @@ class WorkflowConfig:
     tiled_redraw_model_name: str | None = None
     tiled_redraw_loras: tuple[tuple[str, float], ...] = ()
     tiled_redraw_seed: int = 82616517812345
-    tiled_redraw_steps: int = 2
-    tiled_redraw_cfg: float = 1.0
-    tiled_redraw_sampler_name: str = "euler"
-    tiled_redraw_scheduler: str = "simple"
-    tiled_redraw_denoise: float = 0.1
-    tiled_redraw_upscale_by: float = 2.0
+    tiled_redraw_steps: int = field(default_factory=lambda: _default_refine("steps"))
+    tiled_redraw_cfg: float = field(default_factory=lambda: _default_refine("cfg"))
+    tiled_redraw_sampler_name: str = field(default_factory=lambda: _default_refine("sampler"))
+    tiled_redraw_scheduler: str = field(default_factory=lambda: _default_refine("scheduler"))
+    tiled_redraw_denoise: float = field(default_factory=lambda: _default_refine("denoise"))
+    tiled_redraw_upscale_by: float = field(default_factory=lambda: _default_refine("upscale_by"))
     tiled_redraw_traversal: str = "checkerboard"
 
 

@@ -1511,7 +1511,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             conditioning=None,
             negative=None,
             upscale_model=None,
-            params=TiledRedrawParams(steps=2, denoise=0.0, upscale_by=1.0, scheduler="logit_normal"),
+            params=TiledRedrawParams(steps=2, denoise=0.0, upscale_by=1.0, scheduler="logit_normal", sampler_name="euler"),
         ),
     )
     assert torch.equal(out_zero, base_img)
@@ -1525,7 +1525,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             conditioning=None,
             negative=None,
             upscale_model=None,
-            params=TiledRedrawParams(steps=2, denoise=0.4, upscale_by=2.0, order="disabled", scheduler="logit_normal"),
+            params=TiledRedrawParams(steps=2, denoise=0.4, upscale_by=2.0, order="disabled", scheduler="logit_normal", sampler_name="euler"),
         ),
     )
     assert out_disabled.shape == (1, 512, 512, 3)
