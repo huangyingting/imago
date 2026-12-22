@@ -13,6 +13,7 @@ import {
   MAX_PROMPT_LENGTH,
   MAX_UINT64,
   jobResubmission,
+  stepPolicy,
   validateGenerationForm,
   validateGenerationSettings,
 } from "../src/lib/generation";
@@ -108,6 +109,25 @@ describe("MOSS generation settings", () => {
       model: MOSS_MODEL, steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
     });
     expect(result.payload?.params).not.toHaveProperty("decode_vae");
+  });
+
+  it("reads fixed steps and CFG from the published workflow and model protocol", () => {
+    const krea = backendFor(KREA2_MODEL);
+    const fast = krea.composer.workflows.find((item) => item.id === "fast")!;
+    expect(stepPolicy(krea, "fast")).toMatchObject({
+      fixedWorkflow: fast, fixedSteps: fast.steps, minimum: fast.steps, maximum: fast.steps,
+      distilled: false, fixedCfg: fast.cfg,
+    });
+    expect(stepPolicy(krea, "standard")).toMatchObject({
+      fixedWorkflow: null, fixedSteps: null, fixedCfg: null,
+      minimum: krea.composer.steps_min, maximum: krea.composer.steps_max,
+    });
+    expect(stepPolicy(dmdBackend)).toMatchObject({
+      fixedSteps: dmdBackend.composer.fixed_steps, distilled: true, fixedCfg: 1,
+    });
+    expect(stepPolicy(undefined)).toMatchObject({
+      fixedSteps: null, minimum: 1, maximum: 100, defaultSteps: null, fixedCfg: null,
+    });
   });
 
   it("restores recorded settings verbatim from metadata and jobs", () => {

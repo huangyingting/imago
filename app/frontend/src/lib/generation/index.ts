@@ -15,14 +15,15 @@ export {
   DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
   MAX_LORAS,
   MAX_LORA_STRENGTH,
-  isFixedProtocol,
   resolveBackendCapabilities,
   composerWorkflow,
   clampSteps,
+  stepPolicy,
   OUTPUT_FORMATS,
   VISUAL_RELAY_MODES,
   RESTORATION_MODES,
   type BackendCapabilities,
+  type StepPolicy,
 } from "./capabilities";
 export {
   DLSS5_BRIGHT_NATURAL_FORM,
