@@ -9,6 +9,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from .base import (
+    MemoryProfile,
     GUIDANCE_CFG,
     GUIDANCE_NONE,
     REFINE_CAPABILITIES,
@@ -170,6 +171,11 @@ DESCRIPTOR = BackendDescriptor(
     ),
     # Whole-frame redraw up to the native canvas; larger canvases redraw in
     # tiles of half the side plus 96 px, in the requested traversal.
+    # Measured peak activations at 2048x2048 are ~5 GiB: 2 GiB + 1536 B/px
+    # reserves ~8 GiB at 4 MP without evicting resident upscalers on 80 GiB
+    # GPUs. Batch images denoise and decode one at a time, so each further
+    # image adds only its latents (+0.1 GiB at 2048x2048 batch 6) (issue #220).
+    memory=MemoryProfile(decode_per_pixel=1536, extra_per_pixel=128),
     refine_tiling=RefineTiling(
         tile_from_half=96, max_tile=2048, overlap_quarter=(16, 192),
         feather="cosine-full", honors_traversal=True,

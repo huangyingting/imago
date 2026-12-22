@@ -311,6 +311,39 @@ class RefineTiling:
     honors_traversal: bool = False
 
 
+_GIB = 1 << 30
+
+
+@dataclass(frozen=True)
+class MemoryProfile:
+    """The working memory a render needs beyond its weights, from measured
+    H100 peaks with headroom (issue #220). The first image carries the
+    denoiser and VAE-decode peak (``decode_per_pixel``, which also decides
+    when a decode must tile); further batch images add only their own
+    latents and activations; each reference image adds its encoding."""
+
+    decode_per_pixel: int
+    base_bytes: int = 2 * _GIB
+    extra_per_pixel: int = 0
+    extra_per_image: int = 0
+    min_bytes: int = 0
+    reference_bytes: int = _GIB
+    reference_per_pixel: int = 0
+
+    def activation_bytes(
+        self, width: int, height: int, batch: int, references: int = 0, reference_pixels: int = 1024 * 1024,
+    ) -> int:
+        pixels = width * height
+        activations = max(
+            self.min_bytes,
+            self.base_bytes
+            + pixels * self.decode_per_pixel
+            + max(0, batch - 1) * (pixels * self.extra_per_pixel + self.extra_per_image),
+        )
+        per_reference = max(self.reference_bytes, reference_pixels * self.reference_per_pixel)
+        return activations + references * per_reference
+
+
 @dataclass(frozen=True)
 class RefineDefaults:
     """The refine preset a backend publishes for redrawing as the second stage."""
@@ -386,6 +419,8 @@ class BackendDescriptor:
     render_stages: tuple[str, ...] = ("conditioning", "sample")
     refine_defaults: RefineDefaults | None = None
     refine_tiling: RefineTiling = field(default_factory=RefineTiling)
+    #: Working memory beyond the weights (:meth:`MemoryProfile.activation_bytes`).
+    memory: MemoryProfile | None = None
     #: Negative prompt applied when a job switches to this backend without one.
     default_negative_prompt: str = ""
     #: ``(model, workflow) -> profile`` with ``profile_id``/``steps``/``cfg``/

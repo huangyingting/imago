@@ -16,7 +16,7 @@ from torch import Tensor
 from .. import accel, loaders, performance, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
-from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
+from ..memory_admission import weights_reservation
 from ..models.vae import decode_items, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ..residency import MemoryReservation
@@ -41,7 +41,6 @@ _QWEN3_CHAT_TEMPLATE = (
 
 #: Untiled FLUX.1 AE decode working set per output pixel (measured 1,792 B/px
 #: on an H100, 7 GiB at 2048x2048), with headroom.
-_DECODE_BYTES_PER_PIXEL = 1920
 
 
 @dataclass(frozen=True)
@@ -485,7 +484,7 @@ class ZImageRuntime(ComponentRuntime):
 
         with diffusers_tiling_suspended(vae):
             return decode_items(
-                latents, decode, scale=8, bytes_per_pixel=_DECODE_BYTES_PER_PIXEL,
+                latents, decode, scale=8, bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,
                 device=self.models.device, label="Z-Image", finish=lambda pixels: pixels.movedim(1, -1),
             )
 
@@ -592,12 +591,7 @@ class ZImageBackend:
                 ("vae", models.vae),
             ),
             element_bytes=2,
-            # The untiled VAE decode is the per-pixel peak; the pipeline samples a
-            # batch together, ~1.75 GiB per further image at 1024 and 2048 alike.
-            activation_bytes=batch_activation_bytes(
-                width, height, cfg.batch_size, base=2 * GIB,
-                first_per_pixel=_DECODE_BYTES_PER_PIXEL, extra_per_image=2 * GIB,
-            ),
+            activation_bytes=DESCRIPTOR.memory.activation_bytes(width, height, cfg.batch_size),
             signature=(
                 models.dit.name,
                 models.text_encoder.name,

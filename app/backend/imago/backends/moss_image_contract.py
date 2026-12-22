@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from .base import (
+    MemoryProfile,
     GUIDANCE_CFG,
     GUIDANCE_NONE,
     REFINE_CAPABILITIES,
@@ -124,6 +125,8 @@ DESCRIPTOR = BackendDescriptor(
     latent_channels=128,
     latent_downsample=16,
     latent_arch="flux2_32ch",
+    # Measured working memory beyond the weights (issue #220).
+    memory=MemoryProfile(decode_per_pixel=4352, extra_per_pixel=256, reference_bytes=0),
     resolution=ResolutionPolicy(multiple=16),
     backend_params=("decode_vae", "vae_degrid"),
     samplers=("er_sde", "euler"),

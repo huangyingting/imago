@@ -21,6 +21,7 @@ from ..models.vae import WanVAE
 from ..prompting import EXPANSION_SYSTEM_PROMPT
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .base import RefineSettings
+from .krea2_contract import DESCRIPTOR
 from ..lru import LruCache
 
 logger = logging.getLogger(__name__)
@@ -97,7 +98,6 @@ class Krea2Models:
 
 #: Untiled WanVAE decode working set per output pixel (measured 1,261 B/px on
 #: an H100: 4.9 GiB at 2048x2048), with headroom.
-_DECODE_BYTES_PER_PIXEL = 1536
 
 
 @dataclass(frozen=True)
@@ -482,7 +482,7 @@ class Krea2Pipeline(ComponentRuntime):
             return (vae_module.suppress_vae_nyquist_grid(pixels) if degrid else pixels).movedim(1, -1)
 
         return vae_module.decode_items(
-            z, vae.decode, scale=8, bytes_per_pixel=_DECODE_BYTES_PER_PIXEL,
+            z, vae.decode, scale=8, bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,
             device=self.device, label="Krea 2", finish=finish,
         )
 

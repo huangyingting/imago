@@ -78,31 +78,6 @@ def weights_reservation(
     )
 
 
-def batch_activation_bytes(
-    width: int,
-    height: int,
-    batch: int,
-    *,
-    base: int,
-    first_per_pixel: int = 0,
-    extra_per_pixel: int = 0,
-    extra_per_image: int = 0,
-) -> int:
-    """Activation estimate for a batch rendered from one prompt.
-
-    The first image carries the denoiser and VAE-decode peak; VAEs decode one
-    image at a time, so each further image adds only its own latents and
-    activations. Constants come from measured H100 peaks (issue #220)
-    with headroom.
-    """
-    pixels = width * height
-    return (
-        base
-        + pixels * first_per_pixel
-        + max(0, batch - 1) * (pixels * extra_per_pixel + extra_per_image)
-    )
-
-
 def render_reservation(
     environment: RuntimeEnvironment,
     request: WorkflowConfig,
@@ -113,21 +88,17 @@ def render_reservation(
     if not uses_cuda(environment):
         return None
     from .backends.assets import foundation_assets
+    from .backends.registry import descriptor_for
 
     foundation = plan.render.foundation
     assets = (*foundation_assets(environment, plan), *extra_assets)
     width, height = request.resolve_size()
     references = len(plan.render.conditioning.reference_roles)
-    # Includes denoiser/VAE activations, encoded references and temporary buffers.
-    # Measured peak activation overhead at 2048x2048 is ~5 GiB; 2 GiB + 1536 B/px
-    # reserves ~8 GiB at 4 MP (~3 GiB headroom) without evicting resident upscalers
-    # on 80 GiB A100/H100 GPUs. Batch images denoise and decode one at a time, so
-    # each further image keeps only its latents and output (peak +0.1 GiB at
-    # 2048x2048 batch 6, BF16 and INT8 alike).
-    activations = batch_activation_bytes(
-        width, height, request.batch_size,
-        base=2 * GIB, first_per_pixel=1536, extra_per_pixel=128,
-    ) + references * GIB
+    # The model's declared working set: denoiser and VAE activations,
+    # encoded references and temporary buffers.
+    activations = descriptor_for(foundation.backend_id).memory.activation_bytes(
+        width, height, request.batch_size, references=references,
+    )
     return weights_reservation(
         foundation.backend_id, environment, assets,
         element_bytes=torch.empty((), dtype=model_dtype(plan)).element_size(),

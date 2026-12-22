@@ -16,9 +16,9 @@ from torch import Tensor, nn
 from ... import accel, loaders, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
-from ...models.flux2_vae import DECODE_BYTES_PER_PIXEL, FLUX2_VAE_LOADER, decode_flux2, load_flux2_vae
+from ...models.flux2_vae import FLUX2_VAE_LOADER, decode_flux2, load_flux2_vae
 from ...sampling import seeded_noise
-from ...memory_admission import GIB, batch_activation_bytes, weights_reservation
+from ...memory_admission import weights_reservation
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ...residency import MemoryReservation
 
@@ -34,7 +34,6 @@ from ..moss_image_contract import (
 
 #: Untiled FLUX.2 (FP32) VAE decode working set per output pixel (measured
 #: 4,102 B/px on an H100, 16 GiB at 2048x2048), with headroom.
-_DECODE_BYTES_PER_PIXEL = DECODE_BYTES_PER_PIXEL
 
 logger = logging.getLogger(__name__)
 #: Loader name shared by the MOSS and MOSS DMD runtimes' components.
@@ -690,7 +689,10 @@ class MossRuntime(ComponentRuntime):
         z = noise * (bn.running_var + eps).sqrt().view(1, -1, 1, 1) + bn.running_mean.view(1, -1, 1, 1)
         b, c, h, w = z.shape
         z = z.reshape(b, c // 4, 2, 2, h, w).permute(0, 1, 4, 2, 5, 3).reshape(b, c // 4, 2 * h, 2 * w)
-        return decode_flux2(vae, z, device=self.models.device, label="MOSS", degrid=degrid)
+        return decode_flux2(
+            vae, z, device=self.models.device, label="MOSS",
+            bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel, degrid=degrid,
+        )
 
     @torch.inference_mode()
     def refine_frame(
@@ -921,12 +923,7 @@ class MossBackend:
             self.descriptor.backend_id, environment,
             tuple(("model", path) for path in assets if path not in fp32_files),
             element_bytes=torch.empty((), dtype=models.dtype).element_size(),
-            # The DiT and VAE run one image at a time, so further batch images
-            # add only their latents (measured peak flat from batch 1 to 6).
-            activation_bytes=batch_activation_bytes(
-                *cfg.resolve_size(), cfg.batch_size,
-                base=2 * GIB, first_per_pixel=_DECODE_BYTES_PER_PIXEL, extra_per_pixel=256,
-            ),
+            activation_bytes=self.descriptor.memory.activation_bytes(*cfg.resolve_size(), cfg.batch_size),
             signature=(models, cfg.resolve_size(), cfg.batch_size, plan.render.denoise),
             keep_foreign=True,
         )
