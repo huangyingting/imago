@@ -21,7 +21,7 @@ from ...loaders import normalize_model_root
 from ...models.vae import decode_tiled, decode_within_memory, diffusers_tiling_suspended
 from ...sampling import seeded_noise
 from ...memory_admission import GIB, batch_activation_bytes, weights_reservation
-from ...residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
+from ...residency import HOST_TIER, RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from ..base import RedrawRequest, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
 from ..moss_image_contract import (
@@ -37,6 +37,7 @@ from ..moss_image_contract import (
 _DECODE_BYTES_PER_PIXEL = 4352
 
 logger = logging.getLogger(__name__)
+COMPONENT_ROLES = ("dit", "text_encoder", "vae")
 
 if TYPE_CHECKING:
     from ...planning import ExecutionPlan
@@ -470,6 +471,7 @@ class MossRuntime:
 
     @property
     def dit(self):
+        self._unpark("dit")
         if self._dit is None:
             from ...models.moss_image import MOSSImageTransformer
             from ...lora import load_lora_file
@@ -544,6 +546,7 @@ class MossRuntime:
         if cached is not None:
             self._prompt_cache.move_to_end(prompt)
             return cached
+        self._unpark("text_encoder")
         if self._text_encoder is None:
             from transformers import AutoModel, AutoTokenizer
 
@@ -697,6 +700,7 @@ class MossRuntime:
         return self.encode(prompt)
 
     def _ensure_vae(self) -> Any:
+        self._unpark("vae")
         if self._vae is None:
             with performance.PERFORMANCE.measure("model_load", "moss_image:vae", model=self.models.vae.name):
                 vae = load_flux2_vae(self.models.vae, self.models.device)
@@ -933,12 +937,34 @@ class MossRuntime:
         self._prompt_cache.clear()
 
     def release_component(self, role: str) -> None:
-        if role not in {"dit", "text_encoder", "vae"}:
+        if role not in COMPONENT_ROLES:
             raise ValueError(f"unknown MOSS model component: {role}")
         setattr(self, f"_{role}", None)
         if role == "text_encoder":
             self._tokenizer = None
             self._prompt_cache.clear()
+
+    def park_component(self, role: str) -> None:
+        """Release ``role`` from the GPU, keeping it in host memory if it fits."""
+        module = getattr(self, f"_{role}")
+        if module is not None:
+            payload = (module, self._tokenizer) if role == "text_encoder" else module
+            HOST_TIER.park((DESCRIPTOR.backend_id, role, self.models), payload, (module,))
+        self.release_component(role)
+
+    def park(self) -> None:
+        for role in COMPONENT_ROLES:
+            self.park_component(role)
+        self.release()
+
+    def _unpark(self, role: str) -> None:
+        if getattr(self, f"_{role}") is not None:
+            return
+        payload = HOST_TIER.take((DESCRIPTOR.backend_id, role, self.models), self.models.device)
+        if payload is not None and role == "text_encoder":
+            self._text_encoder, self._tokenizer = payload
+        elif payload is not None:
+            setattr(self, f"_{role}", payload)
 
 
 @dataclass
@@ -1201,7 +1227,7 @@ class MossBackend:
                         prev_rt._vae = None
                     if reused_dit:
                         prev_rt._dit = None
-                    prev_rt.release()
+                    prev_rt.park()
                 self.residency.forget_owner(self.descriptor.backend_id)
                 gc.collect()
                 if torch.cuda.is_available() and not (reused_te and reused_vae and reused_dit):
@@ -1221,7 +1247,7 @@ class MossBackend:
                 def release(role=role):
                     with self._lock:
                         if self._runtime is runtime:
-                            runtime.release_component(role)
+                            runtime.park_component(role)
                             self.residency.forget_owner(self.descriptor.backend_id, (role,))
 
                 self.residency.register(

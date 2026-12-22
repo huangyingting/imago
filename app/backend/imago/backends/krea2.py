@@ -234,7 +234,7 @@ class Krea2Backend:
                 )
                 started = time.perf_counter()
                 if previous is not None and not reuse_dit:
-                    previous.release_dit()
+                    previous.park_dit()
                 self.pipelines.clear()
                 self.residency.forget_owner(BACKEND_ID, ("dit",))
                 gc.collect()
@@ -288,7 +288,7 @@ class Krea2Backend:
     def release_dits(self) -> None:
         with self._lock:
             for cached in self._runtimes:
-                cached.release_dit()
+                cached.park_dit()
             self.pipelines.clear()
             self.residency.forget_owner(BACKEND_ID, ("dit",))
         gc.collect()
