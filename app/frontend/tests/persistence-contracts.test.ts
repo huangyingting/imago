@@ -5,7 +5,7 @@ import {
   validateGenerationForm,
 } from "../src/lib/generation";
 import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
-import { DEFAULT_ENHANCEMENT_FORM } from "./backendFixtures";
+import { DEFAULT_FORM } from "./backendFixtures";
 
 describe("persistence contracts", () => {
   it("keeps the Studio draft key and stored envelope", () => {
@@ -13,15 +13,17 @@ describe("persistence contracts", () => {
     expect(Object.keys(INITIAL_GENERATION_FORM)).toHaveLength(75);
     expect(INITIAL_GENERATION_FORM.vaeDegrid).toBe(true);
     expect(INITIAL_GENERATION_FORM.magicPrompt).toBe(false);
-    expect(INITIAL_GENERATION_FORM.seedvr2Degrid).toBe(true);
     expect(INITIAL_GENERATION_FORM.accelerationMode).toBe("standard");
     expect(INITIAL_GENERATION_FORM.promptStyle).toBe("off");
     expect(INITIAL_GENERATION_FORM.workflow).toBe("standard");
     expect(INITIAL_GENERATION_FORM.modelUpscaleEnabled).toBe(false);
     expect(INITIAL_GENERATION_FORM.dlss5Enabled).toBe(false);
-    expect(INITIAL_GENERATION_FORM.dlss5Position).toBe("final");
     expect(INITIAL_GENERATION_FORM.restorationMode).toBe("off");
-    expect(INITIAL_GENERATION_FORM.restorationStrength).toBe("1");
+    // Values the service's defaults supply stay empty until they load.
+    expect(INITIAL_GENERATION_FORM.seedvr2Enabled).toBe(false);
+    expect(INITIAL_GENERATION_FORM.dlss5Position).toBe("");
+    expect(INITIAL_GENERATION_FORM.restorationStrength).toBe("");
+    expect(INITIAL_GENERATION_FORM.outputFormat).toBe("");
     expect(INITIAL_GENERATION_FORM).not.toHaveProperty("version");
     const draft = {
       recipeId: "portrait",
@@ -37,8 +39,7 @@ describe("persistence contracts", () => {
 
   it("keeps the existing job request JSON envelope and field names", () => {
     const result = validateGenerationForm({
-      ...INITIAL_GENERATION_FORM,
-      ...DEFAULT_ENHANCEMENT_FORM,
+      ...DEFAULT_FORM,
       prompt: "A portrait",
       width: "2048",
       height: "2048",

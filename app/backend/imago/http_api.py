@@ -65,7 +65,8 @@ from .image_description import (
 from .identity_references import (
     IdentityReferenceStore,
 )
-from .limits import MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
+from .defaults import DLSS5_BRIGHT_NATURAL
+from .limits import MAX_MODEL_ID_LENGTH, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .jobs import (
     MAX_JOB_LORA_STRENGTH,
     MAX_JOB_LORAS,
@@ -421,6 +422,7 @@ def composer_limits() -> dict[str, Any]:
         "max_lora_strength": MAX_JOB_LORA_STRENGTH,
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
         "max_output_subdir_length": MAX_JOB_SUBDIR_CHARS,
+        "max_model_id_length": MAX_MODEL_ID_LENGTH,
         "reference_resolution": {
             "min": 0,
             "max": validation.MAX_REFERENCE_RESOLUTION,
@@ -449,6 +451,29 @@ def composer_limits() -> dict[str, Any]:
                 "seed": {"min": 0, "max": dlss5.MAX_SEED},
             },
         },
+    }
+
+
+def generation_defaults(job_config: WorkflowConfig, recipes: RecipeStore) -> dict[str, Any]:
+    """``/v1/defaults`` without its composer options: the default recipe's
+    params, enhancement and output, which the Studio's form starts from."""
+    default = recipes.get_default()
+    output = recipes.default_output()
+    output["root"] = str(Path(job_config.job_output_dir).expanduser().resolve())
+    params = deepcopy(default.settings["params"])
+    params.setdefault("acceleration_mode", job_config.acceleration_mode)
+    params.setdefault("decode_vae", job_config.decode_vae_name or job_config.vae_name)
+    params.setdefault("visual_relay_mode", job_config.visual_relay_mode)
+    params.setdefault("visual_relay_source_prefix", job_config.visual_relay_source_prefix)
+    params.setdefault("visual_relay_target_prefix", job_config.visual_relay_target_prefix)
+    return {
+        "default_recipe_id": recipes.default_recipe_id,
+        "original_recipe_id": recipes.original_recipe_id,
+        "prompt": job_config.prompt or "",
+        "params": params,
+        # Every stored recipe carries its enhancement.
+        "enhancement": deepcopy(default.settings["enhancement"]),
+        "output": output,
     }
 
 
@@ -780,6 +805,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "color_match_methods": list(color_match.METHODS),
             "color_corrections": ["none", "wavelet", "adain", "lab"],
             "blend_modes": list(blend.MODES),
+            "dlss5_bright_natural": dict(DLSS5_BRIGHT_NATURAL),
         },
     }
 
@@ -3856,43 +3882,9 @@ class HttpApiServer:
             raise InvalidRecipeRequest(
                 "generation defaults require a configured service"
             )
-        default = self.recipes.get_default()
-        output = self.recipes.default_output()
-        output["root"] = str(
-            Path(self.job_config.job_output_dir).expanduser().resolve()
-        )
-        params = deepcopy(default.settings["params"])
-        params.setdefault(
-            "acceleration_mode",
-            self.job_config.acceleration_mode,
-        )
-        params.setdefault(
-            "decode_vae",
-            self.job_config.decode_vae_name or self.job_config.vae_name,
-        )
-        params.setdefault(
-            "visual_relay_mode",
-            self.job_config.visual_relay_mode,
-        )
-        params.setdefault(
-            "visual_relay_source_prefix",
-            self.job_config.visual_relay_source_prefix,
-        )
-        params.setdefault(
-            "visual_relay_target_prefix",
-            self.job_config.visual_relay_target_prefix,
-        )
-        payload = {
-            "default_recipe_id": self.recipes.default_recipe_id,
-            "original_recipe_id": self.recipes.original_recipe_id,
-            "prompt": self.job_config.prompt or "",
-            "params": params,
-            "output": output,
-        }
+        payload = generation_defaults(self.job_config, self.recipes)
         if include_options:
             payload["options"] = self._composer_options_for(self.job_config)
-        if "enhancement" in default.settings:
-            payload["enhancement"] = deepcopy(default.settings["enhancement"])
         return payload
 
     def _comparison_run_payload(

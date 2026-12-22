@@ -207,8 +207,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "负值使用自动肤质条件。0 到 2 设置固定响应，而不是肤色亮度。",
   "Uses automatic mask conditioning. Disable for manual structure conditioning; skin response is then ignored.":
     "使用自动遮罩条件。关闭后使用手动结构条件，肤质响应将被忽略。",
-  "Use 0 for bright natural, any integer up to 4294967295, or generation to follow the image seed. Each batch image increments it.":
-    "明亮自然预设使用 0，可填入不大于 4294967295 的整数，或输入 generation 跟随图像种子。批次中每张图像依次递增。",
+  "Use {seed} for bright natural, any integer up to {max}, or generation to follow the image seed. Each batch image increments it.":
+    "明亮自然预设使用 {seed}，可填入不大于 {max} 的整数，或输入 generation 跟随图像种子。批次中每张图像依次递增。",
   "About {label}": "关于{label}",
   Optional: "可选",
   "Automatic prompt trigger": "自动提示词触发短语",

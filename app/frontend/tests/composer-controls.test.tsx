@@ -3,10 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../src/components/AppShell";
 import type { Locale } from "../src/i18n";
 import { api } from "../src/lib/api";
-import {
-  type GenerationDraft,
-  INITIAL_OPTIONAL_STAGES,
-} from "../src/lib/generation";
+import type { GenerationDraft } from "../src/lib/generation";
 import type {
   ComposerOptions,
   EnhancementSettings,
@@ -17,6 +14,9 @@ import type {
 import { CreateView } from "../src/views/CreateView";
 import {
   COMPOSER_LIMITS,
+  DEFAULT_ENHANCEMENT,
+  DEFAULT_FINISHING_PARAMS,
+  DLSS5_BRIGHT_NATURAL,
   KREA2_MODEL,
   MOSS_DMD_MODEL,
   MOSS_MODEL,
@@ -33,7 +33,8 @@ const TARGET_PREFIX = "A realistic cinematic photograph of the same scene.";
 const { max_lora_strength: MAX_LORA_STRENGTH, max_prompt_length: MAX_PROMPT_LENGTH } = COMPOSER_LIMITS;
 
 const ENHANCEMENT: EnhancementSettings = {
-  ...INITIAL_OPTIONAL_STAGES,
+  model_upscale: DEFAULT_ENHANCEMENT.model_upscale,
+  dlss5: DEFAULT_ENHANCEMENT.dlss5,
   preset: "seedvr2-blend",
   revision: 1,
   tiled_redraw: {
@@ -282,6 +283,7 @@ const OPTIONS: ComposerOptions = {
     color_match_methods: ["hm-mkl-hm"],
     color_corrections: ["lab"],
     blend_modes: ["normal"],
+    dlss5_bright_natural: DLSS5_BRIGHT_NATURAL,
   },
 };
 
@@ -291,6 +293,7 @@ const DEFAULTS: GenerationDefaults = {
   prompt: "",
   params: {
     seed: 12_345,
+    ...DEFAULT_FINISHING_PARAMS,
     width: 2048,
     height: 2048,
     steps: 8,
@@ -686,7 +689,7 @@ describe("Composer model selection", () => {
       decode_vae: "qwen_image_vae.safetensors", loras: [],
     };
     const recipe: Recipe = {
-      id: "moody", name: "Moody", description: "", params,
+      id: "moody", name: "Moody", description: "", params, enhancement: ENHANCEMENT,
       output: { subdir: "", format: "jpg" }, created_at: "", updated_at: "",
     };
     vi.spyOn(api, "recipes").mockResolvedValue({
@@ -2262,7 +2265,7 @@ describe("Configuration sections", () => {
   it("localizes the compact DLSS placement selector", async () => {
     const defaults = structuredClone(DEFAULTS);
     defaults.enhancement!.dlss5 = {
-      ...INITIAL_OPTIONAL_STAGES.dlss5, enabled: true, position: "before-upscale",
+      ...DEFAULT_ENHANCEMENT.dlss5, enabled: true, position: "before-upscale",
     };
     const harness = await mount(defaults, true, "zh-CN");
     expect(harness.container.querySelector("#dlss5-position")?.textContent).toContain("放大前");
@@ -2311,7 +2314,7 @@ describe("Configuration sections", () => {
         model_upscale: {
           enabled: true, model: "4xNomosWebPhoto_RealPLKSR.pth", resolution: 4096,
         },
-        dlss5: { ...INITIAL_OPTIONAL_STAGES.dlss5 },
+        dlss5: { ...DEFAULT_ENHANCEMENT.dlss5 },
       },
     });
     const harness = await mount(defaults);

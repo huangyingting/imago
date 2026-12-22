@@ -1,9 +1,10 @@
 """Export the backend JSON the Studio receives, for frontend tests.
 
 The Studio must not restate per-model presets (steps, samplers, schedulers,
-workflows, canvas limits) or the service's request bounds, so its tests
-consume exactly what ``/v1/defaults`` publishes. Run after changing
-descriptors, sampling profiles, declared bundles or request bounds:
+workflows, canvas limits), the service's request bounds or its default
+recipe, so its tests consume exactly what ``/v1/defaults`` publishes. Run
+after changing descriptors, sampling profiles, declared bundles, request
+bounds or the configuration defaults:
 
     cd app && .venv/bin/python tools/export_backend_fixtures.py
 """
@@ -12,12 +13,16 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
 FIXTURES = APP / "frontend" / "tests" / "fixtures"
 FIXTURE = FIXTURES / "model-backends.json"
 LIMITS_FIXTURE = FIXTURES / "composer-limits.json"
+DEFAULTS_FIXTURE = FIXTURES / "generation-defaults.json"
+#: Where the exported service writes images; ``/v1/defaults`` reports it.
+OUTPUT_ROOT = "/data/imago/output"
 #: File name of the undeclared checkpoint exported for each backend that
 #: accepts local finetunes, after the family directory and checkpoint prefix.
 LOCAL_FINETUNE = "local-finetune__bf16.safetensors"
@@ -67,8 +72,27 @@ def render_limits() -> str:
     return _dump(composer_limits())
 
 
+def render_defaults() -> str:
+    """``/v1/defaults`` without its options, for a service on the default
+    configuration whose seed is random."""
+    sys.path.insert(0, str(APP / "backend"))
+    from imago.http_api import generation_defaults
+    from imago.recipes import RecipeStore
+    from imago.workflow import WorkflowConfig
+
+    config = WorkflowConfig(job_output_dir=OUTPUT_ROOT)
+    with tempfile.TemporaryDirectory() as state:
+        recipes = RecipeStore(state, default_recipe_id=config.default_recipe_id, initial_config=config)
+        recipes.initialize(config, config.default_recipe_id, bootstrap_seed="random")
+        return _dump(generation_defaults(config, recipes))
+
+
 if __name__ == "__main__":
     FIXTURES.mkdir(parents=True, exist_ok=True)
-    for path, text in ((FIXTURE, render()), (LIMITS_FIXTURE, render_limits())):
+    for path, text in (
+        (FIXTURE, render()),
+        (LIMITS_FIXTURE, render_limits()),
+        (DEFAULTS_FIXTURE, render_defaults()),
+    ):
         path.write_text(text, encoding="utf-8")
         print(f"wrote {path.relative_to(APP)}")

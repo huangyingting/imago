@@ -18,7 +18,8 @@ import {
 } from "../src/lib/generation";
 import {
   COMPOSER_LIMITS,
-  DEFAULT_ENHANCEMENT_FORM,
+  DEFAULT_ENHANCEMENT,
+  DEFAULT_FORM,
   IDEOGRAM_MODEL,
   KREA2_MODEL,
   MOSS_DMD_MODEL,
@@ -37,8 +38,7 @@ const WITH_LIMITS = { limits: COMPOSER_LIMITS };
 const DLSS5_LIMITS = COMPOSER_LIMITS.enhancement.dlss5;
 
 const COMPLETE_FORM = {
-  ...INITIAL_GENERATION_FORM,
-  ...DEFAULT_ENHANCEMENT_FORM,
+  ...DEFAULT_FORM,
   width: "2048",
   height: "2048",
   seed: "random",
@@ -52,53 +52,7 @@ const COMPLETE_FORM = {
   negativeGuidanceSteps: "5",
 };
 
-const EXPECTED_ENHANCEMENT = {
-  model_upscale: {
-    enabled: false,
-    model: "4x-UltraSharpV2_Lite.pth",
-    resolution: 4096,
-  },
-  dlss5: {
-    enabled: false, position: "final", intensity: 0.5, style: 0, tone: 1.5,
-    structure: 1, skin: -1, auto_mask: true, seed: 0,
-  },
-  preset: "seedvr2-blend",
-  revision: 1,
-  tiled_redraw: {
-    enabled: false,
-    model: null,
-    loras: [],
-    upscale_model: "4x-UltraSharpV2_Lite.pth",
-    upscale_by: 2,
-    steps: 2,
-    sampler: "euler",
-    scheduler: "simple",
-    denoise: 0.1, cfg: 1,
-    traversal: "checkerboard",
-    seed: "82616517812345",
-  },
-  color_match: {
-    enabled: false,
-    method: "hm-mkl-hm",
-    strength: 0.22,
-  },
-  seedvr2: {
-    enabled: true,
-    model: "seedvr2_ema_7b_fp16.safetensors",
-    resolution: 4096,
-    max_resolution: 4096,
-    color_correction: "lab",
-    seed: 1234567892,
-    degrid: true,
-  },
-  blend: {
-    enabled: true,
-    upscale_model: "4x-UltraSharpV2_Lite.pth",
-    refiner_model: null,
-    factor: 0.4,
-    mode: "normal",
-  },
-};
+const EXPECTED_ENHANCEMENT = DEFAULT_ENHANCEMENT;
 
 describe("MOSS generation settings", () => {
   // Presets come from the service's published descriptions, never the UI.
@@ -849,14 +803,14 @@ describe("validateGenerationForm", () => {
 
   it("builds the complete supported job payload", () => {
     const result = validateGenerationForm({
-      ...INITIAL_GENERATION_FORM,
-      ...DEFAULT_ENHANCEMENT_FORM,
+      ...DEFAULT_FORM,
       prompt: "A quiet mountain observatory at dusk",
       width: "1344",
       height: "768",
       steps: "12",
       seed: "18446744073709551615",
       model: "moodyKrea2Mix_v50BF16.safetensors",
+      decodeVae: "",
       negativePrompt: "text, watermark",
       cfg: "1",
       sampler: "er_sde",
@@ -892,10 +846,8 @@ describe("validateGenerationForm", () => {
         tonal_balance: false,
         prompt_style: "off",
         visual_relay_mode: "fast",
-        visual_relay_source_prefix:
-          INITIAL_GENERATION_FORM.visualRelaySourcePrefix,
-        visual_relay_target_prefix:
-          INITIAL_GENERATION_FORM.visualRelayTargetPrefix,
+        visual_relay_source_prefix: DEFAULT_FORM.visualRelaySourcePrefix,
+        visual_relay_target_prefix: DEFAULT_FORM.visualRelayTargetPrefix,
         loras: [{ name: "grain.safetensors", strength: 0.65, triggers: [] }],
       },
       enhancement: EXPECTED_ENHANCEMENT,
@@ -1118,8 +1070,7 @@ describe("validateGenerationForm", () => {
 
   it("requires an explicit negative prompt in reusable settings", () => {
     const result = validateGenerationSettings({
-      ...INITIAL_GENERATION_FORM,
-      ...DEFAULT_ENHANCEMENT_FORM,
+      ...DEFAULT_FORM,
       width: "2048",
       height: "2048",
       model: "base.safetensors",
@@ -1551,7 +1502,6 @@ describe("generationRemixFromMetadata", () => {
         workflow: "standard",
         modelUpscaleEnabled: false,
         dlss5Enabled: false,
-        dlss5Position: "final",
         negativePrompt: "text, watermark",
         width: "1344",
         height: "768",
@@ -1569,7 +1519,6 @@ describe("generationRemixFromMetadata", () => {
         finalCleanup: true,
         finalCleanupStrength: "0.55",
         restorationMode: "off",
-        restorationStrength: "1",
         tonalBalance: true,
         promptStyle: "off",
         promptPrefix: "",
@@ -1582,8 +1531,7 @@ describe("generationRemixFromMetadata", () => {
     });
     expect(
       validateGenerationForm({
-        ...INITIAL_GENERATION_FORM,
-        ...DEFAULT_ENHANCEMENT_FORM,
+        ...DEFAULT_FORM,
         ...remix?.values,
       }).errors,
     ).toEqual({});
@@ -1613,11 +1561,8 @@ describe("generationRemixFromMetadata", () => {
       workflow: "standard",
       modelUpscaleEnabled: false,
       dlss5Enabled: false,
-      dlss5Position: "final",
       finalCleanup: false,
-      finalCleanupStrength: "0.4",
       restorationMode: "off",
-      restorationStrength: "1",
       tonalBalance: false,
       promptStyle: "off",
       promptPrefix: "",
@@ -1917,11 +1862,11 @@ describe("generationRemixFromJob", () => {
 describe("validateGenerationSettings", () => {
   it("captures a complete reusable setup even when prompt and negatives are blank", () => {
     const result = validateGenerationSettings({
-      ...INITIAL_GENERATION_FORM,
-      ...DEFAULT_ENHANCEMENT_FORM,
+      ...DEFAULT_FORM,
       width: "2048",
       height: "2048",
       model: "base.safetensors",
+      decodeVae: "",
       steps: "8",
       cfg: "1",
       sampler: "er_sde",

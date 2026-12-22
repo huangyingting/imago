@@ -20,6 +20,19 @@ from .visual_relay import (
 
 _UPSCALE_MODEL = "4x-UltraSharpV2_Lite.pth"
 
+#: DLSS 5's recommended "bright natural" response, keyed like a request's
+#: ``enhancement.dlss5`` fields. The pipeline defaults use it, and the Studio
+#: restores it on request.
+DLSS5_BRIGHT_NATURAL: MappingProxyType[str, Any] = MappingProxyType({
+    "intensity": 0.5,
+    "style": 0,
+    "tone": 1.5,
+    "structure": 1.0,
+    "skin": -1.0,
+    "auto_mask": True,
+    "seed": 0,
+})
+
 PIPELINE_DEFAULTS: MappingProxyType[str, Any] = MappingProxyType({
     # --- prompt ---
     "prompt_style": "off",
@@ -33,13 +46,7 @@ PIPELINE_DEFAULTS: MappingProxyType[str, Any] = MappingProxyType({
     "run_model_upscale": False,
     "run_dlss5": False,
     "dlss5_position": "final",
-    "dlss5_intensity": 0.5,
-    "dlss5_style": 0,
-    "dlss5_tone": 1.5,
-    "dlss5_structure": 1.0,
-    "dlss5_skin": -1.0,
-    "dlss5_auto_mask": True,
-    "dlss5_seed": 0,
+    **{f"dlss5_{name}": value for name, value in DLSS5_BRIGHT_NATURAL.items()},
     # --- visual relay ---
     "visual_relay_mode": "off",
     "visual_relay_source_prefix": DEFAULT_SOURCE_PREFIX,

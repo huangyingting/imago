@@ -13,6 +13,7 @@ import type {
   Scheduler,
   ModelBackend,
   ComposerLimits,
+  Dlss5Preset,
 } from "../../types/api";
 
 export interface GenerationFormValues {
@@ -56,7 +57,8 @@ export interface GenerationFormValues {
   structureControlMode: StructureControlMode;
   structureControlStrength: string;
   outputSubdir: string;
-  outputFormat: OutputFormat;
+  /** Empty until the service's defaults load. */
+  outputFormat: "" | OutputFormat;
   loras: LoraSelection[];
   enhancementPreset: string;
   enhancementRevision: string;
@@ -101,15 +103,28 @@ export interface GenerationFormValues {
   dlss5Seed: string;
 }
 
-export const DLSS5_BRIGHT_NATURAL_FORM = {
-  dlss5Intensity: "0.5",
-  dlss5Style: "0",
-  dlss5Tone: "1.5",
-  dlss5Structure: "1",
-  dlss5Skin: "-1",
-  dlss5AutoMask: true,
-  dlss5Seed: "0",
-};
+/** The DLSS 5 form fields of a published DLSS 5 preset, such as the
+ * service's bright natural settings. */
+export function dlss5PresetForm(preset: Dlss5Preset): Pick<
+  GenerationFormValues,
+  | "dlss5Intensity"
+  | "dlss5Style"
+  | "dlss5Tone"
+  | "dlss5Structure"
+  | "dlss5Skin"
+  | "dlss5AutoMask"
+  | "dlss5Seed"
+> {
+  return {
+    dlss5Intensity: String(preset.intensity),
+    dlss5Style: String(preset.style),
+    dlss5Tone: String(preset.tone),
+    dlss5Structure: String(preset.structure),
+    dlss5Skin: String(preset.skin),
+    dlss5AutoMask: preset.auto_mask,
+    dlss5Seed: String(preset.seed),
+  };
+}
 
 export function dlss5FormValues(values: GenerationFormValues) {
   return {
@@ -272,6 +287,12 @@ export interface PendingGenerationRemix extends GenerationRemix {
   token: number;
 }
 
+/**
+ * The form before the service's defaults load. Every value the service
+ * supplies (the default recipe's params, enhancement and output, and the
+ * selected model's presets) is empty or off until ``formFromDefaults`` fills
+ * it, and the composer does not submit until then.
+ */
 export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   prompt: "",
   accelerationMode: "standard",
@@ -279,7 +300,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   width: "",
   height: "",
   steps: "",
-  seed: "random",
+  seed: "",
   model: "",
   decodeVae: "",
   vaeDegrid: true,
@@ -291,84 +312,69 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   negativeGuidanceStrength: "",
   negativeGuidanceSteps: "",
   finalCleanup: false,
-  finalCleanupStrength: "0.4",
+  finalCleanupStrength: "",
   restorationMode: "off",
-  restorationStrength: "1",
+  restorationStrength: "",
   tonalBalance: false,
   promptStyle: "off",
   promptPrefix: "",
   visualRelayMode: "off",
-  // The service's defaults supply the relay instructions.
   visualRelaySourcePreset: "custom",
   visualRelaySourcePrefix: "",
   visualRelayTargetPreset: "custom",
   visualRelayTargetPrefix: "",
   structureControlMode: "",
-  structureControlStrength: "1",
+  structureControlStrength: "",
   outputSubdir: "",
-  outputFormat: "jpg",
+  outputFormat: "",
   loras: [],
-  enhancementPreset: "seedvr2-blend",
-  enhancementRevision: "1",
+  enhancementPreset: "",
+  enhancementRevision: "",
   tiledRedrawEnabled: false,
   tiledRedrawModel: "",
   tiledRedrawLoras: [],
-  tiledRedrawUpscaleModel: "4x-UltraSharpV2_Lite.pth",
-  // Refine sampling comes from the service's default enhancement and each
-  // model's published refine preset.
+  tiledRedrawUpscaleModel: "",
   tiledRedrawUpscaleBy: "",
   tiledRedrawSteps: "",
   tiledRedrawSampler: "",
   tiledRedrawScheduler: "",
   tiledRedrawDenoise: "",
   tiledRedrawCfg: "",
-  tiledRedrawTraversal: "checkerboard",
-  tiledRedrawSeed: "82616517812345",
+  tiledRedrawTraversal: "",
+  tiledRedrawSeed: "",
   colorMatchEnabled: false,
-  colorMatchMethod: "hm-mkl-hm",
-  colorMatchStrength: "0.22",
-  seedvr2Enabled: true,
-  seedvr2Model: "seedvr2_ema_7b_fp16.safetensors",
-  seedvr2Resolution: "4096",
-  seedvr2MaxResolution: "4096",
-  seedvr2ColorCorrection: "lab",
-  seedvr2Seed: "1234567892",
-  seedvr2Degrid: true,
-  blendEnabled: true,
-  blendUpscaleModel: "4x-UltraSharpV2_Lite.pth",
+  colorMatchMethod: "",
+  colorMatchStrength: "",
+  seedvr2Enabled: false,
+  seedvr2Model: "",
+  seedvr2Resolution: "",
+  seedvr2MaxResolution: "",
+  seedvr2ColorCorrection: "",
+  seedvr2Seed: "",
+  seedvr2Degrid: false,
+  blendEnabled: false,
+  blendUpscaleModel: "",
   blendRefinerModel: "",
-  blendFactor: "0.4",
-  blendMode: "normal",
+  blendFactor: "",
+  blendMode: "",
   modelUpscaleEnabled: false,
-  modelUpscaleModel: "4x-UltraSharpV2_Lite.pth",
-  modelUpscaleResolution: "4096",
+  modelUpscaleModel: "",
+  modelUpscaleResolution: "",
   dlss5Enabled: false,
-  dlss5Position: "final",
-  ...DLSS5_BRIGHT_NATURAL_FORM,
+  dlss5Position: "",
+  dlss5Intensity: "",
+  dlss5Style: "",
+  dlss5Tone: "",
+  dlss5Structure: "",
+  dlss5Skin: "",
+  dlss5AutoMask: false,
+  dlss5Seed: "",
 };
 
-/** Model upscale and DLSS 5 as the initial form leaves them: off. */
-export const INITIAL_OPTIONAL_STAGES: Pick<EnhancementSettings, "model_upscale" | "dlss5"> = {
-  model_upscale: {
-    enabled: INITIAL_GENERATION_FORM.modelUpscaleEnabled,
-    model: INITIAL_GENERATION_FORM.modelUpscaleModel,
-    resolution: Number(INITIAL_GENERATION_FORM.modelUpscaleResolution),
-  },
-  dlss5: {
-    enabled: INITIAL_GENERATION_FORM.dlss5Enabled,
-    position: INITIAL_GENERATION_FORM.dlss5Position,
-    intensity: Number(INITIAL_GENERATION_FORM.dlss5Intensity),
-    style: Number(INITIAL_GENERATION_FORM.dlss5Style),
-    tone: Number(INITIAL_GENERATION_FORM.dlss5Tone),
-    structure: Number(INITIAL_GENERATION_FORM.dlss5Structure),
-    skin: Number(INITIAL_GENERATION_FORM.dlss5Skin),
-    auto_mask: INITIAL_GENERATION_FORM.dlss5AutoMask,
-    seed: Number(INITIAL_GENERATION_FORM.dlss5Seed),
-  },
-};
-
-export function generationFormFromEnhancement(
-  enhancement: EnhancementSettings,
+/** The form fields of the tiled redraw, ColorMatch, SeedVR2 and blend stages
+ * and of the preset they came from. */
+export function upscaleFormFromEnhancement(
+  enhancement: Omit<EnhancementSettings, "model_upscale" | "dlss5">,
 ): Pick<
   GenerationFormValues,
   | "enhancementPreset"
@@ -400,18 +406,6 @@ export function generationFormFromEnhancement(
   | "blendRefinerModel"
   | "blendFactor"
   | "blendMode"
-  | "modelUpscaleEnabled"
-  | "modelUpscaleModel"
-  | "modelUpscaleResolution"
-  | "dlss5Enabled"
-  | "dlss5Position"
-  | "dlss5Intensity"
-  | "dlss5Style"
-  | "dlss5Tone"
-  | "dlss5Structure"
-  | "dlss5Skin"
-  | "dlss5AutoMask"
-  | "dlss5Seed"
 > {
   return {
     enhancementPreset: enhancement.preset,
@@ -450,18 +444,20 @@ export function generationFormFromEnhancement(
     blendRefinerModel: enhancement.blend.refiner_model ?? "",
     blendFactor: String(enhancement.blend.factor),
     blendMode: enhancement.blend.mode,
+  };
+}
+
+export function generationFormFromEnhancement(
+  enhancement: EnhancementSettings,
+) {
+  return {
+    ...upscaleFormFromEnhancement(enhancement),
     modelUpscaleEnabled: enhancement.model_upscale.enabled,
     modelUpscaleModel: enhancement.model_upscale.model,
     modelUpscaleResolution: String(enhancement.model_upscale.resolution),
     dlss5Enabled: enhancement.dlss5.enabled,
     dlss5Position: enhancement.dlss5.position,
-    dlss5Intensity: String(enhancement.dlss5.intensity),
-    dlss5Style: String(enhancement.dlss5.style),
-    dlss5Tone: String(enhancement.dlss5.tone),
-    dlss5Structure: String(enhancement.dlss5.structure),
-    dlss5Skin: String(enhancement.dlss5.skin),
-    dlss5AutoMask: enhancement.dlss5.auto_mask,
-    dlss5Seed: String(enhancement.dlss5.seed),
+    ...dlss5PresetForm(enhancement.dlss5),
   };
 }
 

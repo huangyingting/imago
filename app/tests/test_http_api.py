@@ -26,7 +26,7 @@ from PIL.PngImagePlugin import PngInfo
 from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
-from imago.limits import MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
+from imago.limits import MAX_MODEL_ID_LENGTH, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 
 from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
@@ -3723,6 +3723,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         "max_lora_strength": jobs_module.MAX_JOB_LORA_STRENGTH,
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
         "max_output_subdir_length": jobs_module.MAX_JOB_SUBDIR_CHARS,
+        "max_model_id_length": MAX_MODEL_ID_LENGTH,
     }
     # Stage bounds are the ones validation enforces.
     low, high = validation.MODEL_UPSCALE_RESOLUTION_RANGE
@@ -3734,6 +3735,11 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     }
     assert limits["enhancement"]["dlss5"]["seed"] == {"min": 0, "max": dlss5.MAX_SEED}
     assert limits["min_dlss5_input_side"] == dlss5.MIN_INPUT_SIDE
+    # "Restore recommended" applies the preset the pipeline defaults use.
+    from imago.defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS
+    assert options["enhancement"]["dlss5_bright_natural"] == {
+        name: PIPELINE_DEFAULTS[f"dlss5_{name}"] for name in DLSS5_BRIGHT_NATURAL
+    }
     relay_modes = options["visual_relay_modes"]
     assert [mode["id"] for mode in relay_modes] == [
         "off",

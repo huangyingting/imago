@@ -17,8 +17,8 @@ import {
   RESTORATION_MODES,
 } from "./capabilities";
 import {
-  INITIAL_OPTIONAL_STAGES,
   generationFormFromEnhancement,
+  upscaleFormFromEnhancement,
   type GenerationFormValues,
   type GenerationRemix,
 } from "./form";
@@ -75,6 +75,8 @@ function compatibleSeed(value: unknown): string | null {
   }
 }
 
+/** A model ID's shape; the composer checks its length against the
+ * service's limit. */
 export function compatibleModel(value: unknown, maxParts = 2): string | null {
   if (typeof value !== "string") {
     return null;
@@ -82,7 +84,6 @@ export function compatibleModel(value: unknown, maxParts = 2): string | null {
   const model = value.trim();
   const parts = model.split("/");
   return model &&
-    model.length <= 255 &&
     model !== "." &&
     model !== ".." &&
     !model.includes("\\") &&
@@ -153,13 +154,10 @@ export function generationRemixFromMetadata(
     workflow: typeof planIntent?.workflow === "string" ? planIntent.workflow : "standard",
     modelUpscaleEnabled: false,
     dlss5Enabled: false,
-    dlss5Position: "final",
     // Experimental anatomy screening must never be re-enabled implicitly by
     // historical metadata.
     finalCleanup: false,
-    finalCleanupStrength: "0.4",
     restorationMode: "off",
-    restorationStrength: "1",
     tonalBalance: false,
     promptStyle: isRecord(prompt) && typeof prompt.style === "string" ? prompt.style : "off",
     promptPrefix: isRecord(prompt) && typeof prompt.prefix === "string" ? prompt.prefix : "",
@@ -314,7 +312,7 @@ export function generationRemixFromMetadata(
     seedvr2Model &&
     blendModel &&
     (refinerRaw === null || refiner !== null) &&
-    [tiled.enabled, color.enabled, seedvr2.enabled, blended.enabled].every(
+    [tiled.enabled, color.enabled, seedvr2.enabled, seedvr2.degrid, blended.enabled].every(
       (entry) => typeof entry === "boolean",
     ) &&
     enhancementNumbers.every(
@@ -352,9 +350,8 @@ export function generationRemixFromMetadata(
       : [];
     Object.assign(
       values,
-      generationFormFromEnhancement({
-        // Model upscale and DLSS 5 are read from the manifest's own stages below.
-        ...INITIAL_OPTIONAL_STAGES,
+      // Model upscale and DLSS 5 are read from the manifest's own stages below.
+      upscaleFormFromEnhancement({
         preset,
         ...(revision === null ? {} : { revision }),
         tiled_redraw: {
@@ -383,7 +380,7 @@ export function generationRemixFromMetadata(
           max_resolution: seedvr2.max_resolution as number,
           color_correction: seedvr2.color_correction as string,
           seed: seedvr2.seed as number,
-          degrid: typeof seedvr2.degrid === "boolean" ? seedvr2.degrid : true,
+          degrid: seedvr2.degrid as boolean,
         },
         blend: {
           enabled: blended.enabled as boolean,
@@ -552,9 +549,7 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     workflow: requested?.workflow ?? effective?.workflow ?? "standard",
     // Experimental anatomy screening must never be re-enabled implicitly.
     finalCleanup: false,
-    finalCleanupStrength: "0.4",
     restorationMode: "off",
-    restorationStrength: "1",
     tonalBalance: false,
     promptStyle: requested?.prompt_style ?? effective?.prompt_style ?? "off",
     promptPrefix: requested?.prompt_prefix ?? effective?.prompt_prefix ?? "",

@@ -1,4 +1,5 @@
-"""Frontend tests consume the per-model presets and request bounds the server publishes."""
+"""Frontend tests consume the per-model presets, request bounds and default
+recipe the server publishes."""
 
 from __future__ import annotations
 
@@ -27,5 +28,13 @@ def test_frontend_limits_fixture_matches_server_bounds():
     module = _tool()
     assert module.LIMITS_FIXTURE.read_text(encoding="utf-8") == module.render_limits(), (
         "frontend/tests/fixtures/composer-limits.json is stale; run "
+        "`.venv/bin/python tools/export_backend_fixtures.py` from app/"
+    )
+
+
+def test_frontend_defaults_fixture_matches_server_defaults():
+    module = _tool()
+    assert module.DEFAULTS_FIXTURE.read_text(encoding="utf-8") == module.render_defaults(), (
+        "frontend/tests/fixtures/generation-defaults.json is stale; run "
         "`.venv/bin/python tools/export_backend_fixtures.py` from app/"
     )

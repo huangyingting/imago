@@ -1922,6 +1922,7 @@ function CreateViewComponent({
                   errorFor={displayedError}
                   text={c}
                   limits={limits}
+                  brightNatural={options?.enhancement?.dlss5_bright_natural}
                 />
               </SettingsSection>
               )}

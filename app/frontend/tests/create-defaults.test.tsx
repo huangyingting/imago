@@ -7,7 +7,14 @@ import { INITIAL_GENERATION_FORM, type PendingGenerationRemix } from "../src/lib
 import type { ComposerOptions, GenerationDefaults, Recipe } from "../src/types/api";
 import { formFromDefaults, formFromRecipe } from "../src/features/studio/domain/hydration";
 import { CreateView } from "../src/views/CreateView";
-import { COMPOSER_LIMITS, KREA2_MODEL, MOSS_MODEL, backendFor } from "./backendFixtures";
+import {
+  COMPOSER_LIMITS,
+  DEFAULT_ENHANCEMENT,
+  DEFAULT_FINISHING_PARAMS,
+  KREA2_MODEL,
+  MOSS_MODEL,
+  backendFor,
+} from "./backendFixtures";
 import { render } from "./harness";
 
 const OPTIONS: ComposerOptions = {
@@ -81,6 +88,7 @@ const DEFAULTS: GenerationDefaults = {
   prompt: "",
   params: {
     seed: 12_345,
+    ...DEFAULT_FINISHING_PARAMS,
     width: 2048,
     height: 2048,
     steps: 28,
@@ -100,6 +108,7 @@ const DEFAULTS: GenerationDefaults = {
     format: "jpg",
     root: "/data/imago/jobs",
   },
+  enhancement: DEFAULT_ENHANCEMENT,
   options: OPTIONS,
 };
 
@@ -113,7 +122,7 @@ it("hydrates separate MOSS two-pass defaults and recipes without clamping custom
     workflow: "two-pass", steps: "25", decodeVae: "",
   });
   const recipe: Recipe = {
-    id: "two-pass", name: "Two-pass", description: "", params,
+    id: "two-pass", name: "Two-pass", description: "", params, enhancement: DEFAULT_ENHANCEMENT,
     output: { subdir: "" }, created_at: "", updated_at: "",
   };
   expect(formFromRecipe(INITIAL_GENERATION_FORM, recipe)).toMatchObject({
@@ -128,6 +137,7 @@ it("restores any relay mode a model publishes and turns a missing one off", () =
   const recipe: Recipe = {
     id: "no-relay", name: "No relay", description: "",
     params: { ...DEFAULTS.params, visual_relay_mode: "" },
+    enhancement: DEFAULT_ENHANCEMENT,
     output: { subdir: "" }, created_at: "", updated_at: "",
   };
   expect(formFromRecipe(INITIAL_GENERATION_FORM, recipe))
@@ -203,7 +213,7 @@ describe("CreateView defaults", () => {
       model: params.model, steps: "50", cfg: "3", scheduler: "moss", decodeVae: "",
     });
     const recipe: Recipe = {
-      id: "moss", name: "MOSS", description: "", params,
+      id: "moss", name: "MOSS", description: "", params, enhancement: DEFAULT_ENHANCEMENT,
       output: { subdir: "" }, created_at: "", updated_at: "",
     };
     expect(formFromRecipe(

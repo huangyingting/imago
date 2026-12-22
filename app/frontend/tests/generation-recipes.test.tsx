@@ -8,7 +8,7 @@ import type {
   Recipe,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
-import { COMPOSER_LIMITS, DEFAULT_ENHANCEMENT } from "./backendFixtures";
+import { COMPOSER_LIMITS, DEFAULT_ENHANCEMENT, DEFAULT_FINISHING_PARAMS } from "./backendFixtures";
 import { overlay, render, type RenderHarness } from "./harness";
 
 const DEFAULTS: GenerationDefaults = {
@@ -17,6 +17,7 @@ const DEFAULTS: GenerationDefaults = {
   prompt: "",
   params: {
     seed: "random",
+    ...DEFAULT_FINISHING_PARAMS,
     width: 2048,
     height: 2048,
     steps: 8,
@@ -102,6 +103,7 @@ const RECIPE: Recipe = {
   name: "Editorial portrait",
   description: "Warm portrait setup",
   params: {
+    ...DEFAULT_FINISHING_PARAMS,
     seed: "random",
     width: 1376,
     height: 2048,
@@ -117,6 +119,7 @@ const RECIPE: Recipe = {
     visual_relay_mode: "fidelity",
     loras: [{ name: "grain.safetensors", strength: -0.4, triggers: [] }],
   },
+  enhancement: DEFAULT_ENHANCEMENT,
   output: { subdir: "campaign/portraits" },
   created_at: "2026-09-01T00:00:00Z",
   updated_at: "2026-09-01T00:00:00Z",
@@ -130,6 +133,7 @@ const DEFAULT_RECIPE: Recipe = {
     ...DEFAULTS.params,
     seed: DEFAULTS.params.seed,
   },
+  enhancement: DEFAULTS.enhancement,
   output: {
     subdir: DEFAULTS.output.subdir,
     format: DEFAULTS.output.format,
