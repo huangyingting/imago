@@ -106,25 +106,6 @@ def _tensor_to_pil(image: Tensor) -> Image.Image:
     return Image.fromarray(arr, mode="RGB")
 
 
-def _pil_to_tensor(image: Image.Image) -> Tensor:
-    arr = np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0
-    return torch.from_numpy(arr).unsqueeze(0)
-
-
-def _output_to_bhwc(images: Any, *, device: str | torch.device = "cpu") -> Tensor:
-    """Convert diffusers ``output_type='pt'`` (BCHW) or PIL outputs to BHWC float32 [0, 1]."""
-    if isinstance(images, Tensor):
-        t = images.detach().float()
-        if t.ndim == 3:
-            t = t.unsqueeze(0)
-        return t.movedim(1, -1).clamp(0.0, 1.0).to(device)
-    if isinstance(images, (list, tuple)) and images:
-        if isinstance(images[0], Tensor):
-            return _output_to_bhwc(torch.stack(list(images), dim=0), device=device)
-        return torch.cat([_pil_to_tensor(img) for img in images], dim=0).to(device)
-    return _pil_to_tensor(images).to(device)
-
-
 def _apply_rotary_emb_real(x_in: Tensor, freqs_cis: Tensor) -> Tensor:
     """Real-arithmetic RoPE equivalent to complex multiplication (TorchInductor-fusible)."""
     freqs = torch.view_as_real(freqs_cis).unsqueeze(2)
@@ -508,9 +489,9 @@ class ZImageRuntime(ComponentRuntime):
             guidance_scale=0.0,
             # Seeded on the CPU, like every backend's noise.
             generator=torch.Generator(device="cpu").manual_seed(seed),
-            output_type="pt",
+            output_type="latent",
         ).images
-        return _output_to_bhwc(out, device=self.models.device)
+        return self.decode_latents(out)
 
 @dataclass
 class ZImageRenderSession:
