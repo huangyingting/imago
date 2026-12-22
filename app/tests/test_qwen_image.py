@@ -323,9 +323,9 @@ def test_qwen_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatc
     monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _device: 0)
     monkeypatch.setattr(torch.cuda, "memory_allocated", lambda _device: 0)
 
-    decoded = runtime._decode_latent(torch.zeros(1, 64, 1, 128, 128))
+    decoded = runtime.decode_vae(torch.zeros(1, 64, 128, 128), preserve_alpha=True)
 
-    assert decoded.shape == (1, 4, 1, 2048, 2048)
+    assert decoded.shape == (1, 2048, 2048, 4)
     if one_pass:
         assert vae.calls == [(128, 128)]
     else:
