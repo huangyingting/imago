@@ -24,11 +24,6 @@ def decode_e4m3(codes: torch.Tensor, dtype: torch.dtype = torch.float32) -> torc
     return codes.contiguous().view(torch.float8_e4m3fn).to(dtype)
 
 
-def publish_e4m3(values: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
-    bounded = torch.nan_to_num(values, nan=0.0, posinf=448.0, neginf=-448.0).clamp(-448.0, 448.0)
-    return bounded.to(torch.float8_e4m3fn).to(dtype)
-
-
 def mp_cubic_silu(values: torch.Tensor) -> torch.Tensor:
     source = values.to(torch.float16)
     bounded = source.clamp(-4.0, 4.0)

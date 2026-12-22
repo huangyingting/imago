@@ -2,7 +2,7 @@
 
 The Studio must not restate per-model presets (steps, samplers, schedulers,
 workflows), so its tests consume exactly what ``/v1/defaults`` publishes.
-Run after changing descriptors or sampling profiles:
+Run after changing descriptors, sampling profiles or declared bundles:
 
     cd app && .venv/bin/python tools/export_backend_fixtures.py
 """
@@ -15,16 +15,24 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
 FIXTURE = APP / "frontend" / "tests" / "fixtures" / "model-backends.json"
+#: File name of the undeclared checkpoint exported for each backend that
+#: accepts local finetunes, after the family directory and checkpoint prefix.
+LOCAL_FINETUNE = "local-finetune__bf16.safetensors"
 
-#: Representative checkpoints: one per backend plus MOSS profile variants.
-MODELS = {
-    "krea2/krea2-moody-mix__v7.0-bf16.safetensors": "krea2",
-    "moss_image_sft": "moss_image",
-    "moss_image/moss-moody-mix__v7.2-fp8.safetensors": "moss_image",
-    "moss_image_sft_dmd": "moss_image_dmd",
-    "qwen_image/qwen-image-2.1__bf16.safetensors": "qwen_image",
-    "z_image/z-image-turbo__bf16.safetensors": "z_image",
-}
+
+def models() -> dict[str, tuple[str, str | None]]:
+    """Checkpoint -> (backend, declared name): every declared bundle's model,
+    plus one undeclared local finetune of each backend that accepts them."""
+    sys.path.insert(0, str(APP / "backend"))
+    from imago.backends.registry import registered_descriptors
+    from imago.bundles import declared_bundles
+
+    selected = {bundle.model: (bundle.backend, bundle.name) for bundle in declared_bundles()}
+    for descriptor in registered_descriptors():
+        if descriptor.local_finetunes:
+            prefix = next(iter(descriptor.checkpoint_prefixes), "")
+            selected[f"{descriptor.family}/{prefix}{LOCAL_FINETUNE}"] = (descriptor.backend_id, None)
+    return selected
 
 
 def render() -> str:
@@ -39,8 +47,9 @@ def render() -> str:
                 "qwen-image-16ch__bf16.safetensors",
                 "flux2-vae__bf16.safetensors",
             ],
+            declared_name=declared_name,
         )
-        for model, backend_id in MODELS.items()
+        for model, (backend_id, declared_name) in models().items()
     }
     return json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
 

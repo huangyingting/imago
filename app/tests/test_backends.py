@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from imago.backends import (
     registry,
 )
 from imago.backends.base import CapabilityContract
+from imago.backends.descriptors import BUILTIN_DESCRIPTORS
 from imago.backends.krea2 import DESCRIPTOR as KREA2, Krea2Backend
 from imago.components import Component, ComponentCache
 from imago.residency import HostTier, ResidencyManager
@@ -26,7 +28,8 @@ from imago.sampling import SAMPLERS, SCHEDULERS
 from model_fixtures import TEST_RENDER_COMPILER
 
 SRC = Path(__file__).resolve().parents[1] / "backend" / "imago"
-BUILTIN_IDS = ("ideogram46", "krea2", "moss_image", "moss_image_dmd", "qwen_image", "z_image")
+#: The registry serves exactly the descriptors ``backends/descriptors.py`` lists.
+BUILTIN_IDS = tuple(sorted(BUILTIN_DESCRIPTORS))
 
 
 FAKE_CAPABILITIES = (
@@ -131,7 +134,7 @@ def test_builtin_backends_are_lazy_and_built_from_their_descriptors(isolated_reg
 
 
 def test_unknown_backend_names_the_registered_ids(isolated_registry):
-    with pytest.raises(registry.UnknownBackend, match="registered: ideogram46, krea2"):
+    with pytest.raises(registry.UnknownBackend, match=re.escape("registered: " + ", ".join(BUILTIN_IDS))):
         isolated_registry.get_backend("qwen-image-2.1")
 
 
@@ -364,38 +367,54 @@ def test_oom_evicts_all_backends_and_finishing_caches(monkeypatch, fake_backend)
     assert released == ["dlss5"]
 
 
-# Modules that own Krea2 model internals. Only the Krea2 backend and its
-# private helpers may import them; orchestration must go through the seam.
-_KREA2_PRIVATE = {"pipeline", "models"}
+# Orchestration reaches every model family through the backend seam, never
+# through a family's own modules or its model classes.
 _ORCHESTRATION = ("workflow.py", "jobs.py", "tiled_redraw.py", "planning.py")
 
 
 def _imported_modules(path: Path):
+    """Modules ``path`` imports, as dotted names under ``imago``."""
     tree = ast.parse(path.read_text())
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
-            module = node.module or ""
             if node.level:
-                yield module.split(".")[0] if module else ""
-                for alias in node.names:
-                    if not module:
-                        yield alias.name
+                base = node.module or ""
+            elif (node.module or "").startswith("imago."):
+                base = node.module.removeprefix("imago.")
             else:
-                parts = module.split(".")
-                if parts[0] == "imago" and len(parts) > 1:
-                    yield parts[1]
+                continue
+            yield base
+            for alias in node.names:
+                yield f"{base}.{alias.name}" if base else alias.name
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                parts = alias.name.split(".")
-                if parts[0] == "imago" and len(parts) > 1:
-                    yield parts[1]
+                if alias.name.startswith("imago."):
+                    yield alias.name.removeprefix("imago.")
+
+
+def _family_module(name: str) -> bool:
+    """Whether ``name`` is a model class module or a backend's own module."""
+    parts = name.split(".")
+    if parts[0] == "models" and len(parts) > 1:
+        return True
+    if parts[0] != "backends" or len(parts) < 2:
+        return False
+    owners = {
+        identity for descriptor in registry.registered_descriptors()
+        for identity in (descriptor.backend_id, descriptor.family)
+    }
+    return any(parts[1] == owner or parts[1].startswith(f"{owner}_") for owner in owners)
 
 
 @pytest.mark.parametrize("name", _ORCHESTRATION)
-def test_orchestration_does_not_import_krea2_internals(name):
-    leaked = _KREA2_PRIVATE & set(_imported_modules(SRC / name))
-    assert not leaked, f"{name} imports Krea2 internals: {sorted(leaked)}"
-    assert "Krea2Pipeline" not in (SRC / name).read_text()
+def test_orchestration_does_not_import_model_family_internals(name):
+    leaked = sorted(module for module in _imported_modules(SRC / name) if _family_module(module))
+    assert not leaked, f"{name} imports model family internals: {leaked}"
+    source = (SRC / name).read_text()
+    runtimes = [
+        descriptor.runtime.rpartition(":")[2] for descriptor in registry.registered_descriptors()
+    ]
+    assert not [runtime for runtime in runtimes if runtime and runtime in source]
 
 
 def test_z_image_bundle_and_plan_resolution():

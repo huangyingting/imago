@@ -13,9 +13,12 @@ Directory contract under ``model_root`` (``/data/ComfyUI/models``):
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Iterable
 
-_TOKEN_MAP: dict[str, str] = {
+#: How file-format tokens (precision, quantization, component kind) read.
+#: Checkpoint-name words come from the declared bundles instead.
+_FORMAT_TOKENS: dict[str, str] = {
     "bf16": "BF16",
     "fp16": "FP16",
     "f16": "FP16",
@@ -27,19 +30,28 @@ _TOKEN_MAP: dict[str, str] = {
     "int8_convrot": "INT8",
     "int8_tensorwise": "INT8",
     "tensorwise": "Tensorwise",
-    "premium": "Premium",
-    "sft": "SFT",
-    "dmd": "DMD",
     "rgba": "RGBA",
     "vae": "VAE",
-    "pro": "Pro",
-    "se": "SE",
-    "turbo": "Turbo",
-    "mix": "Mix",
-    "moody": "Moody",
-    "pornmaster": "PornMaster",
-    "collectors": "Collectors",
 }
+
+
+@lru_cache(maxsize=1)
+def _declared_spellings() -> dict[str, str]:
+    """Acronyms and mixed-case words as the declared bundle names spell them
+    (``SFT``, ``DMD``, ``MOSS``), keyed by their lower-case form."""
+    from .bundles import declared_bundles
+
+    spellings: dict[str, str] = {}
+    for bundle in declared_bundles():
+        for word in re.split(r"[\s_/()-]+", bundle.name):
+            if word and word != word.lower() and word != word.capitalize():
+                spellings.setdefault(word.casefold(), word)
+    return spellings
+
+
+def _token_spelling(token: str) -> str | None:
+    lower = token.casefold()
+    return _FORMAT_TOKENS.get(lower) or _declared_spellings().get(lower)
 
 
 def family_descriptor(family: str | None):
@@ -90,8 +102,8 @@ def _humanize_slug(slug: str) -> str:
     out: list[str] = []
     for part in parts:
         lower = part.casefold()
-        if lower in _TOKEN_MAP:
-            out.append(_TOKEN_MAP[lower])
+        if spelling := _token_spelling(part):
+            out.append(spelling)
         elif re.fullmatch(r"v\d+(?:\.\d+)?[a-z]*", lower):
             out.append(part.upper())
         else:
@@ -105,8 +117,8 @@ def _format_variant_badge(variant: str) -> str:
     rendered: list[str] = []
     for tok in raw_tokens:
         lower = tok.casefold()
-        if lower in _TOKEN_MAP:
-            rendered.append(_TOKEN_MAP[lower])
+        if spelling := _token_spelling(tok):
+            rendered.append(spelling)
         elif re.fullmatch(r"v\d+(?:\.\d+)?[a-z]*", lower):
             rendered.append(tok.upper())
         else:
