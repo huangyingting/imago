@@ -420,6 +420,11 @@ class BackendDescriptor:
     memory: MemoryProfile | None = None
     #: Negative prompt applied when a job switches to this backend without one.
     default_negative_prompt: str = ""
+    #: The shared auxiliary models (by kind, such as ``"depth"``) each of the
+    #: backend's render strategies loads besides the model itself.
+    strategy_auxiliary_models: Mapping[str, tuple[str, ...]] = field(
+        default_factory=dict, compare=False,
+    )
     #: ``(model, workflow) -> profile`` with ``profile_id``/``steps``/``cfg``/
     #: ``sampler``/``scheduler`` for backends whose checkpoints carry their own
     #: sampling defaults; ``None`` uses the descriptor defaults above.
