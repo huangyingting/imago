@@ -18,6 +18,7 @@ import {
   validateGenerationSettings,
 } from "../src/lib/generation";
 import {
+  DEFAULT_ENHANCEMENT_FORM,
   KREA2_MODEL,
   MOSS_DMD_MODEL,
   MOSS_MODEL,
@@ -26,6 +27,7 @@ import {
 
 const COMPLETE_FORM = {
   ...INITIAL_GENERATION_FORM,
+  ...DEFAULT_ENHANCEMENT_FORM,
   width: "2048",
   height: "2048",
   seed: "random",
@@ -768,6 +770,7 @@ describe("validateGenerationForm", () => {
   it("builds the complete supported job payload", () => {
     const result = validateGenerationForm({
       ...INITIAL_GENERATION_FORM,
+      ...DEFAULT_ENHANCEMENT_FORM,
       prompt: "A quiet mountain observatory at dusk",
       width: "1344",
       height: "768",
@@ -1000,6 +1003,7 @@ describe("validateGenerationForm", () => {
   it("requires an explicit negative prompt in reusable settings", () => {
     const result = validateGenerationSettings({
       ...INITIAL_GENERATION_FORM,
+      ...DEFAULT_ENHANCEMENT_FORM,
       width: "2048",
       height: "2048",
       model: "base.safetensors",
@@ -1465,6 +1469,7 @@ describe("generationRemixFromMetadata", () => {
     expect(
       validateGenerationForm({
         ...INITIAL_GENERATION_FORM,
+        ...DEFAULT_ENHANCEMENT_FORM,
         ...remix?.values,
       }).errors,
     ).toEqual({});
@@ -1780,6 +1785,7 @@ describe("validateGenerationSettings", () => {
   it("captures a complete reusable setup even when prompt and negatives are blank", () => {
     const result = validateGenerationSettings({
       ...INITIAL_GENERATION_FORM,
+      ...DEFAULT_ENHANCEMENT_FORM,
       width: "2048",
       height: "2048",
       model: "base.safetensors",

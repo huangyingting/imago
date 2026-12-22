@@ -10,11 +10,12 @@ import {
   validateGenerationForm,
   type GenerationFormValues,
 } from "../src/lib/generation";
-import { KREA2_MODEL, QWEN_MODEL, backendFor } from "./backendFixtures";
+import { DEFAULT_ENHANCEMENT_FORM, KREA2_MODEL, QWEN_MODEL, backendFor } from "./backendFixtures";
 import type { ModelBackend } from "../src/types/api";
 
 const FORM: GenerationFormValues = {
   ...INITIAL_GENERATION_FORM,
+  ...DEFAULT_ENHANCEMENT_FORM,
   prompt: "  portrait in rain  ",
   negativePrompt: " text ",
   width: "1376",

@@ -8,6 +8,7 @@ import type {
   Recipe,
 } from "../src/types/api";
 import { CreateView } from "../src/views/CreateView";
+import { DEFAULT_ENHANCEMENT } from "./backendFixtures";
 import { overlay, render, type RenderHarness } from "./harness";
 
 const DEFAULTS: GenerationDefaults = {
@@ -92,6 +93,7 @@ const DEFAULTS: GenerationDefaults = {
       max_upload_bytes: 20 * 1024 * 1024,
     },
   },
+  enhancement: DEFAULT_ENHANCEMENT,
 };
 
 const RECIPE: Recipe = {

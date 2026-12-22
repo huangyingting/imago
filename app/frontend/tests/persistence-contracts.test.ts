@@ -5,6 +5,7 @@ import {
   validateGenerationForm,
 } from "../src/lib/generation";
 import { STUDIO_DRAFT_KEY } from "../src/hooks/useStudioDraft";
+import { DEFAULT_ENHANCEMENT_FORM } from "./backendFixtures";
 
 describe("persistence contracts", () => {
   it("keeps the Studio draft key and stored envelope", () => {
@@ -37,6 +38,7 @@ describe("persistence contracts", () => {
   it("keeps the existing job request JSON envelope and field names", () => {
     const result = validateGenerationForm({
       ...INITIAL_GENERATION_FORM,
+      ...DEFAULT_ENHANCEMENT_FORM,
       prompt: "A portrait",
       width: "2048",
       height: "2048",

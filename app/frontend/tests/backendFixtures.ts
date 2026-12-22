@@ -1,4 +1,10 @@
-import type { ComposerOptions, ModelBackend, StudioWorkflowDefinition } from "../src/types/api";
+import { generationFormFromEnhancement } from "../src/lib/generation";
+import type {
+  ComposerOptions,
+  EnhancementSettings,
+  ModelBackend,
+  StudioWorkflowDefinition,
+} from "../src/types/api";
 import fixtures from "./fixtures/model-backends.json";
 
 /**
@@ -27,6 +33,37 @@ export function backendLike(model: string): ModelBackend {
   const { model_label: _label, model_badge: _badge, ...presets } = structuredClone(backendFor(model));
   return presets;
 }
+
+/** A default recipe's enhancement as ``/v1/defaults`` publishes it. */
+export const DEFAULT_ENHANCEMENT: EnhancementSettings = {
+  preset: "seedvr2-blend",
+  revision: 1,
+  model_upscale: { enabled: false, model: "4x-UltraSharpV2_Lite.pth", resolution: 4096 },
+  dlss5: {
+    enabled: false, position: "final", intensity: 0.5, style: 0, tone: 1.5,
+    structure: 1, skin: -1, auto_mask: true, seed: 0,
+  },
+  tiled_redraw: {
+    enabled: false, model: null, loras: [],
+    upscale_model: "4x-UltraSharpV2_Lite.pth", upscale_by: 2,
+    steps: 2, sampler: "euler", scheduler: "simple", denoise: 0.1, cfg: 1,
+    traversal: "checkerboard", seed: "82616517812345",
+  },
+  color_match: { enabled: false, method: "hm-mkl-hm", strength: 0.22 },
+  seedvr2: {
+    enabled: true, model: "seedvr2_ema_7b_fp16.safetensors",
+    resolution: 4096, max_resolution: 4096, color_correction: "lab",
+    seed: 1234567892, degrid: true,
+  },
+  blend: {
+    enabled: true, upscale_model: "4x-UltraSharpV2_Lite.pth",
+    refiner_model: null, factor: 0.4, mode: "normal",
+  },
+};
+
+/** The form fields a Studio hydrated from ``/v1/defaults`` takes from
+ * ``DEFAULT_ENHANCEMENT``. */
+export const DEFAULT_ENHANCEMENT_FORM = generationFormFromEnhancement(DEFAULT_ENHANCEMENT);
 
 /** Studio workflows as ``/v1/defaults`` publishes them for a deployment whose
  * ``models`` all render text and whose ``guidanceModels`` offer visual guidance. */
