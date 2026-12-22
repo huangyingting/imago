@@ -8,7 +8,6 @@ per-channel shift/scale constants).
 
 from __future__ import annotations
 
-import logging
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,13 +53,11 @@ from .ideogram46_contract import DESCRIPTOR
 
 from .render_planning import CompiledRender, reference_roles
 
-logger = logging.getLogger(__name__)
 
 BACKEND_ID = "ideogram46"
 _MAX_PIXELS = DESCRIPTOR.resolution.max_pixels
 _MIN_SIDE = DESCRIPTOR.resolution.min_dimension
 _MAX_SIDE = DESCRIPTOR.resolution.max_dimension
-# Flux2 32-channel VAE decode peak activation budget per output pixel.
 
 
 def _snap_dimension(value: float, multiple: int) -> int:

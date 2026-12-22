@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import gc
-import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -22,7 +21,6 @@ from .configuration import RuntimeEnvironment, model_dtype
 from .z_image_contract import DESCRIPTOR
 from .render_planning import CompiledRender
 
-logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -35,9 +33,6 @@ _QWEN3_CHAT_TEMPLATE = (
     "{{ message['content'] }}<|im_end|>\n{% endfor %}"
     "{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}"
 )
-
-#: Untiled FLUX.1 AE decode working set per output pixel (measured 1,792 B/px
-#: on an H100, 7 GiB at 2048x2048), with headroom.
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import gc
-import logging
 import math
 import threading
 from dataclasses import dataclass, field
@@ -23,8 +22,6 @@ from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .base import RefineSettings
 from .krea2_contract import DESCRIPTOR
 from ..lru import LruCache
-
-logger = logging.getLogger(__name__)
 
 
 def _bundled(role: str) -> str:
@@ -81,10 +78,6 @@ class Krea2Models:
             self.dtype, self.fp8_backend, self.int8_backend,
             self.compile_blocks, self.optimize_dit, self.acceleration_mode,
         )
-
-
-#: Untiled WanVAE decode working set per output pixel (measured 1,261 B/px on
-#: an H100: 4.9 GiB at 2048x2048), with headroom.
 
 
 @dataclass(frozen=True)

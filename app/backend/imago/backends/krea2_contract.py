@@ -208,7 +208,8 @@ DESCRIPTOR = BackendDescriptor(
     ),
     # Whole-frame redraw up to the native canvas; larger canvases redraw in
     # tiles of half the side plus 96 px, in the requested traversal.
-    # Measured peak activations at 2048x2048 are ~5 GiB: 2 GiB + 1536 B/px
+    # Measured peak activations at 2048x2048 are ~5 GiB (an untiled WanVAE
+    # decode alone takes 1,261 B/px, 4.9 GiB): 2 GiB + 1536 B/px
     # reserves ~8 GiB at 4 MP without evicting resident upscalers on 80 GiB
     # GPUs. Batch images denoise and decode one at a time, so each further
     # image adds only its latents (+0.1 GiB at 2048x2048 batch 6) (issue #220).

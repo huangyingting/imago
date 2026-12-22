@@ -69,7 +69,8 @@ DESCRIPTOR = BackendDescriptor(
         color_match=True,
     ),
     # Single image at a time, cosine ramp inside the 256 px overlap.
-    # Measured working memory beyond the weights (issue #220).
+    # Measured working memory beyond the weights (issue #220); an untiled
+    # FLUX.1 AE decode takes 1,792 B/px on an H100 (7 GiB at 2048x2048).
     memory=MemoryProfile(decode_per_pixel=1920, extra_per_image=2 << 30, reference_bytes=0),
     refine_tiling=RefineTiling(feather="cosine"),
     required_roles=("dit", "text_encoder", "tokenizer", "vae"),
