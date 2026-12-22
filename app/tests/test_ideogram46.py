@@ -34,7 +34,6 @@ from imago.models.ideogram46 import (
     Ideogram46Config,
     Ideogram46Transformer,
     build_sequence_positions,
-    checkpoint_is_quantized,
     compute_schedule_steps,
     diff_snapback,
     fuse_diffusers_attention_keys,
@@ -277,7 +276,6 @@ def test_diffusers_key_fusion_and_sharded_and_single_file_loading(tmp_path: Path
     # Also test single-file BF16 loading
     single_file = tmp_path / "ideogram_4.6_bf16.safetensors"
     save_file(fused_sd, str(single_file))
-    assert not checkpoint_is_quantized(single_file)
     loaded_single = load_ideogram46_transformer(single_file, device="cpu", dtype=torch.float32)
     assert loaded_single.config.emb_dim == cfg.emb_dim
     assert loaded_single.config.num_layers == cfg.num_layers
@@ -337,7 +335,6 @@ def test_prequantized_int8_convrot_checkpoint_loading(tmp_path: Path):
 
     ckpt = tmp_path / "ideogram_4.6_int8_convrot.safetensors"
     save_file(quant_sd, str(ckpt))
-    assert checkpoint_is_quantized(ckpt)
 
     loaded = load_ideogram46_transformer(
         ckpt, device="cpu", dtype=torch.float32, int8_backend="convert",

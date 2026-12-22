@@ -672,27 +672,6 @@ def detect_ideogram46_config(
     )
 
 
-def checkpoint_is_quantized(path: Path | str) -> bool:
-    """Return True when the first shard contains quantized (INT8/FP8) DiT weights."""
-    try:
-        shards = resolve_dit_files(Path(path))
-    except FileNotFoundError:
-        return False
-    if not shards:
-        return False
-    try:
-        with safe_open(shards[0], framework="pt", device="cpu") as handle:
-            for key in handle.keys():
-                if key.endswith(".comfy_quant"):
-                    return True
-                sl = handle.get_slice(key)
-                if sl.get_dtype() in {"I8", "F8_E4M3", "F8_E5M2"}:
-                    return True
-    except OSError:
-        return False
-    return False
-
-
 def load_ideogram46_transformer(
     path: Path | str,
     *,
