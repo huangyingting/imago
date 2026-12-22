@@ -137,7 +137,7 @@ def normalize_settings(
         backend = descriptor_for(backend_for_model(inherited.model_root, parsed.model))
     except (InvalidJobRequest, BundleError, FileNotFoundError) as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
-    supports_decode_vae = "decode_vae" in backend.backend_params
+    supports_decode_vae = backend.implements("decode_vae")
     if backend.workflow_ids() != ("standard",) and parsed.workflow is None:
         parsed = replace(parsed, workflow="standard")
     if not allow_runtime_steps:
@@ -179,7 +179,11 @@ def normalize_settings(
                 "params.negative_guidance_strength requires a negative prompt"
             )
     normalized = parsed.as_json()
-    if parsed.decode_vae is None and supports_decode_vae and backend.records_decode_vae:
+    if (
+        parsed.decode_vae is None and supports_decode_vae
+        # The decode VAE follows the service configuration, which can change.
+        and backend.local_finetune_assets == "configured"
+    ):
         decode_vae = inherited.decode_vae_name or inherited.vae_name
         parsed = replace(parsed, decode_vae=decode_vae)
         normalized["decode_vae"] = decode_vae

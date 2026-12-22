@@ -427,9 +427,6 @@ class BackendDescriptor:
     sampling_profile: Callable[[str | None, str], Any] | None = field(
         default=None, compare=False, repr=False,
     )
-    #: Pin the resolved decode VAE in recipes and effective job parameters
-    #: even when the request did not choose one explicitly.
-    records_decode_vae: bool = False
     #: Adapter roles the backend manages itself (validated as bundle assets,
     #: not as user LoRAs).
     builtin_adapter_roles: tuple[str, ...] = ()
@@ -473,6 +470,8 @@ class BackendDescriptor:
         unknown_features = set(self.features) - FEATURES
         if unknown_features:
             raise ValueError(f"unknown backend features: {sorted(unknown_features)}")
+        if set(self.backend_params) & FEATURES:
+            raise ValueError("generation features are declared in features, not backend_params")
         if not self.backend_id or not self.family:
             raise ValueError("backend_id and family are required")
         if self.local_finetune_assets not in {"configured", "template"}:

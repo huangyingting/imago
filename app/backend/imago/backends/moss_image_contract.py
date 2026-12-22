@@ -128,7 +128,7 @@ DESCRIPTOR = BackendDescriptor(
     # Measured working memory beyond the weights (issue #220).
     memory=MemoryProfile(decode_per_pixel=4352, extra_per_pixel=256, reference_bytes=0),
     resolution=ResolutionPolicy(multiple=16),
-    backend_params=("decode_vae", "vae_degrid"),
+    backend_params=("vae_degrid",),
     samplers=("er_sde", "euler"),
     schedulers=("beta", "simple", "moss"),
     default_sampler="er_sde",
@@ -199,7 +199,7 @@ DMD_DESCRIPTOR = replace(
     tasks=frozenset({"text_to_image"}),
     features=frozenset({"decode_vae"}),
     guidance_modes=("none",),
-    backend_params=("decode_vae", "vae_degrid"),
+    backend_params=("vae_degrid",),
     samplers=("euler",),
     schedulers=("moss",),
     default_sampler="euler",
