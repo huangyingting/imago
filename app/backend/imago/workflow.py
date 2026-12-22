@@ -48,7 +48,7 @@ from .anatomy_review import (
     AnatomyVerdict,
 )
 from .image_ops import image_dimensions
-from .backends import RenderRequest, instantiated_backends, krea2_contract, resolve_backend
+from .backends import RenderRequest, instantiated_backends, resolve_backend
 from .backends.base import (
     ModelBackend,
     RedrawBackend,
@@ -1406,125 +1406,7 @@ def _run_nondiffusion_enhancements(
     return image
 
 
-def _run_visual_relay_workflow(
-    cfg: WorkflowConfig,
-    plan: ExecutionPlan,
-    say: Callable[[str], None],
-    timings: dict[str, float],
-    width: int,
-    height: int,
-) -> _WorkflowOutput:
-    """Run an isolated relay DiT, then reuse the normal non-diffusion finish."""
-    pipe = _isolated_pipeline(cfg, plan)
-    torch.cuda.empty_cache()
-    prompt = cfg.resolve_effective_prompt()
-    control_path = loaders.require_model(
-        "controlnet",
-        cfg.visual_relay_control_name,
-        cfg.model_root,
-        "visual relay depth ControlNet-LoRA",
-    )
-    depth_path = visual_relay.validate_depth_model(
-        cfg.model_root,
-        cfg.visual_relay_depth_model_name,
-    )
-    identity_path = (
-        loaders.require_model(
-            "loras",
-            krea2_contract.bundled_adapter("identity"),
-            cfg.model_root,
-            "visual relay Identity Edit adapter",
-        )
-        if cfg.visual_relay_mode == "fidelity"
-        else None
-    )
-
-    try:
-        with _stage(timings, "visual_relay", cfg, width, height):
-            relay = visual_relay.run(
-                pipe,
-                prompt=prompt,
-                width=width,
-                height=height,
-                seed=cfg.seed,
-                steps=cfg.steps,
-                sampler=cfg.sampler_name,
-                scheduler=cfg.scheduler,
-                mode=cfg.visual_relay_mode,
-                source_prefix=cfg.visual_relay_source_prefix,
-                target_prefix=cfg.visual_relay_target_prefix,
-                source_longest_side=cfg.visual_relay_source_longest_side,
-                grounding_px=cfg.visual_relay_grounding_px,
-                grounding_system_prompt=(
-                    cfg.visual_relay_grounding_system_prompt
-                ),
-                depth_model=depth_path,
-                control_model=control_path,
-                depth_strength=cfg.visual_relay_depth_strength,
-                identity_lora=identity_path,
-                clean_reference_boost=(
-                    cfg.visual_relay_clean_reference_boost
-                ),
-                progress=say,
-                degrid=cfg.vae_degrid,
-            )
-    finally:
-        pipe.release_dit()
-        gc.collect()
-        torch.cuda.empty_cache()
-
-    base = relay.image
-    stages = {
-        "relay_source": relay.source,
-        "relay_depth": relay.depth,
-        "base": base,
-    }
-    image = _run_dlss5(
-        cfg, base, stages, timings, say, width, height, position="before-upscale",
-    )
-    stages["tiled_redraw"] = stages["color_match"] = image
-    say("[3/8] Tiled redraw skipped")
-    say("[4/8] ColorMatch skipped")
-    final = _run_nondiffusion_enhancements(
-        cfg,
-        plan,
-        image,
-        stages,
-        timings,
-        say,
-        width,
-        height,
-    )
-    cpu_images: dict[int, Tensor] = {}
-    for image in (final, base, *stages.values()):
-        if id(image) not in cpu_images:
-            cpu_images[id(image)] = image.cpu()
-    final = cpu_images[id(final)]
-    base = cpu_images[id(base)]
-    stages = {
-        name: cpu_images[id(image)]
-        for name, image in stages.items()
-    }
-    out_width, out_height, _ = image_dimensions(final)
-    return _WorkflowOutput(
-        WorkflowResult(
-            image=final,
-            base_image=base,
-            prompt=prompt,
-            width=out_width,
-            height=out_height,
-            stages=stages,
-            timings=timings,
-            seed=cfg.seed,
-        ),
-        cfg,
-        plan,
-        {},
-        relay.target_prompt,
-    )
-
-
-def _run_structure_control_workflow(
+def _run_multipass(
     cfg: WorkflowConfig,
     plan: ExecutionPlan,
     say: Callable[[str], None],
@@ -1533,73 +1415,31 @@ def _run_structure_control_workflow(
     height: int,
     inputs: _WorkflowInputs,
 ) -> _WorkflowOutput:
-    """Generate from an uploaded image through the pinned depth adapter."""
-    refs = _resolve_render_references(cfg, inputs)
-    pipe = _isolated_pipeline(cfg, plan)
+    """Run the backend's multi-pass render strategy on an isolated runtime,
+    then the normal non-diffusion finish."""
+    backend = resolve_backend(plan)
+    runtime = _isolated_pipeline(cfg, plan)
     torch.cuda.empty_cache()
+    refs = _resolve_render_references(cfg, inputs)
     prompt = cfg.resolve_effective_prompt()
-    control_path = loaders.require_model(
-        "controlnet",
-        cfg.visual_relay_control_name,
-        cfg.model_root,
-        "structure depth ControlNet-LoRA",
-    )
-    depth_path = visual_relay.validate_depth_model(
-        cfg.model_root,
-        cfg.visual_relay_depth_model_name,
-    )
-    identity_path = (
-        loaders.require_model(
-            "loras",
-            krea2_contract.bundled_adapter("identity"),
-            cfg.model_root,
-            "structure control Identity Edit adapter",
-        )
-        if cfg.reference_variant == "fidelity"
-        else None
-    )
-
     try:
-        with _stage(timings, "structure_control", cfg, width, height):
-            controlled = visual_relay.run_from_image(
-                pipe,
-                source=refs.tensors[0],
-                prompt=prompt,
-                width=width,
-                height=height,
-                seed=cfg.seed,
-                steps=cfg.steps,
-                sampler=cfg.sampler_name,
-                scheduler=cfg.scheduler,
-                grounding_px=cfg.visual_relay_grounding_px,
-                grounding_system_prompt=(
-                    cfg.visual_relay_grounding_system_prompt
+        with _stage(timings, plan.render.strategy.replace("-", "_"), cfg, width, height):
+            rendered = backend.render_multipass(
+                runtime,
+                RenderRequest(
+                    plan=plan, prompt=prompt, width=width, height=height,
+                    references=refs.tensors, reference_keys=refs.cache_keys, masks=refs.masks,
+                    inputs=replace(RenderInputs.from_config(cfg), conditioning=plan.render.conditioning.protocol),
                 ),
-                depth_model=depth_path,
-                control_model=control_path,
-                mode=cfg.reference_variant,
-                depth_strength=cfg.reference_strength,
-                identity_lora=identity_path,
-                clean_reference_boost=(
-                    cfg.visual_relay_clean_reference_boost
-                ),
-                clean_reference_longest_side=(
-                    cfg.visual_relay_source_longest_side
-                ),
-                progress=say,
-                degrid=cfg.vae_degrid,
+                cfg=cfg,
+                say=say,
             )
     finally:
-        pipe.release_dit()
         gc.collect()
         torch.cuda.empty_cache()
 
-    base = controlled.image
-    stages = {
-        "control_source": controlled.source,
-        "control_depth": controlled.control,
-        "base": base,
-    }
+    base = rendered.image
+    stages = {**rendered.stages, "base": base}
     image = _run_dlss5(
         cfg, base, stages, timings, say, width, height, position="before-upscale",
     )
@@ -1616,16 +1456,7 @@ def _run_structure_control_workflow(
         width,
         height,
     )
-    cpu_images: dict[int, Tensor] = {}
-    for image in (final, base, *stages.values()):
-        if id(image) not in cpu_images:
-            cpu_images[id(image)] = image.cpu()
-    final = cpu_images[id(final)]
-    base = cpu_images[id(base)]
-    stages = {
-        name: cpu_images[id(image)]
-        for name, image in stages.items()
-    }
+    final, base, stages = _images_to_cpu(final, base, stages)
     out_width, out_height, _ = image_dimensions(final)
     return _WorkflowOutput(
         WorkflowResult(
@@ -1641,7 +1472,7 @@ def _run_structure_control_workflow(
         cfg,
         plan,
         refs.ids,
-        prompt,
+        rendered.rendered_prompt,
     )
 
 
@@ -1921,25 +1752,8 @@ def _run_workflow(config: WorkflowConfig | None = None,
     say(f"base resolution: {width}x{height}")
     if cfg.promote_image:
         return _run_promotion(cfg, plan, say, timings, width, height, inputs)
-    if plan.render.strategy == "structure-control":
-        return _run_structure_control_workflow(
-            cfg,
-            plan,
-            say,
-            timings,
-            width,
-            height,
-            inputs,
-        )
-    if plan.render.strategy == "visual-relay":
-        return _run_visual_relay_workflow(
-            cfg,
-            plan,
-            say,
-            timings,
-            width,
-            height,
-        )
+    if plan.render.strategy != "single-pass":
+        return _run_multipass(cfg, plan, say, timings, width, height, inputs)
 
     backend = resolve_backend(plan)
     pipe = _cached_pipeline(cfg, plan)

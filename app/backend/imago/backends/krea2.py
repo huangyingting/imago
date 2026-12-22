@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from torch import Tensor
 
-from .. import enhancers, memory_admission, performance
+from .. import enhancers, loaders, memory_admission, performance, visual_relay
 from . import krea2_loading
 from ..components import COMPONENTS, ComponentCache, RuntimeCache
 from ..pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
 from ..residency import MemoryReservation
-from .base import RedrawRequest, RenderRequest, StageTimer, prefetch
+from .base import MultipassRender, RedrawRequest, RenderRequest, StageTimer, prefetch
 from .configuration import RuntimeEnvironment
 from .krea2_contract import DESCRIPTOR, IDENTITY, STRUCTURE, STYLE, bundled_adapter
 
@@ -202,6 +202,81 @@ class Krea2Backend:
                 "clean_reference_longest_side": cfg.visual_relay_source_longest_side,
             }
         return {"models": {}, "base": {DESCRIPTOR.family: details} if details else {}}
+
+    @staticmethod
+    def render_multipass(
+        runtime: Krea2Pipeline,
+        request: RenderRequest,
+        *,
+        cfg: Any,
+        say: Callable[[str], None],
+    ) -> MultipassRender:
+        """Krea 2's depth-controlled strategies: visual relay translates a
+        generated source; structure control follows an uploaded image."""
+        relay = request.plan.render.strategy == "visual-relay"
+        label = "visual relay" if relay else "structure"
+        control_path = loaders.require_model(
+            "controlnet", cfg.visual_relay_control_name, cfg.model_root,
+            f"{label} depth ControlNet-LoRA",
+        )
+        depth_path = visual_relay.validate_depth_model(cfg.model_root, cfg.visual_relay_depth_model_name)
+        fidelity = (cfg.visual_relay_mode if relay else cfg.reference_variant) == "fidelity"
+        identity_path = (
+            loaders.require_model(
+                "loras", bundled_adapter("identity"), cfg.model_root,
+                f"{label} Identity Edit adapter",
+            )
+            if fidelity
+            else None
+        )
+        shared = dict(
+            prompt=request.prompt,
+            width=request.width,
+            height=request.height,
+            seed=cfg.seed,
+            steps=cfg.steps,
+            sampler=cfg.sampler_name,
+            scheduler=cfg.scheduler,
+            grounding_px=cfg.visual_relay_grounding_px,
+            grounding_system_prompt=cfg.visual_relay_grounding_system_prompt,
+            depth_model=depth_path,
+            control_model=control_path,
+            identity_lora=identity_path,
+            clean_reference_boost=cfg.visual_relay_clean_reference_boost,
+            progress=say,
+            degrid=cfg.vae_degrid,
+        )
+        try:
+            if relay:
+                result = visual_relay.run(
+                    runtime,
+                    mode=cfg.visual_relay_mode,
+                    source_prefix=cfg.visual_relay_source_prefix,
+                    target_prefix=cfg.visual_relay_target_prefix,
+                    source_longest_side=cfg.visual_relay_source_longest_side,
+                    depth_strength=cfg.visual_relay_depth_strength,
+                    **shared,
+                )
+                return MultipassRender(
+                    result.image,
+                    {"relay_source": result.source, "relay_depth": result.depth},
+                    result.target_prompt,
+                )
+            result = visual_relay.run_from_image(
+                runtime,
+                source=request.references[0],
+                mode=cfg.reference_variant,
+                depth_strength=cfg.reference_strength,
+                clean_reference_longest_side=cfg.visual_relay_source_longest_side,
+                **shared,
+            )
+            return MultipassRender(
+                result.image,
+                {"control_source": result.source, "control_depth": result.control},
+                request.prompt,
+            )
+        finally:
+            runtime.release_dit()
 
     @staticmethod
     def validate_plan_assets(cfg: Any, plan: ExecutionPlan) -> None:

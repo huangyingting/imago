@@ -698,7 +698,12 @@ single-pass render the workflow calls `backend.runtime(cfg, plan)`, then
 `backend.prepare_render(runtime, RenderRequest(...))`, which returns a
 `RenderSession` that encodes conditioning once and exposes `sample(seed)`
 returning a BHWC image in `[0, 1]`. Review retries, finishing, and manifests
-stay in the workflow. Multi-pass strategies use `backend.isolated_runtime`, and
+stay in the workflow. A plan whose strategy is not `single-pass` (Krea 2's
+`visual-relay` and `structure-control`) runs `backend.render_multipass(runtime,
+RenderRequest(...))` on `backend.isolated_runtime`; it returns a
+`MultipassRender` (base image, stage images, rendered prompt) and the workflow
+applies the same non-diffusion finish. A backend can also implement
+`validate_plan_assets(cfg, plan)` for assets its plans need beyond the bundle.
 `release_models()` releases every instantiated backend.
 
 Planning is equally backend-scoped: `register_capabilities` binds a capability
