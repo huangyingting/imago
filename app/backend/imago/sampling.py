@@ -156,6 +156,14 @@ def item_seed(seed: int, index: int) -> int:
     return seed if index == 0 else (seed + index) % (1 << 64)
 
 
+def batch_item(value: Tensor | None, index: int, batch: int) -> Tensor | None:
+    """Item ``index`` of a batch-sized tensor, for rendering a batch one
+    image at a time; tensors shared by every item pass through."""
+    if value is not None and value.shape[0] == batch:
+        return value[index : index + 1]
+    return value
+
+
 def seeded_noise(shape: Sequence[int], seed: int) -> Tensor:
     """Deterministic CPU float32 noise; batch item ``i`` is drawn from ``seed + i``."""
     item_shape = (1, *shape[1:])
