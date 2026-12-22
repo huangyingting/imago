@@ -1062,11 +1062,30 @@ export interface ComparisonPlan
   cases: ComparisonPlanCase[];
 }
 
+/** A sampler, scheduler and size benchmarked on one model. */
+export interface ComparisonSamplingPreset {
+  id: string;
+  label: string;
+  native_label: string;
+  description: string;
+  native_description: string;
+  sampler: Sampler;
+  scheduler: Scheduler;
+  size: 1024 | 2048;
+}
+
+/** One model's sampling choices for comparisons based on it. */
+export interface ComparisonModelSampling {
+  samplers: Sampler[];
+  schedulers: Scheduler[];
+  presets: ComparisonSamplingPreset[];
+  /** Whether the model declares robustness pairs. */
+  robustness: boolean;
+}
+
 export interface ComparisonOptions {
   models: string[];
   default_model: string;
-  samplers: Sampler[];
-  schedulers: Scheduler[];
   loras: ComparisonLoraTarget[];
   catalog_version: string;
   scenarios: ComparisonPrompt[];
@@ -1094,16 +1113,7 @@ export interface ComparisonOptions {
     native_label?: string;
     description: string;
   }>;
-  sampling_presets?: Array<{
-    id: string;
-    label: string;
-    native_label: string;
-    description: string;
-    native_description: string;
-    sampler: Sampler;
-    scheduler: Scheduler;
-    size: 1024 | 2048;
-  }>;
+  model_sampling: Record<string, ComparisonModelSampling>;
   review?: {
     schema: 1;
     decisions: Array<Exclude<ComparisonReviewDecision, null>>;

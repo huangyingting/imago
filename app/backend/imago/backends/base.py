@@ -346,6 +346,28 @@ class MemoryProfile:
 
 
 @dataclass(frozen=True)
+class SamplingPreset:
+    """A sampler, scheduler and size benchmarked on this model, offered as
+    a comparison's tested combination."""
+
+    preset_id: str
+    label: str
+    native_label: str
+    description: str
+    native_description: str
+    sampler: str
+    scheduler: str
+    size: int
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.preset_id, "label": self.label, "native_label": self.native_label,
+            "description": self.description, "native_description": self.native_description,
+            "sampler": self.sampler, "scheduler": self.scheduler, "size": self.size,
+        }
+
+
+@dataclass(frozen=True)
 class RefineDefaults:
     """The refine preset a backend publishes for redrawing as the second stage."""
 
@@ -420,6 +442,10 @@ class BackendDescriptor:
     memory: MemoryProfile | None = None
     #: Negative prompt applied when a job switches to this backend without one.
     default_negative_prompt: str = ""
+    #: Benchmarked sampling combinations a comparison may offer.
+    sampling_presets: tuple[SamplingPreset, ...] = ()
+    #: ``(sampler, scheduler)`` pairs a robustness comparison rotates through.
+    robustness_pairs: tuple[tuple[str, str], ...] = ()
     #: The shared auxiliary models (by kind, such as ``"depth"``) each of the
     #: backend's render strategies loads besides the model itself.
     strategy_auxiliary_models: Mapping[str, tuple[str, ...]] = field(
@@ -474,6 +500,12 @@ class BackendDescriptor:
         unknown_features = set(self.features) - FEATURES
         if unknown_features:
             raise ValueError(f"unknown backend features: {sorted(unknown_features)}")
+        for sampler, scheduler in (
+            *((preset.sampler, preset.scheduler) for preset in self.sampling_presets),
+            *self.robustness_pairs,
+        ):
+            if not self.accepts_sampling(sampler, scheduler):
+                raise ValueError(f"{self.backend_id} does not take {sampler}/{scheduler}")
         if set(self.backend_params) & FEATURES:
             raise ValueError("generation features are declared in features, not backend_params")
         if not self.backend_id or not self.family:

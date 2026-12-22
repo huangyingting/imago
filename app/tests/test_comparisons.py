@@ -469,7 +469,11 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
         "standard": 10,
         "deep": 17,
     }
-    presets = options["sampling_presets"]
+    # Sampling choices are the model's own: Krea 2 publishes its benchmarks.
+    krea = options["model_sampling"][options["default_model"]]
+    assert krea["robustness"] is True
+    assert "heunpp2" in krea["samplers"]
+    presets = krea["presets"]
     assert len(presets) == len(
         {
             (preset["sampler"], preset["scheduler"], preset["size"])
@@ -2372,3 +2376,11 @@ def test_suite_configurations_on_other_backends_render_their_own_presets(tmp_pat
     )
     # Requested steps apply to every model that takes the sampling.
     assert [request["params"]["steps"] for request in fixed[:2]] == [14, 14]
+
+
+def test_robustness_requires_the_base_models_declared_pairs(tmp_path, monkeypatch):
+    from imago import bundles, comparisons
+
+    monkeypatch.setattr(bundles, "backend_for_model", lambda *_args: "z_image")
+    with pytest.raises(InvalidComparisonRequest, match="declares no sampling robustness pairs"):
+        comparisons._robustness_pairs(str(tmp_path), "z_image/z-image-turbo__bf16.safetensors")
