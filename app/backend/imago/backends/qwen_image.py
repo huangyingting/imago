@@ -511,8 +511,8 @@ class QwenImageRuntime:
         steps: int,
         denoise: float,
         seed: int,
-        sampler_name: str = "euler",
-        scheduler: str = "simple",
+        sampler_name: str,
+        scheduler: str,
         degrid: bool = True,
     ) -> Tensor:
         _, full_h, full_w, channels = image.shape
