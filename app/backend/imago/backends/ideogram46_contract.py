@@ -52,6 +52,21 @@ CAPABILITIES = (
     *REFINE_CAPABILITIES,
 )
 
+DEFAULT_STEPS = 12
+STEPS_HINT = (
+    f"Ideogram 4.6 dev: {DEFAULT_STEPS} steps, logit-normal schedule, CFG-free "
+    "(Euler, RES Multistep, ER-SDE, or SA-Solver PECE)."
+)
+TRANSLATIONS = {
+    "zh-CN": {
+        STEPS_HINT: (
+            f"Ideogram 4.6 dev：{DEFAULT_STEPS} 步，logit-normal 调度，无需 CFG"
+            "（Euler、RES Multistep、ER-SDE 或 SA-Solver PECE）。"
+        ),
+    },
+}
+
+
 DESCRIPTOR = BackendDescriptor(
     backend_id="ideogram46",
     family="ideogram46",
@@ -82,13 +97,14 @@ DESCRIPTOR = BackendDescriptor(
     schedulers=("logit_normal",),
     default_sampler="euler",
     default_scheduler="logit_normal",
-    default_steps=12,
+    default_steps=DEFAULT_STEPS,
     default_cfg=1,
+    translations=TRANSLATIONS,
     minimum_cfg=1,
     composer=ComposerPolicy(
         steps_min=4,
         steps_max=32,
-        steps_hint="Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
+        steps_hint=STEPS_HINT,
     ),
     refine_defaults=RefineDefaults(
         steps=4,

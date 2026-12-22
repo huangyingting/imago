@@ -38,6 +38,15 @@ CAPABILITIES = (
     *REFINE_CAPABILITIES,
 )
 
+DEFAULT_STEPS = 9
+STEPS_HINT = f"Z-Image Turbo: {DEFAULT_STEPS} steps, Euler, no CFG (CFG 1)."
+TRANSLATIONS = {
+    "zh-CN": {
+        STEPS_HINT: f"Z-Image Turbo：{DEFAULT_STEPS} 步，Euler，无 CFG（CFG 1）。",
+    },
+}
+
+
 DESCRIPTOR = BackendDescriptor(
     backend_id="z_image",
     family="z_image",
@@ -55,13 +64,14 @@ DESCRIPTOR = BackendDescriptor(
     schedulers=(SCHEDULER,),
     default_sampler=SAMPLER,
     default_scheduler=SCHEDULER,
-    default_steps=9,
+    default_steps=DEFAULT_STEPS,
     default_cfg=1,
+    translations=TRANSLATIONS,
     minimum_cfg=1,
     composer=ComposerPolicy(
         steps_min=4,
         steps_max=16,
-        steps_hint="Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
+        steps_hint=STEPS_HINT,
     ),
     refine_defaults=RefineDefaults(
         steps=3,

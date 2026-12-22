@@ -176,7 +176,6 @@ const EN_US = {
   "Workflow": "Workflow",
   "Fast": "Fast",
   "INT8 Turbo": "INT8 Turbo",
-  "Explore": "Explore",
   "Sampling coverage": "Sampling",
   "Canonical profile": "Profile",
   "Sampling robustness": "Robustness",
@@ -361,7 +360,6 @@ const EN_US = {
   "Model upscale": "Model upscale",
   "Blend": "Blend",
   "Base only": "Base only",
-  "Identity Edit": "Identity Edit",
   "Conditioning": "Conditioning",
   "{mode} · {count} reference": "{mode} · {count} reference",
   "{mode} · {count} references": "{mode} · {count} references",
@@ -778,7 +776,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Workflow": "工作流",
   "Fast": "快速",
   "INT8 Turbo": "INT8 加速",
-  "Explore": "探索",
   "Sampling coverage": "采样设置范围",
   "Canonical profile": "只用默认设置",
   "Sampling robustness": "测试多组设置",
@@ -961,7 +958,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Model upscale": "模型放大",
   "Blend": "混合",
   "Base only": "仅基础生成",
-  "Identity Edit": "身份编辑",
   "Conditioning": "条件控制",
   "{mode} · {count} reference": "{mode} · {count} 张参考图",
   "{mode} · {count} references": "{mode} · {count} 张参考图",
@@ -1213,14 +1209,33 @@ export function isMessageKey(key: string): key is MessageKey {
   return Object.hasOwn(EN_US, key);
 }
 
-/** A label the service publishes, translated when the catalog has it. */
-export function serviceLabel(label: string, t: Translate): string {
-  return isMessageKey(label) ? t(label) : label;
+/** Translations the models publish for their own labels and hints, by
+ * locale then English text; registered when the Studio loads its defaults. */
+const SERVICE_TEXT = new Map<string, Map<string, string>>();
+
+export function registerServiceTranslations(
+  translations: Record<string, Record<string, string>>,
+): void {
+  for (const [locale, text] of Object.entries(translations)) {
+    const table = SERVICE_TEXT.get(locale) ?? new Map<string, string>();
+    for (const [english, translated] of Object.entries(text)) table.set(english, translated);
+    SERVICE_TEXT.set(locale, table);
+  }
+}
+
+/** ``text`` as a model translates it into ``locale``, if it does. */
+export function serviceText(locale: Locale, text: string): string | undefined {
+  return SERVICE_TEXT.get(locale)?.get(text);
+}
+
+/** A label the service publishes, translated when a model or the catalog has it. */
+export function serviceLabel(label: string, locale: Locale, t: Translate): string {
+  return serviceText(locale, label) ?? (isMessageKey(label) ? t(label) : label);
 }
 
 /** A model workflow's ID as a translated label. */
-export function workflowLabel(id: string, t: Translate): string {
-  return serviceLabel(id.charAt(0).toUpperCase() + id.slice(1), t);
+export function workflowLabel(id: string, locale: Locale, t: Translate): string {
+  return serviceLabel(id.charAt(0).toUpperCase() + id.slice(1), locale, t);
 }
 
 export function translate(

@@ -7,6 +7,8 @@ import {
   parseApiError,
   parseApiJson,
 } from "../src/lib/api";
+import { serviceText } from "../src/i18n";
+import { MODEL_BACKENDS } from "./backendFixtures";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -432,6 +434,18 @@ describe("studio configuration cache", () => {
     expect(changed).not.toBe(first);
     expect(changed.default_recipe_id).toBe("b");
     expect(api.cachedRecipes()).toBe(changed);
+  });
+
+  it("registers the translations the models publish with the defaults", async () => {
+    invalidateStudioConfiguration();
+    const [model, backend] = Object.entries(MODEL_BACKENDS).find(
+      ([, candidate]) => Object.keys(candidate.translations["zh-CN"] ?? {}).length > 0,
+    )!;
+    const [english, chinese] = Object.entries(backend.translations["zh-CN"])[0];
+    stubJson([{ options: { model_backends: { [model]: backend } } }]);
+
+    await api.defaults();
+    expect(serviceText("zh-CN", english)).toBe(chinese);
   });
 
   it("drops cached configuration before recipe mutations", async () => {

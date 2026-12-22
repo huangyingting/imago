@@ -27,7 +27,7 @@ import type {
   JobSubmission,
   ServiceStatus,
 } from "../types/api";
-import { translate } from "../i18n";
+import { registerServiceTranslations, translate } from "../i18n";
 
 interface ApiErrorPayload {
   error?: {
@@ -413,6 +413,9 @@ export const api = {
   /** Unchanged responses keep the previously returned object identity. */
   async defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
     const response = await readStudioConfiguration<GenerationDefaults>("/v1/defaults", signal);
+    for (const backend of Object.values(response.options.model_backends ?? {})) {
+      registerServiceTranslations(backend.translations);
+    }
     cachedDefaults = remember(cachedDefaults, response);
     return cachedDefaults.value;
   },

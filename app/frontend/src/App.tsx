@@ -384,6 +384,16 @@ export default function App() {
     onImages: handleImages,
   });
 
+  // The models' translations of their labels arrive with the defaults; the
+  // queue and gallery show those labels on every page.
+  useEffect(() => {
+    const controller = new AbortController();
+    api.defaults(controller.signal).catch(() => {
+      // The Studio reports configuration failures where they matter.
+    });
+    return () => controller.abort();
+  }, []);
+
   const streamLive = stream.state === "live";
   const loadStatus = useCallback(
     (signal: AbortSignal) => api.status(signal),

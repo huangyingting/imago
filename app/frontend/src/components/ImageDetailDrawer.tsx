@@ -28,6 +28,7 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { lockScroll, unlockScroll } from "../hooks/useOverlay";
 import { useSwipe } from "../hooks/useSwipe";
 import {
+  type Locale,
   type MessageKey,
   serviceLabel,
   type Translate,
@@ -167,7 +168,7 @@ export function describeNegativeUse(
 function summarizeMetadata(
   data: GenerationData | null,
   image: ImageRecord,
-  locale: string,
+  locale: Locale,
   t: Translate,
 ): MetadataSummary {
   const prompt = data && isRecord(data.prompt) ? data.prompt : null;
@@ -205,7 +206,7 @@ function summarizeMetadata(
         ? [
             {
               label: t("Workflow"),
-              value: workflowLabel(intent.workflow, t),
+              value: workflowLabel(intent.workflow, locale, t),
             },
           ]
         : []),
@@ -215,7 +216,7 @@ function summarizeMetadata(
               label: t("Conditioning"),
               value: t(
                 referenceCount === 1 ? "{mode} · {count} reference" : "{mode} · {count} references",
-                { mode: serviceLabel(referenceLabel, t), count: referenceCount },
+                { mode: serviceLabel(referenceLabel, locale, t), count: referenceCount },
               ),
             },
           ]

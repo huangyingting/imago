@@ -446,6 +446,8 @@ export interface ModelBackend {
   /** Tasks (visual_relay or a reference mode's task) the model renders
    * without classifier-free guidance: they require CFG 1. */
   cfg_free_tasks: string[];
+  /** Translations of the model's labels and hints, by locale then English text. */
+  translations: Record<string, Record<string, string>>;
   minimum_cfg?: number | null;
   sampling_profile?: string;
   default_sampler: Sampler;
@@ -563,11 +565,6 @@ export interface ComposerOptions {
   visual_relay_presets?: {
     source: VisualRelayPresetOption[];
     target: VisualRelayPresetOption[];
-  };
-  identity_edit: {
-    available: boolean;
-    sizes: SizePresetOption[];
-    max_upload_bytes: number;
   };
   style_reference?: {
     available: boolean;

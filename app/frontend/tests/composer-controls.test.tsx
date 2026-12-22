@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AppShell } from "../src/components/AppShell";
-import type { Locale } from "../src/i18n";
+import { registerServiceTranslations, type Locale } from "../src/i18n";
 import { api } from "../src/lib/api";
 import type { GenerationDraft } from "../src/lib/generation";
 import type {
@@ -151,17 +151,6 @@ const OPTIONS: ComposerOptions = {
         prefix: "A polished cinematic 3D character render.",
       },
     ],
-  },
-  identity_edit: {
-    available: true,
-    sizes: [{
-      ratio: "1:1",
-      label: "Square",
-      width: 1408,
-      height: 1408,
-      orientation: "square",
-    }],
-    max_upload_bytes: 20 * 1024 * 1024,
   },
   enhancement: {
     presets: [
@@ -366,6 +355,10 @@ async function mount(
   } = {},
 ) {
   vi.spyOn(api, "defaults").mockResolvedValue(withPublishedWorkflows(defaults));
+  // The mocked client skips the translations a real load registers.
+  for (const backend of Object.values(defaults.options.model_backends ?? {})) {
+    registerServiceTranslations(backend.translations);
+  }
   if (!vi.isMockFunction(api.identityReferences)) {
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
   }
@@ -485,6 +478,7 @@ describe("Composer model selection", () => {
     resolution: backendFor(MOSS_MODEL).resolution,
     redraw_multiple: backendFor(MOSS_MODEL).redraw_multiple,
     cfg_free_tasks: [],
+    translations: {},
   };
 
   it("keeps the workbench focused without a processing-flow panel or automatic preview", async () => {
@@ -2902,6 +2896,7 @@ describe("Configuration sections", () => {
             lora_formats: [],
             redraw_multiple: backendFor(MOSS_MODEL).redraw_multiple,
             cfg_free_tasks: [],
+            translations: {},
             composer: { ...backendFor(MOSS_MODEL).composer, workflows: [] },
             default_steps: 9,
             default_cfg: 1,

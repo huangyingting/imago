@@ -39,14 +39,21 @@ STYLE_REFERENCE_ADAPTER_ID = "protocol.style-reference"
 IDENTITY_ADAPTER_ID = "protocol.identity"
 
 STANDARD = WorkflowOption("standard", "Standard", steps=8, sampler="er_sde", scheduler="simple", cfg=1.0)
+FAST_STEPS = 4
+EXPLORE_STEPS = 8
 FAST = WorkflowOption(
-    "fast", "Fast · 4-step distilled", steps=4, sampler="euler", scheduler="simple", cfg=1.0,
-    fixed_steps=True,
+    "fast", f"Fast · {FAST_STEPS}-step distilled", steps=FAST_STEPS, sampler="euler", scheduler="simple",
+    cfg=1.0, fixed_steps=True,
 )
 EXPLORE = WorkflowOption(
-    "explore", "Explore · 8 steps", steps=8, sampler="euler", scheduler="simple", cfg=1.0,
-    fixed_steps=True, creative_adapters=False,
+    "explore", f"Explore · {EXPLORE_STEPS} steps", steps=EXPLORE_STEPS, sampler="euler", scheduler="simple",
+    cfg=1.0, fixed_steps=True, creative_adapters=False,
 )
+WORKFLOW_HINT = (
+    f"Standard keeps the recipe's sampling; Fast uses a fixed {FAST.steps}-step distilled "
+    f"program; Explore uses {EXPLORE.steps} steps without LoRAs for wider variation."
+)
+STEPS_HINT = f"{STANDARD.steps} steps is the tuned default; fewer render sooner, more sharpen detail."
 #: Style Reference's fixed step count.
 STYLE_REFERENCE_STEPS = 8
 #: Denoise programs (each the ``denoise.<program id>`` capability).
@@ -118,6 +125,30 @@ STRUCTURE = ReferenceMode(
         ),
     },
 )
+VISUAL_RELAY_MODES = {
+    "fast": VisualRelayMode("Fast", "Faster. Preserves composition with a reference image and depth guidance."),
+    "fidelity": VisualRelayMode(
+        "Fidelity", "Slower. Adds identity guidance to preserve the subject more closely.", clean_latent=True,
+    ),
+}
+TRANSLATIONS = {
+    "zh-CN": {
+        FAST.label: f"快速 · {FAST.steps} 步加速",
+        EXPLORE.label: f"探索 · {EXPLORE.steps} 步",
+        EXPLORE.id.capitalize(): "探索",
+        IDENTITY.label: "身份编辑",
+        WORKFLOW_HINT: (
+            f"标准保留配方的采样设置；快速使用固定的 {FAST.steps} 步加速程序；"
+            f"探索使用 {EXPLORE.steps} 步且不加载 LoRA，以获得更大的变化。"
+        ),
+        STEPS_HINT: f"{STANDARD.steps} 步是调优后的默认值；更少步数更快，更多步数细节更锐利。",
+        STRUCTURE.variant_text["fast"][1]: "通过视觉定位和 Depth 保留构图与姿势。",
+        STRUCTURE.variant_text["fidelity"][0]: "高保真",
+        STRUCTURE.variant_text["fidelity"][1]: "同时使用身份引导和原图 clean latent，更准确地保留主体。",
+        VISUAL_RELAY_MODES["fast"].description: "速度更快；使用参考图和深度引导保留构图。",
+        VISUAL_RELAY_MODES["fidelity"].description: "速度较慢；增加身份引导，更准确地保留主体。",
+    },
+}
 
 
 def bundled_asset(role: str) -> str:
@@ -259,23 +290,16 @@ DESCRIPTOR = BackendDescriptor(
     composer=ComposerPolicy(
         steps_min=6, steps_max=12,
         workflow_param="workflow", workflow_label="Sampling",
-        workflow_hint=(
-            "Standard keeps the recipe's sampling; Fast uses a fixed 4-step distilled "
-            "program; Explore uses 8 steps without LoRAs for wider variation."
-        ),
+        workflow_hint=WORKFLOW_HINT,
         workflows=(STANDARD, FAST, EXPLORE),
-        steps_hint="8 steps is the tuned default; fewer render sooner, more sharpen detail.",
+        steps_hint=STEPS_HINT,
     ),
     sampling_presets=KREA2_SAMPLING_PRESETS,
     robustness_pairs=(
         ("euler", "beta"), ("heunpp2", "simple"), ("exp_heun_2_x0", "sgm_uniform"), ("dpmpp_sde_gpu", "simple"),
     ),
-    visual_relay_modes={
-        "fast": VisualRelayMode("Fast", "Faster. Preserves composition with a reference image and depth guidance."),
-        "fidelity": VisualRelayMode(
-            "Fidelity", "Slower. Adds identity guidance to preserve the subject more closely.", clean_latent=True,
-        ),
-    },
+    visual_relay_modes=VISUAL_RELAY_MODES,
+    translations=TRANSLATIONS,
     # Visual relay and structure control condition on an estimated depth map.
     strategy_auxiliary_models={"visual-relay": ("depth",), "structure-control": ("depth",)},
     refine_defaults=RefineDefaults(

@@ -177,7 +177,7 @@ const JobRow = memo(function JobRow({
     effective?.acceleration_mode ??
     job.request.params?.acceleration_mode ??
     "standard";
-  const behavior = `${workflowLabel(workflow, t)}${
+  const behavior = `${workflowLabel(workflow, locale, t)}${
     acceleration === "turbo" ? ` · ${t("INT8 Turbo")}` : ""
   }`;
   // The reference mode as the job's model declared it, and its images.
@@ -188,7 +188,7 @@ const JobRow = memo(function JobRow({
     ? t(
         referenceCount === 1 ? "{mode} · {count} reference" : "{mode} · {count} references",
         {
-          mode: serviceLabel(referenceMode.label, t),
+          mode: serviceLabel(referenceMode.label, locale, t),
           count: referenceCount,
         },
       )

@@ -46,6 +46,15 @@ CAPABILITIES = (
     *REFINE_CAPABILITIES,
 )
 
+DEFAULT_STEPS = 25
+STEPS_HINT = f"Qwen Image 2.1: {DEFAULT_STEPS} steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt)."
+TRANSLATIONS = {
+    "zh-CN": {
+        STEPS_HINT: f"Qwen Image 2.1：{DEFAULT_STEPS} 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
+    },
+}
+
+
 DESCRIPTOR = BackendDescriptor(
     backend_id="qwen_image",
     family="qwen_image",
@@ -80,13 +89,14 @@ DESCRIPTOR = BackendDescriptor(
     schedulers=("simple", "beta", "normal"),
     default_sampler="euler",
     default_scheduler="simple",
-    default_steps=25,
+    default_steps=DEFAULT_STEPS,
     default_cfg=1,
+    translations=TRANSLATIONS,
     minimum_cfg=1,
     composer=ComposerPolicy(
         steps_min=4,
         steps_max=50,
-        steps_hint="Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).",
+        steps_hint=STEPS_HINT,
     ),
     refine_defaults=RefineDefaults(
         steps=12,
