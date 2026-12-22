@@ -1,6 +1,6 @@
 """Ideogram 4.6 dev backend (text-to-image, multi-reference editing, and refine).
 
-Uses the ``ideogram-ai/Ideogram-4.6-dev`` 34-layer DiT with Imago's shared
+Uses the ``ideogram-ai/Ideogram-4.6-dev-Comfy`` 34-layer DiT with Imago's shared
 Qwen3-VL-8B text encoder (13 tapped decoder layers -> 53,248-dim conditioning)
 and shared 32-channel Flux2 VAE (normalized with Ideogram 4.6's 128-dim
 per-channel shift/scale constants).
@@ -30,6 +30,7 @@ from ..models.ideogram46 import (
     DEFAULT_STD,
     MAX_REFERENCE_TOKENS,
     build_sequence_positions,
+    checkpoint_is_quantized,
     compute_schedule_steps,
     diff_snapback,
     load_ideogram46_transformer,
@@ -260,6 +261,8 @@ class Ideogram46Models:
     dtype: torch.dtype = torch.bfloat16
     asset_identity: tuple[tuple[str, int, int, int, int], ...] = ()
     acceleration_mode: str = "standard"
+    fp8_backend: str = "auto"
+    int8_backend: str = "auto"
 
 
 def model_config(
@@ -285,6 +288,8 @@ def model_config(
             for stat in (path.stat(),)
         ),
         acceleration_mode=foundation.acceleration_mode,
+        fp8_backend=environment.fp8_backend,
+        int8_backend=environment.int8_backend,
     )
 
 
@@ -306,6 +311,8 @@ class Ideogram46Runtime:
                 device=self.models.device,
                 dtype=self.models.dtype,
                 int8_turbo=int8_turbo,
+                int8_backend=self.models.int8_backend,
+                fp8_backend=self.models.fp8_backend,
             )
         return self._dit
 
@@ -318,7 +325,9 @@ class Ideogram46Runtime:
                 device=self.models.device,
                 dtype=self.models.dtype,
                 keep_loaded=True,
-                config_dict=QWEN3VL_8B_CONFIG,
+                fp8_backend=self.models.fp8_backend,
+                int8_backend=self.models.int8_backend,
+                model_config=QWEN3VL_8B_CONFIG,
             )
         return self._text_encoder
 
@@ -743,7 +752,11 @@ class Ideogram46Backend:
                 cfg.batch_size,
             ),
         )
-        if res is not None and models.acceleration_mode == "turbo":
+        if (
+            res is not None
+            and models.acceleration_mode == "turbo"
+            and not checkpoint_is_quantized(models.dit)
+        ):
             dit_bytes = sum(shard.stat().st_size for shard in dit_files if shard.is_file())
             saved = int(dit_bytes * 0.45)
             res = replace(res, weights_bytes=max(GIB, res.weights_bytes - saved))

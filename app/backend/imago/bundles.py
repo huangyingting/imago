@@ -343,13 +343,39 @@ def _finetune_backends(family: str) -> tuple[str, ...]:
     return tuple(b for b in _family_backends(family) if descriptor_for(b).local_finetunes)
 
 
-def _default_local_components(backend_id: str) -> tuple[BundleComponent, ...]:
+def _pick_first_existing(root: Path, subdir: str, candidates: tuple[str, ...]) -> str:
+    for name in candidates:
+        if (root / subdir / name).exists():
+            return f"{subdir}/{name}"
+    return f"{subdir}/{candidates[0]}"
+
+
+def _default_local_components(
+    backend_id: str,
+    model_root: Path | None = None,
+) -> tuple[BundleComponent, ...]:
     if backend_id == "ideogram46":
         from .model_layout import DEFAULT_IDEOGRAM46_TEXT_ENCODER, DEFAULT_IDEOGRAM46_VAE
 
+        te_candidates = (
+            DEFAULT_IDEOGRAM46_TEXT_ENCODER,
+            "qwen3vl_8b_bf16.safetensors",
+            "qwen3-vl-8b__int8_convrot.safetensors",
+            "qwen3vl_8b_int8_convrot.safetensors",
+        )
+        vae_candidates = (
+            DEFAULT_IDEOGRAM46_VAE,
+            "flux2-vae.safetensors",
+        )
+        if model_root is not None:
+            te_asset = _pick_first_existing(model_root, "text_encoders", te_candidates)
+            vae_asset = _pick_first_existing(model_root, "vae", vae_candidates)
+        else:
+            te_asset = f"text_encoders/{te_candidates[0]}"
+            vae_asset = f"vae/{vae_candidates[0]}"
         return (
-            BundleComponent("text_encoder", f"text_encoders/{DEFAULT_IDEOGRAM46_TEXT_ENCODER}"),
-            BundleComponent("vae", f"vae/{DEFAULT_IDEOGRAM46_VAE}"),
+            BundleComponent("text_encoder", te_asset),
+            BundleComponent("vae", vae_asset),
         )
     return ()
 
@@ -358,7 +384,8 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     from .backends.registry import descriptor_for
 
     descriptor = descriptor_for(backend_id)
-    dit_path = Path(normalize_model_root(cfg.model_root)) / "diffusion_models" / name
+    model_root = Path(normalize_model_root(cfg.model_root))
+    dit_path = model_root / "diffusion_models" / name
     if dit_path.is_dir():
         sub, files = _dir_checkpoint_files(dit_path)
         dit_component = BundleComponent("dit", f"diffusion_models/{name}{sub}", files=files)
@@ -388,7 +415,7 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
             components += [c for c in template.components if c.role != "dit"]
             requirements = {**template.requirements, "base_bundle": template.bundle_id}
         else:
-            components += list(_default_local_components(descriptor.backend_id))
+            components += list(_default_local_components(descriptor.backend_id, model_root))
     return ModelBundle(
         bundle_id=f"{LOCAL_BUNDLE_PREFIX}{name}",
         name=Path(name).stem,

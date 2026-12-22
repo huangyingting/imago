@@ -539,6 +539,8 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 for key in checkpoint_state.state
             )
             else "model."
+            if any(key.startswith("model.") for key in checkpoint_state.state)
+            else ""
         )
         expected_keys = set(model.state_dict())
         checkpoint_state = checkpoint_state.select_prefix(

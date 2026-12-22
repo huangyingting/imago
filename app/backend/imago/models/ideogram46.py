@@ -1,9 +1,14 @@
 """Ideogram 4.6 DiT model, latent normalization, logit-normal schedule, and snapback.
 
-Implements the ``ideogram-ai/Ideogram-4.6-dev`` diffusion transformer
-architecture (34 blocks, hidden dim 4608, 18 heads, interleaved 3D MRoPE,
-multi-layer Qwen3-VL-8B conditioning, 4x4 reference latent tokens, and
-2x2 output latent tokens on top of the shared 32-channel Flux2 VAE).
+Implements the ``ideogram-ai/Ideogram-4.6-dev-Comfy`` diffusion transformer
+architecture (34 sandwich-norm blocks, hidden dim 4608, 18 heads, shared
+512-dim AdaLN projection with tanh gates, interleaved 3D MRoPE, 13-layer
+Qwen3-VL-8B conditioning, 4x4 reference latent tokens, and 2x2 output latent
+tokens on top of the shared 32-channel Flux2 VAE).
+
+Supports single-file BF16 (``ideogram_4.6_bf16.safetensors``), pre-quantized
+INT8 ConvRot (``ideogram_4.6_int8_convrot.safetensors``), FP8, and sharded
+checkpoints.
 """
 
 from __future__ import annotations
@@ -19,9 +24,12 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from safetensors import safe_open
+from scipy.ndimage import distance_transform_edt
 from scipy.special import expit, ndtri
 
 from .. import accel
+from ..loaders import attach_checkpoint_metadata
+from ..quantization import FLOAT8_DTYPES, parse_quantized_checkpoint
 
 # Sequence token indicators (matches ideogram-oss/ideogram4.6).
 SEQUENCE_PADDING_INDICATOR = -1
@@ -124,13 +132,14 @@ class Ideogram46Config:
     num_layers: int = 34
     num_heads: int = 18
     intermediate_size: int = 12288
-    adanln_dim: int = 512
+    adaln_dim: int = 512
     in_channels: int = 128
     ref_in_channels: int = 512
     llm_features_dim: int = 4096 * len(QWEN3_VL_ACTIVATION_LAYERS)
     rope_theta: float = 5_000_000.0
     mrope_section: tuple[int, int, int] = (24, 20, 20)
     norm_eps: float = 1e-5
+    llm_norm_eps: float = 1e-6
 
     @property
     def head_dim(self) -> int:
@@ -218,26 +227,42 @@ class Ideogram46RMSNorm(nn.Module):
 
 
 class Ideogram46EmbedScalar(nn.Module):
-    def __init__(self, hidden_dim: int, max_period: float = 10000.0) -> None:
+    """Sinusoidal scalar timestep embedding + 2-layer SiLU MLP.
+
+    Matches the exact ``Ideogram-4.6-dev-Comfy`` parameterization:
+    ``scaled = 1e4 * t``, ``freq = exp(arange(half) * -(log(1e4) / (half - 1)))``,
+    ``[sin, cos]`` ordering, followed by ``mlp_out(silu(mlp_in(emb)))``.
+    """
+
+    def __init__(
+        self,
+        hidden_dim: int,
+        min_val: float = 0.0,
+        max_val: float = 1.0,
+        max_period: float = 10000.0,
+    ) -> None:
         super().__init__()
         self.hidden_dim = hidden_dim
-        self.max_period = max_period
-        self.linear_1 = nn.Linear(hidden_dim, hidden_dim, bias=True)
-        self.linear_2 = nn.Linear(hidden_dim, hidden_dim, bias=True)
+        self.min_val = float(min_val)
+        self.max_val = float(max_val)
+        self.max_period = float(max_period)
+        self.mlp_in = nn.Linear(hidden_dim, hidden_dim, bias=True)
+        self.mlp_out = nn.Linear(hidden_dim, hidden_dim, bias=True)
 
     def forward(self, t: torch.Tensor) -> torch.Tensor:
+        scaled = self.max_period * (t.float() - self.min_val) / (self.max_val - self.min_val)
         half = self.hidden_dim // 2
+        denom = max(half - 1, 1)
         freqs = torch.exp(
-            -math.log(self.max_period)
-            * torch.arange(half, dtype=torch.float32, device=t.device)
-            / half
+            torch.arange(half, dtype=torch.float32, device=t.device)
+            * -(math.log(self.max_period) / denom)
         )
-        args = t[:, None].float() * freqs[None, :]
-        emb = torch.cat((torch.cos(args), torch.sin(args)), dim=-1)
+        args = scaled[:, None] * freqs[None, :]
+        emb = torch.cat((torch.sin(args), torch.cos(args)), dim=-1)
         if self.hidden_dim % 2:
-            emb = torch.cat((emb, torch.zeros_like(emb[:, :1])), dim=-1)
-        emb = emb.to(self.linear_1.weight.dtype)
-        return self.linear_2(F.silu(self.linear_1(emb)))
+            emb = F.pad(emb, (0, 1))
+        emb = emb.to(self.mlp_in.weight.dtype)
+        return self.mlp_out(F.silu(self.mlp_in(emb)))
 
 
 class Ideogram46Attention(nn.Module):
@@ -250,6 +275,7 @@ class Ideogram46Attention(nn.Module):
         self.norm_q = Ideogram46RMSNorm(self.head_dim, eps=norm_eps)
         self.norm_k = Ideogram46RMSNorm(self.head_dim, eps=norm_eps)
         self.o = nn.Linear(emb_dim, emb_dim, bias=False)
+        self._use_int8_attention = False
 
     def forward(
         self,
@@ -265,7 +291,12 @@ class Ideogram46Attention(nn.Module):
         k = self.norm_k(k).transpose(1, 2)
         v = v.transpose(1, 2)
         q, k = apply_rotary_pos_emb(q, k, cos, sin)
-        out = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
+        if self._use_int8_attention and attn_mask is None:
+            from ..int8 import int8_attention
+
+            out = int8_attention(q, k, v)
+        else:
+            out = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)
         out = out.transpose(1, 2).reshape(bsz, seq_len, self.emb_dim)
         return self.o(out)
 
@@ -282,49 +313,53 @@ class Ideogram46MLP(nn.Module):
 
 
 class Ideogram46TransformerBlock(nn.Module):
+    """Sandwich-norm transformer block with 4-way AdaLN scale/tanh-gate modulation."""
+
     def __init__(self, config: Ideogram46Config) -> None:
         super().__init__()
         self.attention = Ideogram46Attention(
             config.emb_dim, config.num_heads, norm_eps=config.norm_eps,
         )
         self.feed_forward = Ideogram46MLP(config.emb_dim, config.intermediate_size)
-        self.attention_norm = Ideogram46RMSNorm(config.emb_dim, eps=config.norm_eps)
-        self.ffn_norm = Ideogram46RMSNorm(config.emb_dim, eps=config.norm_eps)
-        self.adanln_down = nn.Linear(config.emb_dim, config.adanln_dim, bias=True)
-        self.adanln_up = nn.Linear(config.adanln_dim, 6 * config.emb_dim, bias=True)
+        self.attention_norm1 = Ideogram46RMSNorm(config.emb_dim, eps=config.norm_eps)
+        self.attention_norm2 = Ideogram46RMSNorm(config.emb_dim, eps=config.norm_eps)
+        self.ffn_norm1 = Ideogram46RMSNorm(config.emb_dim, eps=config.norm_eps)
+        self.ffn_norm2 = Ideogram46RMSNorm(config.emb_dim, eps=config.norm_eps)
+        self.adaln_modulation = nn.Linear(config.adaln_dim, 4 * config.emb_dim, bias=True)
 
     def forward(
         self,
         x: torch.Tensor,
-        c: torch.Tensor,
+        adaln_input: torch.Tensor,
         cos: torch.Tensor,
         sin: torch.Tensor,
         attn_mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        mod = self.adanln_up(F.silu(self.adanln_down(c))).unsqueeze(1)
-        shift_msa, scale_msa, gate_msa, shift_mlp, scale_mlp, gate_mlp = mod.chunk(6, dim=-1)
-        h = self.attention_norm(x) * (1.0 + scale_msa) + shift_msa
-        x = x + gate_msa * self.attention(h, cos, sin, attn_mask=attn_mask)
-        h = self.ffn_norm(x) * (1.0 + scale_mlp) + shift_mlp
-        x = x + gate_mlp * self.feed_forward(h)
+        mod = self.adaln_modulation(adaln_input)
+        scale_msa, gate_msa, scale_mlp, gate_mlp = mod.chunk(4, dim=-1)
+        gate_msa = torch.tanh(gate_msa)
+        gate_mlp = torch.tanh(gate_mlp)
+        h = self.attention_norm1(x) * (1.0 + scale_msa)
+        x = x + gate_msa * self.attention_norm2(self.attention(h, cos, sin, attn_mask=attn_mask))
+        h = self.ffn_norm1(x) * (1.0 + scale_mlp)
+        x = x + gate_mlp * self.ffn_norm2(self.feed_forward(h))
         return x
 
 
 class Ideogram46FinalLayer(nn.Module):
-    def __init__(self, emb_dim: int, out_channels: int, norm_eps: float = 1e-5) -> None:
+    def __init__(self, emb_dim: int, adaln_dim: int, out_channels: int) -> None:
         super().__init__()
-        self.norm = Ideogram46RMSNorm(emb_dim, eps=norm_eps)
-        self.ada_ln = nn.Linear(emb_dim, 2 * emb_dim, bias=True)
+        self.norm_final = nn.LayerNorm(emb_dim, eps=1e-6, elementwise_affine=False)
         self.linear = nn.Linear(emb_dim, out_channels, bias=True)
+        self.adaln_modulation = nn.Linear(adaln_dim, emb_dim, bias=True)
 
-    def forward(self, x: torch.Tensor, c: torch.Tensor) -> torch.Tensor:
-        shift, scale = self.ada_ln(F.silu(c)).unsqueeze(1).chunk(2, dim=-1)
-        x = self.norm(x) * (1.0 + scale) + shift
-        return self.linear(x)
+    def forward(self, x: torch.Tensor, adaln_input: torch.Tensor) -> torch.Tensor:
+        scale = 1.0 + self.adaln_modulation(F.silu(adaln_input))
+        return self.linear(self.norm_final(x) * scale)
 
 
 class Ideogram46Transformer(nn.Module):
-    """Ideogram 4.6 dev Diffusion Transformer.
+    """Ideogram 4.6 dev Diffusion Transformer (461-tensor layout).
 
     Exposes both the reference full-sequence ``forward(...)`` signature and a
     pre-projected ``project_conditioning(...)`` + ``forward_step(...)`` fast
@@ -339,10 +374,11 @@ class Ideogram46Transformer(nn.Module):
         self.rotary_emb = Ideogram46MRoPE(
             c.head_dim, rope_theta=c.rope_theta, mrope_section=c.mrope_section,
         )
-        self.t_embedder = Ideogram46EmbedScalar(c.emb_dim)
+        self.t_embedding = Ideogram46EmbedScalar(c.emb_dim)
+        self.adaln_proj = nn.Linear(c.emb_dim, c.adaln_dim, bias=True)
         self.input_proj = nn.Linear(c.in_channels, c.emb_dim, bias=True)
         self.ref_latent_proj = nn.Linear(c.ref_in_channels, c.emb_dim, bias=True)
-        self.llm_cond_norm = Ideogram46RMSNorm(c.llm_features_dim, eps=c.norm_eps)
+        self.llm_cond_norm = Ideogram46RMSNorm(c.llm_features_dim, eps=c.llm_norm_eps)
         self.llm_cond_proj = nn.Linear(c.llm_features_dim, c.emb_dim, bias=True)
         self.embed_image_indicator = nn.Embedding(2, c.emb_dim)
         self.reference_latent_indicator = nn.Embedding(2, c.emb_dim)
@@ -350,9 +386,11 @@ class Ideogram46Transformer(nn.Module):
             [Ideogram46TransformerBlock(c) for _ in range(c.num_layers)]
         )
         self.final_layer = Ideogram46FinalLayer(
-            c.emb_dim, c.in_channels, norm_eps=c.norm_eps,
+            c.emb_dim, c.adaln_dim, c.in_channels,
         )
         self._compiled_blocks = False
+        self._prequantized_int8 = False
+        self._checkpoint_int8_attention = False
 
     def _build_attn_mask(self, segment_ids: torch.Tensor | None) -> torch.Tensor | None:
         if segment_ids is None:
@@ -368,16 +406,20 @@ class Ideogram46Transformer(nn.Module):
         mask = mask | (diag.unsqueeze(0) & ~valid[:, :, None])
         return mask.unsqueeze(1)
 
+    def _embed_timestep(self, t: torch.Tensor) -> torch.Tensor:
+        t_cond = self.t_embedding(t).unsqueeze(1)
+        return F.silu(self.adaln_proj(t_cond))
+
     def _run_blocks(
         self,
         h: torch.Tensor,
-        c: torch.Tensor,
+        adaln_input: torch.Tensor,
         cos: torch.Tensor,
         sin: torch.Tensor,
         attn_mask: torch.Tensor | None,
     ) -> torch.Tensor:
         for layer in self.layers:
-            h = layer(h, c, cos, sin, attn_mask=attn_mask)
+            h = layer(h, adaln_input, cos, sin, attn_mask=attn_mask)
         return h
 
     def project_conditioning(
@@ -387,15 +429,12 @@ class Ideogram46Transformer(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor | None]:
         """Pre-project text and reference tokens once per render.
 
-        Preserves exact indicator biases matching the reference additive path:
-        - text tokens receive ``llm_proj(norm(llm)) + input_proj(0) + ref_proj(0) + img_ind[0] + ref_ind[0]``
-        - ref tokens receive  ``ref_proj(ref) + input_proj(0) + llm_proj(0) + img_ind[0] + ref_ind[1]``
+        Matches the exact per-modality projection + indicator embeddings:
+        - text tokens: ``llm_cond_proj(llm_cond_norm(llm)) + img_ind[0] + ref_ind[0]``
+        - ref tokens:  ``ref_latent_proj(ref) + img_ind[0] + ref_ind[1]``
         """
         dtype = self.input_proj.weight.dtype
         device = self.input_proj.weight.device
-        zero_img = self.input_proj.bias
-        zero_ref = self.ref_latent_proj.bias
-        zero_llm = self.llm_cond_proj.bias
         img_ind_0 = self.embed_image_indicator.weight[0]
         ref_ind_0 = self.reference_latent_indicator.weight[0]
         ref_ind_1 = self.reference_latent_indicator.weight[1]
@@ -403,12 +442,12 @@ class Ideogram46Transformer(nn.Module):
         llm_h = self.llm_cond_proj(
             self.llm_cond_norm(llm_features.to(device=device, dtype=dtype))
         )
-        llm_h = llm_h + zero_img + zero_ref + img_ind_0 + ref_ind_0
+        llm_h = llm_h + img_ind_0 + ref_ind_0
 
         ref_h: torch.Tensor | None = None
         if ref_latents is not None and ref_latents.shape[1] > 0:
             ref_h = self.ref_latent_proj(ref_latents.to(device=device, dtype=dtype))
-            ref_h = ref_h + zero_img + zero_llm + img_ind_0 + ref_ind_1
+            ref_h = ref_h + img_ind_0 + ref_ind_1
         return llm_h, ref_h
 
     def forward_step(
@@ -427,22 +466,20 @@ class Ideogram46Transformer(nn.Module):
         shape ``(B, N_img, in_channels)``.
         """
         dtype = self.input_proj.weight.dtype
-        zero_llm = self.llm_cond_proj.bias
-        zero_ref = self.ref_latent_proj.bias
         img_ind_1 = self.embed_image_indicator.weight[1]
         ref_ind_0 = self.reference_latent_indicator.weight[0]
 
-        img_h = self.input_proj(x_img.to(dtype)) + zero_llm + zero_ref + img_ind_1 + ref_ind_0
+        img_h = self.input_proj(x_img.to(dtype)) + img_ind_1 + ref_ind_0
         parts = [llm_embeds]
         if ref_embeds is not None:
             parts.append(ref_embeds)
         parts.append(img_h)
         h = torch.cat(parts, dim=1)
-        c = self.t_embedder(t.to(dtype=torch.float32, device=h.device))
+        adaln_input = self._embed_timestep(t.to(dtype=torch.float32, device=h.device))
         attn_mask = self._build_attn_mask(segment_ids)
-        h = self._run_blocks(h, c, cos, sin, attn_mask)
+        h = self._run_blocks(h, adaln_input, cos, sin, attn_mask)
         n_img = x_img.shape[1]
-        return self.final_layer(h[:, -n_img:], c)
+        return self.final_layer(h[:, -n_img:], adaln_input)
 
     def forward(
         self,
@@ -454,28 +491,60 @@ class Ideogram46Transformer(nn.Module):
         segment_ids: torch.Tensor,
         indicator: torch.Tensor,
     ) -> torch.Tensor:
-        """Reference-compatible packed-sequence forward returning ``(B, L, in_channels)``."""
+        """Full-sequence forward returning ``(B, L, in_channels)``."""
         dtype = self.input_proj.weight.dtype
-        x_h = self.input_proj(x.to(dtype))
-        llm_h = self.llm_cond_proj(self.llm_cond_norm(llm_features.to(dtype)))
-        ref_h = self.ref_latent_proj(ref_latents.to(dtype))
-        img_ind = self.embed_image_indicator((indicator == OUTPUT_IMAGE_INDICATOR).long())
-        ref_ind = self.reference_latent_indicator((indicator == INPUT_IMAGE_LATENT_INDICATOR).long())
-        h = x_h + llm_h + ref_h + img_ind + ref_ind
-        c = self.t_embedder(t.to(dtype=torch.float32, device=h.device))
+        is_img = indicator == OUTPUT_IMAGE_INDICATOR
+        is_ref = indicator == INPUT_IMAGE_LATENT_INDICATOR
+        is_llm = indicator == LLM_TOKEN_INDICATOR
+
+        h = torch.zeros(
+            (x.shape[0], x.shape[1], self.config.emb_dim),
+            device=x.device,
+            dtype=dtype,
+        )
+        if bool(is_llm.any()):
+            h = torch.where(
+                is_llm.unsqueeze(-1),
+                self.llm_cond_proj(self.llm_cond_norm(llm_features.to(dtype))),
+                h,
+            )
+        if bool(is_ref.any()):
+            h = torch.where(
+                is_ref.unsqueeze(-1),
+                self.ref_latent_proj(ref_latents.to(dtype)),
+                h,
+            )
+        if bool(is_img.any()):
+            h = torch.where(
+                is_img.unsqueeze(-1),
+                self.input_proj(x.to(dtype)),
+                h,
+            )
+
+        img_ind = self.embed_image_indicator(is_img.long())
+        ref_ind = self.reference_latent_indicator(is_ref.long())
+        h = h + img_ind + ref_ind
+
+        adaln_input = self._embed_timestep(t.to(dtype=torch.float32, device=h.device))
         cos, sin = self.rotary_emb(position_ids)
         attn_mask = self._build_attn_mask(segment_ids)
-        h = self._run_blocks(h, c, cos, sin, attn_mask)
-        return self.final_layer(h, c)
+        h = self._run_blocks(h, adaln_input, cos, sin, attn_mask)
+        return self.final_layer(h, adaln_input)
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> None:
         device = self.input_proj.weight.device
         dtype = self.input_proj.weight.dtype
-        if int8_turbo:
+        if int8_turbo and not self._prequantized_int8:
             from ..int8 import device_supports_int8, quantize_blocks_to_int8_convrot
 
             if device_supports_int8(device, dtype):
                 quantize_blocks_to_int8_convrot(self.layers)
+        if int8_turbo or self._checkpoint_int8_attention:
+            from ..int8 import device_supports_int8_attention
+
+            use_int8_attn = device_supports_int8_attention(device, dtype)
+            for layer in self.layers:
+                layer.attention._use_int8_attention = use_int8_attn
         if not self._compiled_blocks and device.type == "cuda":
             accel.compile_repeated_blocks(self.layers)
             self._compiled_blocks = True
@@ -583,24 +652,47 @@ def detect_ideogram46_config(
     head_dim = int(state_dict["layers.0.attention.norm_q.weight"].shape[0])
     num_heads = emb_dim // head_dim
     intermediate_size = int(state_dict["layers.0.feed_forward.w1.weight"].shape[0])
-    adanln_dim = int(state_dict["layers.0.adanln_down.weight"].shape[0])
+    adaln_dim = int(state_dict["adaln_proj.weight"].shape[0])
     rope_theta = float(cfg.get("rope_theta", 5_000_000.0))
     raw_section = cfg.get("mrope_section", (24, 20, 20))
     mrope_section = (int(raw_section[0]), int(raw_section[1]), int(raw_section[2]))
     norm_eps = float(cfg.get("norm_eps", 1e-5))
+    llm_norm_eps = float(cfg.get("llm_norm_eps", 1e-6))
     return Ideogram46Config(
         emb_dim=emb_dim,
         num_layers=num_layers,
         num_heads=num_heads,
         intermediate_size=intermediate_size,
-        adanln_dim=adanln_dim,
+        adaln_dim=adaln_dim,
         in_channels=in_channels,
         ref_in_channels=ref_in_channels,
         llm_features_dim=llm_features_dim,
         rope_theta=rope_theta,
         mrope_section=mrope_section,
         norm_eps=norm_eps,
+        llm_norm_eps=llm_norm_eps,
     )
+
+
+def checkpoint_is_quantized(path: Path | str) -> bool:
+    """Return True when the first shard contains quantized (INT8/FP8) DiT weights."""
+    try:
+        shards = resolve_dit_files(Path(path))
+    except FileNotFoundError:
+        return False
+    if not shards:
+        return False
+    try:
+        with safe_open(shards[0], framework="pt", device="cpu") as handle:
+            for key in handle.keys():
+                if key.endswith(".comfy_quant"):
+                    return True
+                sl = handle.get_slice(key)
+                if sl.get_dtype() in {"I8", "F8_E4M3", "F8_E5M2"}:
+                    return True
+    except OSError:
+        return False
+    return False
 
 
 def load_ideogram46_transformer(
@@ -609,9 +701,16 @@ def load_ideogram46_transformer(
     device: str | torch.device = "cpu",
     dtype: torch.dtype = torch.bfloat16,
     int8_turbo: bool = False,
+    int8_backend: str = "auto",
+    fp8_backend: str = "auto",
 ) -> Ideogram46Transformer:
-    """Load an Ideogram 4.6 DiT from a single ``.safetensors`` file or sharded directory."""
+    """Load an Ideogram 4.6 DiT from a single ``.safetensors`` file or sharded directory.
+
+    Supports BF16, pre-quantized INT8 ConvRot (``.comfy_quant`` + ``.weight_scale``),
+    weight-only FP8, and diffusers split-QKV checkpoints.
+    """
     p = Path(path)
+    target_device = torch.device(device)
     config_json: dict[str, Any] | None = None
     if p.is_dir():
         cfg_file = resolve_dit_dir(p) / "config.json"
@@ -622,41 +721,135 @@ def load_ideogram46_transformer(
                 config_json = None
 
     raw_sd: dict[str, torch.Tensor] = {}
-    for shard in resolve_dit_files(p):
+    checkpoint_int8_attention = False
+    shards = resolve_dit_files(p)
+    for shard in shards:
         with safe_open(shard, framework="pt", device="cpu") as handle:
             for key in handle.keys():
-                raw_sd[key] = handle.get_tensor(key)
+                stripped = _strip_prefix(key)
+                if stripped.endswith(".comfy_attention.config"):
+                    raw_cfg = handle.get_tensor(key)
+                    try:
+                        cfg_text = bytes(raw_cfg.tolist()).decode("utf-8")
+                        if "int8" in cfg_text:
+                            checkpoint_int8_attention = True
+                    except (ValueError, UnicodeDecodeError):
+                        pass
+                    continue
+                raw_sd[stripped] = handle.get_tensor(key)
 
     sd = fuse_diffusers_attention_keys(raw_sd)
     del raw_sd
 
-    # Dequantize weight-only FP8 tensors if a single-file FP8 checkpoint is loaded.
-    scale_keys = [k for k in sd if k.endswith(".weight_scale")]
-    for sk in scale_keys:
-        wk = sk[: -len("_scale")]
-        if wk in sd:
-            sd[wk] = (sd[wk].float() * sd[sk].float()).to(dtype)
-        del sd[sk]
-    for k, v in list(sd.items()):
-        if v.is_floating_point() and v.dtype != dtype:
-            sd[k] = v.to(dtype)
+    metadata_path = shards[0] if len(shards) == 1 else None
+    state_with_meta = (
+        attach_checkpoint_metadata(str(metadata_path), sd)
+        if metadata_path is not None
+        else sd
+    )
+    checkpoint = parse_quantized_checkpoint(state_with_meta, label="Ideogram 4.6")
+    del state_with_meta
 
-    config = detect_ideogram46_config(sd, config_json)
+    int8_specs = checkpoint.int8_specs
+    fp8_scales = checkpoint.fp8_scales
+    uses_int8 = bool(int8_specs)
+    uses_fp8 = checkpoint.kind == "fp8"
+
+    selected_int8_backend: str | None = None
+    if uses_int8:
+        from ..int8 import resolve_int8_backend
+
+        selected_int8_backend = resolve_int8_backend(int8_backend, target_device, dtype)
+
+    selected_fp8_backend = "convert"
+    if uses_fp8:
+        from .. import loaders
+
+        selected_fp8_backend = loaders._resolve_weight_only_fp8_backend(
+            fp8_backend,
+            target_device,
+            dtype,
+            checkpoint.converted_nbytes(dtype),
+        )
+
+    prepared: dict[str, torch.Tensor] = {}
+    if uses_int8:
+        from ..int8 import dequantize_int8_convrot
+
+        for key, value in checkpoint.state.items():
+            if key in int8_specs and selected_int8_backend == "convert":
+                prepared[key] = dequantize_int8_convrot(
+                    value, int8_specs[key], dtype, target_device,
+                )
+            elif key in int8_specs:
+                prepared[key] = value.to(target_device)
+            elif value.is_floating_point():
+                prepared[key] = value.to(device=target_device, dtype=dtype)
+            else:
+                prepared[key] = value.to(device=target_device)
+    elif uses_fp8:
+        from ..marlin import dequantize_fp8_weight
+
+        for key, value in checkpoint.state.items():
+            if value.dtype in FLOAT8_DTYPES and selected_fp8_backend in {"native", "marlin"}:
+                prepared[key] = value.to(target_device)
+            elif value.dtype in FLOAT8_DTYPES:
+                prepared[key] = dequantize_fp8_weight(
+                    value, fp8_scales.get(key), dtype,
+                ).to(target_device)
+            elif value.is_floating_point():
+                prepared[key] = value.to(device=target_device, dtype=dtype)
+            else:
+                prepared[key] = value.to(device=target_device)
+    else:
+        for key, value in checkpoint.state.items():
+            if value.is_floating_point() and value.dtype != dtype:
+                prepared[key] = value.to(device=target_device, dtype=dtype)
+            else:
+                prepared[key] = value.to(device=target_device)
+    del checkpoint
+
+    config = detect_ideogram46_config(prepared, config_json)
     with torch.device("meta"):
         model = Ideogram46Transformer(config)
-    missing, unexpected = model.load_state_dict(sd, strict=False, assign=True)
+    missing, unexpected = model.load_state_dict(prepared, strict=False, assign=True)
     if missing or unexpected:
         raise RuntimeError(
             f"Ideogram 4.6 checkpoint mismatch (missing={missing[:5]}, unexpected={unexpected[:5]})"
         )
-    del sd
+    del prepared
+
+    if uses_int8 and selected_int8_backend == "kernel":
+        from ..int8 import convert_int8_linears
+
+        converted = convert_int8_linears(model, int8_specs, dtype)
+        if not converted:
+            raise RuntimeError(
+                "INT8 ConvRot selected but no compatible Ideogram 4.6 linear layers were found"
+            )
+        model._prequantized_int8 = True
+    elif uses_fp8 and selected_fp8_backend in {"native", "marlin"}:
+        if selected_fp8_backend == "native":
+            from ..native_fp8 import convert_native_fp8_linears
+
+            convert_native_fp8_linears(model, dtype, fp8_scales)
+        else:
+            from ..marlin import convert_fp8_linears
+
+            convert_fp8_linears(model, dtype, fp8_scales)
+
+    model._checkpoint_int8_attention = checkpoint_int8_attention
+
     # Materialize non-persistent float32 inv_freq buffer on the target device.
     inv_freq = 1.0 / (
         config.rope_theta
-        ** (torch.arange(0, config.head_dim, 2, dtype=torch.float32) / config.head_dim)
+        ** (
+            torch.arange(0, config.head_dim, 2, dtype=torch.float32, device=target_device)
+            / config.head_dim
+        )
     )
     model.rotary_emb.register_buffer("inv_freq", inv_freq, persistent=False)
-    model = model.to(device=device, dtype=dtype).eval()
+    model = model.eval()
     model.optimize_for_inference(int8_turbo=int8_turbo)
     return model
 
@@ -854,7 +1047,9 @@ def compute_schedule_steps(
     schedule = get_schedule_for_resolution(height, width, mu=mu, std=std, alpha=alpha)
     u = np.linspace(0.0, 1.0, num_steps + 1, dtype=np.float64)
     ts = [float(v) for v in schedule(u)]
-    # In Ideogram 4.6: u=1 -> t≈0 (noise), u=0 -> t≈1 (clean).
+    # LogSNR clamp leaves ~6e-4 residual noise at u=0; force full denoise on the final step.
+    ts[0] = 1.0
+    # In Ideogram 4.6: u=1 -> t≈0 (noise), u=0 -> t=1 (clean).
     # Full loop runs i = num_steps - 1 down to 0: t_curr = ts[i + 1], t_next = ts[i].
     if denoise >= 1.0:
         start_idx = num_steps
@@ -872,44 +1067,60 @@ def diff_snapback(
     source_bhwc: torch.Tensor,
     edited_bhwc: torch.Tensor,
     *,
-    threshold: float = 3.0,
-    gaussian_blur_sigma: float = 10.0,
-    dilation_kernel_size: int = 11,
-    dilation_iterations: int = 3,
-    feather_kernel_size: int = 21,
+    change_threshold: float = 15.0,
+    blur: float = 8.0,
+    feather: float = 60.0,
+    shade_match: bool = True,
 ) -> torch.Tensor:
     """Blend unchanged pixels from ``source_bhwc`` back into ``edited_bhwc``.
 
-    Faithfully matches ``ideogram4/snapback.py`` (CIE LAB perceptual delta,
-    Gaussian smoothing, binary threshold, morphological dilation, feathered
-    alpha composite). Inputs are BHWC float32 tensors in ``[0, 1]``.
+    Matches Ideogram 4.6 diff snapback: mean RGB difference on the 0-255 scale,
+    Gaussian smoothing, Euclidean distance transform + cubic smoothstep feather,
+    and optional CIE LAB shade matching across the transition ring.
+    Inputs are BHWC float32 tensors in ``[0, 1]``.
     """
     import cv2
 
     if source_bhwc.shape[1:] != edited_bhwc.shape[1:]:
         return edited_bhwc
 
-    src_u8 = (source_bhwc[0].detach().cpu().clamp(0.0, 1.0).numpy() * 255.0).round().astype(np.uint8)
-    src_lab = cv2.cvtColor(src_u8, cv2.COLOR_RGB2LAB).astype(np.float32)
-    src_f = src_u8.astype(np.float32)
-
-    kernel_dilate = cv2.getStructuringElement(
-        cv2.MORPH_ELLIPSE, (dilation_kernel_size, dilation_kernel_size),
-    )
-    feather_k = feather_kernel_size if feather_kernel_size % 2 == 1 else feather_kernel_size + 1
+    ref_np = source_bhwc[0].detach().cpu().float().clamp(0.0, 1.0).numpy()
+    ref_lab = cv2.cvtColor(ref_np, cv2.COLOR_RGB2LAB) if shade_match else None
 
     out_frames: list[torch.Tensor] = []
     for idx in range(edited_bhwc.shape[0]):
-        ed_u8 = (edited_bhwc[idx].detach().cpu().clamp(0.0, 1.0).numpy() * 255.0).round().astype(np.uint8)
-        ed_lab = cv2.cvtColor(ed_u8, cv2.COLOR_RGB2LAB).astype(np.float32)
-        diff = np.linalg.norm(ed_lab - src_lab, axis=-1)
-        if gaussian_blur_sigma > 0:
-            diff = cv2.GaussianBlur(diff, (0, 0), gaussian_blur_sigma)
-        mask = (diff > threshold).astype(np.uint8) * 255
-        if dilation_iterations > 0:
-            mask = cv2.dilate(mask, kernel_dilate, iterations=dilation_iterations)
-        alpha = cv2.GaussianBlur(mask.astype(np.float32) / 255.0, (feather_k, feather_k), 0)
-        alpha = np.clip(alpha, 0.0, 1.0)[..., None]
-        blended = (ed_u8.astype(np.float32) * alpha + src_f * (1.0 - alpha)) / 255.0
+        ed_np = edited_bhwc[idx].detach().cpu().float().clamp(0.0, 1.0).numpy()
+        diff = np.abs(ed_np - ref_np).mean(axis=-1) * 255.0
+        if blur > 0:
+            k = int(round(blur * 8 + 1)) | 1
+            diff = cv2.GaussianBlur(
+                diff.astype(np.float32),
+                (k, k),
+                sigmaX=blur,
+                sigmaY=blur,
+                borderType=cv2.BORDER_REFLECT,
+            )
+        core = diff >= change_threshold
+        if not np.any(core):
+            out_frames.append(torch.from_numpy(ref_np.copy()))
+            continue
+        dist = distance_transform_edt(~core).astype(np.float32)
+        if feather > 0:
+            alpha = np.clip(1.0 - dist / float(feather), 0.0, 1.0)
+            alpha = alpha * alpha * (3.0 - 2.0 * alpha)
+        else:
+            alpha = core.astype(np.float32)
+        frame = ed_np
+        if shade_match and ref_lab is not None:
+            ring = (dist > 0.0) & (dist <= max(round(feather), 1))
+            if int(ring.sum()) > 50:
+                ed_lab = cv2.cvtColor(ed_np, cv2.COLOR_RGB2LAB)
+                shift = (ref_lab - ed_lab)[ring].mean(axis=0)
+                frame = np.clip(
+                    cv2.cvtColor(ed_lab + shift[None, None, :], cv2.COLOR_LAB2RGB),
+                    0.0,
+                    1.0,
+                )
+        blended = ref_np * (1.0 - alpha[..., None]) + frame * alpha[..., None]
         out_frames.append(torch.from_numpy(blended.astype(np.float32)))
     return torch.stack(out_frames, dim=0).to(device=edited_bhwc.device, dtype=edited_bhwc.dtype)

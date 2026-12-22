@@ -38,6 +38,7 @@ from imago.models.ideogram46 import (
     Ideogram46Config,
     Ideogram46Transformer,
     build_sequence_positions,
+    checkpoint_is_quantized,
     compute_schedule_steps,
     diff_snapback,
     fuse_diffusers_attention_keys,
@@ -61,7 +62,7 @@ def _tiny_config() -> Ideogram46Config:
         num_layers=2,
         num_heads=2,
         intermediate_size=128,
-        adanln_dim=16,
+        adaln_dim=16,
         in_channels=128,
         ref_in_channels=512,
         llm_features_dim=52,
@@ -69,6 +70,56 @@ def _tiny_config() -> Ideogram46Config:
         mrope_section=(6, 5, 5),
         norm_eps=1e-5,
     )
+
+
+def test_full_config_matches_exact_461_tensor_checkpoint_layout():
+    with torch.device("meta"):
+        model = Ideogram46Transformer(Ideogram46Config())
+    sd = model.state_dict()
+    assert len(sd) == 461
+
+    expected_top_level = {
+        "adaln_proj.weight": (512, 4608),
+        "adaln_proj.bias": (512,),
+        "embed_image_indicator.weight": (2, 4608),
+        "reference_latent_indicator.weight": (2, 4608),
+        "input_proj.weight": (4608, 128),
+        "input_proj.bias": (4608,),
+        "ref_latent_proj.weight": (4608, 512),
+        "ref_latent_proj.bias": (4608,),
+        "llm_cond_norm.weight": (53248,),
+        "llm_cond_proj.weight": (4608, 53248),
+        "llm_cond_proj.bias": (4608,),
+        "t_embedding.mlp_in.weight": (4608, 4608),
+        "t_embedding.mlp_in.bias": (4608,),
+        "t_embedding.mlp_out.weight": (4608, 4608),
+        "t_embedding.mlp_out.bias": (4608,),
+        "final_layer.adaln_modulation.weight": (4608, 512),
+        "final_layer.adaln_modulation.bias": (4608,),
+        "final_layer.linear.weight": (128, 4608),
+        "final_layer.linear.bias": (128,),
+    }
+    for key, shape in expected_top_level.items():
+        assert tuple(sd[key].shape) == shape
+
+    expected_layer = {
+        "adaln_modulation.weight": (18432, 512),
+        "adaln_modulation.bias": (18432,),
+        "attention.qkv.weight": (13824, 4608),
+        "attention.o.weight": (4608, 4608),
+        "attention.norm_q.weight": (256,),
+        "attention.norm_k.weight": (256,),
+        "attention_norm1.weight": (4608,),
+        "attention_norm2.weight": (4608,),
+        "ffn_norm1.weight": (4608,),
+        "ffn_norm2.weight": (4608,),
+        "feed_forward.w1.weight": (12288, 4608),
+        "feed_forward.w2.weight": (4608, 12288),
+        "feed_forward.w3.weight": (12288, 4608),
+    }
+    for i in range(34):
+        for suffix, shape in expected_layer.items():
+            assert tuple(sd[f"layers.{i}.{suffix}"].shape) == shape
 
 
 def test_forward_step_matches_reference_forward_for_t2i_and_edit():
@@ -203,12 +254,91 @@ def test_diffusers_key_fusion_and_sharded_and_single_file_loading(tmp_path: Path
     for k in fused_sd:
         assert torch.equal(loaded_sharded.state_dict()[k], fused_sd[k])
 
-    # Also test single-file loading
-    single_file = tmp_path / "ideogram-4.6-dev__bf16.safetensors"
+    # Also test single-file BF16 loading
+    single_file = tmp_path / "ideogram_4.6_bf16.safetensors"
     save_file(fused_sd, str(single_file))
+    assert not checkpoint_is_quantized(single_file)
     loaded_single = load_ideogram46_transformer(single_file, device="cpu", dtype=torch.float32)
     assert loaded_single.config.emb_dim == cfg.emb_dim
     assert loaded_single.config.num_layers == cfg.num_layers
+
+
+def test_prequantized_int8_convrot_checkpoint_loading(tmp_path: Path):
+    from imago.int8 import regular_hadamard
+
+    torch.manual_seed(7)
+    cfg = _tiny_config()
+    model = Ideogram46Transformer(cfg).eval()
+    ref_sd = {k: v.detach().clone().to(torch.float32) for k, v in model.state_dict().items()}
+
+    groupsize = 16
+    hadamard = regular_hadamard(groupsize, device=torch.device("cpu"), dtype=torch.float32)
+    quant_meta = torch.tensor(
+        list(
+            json.dumps({
+                "format": "int8_tensorwise",
+                "convrot": True,
+                "convrot_groupsize": groupsize,
+            }).encode("utf-8")
+        ),
+        dtype=torch.uint8,
+    )
+    attn_meta = torch.tensor(
+        list(json.dumps([{"attention": "comfy_kitchen_int8"}]).encode("utf-8")),
+        dtype=torch.uint8,
+    )
+
+    quant_sd: dict[str, torch.Tensor] = {}
+    quantized_bases = {
+        f"layers.{i}.{suffix}"
+        for i in range(cfg.num_layers)
+        for suffix in (
+            "adaln_modulation",
+            "attention.qkv",
+            "attention.o",
+            "feed_forward.w1",
+            "feed_forward.w2",
+            "feed_forward.w3",
+        )
+    }
+    for k, v in ref_sd.items():
+        if k.endswith(".weight") and k[: -len(".weight")] in quantized_bases:
+            base = k[: -len(".weight")]
+            rotated = (v.float().reshape(-1, groupsize) @ hadamard).reshape_as(v)
+            scale = (rotated.abs().amax(dim=-1, keepdim=True) / 127.0).clamp_min(1e-8)
+            q_weight = torch.clamp(torch.round(rotated / scale), -127, 127).to(torch.int8)
+            quant_sd[f"{base}.weight"] = q_weight
+            quant_sd[f"{base}.weight_scale"] = scale.to(torch.float32)
+            quant_sd[f"{base}.comfy_quant"] = quant_meta.clone()
+        else:
+            quant_sd[k] = v
+    for i in range(cfg.num_layers):
+        quant_sd[f"layers.{i}.attention.comfy_attention.config"] = attn_meta.clone()
+
+    ckpt = tmp_path / "ideogram_4.6_int8_convrot.safetensors"
+    save_file(quant_sd, str(ckpt))
+    assert checkpoint_is_quantized(ckpt)
+
+    loaded = load_ideogram46_transformer(
+        ckpt, device="cpu", dtype=torch.float32, int8_backend="convert",
+    )
+    assert loaded.config.emb_dim == cfg.emb_dim
+    assert loaded._checkpoint_int8_attention is True
+    for base in quantized_bases:
+        assert torch.allclose(
+            loaded.state_dict()[f"{base}.weight"], ref_sd[f"{base}.weight"], atol=0.05, rtol=0.05,
+        )
+
+    llm_txt = torch.randn(1, 4, cfg.llm_features_dim)
+    x_img = torch.randn(1, 4, cfg.in_channels)
+    t = torch.tensor([0.5], dtype=torch.float32)
+    pos = build_sequence_positions(4, [], 2, 2)
+    with torch.no_grad():
+        llm_emb, _ = loaded.project_conditioning(llm_txt, None)
+        cos, sin = loaded.rotary_emb(pos)
+        out = loaded.forward_step(x_img, llm_emb, None, t, cos, sin)
+    assert out.shape == (1, 4, cfg.in_channels)
+    assert torch.isfinite(out).all()
 
 
 def test_latent_norm_roundtrip_and_reference_packing():
@@ -233,7 +363,7 @@ def test_logit_normal_schedule_and_denoise_slice():
     assert t_start_full < 0.01
     for t_curr, t_next in pairs_512:
         assert t_next > t_curr
-    assert pairs_512[-1][1] > 0.99
+    assert pairs_512[-1][1] == pytest.approx(1.0)
 
     # Higher resolution shifts schedule toward higher noise (smaller t at midpoint)
     pairs_1024, _ = compute_schedule_steps(1024, 1024, 12)
@@ -335,22 +465,23 @@ def test_bundle_discovery_for_sharded_dir_and_single_file(tmp_path: Path):
         encoding="utf-8",
     )
 
-    # 2. Single-file safetensors checkpoint
-    single = tmp_path / "diffusion_models" / "ideogram46" / "ideogram-4.6-dev__bf16.safetensors"
-    save_file(
-        {
-            "input_proj.weight": torch.zeros(4, 4),
-            "ref_latent_proj.weight": torch.zeros(4, 4),
-            "llm_cond_proj.weight": torch.zeros(4, 4),
-            "embed_image_indicator.weight": torch.zeros(2, 4),
-            "reference_latent_indicator.weight": torch.zeros(2, 4),
-        },
-        str(single),
-    )
+    # 2. Single-file safetensors checkpoints (BF16 and INT8 ConvRot names)
+    for fname in ("ideogram_4.6_bf16.safetensors", "ideogram_4.6_int8_convrot.safetensors"):
+        single = tmp_path / "diffusion_models" / "ideogram46" / fname
+        save_file(
+            {
+                "input_proj.weight": torch.zeros(4, 4),
+                "ref_latent_proj.weight": torch.zeros(4, 4),
+                "llm_cond_proj.weight": torch.zeros(4, 4),
+                "embed_image_indicator.weight": torch.zeros(2, 4),
+                "reference_latent_indicator.weight": torch.zeros(2, 4),
+            },
+            str(single),
+        )
 
     cfg = workflow.WorkflowConfig(
         model_root=str(tmp_path),
-        dit_model_name="ideogram46/ideogram-4.6-dev",
+        dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         loras=[],
         steps=12,
         cfg=1.0,
@@ -359,20 +490,56 @@ def test_bundle_discovery_for_sharded_dir_and_single_file(tmp_path: Path):
     )
 
     assert bundles.checkpoint_family(str(tmp_path), "ideogram46/ideogram-4.6-dev") == "ideogram46"
-    assert bundles.checkpoint_family(str(tmp_path), "ideogram46/ideogram-4.6-dev__bf16.safetensors") == "ideogram46"
+    assert bundles.checkpoint_family(str(tmp_path), "ideogram46/ideogram_4.6_bf16.safetensors") == "ideogram46"
+    assert bundles.checkpoint_family(str(tmp_path), "ideogram46/ideogram_4.6_int8_convrot.safetensors") == "ideogram46"
     assert bundles.backend_for_model(str(tmp_path), "ideogram46/ideogram-4.6-dev") == "ideogram46"
-    assert bundles.backend_for_model(str(tmp_path), "ideogram46/ideogram-4.6-dev__bf16.safetensors") == "ideogram46"
+    assert bundles.backend_for_model(str(tmp_path), "ideogram46/ideogram_4.6_bf16.safetensors") == "ideogram46"
+    assert bundles.backend_for_model(str(tmp_path), "ideogram46/ideogram_4.6_int8_convrot.safetensors") == "ideogram46"
 
     found = bundles.installed_bundles(cfg, "ideogram46")
     found_models = [b.model for b in found]
     assert "ideogram46/ideogram-4.6-dev" in found_models
-    assert "ideogram46/ideogram-4.6-dev__bf16.safetensors" in found_models
+    assert "ideogram46/ideogram_4.6_bf16.safetensors" in found_models
+    assert "ideogram46/ideogram_4.6_int8_convrot.safetensors" in found_models
 
     for model_name in found_models:
         resolved = bundles.bundle_for_model(cfg, model_name, "ideogram46")
         assert resolved.missing(str(tmp_path)) == ()
         assert resolved.component("text_encoder").name == DEFAULT_IDEOGRAM46_TEXT_ENCODER
         assert resolved.component("vae").name == DEFAULT_IDEOGRAM46_VAE
+
+
+def test_bundle_discovery_accepts_upstream_shared_pool_filenames(tmp_path: Path):
+    (tmp_path / "text_encoders").mkdir(parents=True)
+    (tmp_path / "text_encoders" / "qwen3vl_8b_int8_convrot.safetensors").write_bytes(b"te")
+    (tmp_path / "vae").mkdir(parents=True)
+    (tmp_path / "vae" / "flux2-vae.safetensors").write_bytes(b"vae")
+    dit = tmp_path / "diffusion_models" / "ideogram46" / "ideogram_4.6_int8_convrot.safetensors"
+    dit.parent.mkdir(parents=True)
+    save_file(
+        {
+            "input_proj.weight": torch.zeros(4, 4),
+            "ref_latent_proj.weight": torch.zeros(4, 4),
+            "llm_cond_proj.weight": torch.zeros(4, 4),
+            "embed_image_indicator.weight": torch.zeros(2, 4),
+            "reference_latent_indicator.weight": torch.zeros(2, 4),
+        },
+        str(dit),
+    )
+
+    cfg = workflow.WorkflowConfig(
+        model_root=str(tmp_path),
+        dit_model_name="ideogram46/ideogram_4.6_int8_convrot.safetensors",
+        loras=[],
+        steps=12,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="logit_normal",
+    )
+    resolved = bundles.bundle_for_model(cfg, "ideogram46/ideogram_4.6_int8_convrot.safetensors", "ideogram46")
+    assert resolved.missing(str(tmp_path)) == ()
+    assert resolved.component("text_encoder").name == "qwen3vl_8b_int8_convrot.safetensors"
+    assert resolved.component("vae").name == "flux2-vae.safetensors"
 
     # Validation & execution planning succeed cleanly for T2I, Edit, and Refine
     validation.validate_settings(cfg)
@@ -382,7 +549,7 @@ def test_bundle_discovery_for_sharded_dir_and_single_file(tmp_path: Path):
 
     edit_cfg = workflow.WorkflowConfig(
         model_root=str(tmp_path),
-        dit_model_name="ideogram46/ideogram-4.6-dev",
+        dit_model_name="ideogram46/ideogram_4.6_int8_convrot.safetensors",
         loras=[],
         steps=12,
         cfg=1.0,
@@ -398,7 +565,7 @@ def test_bundle_discovery_for_sharded_dir_and_single_file(tmp_path: Path):
 
     refine_cfg = workflow.WorkflowConfig(
         model_root=str(tmp_path),
-        dit_model_name="ideogram46/ideogram-4.6-dev",
+        dit_model_name="ideogram46/ideogram_4.6_int8_convrot.safetensors",
         loras=[],
         steps=12,
         cfg=1.0,

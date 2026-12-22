@@ -301,7 +301,7 @@ IDEOGRAM46_DESCRIPTOR = BackendDescriptor(
     license=LicensePolicy(
         license_id="ideogram-4-6-non-commercial",
         commercial_use=True,
-        url="https://huggingface.co/ideogram-ai/Ideogram-4.6-dev",
+        url="https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
         terms=(
             "Non-commercial use and commercial use under USD 1M trailing annual "
             "revenue; higher revenue requires an Ideogram commercial license."
