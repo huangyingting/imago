@@ -22,6 +22,7 @@ from imago.backends.qwen_image import QwenImageRuntime
 from imago.backends.registry import get_backend, registered_backends
 from imago.backends.z_image import ZImageModels, ZImageRuntime
 from imago.components import ComponentRuntime
+from imago.limits import MAX_SAMPLING_STEPS
 from imago.sampling import SAMPLERS, SCHEDULERS
 from imago.models.text_encoder import Qwen3VLTextEncoder
 from model_fixtures import TEST_RENDER_COMPILER
@@ -44,6 +45,12 @@ def test_registered_backend_satisfies_uniform_protocols(backend_id: str):
     assert callable(backend.descriptor.compiler())
     assert not hasattr(backend, "capabilities")
     assert not hasattr(backend, "compile_render")
+
+
+@pytest.mark.parametrize("backend_id", registered_backends())
+def test_composer_step_range_fits_job_validation(backend_id: str):
+    composer = get_backend(backend_id).descriptor.composer
+    assert 1 <= composer.steps_min <= composer.steps_max <= MAX_SAMPLING_STEPS
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())

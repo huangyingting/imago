@@ -19,6 +19,7 @@ import torch
 from torch import Tensor
 from PIL import Image, ImageOps
 
+from .limits import MAX_PROMPT_LENGTH
 from .lru import LruCache, tensor_version
 from . import (
     accel,
@@ -78,7 +79,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: Prompt used when no direct prompt or batch source is given.
-MAX_PROMPT_LENGTH = 32_768
 DEFAULT_PROMPT = (
     "A moody cinematic portrait of a red fox in a misty pine forest at dawn, "
     "volumetric god rays, shallow depth of field, 85mm lens, rich film grain"

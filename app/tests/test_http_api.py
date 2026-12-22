@@ -26,6 +26,8 @@ from PIL.PngImagePlugin import PngInfo
 from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
+from imago.limits import MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
+
 from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
 from imago import depth_estimation, http_api, jobs as jobs_module, metadata
@@ -3712,9 +3714,9 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     assert "types" not in options["structure_control"]
     from imago import prompt_styles, visual_relay
     assert options["limits"] == {
-        "max_prompt_length": jobs_module.MAX_PROMPT_CHARS,
+        "max_prompt_length": MAX_PROMPT_LENGTH,
         "max_prompt_prefix_length": prompt_styles.MAX_PROMPT_PREFIX_LENGTH,
-        "max_steps": jobs_module.MAX_JOB_STEPS,
+        "max_steps": MAX_SAMPLING_STEPS,
         "max_loras": jobs_module.MAX_JOB_LORAS,
         "max_lora_strength": jobs_module.MAX_JOB_LORA_STRENGTH,
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,

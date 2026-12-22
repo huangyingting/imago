@@ -26,6 +26,7 @@ from . import (
     visual_relay,
 )
 from .int8 import INT8_BACKENDS
+from .limits import MAX_PROMPT_LENGTH
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .backends.registry import descriptor_for
@@ -227,10 +228,10 @@ def _validate_lora_entries(cfg: WorkflowConfig) -> None:
                     f"LoRA trigger bucket {index} trigger {trigger_index} "
                     "must be trimmed"
                 )
-            if len(trigger) > 32_768:
+            if len(trigger) > MAX_PROMPT_LENGTH:
                 raise ValueError(
                     f"LoRA trigger bucket {index} trigger {trigger_index} "
-                    "must be at most 32768 characters"
+                    f"must be at most {MAX_PROMPT_LENGTH} characters"
                 )
             if trigger in seen_triggers:
                 raise ValueError(

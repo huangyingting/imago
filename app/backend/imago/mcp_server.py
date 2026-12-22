@@ -27,6 +27,8 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
+from .limits import MAX_PROMPT_LENGTH
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_REQUEST_TIMEOUT = 15.0
@@ -615,7 +617,7 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
             str,
             Field(
                 min_length=1,
-                max_length=32_768,
+                max_length=MAX_PROMPT_LENGTH,
                 description="Positive generation prompt.",
             ),
         ],

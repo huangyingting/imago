@@ -79,6 +79,7 @@ from .state import atomic_write_text
 from .validation import (
     DeviceConfigurationError, preflight, prepare_writable_directory, validate_settings,
 )
+from .limits import MAX_PROMPT_LENGTH
 from .workflow import (
     LoraTriggerBucket,
     OutputWriter,
@@ -477,10 +478,10 @@ def _parse_lora_config(
                     "non-empty string"
                 )
             trigger = raw_trigger.strip()
-            if len(trigger) > jobs.MAX_PROMPT_CHARS:
+            if len(trigger) > MAX_PROMPT_LENGTH:
                 raise SystemExit(
                     f"loras[{index}].triggers[{trigger_index}]: must be at "
-                    f"most {jobs.MAX_PROMPT_CHARS} characters"
+                    f"most {MAX_PROMPT_LENGTH} characters"
                 )
             if trigger in seen:
                 raise SystemExit(

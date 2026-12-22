@@ -30,8 +30,8 @@ from .evaluations import (
     select_scenarios,
     stable_seed,
 )
+from .limits import MAX_PROMPT_LENGTH
 from .jobs import (
-    MAX_PROMPT_CHARS,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     InvalidJobRequest,
     JobParameters,
@@ -746,9 +746,9 @@ def _prompt_with_required_concepts(
 
 def _prepend_triggers(prompt: str, triggers: list[str]) -> str:
     resolved = ", ".join([*triggers, prompt])
-    if len(resolved) > MAX_PROMPT_CHARS:
+    if len(resolved) > MAX_PROMPT_LENGTH:
         raise InvalidComparisonRequest(
-            f"effective prompt must be at most {MAX_PROMPT_CHARS} characters"
+            f"effective prompt must be at most {MAX_PROMPT_LENGTH} characters"
         )
     return resolved
 
@@ -1523,7 +1523,7 @@ def _sweep_prompt(
         sweep_scenario = scenario
     else:
         prompt_payload = _custom_prompt_json(
-            _text(raw_prompt, "prompt", MAX_PROMPT_CHARS)
+            _text(raw_prompt, "prompt", MAX_PROMPT_LENGTH)
         )
     return prompt_payload, scenario_ids, sweep_scenario
 
