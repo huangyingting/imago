@@ -50,6 +50,7 @@ export {
   type PendingGenerationRemix,
 } from "./form";
 export {
+  compatibleVisualRelayMode,
   generationRemixFromMetadata,
   jobResubmission,
   generationRemixFromJob,

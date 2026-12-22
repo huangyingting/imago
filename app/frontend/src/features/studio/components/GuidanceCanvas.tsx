@@ -457,7 +457,7 @@ export function GuidanceCanvas({
                 <Select
                   id="visual-relay-mode"
                   compact
-                  value={relayMode === "off" ? (relayModes[0]?.id ?? "fast") : relayMode}
+                  value={relayMode === "off" ? relayModes[0].id : relayMode}
                   onChange={(value) => onRelayModeChange(value as Exclude<VisualRelayMode, "off">)}
                   options={relayModes.map((item) => ({
                     value: item.id,
