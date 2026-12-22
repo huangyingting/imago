@@ -112,7 +112,7 @@ describe("MOSS generation settings", () => {
   it("restores recorded settings verbatim from metadata and jobs", () => {
     const model = "custom_checkpoint.safetensors";
     const metadata = generationRemixFromMetadata({
-      prompt: { positive: "A geometric poster" },
+      prompt: { positive: "A geometric poster", user: "A geometric poster" },
       backend: { id: "moss_image", family: "moss_image" },
       models: { diffusion: model, decode_vae: "moss_image_flux2" },
       base: { steps: 50, cfg: 3, sampler: "euler", scheduler: "moss" },
@@ -163,7 +163,7 @@ describe("MOSS generation settings", () => {
     expect(invalid.errors).toHaveProperty("cfg");
     expect(invalid.errors).toHaveProperty("negativePrompt");
     const remix = generationRemixFromMetadata({
-      prompt: { positive: "A poster" },
+      prompt: { positive: "A poster", user: "A poster" },
       models: { diffusion: dmd.model },
       base: { steps: 8, cfg: 1, sampler: "euler", scheduler: "moss" },
     }, "dmd.png");
@@ -248,7 +248,10 @@ describe("validateGenerationForm", () => {
       prompt: { user: "a synthetic image" },
       stages: {
         model_upscale: { enabled: true, model: "upscale.pth", resolution: 3072 },
-        dlss5: { enabled: true, intensity: 0.7 },
+        dlss5: {
+          enabled: true, position: "final", intensity: 0.7, style: 0, tone: 1,
+          structure: 1, skin: -1, auto_mask: true, configured_seed: "generation",
+        },
       },
     }, "image.png");
     expect(remix?.values).toMatchObject({
@@ -1339,7 +1342,7 @@ describe("generationRemixFromMetadata", () => {
     { loras: [{ name: "grain.safetensors", strength: -0.75, triggers: [] }] },
   ])("restores an explicit LoRA stack from image metadata: $loras", ({ loras }) => {
     const remix = generationRemixFromMetadata(
-      { prompt: { positive: "A quiet street" }, models: { loras } },
+      { prompt: { positive: "A quiet street", user: "A quiet street" }, models: { loras } },
       "source.jpg",
     );
     expect(remix?.values.loras).toEqual(loras);
@@ -1360,7 +1363,7 @@ describe("generationRemixFromMetadata", () => {
     ],
   ].map((loras) => ({ loras })))("ignores an invalid metadata LoRA stack: $loras", ({ loras }) => {
     const remix = generationRemixFromMetadata(
-      { prompt: { positive: "A quiet street" }, models: { loras } },
+      { prompt: { positive: "A quiet street", user: "A quiet street" }, models: { loras } },
       "source.jpg",
     );
     expect(remix?.values.loras).toBeUndefined();
@@ -1370,7 +1373,7 @@ describe("generationRemixFromMetadata", () => {
     const remix = generationRemixFromMetadata(
       {
         prompt: {
-          positive: "  a quiet observatory at dusk  ",
+          positive: "  a quiet observatory at dusk  ", user: "  a quiet observatory at dusk  ",
           negative: "text, watermark",
         },
         models: {
@@ -1449,7 +1452,7 @@ describe("generationRemixFromMetadata", () => {
   it("omits invalid metadata values instead of creating an invalid form", () => {
     const remix = generationRemixFromMetadata(
       {
-        prompt: { positive: "safe prompt" },
+        prompt: { positive: "safe prompt", user: "safe prompt" },
         models: { diffusion: "../private/model.safetensors" },
         base: {
           width: 1025,
@@ -1492,7 +1495,7 @@ describe("generationRemixFromMetadata", () => {
     const ids = ["a".repeat(32), "b".repeat(32)];
     const remix = generationRemixFromMetadata(
       {
-        prompt: { positive: "A new composition" },
+        prompt: { positive: "A new composition", user: "A new composition" },
         base: {
           references: {
             mode: "style",

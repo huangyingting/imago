@@ -155,12 +155,7 @@ export function generationRemixFromMetadata(
   const planIntent = isRecord(executionPlan?.intent)
     ? executionPlan.intent
     : null;
-  const positive =
-    typeof prompt?.user === "string"
-      ? prompt.user.trim()
-      : typeof prompt?.positive === "string"
-        ? prompt.positive.trim()
-        : "";
+  const positive = typeof prompt?.user === "string" ? prompt.user.trim() : "";
   if (!positive || positive.length > MAX_PROMPT_LENGTH) {
     return null;
   }
@@ -212,7 +207,6 @@ export function generationRemixFromMetadata(
   if (model !== null) {
     values.model = model;
   }
-  const metadataPlan = isRecord(data.execution_plan) ? data.execution_plan : null;
   // Recorded values are restored verbatim; the composer re-applies the
   // selected model's published presets once the model list is loaded.
   const steps = compatibleInteger(base?.steps, 1, MAX_STEPS);
@@ -254,22 +248,11 @@ export function generationRemixFromMetadata(
   }
 
   const stages = isRecord(data.stages) ? data.stages : null;
-  const analysis = isRecord(data.analysis) ? data.analysis : null;
   const profile = isRecord(data.profile) ? data.profile : null;
   const visualRelay = isRecord(base?.visual_relay)
     ? base.visual_relay
     : null;
-  const visualRelayMode =
-    compatibleVisualRelayMode(visualRelay?.mode) ??
-    compatibleVisualRelayMode(profile?.visual_relay_mode) ??
-    compatibleVisualRelayMode(
-      isRecord(stages?.visual_relay) ? stages.visual_relay.mode : undefined,
-    ) ??
-    compatibleVisualRelayMode(
-      isRecord(analysis?.visual_relay)
-        ? analysis.visual_relay.mode
-        : undefined,
-    );
+  const visualRelayMode = compatibleVisualRelayMode(visualRelay?.mode);
   if (visualRelayMode !== null) {
     values.visualRelayMode = visualRelayMode;
   }
@@ -383,11 +366,7 @@ export function generationRemixFromMetadata(
       1,
       Number.MAX_SAFE_INTEGER,
     );
-    const finishPlanStages = Array.isArray(metadataPlan?.finish) ? metadataPlan.finish : [];
-    const plannedRedrawStage = finishPlanStages.find(
-      (entry): entry is Record<string, unknown> => isRecord(entry) && entry.id === "tiled-redraw",
-    );
-    const tiledRefineModel = compatibleModel(tiled.model) ?? compatibleModel(plannedRedrawStage?.model);
+    const tiledRefineModel = compatibleModel(tiled.model);
     // Manifests record Refine LoRAs as {name, strength}; an absent list means none.
     const tiledRefineLoras = Array.isArray(tiled.loras)
       ? compatibleLoras(
@@ -466,25 +445,24 @@ export function generationRemixFromMetadata(
       values.dlss5Position = dlss5.position;
     }
     values.dlss5Intensity = String(dlss5.intensity);
-    const style = compatibleInteger(dlss5.style ?? 0, 0, 2);
-    const configuredSeed = dlss5.configured_seed ?? "generation";
-    const seed = configuredSeed === "generation"
+    const style = compatibleInteger(dlss5.style, 0, 2);
+    const seed = dlss5.configured_seed === "generation"
       ? "generation"
-      : compatibleInteger(configuredSeed, 0, 4_294_967_295);
+      : compatibleInteger(dlss5.configured_seed, 0, 4_294_967_295);
     if (style !== null) values.dlss5Style = String(style);
     if (seed !== null) values.dlss5Seed = String(seed);
-    for (const [key, field, minimum, fallback] of [
-      ["tone", "dlss5Tone", 0, 1],
-      ["structure", "dlss5Structure", 0, 1],
-      ["skin", "dlss5Skin", -1, -1],
+    for (const [key, field, minimum] of [
+      ["tone", "dlss5Tone", 0],
+      ["structure", "dlss5Structure", 0],
+      ["skin", "dlss5Skin", -1],
     ] as const) {
-      const value = dlss5[key] ?? fallback;
+      const value = dlss5[key];
       if (typeof value === "number" && Number.isFinite(value) && value >= minimum && value <= 2) {
         values[field] = String(value);
       }
     }
-    if (typeof (dlss5.auto_mask ?? true) === "boolean") {
-      values.dlss5AutoMask = dlss5.auto_mask !== false;
+    if (typeof dlss5.auto_mask === "boolean") {
+      values.dlss5AutoMask = dlss5.auto_mask;
     }
   }
 
