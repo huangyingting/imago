@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 import math
 import threading
 from dataclasses import dataclass, field
@@ -273,14 +272,6 @@ class Krea2Pipeline(ComponentRuntime):
         """Move the DiT off the GPU (to host memory when it fits)."""
         self.evict("dit")
 
-    def free_text_encoder(self) -> None:
-        """Move the Qwen3-VL weights off the GPU once conditioning is computed."""
-        released = self.loaded("text_encoder") is not None
-        self.evict("text_encoder")
-        if released:
-            gc.collect()
-            torch.cuda.empty_cache()
-
     # --- conditioning and latent operations -----------------------------------
     def encode_prompt(self, prompt: str) -> Tensor:
         """Encode text; cached conditioning should be treated as read-only."""
@@ -474,7 +465,6 @@ class Krea2Pipeline(ComponentRuntime):
             sampler_name=settings.sampler,
             scheduler=settings.scheduler,
             denoise=settings.denoise,
-            force_full_denoise=False,
             disable_pbar=True,
             latent_is_empty=False,
             negative_cond=negative,
@@ -558,35 +548,11 @@ class Krea2Pipeline(ComponentRuntime):
         scheduler: str,
         steps: int,
         denoise: float,
-        start_step: int | None,
-        last_step: int | None,
-        force_full_denoise: bool,
     ) -> Tensor:
-        key = (
-            scheduler,
-            steps,
-            denoise,
-            start_step,
-            last_step,
-            force_full_denoise,
+        return self._cache("schedules").get_or_compute(
+            (scheduler, steps, denoise),
+            lambda: sampling.calculate_sigmas(self.model_sampling, scheduler, steps, denoise),
         )
-        with self._sampler_cache_lock:
-            sigmas = self._cache("schedules").get(key)
-            if sigmas is not None:
-                return sigmas
-            sigmas = sampling.calculate_sigmas(
-                self.model_sampling,
-                scheduler,
-                steps,
-                denoise,
-            )
-            sigmas = sampling.slice_sigmas(
-                sigmas,
-                start_step,
-                last_step,
-                force_full_denoise,
-            )
-            return self._cache("schedules").put(key, sigmas)
 
     def _make_denoiser(
         self,
@@ -764,28 +730,13 @@ class Krea2Pipeline(ComponentRuntime):
         sampler_name: str,
         scheduler: str,
         denoise: float,
-        start_step: int | None,
-        last_step: int | None,
-        force_full_denoise: bool,
-        add_noise: bool,
         disable_pbar: bool,
-        latent_is_empty: bool | None,
+        latent_is_empty: bool,
         runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
     ) -> Tensor:
-        full_sigmas = self._prepare_sigmas(
-            scheduler,
-            steps,
-            denoise,
-            None,
-            None,
-            False,
-        )
-        sigmas = sampling.slice_sigmas(
-            full_sigmas,
-            start_step,
-            last_step,
-            force_full_denoise,
-        )
+        full_sigmas = self._prepare_sigmas(scheduler, steps, denoise)
+        # The sampler gets its own copy of the cached schedule.
+        sigmas = full_sigmas.clone()
         if len(sigmas) <= 1:
             return latent
 
@@ -829,13 +780,8 @@ class Krea2Pipeline(ComponentRuntime):
                 (high, low)
             )
 
-        if add_noise:
-            noise = sampling.prepare_noise(latent, seed).to(self.device)
-        else:
-            noise = torch.zeros_like(latent, device=self.device)
+        noise = sampling.prepare_noise(latent, seed).to(self.device)
         latent_image = latent.to(self.device)
-        if latent_is_empty is None:
-            latent_is_empty = bool(torch.count_nonzero(latent_image) == 0)
         if not latent_is_empty:
             latent_image = vae_module.process_latent_in(latent_image)
 
@@ -887,13 +833,10 @@ class Krea2Pipeline(ComponentRuntime):
         cfg: float = 1.0,
         sampler_name: str = "euler_ancestral",
         scheduler: str = "sgm_uniform",
+        *,
+        latent_is_empty: bool,
         denoise: float = 1.0,
-        start_step: int | None = None,
-        last_step: int | None = None,
-        force_full_denoise: bool = True,
-        add_noise: bool = True,
         disable_pbar: bool = False,
-        latent_is_empty: bool | None = None,
         prompt_adherence_strength: float = 0.0,
         prompt_adherence_text_scale: float = 1.0,
         negative_cond: Tensor | None = None,
@@ -901,7 +844,8 @@ class Krea2Pipeline(ComponentRuntime):
         negative_guidance_steps: int = 5,
         runtime_adapter_windows: tuple[RuntimeAdapterWindow, ...] = (),
     ) -> Tensor:
-        """Sample a latent batch; known empty/non-empty inputs can skip a device sync."""
+        """Sample a latent batch from ``latent`` (an empty latent for a
+        render, an encoded image for a redraw)."""
         batch = latent.shape[0]
         if batch > 1:
             # One image per sampling run, seeded seed + i: each runs the same
@@ -918,8 +862,6 @@ class Krea2Pipeline(ComponentRuntime):
                     item(cond, index), latent[index : index + 1],
                     sampling.item_seed(seed, index), steps, cfg,
                     sampler_name=sampler_name, scheduler=scheduler, denoise=denoise,
-                    start_step=start_step, last_step=last_step,
-                    force_full_denoise=force_full_denoise, add_noise=add_noise,
                     disable_pbar=disable_pbar, latent_is_empty=latent_is_empty,
                     prompt_adherence_strength=prompt_adherence_strength,
                     prompt_adherence_text_scale=prompt_adherence_text_scale,
@@ -969,10 +911,6 @@ class Krea2Pipeline(ComponentRuntime):
             sampler_name,
             scheduler,
             denoise,
-            start_step,
-            last_step,
-            force_full_denoise,
-            add_noise,
             disable_pbar,
             latent_is_empty,
             runtime_adapter_windows,
@@ -1151,33 +1089,9 @@ class Krea2Pipeline(ComponentRuntime):
             sampler_name,
             scheduler,
             1.0,
-            None,
-            None,
-            True,
-            True,
             disable_pbar,
             True,
         )
-
-    @torch.no_grad()
-    def txt2img(self, cond: Tensor, width: int, height: int, seed: int, steps: int,
-                sampler_name: str = "euler_ancestral", scheduler: str = "sgm_uniform",
-                cfg: float = 1.0, prompt_adherence_strength: float = 0.0,
-                prompt_adherence_text_scale: float = 1.0) -> Tensor:
-        latent = self.empty_latent(width, height)
-        out = self.sample(
-            cond,
-            latent,
-            seed,
-            steps,
-            cfg,
-            sampler_name,
-            scheduler,
-            latent_is_empty=True,
-            prompt_adherence_strength=prompt_adherence_strength,
-            prompt_adherence_text_scale=prompt_adherence_text_scale,
-        )
-        return self.vae_decode(out)
 
     @torch.no_grad()
     def sample_style_reference(
@@ -1230,10 +1144,6 @@ class Krea2Pipeline(ComponentRuntime):
             sampler_name,
             scheduler,
             1.0,
-            None,
-            None,
-            True,
-            True,
             disable_pbar,
             True,
         )

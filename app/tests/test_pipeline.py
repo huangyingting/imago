@@ -159,10 +159,6 @@ def test_runtime_adapter_window_tracks_one_shared_sigma_schedule(monkeypatch):
         sampler_name="euler",
         scheduler="simple",
         denoise=1.0,
-        start_step=None,
-        last_step=None,
-        force_full_denoise=True,
-        add_noise=True,
         disable_pbar=True,
         latent_is_empty=True,
         runtime_adapter_windows=(
@@ -439,6 +435,7 @@ def test_sampling_prepares_static_dit_inputs_once(monkeypatch):
             steps=3,
             sampler_name="euler",
             disable_pbar=True,
+            latent_is_empty=True,
         )
 
     assert dit.prepare_context_calls == 1
@@ -463,6 +460,7 @@ def test_sampling_cache_separates_prompt_adherence_settings():
             sampler_name="euler",
             disable_pbar=True,
             prompt_adherence_strength=strength,
+            latent_is_empty=True,
         )
 
     assert dit.prepare_context_settings == [(0.0, 1.0), (0.5, 1.0)]
@@ -482,6 +480,7 @@ def test_sampling_cache_invalidates_mutated_conditioning():
         steps=1,
         sampler_name="euler",
         disable_pbar=True,
+        latent_is_empty=True,
     )
     cond.add_(1)
     pipe.sample(
@@ -491,6 +490,7 @@ def test_sampling_cache_invalidates_mutated_conditioning():
         steps=1,
         sampler_name="euler",
         disable_pbar=True,
+        latent_is_empty=True,
     )
 
     assert dit.prepare_context_calls == 2
@@ -521,6 +521,7 @@ def test_cfg_runs_positive_and_negative_denoisers(monkeypatch):
         sampler_name="euler",
         disable_pbar=True,
         negative_cond=torch.tensor(1.0),
+        latent_is_empty=True,
     )
 
     assert output.shape == latent.shape
@@ -603,6 +604,7 @@ def test_zero_negative_guidance_does_not_build_negative_denoiser(monkeypatch):
         steps=1,
         negative_cond=torch.tensor(1.0),
         negative_guidance_strength=0.0,
+        latent_is_empty=True,
     )
 
     assert built == [3.0]
@@ -939,42 +941,6 @@ def test_style_reference_sampling_cache_reuses_projected_sources(monkeypatch):
     assert projection_calls == 1
 
 
-def test_txt2img_forwards_prompt_adherence_and_decodes(monkeypatch):
-    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
-    latent = object()
-    sampled = object()
-    decoded = object()
-    calls = []
-
-    monkeypatch.setattr(pipe, "empty_latent", lambda *_args: latent)
-
-    def sample(*args, **kwargs):
-        calls.append((args, kwargs))
-        return sampled
-
-    monkeypatch.setattr(pipe, "sample", sample)
-    monkeypatch.setattr(
-        pipe,
-        "vae_decode",
-        lambda value: decoded if value is sampled else None,
-    )
-
-    result = pipe.txt2img(
-        torch.zeros(1, 3, 8),
-        32,
-        48,
-        seed=1,
-        steps=2,
-        prompt_adherence_strength=0.4,
-        prompt_adherence_text_scale=1.2,
-    )
-
-    assert result is decoded
-    assert calls[0][1]["latent_is_empty"] is True
-    assert calls[0][1]["prompt_adherence_strength"] == 0.4
-    assert calls[0][1]["prompt_adherence_text_scale"] == 1.2
-
-
 def test_suppress_vae_nyquist_grid_eliminates_2px_lattice_and_preserves_edges():
     from imago.models.vae import suppress_vae_nyquist_grid
 
@@ -1089,7 +1055,6 @@ def test_qwen_image_decode_vae_degrids_rgb_only_without_touching_alpha():
     assert (decoded[:, 4:-4, 4:-4, :3] - 0.5).abs().max().item() < 1e-6
     # Alpha channel untouched (still +/-0.015 around 0.5)
     assert (decoded[:, 4:-4, 4:-4, 3] - 0.5).abs().min().item() > 0.014
-
 
 
 def _pointwise_decode(latent):

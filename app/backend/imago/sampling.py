@@ -1064,17 +1064,3 @@ def sample(
     return model_sampling.inverse_noise_scaling(sigmas[-1].unsqueeze(0), samples)
 
 
-def slice_sigmas(sigmas: Tensor, start_step: int | None, last_step: int | None,
-                 force_full_denoise: bool = False) -> Tensor:
-    """Execute advanced sampling with optional start and final step bounds."""
-    sigmas = sigmas.clone()
-    if last_step is not None and last_step < (len(sigmas) - 1):
-        sigmas = sigmas[: last_step + 1]
-        if force_full_denoise:
-            sigmas[-1] = 0
-    if start_step is not None:
-        if start_step < (len(sigmas) - 1):
-            sigmas = sigmas[start_step:]
-        else:
-            return sigmas[:0]
-    return sigmas

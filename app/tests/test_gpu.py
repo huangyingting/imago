@@ -84,7 +84,9 @@ def test_vae_round_trip(pipeline):
 
 def test_txt2img_small(pipeline):
     cond = pipeline.encode_prompt(PROMPT)
-    image = pipeline.txt2img(cond, 256, 256, seed=7, steps=4)
+    image = pipeline.vae_decode(pipeline.sample(
+        cond, pipeline.empty_latent(256, 256), 7, 4, latent_is_empty=True,
+    ))
     assert image.shape == (1, 256, 256, 3)
     assert 0.0 <= float(image.min()) and float(image.max()) <= 1.0
     assert float(image.std()) > 0.02       # not a flat/black image
@@ -614,13 +616,9 @@ def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
     )
     try:
         conditioning = pipeline.encode_prompt(PROMPT)
-        image = pipeline.txt2img(
-            conditioning,
-            256,
-            256,
-            seed=7,
-            steps=2,
-        )
+        image = pipeline.vae_decode(pipeline.sample(
+            conditioning, pipeline.empty_latent(256, 256), 7, 2, latent_is_empty=True,
+        ))
         assert image.shape == (1, 256, 256, 3)
         assert torch.isfinite(image).all()
         assert float(image.std()) > 0.02
