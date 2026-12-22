@@ -180,10 +180,19 @@ function CompareViewComponent({
   const [samplingProfile, setSamplingProfile] =
     useState<ComparisonSamplingProfile>("canonical");
   const [overrideSampling, setOverrideSampling] = useState(false);
-  const [sampler, setSampler] = useState<Sampler>("euler");
-  const [scheduler, setScheduler] = useState<Scheduler>("beta");
+  const [sampler, setSampler] = useState<Sampler>("");
+  const [scheduler, setScheduler] = useState<Scheduler>("");
   const [size, setSize] = useState<1024 | 2048>(1024);
-  const [steps, setSteps] = useState(8);
+  const [steps, setSteps] = useState(0);
+  // Until the comparison overrides it, sampling is the base model's own
+  // published preset.
+  const baseSampling = options?.model_sampling[baseModel]?.default;
+  useEffect(() => {
+    if (!baseSampling || overrideSampling) return;
+    setSampler(baseSampling.sampler);
+    setScheduler(baseSampling.scheduler);
+    setSteps(baseSampling.steps);
+  }, [baseSampling, overrideSampling]);
   // Robustness rotates the base model's own pairs; a model without them
   // compares canonically.
   const baseRobustness = options?.model_sampling[baseModel]?.robustness;
