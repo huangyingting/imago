@@ -9,6 +9,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from .base import (
+    SamplingPreset,
     MemoryProfile,
     GUIDANCE_CFG,
     GUIDANCE_NONE,
@@ -144,6 +145,42 @@ CAPABILITIES = (
     *REFINE_CAPABILITIES,
 )
 
+#: Sampling combinations benchmarked on Krea 2 for comparisons.
+KREA2_SAMPLING_PRESETS = (
+    SamplingPreset(
+        "best-1mp", "Best at 1 MP", "1 MP 最佳",
+        "Natural skin, a solid face, stable geometry, and balanced light.",
+        "皮肤自然、面部稳定、结构可靠，光线均衡。",
+        "heunpp2", "simple", 1024,
+    ),
+    SamplingPreset(
+        "best-2mp-base", "Best 2 MP base / quality-speed balance", "2 MP 基础最佳 / 质量速度最均衡",
+        "Clean anatomy, realistic skin, coherent geometry, and controlled reflections, "
+        "with near-leading quality at substantially lower LoRA render time.",
+        "人体结构干净、皮肤真实、几何稳定、反射受控，叠加 LoRA 时兼顾高画质和速度。",
+        "euler", "beta", 2048,
+    ),
+    SamplingPreset(
+        "best-with-loras", "Best with LoRAs", "叠加 LoRA 最佳",
+        "Strong natural detail in hair, skin, hands, eyes, clothing, and hard surfaces.",
+        "头发、皮肤、手、眼睛、服装和硬质表面的细节最自然。",
+        "exp_heun_2_x0", "sgm_uniform", 2048,
+    ),
+    SamplingPreset(
+        "cleanest", "Cleanest result", "画面最干净",
+        "A polished result with very few artifacts and strong fine detail.",
+        "伪影很少，画面干净精致，同时保留良好细节。",
+        "dpmpp_sde_gpu", "simple", 2048,
+    ),
+    SamplingPreset(
+        "fastest-acceptable", "Fastest acceptable option", "最快实用组合",
+        "A softer but clean and stable result when generation time matters.",
+        "细节稍柔和，但速度优先时仍能保持干净、稳定。",
+        "er_sde", "beta", 2048,
+    ),
+)
+
+
 DESCRIPTOR = BackendDescriptor(
     backend_id="krea2",
     family="krea2",
@@ -200,6 +237,10 @@ DESCRIPTOR = BackendDescriptor(
         ),
         workflows=(STANDARD, FAST, EXPLORE),
         steps_hint="8 steps is the tuned default; fewer render sooner, more sharpen detail.",
+    ),
+    sampling_presets=KREA2_SAMPLING_PRESETS,
+    robustness_pairs=(
+        ("euler", "beta"), ("heunpp2", "simple"), ("exp_heun_2_x0", "sgm_uniform"), ("dpmpp_sde_gpu", "simple"),
     ),
     # Visual relay and structure control condition on an estimated depth map.
     strategy_auxiliary_models={"visual-relay": ("depth",), "structure-control": ("depth",)},

@@ -197,8 +197,8 @@ const EN_US = {
     "Canonical uses the evaluation profile. Robustness rotates sampler and scheduler pairs.",
   "Override profile sampling": "Custom sampling",
   "Tested combination": "Tested combination",
-  "Choose a benchmarked Krea 2 combination, or set each value yourself.":
-    "Choose a benchmarked Krea 2 combination, or set each value yourself.",
+  "Choose a combination benchmarked on this model, or set each value yourself.":
+    "Choose a combination benchmarked on this model, or set each value yourself.",
   "Set manually": "Set manually",
   "Use custom sampler, scheduler, and steps instead of the profile defaults.":
     "Use custom sampler, scheduler, and steps instead of the profile defaults.",
@@ -849,8 +849,8 @@ const ZH_CN: Record<MessageKey, string> = {
     "“默认”只使用这组测试自带的采样设置；“多组测试”会换用多组采样算法和噪声变化方式。",
   "Override profile sampling": "手动设置采样参数",
   "Tested combination": "实测组合",
-  "Choose a benchmarked Krea 2 combination, or set each value yourself.":
-    "选择已经实测过的 Krea 2 组合，或自行设置每个参数。",
+  "Choose a combination benchmarked on this model, or set each value yourself.":
+    "选择在此模型上实测过的组合，或自行设置每个参数。",
   "Set manually": "手动设置",
   "Use custom sampler, scheduler, and steps instead of the profile defaults.":
     "不用默认值，改为手动选择采样算法、噪声变化方式和生成步数。",

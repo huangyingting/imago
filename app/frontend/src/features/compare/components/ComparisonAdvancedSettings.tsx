@@ -7,6 +7,8 @@ import type { ComparisonPlannerMode } from "../domain";
 import { HelpTip } from "./HelpTip";
 
 interface ComparisonAdvancedSettingsProps {
+  /** The comparison's base model, whose sampling choices apply. */
+  baseModel: string;
   kind: ComparisonPlannerMode;
   locale: Locale;
   options: ComparisonOptions | null;
@@ -27,6 +29,7 @@ interface ComparisonAdvancedSettingsProps {
 
 /** Sampling profile, render size, and step overrides for a comparison. */
 export function ComparisonAdvancedSettings({
+  baseModel,
   kind,
   locale,
   options,
@@ -44,6 +47,8 @@ export function ComparisonAdvancedSettings({
   steps,
   t,
 }: ComparisonAdvancedSettingsProps) {
+  const modelSampling = options?.model_sampling[baseModel];
+  const presets = modelSampling?.presets ?? [];
   return (
     <details className="comparison-advanced">
       <summary>
@@ -74,7 +79,9 @@ export function ComparisonAdvancedSettings({
               }}
               options={[
                 { value: "canonical", label: t("Canonical profile") },
-                { value: "robustness", label: t("Sampling robustness") },
+                ...(modelSampling?.robustness === false
+                  ? []
+                  : [{ value: "robustness", label: t("Sampling robustness") }]),
               ]}
             />
           </div>
@@ -98,21 +105,21 @@ export function ComparisonAdvancedSettings({
         )}
         {samplingProfile === "canonical" && overrideSampling && (
           <>
-            <div className="field">
+            {presets.length > 0 && <div className="field">
               <div className="field__label-row">
                 <label htmlFor="comparison-sampling-preset">
                   {t("Tested combination")}
                 </label>
                 <HelpTip
                   label={t(
-                    "Choose a benchmarked Krea 2 combination, or set each value yourself.",
+                    "Choose a combination benchmarked on this model, or set each value yourself.",
                   )}
                 />
               </div>
               <Select
                 id="comparison-sampling-preset"
                 value={
-                  (options?.sampling_presets ?? []).find(
+                  presets.find(
                     (preset) =>
                       preset.sampler === sampler
                       && preset.scheduler === scheduler
@@ -121,7 +128,7 @@ export function ComparisonAdvancedSettings({
                 }
                 compact
                 onChange={(value) => {
-                  const preset = (options?.sampling_presets ?? []).find(
+                  const preset = presets.find(
                     (candidate) => candidate.id === value,
                   );
                   if (!preset) return;
@@ -131,7 +138,7 @@ export function ComparisonAdvancedSettings({
                 }}
                 options={[
                   { value: "custom", label: t("Set manually") },
-                  ...(options?.sampling_presets ?? []).map((preset) => ({
+                  ...presets.map((preset) => ({
                     value: preset.id,
                     label: locale === "zh-CN"
                       ? preset.native_label
@@ -140,7 +147,7 @@ export function ComparisonAdvancedSettings({
                 ]}
               />
               {(() => {
-                const preset = (options?.sampling_presets ?? []).find(
+                const preset = presets.find(
                   (candidate) =>
                     candidate.sampler === sampler
                     && candidate.scheduler === scheduler
@@ -154,7 +161,7 @@ export function ComparisonAdvancedSettings({
                   </small>
                 ) : null;
               })()}
-            </div>
+            </div>}
             <div className="comparison-advanced__pair">
               <div className="field">
                 <div className="field__label-row">
@@ -168,7 +175,7 @@ export function ComparisonAdvancedSettings({
                   value={sampler}
                   compact
                   onChange={(value) => setSampler(value as Sampler)}
-                  options={(options?.samplers ?? [sampler])
+                  options={(modelSampling?.samplers ?? [sampler])
                     .map((value) => ({ value, label: value }))}
                 />
               </div>
@@ -184,7 +191,7 @@ export function ComparisonAdvancedSettings({
                   value={scheduler}
                   compact
                   onChange={(value) => setScheduler(value as Scheduler)}
-                  options={(options?.schedulers ?? [scheduler])
+                  options={(modelSampling?.schedulers ?? [scheduler])
                     .map((value) => ({ value, label: value }))}
                 />
               </div>

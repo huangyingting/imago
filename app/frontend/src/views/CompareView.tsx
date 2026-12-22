@@ -184,6 +184,14 @@ function CompareViewComponent({
   const [scheduler, setScheduler] = useState<Scheduler>("beta");
   const [size, setSize] = useState<1024 | 2048>(1024);
   const [steps, setSteps] = useState(8);
+  // Robustness rotates the base model's own pairs; a model without them
+  // compares canonically.
+  const baseRobustness = options?.model_sampling[baseModel]?.robustness;
+  useEffect(() => {
+    if (baseRobustness === false && samplingProfile === "robustness") {
+      setSamplingProfile("canonical");
+    }
+  }, [baseRobustness, samplingProfile]);
   const [sensitiveOptIn, setSensitiveOptIn] = useState(false);
   const maxSuiteSeedBatches = Math.min(
     4,
@@ -1126,6 +1134,7 @@ function CompareViewComponent({
             />
 
             <ComparisonAdvancedSettings
+              baseModel={baseModel}
               kind={kind}
               locale={locale}
               options={options}

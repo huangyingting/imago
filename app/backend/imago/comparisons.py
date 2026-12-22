@@ -81,82 +81,9 @@ COMPARISON_HARD_FAILURE_DEFECT_TAGS = frozenset(
         "trigger-leakage",
     }
 )
-SAMPLING_PROFILES = {
-    "canonical": (),
-    "robustness": (
-        ("euler", "beta"),
-        ("heunpp2", "simple"),
-        ("exp_heun_2_x0", "sgm_uniform"),
-        ("dpmpp_sde_gpu", "simple"),
-    ),
-}
-SAMPLING_PRESETS = (
-    {
-        "id": "best-1mp",
-        "label": "Best at 1 MP",
-        "native_label": "1 MP 最佳",
-        "description": (
-            "Natural skin, a solid face, stable geometry, and balanced light."
-        ),
-        "native_description": "皮肤自然、面部稳定、结构可靠，光线均衡。",
-        "sampler": "heunpp2",
-        "scheduler": "simple",
-        "size": 1024,
-    },
-    {
-        "id": "best-2mp-base",
-        "label": "Best 2 MP base / quality-speed balance",
-        "native_label": "2 MP 基础最佳 / 质量速度最均衡",
-        "description": (
-            "Clean anatomy, realistic skin, coherent geometry, and controlled "
-            "reflections, with near-leading quality at substantially lower "
-            "LoRA render time."
-        ),
-        "native_description": (
-            "人体结构干净、皮肤真实、几何稳定、反射受控，叠加 LoRA 时兼顾高画质和速度。"
-        ),
-        "sampler": "euler",
-        "scheduler": "beta",
-        "size": 2048,
-    },
-    {
-        "id": "best-with-loras",
-        "label": "Best with LoRAs",
-        "native_label": "叠加 LoRA 最佳",
-        "description": (
-            "Strong natural detail in hair, skin, hands, eyes, clothing, and "
-            "hard surfaces."
-        ),
-        "native_description": "头发、皮肤、手、眼睛、服装和硬质表面的细节最自然。",
-        "sampler": "exp_heun_2_x0",
-        "scheduler": "sgm_uniform",
-        "size": 2048,
-    },
-    {
-        "id": "cleanest",
-        "label": "Cleanest result",
-        "native_label": "画面最干净",
-        "description": (
-            "A polished result with very few artifacts and strong fine detail."
-        ),
-        "native_description": "伪影很少，画面干净精致，同时保留良好细节。",
-        "sampler": "dpmpp_sde_gpu",
-        "scheduler": "simple",
-        "size": 2048,
-    },
-    {
-        "id": "fastest-acceptable",
-        "label": "Fastest acceptable option",
-        "native_label": "最快实用组合",
-        "description": (
-            "A softer but clean and stable result when generation time matters."
-        ),
-        "native_description": "细节稍柔和，但速度优先时仍能保持干净、稳定。",
-        "sampler": "er_sde",
-        "scheduler": "beta",
-        "size": 2048,
-    },
-)
+#: Canonical uses the profile's sampling; robustness rotates the base
+#: model's declared ``robustness_pairs`` across cases.
+SAMPLING_PROFILES = frozenset({"canonical", "robustness"})
 
 
 class InvalidComparisonRequest(ValueError):
@@ -317,12 +244,10 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
     """Installed targets and versioned evaluation protocols."""
 
     targets = _lora_targets(cfg)
+    models = available_generation_models(cfg.model_root)
     return {
-        "models": available_generation_models(cfg.model_root),
+        "models": models,
         "default_model": cfg.dit_model_name,
-        # A sampling override applies to the configurations whose model takes it.
-        "samplers": sorted(sampling.SAMPLERS),
-        "schedulers": sorted(sampling.SCHEDULERS),
         "loras": [
             {
                 key: value
@@ -399,14 +324,43 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 "id": "robustness",
                 "label": "Sampling robustness",
                 "description": (
-                    "Rotate four pairs on the selected semantic scenarios."
+                    "Rotate the base model's benchmarked sampler and scheduler "
+                    "pairs across the selected semantic scenarios."
                 ),
             },
         ],
-        "sampling_presets": [
-            dict(preset)
-            for preset in SAMPLING_PRESETS
-        ],
+        # Each model's own sampling choices. The comparison's sampling follows
+        # its base model; an override applies to the configurations whose
+        # model takes it.
+        "model_sampling": {
+            model: _model_sampling_options(cfg.model_root, model)
+            for model in models
+        },
+    }
+
+
+def _robustness_pairs(model_root: str, model: str) -> tuple[tuple[str, str], ...]:
+    from .backends.registry import descriptor_for
+    from .bundles import backend_for_model
+
+    descriptor = descriptor_for(backend_for_model(model_root, model))
+    if not descriptor.robustness_pairs:
+        raise InvalidComparisonRequest(
+            f"{descriptor.display_name} declares no sampling robustness pairs"
+        )
+    return descriptor.robustness_pairs
+
+
+def _model_sampling_options(model_root: str, model: str) -> dict[str, Any]:
+    from .backends.registry import descriptor_for
+    from .bundles import backend_for_model
+
+    descriptor = descriptor_for(backend_for_model(model_root, model))
+    return {
+        "samplers": list(descriptor.samplers or sorted(sampling.SAMPLERS)),
+        "schedulers": list(descriptor.schedulers or sorted(sampling.SCHEDULERS)),
+        "presets": [preset.as_json() for preset in descriptor.sampling_presets],
+        "robustness": bool(descriptor.robustness_pairs),
     }
 
 
@@ -1990,7 +1944,7 @@ def _plan_unified_comparison(
     pairs = (
         ((sampler, scheduler),)
         if sampling_profile == "canonical"
-        else SAMPLING_PROFILES["robustness"]
+        else _robustness_pairs(cfg.model_root, selection.base_model)
     )
     cases, requests = _plan_comparison_cases(common_params, pairs, run_id, selection, cfg.model_root)
 

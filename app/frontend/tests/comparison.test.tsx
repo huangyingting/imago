@@ -5,6 +5,7 @@ import { ApiError, api } from "../src/lib/api";
 import type {
   ComparisonEvaluationProfile,
   ComparisonLoraTarget,
+  ComparisonModelSampling,
   ComparisonOptions,
   ComparisonPlan,
   ComparisonRun,
@@ -199,11 +200,37 @@ function comparisonImage(id: string) {
   };
 }
 
+const modelSampling: ComparisonModelSampling = {
+  samplers: ["euler", "heunpp2"],
+  schedulers: ["beta", "simple"],
+  robustness: true,
+  presets: [
+    {
+      id: "best-1mp",
+      label: "Best at 1 MP",
+      native_label: "1 MP 最佳",
+      description: "Natural skin and stable geometry.",
+      native_description: "皮肤自然，结构稳定。",
+      sampler: "heunpp2",
+      scheduler: "simple",
+      size: 1024,
+    },
+    {
+      id: "best-with-loras",
+      label: "Best with LoRAs",
+      native_label: "叠加 LoRA 最佳",
+      description: "Strong natural detail.",
+      native_description: "细节自然。",
+      sampler: "exp_heun_2_x0",
+      scheduler: "sgm_uniform",
+      size: 2048,
+    },
+  ],
+};
+
 const options: ComparisonOptions = {
   models: ["base.safetensors", "target.safetensors"],
   default_model: "base.safetensors",
-  samplers: ["euler", "heunpp2"],
-  schedulers: ["beta", "simple"],
   loras: [target],
   catalog_version: "evaluation-catalog@1",
   scenarios: [scenario, textureScenario],
@@ -237,28 +264,10 @@ const options: ComparisonOptions = {
     { id: "canonical", label: "Canonical", native_label: "标准", description: "One pair." },
     { id: "robustness", label: "Robustness", native_label: "稳健性", description: "Four pairs." },
   ],
-  sampling_presets: [
-    {
-      id: "best-1mp",
-      label: "Best at 1 MP",
-      native_label: "1 MP 最佳",
-      description: "Natural skin and stable geometry.",
-      native_description: "皮肤自然，结构稳定。",
-      sampler: "heunpp2",
-      scheduler: "simple",
-      size: 1024,
-    },
-    {
-      id: "best-with-loras",
-      label: "Best with LoRAs",
-      native_label: "叠加 LoRA 最佳",
-      description: "Strong natural detail.",
-      native_description: "细节自然。",
-      sampler: "exp_heun_2_x0",
-      scheduler: "sgm_uniform",
-      size: 2048,
-    },
-  ],
+  model_sampling: {
+    "base.safetensors": modelSampling,
+    "target.safetensors": modelSampling,
+  },
   review: {
     schema: 1,
     decisions: ["a", "b", "same"],
