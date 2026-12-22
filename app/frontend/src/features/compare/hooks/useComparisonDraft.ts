@@ -33,7 +33,7 @@ export interface UseComparisonDraftInputs {
   size: 1024 | 2048;
   steps: number;
   strictAttribution: boolean;
-  suiteSeedBatches: 2 | 1 | 3 | 4;
+  suiteSeedBatches: number;
   sweepBatches: number;
   sweepEnd: number;
   sweepMode: ComparisonSweepMode;

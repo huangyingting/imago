@@ -26,6 +26,7 @@ MODES = (
 NEURAL_MODES = frozenset(MODES[2:])
 DEFAULT_MODE = "off"
 DEFAULT_STRENGTH = 1.0
+STRENGTH_RANGE = (0.0, 1.0)
 DEFAULT_TILE = 512
 DEFAULT_OVERLAP = 32
 MODEL_NAMES = {
@@ -67,7 +68,14 @@ def validate_mode(mode: str) -> None:
 
 
 def validate_strength(strength: float) -> None:
-    _unit_float(strength, "restoration-strength")
+    low, high = STRENGTH_RANGE
+    if (
+        isinstance(strength, bool)
+        or not isinstance(strength, Real)
+        or not math.isfinite(strength)
+        or not low <= strength <= high
+    ):
+        raise ValueError(f"restoration-strength must be between {low:g} and {high:g}")
 
 
 def required_model_name(mode: str) -> str | None:

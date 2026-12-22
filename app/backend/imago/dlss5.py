@@ -22,6 +22,12 @@ MODEL_DIRECTORY = "DLSS5NR"
 MODEL_NAME = "dlss5nr.safetensors"
 CONFIG_NAME = "config.json"
 POSITIONS = ("before-upscale", "final")
+INTENSITY_RANGE = (0.0, 2.0)
+STYLES = (0, 1, 2)
+CONTROL_RANGES = {"tone": (0.0, 2.0), "structure": (0.0, 2.0), "skin": (-1.0, 2.0)}
+MAX_SEED = 2**32 - 1
+# The network needs this many pixels on each side of its input.
+MIN_INPUT_SIDE = 33
 
 
 def require_models(model_root: str) -> tuple[str, str]:
@@ -40,9 +46,10 @@ def validate_intensity(intensity: float) -> None:
         isinstance(intensity, bool)
         or not isinstance(intensity, (int, float))
         or not math.isfinite(intensity)
-        or not 0 <= intensity <= 2
+        or not INTENSITY_RANGE[0] <= intensity <= INTENSITY_RANGE[1]
     ):
-        raise ValueError("dlss5-intensity must be between 0 and 2")
+        low, high = INTENSITY_RANGE
+        raise ValueError(f"dlss5-intensity must be between {low:g} and {high:g}")
 
 
 def parse_seed(value: object) -> int | Literal["generation"]:
@@ -52,7 +59,7 @@ def parse_seed(value: object) -> int | Literal["generation"]:
             return "generation"
         if value.isdecimal():
             value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**32:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_SEED:
         raise ValueError("dlss5-seed must be an unsigned 32-bit integer or 'generation'")
     return value
 
@@ -62,18 +69,19 @@ def validate_controls(
     skin: float, auto_mask: bool,
 ) -> None:
     validate_intensity(intensity)
-    if isinstance(style, bool) or not isinstance(style, int) or style not in (0, 1, 2):
-        raise ValueError("dlss5-style must be 0, 1, or 2")
-    for name, value, minimum in (
-        ("tone", tone, 0), ("structure", structure, 0), ("skin", skin, -1),
-    ):
+    if isinstance(style, bool) or not isinstance(style, int) or style not in STYLES:
+        raise ValueError(
+            f"dlss5-style must be {', '.join(map(str, STYLES[:-1]))}, or {STYLES[-1]}"
+        )
+    for name, value in (("tone", tone), ("structure", structure), ("skin", skin)):
+        low, high = CONTROL_RANGES[name]
         if (
             isinstance(value, bool)
             or not isinstance(value, (int, float))
             or not math.isfinite(value)
-            or not minimum <= value <= 2
+            or not low <= value <= high
         ):
-            raise ValueError(f"dlss5-{name} must be between {minimum} and 2")
+            raise ValueError(f"dlss5-{name} must be between {low:g} and {high:g}")
     if not isinstance(auto_mask, bool):
         raise ValueError("dlss5-auto-mask must be true or false")
 

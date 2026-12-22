@@ -30,6 +30,7 @@ interface Props {
 
 export function PipelineControls({ values, options, onChange, onFields, onStage, onBlur, errorFor, text: c }: Props) {
   const enhancement = options?.enhancement;
+  const bounds = options?.limits.enhancement;
   const backend = options?.model_backends?.[values.model];
   const available = (stage: string) => offersFinishStage(backend, stage);
   const refinementModels = enhancement?.refinement_models ?? [];
@@ -176,7 +177,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   const field = (id: string, key: GenerationField, label: string, children: React.ReactNode, hint?: string) => (
     <Field id={id} label={c(label)} inline error={errorFor(key)} hint={hint ? c(hint) : undefined} className="field--wide">{children}</Field>
   );
-  const number = (id: string, key: PipelineField, label: string, min: number, max: number, step: number) => field(id, key, label,
+  const number = (id: string, key: PipelineField, label: string, min: number | undefined, max: number | undefined, step: number) => field(id, key, label,
     <input id={id} type="number" min={min} max={max} step={step} value={String(values[key])} onChange={(event) => onChange(key, event.target.value)} onBlur={() => onBlur(key)} aria-invalid={Boolean(errorFor(key))} />);
   const select = (id: string, key: PipelineField, label: string, items: { value: string; label: string; hint?: string }[], hint?: string) => {
     const raw = String(values[key]);
@@ -291,7 +292,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         "Reuse the base model or choose any installed refine-capable model; recommended steps and scale update automatically.",
       )}
       {field("tiled-redraw-denoise", "tiledRedrawDenoise", "Refine strength", <div className="generation-settings__steps">
-        <input id="tiled-redraw-denoise" className="slider" type="range" min="0" max="1" step="0.05" value={values.tiledRedrawDenoise} onChange={(event) => onChange("tiledRedrawDenoise", event.target.value)} onBlur={() => onBlur("tiledRedrawDenoise")} aria-invalid={Boolean(errorFor("tiledRedrawDenoise"))} />
+        <input id="tiled-redraw-denoise" className="slider" type="range" min={bounds?.tiled_redraw.denoise.min} max={bounds?.tiled_redraw.denoise.max} step="0.05" value={values.tiledRedrawDenoise} onChange={(event) => onChange("tiledRedrawDenoise", event.target.value)} onBlur={() => onBlur("tiledRedrawDenoise")} aria-invalid={Boolean(errorFor("tiledRedrawDenoise"))} />
         <output htmlFor="tiled-redraw-denoise">{Math.round(Number(values.tiledRedrawDenoise) * 100)}%</output>
       </div>, "Lower stays closer to the base image; higher redraws more texture and fine detail.")}
       {refineSupportsLoras && (
@@ -385,7 +386,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         forceOpen={hasError("colorMatchMethod", "colorMatchStrength")}
       >
         {select("color-match-method", "colorMatchMethod", "Color matching", choices(enhancement?.color_match_methods, values.colorMatchMethod))}
-        {number("color-match-strength", "colorMatchStrength", "Color match strength", 0, 1, 0.05)}
+        {number("color-match-strength", "colorMatchStrength", "Color match strength", bounds?.color_match.strength.min, bounds?.color_match.strength.max, 0.05)}
       </StudioDisclosure>}
     </>}
     {available("seedvr2") && toggle("pipeline-seedvr2", "seedvr2Enabled", "SeedVR2", "AI diffusion super-resolution to 4K for rich, realistic textures.")}
@@ -394,8 +395,8 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
       forceOpen={hasError("seedvr2Model", "seedvr2Resolution", "seedvr2MaxResolution", "seedvr2ColorCorrection", "seedvr2Seed", "seedvr2Degrid")}
     >
       {select("seedvr2-model", "seedvr2Model", "SeedVR2 model", choices(enhancement?.seedvr2_models, values.seedvr2Model))}
-      {number("seedvr2-resolution", "seedvr2Resolution", "Output longest side", 64, 4096, 1)}
-      {number("seedvr2-max-resolution", "seedvr2MaxResolution", "Maximum resolution", 64, 4096, 1)}
+      {number("seedvr2-resolution", "seedvr2Resolution", "Output longest side", 1, undefined, 1)}
+      {number("seedvr2-max-resolution", "seedvr2MaxResolution", "Maximum resolution", 1, undefined, 1)}
       {select("seedvr2-color-correction", "seedvr2ColorCorrection", "Color correction", choices(enhancement?.color_corrections, values.seedvr2ColorCorrection))}
       {field(
         "seedvr2-degrid",
@@ -413,7 +414,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         </label>,
         "Suppresses the subtle 2px micro-grid on 4K SeedVR2 and spatial upscaler outputs.",
       )}
-      {number("seedvr2-seed", "seedvr2Seed", "Seed", 0, 4294967295, 1)}
+      {number("seedvr2-seed", "seedvr2Seed", "Seed", bounds?.seedvr2.seed.min, bounds?.seedvr2.seed.max, 1)}
     </StudioDisclosure>}
     {available("blend") && toggle("pipeline-blend", "blendEnabled", "Final blend", "Mix a conventional upscaler into SeedVR2 to keep faces and edges crisp.")}
     {values.blendEnabled && <div id="pipeline-blend-controls" className="pipeline-blend-controls">
@@ -434,7 +435,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         "Recommended upscaler and refiner pairing for conventional detail.",
       )}
       {field("blend-factor", "blendFactor", "Conventional detail", <div className="generation-settings__steps">
-        <input id="blend-factor" className="slider" type="range" min="0" max="1" step="0.05" value={values.blendFactor} onChange={(event) => onChange("blendFactor", event.target.value)} onBlur={() => onBlur("blendFactor")} aria-invalid={Boolean(errorFor("blendFactor"))} />
+        <input id="blend-factor" className="slider" type="range" min={bounds?.blend.factor.min} max={bounds?.blend.factor.max} step="0.05" value={values.blendFactor} onChange={(event) => onChange("blendFactor", event.target.value)} onBlur={() => onBlur("blendFactor")} aria-invalid={Boolean(errorFor("blendFactor"))} />
         <output htmlFor="blend-factor">{Math.round(Number(values.blendFactor) * 100)}%</output>
       </div>, "0% keeps pure SeedVR2; 100% uses only the conventional upscaler. 30–40% balances natural skin and crisp edges.")}
       <StudioDisclosure

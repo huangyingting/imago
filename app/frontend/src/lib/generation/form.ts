@@ -167,7 +167,7 @@ export function expectedOutputSize(
   }
   if (values.modelUpscaleEnabled) {
     const target = Number(values.modelUpscaleResolution);
-    if (!Number.isInteger(target) || target < 64 || target > 4096) return null;
+    if (!Number.isInteger(target) || target <= 0) return null;
     const scale = target / Math.max(width, height);
     width = Math.max(1, roundTiesToEven(width * scale));
     height = Math.max(1, roundTiesToEven(height * scale));

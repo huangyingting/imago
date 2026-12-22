@@ -77,7 +77,11 @@ from .recipes import RecipeStore, InvalidRecipeRequest
 from .residency import RESIDENCY
 from .state import atomic_write_text
 from .validation import (
-    DeviceConfigurationError, preflight, prepare_writable_directory, validate_settings,
+    MODEL_UPSCALE_RESOLUTION_RANGE,
+    DeviceConfigurationError,
+    preflight,
+    prepare_writable_directory,
+    validate_settings,
 )
 from .limits import MAX_PROMPT_LENGTH
 from .workflow import (
@@ -881,15 +885,16 @@ def _add_model_upscale_and_dlss_5_options(g: argparse._ArgumentGroup, d: Workflo
                    help="direct upscaler under model-root/upscale_models")
     g.add_argument("--model-upscale-resolution", type=int,
                    default=d.model_upscale_resolution,
-                   help="direct upscale output longest side (64 to 4096)")
+                   help="direct upscale output longest side ({} to {})".format(
+                       *MODEL_UPSCALE_RESOLUTION_RANGE))
     g.add_argument("--run-dlss5", action="store_true", default=d.run_dlss5,
                    help="apply DLSS5NR same-resolution enhancement")
     g.add_argument("--dlss5-position", choices=dlss5.POSITIONS, default=d.dlss5_position,
                    help="run DLSS5NR before upscaling or after all processing (default: final)")
     g.add_argument("--dlss5-intensity", type=float, default=d.dlss5_intensity,
                    help="DLSS5NR residual strength from 0 to 2")
-    g.add_argument("--dlss5-style", type=int, choices=(0, 1, 2), default=d.dlss5_style,
-                   help="DLSS5NR learned style index (0, 1, or 2)")
+    g.add_argument("--dlss5-style", type=int, choices=dlss5.STYLES, default=d.dlss5_style,
+                   help="DLSS5NR learned style index")
     g.add_argument("--dlss5-tone", type=float, default=d.dlss5_tone,
                    help="DLSS5NR tone conditioning from 0 to 2; bright-natural uses 1.5")
     g.add_argument("--dlss5-structure", type=float, default=d.dlss5_structure,

@@ -250,6 +250,7 @@ const options: ComparisonOptions = {
     max_pixels: 128 * 1024 * 1024,
     max_sweep_strengths: 12,
     max_sweep_batches: 4,
+    max_suite_seed_batches: 4,
   },
   protocols: [
     { id: "quick", label: "Quick", native_label: "快速", description: "Four paired cases.", budget: 4 },

@@ -33,6 +33,9 @@ const {
   max_prompt_length: MAX_PROMPT_LENGTH,
 } = COMPOSER_LIMITS;
 
+const WITH_LIMITS = { limits: COMPOSER_LIMITS };
+const DLSS5_LIMITS = COMPOSER_LIMITS.enhancement.dlss5;
+
 const COMPLETE_FORM = {
   ...INITIAL_GENERATION_FORM,
   ...DEFAULT_ENHANCEMENT_FORM,
@@ -271,11 +274,12 @@ describe("expectedOutputSize", () => {
 
 describe("validateGenerationForm", () => {
   it("validates DLSS intensity and rejects competing direct upscale paths", () => {
-    for (const intensity of ["-1", "2.1", "NaN", ""]) {
+    const { min, max } = DLSS5_LIMITS.intensity;
+    for (const intensity of [String(min - 1), String(max + 0.1), "NaN", ""]) {
       expect(validateGenerationForm({
         ...COMPLETE_FORM, prompt: "image", dlss5Enabled: true,
         dlss5Intensity: intensity,
-      }).errors.dlss5Intensity).toBeTruthy();
+      }, "en-US", WITH_LIMITS).errors.dlss5Intensity).toBeTruthy();
     }
     expect(validateGenerationForm({
       ...COMPLETE_FORM, prompt: "image", modelUpscaleEnabled: true,
@@ -316,24 +320,26 @@ describe("validateGenerationForm", () => {
 
   it.each([
     ["dlss5Position", ""], ["dlss5Position", "after-upscale"],
-    ["dlss5Style", "-1"], ["dlss5Style", "3"], ["dlss5Style", "0.5"],
-    ["dlss5Tone", "-0.1"], ["dlss5Tone", "2.1"], ["dlss5Tone", ""],
-    ["dlss5Structure", "-1"], ["dlss5Structure", "NaN"],
-    ["dlss5Skin", "-1.1"], ["dlss5Skin", "2.1"],
-    ["dlss5Seed", "-1"], ["dlss5Seed", "4294967296"],
+    ["dlss5Style", "-1"], ["dlss5Style", String(DLSS5_LIMITS.style.max + 1)], ["dlss5Style", "0.5"],
+    ["dlss5Tone", String(DLSS5_LIMITS.tone.min - 0.1)],
+    ["dlss5Tone", String(DLSS5_LIMITS.tone.max + 0.1)], ["dlss5Tone", ""],
+    ["dlss5Structure", String(DLSS5_LIMITS.structure.min - 1)], ["dlss5Structure", "NaN"],
+    ["dlss5Skin", String(DLSS5_LIMITS.skin.min - 0.1)],
+    ["dlss5Skin", String(DLSS5_LIMITS.skin.max + 0.1)],
+    ["dlss5Seed", "-1"], ["dlss5Seed", String(DLSS5_LIMITS.seed.max + 1)],
     ["dlss5Seed", "0.5"], ["dlss5Seed", "random"],
   ] as const)("rejects invalid DLSS control %s=%s", (field, value) => {
     const result = validateGenerationForm({
       ...COMPLETE_FORM, prompt: "image", [field]: value,
-    });
+    }, "en-US", WITH_LIMITS);
     expect(result.errors[field]).toBeTruthy();
     expect(result.payload).toBeNull();
   });
 
-  it.each(["0", "4294967295", "generation"])("submits the independent DLSS seed %s", (seed) => {
+  it.each(["0", String(DLSS5_LIMITS.seed.max), "generation"])("submits the independent DLSS seed %s", (seed) => {
     const result = validateGenerationForm({
       ...COMPLETE_FORM, prompt: "image", dlss5Enabled: true, dlss5Seed: seed,
-    });
+    }, "en-US", WITH_LIMITS);
     expect(result.errors).toEqual({});
     expect(result.payload?.enhancement?.dlss5?.seed)
       .toBe(seed === "generation" ? seed : Number(seed));
@@ -361,18 +367,20 @@ describe("validateGenerationForm", () => {
   });
 
   it("validates the actual DLSS input size before or after upscaling", () => {
+    const side = COMPOSER_LIMITS.min_dlss5_input_side;
     const form = {
-      ...COMPLETE_FORM, prompt: "image", width: "32", height: "64",
+      ...COMPLETE_FORM, prompt: "image", width: String(side - 1), height: "64",
       dlss5Enabled: true, modelUpscaleEnabled: true, modelUpscaleResolution: "128",
       seedvr2Enabled: false, blendEnabled: false,
     };
-    expect(validateGenerationForm({ ...form, dlss5Position: "final" }).errors).toEqual({});
-    const early = validateGenerationForm({ ...form, dlss5Position: "before-upscale" });
-    expect(early.errors.dlss5Enabled).toContain("each input side");
+    expect(validateGenerationForm({ ...form, dlss5Position: "final" }, "en-US", WITH_LIMITS).errors)
+      .toEqual({});
+    const early = validateGenerationForm({ ...form, dlss5Position: "before-upscale" }, "en-US", WITH_LIMITS);
+    expect(early.errors.dlss5Enabled).toBe(`DLSS 5 needs at least ${side} pixels on each input side.`);
     expect(early.payload).toBeNull();
     expect(validateGenerationForm({
       ...form, dlss5Position: "before-upscale", dlss5Intensity: "0",
-    }).errors).toEqual({});
+    }, "en-US", WITH_LIMITS).errors).toEqual({});
   });
 
   it("submits a decode-only VAE independently of the diffusion model", () => {
@@ -762,13 +770,41 @@ describe("validateGenerationForm", () => {
     );
   });
 
+  it("bounds enhancement values by the service's published limits", () => {
+    const { min, max } = COMPOSER_LIMITS.enhancement.model_upscale.resolution;
+    const cfgMin = COMPOSER_LIMITS.enhancement.tiled_redraw.cfg.min;
+    const form = {
+      ...COMPLETE_FORM, prompt: "image",
+      modelUpscaleResolution: String(max + 1), tiledRedrawCfg: String(cfgMin - 0.5),
+    };
+    const bounded = validateGenerationForm(form, "en-US", WITH_LIMITS);
+    expect(bounded.errors.modelUpscaleResolution).toBe(
+      `Model upscale target must be between ${min} and ${max}.`,
+    );
+    expect(bounded.errors.tiledRedrawCfg).toBe(`Tiled redraw CFG must be at least ${cfgMin}.`);
+    // Until the service answers, its bounds stay with the service.
+    const unbounded = validateGenerationForm(form);
+    expect(unbounded.errors.modelUpscaleResolution).toBeUndefined();
+    expect(unbounded.errors.tiledRedrawCfg).toBeUndefined();
+
+    const subdirLimit = COMPOSER_LIMITS.max_output_subdir_length;
+    expect(validateGenerationForm(
+      { ...COMPLETE_FORM, prompt: "image", outputSubdir: "a".repeat(subdirLimit + 1) },
+      "en-US",
+      WITH_LIMITS,
+    ).errors.outputSubdir).toBe(
+      `Output subdirectory must be at most ${subdirLimit.toLocaleString("en-US")} characters.`,
+    );
+  });
+
   it("validates final cleanup strength", () => {
+    const { min, max } = COMPOSER_LIMITS.final_cleanup_strength;
     const invalid = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
       finalCleanup: true,
-      finalCleanupStrength: "1.1",
-    });
+      finalCleanupStrength: String(max + 0.1),
+    }, "en-US", WITH_LIMITS);
     const valid = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
@@ -776,19 +812,22 @@ describe("validateGenerationForm", () => {
       finalCleanupStrength: "0.4",
     });
 
-    expect(invalid.errors.finalCleanupStrength).toMatch(/between 0 and 1/i);
+    expect(invalid.errors.finalCleanupStrength).toBe(
+      `Final cleanup strength must be between ${min} and ${max}.`,
+    );
     expect(valid.errors.finalCleanupStrength).toBeUndefined();
     expect(valid.payload?.params?.final_cleanup).toBe(true);
     expect(valid.payload?.params?.final_cleanup_strength).toBe(0.4);
   });
 
   it("validates restoration mode and strength", () => {
+    const { min, max } = COMPOSER_LIMITS.restoration_strength;
     const invalid = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
       restorationMode: "unknown" as never,
-      restorationStrength: "1.1",
-    });
+      restorationStrength: String(max + 0.1),
+    }, "en-US", WITH_LIMITS);
     const valid = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
@@ -797,7 +836,9 @@ describe("validateGenerationForm", () => {
     });
 
     expect(invalid.errors.restorationMode).toMatch(/supported/i);
-    expect(invalid.errors.restorationStrength).toMatch(/between 0 and 1/i);
+    expect(invalid.errors.restorationStrength).toBe(
+      `Restoration strength must be between ${min} and ${max}.`,
+    );
     expect(valid.errors.restorationMode).toBeUndefined();
     expect(valid.errors.restorationStrength).toBeUndefined();
     expect(valid.payload?.params?.restoration_mode).toBe(
@@ -1561,7 +1602,7 @@ describe("generationRemixFromMetadata", () => {
           cfg: 0,
           sampler: "../escape",
           scheduler: 7,
-          negative_guidance: { strength: 4, steps: 0 },
+          negative_guidance: { strength: "strong", steps: 0 },
         },
       },
       "unsupported.jpg",

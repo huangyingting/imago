@@ -171,7 +171,7 @@ const JobRow = memo(function JobRow({
           seedvr2Resolution: enhancement?.seedvr2.resolution ?? 1,
           seedvr2MaxResolution: enhancement?.seedvr2.max_resolution ?? 1,
           modelUpscaleEnabled: enhancement?.model_upscale.enabled ?? false,
-          modelUpscaleResolution: enhancement?.model_upscale.resolution ?? 4096,
+          modelUpscaleResolution: enhancement?.model_upscale.resolution,
         })
       : null;
   const outputWidth =

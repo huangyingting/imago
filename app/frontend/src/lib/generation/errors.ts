@@ -10,12 +10,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "风格参考使用标准工作流。",
   "Model upscale cannot be combined with tiled redraw, SeedVR2, or blend.":
     "模型直接放大不能与分块重绘、SeedVR2 或混合同时启用。",
-  "DLSS 5 needs at least 33 pixels on each input side.":
-    "DLSS 5 要求输入图像的每一边至少为 33 像素。",
   "Choose before upscaling or the final step for DLSS 5.":
     "请选择在放大前或最后一步运行 DLSS 5。",
-  "Output subdirectory must be at most 1,024 characters.":
-    "输出子目录最多可包含 1,024 个字符。",
   "Use a relative path with forward slashes.": "请使用以正斜杠分隔的相对路径。",
   "Output subdirectory cannot contain “..”.":
     "输出子目录不能包含“..”。",
@@ -85,8 +81,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Select a sampler.": "请选择采样器。",
   "Select a scheduler.": "请选择调度器。",
   "Set negative guidance strength.": "请设置负向引导强度。",
-  "Negative guidance strength must be between 0 and 1.":
-    "负向引导强度必须介于 0 和 1 之间。",
   "Set negative guidance steps.": "请设置负向引导步数。",
   "CFG must be 1 when negative guidance is enabled.":
     "启用负向引导时，CFG 必须为 1。",
@@ -138,6 +132,9 @@ const ZH_GENERATION_LABELS: Record<string, string> = {
   CFG: "CFG",
   "Negative guidance strength": "负向引导强度",
   "Negative guidance steps": "负向引导步数",
+  "Restoration strength": "修复强度",
+  "DLSS 5 intensity": "DLSS 5 强度",
+  "Reference resolution": "参考尺寸",
   "Visual Relay mode": "Visual Relay 模式",
   "Visual Relay source instructions": "视觉中继源媒介指令",
   "Visual Relay target instructions": "视觉中继目标媒介指令",
@@ -148,6 +145,12 @@ const ZH_GENERATION_LABELS: Record<string, string> = {
 /** Messages that carry a bound the service or the selected model publishes. */
 const ZH_BOUNDED_ERRORS: Array<[RegExp, (...values: string[]) => string]> = [
   [/^Use at most (.+) LoRAs\.$/, (count) => `最多可使用 ${count} 个 LoRA。`],
+  [/^Output subdirectory must be at most (.+) characters\.$/, (count) =>
+    `输出子目录最多可包含 ${count} 个字符。`],
+  [/^DLSS 5 needs at least (.+) pixels on each input side\.$/, (pixels) =>
+    `DLSS 5 要求输入图像的每一边至少为 ${pixels} 像素。`],
+  [/^Reference resolution must be (.+) or a multiple of (.+) up to (.+)\.$/, (none, multiple, max) =>
+    `参考尺寸必须为 ${none}，或不超过 ${max} 的 ${multiple} 的倍数。`],
   [/^Prompt must be at most (.+) characters\.$/, (count) =>
     `提示词最多可包含 ${count} 个字符。`],
   [/^Negative prompt must be at most (.+) characters\.$/, (count) =>

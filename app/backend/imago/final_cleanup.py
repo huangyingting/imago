@@ -12,6 +12,7 @@ from torch import Tensor
 from .color_space import lab_to_rgb, rgb_to_lab
 
 DEFAULT_STRENGTH = 0.4
+STRENGTH_RANGE = (0.0, 1.0)
 
 _BILATERAL_RADIUS = 3
 _BILATERAL_SPATIAL_SIGMA = 2.0
@@ -29,9 +30,10 @@ def validate_strength(strength: float) -> None:
         isinstance(strength, bool)
         or not isinstance(strength, Real)
         or not math.isfinite(strength)
-        or not 0 <= strength <= 1
+        or not STRENGTH_RANGE[0] <= strength <= STRENGTH_RANGE[1]
     ):
-        raise ValueError("final-cleanup-strength must be between 0 and 1")
+        low, high = STRENGTH_RANGE
+        raise ValueError(f"final-cleanup-strength must be between {low:g} and {high:g}")
 
 
 def _padding_mode(image: Tensor, radius: int) -> str:

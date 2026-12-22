@@ -6,6 +6,7 @@ import {
   type GenerationFormValues,
 } from "../../../lib/generation";
 import { Select } from "../../../components/Select";
+import type { ComposerLimits, NumericRange } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { StudioField as Field, studioControlDescription as description } from "./StudioField";
 import { StudioDisclosure } from "./StudioDisclosure";
@@ -16,6 +17,8 @@ interface Props {
   onBlur: (field: GenerationField) => void;
   errorFor: (field: GenerationField) => string | undefined;
   text: ComposerTranslate;
+  /** The service's bounds; the controls leave them open until it answers. */
+  limits: ComposerLimits | undefined;
 }
 
 const ADVANCED_FIELDS = [
@@ -23,7 +26,8 @@ const ADVANCED_FIELDS = [
   "dlss5Skin", "dlss5AutoMask", "dlss5Seed",
 ] as const;
 
-export function FinishingControls({ values, onChange, onBlur, errorFor, text: c }: Props) {
+export function FinishingControls({ values, onChange, onBlur, errorFor, text: c, limits }: Props) {
+  const dlss5 = limits?.enhancement.dlss5;
   const advancedError = ADVANCED_FIELDS.some((field) => errorFor(field));
   const dlssError = errorFor("dlss5Enabled") ?? errorFor("dlss5Intensity") ??
     errorFor("dlss5Position") ?? ADVANCED_FIELDS.map(errorFor).find(Boolean);
@@ -56,7 +60,7 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
   const strength = (
     id: string,
     field: "finalCleanupStrength" | "restorationStrength" | "dlss5Intensity",
-    label: string, maximum: number, hint: string,
+    label: string, range: NumericRange | undefined, hint: string,
   ) => (
     <Field id={id} label={c(label)} hint={c(hint)} error={errorFor(field)} inline>
       <div className="finishing-strength">
@@ -64,8 +68,8 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
           id={`${id}-slider`}
           className="slider"
           type="range"
-          min="0"
-          max={maximum}
+          min={range?.min}
+          max={range?.max}
           step="0.05"
           value={values[field]}
           onChange={(event) => onChange({ [field]: event.target.value })}
@@ -77,8 +81,8 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
         <input
           id={id}
           type="number"
-          min="0"
-          max={maximum}
+          min={range?.min}
+          max={range?.max}
           step="0.05"
           value={values[field]}
           onChange={(event) => onChange({ [field]: event.target.value })}
@@ -105,7 +109,8 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
         {(values.finalCleanup || errorFor("finalCleanupStrength")) && (
           <div className="finishing-card__body">
             {strength(
-              "final-cleanup-strength", "finalCleanupStrength", "Cleanup strength", 1,
+              "final-cleanup-strength", "finalCleanupStrength", "Cleanup strength",
+              limits?.final_cleanup_strength,
               "0.4 is validated for 4096-pixel output; stronger values may soften fine textures.",
             )}
           </div>
@@ -153,7 +158,7 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
               "restoration-strength",
               "restorationStrength",
               "Restoration strength",
-              1,
+              limits?.restoration_strength,
               "1 applies the full result; lower values blend more of the original image back in.",
             )}
           </div>
@@ -217,7 +222,7 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
               />
             </Field>
             {strength(
-              "dlss5-intensity", "dlss5Intensity", "Intensity", 2,
+              "dlss5-intensity", "dlss5Intensity", "Intensity", dlss5?.intensity,
               "0.5 is the bright-natural default. Lower values preserve more of the source; 0 leaves it unchanged.",
             )}
             <StudioDisclosure
@@ -242,17 +247,18 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
               </Field>
               {([
                 {
-                  id: "dlss5-tone", field: "dlss5Tone", label: "Tone", min: 0,
+                  id: "dlss5-tone", field: "dlss5Tone", label: "Tone", range: dlss5?.tone,
                   hint: "Tone conditioning from 0 to 2. Bright natural uses 1.5; this is not an exposure adjustment.",
                 },
                 {
-                  id: "dlss5-structure", field: "dlss5Structure", label: "Structure", min: 0,
+                  id: "dlss5-structure", field: "dlss5Structure", label: "Structure",
+                  range: dlss5?.structure,
                   hint: "Structure conditioning from 0 to 2. Keep 1 for the recommended natural response.",
                 },
-              ] as const).map(({ id, field, label, min, hint }) => (
+              ] as const).map(({ id, field, label, range, hint }) => (
                 <Field key={id} id={id} label={c(label)} inline hint={c(hint)} error={errorFor(field)}>
                   <input
-                    id={id} type="number" min={min} max="2" step="0.1"
+                    id={id} type="number" min={range?.min} max={range?.max} step="0.1"
                     value={values[field]}
                     onChange={(event) => onChange({ [field]: event.target.value })}
                     onBlur={() => onBlur(field)}
@@ -270,7 +276,7 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c 
                 hint={c("Negative values use automatic skin conditioning. 0 to 2 sets a fixed response, not skin brightness.")}
               >
                 <input
-                  id="dlss5-skin" type="number" min="-1" max="2" step="0.1"
+                  id="dlss5-skin" type="number" min={dlss5?.skin.min} max={dlss5?.skin.max} step="0.1"
                   disabled={!values.dlss5AutoMask && !errorFor("dlss5Skin")}
                   value={values.dlss5Skin}
                   onChange={(event) => onChange({ dlss5Skin: event.target.value })}

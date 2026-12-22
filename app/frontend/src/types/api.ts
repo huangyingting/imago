@@ -492,6 +492,12 @@ export interface PromptStyleOption {
   prefix: string;
 }
 
+/** An inclusive bound; without ``max`` only the minimum applies. */
+export interface NumericRange {
+  min: number;
+  max?: number;
+}
+
 /** The request bounds the service's job validation enforces. */
 export interface ComposerLimits {
   max_prompt_length: number;
@@ -500,6 +506,28 @@ export interface ComposerLimits {
   max_loras: number;
   max_lora_strength: number;
   max_visual_relay_prefix_length: number;
+  max_output_subdir_length: number;
+  reference_resolution: Required<NumericRange> & { multiple: number };
+  negative_guidance_strength: Required<NumericRange>;
+  final_cleanup_strength: Required<NumericRange>;
+  restoration_strength: Required<NumericRange>;
+  min_dlss5_input_side: number;
+  /** Keyed like the request's enhancement stages and their fields. */
+  enhancement: {
+    tiled_redraw: { denoise: Required<NumericRange>; cfg: NumericRange };
+    color_match: { strength: Required<NumericRange> };
+    seedvr2: { seed: Required<NumericRange> };
+    blend: { factor: Required<NumericRange> };
+    model_upscale: { resolution: Required<NumericRange> };
+    dlss5: {
+      intensity: Required<NumericRange>;
+      style: Required<NumericRange>;
+      tone: Required<NumericRange>;
+      structure: Required<NumericRange>;
+      skin: Required<NumericRange>;
+      seed: Required<NumericRange>;
+    };
+  };
 }
 
 export interface ComposerOptions {
@@ -1080,12 +1108,12 @@ export interface ComparisonOptions {
   templates: ComparisonTemplate[];
   limits: {
     max_lora_stack: number;
-    max_configurations?: number;
+    max_configurations: number;
     max_renders: number;
     max_pixels: number;
     max_sweep_strengths: number;
     max_sweep_batches: number;
-    max_suite_seed_batches?: number;
+    max_suite_seed_batches: number;
   };
   protocols: Array<{
     id: ComparisonSuite;
@@ -1237,7 +1265,7 @@ export type ComparisonSubmission = ComparisonSubmissionBase & (
   | {
       kind: "suite";
       protocol: ComparisonSuite;
-      seed_batches?: 1 | 2 | 3 | 4;
+      seed_batches?: number;
       strict_attribution?: boolean;
       template_id: string;
       configurations: ComparisonConfigurationSubmission[];

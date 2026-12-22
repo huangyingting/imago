@@ -69,6 +69,7 @@ from .limits import MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .jobs import (
     MAX_JOB_LORA_STRENGTH,
     MAX_JOB_LORAS,
+    MAX_JOB_SUBDIR_CHARS,
     JobEnhancement,
     JobNotFoundError,
     SubmittedJobQueue,
@@ -402,9 +403,14 @@ class _ModelLibraryCache:
             return deepcopy(self._value)
 
 
+def _range(bounds: tuple[float, float]) -> dict[str, float]:
+    return {"min": bounds[0], "max": bounds[1]}
+
+
 def composer_limits() -> dict[str, Any]:
     """The request bounds job validation enforces, published so the Studio
     checks a submission against the same numbers instead of restating them."""
+    from . import dlss5, final_cleanup, restoration, validation
     from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH
 
     return {
@@ -414,6 +420,35 @@ def composer_limits() -> dict[str, Any]:
         "max_loras": MAX_JOB_LORAS,
         "max_lora_strength": MAX_JOB_LORA_STRENGTH,
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
+        "max_output_subdir_length": MAX_JOB_SUBDIR_CHARS,
+        "reference_resolution": {
+            "min": 0,
+            "max": validation.MAX_REFERENCE_RESOLUTION,
+            "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,
+        },
+        "negative_guidance_strength": _range(validation.NEGATIVE_GUIDANCE_STRENGTH_RANGE),
+        "final_cleanup_strength": _range(final_cleanup.STRENGTH_RANGE),
+        "restoration_strength": _range(restoration.STRENGTH_RANGE),
+        "min_dlss5_input_side": dlss5.MIN_INPUT_SIDE,
+        # Keyed like the request's enhancement stages and their fields.
+        "enhancement": {
+            "tiled_redraw": {
+                "denoise": _range(validation.TILED_REDRAW_DENOISE_RANGE),
+                "cfg": {"min": validation.MIN_TILED_REDRAW_CFG},
+            },
+            "color_match": {"strength": _range(validation.COLOR_MATCH_STRENGTH_RANGE)},
+            "seedvr2": {"seed": {"min": 0, "max": validation.MAX_SEEDVR2_SEED}},
+            "blend": {"factor": _range(validation.BLEND_FACTOR_RANGE)},
+            "model_upscale": {
+                "resolution": _range(validation.MODEL_UPSCALE_RESOLUTION_RANGE),
+            },
+            "dlss5": {
+                "intensity": _range(dlss5.INTENSITY_RANGE),
+                "style": {"min": min(dlss5.STYLES), "max": max(dlss5.STYLES)},
+                **{name: _range(bounds) for name, bounds in dlss5.CONTROL_RANGES.items()},
+                "seed": {"min": 0, "max": dlss5.MAX_SEED},
+            },
+        },
     }
 
 

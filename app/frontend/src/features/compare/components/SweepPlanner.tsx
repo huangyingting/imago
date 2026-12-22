@@ -108,7 +108,7 @@ export function SweepPlanner({
               (target) => target.id !== sweepLoraId,
             )
           }
-          maxLoras={options?.limits.max_lora_stack ?? 4}
+          maxLoras={options?.limits.max_lora_stack ?? 0}
           onModelChange={selectBaseModel}
           onLorasChange={setBaseLoras}
         />
@@ -306,7 +306,7 @@ export function SweepPlanner({
           </span>
           <span>{t("{count} / {max} renders", {
             count: estimatedRenderCount,
-            max: options?.limits.max_renders ?? 64,
+            max: options?.limits.max_renders ?? 0,
           })}</span>
         </header>
         {sweepMode === "strength" ? (
