@@ -26,7 +26,7 @@ from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
-from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
+from .qwen_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
 from .render_planning import CompiledRender, single_pass
 
 
@@ -129,7 +129,7 @@ def prepare_reference_image(
 
 
 def compile_render(cfg: WorkflowConfig) -> CompiledRender:
-    return single_pass(cfg, "qwen-image-2.1", cfg_scale=float(cfg.cfg))
+    return single_pass(cfg, DENOISE_PROGRAM_ID, cfg_scale=float(cfg.cfg))
 
 
 def _detect_dit_config(state_dict: dict[str, Tensor]) -> dict[str, Any]:

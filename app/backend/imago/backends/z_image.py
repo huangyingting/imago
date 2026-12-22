@@ -17,7 +17,7 @@ from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
-from .z_image_contract import DESCRIPTOR
+from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SAMPLER, SCHEDULER
 from .render_planning import CompiledRender, single_pass
 
 
@@ -61,7 +61,7 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> ZImage
 
 
 def compile_render(cfg: WorkflowConfig) -> CompiledRender:
-    return single_pass(cfg, "z-image-turbo", cfg_scale=1.0, sampler="euler", scheduler="simple")
+    return single_pass(cfg, DENOISE_PROGRAM_ID, cfg_scale=1.0, sampler=SAMPLER, scheduler=SCHEDULER)
 
 
 def _apply_rotary_emb_real(x_in: Tensor, freqs_cis: Tensor) -> Tensor:

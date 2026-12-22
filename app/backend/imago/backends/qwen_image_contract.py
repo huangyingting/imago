@@ -24,6 +24,8 @@ from .base import (
 )
 
 REMOVE_BACKGROUND_PROMPT = "Remove the background, and output a PNG image"
+#: The model's one denoise program.
+DENOISE_PROGRAM_ID = "qwen-image-2.1"
 
 CAPABILITIES = (
     CapabilityContract(
@@ -35,7 +37,7 @@ CAPABILITIES = (
         "Qwen3-VL 8B multi-image instruction editing with reference VAE latents",
     ),
     CapabilityContract(
-        "denoise.qwen-image-2.1", 1, "denoise",
+        f"denoise.{DENOISE_PROGRAM_ID}", 1, "denoise",
         "Qwen Image 2.1 FlowMatch sampling with Prefix KV Cache",
         allowed_conditioning=("text", "edit"),
         allows_creative_adapters=False,
