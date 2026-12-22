@@ -1,5 +1,5 @@
 import type { ActionDispatch, Dispatch, SetStateAction } from "react";
-import type { GenerationFormValues } from "../../../lib/generation";
+import { offersFinishStage, type GenerationFormValues } from "../../../lib/generation";
 import { dlss5FormValues, generationFormFromEnhancement, refinePresetFields } from "../../../lib/generation/form";
 import type { ComposerOptions, ModelBackend, SizePresetOption } from "../../../types/api";
 import { enhancementTypeFields, remapFraming } from "../domain/presentation";
@@ -48,7 +48,7 @@ export function useEnhancementActions({
       targetSizes,
     );
     if (next.tiledRedrawEnabled) {
-      const nativeRedraw = !selectedBackend || selectedBackend.capabilities.includes("finish.tiled-redraw");
+      const nativeRedraw = offersFinishStage(selectedBackend, "tiled-redraw");
       const refinementModels = options?.enhancement?.refinement_models ?? [];
       if (!nativeRedraw && !next.tiledRedrawModel && refinementModels.length > 0) {
         const picked = refinementModels[0];
@@ -97,7 +97,7 @@ export function useEnhancementActions({
       updates.modelUpscaleEnabled = false;
     }
     if (stage === "tiledRedrawEnabled" && enabled && !values.tiledRedrawModel) {
-      const nativeRedraw = !selectedBackend || selectedBackend.capabilities.includes("finish.tiled-redraw");
+      const nativeRedraw = offersFinishStage(selectedBackend, "tiled-redraw");
       const refinementModels = options?.enhancement?.refinement_models ?? [];
       if (!nativeRedraw && refinementModels.length > 0) {
         const picked = refinementModels[0];

@@ -4,6 +4,7 @@ import { Dices } from "lucide-react";
 import { Select } from "../../../components/Select";
 import {
   clampSteps,
+  compatibleDecodeVae,
   referenceMode,
   resolveBackendCapabilities,
   stepPolicy,
@@ -65,10 +66,7 @@ export function GenerationControls({
   const rawDecodeVaeChoices = options?.decode_vaes ?? (values.decodeVae ? [values.decodeVae] : []);
   const decodeVaeChoices =
     backend ? backend.decode_vaes ?? [] : rawDecodeVaeChoices;
-  const effectiveDecodeVae =
-    values.decodeVae && decodeVaeChoices.includes(values.decodeVae)
-      ? values.decodeVae
-      : (decodeVaeChoices[0] ?? values.decodeVae ?? "");
+  const effectiveDecodeVae = compatibleDecodeVae(backend, values.decodeVae) || (decodeVaeChoices[0] ?? "");
   const modelHint = options
     ? c(modelChoices.length === 1
       ? "{count} base model is available on this machine."
