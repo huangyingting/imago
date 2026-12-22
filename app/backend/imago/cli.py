@@ -808,6 +808,12 @@ def _add_models_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
         default=d.vae_degrid,
         help="suppress the faint 2px Nyquist grid left by Wan/Qwen-Image VAE decodes",
     )
+    g.add_argument(
+        "--magic-prompt",
+        action=argparse.BooleanOptionalAction,
+        default=d.magic_prompt,
+        help="expand Ideogram 4.6 prompts into structured JSON captions using the Qwen3-VL-8B Magic Prompt LoRA",
+    )
     g.add_argument("--fp8-backend", default=d.fp8_backend,
                    choices=WEIGHT_ONLY_FP8_BACKENDS,
                    help="Krea2 DiT/Qwen weight-only FP8 execution: auto uses "
@@ -1301,6 +1307,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         vae_name=args.vae_name,
         decode_vae_name=args.decode_vae_name,
         vae_degrid=args.vae_degrid,
+        magic_prompt=args.magic_prompt,
         fp8_backend=args.fp8_backend,
         int8_backend=args.int8_backend,
         loras=loras,

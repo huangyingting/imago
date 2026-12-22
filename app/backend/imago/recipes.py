@@ -214,6 +214,13 @@ def normalize_settings(
     else:
         parsed = replace(parsed, vae_degrid=None)
         normalized.pop("vae_degrid", None)
+    if "magic_prompt" in backend.backend_params:
+        if parsed.magic_prompt is None:
+            parsed = replace(parsed, magic_prompt=False)
+            normalized["magic_prompt"] = False
+    else:
+        parsed = replace(parsed, magic_prompt=None)
+        normalized.pop("magic_prompt", None)
     if parsed.prompt_style is None:
         parsed = replace(parsed, prompt_style="off")
         normalized["prompt_style"] = "off"

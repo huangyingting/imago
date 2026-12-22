@@ -61,6 +61,7 @@ export function GenerationControls({
   const cfgAvailable = caps.supportsCfg;
   const decodeVaeAvailable = caps.supportsDecodeVae;
   const vaeDegridAvailable = caps.supportsVaeDegrid;
+  const magicPromptAvailable = caps.supportsMagicPrompt;
   const samplers = workflow?.fixed_steps && workflow.sampler ? [workflow.sampler] : backend?.samplers ?? SAMPLERS;
   const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? SCHEDULERS.filter((scheduler) => scheduler !== "moss");
   const effectiveSampler = samplers.includes(values.sampler) ? values.sampler : (samplers[0] ?? values.sampler);
@@ -295,6 +296,31 @@ export function GenerationControls({
           <output htmlFor="steps">{steps}</output>
         </div>
       </Field>
+      {magicPromptAvailable && (
+        <Field
+          id="magic-prompt"
+          label={c("Magic Prompt")}
+          inline
+          error={errorFor("magicPrompt")}
+          hint={c("Expands short prompts into Ideogram 4.6 structured JSON captions (or edit instructions with reference images) using the Qwen3-VL-8B Magic Prompt LoRA.")}
+        >
+          <label className="field__switch" htmlFor="magic-prompt">
+            <input
+              id="magic-prompt"
+              type="checkbox"
+              checked={values.magicPrompt}
+              onChange={(event) => onFieldChange("magicPrompt", event.target.checked)}
+              aria-invalid={Boolean(errorFor("magicPrompt"))}
+              aria-describedby={description(
+                "magic-prompt",
+                errorFor("magicPrompt"),
+                c("Expands short prompts into Ideogram 4.6 structured JSON captions (or edit instructions with reference images) using the Qwen3-VL-8B Magic Prompt LoRA."),
+              )}
+            />
+            <span>{c(values.magicPrompt ? "On" : "Off")}</span>
+          </label>
+        </Field>
+      )}
       {(fixedMode || styleReferenceEnabled) && (
         <p className="generation-settings__mode-note" role="status">
           {fixedMode

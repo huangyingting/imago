@@ -21,9 +21,10 @@ import torch
 from torch import Tensor
 
 from .. import image_ops, loaders, sampling, upscale
-from ..bundles import resolve_bundle
+from ..bundles import resolve_bundle, resolve_ideogram46_magic_prompt_lora
 from ..loaders import normalize_model_root
 from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
+from ..model_layout import DEFAULT_IDEOGRAM46_MAGIC_PROMPT_LORA
 from ..models.ideogram46 import (
     DEFAULT_ALPHA,
     DEFAULT_MU,
@@ -39,6 +40,7 @@ from ..models.ideogram46 import (
     resolve_dit_files,
     unpatch_and_denormalize_latent,
 )
+from ..models.ideogram46_magic_prompt import expand_magic_prompt as _expand_magic_prompt
 from ..models.vae import (
     decode_tiled,
     decode_within_memory,
@@ -257,6 +259,7 @@ class Ideogram46Models:
     dit: Path
     text_encoder: Path
     vae: Path
+    magic_prompt_lora: Path | None = None
     device: str = "cuda"
     dtype: torch.dtype = torch.bfloat16
     asset_identity: tuple[tuple[str, int, int, int, int], ...] = ()
@@ -272,13 +275,17 @@ def model_config(
     foundation = plan.render.foundation
     bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
     root = Path(normalize_model_root(environment.model_root))
+    lora_path = resolve_ideogram46_magic_prompt_lora(environment.model_root)
     files = dict.fromkeys(
         path for component in bundle.components for path in component.paths(environment.model_root)
     )
+    if lora_path is not None:
+        files[lora_path] = None
     return Ideogram46Models(
         dit=root / bundle.component("dit").asset,
         text_encoder=root / bundle.component("text_encoder").asset,
         vae=root / bundle.component("vae").asset,
+        magic_prompt_lora=lora_path,
         device=environment.device,
         dtype=model_dtype(plan),
         asset_identity=tuple(
@@ -302,6 +309,7 @@ class Ideogram46Runtime:
         self._text_encoder: Any = None
         self._vae: Any = None
         self._prompt_cache: OrderedDict[tuple[str, bool], Tensor] = OrderedDict()
+        self._magic_prompt_cache: OrderedDict[tuple[Any, ...], str] = OrderedDict()
 
     def _ensure_dit(self) -> Any:
         if self._dit is None:
@@ -335,6 +343,55 @@ class Ideogram46Runtime:
         if self._vae is None:
             self._vae = load_flux2_vae(self.models.vae, self.models.device)
         return self._vae
+
+    @torch.inference_mode()
+    def expand_magic_prompt(
+        self,
+        prompt: str,
+        *,
+        width: int | None = None,
+        height: int | None = None,
+        references: tuple[Tensor, ...] = (),
+        reference_keys: tuple[str, ...] = (),
+        seed: int = 0,
+    ) -> str:
+        """Expand ``prompt`` via the Ideogram 4.6 Magic Prompt LoRA (reversible hooks)."""
+        lora_path = self.models.magic_prompt_lora
+        if lora_path is None or not lora_path.is_file():
+            raise FileNotFoundError(
+                "Ideogram 4.6 Magic Prompt requires the Magic Prompt LoRA at "
+                f"loras/{DEFAULT_IDEOGRAM46_MAGIC_PROMPT_LORA}"
+            )
+        if references:
+            ref_sig: tuple[Any, ...] = (
+                reference_keys
+                if len(reference_keys) == len(references)
+                else tuple(
+                    (tuple(ref.shape), round(float(ref.float().mean().item()), 6))
+                    for ref in references
+                )
+            )
+        else:
+            ref_sig = ()
+        cache_key = (prompt, None if references else width, None if references else height, ref_sig, int(seed))
+        cached = self._magic_prompt_cache.get(cache_key)
+        if cached is not None:
+            self._magic_prompt_cache.move_to_end(cache_key)
+            return cached
+        encoder = self._ensure_text_encoder()
+        expanded = _expand_magic_prompt(
+            encoder,
+            lora_path,
+            prompt,
+            width=width,
+            height=height,
+            references=references,
+            seed=seed,
+        )
+        self._magic_prompt_cache[cache_key] = expanded
+        if len(self._magic_prompt_cache) > 16:
+            self._magic_prompt_cache.popitem(last=False)
+        return expanded
 
     @torch.inference_mode()
     def encode_prompt(self, prompt: str) -> Tensor:
@@ -591,6 +648,7 @@ class Ideogram46Runtime:
     def release(self) -> None:
         self._dit = self._text_encoder = self._vae = None
         self._prompt_cache.clear()
+        self._magic_prompt_cache.clear()
 
     def release_component(self, role: str) -> None:
         if role not in {"dit", "text_encoder", "vae"}:
@@ -598,6 +656,7 @@ class Ideogram46Runtime:
         setattr(self, f"_{role}", None)
         if role == "text_encoder":
             self._prompt_cache.clear()
+            self._magic_prompt_cache.clear()
 
 
 @dataclass
@@ -824,17 +883,30 @@ class Ideogram46Backend:
         if snapback_source is not None and snapback_source.shape[1:3] != (height, width):
             snapback_source = None
 
+        effective_prompt = request.prompt
+        if inputs.magic_prompt:
+            say("[1/8] expanding Magic Prompt (Ideogram 4.6)")
+            with stage("magic_prompt"):
+                effective_prompt = runtime.expand_magic_prompt(
+                    request.prompt,
+                    width=width,
+                    height=height,
+                    references=tuple(raw_refs),
+                    reference_keys=tuple(request.reference_keys),
+                    seed=inputs.seed,
+                )
+
         say("[1/8] encoding prompt (Ideogram 4.6)")
         with stage("text_encode"):
             conditioning = runtime.encode_conditioning(
-                request.prompt,
+                effective_prompt,
                 has_references=bool(raw_refs),
             )
 
         return Ideogram46RenderSession(
             runtime=runtime,
             conditioning=conditioning,
-            rendered_prompt=request.prompt,
+            rendered_prompt=effective_prompt,
             width=width,
             height=height,
             steps=denoise.steps,

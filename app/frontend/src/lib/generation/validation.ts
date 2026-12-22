@@ -625,6 +625,9 @@ export function validateGenerationForm(
   if (backend ? backend.backend_params.includes("vae_degrid") : true) {
     params.vae_degrid = values.vaeDegrid;
   }
+  if (backend && backend.backend_params.includes("magic_prompt")) {
+    params.magic_prompt = values.magicPrompt;
+  }
   if (backend && isFixedProtocol(backend)) {
     const fixedSteps = backend.composer?.fixed_steps ?? backend.fixed_steps;
     const protocol = `${backend.display_name} requires ${fixedSteps} steps and CFG 1, without negative prompts.`;
@@ -1211,6 +1214,9 @@ export function validateGenerationSettings(
           : {}),
         ...(params.vae_degrid !== undefined
           ? { vae_degrid: params.vae_degrid }
+          : {}),
+        ...(params.magic_prompt !== undefined
+          ? { magic_prompt: params.magic_prompt }
           : {}),
         negative_prompt: values.negativePrompt.trim(),
         negative_guidance_strength:

@@ -293,6 +293,7 @@ class RenderInputs:
     edit_resolution: int | None = None
     edit_use_source_size: bool = False
     vae_degrid: bool = True
+    magic_prompt: bool = False
 
     @classmethod
     def from_config(cls, cfg: WorkflowConfig) -> RenderInputs:
