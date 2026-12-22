@@ -153,22 +153,6 @@ def normalize_settings(
             )
     if parsed.cfg is None or parsed.cfg <= 0:
         raise InvalidRecipeRequest("params.cfg must be greater than zero")
-    if (
-        parsed.negative_guidance_strength is None
-        or not 0 <= parsed.negative_guidance_strength <= 1
-    ):
-        raise InvalidRecipeRequest(
-            "params.negative_guidance_strength must be between 0 and 1"
-        )
-    if parsed.negative_guidance_strength:
-        if parsed.cfg != 1:
-            raise InvalidRecipeRequest(
-                "params.negative_guidance_strength requires cfg=1"
-            )
-        if not parsed.negative_prompt:
-            raise InvalidRecipeRequest(
-                "params.negative_guidance_strength requires a negative prompt"
-            )
     normalized = parsed.as_json()
     if (
         parsed.decode_vae is None and supports_decode_vae

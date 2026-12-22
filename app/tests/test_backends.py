@@ -707,6 +707,29 @@ def test_z_image_recipe_update_strips_inherited_decode_vae(tmp_path):
 
 
 
+@pytest.mark.parametrize(
+    ("model", "changes", "message"),
+    [
+        ("krea2/krea2-moody-mix__v7.0-bf16.safetensors", {"negative_guidance_strength": 1.5}, "between 0 and 1"),
+        ("krea2/krea2-moody-mix__v7.0-bf16.safetensors", {"negative_guidance_strength": 0.5, "cfg": 2.0}, "requires cfg=1"),
+        ("krea2/krea2-moody-mix__v7.0-bf16.safetensors", {"negative_guidance_strength": 0.5}, "requires a negative prompt"),
+        ("z_image/z-image-turbo__bf16.safetensors", {"negative_guidance_strength": 0.5, "negative_prompt": "blur",
+                                                    "steps": 8, "sampler": "euler"},
+         "does not support negative-conditioning guidance"),
+    ],
+)
+def test_recipes_check_negative_guidance_through_shared_validation(model, changes, message):
+    from imago import recipes
+
+    params = {
+        "seed": 1, "width": 1024, "height": 1024, "steps": 8, "model": model,
+        "negative_prompt": "", "negative_guidance_strength": 0.0, "negative_guidance_steps": 5,
+        "cfg": 1.0, "sampler": "er_sde", "scheduler": "simple", "loras": [],
+    }
+    with pytest.raises(recipes.InvalidRecipeRequest, match=message):
+        recipes.normalize_settings({"params": {**params, **changes}}, workflow.WorkflowConfig(loras=[]))
+
+
 def test_recipes_do_not_store_a_batch_size():
     """How many images to render is per job; a recipe describes one image."""
     from imago import recipes
