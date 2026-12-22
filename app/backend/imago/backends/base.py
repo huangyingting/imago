@@ -590,6 +590,16 @@ class RenderRequest:
 
 
 @dataclass(frozen=True)
+class MultipassRender:
+    """The base image of a backend's multi-pass render strategy, with the
+    intermediate images it saves as stages."""
+
+    image: Tensor
+    stages: Mapping[str, Tensor]
+    rendered_prompt: str
+
+
+@dataclass(frozen=True)
 class RedrawRequest:
     """Typed refinement/redraw input shared across every model backend."""
 
