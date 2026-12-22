@@ -398,14 +398,11 @@ class QwenImageRuntime(ComponentRuntime):
 
         sigmas = sampling.calculate_sigmas(self._model_sampling, scheduler, steps, denoise=denoise).to(device)
         lat_h, lat_w = height // 16, width // 16
-        if init_latent is not None:
-            latent_image = init_latent.to(device=device, dtype=torch.float32)
-            noise = sampling.prepare_noise(latent_image, seed).to(device)
-            x = self._model_sampling.noise_scaling(sigmas[:1], noise, latent_image)
-        else:
-            empty = torch.zeros((batch_size, 64, lat_h, lat_w), device=device, dtype=torch.float32)
-            noise = sampling.prepare_noise(empty, seed).to(device)
-            x = noise * sigmas[0]
+        latent_image = (
+            init_latent.to(device=device, dtype=torch.float32) if init_latent is not None
+            else torch.zeros((batch_size, 64, lat_h, lat_w), device=device, dtype=torch.float32)
+        )
+        noise = sampling.prepare_noise(latent_image, seed).to(device)
 
         pos_cond = positive.to(device=device, dtype=dtype)
         if pos_cond.shape[0] != batch_size:
@@ -418,7 +415,7 @@ class QwenImageRuntime(ComponentRuntime):
         refs = tuple(ref.to(device=device, dtype=dtype) for ref in ref_latents)
 
         with prefix_kv_cache() as kv_cache:
-            def denoiser(x_in: Tensor, sigma: Tensor) -> Tensor:
+            def velocity(x_in: Tensor, sigma: Tensor) -> Tensor:
                 sigma_1d = sigma.reshape(-1)
                 if sigma_1d.shape[0] == 1 and x_in.shape[0] > 1:
                     sigma_1d = sigma_1d.expand(x_in.shape[0])
@@ -442,18 +439,12 @@ class QwenImageRuntime(ComponentRuntime):
                         prefix_cache=kv_cache,
                         cache_key="neg",
                     ).float()
-                    pred = pred_neg + float(cfg) * (pred_pos - pred_neg)
-                else:
-                    pred = pred_pos
-                return self._model_sampling.calculate_denoised(sigma_1d, pred, x_in.float())
+                    return pred_neg + float(cfg) * (pred_pos - pred_neg)
+                return pred_pos
 
-            sampler_fn = sampling.SAMPLERS[sampler_name]
-            return sampler_fn(
-                denoiser,
-                x.float(),
-                sigmas,
-                seed=seed,
-                model_sampling=self._model_sampling,
+            return sampling.sample(
+                velocity, noise, latent_image, sigmas, sampler_name, self._model_sampling,
+                seed=seed, disable_pbar=True,
             )
 
     @torch.no_grad()
