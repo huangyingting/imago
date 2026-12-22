@@ -53,7 +53,13 @@ baselines.
   graph is history-independent and decodes as fast (`0.62 s` vs `0.64 s` at
   2048 px). What remains between a fresh and a long mixed session is
   kernel-level rounding: about `0.4%` of 8-bit values differ by one level on
-  MOSS and Ideogram.
+  MOSS and Ideogram. Traced: conditioning and the sampled latent are
+  bit-identical across processes and sessions, and inside one process the
+  decode repeats exactly; the difference comes from the compiled FLUX.2 VAE
+  decoder kernels each process builds (max `~0.001`). Inductor
+  `deterministic = True` plus a canonical warm-up decode made isolated
+  decoder runs bit-identical but not workflow renders (two fresh render
+  processes then differed more), so neither is used.
 - **Keep persistent Inductor disk caches** (`/tmp/torchinductor_$USER` or
   `TORCHINDUCTOR_CACHE_DIR`) across service restarts.
 - **Compile cached-step paths too:** For models with a separate KV-cached step
