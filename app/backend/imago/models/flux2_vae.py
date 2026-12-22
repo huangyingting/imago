@@ -8,23 +8,29 @@ from typing import Any
 
 import torch
 
-from .. import accel, performance
+from .. import accel
+from ..components import Component
 
 #: Loader name of the shared FLUX.2 VAE (see ``imago.components``).
 FLUX2_VAE_LOADER = "flux2-vae"
+
+
+def flux2_vae_component(owner: str, path: Path, device: str) -> Component:
+    """The FLUX.2 VAE component: every backend that declares it through here
+    shares one resident copy loaded by :func:`load_flux2_vae`."""
+    return Component(owner, "vae", (path,), (), device, immutable=True, loader=FLUX2_VAE_LOADER)
 
 
 def load_flux2_vae(path: Path, device: str) -> Any:
     """Load the VAE in FP32 with diffusers tiling on for encoding (decoders
     suspend it and tile themselves); on CUDA it runs channels-last with a
     compiled decoder."""
-    with performance.PERFORMANCE.measure("model_load", "flux2_vae", model=Path(path).name):
-        vae = _read_flux2_vae(path, device)
-        vae.enable_tiling()
-        if torch.device(device).type == "cuda":
-            accel.tune_backends()
-            vae = accel.channels_last(vae)
-            vae.decoder = accel.compile_module(vae.decoder)
+    vae = _read_flux2_vae(path, device)
+    vae.enable_tiling()
+    if torch.device(device).type == "cuda":
+        accel.tune_backends()
+        vae = accel.channels_last(vae)
+        vae.decoder = accel.compile_module(vae.decoder)
     return vae
 
 

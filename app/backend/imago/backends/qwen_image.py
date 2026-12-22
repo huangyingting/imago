@@ -20,7 +20,7 @@ from ..models.qwen_image21 import (
     process_latent_in,
     process_latent_out,
 )
-from ..models.text_encoder import QWEN3VL_8B_LOADER, Qwen3VLTextEncoder, load_qwen3vl_8b
+from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b, qwen3vl_8b_component
 from ..models.vae import decode_items, suppress_vae_nyquist_grid
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend
@@ -172,10 +172,9 @@ class QwenImageRuntime(ComponentRuntime):
         dtype = str(models.dtype)
         self.components = {
             "dit": Component(BACKEND_ID, "dit", (models.dit,), (dtype, models.acceleration_mode), models.device, immutable=True),
-            "text_encoder": Component(
-                BACKEND_ID, "text_encoder", (models.text_encoder,),
-                (dtype, models.fp8_backend, models.int8_backend), models.device,
-                immutable=True, loader=QWEN3VL_8B_LOADER,
+            "text_encoder": qwen3vl_8b_component(
+                BACKEND_ID, models.text_encoder, device=models.device, dtype=models.dtype,
+                fp8_backend=models.fp8_backend, int8_backend=models.int8_backend,
             ),
             "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
         }

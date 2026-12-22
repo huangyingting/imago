@@ -28,6 +28,7 @@ from safetensors.torch import load_file
 # ``transformers`` module raced with other threads importing it at startup.
 from transformers.models.qwen2.tokenization_qwen2 import Qwen2Tokenizer
 
+from ..components import Component
 from ..lru import LruCache
 from ..negative_prompt import (
     TokenWeight,
@@ -189,6 +190,17 @@ QWEN3VL_8B_CONFIG = {
 #: Loader name of the shared Qwen3-VL 8B encoder: backends that load it
 #: through :func:`load_qwen3vl_8b` share one copy (see ``imago.components``).
 QWEN3VL_8B_LOADER = "qwen3-vl-8b"
+
+
+def qwen3vl_8b_component(
+    owner: str, checkpoint: Path, *, device: str, dtype: torch.dtype, fp8_backend: str, int8_backend: str,
+) -> Component:
+    """The Qwen3-VL 8B encoder component: every backend that declares it
+    through here shares one copy loaded by :func:`load_qwen3vl_8b`."""
+    return Component(
+        owner, "text_encoder", (checkpoint,), (str(dtype), fp8_backend, int8_backend), device,
+        immutable=True, loader=QWEN3VL_8B_LOADER,
+    )
 
 
 def load_qwen3vl_8b(
