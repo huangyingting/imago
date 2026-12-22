@@ -625,6 +625,10 @@ class BackendDescriptor:
         }
 
 
+#: Longest side grounding images are encoded at for edits (0 keeps their size).
+EDIT_GROUNDING_PX = 512
+
+
 @dataclass(frozen=True)
 class RenderInputs:
     batch_size: int = 1
@@ -646,7 +650,7 @@ class RenderInputs:
     seed_variance_granularity: str = "values"
     seed_variance_mask_percent: float = 0.0
     seed_variance_mask_starts_at: str = "beginning"
-    edit_grounding_px: int = 768
+    edit_grounding_px: int = EDIT_GROUNDING_PX
     edit_system_prompt: str = ""
     edit_subject_boost: float = 1.0
     edit_scene_boost: float = 1.0
