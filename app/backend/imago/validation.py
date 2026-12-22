@@ -485,7 +485,7 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
                 f"{refine.display_name} refine does not support scheduler "
                 f"{cfg.tiled_redraw_scheduler!r}; choose one of: {', '.join(refine.schedulers)}"
             )
-        if cfg.tiled_redraw_cfg != 1.0 and not refine.refine_defaults.guidance:
+        if cfg.tiled_redraw_cfg != 1.0 and "cfg" not in refine.guidance_modes:
             raise ValueError(f"{refine.display_name} refine requires CFG 1")
         if cfg.tiled_redraw_cfg < 1.0:
             raise ValueError("tiled redraw cfg must be at least 1")

@@ -433,8 +433,6 @@ export interface RefineDefaults {
   large_canvas_threshold: number;
   color_match: boolean;
   cfg: number;
-  /** Whether this model's refine honours a CFG other than 1. */
-  guidance: boolean;
 }
 
 export interface ModelBackend {

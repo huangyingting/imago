@@ -81,6 +81,8 @@ def test_refine_settings_are_validated_against_the_refine_backend():
         MOSS_MODEL, tiled_redraw_cfg=2.5, tiled_redraw_sampler_name="er_sde",
         tiled_redraw_scheduler="beta",
     ))
+    # Refine CFG follows the model's guidance modes: Qwen-Image takes CFG.
+    validate_settings(_refine_config(QWEN_MODEL, tiled_redraw_cfg=2.0))
 
 
 def test_refine_capability_belongs_to_the_backend_that_redraws():
