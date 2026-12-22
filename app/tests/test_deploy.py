@@ -5,15 +5,12 @@ from __future__ import annotations
 import json
 import sqlite3
 import subprocess
-import sys
 import urllib.error
 from pathlib import Path
 
 import pytest
-from PIL import Image
 
 from imago import deployment
-from imago.http_api import ImageCatalog
 
 
 ROOT = Path(__file__).resolve().parents[1]

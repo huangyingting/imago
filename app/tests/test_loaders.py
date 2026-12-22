@@ -403,10 +403,6 @@ def test_available_lora_collections_loads_semantic_items(tmp_path):
         }
     ]
     name = f"krea2/characters/{filename}"
-    assert loaders.lora_collection_kinds(
-        [name, "krea2/characters/missing__v1.0.0.safetensors", "../outside"],
-        str(tmp_path),
-    ) == {name: "character"}
     assert loaders.lora_catalog_entries([name], str(tmp_path)) == {
         name: loaders.LoraCatalogEntry(
             kind="character",

@@ -15,14 +15,11 @@ warm. Under pressure, :meth:`ResidencyManager.activate` evicts in this order:
 Within one role the least recently used component goes first. Evicted
 components are parked in pinned host memory (:data:`HOST_TIER`) when they fit
 its budget, so bringing them back is a host-to-device copy instead of a load.
-The same manager grants one exclusive lease at a time, which lets training
-and evaluation borrow the whole GPU without stopping the service.
 """
 
 from __future__ import annotations
 
 import gc
-import json
 import logging
 import math
 import os
@@ -37,7 +34,6 @@ from typing import Any
 
 import torch
 
-from .state import atomic_write_text
 
 #: Eviction rank by role; lower ranks are released first.
 EVICTION_ORDER: tuple[str, ...] = ("dit", "decode_vae", "vae")
@@ -48,14 +44,6 @@ HIGH_VRAM_BUDGET_FRACTION = 0.90
 HIGH_VRAM_THRESHOLD_BYTES = 40 * (1024 ** 3)
 MAX_LEASE_SECONDS = 7 * 24 * 3600
 logger = logging.getLogger(__name__)
-
-
-class LeaseConflict(RuntimeError):
-    """Another holder owns the exclusive GPU lease."""
-
-
-class GpuDrainedError(RuntimeError):
-    """GPU work was refused because an exclusive lease is active."""
 
 
 class MemoryAdmissionError(RuntimeError):
@@ -113,21 +101,6 @@ class _Resident:
 
     def used_by(self) -> frozenset[str]:
         return self.owners() if self.owners is not None else frozenset({self.key.owner})
-
-
-@dataclass
-class ExclusiveLease:
-    holder: str
-    acquired_at: float
-    expires_at: float
-    state: str = "draining"
-
-    def as_json(self, now: float) -> dict[str, Any]:
-        return {
-            "holder": self.holder,
-            "state": self.state,
-            "expires_in_seconds": max(0, round(self.expires_at - now)),
-        }
 
 
 def tensor_bytes(value: Any, *, device_type: str | None = None) -> int:
@@ -194,9 +167,6 @@ class ResidencyManager:
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
     _residents: dict[ComponentKey, _Resident] = field(default_factory=dict)
     _active_owner: str | None = None
-    _lease: ExclusiveLease | None = None
-    _lease_path: Path | None = field(default=None, repr=False)
-    _lease_changed: threading.Condition = field(init=False, repr=False)
     _reservation: MemoryReservation | None = field(default=None, repr=False)
     _admission: dict[str, Any] | None = field(default=None, repr=False)
     _observed: OrderedDict[str, int] = field(default_factory=OrderedDict, repr=False)
@@ -205,9 +175,6 @@ class ResidencyManager:
     _job_owners: frozenset[str] = field(default=frozenset(), repr=False)
     _job_current: frozenset[str] = field(default=frozenset(), repr=False)
     _job_upcoming: frozenset[str] | None = field(default=None, repr=False)
-
-    def __post_init__(self) -> None:
-        self._lease_changed = threading.Condition(self._lock)
 
     # --- component registry --------------------------------------------------
     def register(
@@ -220,25 +187,6 @@ class ResidencyManager:
         with self._lock:
             self._residents[key] = _Resident(key, release, measure, self.clock(), owners)
 
-    def register_object(
-        self,
-        key: ComponentKey,
-        component: Any,
-        release: Callable[[], None],
-    ) -> None:
-        """Register ``component`` without keeping it alive."""
-        size = tensor_bytes(component)
-        try:
-            reference = weakref.ref(component)
-        except TypeError:
-            self.register(key, release, lambda: size)
-            return
-        self.register(
-            key,
-            release,
-            lambda: size if reference() is not None else 0,
-        )
-
     def touch(self, key: ComponentKey) -> None:
         with self._lock:
             resident = self._residents.get(key)
@@ -248,15 +196,6 @@ class ResidencyManager:
     def forget(self, key: ComponentKey) -> None:
         with self._lock:
             self._residents.pop(key, None)
-
-    def forget_owner(self, owner: str, roles: Iterable[str] | None = None) -> None:
-        wanted = None if roles is None else set(roles)
-        with self._lock:
-            for key in [
-                key for key in self._residents
-                if key.owner == owner and (wanted is None or key.role in wanted)
-            ]:
-                del self._residents[key]
 
     def resident(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -525,110 +464,12 @@ class ResidencyManager:
                 torch.cuda.empty_cache()
         return released
 
-    # --- exclusive lease -----------------------------------------------------
-    def configure_lease_storage(self, path: Path) -> None:
-        """Restore ownership before service GPU work can start."""
-        with self._lock:
-            if self._lease is not None or self._residents:
-                raise RuntimeError("configure lease storage before loading models or granting leases")
-            self._lease_path = path
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except FileNotFoundError:
-                return
-            if payload is None:
-                return
-            if not isinstance(payload, dict) or payload.get("schema") != 1:
-                raise ValueError(f"invalid GPU lease state: {path}")
-            holder, expires = payload.get("holder"), payload.get("expires_at")
-            if (not isinstance(holder, str) or not holder.strip() or
-                isinstance(expires, bool) or not isinstance(expires, (int, float)) or
-                not math.isfinite(expires)):
-                raise ValueError(f"invalid GPU lease state: {path}")
-            remaining = min(MAX_LEASE_SECONDS, expires - time.time())
-            if remaining > 0:
-                now = self.clock()
-                # This is a fresh service process: its old GPU work is gone.
-                self._lease = ExclusiveLease(holder, now, now + remaining, "drained")
-
-    def _save_lease(self, holder: str | None = None, expires_at: float = 0) -> None:
-        if self._lease_path is not None:
-            payload = None if holder is None else {
-                "schema": 1, "holder": holder,
-                "expires_at": time.time() + max(0, expires_at - self.clock()),
-            }
-            atomic_write_text(self._lease_path, json.dumps(payload) + "\n", mode=0o600)
-
-    def _current_lease(self) -> ExclusiveLease | None:
-        lease = self._lease
-        if lease is not None and self.clock() >= lease.expires_at:
-            self._save_lease()
-            self._lease = None
-            self._lease_changed.notify_all()
-            return None
-        return lease
-
-    def lease(self) -> ExclusiveLease | None:
-        with self._lock:
-            return self._current_lease()
-
-    def begin_exclusive(self, holder: str, ttl_seconds: float) -> tuple[ExclusiveLease, bool]:
-        """Grant or renew the lease; return it and whether it is new."""
-        if not 0 < ttl_seconds <= MAX_LEASE_SECONDS:
-            raise ValueError(
-                f"ttl_seconds must be between 1 and {MAX_LEASE_SECONDS}"
-            )
-        with self._lock:
-            now = self.clock()
-            lease = self._current_lease()
-            if lease is not None:
-                if lease.holder != holder:
-                    raise LeaseConflict(
-                        f"the GPU is already leased to {lease.holder!r}"
-                    )
-                self._save_lease(holder, now + ttl_seconds)
-                lease.expires_at = now + ttl_seconds
-                return lease, False
-            self._save_lease(holder, now + ttl_seconds)
-            self._lease = ExclusiveLease(holder, now, now + ttl_seconds)
-            self._lease_changed.notify_all()
-            return self._lease, True
-
-    def mark_drained(self, holder: str) -> None:
-        with self._lock:
-            lease = self._current_lease()
-            if lease is not None and lease.holder == holder:
-                lease.state = "drained"
-                self._lease_changed.notify_all()
-
-    def end_exclusive(self, holder: str) -> bool:
-        with self._lock:
-            lease = self._current_lease()
-            if lease is None:
-                return False
-            if lease.holder != holder:
-                raise LeaseConflict(
-                    f"the GPU is leased to {lease.holder!r}, not {holder!r}"
-                )
-            self._save_lease()
-            self._lease = None
-            self._lease_changed.notify_all()
-            return True
-
-    def wait_for_lease_change(self, timeout: float) -> None:
-        with self._lock:
-            self._lease_changed.wait(timeout)
-
     def status(self) -> dict[str, Any]:
         with self._lock:
-            lease = self._current_lease()
             active = self._active_owner
-            now = self.clock()
             admission = None if self._admission is None else dict(self._admission)
             history = list(self._admission_history)
         return {
-            "state": "ready" if lease is None else lease.state,
-            "lease": None if lease is None else lease.as_json(now),
             "active_backend": active,
             "resident": self.resident(),
             "admission": admission,
@@ -804,11 +645,9 @@ class HostTier:
         budget_bytes: int | None = None,
         *,
         available: Callable[[], int | None] = _available_memory,
-        blocked: Callable[[], bool] = lambda: False,
     ):
         self.budget_bytes = _default_host_budget() if budget_bytes is None else budget_bytes
         self.available = available
-        self.blocked = blocked
         self._lock = threading.RLock()
         self._entries: OrderedDict[Any, _Parked] = OrderedDict()
         self._mirrors: OrderedDict[Any, _Mirror] = OrderedDict()
@@ -835,8 +674,6 @@ class HostTier:
     def allowed_bytes(self) -> int:
         """Pinned bytes the host can afford now: the budget, less whatever
         would cut into the reserve left to everything else."""
-        if self.blocked():
-            return 0
         available = self.available()
         if available is None:
             return self.budget_bytes
@@ -870,7 +707,7 @@ class HostTier:
         tensors = _module_tensors(modules)
         nbytes = sum(_span(tensor) for tensor in tensors)
         if (not nbytes or nbytes > self.budget_bytes or not torch.cuda.is_available()
-                or self.blocked() or not all(_dense(tensor) for tensor in tensors)):
+                or not all(_dense(tensor) for tensor in tensors)):
             return False
         with self._lock:
             self._discard_entry(identity)
@@ -940,7 +777,7 @@ class HostTier:
     def reserve(self, modules: Iterable[torch.nn.Module]) -> None:
         """Pin, in the background, an arena that ``modules`` will fit, so the
         first eviction of a freshly loaded component only pays for the copy."""
-        if not torch.cuda.is_available() or self.blocked():
+        if not torch.cuda.is_available():
             return
         tensors = _module_tensors(modules)
         nbytes = sum(_span(tensor) for tensor in tensors)
@@ -1144,4 +981,4 @@ def _remap(value: Any, moved: dict[int, tuple[torch.Tensor, ...]]) -> Any:
 
 RESIDENCY = ResidencyManager()
 #: Parking pauses while training or evaluation holds the GPU exclusively.
-HOST_TIER = HostTier(blocked=lambda: RESIDENCY.lease() is not None)
+HOST_TIER = HostTier()

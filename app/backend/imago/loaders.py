@@ -638,7 +638,6 @@ def _apply_lora_collection_metadata(
             item.setdefault("guidance", collection_guidance)
 
 
-
 _LORA_COLLECTION_CACHE: LruCache[tuple[Any, ...], dict[str, Any]] = LruCache(256)
 
 
@@ -831,18 +830,6 @@ def _require_family_lora(name: str, model_root: str, family: str) -> str:
                 asset_checks.validate_lora_metadata(item, required_family=family)
                 break
     return path
-
-
-def lora_collection_kinds(
-    names: Iterable[str],
-    model_root: str = DEFAULT_MODEL_ROOT,
-) -> dict[str, str]:
-    """Return validated semantic kinds for selected published LoRAs."""
-
-    return {
-        name: entry.kind
-        for name, entry in lora_catalog_entries(names, model_root).items()
-    }
 
 
 def require_model(kind: str, name: str, model_root: str = DEFAULT_MODEL_ROOT,

@@ -11,7 +11,6 @@ STYLE_REFERENCE_ADAPTER = bundled_asset("style_reference")
 from imago.planning import (
     PLAN_SCHEMA,
     DenoisePhase,
-    ExecutionPlan,
     resolve_execution_plan,
     validate_execution_plan,
 )

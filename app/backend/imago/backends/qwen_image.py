@@ -47,8 +47,7 @@ _ALPHA_PROMPT_RE = re.compile(
 def prompt_requests_alpha(prompt: str) -> bool:
     """Return True when the prompt explicitly asks for transparent/RGBA PNG output."""
     return bool(_ALPHA_PROMPT_RE.search(prompt or ""))
-TRANSPARENT_PROMPT_PREFIX = "This is an RGBA format image with transparency. "
-TRANSPARENT_PROMPT_SUFFIX = ". The image has an alpha channel and a transparent background."
+
 
 _OPAQUE_ALPHA_THRESHOLD = 253.0 / 255.0
 # Fallback VAE decode tiles (pixels) when a one-pass decode does not fit.

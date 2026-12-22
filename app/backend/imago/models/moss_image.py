@@ -277,24 +277,7 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         embedding = torch.cat((phase.cos(), phase.sin()), -1).float()
         return self.time_embedding(embedding.to(dtype)).float()
 
-    def forward_head(
-        self,
-        video_hidden: Tensor,
-        timestep: Tensor,
-        height: int,
-        width: int,
-    ) -> Tensor:
-        """Run only the timestep-conditioned output head on forecasted hidden tokens."""
-        batch = video_hidden.shape[0]
-        dtype = self.final_norm_video.weight.dtype
-        time = self._time_embed(timestep, batch, video_hidden.device, dtype)
-        head = self.video_head_modulation(time.to(dtype)).view(batch, 2, -1)
-        x = self.final_norm_video(video_hidden.to(dtype))
-        x = x * (1 + head[:, 1:2]) + head[:, 0:1]
-        x = self.final_linear_video(x.to(dtype))
-        return x.transpose(1, 2).reshape(batch, -1, height, width)
-
-    def forward_features(
+    def forward(
         self,
         hidden_states: Tensor,
         timestep: Tensor,
@@ -303,8 +286,8 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
         *,
         skip_layers: tuple[int, ...] = (),
         prepared: tuple[Tensor, Tensor] | None = None,
-    ) -> tuple[Tensor, Tensor]:
-        """Run full transformer backbone and return ``(velocity_prediction, video_hidden)``."""
+    ) -> Tensor:
+        """The velocity prediction for ``hidden_states``."""
         if any(type(i) is not int or not 0 <= i < len(self.layers) for i in skip_layers):
             raise ValueError("MOSS skip_layers contains an invalid layer index")
         if hidden_states.ndim != 4 or hidden_states.shape[1] != self.config.latent_channels:
@@ -343,15 +326,13 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
             for layer_index, layer in enumerate(self.layers):
                 if layer_index not in skip_layers:
                     x = layer(x, rope, mod)
-            video_hidden = x[:, :height * width]
-            out = self.final_norm_video(video_hidden.to(dtype))
+            out = self.final_norm_video(x[:, :height * width].to(dtype))
             out = out * (1 + head[:, 1:2]) + head[:, 0:1]
             out = self.final_linear_video(out.to(dtype))
-            return out.transpose(1, 2).reshape(batch, -1, height, width), video_hidden
+            return out.transpose(1, 2).reshape(batch, -1, height, width)
 
         assert mask is not None
         outputs = []
-        hiddens = []
         for index in range(batch):
             context = encoder_hidden_states[index:index + 1, mask[index].bool()]
             if not context.shape[1]:
@@ -364,33 +345,11 @@ class MOSSImageTransformer(ModelMixin, ConfigMixin):
             for layer_index, layer in enumerate(self.layers):
                 if layer_index not in skip_layers:
                     x = layer(x, rope, mod[index:index + 1])
-            vh = x[:, :height * width]
-            hiddens.append(vh)
-            out = self.final_norm_video(vh.to(dtype))
+            out = self.final_norm_video(x[:, :height * width].to(dtype))
             out = out * (1 + head[index:index + 1, 1, None]) + head[index:index + 1, 0, None]
             out = self.final_linear_video(out.to(dtype))
             outputs.append(out.transpose(1, 2).reshape(1, -1, height, width))
-        return torch.cat(outputs), torch.cat(hiddens)
-
-    def forward(
-        self,
-        hidden_states: Tensor,
-        timestep: Tensor,
-        encoder_hidden_states: Tensor,
-        encoder_attention_mask: Tensor | None = None,
-        *,
-        skip_layers: tuple[int, ...] = (),
-        prepared: tuple[Tensor, Tensor] | None = None,
-    ) -> Tensor:
-        pred, _ = self.forward_features(
-            hidden_states,
-            timestep,
-            encoder_hidden_states,
-            encoder_attention_mask,
-            skip_layers=skip_layers,
-            prepared=prepared,
-        )
-        return pred
+        return torch.cat(outputs)
 
 
 def moss_sigmas(steps: int, shift: float = 5.0, total: int = 1000) -> Tensor:

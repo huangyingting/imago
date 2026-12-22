@@ -32,8 +32,6 @@ from ..bundles import checkpoint_weight_files, checkpoint_weights_dir
 from ..loaders import attach_checkpoint_metadata
 from ..quantization import FLOAT8_DTYPES, parse_quantized_checkpoint
 
-# Sequence token indicators (matches ideogram-oss/ideogram4.6).
-SEQUENCE_PADDING_INDICATOR = -1
 OUTPUT_IMAGE_INDICATOR = 2
 LLM_TOKEN_INDICATOR = 3
 INPUT_IMAGE_LATENT_INDICATOR = 5
@@ -45,8 +43,6 @@ QWEN3_VL_ACTIVATION_LAYERS: tuple[int, ...] = (
 )
 IDEOGRAM46_MAX_TEXT_TOKENS = 2048
 
-# Default V4_6_TURBO_12 sampling configuration.
-DEFAULT_STEPS = 12
 DEFAULT_MU = 1.25
 DEFAULT_STD = 2.25
 DEFAULT_ALPHA = 0.25

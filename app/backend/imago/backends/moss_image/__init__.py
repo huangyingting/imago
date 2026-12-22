@@ -57,10 +57,6 @@ class MossModels:
     acceleration_mode: str = "standard"
 
 
-def _environment(cfg: Any) -> RuntimeEnvironment:
-    return cfg if isinstance(cfg, RuntimeEnvironment) else RuntimeEnvironment.from_config(cfg)
-
-
 def _uses_int8_text_encoder(model_root: str | Path, device: str) -> bool:
     """The INT8 ConvRot Qwen3.5-9B encoder replaces the bundle's on CUDA when installed."""
     return (

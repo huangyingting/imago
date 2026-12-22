@@ -12,7 +12,6 @@ import re
 import socket
 import sqlite3
 import threading
-import tomllib
 from http.client import HTTPConnection, IncompleteRead, RemoteDisconnected
 from http import HTTPStatus
 from pathlib import Path

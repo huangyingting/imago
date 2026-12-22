@@ -74,19 +74,6 @@ class Krea2Models:
         )
 
     @property
-    def vae_key(self) -> tuple:
-        return (self.model_root, self.vae_name, self.device, self.dtype)
-
-    @property
-    def decode_vae_key(self) -> tuple:
-        return (
-            self.model_root,
-            self.decode_vae_name,
-            self.device,
-            self.dtype,
-        )
-
-    @property
     def dit_key(self) -> tuple:
         return (
             self.model_root, self.dit_model_name, self.loras, self.device,
@@ -513,7 +500,6 @@ class Krea2Pipeline(ComponentRuntime):
             return tensor._version
         except RuntimeError:
             return None
-
 
     def _prepare_context(
         self,
