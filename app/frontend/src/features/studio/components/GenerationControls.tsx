@@ -3,10 +3,10 @@ import { Dices } from "lucide-react";
 
 import { Select } from "../../../components/Select";
 import {
-  MAX_STEPS,
   clampSteps,
   referenceMode,
   resolveBackendCapabilities,
+  stepPolicy,
   type GenerationField,
   type GenerationFormValues,
 } from "../../../lib/generation";
@@ -44,25 +44,20 @@ export function GenerationControls({
     ? values.workflow
     : (workflowOptions[0]?.id ?? "standard");
   const workflow = workflowOptions.find((item) => item.id === activeWorkflowId);
-  const protocolSteps = policy?.fixed_steps;
-  const fixedSteps = workflow?.fixed_steps ? workflow.steps : protocolSteps;
+  const sampling = stepPolicy(backend, activeWorkflowId);
+  // A fixed workflow is a complete sampling program the model declares.
+  const fixedWorkflow = sampling.fixedWorkflow;
   const cfgAvailable = caps.supportsCfg;
   const decodeVaeAvailable = caps.supportsDecodeVae;
   const vaeDegridAvailable = caps.supportsVaeDegrid;
   const magicPromptAvailable = caps.supportsMagicPrompt;
-  const samplers = workflow?.fixed_steps && workflow.sampler ? [workflow.sampler] : backend?.samplers ?? [values.sampler];
-  const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? [values.scheduler];
+  const samplers = fixedWorkflow?.sampler ? [fixedWorkflow.sampler] : backend?.samplers ?? [values.sampler];
+  const schedulers = fixedWorkflow?.scheduler ? [fixedWorkflow.scheduler] : backend?.schedulers ?? [values.scheduler];
   const effectiveSampler = samplers.includes(values.sampler) ? values.sampler : (samplers[0] ?? values.sampler);
   const effectiveScheduler = schedulers.includes(values.scheduler) ? values.scheduler : (schedulers[0] ?? values.scheduler);
-  // A fixed workflow is a complete sampling program the model declares.
-  const fixedWorkflow = workflow?.fixed_steps ? workflow : null;
   const steps = clampSteps(Number(values.steps || Number.NaN), backend, activeWorkflowId);
-  const minimumSteps = fixedSteps ?? policy?.steps_min ?? 1;
-  const maximumSteps = fixedSteps ?? policy?.steps_max ?? MAX_STEPS;
-  const samplingLocked = fixedSteps != null;
-  // A fixed workflow preset pins steps and samplers; only a fixed model
-  // protocol (e.g. distilled DMD) or a fixed mode also pins CFG.
-  const cfgLocked = fixedWorkflow?.cfg != null || protocolSteps != null;
+  const samplingLocked = sampling.fixedSteps != null;
+  const cfgLocked = sampling.fixedCfg != null;
   const modelChoices = allowedModels && allowedModels.length > 0
     ? allowedModels
     : (options?.models ?? []);
@@ -218,7 +213,7 @@ export function GenerationControls({
         <div className="generation-settings__steps">
           <input
             id="steps" className="slider" type="range"
-            min={minimumSteps} max={maximumSteps} step={1}
+            min={sampling.minimum} max={sampling.maximum} step={1}
             disabled={samplingLocked || styleReferenceEnabled}
             value={steps}
             onChange={(event) => onFieldChange("steps", event.target.value)}

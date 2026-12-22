@@ -3,6 +3,7 @@ import type {
   RestorationMode,
   VisualRelayMode,
   ModelBackend,
+  WorkflowOption,
 } from "../../types/api";
 
 export const MAX_PROMPT_LENGTH = 32_768;
@@ -41,12 +42,6 @@ export interface BackendCapabilities {
   supportsMagicPrompt: boolean;
 }
 
-/** A distilled protocol: one fixed step count and no classifier-free guidance. */
-export function isFixedProtocol(backend: ModelBackend): boolean {
-  const fixed = backend.composer.fixed_steps;
-  return Boolean(fixed) && !backend.guidance_modes.includes("cfg");
-}
-
 export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapabilities {
   if (!backend) {
     return {
@@ -77,16 +72,48 @@ export function composerWorkflow(backend: ModelBackend | undefined, workflowId: 
   return backend?.composer.workflows.find((item) => item.id === workflowId);
 }
 
-/** Clamp steps to the selected model's published range; a missing value
- * takes the workflow's published steps. Without a server description only
- * the global bound applies. */
-export function clampSteps(value: number, backend?: ModelBackend, workflow: string = "standard"): number {
-  const policy = backend?.composer;
+/** How the selected model and workflow constrain steps and CFG, read from
+ * the composer policy the service publishes. */
+export interface StepPolicy {
+  /** The selected workflow when it is a complete, fixed sampling program. */
+  fixedWorkflow: WorkflowOption | null;
+  /** The step count the workflow or the model pins; null when steps are free. */
+  fixedSteps: number | null;
+  minimum: number;
+  maximum: number;
+  /** Steps a form without a value takes; null before the model is known. */
+  defaultSteps: number | null;
+  /** A distilled model protocol: fixed steps without classifier-free guidance. */
+  distilled: boolean;
+  /** The CFG the workflow or the distilled protocol pins; null when CFG is free. */
+  fixedCfg: number | null;
+}
+
+/** The step policy of ``workflow`` on the selected model. Without a server
+ * description only the service's global bound applies. */
+export function stepPolicy(backend: ModelBackend | undefined, workflow: string = "standard"): StepPolicy {
   const option = composerWorkflow(backend, workflow);
-  if (option?.fixed_steps && option.steps != null) return option.steps;
-  if (policy?.fixed_steps != null) return policy.fixed_steps;
-  const steps = Number.isFinite(value) ? Math.round(value) : (option?.steps ?? backend?.default_steps ?? 1);
-  return Math.min(policy?.steps_max ?? MAX_STEPS, Math.max(policy?.steps_min ?? 1, steps));
+  const fixedWorkflow = option?.fixed_steps ? option : null;
+  const modelSteps = backend?.composer.fixed_steps ?? null;
+  const fixedSteps = fixedWorkflow?.steps ?? modelSteps;
+  const distilled = modelSteps != null && !backend?.guidance_modes.includes("cfg");
+  return {
+    fixedWorkflow,
+    fixedSteps,
+    minimum: fixedSteps ?? backend?.composer.steps_min ?? 1,
+    maximum: fixedSteps ?? backend?.composer.steps_max ?? MAX_STEPS,
+    defaultSteps: fixedSteps ?? option?.steps ?? backend?.default_steps ?? null,
+    distilled,
+    fixedCfg: fixedWorkflow?.cfg ?? (distilled ? 1 : null),
+  };
+}
+
+/** Clamp steps to the selected model's published range; a missing value
+ * takes the workflow's published steps. */
+export function clampSteps(value: number, backend?: ModelBackend, workflow: string = "standard"): number {
+  const policy = stepPolicy(backend, workflow);
+  const steps = Number.isFinite(value) ? Math.round(value) : (policy.defaultSteps ?? policy.minimum);
+  return Math.min(policy.maximum, Math.max(policy.minimum, steps));
 }
 
 

@@ -455,7 +455,6 @@ export interface ModelBackend {
   default_negative_prompt?: string | null;
   refine_defaults?: RefineDefaults | null;
   minimum_cfg?: number | null;
-  fixed_steps?: number | null;
   sampling_profile?: string;
   default_sampler: Sampler;
   default_scheduler: Scheduler;

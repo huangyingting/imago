@@ -467,7 +467,7 @@ describe("Composer model selection", () => {
     guidance_modes: ["none", "cfg"], backend_params: ["model", "steps", "cfg"],
     samplers: ["euler"], schedulers: ["moss"],
     default_sampler: "euler", default_scheduler: "moss",
-    default_steps: 37, default_cfg: 2.5, fixed_steps: null,
+    default_steps: 37, default_cfg: 2.5,
     composer: { ...backendFor(MOSS_MODEL).composer, workflows: [] },
     lora_formats: [],
     resolution: { multiple: 16, max_dimension: 4096, max_pixels: 16777216 },
@@ -624,7 +624,6 @@ describe("Composer model selection", () => {
             default_cfg: 3,
             default_sampler: "euler",
             default_scheduler: "beta",
-            fixed_steps: 25,
             schedulers: ["beta"],
             resolution: {
               ...backendLike(MOSS_MODEL).resolution,
@@ -695,7 +694,7 @@ describe("Composer model selection", () => {
         ...OPTIONS, models: [...OPTIONS.models, model],
         model_backends: {
           [model]: {
-            ...mossBackend, default_steps: 25, fixed_steps: 25,
+            ...mossBackend, default_steps: 25,
             default_cfg: 3, default_scheduler: "beta", schedulers: ["beta"],
             resolution: { ...mossBackend.resolution, multiple: 32 },
           },
@@ -739,7 +738,6 @@ describe("Composer model selection", () => {
             default_cfg: 2.5,
             default_sampler: "er_sde",
             default_scheduler: "simple",
-            fixed_steps: 25,
             samplers: ["er_sde"],
             schedulers: ["simple"],
             sizes: [

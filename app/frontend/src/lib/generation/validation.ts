@@ -25,7 +25,7 @@ import {
   OUTPUT_FORMATS,
   RESTORATION_MODES,
   composerWorkflow,
-  isFixedProtocol,
+  stepPolicy,
 } from "./capabilities";
 import {
   expectedOutputSize,
@@ -497,8 +497,8 @@ export function validateGenerationForm(
 
   params.acceleration_mode = values.accelerationMode;
   const workflow = values.workflow || "standard";
-  const policy = backend?.composer;
   const workflowOption = composerWorkflow(backend, workflow);
+  const sampling = stepPolicy(backend, workflow);
   if (backend && !backend.workflows.includes(workflow)) {
     errors.workflow = "Choose a workflow the selected model offers.";
   }
@@ -548,17 +548,12 @@ export function validateGenerationForm(
       errors,
     );
     if (steps !== null) {
-      const fixedWorkflowSteps = workflowOption?.fixed_steps ? workflowOption.steps : undefined;
       // Ranges are published per model; without a description only the
       // global bound applies and the service validates the rest.
-      const minimumSteps = fixedWorkflowSteps ?? (policy ? policy.fixed_steps ?? policy.steps_min :
-        backend?.fixed_steps ?? 1);
-      const maximumSteps = fixedWorkflowSteps ?? (policy ? policy.fixed_steps ?? policy.steps_max :
-        backend?.fixed_steps ?? MAX_STEPS);
-      if (steps < minimumSteps || steps > maximumSteps) {
+      if (steps < sampling.minimum || steps > sampling.maximum) {
         errors.steps =
-          `Steps must be between ${minimumSteps} and ` +
-          `${maximumSteps}.`;
+          `Steps must be between ${sampling.minimum} and ` +
+          `${sampling.maximum}.`;
       } else {
         params.steps = steps;
       }
@@ -634,11 +629,10 @@ export function validateGenerationForm(
   if (backend && backend.backend_params.includes("magic_prompt")) {
     params.magic_prompt = values.magicPrompt;
   }
-  if (backend && isFixedProtocol(backend)) {
-    const fixedSteps = backend.composer?.fixed_steps ?? backend.fixed_steps;
-    const protocol = `${backend.display_name} requires ${fixedSteps} steps and CFG 1, without negative prompts.`;
-    if (Number(values.steps) !== fixedSteps) errors.steps = protocol;
-    if (Number(values.cfg) !== 1) errors.cfg = protocol;
+  if (backend && sampling.distilled) {
+    const protocol = `${backend.display_name} requires ${sampling.fixedSteps} steps and CFG ${sampling.fixedCfg}, without negative prompts.`;
+    if (Number(values.steps) !== sampling.fixedSteps) errors.steps = protocol;
+    if (Number(values.cfg) !== sampling.fixedCfg) errors.cfg = protocol;
     if (values.negativePrompt.trim()) errors.negativePrompt = protocol;
   }
 
@@ -664,7 +658,7 @@ export function validateGenerationForm(
       }
     }
   }
-  if (workflowOption?.fixed_steps && workflowOption.cfg != null && cfg !== null && cfg !== workflowOption.cfg) {
+  if (sampling.fixedWorkflow?.cfg != null && cfg !== null && cfg !== sampling.fixedWorkflow.cfg) {
     errors.cfg = "This workflow uses a fixed CFG.";
   }
 
@@ -980,8 +974,9 @@ export function validateGenerationForm(
     const b = backend;
     const unsupported = `${b.display_name} does not support this feature.`;
     // A fixed workflow pins its own sampler and scheduler.
-    const samplers = workflowOption?.fixed_steps && workflowOption.sampler ? [workflowOption.sampler] : b.samplers;
-    const schedulers = workflowOption?.fixed_steps && workflowOption.scheduler ? [workflowOption.scheduler] : b.schedulers;
+    const fixedWorkflow = sampling.fixedWorkflow;
+    const samplers = fixedWorkflow?.sampler ? [fixedWorkflow.sampler] : b.samplers;
+    const schedulers = fixedWorkflow?.scheduler ? [fixedWorkflow.scheduler] : b.schedulers;
     if (samplers.length > 0 && !samplers.includes(values.sampler)) {
       errors.sampler = unsupported;
     }
