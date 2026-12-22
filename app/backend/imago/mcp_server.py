@@ -656,10 +656,7 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
                 "final_cleanup": False,
                 "tonal_balance": False,
             },
-            "enhancement": {
-                "preset": MCP_ENHANCEMENT_PRESET,
-                "revision": 1,
-            },
+            "enhancement": {"preset": MCP_ENHANCEMENT_PRESET},
         }
         return _call_generation(lambda: client.create_generation(payload))
 
