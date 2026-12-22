@@ -6,6 +6,7 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
+from model_fixtures import FakeDit
 from imago import loaders, workflow
 from imago.backends.configuration import RuntimeEnvironment
 from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
@@ -366,9 +367,12 @@ def test_moss_workflow_loads_dit_after_text_encoder_without_prefetch(monkeypatch
 
         encode_negative = encode_prompt
 
-        def sample(self, *_args, **_kwargs):
+        def sample_latent(self, *_args, **_kwargs):
             self.dit
-            return torch.zeros(1, 32, 32, 3)
+            return torch.zeros(1, 128, 2, 2)
+
+        def decode(self, latent, degrid=True):
+            return torch.zeros(latent.shape[0], 32, 32, 3)
 
     monkeypatch.setattr(workflow, "preflight", lambda _cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
@@ -556,7 +560,7 @@ def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle)
         calls.append((float(timestep), skip_layers))
         return torch.zeros_like(latent)
 
-    pipe.install("dit", dit)
+    pipe.install("dit", FakeDit(dit))
     pipe.install("vae", SimpleNamespace(
         bn=SimpleNamespace(
             running_var=torch.ones(128),
@@ -566,7 +570,7 @@ def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle)
         decode=lambda z, **kwargs: (torch.zeros(1, 3, 32, 32),),
     ))
     conditioning = torch.zeros(1, 3, 16)
-    pipe.sample(
+    pipe.decode(pipe.sample_latent(
         conditioning,
         conditioning,
         width=32,
@@ -576,7 +580,7 @@ def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle)
         seed=42,
         scheduler="beta",
         uncond_skip_layers=(),
-    )
+    ))
     assert len(calls) == 50
     assert calls[0] == (1_000.0, ())
     assert calls[1] == (1_000.0, ())
@@ -635,7 +639,7 @@ def test_moss_er_sde_uses_simple_sigmas_and_early_negative_skip(shared_bundle, m
         return latent
 
     monkeypatch.setattr(sampling, "sample", sample)
-    pipe.install("dit", dit)
+    pipe.install("dit", FakeDit(dit))
     pipe.install("vae", SimpleNamespace(
         bn=SimpleNamespace(
             running_var=torch.ones(128),
@@ -645,7 +649,7 @@ def test_moss_er_sde_uses_simple_sigmas_and_early_negative_skip(shared_bundle, m
         decode=lambda z, **kwargs: (torch.zeros(1, 3, 32, 32),),
     ))
     conditioning = torch.zeros(1, 3, 16)
-    pipe.sample(
+    pipe.decode(pipe.sample_latent(
         conditioning,
         conditioning,
         width=32,
@@ -658,7 +662,7 @@ def test_moss_er_sde_uses_simple_sigmas_and_early_negative_skip(shared_bundle, m
         uncond_skip_layers=(22,),
         uncond_skip_start_percent=0.0,
         uncond_skip_end_percent=0.5,
-    )
+    ))
     negative_calls = calls[1::2]
     assert len(negative_calls) == 25
     assert [skip for _sigma, skip in negative_calls].count((22,)) == 13
@@ -1081,7 +1085,7 @@ def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(shared_bundle):
         calls.append((latent.dtype, float(timestep), skip_layers, cond.shape[0]))
         return torch.full_like(latent, 1 if skip_layers else 2, dtype=torch.bfloat16)
 
-    pipe.install("dit", dit)
+    pipe.install("dit", FakeDit(dit))
     captured = []
     pipe.install("vae", SimpleNamespace(
         bn=SimpleNamespace(running_var=torch.zeros(128), running_mean=torch.zeros(128)),
@@ -1089,7 +1093,7 @@ def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(shared_bundle):
         decode=lambda z, **kwargs: (captured.append(z) or torch.zeros(z.shape[0], 3, 48, 32),),
     ))
     cond = torch.zeros(1, 3, 16)
-    output = pipe.sample(cond, cond, width=32, height=48, seed=42, steps=2, cfg=3, batch_size=2)
+    output = pipe.decode(pipe.sample_latent(cond, cond, width=32, height=48, seed=42, steps=2, cfg=3, batch_size=2))
     # Item i draws its noise from seed + i and decodes on its own.
     noise = torch.cat([
         torch.randn(1, 128, 3, 2, generator=torch.Generator("cpu").manual_seed(seed))
@@ -1109,7 +1113,7 @@ def test_moss_decode_undoes_flux2_normalization_and_patch_packing(shared_bundle,
     pipe = MossRuntime(model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg)))
     packed = torch.arange(128 * 2 * 3, dtype=torch.float32).reshape(1, 128, 2, 3)
     monkeypatch.setattr(torch, "randn", lambda *args, **kwargs: packed.clone())
-    pipe.install("dit", lambda latent, *args, **kwargs: torch.zeros_like(latent))
+    pipe.install("dit", FakeDit(lambda latent, *args, **kwargs: torch.zeros_like(latent)))
     decoded = []
 
     def decode(z, return_dict):
@@ -1121,7 +1125,7 @@ def test_moss_decode_undoes_flux2_normalization_and_patch_packing(shared_bundle,
         config=SimpleNamespace(batch_norm_eps=0),
         decode=decode,
     ))
-    output = pipe.sample(torch.zeros(1, 3, 16), None, width=48, height=32, seed=42, steps=1, cfg=1)
+    output = pipe.decode(pipe.sample_latent(torch.zeros(1, 3, 16), None, width=48, height=32, seed=42, steps=1, cfg=1))
     expected = (packed * 2 + 1).reshape(1, 32, 2, 2, 2, 3).permute(
         0, 1, 4, 2, 5, 3,
     ).reshape(1, 32, 4, 6)
