@@ -11,7 +11,6 @@ from __future__ import annotations
 import gc
 import logging
 import math
-from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -249,8 +248,6 @@ class Ideogram46Runtime(ComponentRuntime):
                 BACKEND_ID, "vae", (models.vae,), (), models.device, immutable=True, loader=FLUX2_VAE_LOADER,
             ),
         }
-        self._prompt_cache: OrderedDict[tuple[str, bool], Tensor] = OrderedDict()
-        self._magic_prompt_cache: OrderedDict[tuple[Any, ...], str] = OrderedDict()
 
     def _ensure_dit(self) -> Any:
         return self.component("dit", self._load_dit)
@@ -266,7 +263,7 @@ class Ideogram46Runtime(ComponentRuntime):
         )
 
     def _ensure_text_encoder(self) -> Any:
-        return self.component("text_encoder", self._load_text_encoder, on_evict=self._forget_prompts)
+        return self.component("text_encoder", self._load_text_encoder)
 
     def _load_text_encoder(self) -> Any:
         return load_qwen3vl_8b(
@@ -277,9 +274,6 @@ class Ideogram46Runtime(ComponentRuntime):
     def _ensure_vae(self) -> Any:
         return self.component("vae", lambda: load_flux2_vae(self.models.vae, self.models.device))
 
-    def _forget_prompts(self) -> None:
-        self._prompt_cache.clear()
-        self._magic_prompt_cache.clear()
 
     @torch.inference_mode()
     def expand_magic_prompt(
@@ -313,25 +307,21 @@ class Ideogram46Runtime(ComponentRuntime):
             )
         else:
             ref_sig = ()
-        cache_key = (prompt, None if references else width, None if references else height, ref_sig, int(seed))
-        cached = self._magic_prompt_cache.get(cache_key)
-        if cached is not None:
-            self._magic_prompt_cache.move_to_end(cache_key)
-            return cached
-        encoder = self._ensure_text_encoder()
-        expanded = _expand_magic_prompt(
-            encoder,
-            lora_path,
-            prompt,
-            width=width,
-            height=height,
-            references=references,
-            seed=seed,
+        cache_key = (
+            lora_path, prompt, None if references else width, None if references else height, ref_sig, int(seed),
         )
-        self._magic_prompt_cache[cache_key] = expanded
-        if len(self._magic_prompt_cache) > 16:
-            self._magic_prompt_cache.popitem(last=False)
-        return expanded
+        return self.role_cache("text_encoder", "magic_prompts", max_entries=16).get_or_compute(
+            cache_key,
+            lambda: _expand_magic_prompt(
+                self._ensure_text_encoder(),
+                lora_path,
+                prompt,
+                width=width,
+                height=height,
+                references=references,
+                seed=seed,
+            ),
+        )
 
     @torch.inference_mode()
     def encode_prompt(self, prompt: str) -> Tensor:
@@ -341,19 +331,14 @@ class Ideogram46Runtime(ComponentRuntime):
     @torch.inference_mode()
     def encode_conditioning(self, prompt: str, *, has_references: bool = False) -> Tensor:
         add_gen = not has_references
-        cache_key = (prompt, add_gen)
-        cached = self._prompt_cache.get(cache_key)
-        if cached is not None:
-            self._prompt_cache.move_to_end(cache_key)
-            return cached.to(device=self.models.device)
-        encoder = self._ensure_text_encoder()
-        features = encoder.encode_ideogram46(
-            prompt, add_generation_prompt=add_gen,
+        # Kept on the CPU: a hit costs one copy, not resident encoder memory.
+        features = self.role_cache("text_encoder", "prompts", max_entries=16).get_or_compute(
+            (prompt, add_gen),
+            lambda: self._ensure_text_encoder().encode_ideogram46(
+                prompt, add_generation_prompt=add_gen,
+            ).detach().cpu(),
         )
-        self._prompt_cache[cache_key] = features.detach().cpu()
-        if len(self._prompt_cache) > 16:
-            self._prompt_cache.popitem(last=False)
-        return features
+        return features.to(device=self.models.device)
 
     @torch.inference_mode()
     def _encode_vae_raw(self, image_bhwc: Tensor) -> Tensor:
@@ -564,16 +549,6 @@ class Ideogram46Runtime(ComponentRuntime):
             seed=seed, device=self.models.device, traversal=traversal,
         )
 
-    def release(self) -> None:
-        """Drop this runtime's caches; its components stay shared until evicted."""
-        self._forget_prompts()
-
-    def inherit(self, previous: Ideogram46Runtime) -> None:
-        """Keep encoded prompts across a runtime change that keeps the encoder."""
-        if previous.components["text_encoder"] == self.components["text_encoder"]:
-            self._prompt_cache = previous._prompt_cache.copy()
-            if previous.models.magic_prompt_lora == self.models.magic_prompt_lora:
-                self._magic_prompt_cache = previous._magic_prompt_cache.copy()
 
 
 @dataclass

@@ -18,8 +18,6 @@ import math
 import os
 import pickle
 import re
-import threading
-from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -30,6 +28,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file
 
+from .lru import LruCache
 from . import accel, asset_checks
 from .int8 import ConvRotSpec
 from .quantization import CheckpointState
@@ -646,9 +645,7 @@ def _apply_lora_collection_metadata(
 
 
 
-_LORA_COLLECTION_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
-_LORA_COLLECTION_CACHE_LOCK = threading.Lock()
-_LORA_COLLECTION_CACHE_SIZE = 256
+_LORA_COLLECTION_CACHE: LruCache[tuple[Any, ...], dict[str, Any]] = LruCache(256)
 
 
 def _optional_bytes(path: Path) -> bytes | None:
@@ -677,20 +674,15 @@ def _shared_lora_collection(manifest: Path, lora_root: Path) -> dict[str, Any]:
     with os.scandir(manifest.parent) as entries:
         files = frozenset(entry.name for entry in entries if entry.is_file())
     key = (str(manifest), str(lora_root), manifest_bytes, metadata_bytes, files)
-    with _LORA_COLLECTION_CACHE_LOCK:
-        cached = _LORA_COLLECTION_CACHE.get(key)
-        if cached is not None:
-            _LORA_COLLECTION_CACHE.move_to_end(key)
-            return cached
+    cached = _LORA_COLLECTION_CACHE.get(key)
+    if cached is not None:
+        return cached
     collection = _parse_lora_collection(manifest, lora_root)
     if metadata_bytes is not None:
         _apply_lora_collection_metadata(metadata, collection)
-    with _LORA_COLLECTION_CACHE_LOCK:
-        for stale in [k for k in _LORA_COLLECTION_CACHE if k[:2] == key[:2]]:
-            del _LORA_COLLECTION_CACHE[stale]
-        _LORA_COLLECTION_CACHE[key] = collection
-        while len(_LORA_COLLECTION_CACHE) > _LORA_COLLECTION_CACHE_SIZE:
-            _LORA_COLLECTION_CACHE.popitem(last=False)
+    for stale in [k for k in _LORA_COLLECTION_CACHE if k[:2] == key[:2]]:
+        _LORA_COLLECTION_CACHE.pop(stale)
+    _LORA_COLLECTION_CACHE.put(key, collection)
     return collection
 
 

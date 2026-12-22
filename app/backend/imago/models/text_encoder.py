@@ -15,7 +15,6 @@ import os
 import re
 import math
 import threading
-from collections import OrderedDict
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -29,6 +28,7 @@ from safetensors.torch import load_file
 # ``transformers`` module raced with other threads importing it at startup.
 from transformers.models.qwen2.tokenization_qwen2 import Qwen2Tokenizer
 
+from ..lru import LruCache
 from ..negative_prompt import (
     TokenWeight,
     map_token_weights,
@@ -452,8 +452,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         self._visual = None
         self._visual_on_device = False
         self._visual_lock = threading.Lock()
-        self._visual_features: OrderedDict[tuple, tuple] = OrderedDict()
-        self._visual_features_lock = threading.Lock()
+        self._visual_features: LruCache[tuple, tuple] = LruCache(8, max_bytes=128 * 1024**2)
 
         with torch.device("meta"):
             model = Qwen3VLTextModel(self.config.text_config)
@@ -964,8 +963,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             self._visual.to("cpu")
             self._visual_on_device = False
         if not self.keep_loaded:
-            with self._visual_features_lock:
-                self._visual_features.clear()
+            self._visual_features.clear()
 
     def tokenize(self, prompt: str) -> list[int]:
         return self.tokenizer(KREA2_TEMPLATE.format(prompt), add_special_tokens=False)["input_ids"]
@@ -1142,11 +1140,9 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         # source (e.g. Qwen edit resolution) and grounding_px=0 keeps that size.
         key = (reference_key, grounding_px, tuple(image.shape), str(self.device), self.dtype)
         if reference_key is not None:
-            with self._visual_features_lock:
-                cached = self._visual_features.get(key)
-                if cached is not None:
-                    self._visual_features.move_to_end(key)
-                    return cached
+            cached = self._visual_features.get(key)
+            if cached is not None:
+                return cached
         patches, grid = prepare_grounding_image(image, grounding_px)
         patches = patches.to(self.device, dtype=next(visual.parameters()).dtype)
         vis_out = visual(patches, grid_thw=grid.to(self.device))
@@ -1156,21 +1152,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             merged, deepstack = vis_out
         features = (merged, deepstack, grid)
         if reference_key is not None:
-            def nbytes(entry):
-                merged, deepstack, grid = entry
-                return sum(
-                    tensor.numel() * tensor.element_size()
-                    for tensor in (merged, *deepstack, grid)
-                )
-            with self._visual_features_lock:
-                self._visual_features[key] = features
-                self._visual_features.move_to_end(key)
-                size = sum(nbytes(entry) for entry in self._visual_features.values())
-                while self._visual_features and (
-                    len(self._visual_features) > 8 or size > 128 * 1024**2
-                ):
-                    _, removed = self._visual_features.popitem(last=False)
-                    size -= nbytes(removed)
+            self._visual_features.put(key, features)
         return features
 
     def _prepare_multimodal_prompt(

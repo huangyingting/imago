@@ -6,7 +6,6 @@ import gc
 import logging
 import math
 import re
-from collections import OrderedDict
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -430,7 +429,6 @@ class MossRuntime(ComponentRuntime):
             ),
             "vae": Component(owner, "vae", (models.vae,), (), models.device, immutable=True, loader=FLUX2_VAE_LOADER),
         }
-        self._prompt_cache: OrderedDict[str, Tensor] = OrderedDict()
 
     @property
     def dit(self):
@@ -505,11 +503,12 @@ class MossRuntime(ComponentRuntime):
 
     @torch.inference_mode()
     def encode(self, prompt: str) -> Tensor:
-        cached = self._prompt_cache.get(prompt)
-        if cached is not None:
-            self._prompt_cache.move_to_end(prompt)
-            return cached
-        text_encoder, tokenizer = self.component("text_encoder", self._load_text_encoder, on_evict=self._forget_prompts)
+        return self.role_cache("text_encoder", "prompts", max_entries=16).get_or_compute(
+            prompt, lambda: self._encode(prompt),
+        )
+
+    def _encode(self, prompt: str) -> Tensor:
+        text_encoder, tokenizer = self.component("text_encoder", self._load_text_encoder)
         formatted = tokenizer.apply_chat_template(
             [{"role": "user", "content": prompt}], tokenize=False,
             add_generation_prompt=True, enable_thinking=True,
@@ -525,9 +524,6 @@ class MossRuntime(ComponentRuntime):
         hidden = runner(
             **inputs.to(self.models.device), use_cache=False, return_dict=True,
         ).last_hidden_state
-        self._prompt_cache[prompt] = hidden
-        if len(self._prompt_cache) > 16:
-            self._prompt_cache.popitem(last=False)
         return hidden
 
     def _load_text_encoder(self) -> tuple[Any, Any]:
@@ -553,9 +549,6 @@ class MossRuntime(ComponentRuntime):
                     local_files_only=True, trust_remote_code=False,
                 ).eval().requires_grad_(False).to(self.models.device)
         return text_encoder, tokenizer
-
-    def _forget_prompts(self) -> None:
-        self._prompt_cache.clear()
 
     @torch.inference_mode()
     def sample(self, positive: Tensor, negative: Tensor | None, **kwargs) -> Tensor:
@@ -799,14 +792,6 @@ class MossRuntime(ComponentRuntime):
 
         return refine_tiled(scaled, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device, traversal=traversal)
 
-    def release(self) -> None:
-        """Drop this runtime's caches; its components stay shared until evicted."""
-        self._prompt_cache.clear()
-
-    def inherit(self, previous: MossRuntime) -> None:
-        """Keep encoded prompts across a runtime change that keeps the encoder."""
-        if previous.components["text_encoder"] == self.components["text_encoder"]:
-            self._prompt_cache = previous._prompt_cache.copy()
 
 
 @dataclass

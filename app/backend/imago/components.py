@@ -31,6 +31,7 @@ from typing import Any, Generic, TypeVar
 
 import torch
 
+from .lru import LruCache
 from .residency import (
     HOST_TIER, RESIDENCY, ComponentKey, HostTier, ResidencyManager, device_budget, tensor_bytes,
 )
@@ -362,6 +363,37 @@ class ComponentRuntime:
     def __init__(self, cache: ComponentCache = COMPONENTS):
         self.cache = cache
         self._listening: set[str] = set()
+        self._role_caches: dict[str, _DerivedCache] = {}
+
+    def role_cache(
+        self, roles: str | tuple[str, ...], name: str, *,
+        max_entries: int, max_bytes: int | None = None,
+    ) -> LruCache:
+        """A cache of values derived from the weights of ``roles`` (encoded
+        prompts, projected sources...). It empties when any of those parts
+        leaves the GPU and is carried to the next runtime that shares them all
+        (:meth:`inherit`)."""
+        roles = (roles,) if isinstance(roles, str) else tuple(roles)
+        derived = self._role_caches.get(name)
+        if derived is None:
+            derived = self._role_caches[name] = _DerivedCache(
+                roles, LruCache(max_entries, max_bytes=max_bytes),
+            )
+            for role in roles:
+                self.cache.listen(self.components[role], derived.clear)
+        return derived.cache
+
+    def inherit(self, previous: ComponentRuntime) -> None:
+        """Carry ``previous``'s derived caches whose parts both runtimes share."""
+        for name, derived in previous._role_caches.items():
+            if all(
+                role in self.components and self.components[role] == previous.components.get(role)
+                for role in derived.roles
+            ):
+                self.role_cache(
+                    derived.roles, name,
+                    max_entries=derived.cache.max_entries, max_bytes=derived.cache.max_bytes,
+                ).update_from(derived.cache)
 
     def component(
         self, role: str, load: Callable[[], T], *,
@@ -387,6 +419,20 @@ class ComponentRuntime:
 
     def release(self) -> None:
         """Drop runtime-local caches; components stay shared until evicted."""
+        for derived in self._role_caches.values():
+            derived.clear()
+
+
+class _DerivedCache:
+    """A cache derived from some model parts; ``clear`` is the listener the
+    component cache calls when one of them leaves the GPU."""
+
+    def __init__(self, roles: tuple[str, ...], cache: LruCache) -> None:
+        self.roles = roles
+        self.cache = cache
+
+    def clear(self) -> None:
+        self.cache.clear()
 
 
 class RuntimeCache(Generic[R]):
@@ -409,8 +455,7 @@ class RuntimeCache(Generic[R]):
             if self._runtime is None or self._models != models:
                 runtime = self.factory(models)
                 if self._runtime is not None:
-                    if hasattr(runtime, "inherit"):
-                        runtime.inherit(self._runtime)
+                    runtime.inherit(self._runtime)
                     self._runtime.release()
                 self._models, self._runtime = models, runtime
             return self._runtime

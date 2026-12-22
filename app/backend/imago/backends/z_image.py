@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import gc
 import logging
-from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -251,7 +250,6 @@ class ZImageRuntime(ComponentRuntime):
         }
         self._tokenizer = None
         self._scheduler = None
-        self._prompt_cache: OrderedDict[str, list[Tensor]] = OrderedDict()
 
     @property
     def scheduler(self):
@@ -335,7 +333,7 @@ class ZImageRuntime(ComponentRuntime):
 
     @property
     def text_encoder(self):
-        return self.component("text_encoder", self._load_text_encoder, on_evict=self._forget_prompts)
+        return self.component("text_encoder", self._load_text_encoder)
 
     def _load_text_encoder(self):
         from safetensors.torch import load_file
@@ -435,20 +433,15 @@ class ZImageRuntime(ComponentRuntime):
 
     @torch.inference_mode()
     def encode_prompt(self, prompt: str) -> list[Tensor]:
-        cached = self._prompt_cache.get(prompt)
-        if cached is not None:
-            self._prompt_cache.move_to_end(prompt)
-            return list(cached)
-        pipe = self._t2i_pipeline()
-        embeds, _ = pipe.encode_prompt(
-            prompt=prompt,
-            device=self.models.device,
-            do_classifier_free_guidance=False,
-        )
-        self._prompt_cache[prompt] = list(embeds)
-        if len(self._prompt_cache) > 16:
-            self._prompt_cache.popitem(last=False)
-        return embeds
+        def encode() -> list[Tensor]:
+            embeds, _ = self._t2i_pipeline().encode_prompt(
+                prompt=prompt,
+                device=self.models.device,
+                do_classifier_free_guidance=False,
+            )
+            return list(embeds)
+
+        return list(self.role_cache("text_encoder", "prompts", max_entries=16).get_or_compute(prompt, encode))
 
     @torch.inference_mode()
     def sample(
@@ -543,13 +536,10 @@ class ZImageRuntime(ComponentRuntime):
 
         return refine_tiled(image, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device, traversal=traversal)
 
-    def _forget_prompts(self) -> None:
-        self._prompt_cache.clear()
-
     def release(self) -> None:
         """Drop this runtime's caches; its components stay shared until evicted."""
         self._tokenizer = self._scheduler = None
-        self._prompt_cache.clear()
+        super().release()
 
 
 @dataclass
