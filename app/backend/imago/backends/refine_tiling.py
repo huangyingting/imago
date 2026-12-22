@@ -15,7 +15,7 @@ from collections.abc import Callable
 import torch
 from torch import Tensor
 
-from .base import RedrawRequest, RefineTiling
+from .base import RedrawRequest, RefineRuntime, RefineSettings, RefineTiling
 
 
 def _tile_size(tiling: RefineTiling, side: int) -> int:
@@ -155,3 +155,24 @@ def scale_for_redraw(request: RedrawRequest, multiple: int, device: str | torch.
             **({} if request.upscale_degrid else {"degrid": False}),
         )
     return image_ops.resize_bhwc(image, "lanczos", target_w, target_h)
+
+
+def redraw(tiling: RefineTiling, runtime: RefineRuntime, request: RedrawRequest) -> Tensor:
+    """Redraw ``request.image`` on any model: scale it by ``upscale_by``, then
+    refine it as ``tiling`` declares, each frame through ``runtime.refine_frame``."""
+    image = scale_for_redraw(request, tiling.multiple, runtime.device)
+    if image.ndim == 3:
+        image = image.unsqueeze(0)
+    settings = RefineSettings.from_request(request)
+    if settings.denoise <= 0.0:
+        return image.detach().float().cpu()
+    with torch.inference_mode():
+        return refine_tiled(
+            image,
+            lambda frame, seed: runtime.refine_frame(frame, request.conditioning, request.negative, seed, settings),
+            tiling,
+            seed=request.params.seed,
+            device=runtime.device,
+            traversal=request.params.order,
+        )
+

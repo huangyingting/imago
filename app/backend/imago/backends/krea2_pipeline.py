@@ -20,6 +20,7 @@ from ..models.dit import SingleStreamDiT
 from ..models.vae import WanVAE
 from ..prompting import EXPANSION_SYSTEM_PROMPT
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
+from .base import RefineSettings
 from ..lru import LruCache
 
 logger = logging.getLogger(__name__)
@@ -163,11 +164,10 @@ class Krea2Pipeline(ComponentRuntime):
         components: ComponentCache = COMPONENTS,
     ):
         super().__init__(components)
-        self.config = config or Krea2Models()
-        self.device = self.config.device
-        self.dtype = self.config.dtype
+        self.models = config or Krea2Models()
+        self.dtype = self.models.dtype
         self.model_sampling = sampling.FlowModelSampling(shift=1.15)
-        self.components = _components(self.config)
+        self.components = _components(self.models)
         self._sampler_cache_lock = threading.Lock()
 
     # --- components ------------------------------------------------------------
@@ -182,20 +182,20 @@ class Krea2Pipeline(ComponentRuntime):
         return {} if loaded is None else loaded[1]
 
     def _load_dit(self) -> tuple[SingleStreamDiT, dict[str, Tensor]]:
-        with performance.PERFORMANCE.measure("model_load", "krea2:dit", model=self.config.dit_model_name):
+        with performance.PERFORMANCE.measure("model_load", "krea2:dit", model=self.models.dit_model_name):
             dit = krea2_loading.load_dit(
-                self.config.dit_model_name,
+                self.models.dit_model_name,
                 self.device,
                 self.dtype,
-                self.config.model_root,
-                self.config.fp8_backend,
-                self.config.int8_backend,
+                self.models.model_root,
+                self.models.fp8_backend,
+                self.models.int8_backend,
             )
-        for lora_name, strength in self.config.loras:
+        for lora_name, strength in self.models.loras:
             from ..lora import apply_lora, load_lora_file
 
             path = loaders.require_model(
-                "loras", lora_name, self.config.model_root, f"LoRA {lora_name!r}"
+                "loras", lora_name, self.models.model_root, f"LoRA {lora_name!r}"
             )
             with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
                 apply_lora(
@@ -205,7 +205,7 @@ class Krea2Pipeline(ComponentRuntime):
                     lora_name=lora_name,
                 )
         runtime_adapter_gates: dict[str, Tensor] = {}
-        for adapter_id, lora_name, strength in self.config.runtime_loras:
+        for adapter_id, lora_name, strength in self.models.runtime_loras:
             from ..lora import apply_lora, load_lora_file
 
             if adapter_id in runtime_adapter_gates:
@@ -220,7 +220,7 @@ class Krea2Pipeline(ComponentRuntime):
             path = loaders.require_model(
                 "loras",
                 lora_name,
-                self.config.model_root,
+                self.models.model_root,
                 f"runtime LoRA {lora_name!r}",
             )
             with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
@@ -234,22 +234,22 @@ class Krea2Pipeline(ComponentRuntime):
                 )
             runtime_adapter_gates[adapter_id] = gate
         loaders.finalize_dit_quantization(dit, label="Krea2")
-        if self.config.optimize_dit:
+        if self.models.optimize_dit:
             with performance.PERFORMANCE.measure(
-                "model_load", "krea2:optimize", model=self.config.dit_model_name
+                "model_load", "krea2:optimize", model=self.models.dit_model_name
             ):
                 if hasattr(dit, "optimize_for_inference"):
                     dit.optimize_for_inference(
-                        int8_turbo=self.config.acceleration_mode == "turbo",
+                        int8_turbo=self.models.acceleration_mode == "turbo",
                     )
         # Compute-dtype and ConvRot INT8 (torch.ops.comfy_kitchen) weights
         # benefit from one reusable compiled graph across repeated blocks.
         # Marlin and Native FP8 currently graph-break inside their GEMMs.
-        if self.config.compile_blocks and not (
+        if self.models.compile_blocks and not (
             getattr(dit, "_uses_marlin", False)
             or getattr(dit, "_uses_native_fp8", False)
         ):
-            with performance.PERFORMANCE.measure("model_load", "krea2:compile", model=self.config.dit_model_name):
+            with performance.PERFORMANCE.measure("model_load", "krea2:compile", model=self.models.dit_model_name):
                 accel.compile_repeated_blocks(dit.blocks)
         return dit, runtime_adapter_gates
 
@@ -258,21 +258,21 @@ class Krea2Pipeline(ComponentRuntime):
         return self.component("vae", self._load_vae)
 
     def _load_vae(self) -> WanVAE:
-        with performance.PERFORMANCE.measure("model_load", "krea2:vae", model=self.config.vae_name):
+        with performance.PERFORMANCE.measure("model_load", "krea2:vae", model=self.models.vae_name):
             return krea2_loading.load_vae(
-                self.config.vae_name, self.device, self.dtype, self.config.model_root
+                self.models.vae_name, self.device, self.dtype, self.models.model_root
             )
 
     @property
     def decode_vae(self) -> WanVAE:
-        if self.config.decode_vae_name == self.config.vae_name:
+        if self.models.decode_vae_name == self.models.vae_name:
             return self.vae
         return self.component("decode_vae", self._load_decode_vae)
 
     def _load_decode_vae(self) -> WanVAE:
-        with performance.PERFORMANCE.measure("model_load", "krea2:decode_vae", model=self.config.decode_vae_name):
+        with performance.PERFORMANCE.measure("model_load", "krea2:decode_vae", model=self.models.decode_vae_name):
             return krea2_loading.load_vae(
-                self.config.decode_vae_name, self.device, self.dtype, self.config.model_root,
+                self.models.decode_vae_name, self.device, self.dtype, self.models.model_root,
             )
 
     @property
@@ -280,14 +280,14 @@ class Krea2Pipeline(ComponentRuntime):
         return self.component("text_encoder", self._load_text_encoder)
 
     def _load_text_encoder(self):
-        with performance.PERFORMANCE.measure("model_load", "krea2:text_encoder", model=self.config.text_encoder_model_name):
+        with performance.PERFORMANCE.measure("model_load", "krea2:text_encoder", model=self.models.text_encoder_model_name):
             return krea2_loading.load_text_encoder(
-                self.config.text_encoder_model_name,
+                self.models.text_encoder_model_name,
                 self.device,
                 self.dtype,
-                self.config.model_root,
-                self.config.fp8_backend,
-                self.config.int8_backend,
+                self.models.model_root,
+                self.models.fp8_backend,
+                self.models.int8_backend,
             )
 
     def _cache(self, name: str) -> LruCache:
@@ -321,7 +321,7 @@ class Krea2Pipeline(ComponentRuntime):
             self._cache("prompts").put(prompt, (self._tensor_version(conditioning), conditioning))
         return conditioning
 
-    def encode_prompt_weighted(self, prompt: str) -> Tensor:
+    def encode_negative(self, prompt: str) -> Tensor:
         """Encode CFG negative text with ``(concept:weight)`` syntax."""
         with self._sampler_cache_lock:
             cached = self._cache("weighted_prompts").get(prompt)
@@ -493,54 +493,27 @@ class Krea2Pipeline(ComponentRuntime):
             images.append(pixels.movedim(1, -1).cpu())
         return torch.cat(images)
 
-    def refine_image(
-        self,
-        image: Tensor,
-        cond: Tensor,
-        *,
-        steps: int,
-        cfg: float,
-        denoise: float,
-        seed: int,
-        sampler_name: str,
-        scheduler: str,
-        traversal: str = "linear",
-        negative_cond: Tensor | None = None,
-        negative_guidance_strength: float = 0.0,
-        negative_guidance_steps: int = 5,
-        degrid: bool = True,
+    def refine_frame(
+        self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,
     ) -> Tensor:
-        """Redraw a BHWC ``[0, 1]`` image at its size, as the descriptor's
-        refine tiling declares: whole when it fits, else in blended tiles."""
-        from .krea2_contract import DESCRIPTOR
-        from .refine_tiling import refine_tiled
-
-        if denoise <= 0.0:
-            return image[..., :3].cpu()
-
-        def refine(frame: Tensor, frame_seed: int) -> Tensor:
-            samples = self.sample(
-                cond,
-                self.vae_encode(frame),
-                seed=frame_seed,
-                steps=steps,
-                cfg=cfg,
-                sampler_name=sampler_name,
-                scheduler=scheduler,
-                denoise=denoise,
-                force_full_denoise=False,
-                disable_pbar=True,
-                latent_is_empty=False,
-                negative_cond=negative_cond,
-                negative_guidance_strength=negative_guidance_strength,
-                negative_guidance_steps=negative_guidance_steps,
-            )
-            return self.vae_decode(samples, degrid=degrid)
-
-        return refine_tiled(
-            image[..., :3], refine, DESCRIPTOR.refine_tiling,
-            seed=seed, device=self.device, traversal=traversal,
+        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
+        samples = self.sample(
+            conditioning,
+            self.vae_encode(frame),
+            seed=seed,
+            steps=settings.steps,
+            cfg=settings.cfg,
+            sampler_name=settings.sampler,
+            scheduler=settings.scheduler,
+            denoise=settings.denoise,
+            force_full_denoise=False,
+            disable_pbar=True,
+            latent_is_empty=False,
+            negative_cond=negative,
+            negative_guidance_strength=settings.negative_guidance_strength,
+            negative_guidance_steps=settings.negative_guidance_steps,
         )
+        return self.vae_decode(samples, degrid=settings.degrid)
 
     @staticmethod
     def _tensor_version(tensor: Tensor) -> int | None:

@@ -51,10 +51,10 @@ from ..planning import (
     GuidancePlan,
 )
 from ..residency import MemoryReservation
-from .base import RedrawRequest, RenderRequest, StageTimer
+from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .ideogram46_contract import DESCRIPTOR
-from .refine_tiling import refine_tiled, scale_for_redraw
+
 from .render_planning import CompiledRender, reference_roles
 
 logger = logging.getLogger(__name__)
@@ -485,19 +485,15 @@ class Ideogram46Runtime(ComponentRuntime):
         return torch.cat(results, dim=0)
 
     @torch.inference_mode()
-    def _refine_single_frame(
-        self,
-        image_bhwc: Tensor,
-        llm_features: Tensor,
-        *,
-        steps: int,
-        denoise: float,
-        seed: int,
-        sampler_name: str = "euler",
-        degrid: bool = True,
+    def refine_frame(
+        self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int,
+        settings: RefineSettings,
     ) -> Tensor:
-        if float(denoise) <= 0.0:
-            return image_bhwc[:, :, :, :3].float().clamp(0.0, 1.0)
+        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime); the
+        model takes no negative conditioning."""
+        del negative
+        steps, denoise, sampler_name, degrid = settings.steps, settings.denoise, settings.sampler, settings.degrid
+        image_bhwc, llm_features = frame[..., :3], conditioning
         _, h, w, _ = image_bhwc.shape
         init_lat = self.encode_output_latent(image_bhwc)
         sampled = self.sample_latent(
@@ -512,42 +508,6 @@ class Ideogram46Runtime(ComponentRuntime):
             denoise=denoise,
         )
         return self.decode_vae(sampled, grid_h=h // 16, grid_w=w // 16, degrid=degrid)
-
-    @torch.inference_mode()
-    def refine_image(
-        self,
-        image_bhwc: Tensor,
-        conditioning: str | Tensor,
-        *,
-        steps: int,
-        denoise: float,
-        seed: int,
-        sampler_name: str,
-        traversal: str,
-        degrid: bool = True,
-    ) -> Tensor:
-        if float(denoise) <= 0.0:
-            return image_bhwc[:, :, :, :3].float().clamp(0.0, 1.0)
-        llm_features = (
-            conditioning
-            if isinstance(conditioning, Tensor)
-            else self.encode_prompt(str(conditioning or ""))
-        )
-        def refine(frame: Tensor, frame_seed: int) -> Tensor:
-            return self._refine_single_frame(
-                frame,
-                llm_features,
-                steps=steps,
-                denoise=denoise,
-                seed=frame_seed,
-                sampler_name=sampler_name,
-                degrid=degrid,
-            )
-
-        return refine_tiled(
-            image_bhwc, refine, DESCRIPTOR.refine_tiling,
-            seed=seed, device=self.models.device, traversal=traversal,
-        )
 
 
 
@@ -786,27 +746,6 @@ class Ideogram46Backend:
             ref_grids=tuple(ref_grids),
             snapback_source=snapback_source,
             vae_degrid=inputs.vae_degrid,
-        )
-
-    def redraw(self, runtime: Ideogram46Runtime, request: RedrawRequest) -> Tensor:
-        params = request.params
-        prepared = scale_for_redraw(request, DESCRIPTOR.refine_tiling.multiple, runtime.models.device)[..., :3]
-        conditioning: str | Tensor = (
-            request.prompt
-            if request.prompt
-            else request.conditioning
-            if isinstance(request.conditioning, Tensor)
-            else str(request.conditioning or "")
-        )
-        return runtime.refine_image(
-            prepared,
-            conditioning,
-            steps=params.steps,
-            denoise=params.denoise,
-            seed=params.seed,
-            sampler_name=params.sampler_name,
-            traversal=params.order,
-            degrid=request.vae_degrid,
         )
 
     def release(self) -> None:

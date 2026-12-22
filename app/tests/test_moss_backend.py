@@ -287,7 +287,7 @@ def test_bundle_default_loras_name_declared_lora_assets():
 
 
 def test_moss_backend_native_redraw_whole_frame_and_tiled():
-    from imago.backends.base import RedrawBackend
+    from imago.backends.base import RefineRuntime
     from imago.backends.moss_image import MossBackend
     from imago.tiled_redraw import TiledRedrawParams
 
@@ -295,9 +295,9 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
     plan = resolve_execution_plan(cfg)
     assert any(stage.stage_id == "tiled-redraw" for stage in plan.finish)
     backend = MossBackend()
-    assert isinstance(backend, RedrawBackend)
 
     pipe = runtime(cfg)
+    assert isinstance(pipe, RefineRuntime)
     dit_calls = []
 
     def dit(latent, timestep, conditioning, *, skip_layers=()):
@@ -325,8 +325,10 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
         sampler_name="er_sde", scheduler="beta", denoise=0.2,
     )
     from imago.backends.base import RedrawRequest
+    from imago.backends.refine_tiling import redraw
 
-    out = backend.redraw(
+    out = redraw(
+        backend.descriptor.refine_tiling,
         pipe,
         RedrawRequest(
             image=img,

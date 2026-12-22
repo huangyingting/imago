@@ -79,12 +79,13 @@ def test_only_backends_that_honour_traversal_reorder_tiles():
     assert orders[True] != orders[False] and sorted(orders[True]) == orders[False]
 
 
-def test_krea2_redraws_through_the_shared_refine_tiling(monkeypatch):
+def test_krea2_refines_a_frame_like_every_model():
     from types import SimpleNamespace
 
     from imago.backends.base import RedrawRequest
-    from imago.backends.krea2 import Krea2Backend
+    from imago.backends.krea2_contract import DESCRIPTOR
     from imago.backends.krea2_pipeline import Krea2Pipeline
+    from imago.backends.refine_tiling import redraw
     from imago.tiled_redraw import TiledRedrawParams
 
     sampled = []
@@ -97,11 +98,11 @@ def test_krea2_redraws_through_the_shared_refine_tiling(monkeypatch):
         return latent
 
     pipe.sample = sample
-    pipe.refine_image = lambda *args, **kwargs: Krea2Pipeline.refine_image(pipe, *args, **kwargs)
+    pipe.refine_frame = lambda *args: Krea2Pipeline.refine_frame(pipe, *args)
     image = torch.rand(1, 64, 96, 3)
     params = TiledRedrawParams(upscale_by=1.5, seed=11, steps=8, denoise=0.3, order="linear")
 
-    out = Krea2Backend().redraw(pipe, RedrawRequest(image, "cond", None, None, params))
+    out = redraw(DESCRIPTOR.refine_tiling, pipe, RedrawRequest(image, "cond", None, None, params))
 
     # Like every other backend, a canvas within the declared limit is one pass.
     assert out.shape == (1, 96, 144, 3)

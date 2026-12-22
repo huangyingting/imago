@@ -428,9 +428,7 @@ def test_dlss_placement_runs_once_at_actual_resolution(
     monkeypatch.setattr(workflow, "_cached_upscale_model", lambda *_args: object())
     monkeypatch.setattr(upscale, "upscale_to_resolution", lambda _model, image, *_args, **_kw: resize(image))
     monkeypatch.setattr(seedvr2, "seedvr2_upscale", lambda image, _cfg: resize(image))
-    from imago.backends.krea2 import Krea2Backend
-
-    monkeypatch.setattr(Krea2Backend, "redraw", lambda _self, _runtime, request: resize(request.image))
+    monkeypatch.setattr(workflow, "_redraw", lambda _cfg, image, *_args, **_kw: resize(image))
     monkeypatch.setattr(workflow.color_match, "color_match", match)
     monkeypatch.setattr(workflow.blend, "upscale_and_blend", blend)
     monkeypatch.setattr(workflow.final_cleanup, "finish", finish("final_cleanup", 0.02))

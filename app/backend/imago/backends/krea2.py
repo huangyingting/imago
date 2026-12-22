@@ -16,7 +16,7 @@ from ..components import COMPONENTS, ComponentCache, RuntimeCache
 from .krea2_pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
 from ..residency import MemoryReservation
-from .base import MultipassRender, RedrawRequest, RenderRequest, StageTimer, prefetch
+from .base import MultipassRender, RenderRequest, StageTimer, prefetch
 from .configuration import RuntimeEnvironment
 from .krea2_contract import DESCRIPTOR, IDENTITY, STRUCTURE, STYLE, bundled_asset
 
@@ -326,11 +326,11 @@ class Krea2Backend:
         if previous is not None and previous is not pipe:
             performance.PERFORMANCE.record(
                 "model_switch", BACKEND_ID, time.perf_counter() - started,
-                previous=previous.config.dit_model_name, model=models.dit_model_name,
+                previous=previous.models.dit_model_name, model=models.dit_model_name,
                 reused_dit=previous.components["dit"] == pipe.components["dit"],
                 adapters_changed=(
-                    previous.config.loras != models.loras
-                    or previous.config.runtime_loras != models.runtime_loras
+                    previous.models.loras != models.loras
+                    or previous.models.runtime_loras != models.runtime_loras
                 ),
             )
         return pipe
@@ -347,7 +347,7 @@ class Krea2Backend:
             int8_backend=cfg.int8_backend,
         )
         current = self.runtimes.current()
-        if current is not None and current.config.text_encoder_key == models.text_encoder_key:
+        if current is not None and current.models.text_encoder_key == models.text_encoder_key:
             return current
         if current is None:
             plan = resolve_execution_plan(cfg)
@@ -365,27 +365,6 @@ class Krea2Backend:
         self.components.drop(BACKEND_ID)
 
     # --- rendering ----------------------------------------------------------
-    def redraw(self, runtime, request: RedrawRequest) -> Tensor:
-        from .refine_tiling import scale_for_redraw
-
-        params = request.params
-        prepared = scale_for_redraw(request, DESCRIPTOR.refine_tiling.multiple, runtime.device)
-        return runtime.refine_image(
-            prepared,
-            request.conditioning,
-            steps=params.steps,
-            cfg=params.cfg,
-            denoise=params.denoise,
-            seed=params.seed,
-            sampler_name=params.sampler_name,
-            scheduler=params.scheduler,
-            traversal=params.order,
-            negative_cond=request.negative,
-            negative_guidance_strength=request.negative_guidance_strength,
-            negative_guidance_steps=request.negative_guidance_steps,
-            degrid=request.vae_degrid,
-        )
-
     def prepare_render(
         self,
         runtime: Any,
@@ -445,7 +424,7 @@ class Krea2Backend:
                 else:
                     cond = pipe.encode_prompt(prompt)
                     negative_cond = (
-                        pipe.encode_prompt_weighted(cfg.negative_prompt)
+                        pipe.encode_negative(cfg.negative_prompt)
                         if negative_required
                         else None
                     )
