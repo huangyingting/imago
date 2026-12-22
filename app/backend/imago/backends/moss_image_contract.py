@@ -7,6 +7,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from ..models.flux2_vae import (
+    FLUX2_DECODE_PER_PIXEL,
+    FLUX2_LATENT_ARCH,
+    FLUX2_LATENT_CHANNELS,
+    FLUX2_LATENT_DOWNSAMPLE,
+    FLUX2_VAE_PREFIXES,
+)
 from .base import (
     MemoryProfile,
     GUIDANCE_CFG,
@@ -29,6 +36,10 @@ INT8_TEXT_ENCODER = "qwen3.5-9b__int8_convrot.safetensors"
 BF16_TEXT_ENCODER = "qwen3.5-9b__bf16"
 #: Adapter roles the MOSS protocol attaches itself.
 BUILTIN_ADAPTER_ROLES = ("protocol", "distillation")
+#: The flow-matching shift of every MOSS schedule.
+SHIFT = 5.0
+#: Longest prompt, chat template included, in Qwen3.5 tokens.
+MAX_TEXT_TOKENS = 4096
 
 
 @dataclass(frozen=True)
@@ -143,12 +154,11 @@ DESCRIPTOR = BackendDescriptor(
     tasks=frozenset({"text_to_image", "refine"}),
     features=frozenset({"loras", "decode_vae"}),
     guidance_modes=("none", "cfg"),
-    latent_channels=128,
-    latent_downsample=16,
-    latent_arch="flux2_32ch",
-    # Measured working memory beyond the weights (issue #220); an untiled
-    # FP32 FLUX.2 VAE decode takes 4,102 B/px on an H100 (16 GiB at 2048x2048).
-    memory=MemoryProfile(decode_per_pixel=4352, extra_per_pixel=256, reference_bytes=0),
+    latent_channels=FLUX2_LATENT_CHANNELS,
+    latent_downsample=FLUX2_LATENT_DOWNSAMPLE,
+    latent_arch=FLUX2_LATENT_ARCH,
+    # Measured working memory beyond the weights (issue #220).
+    memory=MemoryProfile(decode_per_pixel=FLUX2_DECODE_PER_PIXEL, extra_per_pixel=256, reference_bytes=0),
     resolution=ResolutionPolicy(multiple=16),
     backend_params=("vae_degrid",),
     samplers=("er_sde", "euler"),
@@ -214,7 +224,7 @@ DESCRIPTOR = BackendDescriptor(
     ),
     checkpoint_class_names=("MOSSImageTransformer",),
     checkpoint_prefixes=("moss-", "moss_image_"),
-    vae_prefixes=("flux2-vae",),
+    vae_prefixes=FLUX2_VAE_PREFIXES,
     license=LicensePolicy(
         license_id="apache-2.0",
         commercial_use=True,
@@ -238,7 +248,7 @@ DMD_DESCRIPTOR = replace(
     default_steps=DMD_STEPS,
     default_cfg=1,
     refine_defaults=None,
-    composer=ComposerPolicy(fixed_steps=DMD_STEPS, steps_hint=f"MOSS DMD: {DMD_STEPS} steps, no CFG, Euler, shift 5."),
+    composer=ComposerPolicy(fixed_steps=DMD_STEPS, steps_hint=f"MOSS DMD: {DMD_STEPS} steps, no CFG, Euler, shift {SHIFT:g}."),
     required_roles=("dit", "text_encoder", "tokenizer", "vae", "adapter"),
     lora_families=(),
     lora_formats=(),

@@ -21,6 +21,8 @@ from imago.backends.ideogram46 import (
     Ideogram46Models,
     Ideogram46Runtime,
     edit_canvas_dimensions,
+    encode_text,
+    prompt_text,
 )
 from imago.backends.ideogram46_contract import DESCRIPTOR as IDEOGRAM46_DESCRIPTOR
 from imago.model_layout import parse_checkpoint_display
@@ -31,6 +33,7 @@ from imago.models.ideogram46 import (
     LATENT_SHIFT,
     LLM_TOKEN_INDICATOR,
     OUTPUT_IMAGE_INDICATOR,
+    QWEN3_VL_ACTIVATION_LAYERS,
     Ideogram46Config,
     Ideogram46Transformer,
     build_sequence_positions,
@@ -42,11 +45,7 @@ from imago.models.ideogram46 import (
     patch_and_normalize_latent,
     unpatch_and_denormalize_latent,
 )
-from imago.models.text_encoder import (
-    IDEOGRAM46_TAP_LAYERS,
-    Qwen3VLTextEncoder,
-    ideogram46_prompt_text,
-)
+from imago.models.text_encoder import Qwen3VLTextEncoder
 from imago.tiled_redraw import TiledRedrawParams
 from imago import workflows
 
@@ -412,10 +411,10 @@ def test_diff_snapback_preserves_unedited_pixels():
 
 
 def test_ideogram46_text_encoder_template_and_layer_interleaving():
-    assert ideogram46_prompt_text("hello", add_generation_prompt=True) == (
+    assert prompt_text("hello", add_generation_prompt=True) == (
         "<|im_start|>user\nhello<|im_end|>\n<|im_start|>assistant\n"
     )
-    assert ideogram46_prompt_text("hello", add_generation_prompt=False) == (
+    assert prompt_text("hello", add_generation_prompt=False) == (
         "<|im_start|>user\nhello<|im_end|>\n"
     )
 
@@ -446,11 +445,11 @@ def test_ideogram46_text_encoder_template_and_layer_interleaving():
     enc._on_device = True
     enc.tokenizer = lambda text, add_special_tokens=False: {"input_ids": [1, 2, 3]}
 
-    out = enc.encode_ideogram46("test prompt", add_generation_prompt=True)
-    assert out.shape == (1, 3, 4 * len(IDEOGRAM46_TAP_LAYERS))
+    out = encode_text(enc, "test prompt", add_generation_prompt=True)
+    assert out.shape == (1, 3, 4 * len(QWEN3_VL_ACTIVATION_LAYERS))
     # Verify exact (B, L, hidden, layer) interleaving: channel h=0..3, layer slot l=0..12
-    reshaped = out.view(1, 3, 4, len(IDEOGRAM46_TAP_LAYERS))
-    expected_sums = [sum(range(1, idx + 2)) for idx in IDEOGRAM46_TAP_LAYERS]
+    reshaped = out.view(1, 3, 4, len(QWEN3_VL_ACTIVATION_LAYERS))
+    expected_sums = [sum(range(1, idx + 2)) for idx in QWEN3_VL_ACTIVATION_LAYERS]
     for slot, expected in enumerate(expected_sums):
         assert float(reshaped[0, 0, 0, slot]) == pytest.approx(expected)
 
@@ -651,8 +650,8 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
     dit = Ideogram46Transformer(cfg).eval()
 
     class _FakeTextEncoder:
-        def encode_ideogram46(self, prompt: str, *, add_generation_prompt: bool = True):
-            return torch.randn(1, 6, cfg.llm_features_dim)
+        def decoder_layer_outputs(self, _conversation: str, layers, **_kwargs):
+            return tuple(torch.randn(1, 6, cfg.llm_features_dim // len(layers)) for _ in layers), []
 
     class _FakeVAE(nn.Module):
         def __init__(self) -> None:
@@ -1156,9 +1155,9 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
                 return '{"aspect_ratio":"1:1","prompt":"medium: photograph\\nscene: Red barn"}'
             return '{"aspect_ratio":"1:1","high_level_description":"A red barn","compositional_deconstruction":{"background":"Meadow","elements":[]}}'
 
-        def encode_ideogram46(self, prompt: str, *, add_generation_prompt: bool = True):
-            encoded_prompts.append(prompt)
-            return torch.randn(1, 6, cfg.llm_features_dim)
+        def decoder_layer_outputs(self, conversation: str, layers, **_kwargs):
+            encoded_prompts.append(conversation)
+            return tuple(torch.randn(1, 6, cfg.llm_features_dim // len(layers)) for _ in layers), []
 
     runtime = Ideogram46Runtime(
         Ideogram46Models(
@@ -1202,7 +1201,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     )
     assert "magic_prompt" in stages
     assert session.rendered_prompt.startswith('{"high_level_description":"A red barn"')
-    assert encoded_prompts == [session.rendered_prompt]
+    assert encoded_prompts == [prompt_text(session.rendered_prompt)]
 
 
 def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
@@ -1445,8 +1444,9 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             return SimpleNamespace(latent_dist=SimpleNamespace(mode=lambda: mean))
 
     class _SimpleTE:
-        def encode_ideogram46(self, prompt: str, *, add_generation_prompt: bool = True):
-            return torch.randn(1, 4, _tiny_config().llm_features_dim)
+        def decoder_layer_outputs(self, _conversation: str, layers, **_kwargs):
+            dim = _tiny_config().llm_features_dim // len(layers)
+            return tuple(torch.randn(1, 4, dim) for _ in layers), []
 
     rt.install("vae", _CountingVAE())
     rt.install("text_encoder", _SimpleTE())

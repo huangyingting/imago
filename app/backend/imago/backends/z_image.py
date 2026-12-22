@@ -434,7 +434,6 @@ class ZImageRuntime(ComponentRuntime):
 class ZImageRenderSession:
     runtime: ZImageRuntime
     conditioning: list[Tensor]
-    negative_conditioning: None
     rendered_prompt: str
     width: int
     height: int
@@ -471,7 +470,6 @@ class ZImageBackend(ComponentBackend):
         return ZImageRenderSession(
             runtime=runtime,
             conditioning=prompt_embeds,
-            negative_conditioning=None,
             rendered_prompt=request.prompt,
             width=request.width,
             height=request.height,

@@ -674,7 +674,7 @@ def test_style_reference_conditioning_cache_uses_reference_hashes():
     class Encoder:
         calls = 0
 
-        def encode_style_references(self, *_args, **_kwargs):
+        def encode_grounded(self, *_args, **_kwargs):
             self.calls += 1
             return torch.full((1, 2, 8), float(self.calls))
 
@@ -711,7 +711,7 @@ def test_weighted_negative_conditioning_cache_uses_prompt_text():
     class Encoder:
         calls = []
 
-        def encode_weighted(self, prompt):
+        def encode_weighted(self, prompt, _template):
             self.calls.append(prompt)
             return torch.full((1, 1, 1), float(len(self.calls)))
 
@@ -742,8 +742,8 @@ def test_grounded_weighted_cache_includes_negative_prompt():
             self,
             prompt,
             _references,
+            _template,
             _grounding_px,
-            _system_prompt,
             **_kwargs,
         ):
             self.calls.append(prompt)

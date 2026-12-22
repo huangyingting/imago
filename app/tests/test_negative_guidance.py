@@ -6,8 +6,8 @@ from transformers import Qwen2Tokenizer, Qwen2TokenizerFast
 
 from imago import metadata, workflow
 from imago.cli import build_config_parser, config_from_args
+from imago.backends.krea2_contract import PROMPT_TEMPLATE
 from imago.models.text_encoder import (
-    KREA2_TEMPLATE,
     TOKENIZER_DIR,
     Qwen3VLTextEncoder,
 )
@@ -108,7 +108,7 @@ def test_weighted_span_maps_exact_production_tokens():
         "portrait, (extra limbs:1.5), watermark"
     )
     conversation, prompt_start, _ = Qwen3VLTextEncoder._format_prompt_template(
-        KREA2_TEMPLATE,
+        PROMPT_TEMPLATE,
         parsed.text,
     )
     tokens = slow(

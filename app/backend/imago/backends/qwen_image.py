@@ -20,7 +20,13 @@ from ..models.qwen_image21 import (
     process_latent_in,
     process_latent_out,
 )
-from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b, qwen3vl_8b_component
+from ..models.text_encoder import (
+    IM_START,
+    IMAGE_SLOT,
+    Qwen3VLTextEncoder,
+    load_qwen3vl_8b,
+    qwen3vl_8b_component,
+)
 from ..models.vae import decode_items, suppress_vae_nyquist_grid
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend
@@ -48,6 +54,66 @@ def prompt_requests_alpha(prompt: str) -> bool:
 
 
 _OPAQUE_ALPHA_THRESHOLD = 253.0 / 255.0
+
+SYSTEM_PROMPT = "Comprehend and analyze the provided prompt."
+#: Qwen-Image-2.1's chat template; ``{}`` takes the prompt.
+PROMPT_TEMPLATE = (
+    f"<|im_start|>system\n{SYSTEM_PROMPT}<|im_end|>\n"
+    "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
+)
+
+
+def prompt_template(image_count: int) -> str:
+    """The chat template with ``<image1>...<imageN>`` reference slots before the prompt."""
+    if image_count <= 0:
+        return PROMPT_TEMPLATE
+    refs = " ".join(
+        f"<image{index}>{IMAGE_SLOT}"
+        for index in range(1, image_count + 1)
+    )
+    return PROMPT_TEMPLATE.replace("{}", refs + "{}", 1)
+
+
+def encode_text(
+    encoder: Qwen3VLTextEncoder,
+    prompt: str,
+    images: Sequence[Tensor] = (),
+    *,
+    reference_keys: tuple[str, ...] | None = None,
+) -> tuple[Tensor, list[int]]:
+    """Qwen-Image-2.1 conditioning for ``prompt`` and its reference images.
+
+    * Uses the last decoder layer output BEFORE final RMSNorm.
+    * Drops the system turn (everything before the second ``<|im_start|>``).
+    * Drops ``<|image_pad|>`` vision spans and returns their splice indices
+      (the image slots) so the DiT inserts reference VAE latents between
+      ``<|vision_start|>`` and ``<|vision_end|>``.
+    """
+    conversation = prompt_template(len(images)).format(prompt if prompt else " ")
+    (out,), tokens = encoder.decoder_layer_outputs(
+        conversation, (-1,), images=images, reference_keys=reference_keys,
+    )
+    im_starts = [i for i, tok in enumerate(tokens) if tok == IM_START]
+    keep = torch.ones(out.shape[1], dtype=torch.bool)
+    if len(im_starts) > 1:
+        keep[: im_starts[1]] = False
+
+    slots: list[int] = []
+    if images:
+        image_token = encoder.config.image_token_id
+        i = 0
+        total = len(tokens)
+        while i < total:
+            if tokens[i] == image_token:
+                start = i
+                while i < total and tokens[i] == image_token:
+                    i += 1
+                keep[start:i] = False
+                slots.append(int(keep[:start].sum()))
+            else:
+                i += 1
+
+    return out[:, keep.to(out.device)].contiguous(), slots
 
 
 @dataclass(frozen=True)
@@ -294,10 +360,10 @@ class QwenImageRuntime(ComponentRuntime):
             cached = prompts.get(prompt)
             if cached is not None:
                 return cached[0], list(cached[1])
-        cond, slots = self.text_encoder.encode_qwen_image21(
+        cond, slots = encode_text(
+            self.text_encoder,
             prompt,
             vlm_images,
-            keep_vision=False,
             reference_keys=reference_keys,
         )
         if not vlm_images:

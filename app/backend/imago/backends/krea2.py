@@ -16,7 +16,7 @@ from ..planning import resolve_execution_plan
 from .base import MultipassRender, RenderRequest, StageTimer, prefetch
 from .component_backend import ComponentBackend
 from .configuration import RuntimeEnvironment, model_dtype
-from .krea2_contract import DESCRIPTOR, IDENTITY, STRUCTURE, STYLE, bundled_asset
+from .krea2_contract import DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -151,7 +151,6 @@ class Krea2Backend(ComponentBackend):
         """Krea 2's details of the selected reference mode: grounding,
         boosts, depth control and the adapters it adds."""
         from ..metadata import _model_id
-        from ..models.text_encoder import IDENTITY_EDIT_SYSTEM_PROMPT
 
         details: dict[str, Any] = {}
         if cfg.visual_relay_mode != "off":

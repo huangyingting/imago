@@ -15,7 +15,13 @@ from torch import Tensor, nn
 from ... import accel, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
-from ...models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
+from ...models.flux2_vae import (
+    FLUX2_LATENT_CHANNELS,
+    FLUX2_LATENT_DOWNSAMPLE,
+    decode_flux2,
+    flux2_vae_component,
+    load_flux2_vae,
+)
 from ...sampling import seeded_noise
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 
@@ -31,6 +37,8 @@ from ..moss_image_contract import (
     DMD_STEPS,
     FAST_DMD_ADAPTER_STRENGTH,
     INT8_TEXT_ENCODER,
+    MAX_TEXT_TOKENS,
+    SHIFT,
     moss_profile,
 )
 
@@ -480,8 +488,8 @@ class MossRuntime(ComponentRuntime):
             add_generation_prompt=True, enable_thinking=True,
         )
         inputs = tokenizer(formatted, return_tensors="pt")
-        if inputs.input_ids.shape[1] > 4096:
-            raise ValueError("MOSS prompt exceeds 4096 tokens including the chat template")
+        if inputs.input_ids.shape[1] > MAX_TEXT_TOKENS:
+            raise ValueError(f"MOSS prompt exceeds {MAX_TEXT_TOKENS} tokens including the chat template")
         runner = (
             text_encoder.language_model
             if getattr(text_encoder, "visual", True) is None and hasattr(text_encoder, "language_model")
@@ -529,8 +537,7 @@ class MossRuntime(ComponentRuntime):
         """Denoise from noise, or ``denoise`` of the way from ``init_latent``
         (a redraw) with the same denoiser."""
         from ... import sampling
-        from ...models.moss_image import moss_sigmas
-        from .sampling import MossFlowSampling
+        from .sampling import MossFlowSampling, moss_sigmas
 
         if self.models.dmd and (steps != DMD_STEPS or cfg != 1 or negative is not None):
             raise ValueError(f"MOSS DMD requires {DMD_STEPS} steps, CFG 1, and no negative conditioning")
@@ -578,7 +585,7 @@ class MossRuntime(ComponentRuntime):
             return prediction
 
         noise = seeded_noise(
-            (batch_size, 128, height // 16, width // 16), seed
+            (batch_size, FLUX2_LATENT_CHANNELS, height // FLUX2_LATENT_DOWNSAMPLE, width // FLUX2_LATENT_DOWNSAMPLE), seed
         ).to(self.models.device)
         if scheduler == "moss":
             sigmas = sampling.executed_sigmas(moss_sigmas, steps, denoise)
@@ -728,13 +735,13 @@ class MossBackend(ComponentBackend):
         )
         protocol = {
             "revision": bundle.requirements["revision"],
-            "shift": 5.0,
+            "shift": SHIFT,
             "uncond_skip_layers": list(skip_layers),
             "uncond_skip_percent_range": (
                 [profile.uncond_skip_start_percent, profile.uncond_skip_end_percent]
                 if skip_layers else []
             ),
-            "max_sequence_length": 4096,
+            "max_sequence_length": MAX_TEXT_TOKENS,
             "noise_dtype": "float32",
             "vae_dtype": "float32",
             "workflow": cfg.workflow,

@@ -61,6 +61,25 @@ def _style_reference_compatible(entry) -> bool:
     return entry is not None and (entry.kind == "character" or entry.style_reference_compatible)
 
 
+#: Krea 2 conditions on these Qwen3-VL 4B ``hidden_states``, stacked per token.
+TEXT_TAP_LAYERS = (2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35)
+#: Krea 2's chat template; ``{}`` takes the prompt.
+PROMPT_TEMPLATE = (
+    "<|im_start|>system\nDescribe the image by detailing the color, shape, size, texture, "
+    "quantity, text, spatial relationships of the objects and background:<|im_end|>\n"
+    "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
+)
+#: Identity Edit's system prompt when the request sets none.
+IDENTITY_EDIT_SYSTEM_PROMPT = (
+    "Focus exclusively on the reference person's stable facial identity features: "
+    "facial structure and proportions, face shape, eyes, eyebrows, nose, lips, "
+    "jawline, skin tone, and distinctive facial details. Ignore expression, gaze, "
+    "hairstyle, hair color, hair accessories, makeup, jewelry, pose, body, clothing, "
+    "background, lighting, camera angle, and composition. Follow the user's generation "
+    "prompt for everything except facial identity."
+)
+
+
 #: Identity Edit grounds the prompt on a subject (and optionally a scene)
 #: through the bundled identity adapter, without creative LoRAs.
 IDENTITY = ReferenceMode(

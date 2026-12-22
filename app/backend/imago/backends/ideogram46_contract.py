@@ -5,6 +5,13 @@ Pure data only; the runtime lives in :mod:`imago.backends.ideogram46`.
 
 from __future__ import annotations
 
+from ..models.flux2_vae import (
+    FLUX2_DECODE_PER_PIXEL,
+    FLUX2_LATENT_ARCH,
+    FLUX2_LATENT_CHANNELS,
+    FLUX2_LATENT_DOWNSAMPLE,
+    FLUX2_VAE_PREFIXES,
+)
 from .base import (
     MemoryProfile,
     GUIDANCE_NONE,
@@ -53,9 +60,9 @@ DESCRIPTOR = BackendDescriptor(
     variant="dev",
     tasks=frozenset({"text_to_image", "edit", "refine"}),
     guidance_modes=("none",),
-    latent_channels=128,
-    latent_downsample=16,
-    latent_arch="flux2_32ch",
+    latent_channels=FLUX2_LATENT_CHANNELS,
+    latent_downsample=FLUX2_LATENT_DOWNSAMPLE,
+    latent_arch=FLUX2_LATENT_ARCH,
     reference_modes=(
         ReferenceMode(
             "instruction", "edit", "Image edit",
@@ -93,10 +100,9 @@ DESCRIPTOR = BackendDescriptor(
         large_canvas_threshold=1536,
         color_match=True,
     ),
-    # Measured working memory beyond the weights (issue #220); the FLUX.2 VAE
-    # decodes as for MOSS.
+    # Measured working memory beyond the weights (issue #220).
     memory=MemoryProfile(
-        decode_per_pixel=4352, extra_per_pixel=128, min_bytes=4 << 30,
+        decode_per_pixel=FLUX2_DECODE_PER_PIXEL, extra_per_pixel=128, min_bytes=4 << 30,
         reference_bytes=512 << 20, reference_per_pixel=256,
     ),
     refine_tiling=RefineTiling(
@@ -119,6 +125,7 @@ DESCRIPTOR = BackendDescriptor(
     })),
     checkpoint_class_names=("Ideogram46Transformer2DModel", "Ideogram4_6Transformer"),
     checkpoint_prefixes=("ideogram46-", "ideogram_4.6"),
+    vae_prefixes=FLUX2_VAE_PREFIXES,
     license=LicensePolicy(
         license_id="ideogram-4-6-non-commercial",
         commercial_use=True,

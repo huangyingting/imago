@@ -1,12 +1,18 @@
-"""Krea 2 text conditioning: Qwen3-VL-4B with a 12-layer hidden-state tap.
+"""Qwen3-VL text and vision-language conditioning shared by the families that
+condition on it.
 
-* prompt is wrapped in the Krea2 chat template (system + user, no ``<think>`` block),
-* hidden states ``[2, 5, 8, ..., 35]`` are stacked (12 layers),
-* the ``<|im_start|>system ... <|im_start|>user\\n`` prefix is stripped,
-* the stack is flattened to ``(B, seq, 12*2560)`` which is what the DiT consumes.
+The encoder knows the Qwen3-VL model, not any family's protocol: each family
+supplies its own chat template, the layers it taps and its token limit.
+
+* :meth:`Qwen3VLTextEncoder.encode` and its grounded and weighted variants
+  stack the hidden states named by the encoder's ``tap_layers``, strip the
+  ``<|im_start|>system ... <|im_start|>user\\n`` prefix and flatten them to
+  ``(B, seq, len(tap_layers) * hidden)``.
+* :meth:`Qwen3VLTextEncoder.decoder_layer_outputs` returns the raw outputs
+  (before the final RMSNorm) of any decoder layers for one conversation.
 
 Both ``model.language_model.*`` and compact ``model.*`` checkpoint key layouts
-are supported, including embedded ``.comfy_quant`` scale metadata.
+are supported, including embedded quantization scale metadata.
 """
 
 from __future__ import annotations
@@ -36,29 +42,15 @@ from ..negative_prompt import (
     parse_weighted_negative_prompt,
 )
 from ..prompting import EXPANSION_SYSTEM_PROMPT
-from ..image_ops import fit_area_pixels
 
 TOKENIZER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qwen_tokenizer")
 
-KREA2_TAP_LAYERS = (2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35)
-
-KREA2_TEMPLATE = (
-    "<|im_start|>system\nDescribe the image by detailing the color, shape, size, texture, "
-    "quantity, text, spatial relationships of the objects and background:<|im_end|>\n"
-    "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
-)
-
-IDENTITY_EDIT_SYSTEM_PROMPT = (
-    "Focus exclusively on the reference person's stable facial identity features: "
-    "facial structure and proportions, face shape, eyes, eyebrows, nose, lips, "
-    "jawline, skin tone, and distinctive facial details. Ignore expression, gaze, "
-    "hairstyle, hair color, hair accessories, makeup, jewelry, pose, body, clothing, "
-    "background, lighting, camera angle, and composition. Follow the user's generation "
-    "prompt for everything except facial identity."
-)
 VISION_START = "<|vision_start|>"
 VISION_END = "<|vision_end|>"
 IMAGE_PAD = "<|image_pad|>"
+#: One image's place in a conversation; the encoder expands its pad to the
+#: image's tokens.
+IMAGE_SLOT = f"{VISION_START}{IMAGE_PAD}{VISION_END}"
 
 IM_START = 151644
 TOKEN_USER = 872
@@ -113,29 +105,6 @@ QWEN3VL_4B_CONFIG = {
     "vision_start_token_id": 151652,
 }
 
-
-QWEN_IMAGE21_SYSTEM_PROMPT = "Comprehend and analyze the provided prompt."
-QWEN_IMAGE21_TEMPLATE = (
-    f"<|im_start|>system\n{QWEN_IMAGE21_SYSTEM_PROMPT}<|im_end|>\n"
-    "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
-)
-
-IDEOGRAM46_TAP_LAYERS: tuple[int, ...] = (
-    0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 35,
-)
-IDEOGRAM46_MAX_TEXT_TOKENS = 2048
-
-
-def ideogram46_prompt_text(prompt: str, *, add_generation_prompt: bool = True) -> str:
-    """Format a user prompt with Qwen3-VL chat markers for Ideogram 4.6.
-
-    Text-to-image uses ``add_generation_prompt=True`` (trailing assistant turn
-    opener); reference-image editing uses ``add_generation_prompt=False``.
-    """
-    text = f"<|im_start|>user\n{prompt}<|im_end|>\n"
-    if add_generation_prompt:
-        text += "<|im_start|>assistant\n"
-    return text
 
 # Qwen/Qwen3-VL-8B-Instruct config.json
 QWEN3VL_8B_CONFIG = {
@@ -219,51 +188,12 @@ def load_qwen3vl_8b(
     )
 
 
-def qwen_image21_template(image_count: int) -> str:
-    """Build the Qwen-Image-2.1 chat template with ``<image1>...<imageN>`` slots."""
-    if image_count <= 0:
-        return QWEN_IMAGE21_TEMPLATE
-    refs = " ".join(
-        f"<image{index}>{VISION_START}{IMAGE_PAD}{VISION_END}"
-        for index in range(1, image_count + 1)
-    )
-    return QWEN_IMAGE21_TEMPLATE.replace("{}", refs + "{}", 1)
-
-
-def krea2_edit_template(image_count: int, system_prompt: str = "") -> str:
-    """Build the grounded edit chat template."""
-    if image_count < 1:
-        raise ValueError("grounded edit conditioning requires at least one image")
-    system = system_prompt.strip() or IDENTITY_EDIT_SYSTEM_PROMPT
-    vision = f"{VISION_START}{IMAGE_PAD}{VISION_END}" * image_count
-    return (
-        f"<|im_start|>system\n{system}<|im_end|>\n"
-        f"<|im_start|>user\n{vision}"
-        "{}<|im_end|>\n<|im_start|>assistant\n"
-    )
-
-
-#: Pixel budget for each image the vision tower reads.
-VLM_MAX_PIXELS = 384 * 384
-
-
-def krea2_style_reference_template(image_count: int) -> str:
-    """Build the Ostris style-reference prompt inside Krea's T2I template."""
-    if not 1 <= image_count <= 2:
-        raise ValueError("style reference requires one or two images")
-    vision = "".join(
-        f"Picture {index}: {VISION_START}{IMAGE_PAD}{VISION_END}"
-        for index in range(1, image_count + 1)
-    )
-    return KREA2_TEMPLATE.format(vision + "{}")
-
-
 def image_analysis_template(image_count: int, system_prompt: str = "") -> str:
     """Build a Qwen3-VL image-analysis chat template."""
     if image_count < 1:
         raise ValueError("image analysis requires at least one image")
     system = system_prompt.strip()
-    vision = f"{VISION_START}{IMAGE_PAD}{VISION_END}" * image_count
+    vision = IMAGE_SLOT * image_count
     return (
         f"<|im_start|>system\n{system}<|im_end|>\n"
         f"<|im_start|>user\n{vision}"
@@ -442,9 +372,19 @@ def multimodal_position_ids(
     return positions.unsqueeze(1)
 
 
+def _check_token_count(tokens: Sequence[int], max_tokens: int | None) -> None:
+    if max_tokens is not None and len(tokens) > max_tokens:
+        raise ValueError(f"prompt exceeds {max_tokens} tokens (got {len(tokens)})")
+
+
 class Qwen3VLTextEncoder(torch.nn.Module):
+    """A Qwen3-VL encoder. ``tap_layers`` are the ``hidden_states`` indices
+    :meth:`encode` and its variants stack; the family that owns the encoder
+    supplies them, and an encoder shared between families leaves them empty
+    and is read through :meth:`decoder_layer_outputs`."""
+
     def __init__(self, checkpoint: str, device="cuda", dtype=torch.bfloat16,
-                 tap_layers=KREA2_TAP_LAYERS, keep_loaded: bool = True,
+                 tap_layers: Sequence[int] = (), keep_loaded: bool = True,
                  fp8_backend: str = "auto", int8_backend: str = "auto",
                  model_config: dict | None = None):
         super().__init__()
@@ -977,8 +917,9 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         if not self.keep_loaded:
             self._visual_features.clear()
 
-    def tokenize(self, prompt: str) -> list[int]:
-        return self.tokenizer(KREA2_TEMPLATE.format(prompt), add_special_tokens=False)["input_ids"]
+    def tokenize(self, conversation: str) -> list[int]:
+        """The token ids of a formatted ``conversation``."""
+        return self.tokenizer(conversation, add_special_tokens=False)["input_ids"]
 
     @property
     def offset_tokenizer(self):
@@ -1004,10 +945,11 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         return template_end
 
     @torch.no_grad()
-    def encode(self, prompt: str) -> torch.Tensor:
-        """Returns conditioning of shape (1, seq, len(tap_layers) * hidden_size)."""
+    def encode(self, prompt: str, template: str) -> torch.Tensor:
+        """``prompt`` in the chat ``template`` (one ``{}`` slot), as conditioning
+        of shape (1, seq, len(tap_layers) * hidden_size)."""
         self.to_device()
-        tokens = self.tokenize(prompt)
+        tokens = self.tokenize(template.format(prompt))
         try:
             stacked = self._encode_text_tokens(tokens)
             return self._flatten_conditioning(
@@ -1018,19 +960,16 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             self.offload()
 
     @torch.no_grad()
-    def encode_weighted(self, prompt: str) -> torch.Tensor:
+    def encode_weighted(self, prompt: str, template: str) -> torch.Tensor:
         """Encode CFG text with ``(concept:weight)`` token magnitudes."""
         parsed = parse_weighted_negative_prompt(prompt)
         if not parsed.spans:
-            return self.encode(prompt)
+            return self.encode(prompt, template)
         conversation, prompt_start, _ = self._format_prompt_template(
-            KREA2_TEMPLATE,
+            template,
             parsed.text,
         )
-        tokens = self.tokenizer(
-            conversation,
-            add_special_tokens=False,
-        )["input_ids"]
+        tokens = self.tokenize(conversation)
         template_end = self._template_end(tokens)
         token_weights = self._token_weights(
             conversation,
@@ -1070,9 +1009,14 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             output_hidden_states=True,
             use_cache=False,
         )
-        stacked = torch.stack([out.hidden_states[i] for i in self.tap_layers], dim=2)  # (B, seq, n, dim)
+        stacked = self._stack_taps(out.hidden_states)  # (B, seq, n, dim)
         del out
         return stacked
+
+    def _stack_taps(self, hidden_states: Sequence[torch.Tensor]) -> torch.Tensor:
+        if not self.tap_layers:
+            raise ValueError("this Qwen3-VL encoder was loaded without tap layers")
+        return torch.stack([hidden_states[i] for i in self.tap_layers], dim=2)
 
     @staticmethod
     def _flatten_conditioning(
@@ -1203,7 +1147,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 // self.config.vision_config.spatial_merge_size**2
             )
 
-        placeholder = "<|krea2_image_placeholder|>"
+        placeholder = "<|imago_image_placeholder|>"
         for image_length in image_lengths:
             conversation = conversation.replace(
                 IMAGE_PAD,
@@ -1211,10 +1155,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 1,
             )
         conversation = conversation.replace(placeholder, IMAGE_PAD)
-        tokens = self.tokenizer(
-            conversation,
-            add_special_tokens=False,
-        )["input_ids"]
+        tokens = self.tokenize(conversation)
         cpu_ids = torch.tensor([tokens], dtype=torch.long, device="cpu")
         position_ids = multimodal_position_ids(
             cpu_ids,
@@ -1278,10 +1219,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             output_hidden_states=True,
             use_cache=False,
         )
-        stacked = torch.stack(
-            [output.hidden_states[index] for index in self.tap_layers],
-            dim=2,
-        )
+        stacked = self._stack_taps(output.hidden_states)
         del output
         return stacked
 
@@ -1290,18 +1228,13 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         self,
         prompt: str,
         images: Sequence[torch.Tensor],
+        template: str,
         grounding_px: int = 768,
-        system_prompt: str = "",
         *,
         reference_keys: tuple[str, ...] | None = None,
     ) -> torch.Tensor:
-        """Encode an edit instruction together with one or two source images."""
-        if not images:
-            return self.encode(prompt)
-        if len(images) > 2:
-            raise ValueError("identity edit supports at most two reference images")
-
-        template = krea2_edit_template(len(images), system_prompt)
+        """``prompt`` in the chat ``template``, whose image slots ``images``
+        fill, as conditioning of shape (1, seq, len(tap_layers) * hidden_size)."""
         prepared = self._prepare_multimodal_prompt(
             template.format(prompt),
             images,
@@ -1318,81 +1251,44 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             self.offload()
 
     @torch.no_grad()
-    def encode_style_references(
+    def decoder_layer_outputs(
         self,
-        prompt: str,
-        images: Sequence[torch.Tensor],
+        conversation: str,
+        layers: Sequence[int],
         *,
-        reference_keys: tuple[str, ...] | None = None,
-    ) -> torch.Tensor:
-        """Encode references with the protocol used by Ostris style LoRAs."""
-        if not 1 <= len(images) <= 2:
-            raise ValueError("style reference requires one or two images")
-        fitted = [
-            fit_area_pixels(image, VLM_MAX_PIXELS)
-            for image in images
-        ]
-        prepared = self._prepare_multimodal_prompt(
-            krea2_style_reference_template(len(fitted)).format(prompt),
-            fitted,
-            0,
-            reference_keys=reference_keys,
-        )
-        try:
-            stacked = self._encode_multimodal_tokens(prepared)
-            return self._flatten_conditioning(
-                stacked,
-                self._template_end(prepared.tokens),
-            )
-        finally:
-            self.offload()
-
-    @torch.no_grad()
-    def encode_qwen_image21(
-        self,
-        prompt: str,
         images: Sequence[torch.Tensor] = (),
-        *,
-        keep_vision: bool = False,
+        grounding_px: int = 0,
         reference_keys: tuple[str, ...] | None = None,
-    ) -> tuple[torch.Tensor, list[int]]:
-        """Encode Qwen-Image-2.1 prompt + optional reference images.
+        max_tokens: int | None = None,
+    ) -> tuple[tuple[torch.Tensor, ...], list[int]]:
+        """Run one formatted ``conversation`` (``images`` fill its image slots)
+        and return the raw outputs, before the final RMSNorm, of the decoder
+        ``layers`` (negative indices count from the last), each
+        ``(B, seq, hidden)``, with the conversation's tokens."""
+        captured: list[torch.Tensor | None] = [None] * len(layers)
 
-        Follows the Qwen-Image-2.1 text-encoder conditioning contract:
-        * Uses the last decoder layer output BEFORE final RMSNorm.
-        * Drops the system turn (everything before the second ``<|im_start|>``).
-        * Drops ``<|image_pad|>`` vision spans and records their splice indices
-          in ``image_slots`` so the DiT inserts reference VAE latents between
-          ``<|vision_start|>`` and ``<|vision_end|>``.
-        """
-        effective_prompt = prompt if prompt else " "
-        captured: list[torch.Tensor] = []
+        def _capture(slot: int):
+            def _hook(_module, _inputs, output):
+                captured[slot] = output[0] if isinstance(output, tuple) else output
+            return _hook
 
-        def _capture_last_layer(_module, _inputs, output):
-            hidden = output[0] if isinstance(output, tuple) else output
-            captured.append(hidden)
-
-        hook = self.model.layers[-1].register_forward_hook(_capture_last_layer)
+        if not images:
+            tokens = self.tokenize(conversation)
+            _check_token_count(tokens, max_tokens)
+        hooks = [
+            self.model.layers[index].register_forward_hook(_capture(slot))
+            for slot, index in enumerate(layers)
+        ]
         try:
-            if not images:
-                self.to_device()
-                conversation = qwen_image21_template(0).format(effective_prompt)
-                tokens = self.tokenizer(conversation, add_special_tokens=False)["input_ids"]
-                input_ids = torch.tensor([tokens], dtype=torch.long, device=self.device)
-                self.model(
-                    input_ids=input_ids,
-                    attention_mask=torch.ones_like(input_ids),
-                    use_cache=False,
-                )
-            else:
-                conversation = qwen_image21_template(len(images)).format(effective_prompt)
+            if images:
                 prepared = self._prepare_multimodal_prompt(
                     conversation,
                     images,
-                    0,
+                    grounding_px,
                     reference_keys=reference_keys,
                 )
                 tokens = prepared.tokens
+                _check_token_count(tokens, max_tokens)
                 self.model(
                     input_ids=None,
                     inputs_embeds=prepared.inputs_embeds,
@@ -1402,81 +1298,18 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                     deepstack_visual_embeds=prepared.deepstack_visual_embeds,
                     use_cache=False,
                 )
-            if not captured:
-                raise RuntimeError("Qwen3-VL last decoder layer produced no output")
-            out = captured[-1]
-            im_starts = [i for i, tok in enumerate(tokens) if tok == IM_START]
-            keep = torch.ones(out.shape[1], dtype=torch.bool)
-            if len(im_starts) > 1:
-                keep[: im_starts[1]] = False
-
-            slots: list[int] = []
-            if images and not keep_vision:
-                image_token = self.config.image_token_id
-                i = 0
-                total = len(tokens)
-                while i < total:
-                    if tokens[i] == image_token:
-                        start = i
-                        while i < total and tokens[i] == image_token:
-                            i += 1
-                        keep[start:i] = False
-                        slots.append(int(keep[:start].sum()))
-                    else:
-                        i += 1
-
-            return out[:, keep.to(out.device)].contiguous(), slots
-        finally:
-            hook.remove()
-            self.offload()
-
-    @torch.no_grad()
-    def encode_ideogram46(
-        self,
-        prompt: str,
-        *,
-        add_generation_prompt: bool = True,
-    ) -> torch.Tensor:
-        """Encode a prompt for Ideogram 4.6 by tapping 13 Qwen3-VL-8B decoder layers.
-
-        Captures raw decoder-layer outputs (before the final RMSNorm) at
-        ``IDEOGRAM46_TAP_LAYERS`` and interleaves them as ``(1, L, 4096 * 13)``
-        in ``(B, L, hidden, layer)`` order matching ``ideogram-oss/ideogram4.6``.
-        """
-        conversation = ideogram46_prompt_text(
-            prompt, add_generation_prompt=add_generation_prompt,
-        )
-        tokens = self.tokenizer(conversation, add_special_tokens=False)["input_ids"]
-        if len(tokens) > IDEOGRAM46_MAX_TEXT_TOKENS:
-            raise ValueError(
-                f"Ideogram 4.6 prompt exceeds {IDEOGRAM46_MAX_TEXT_TOKENS} tokens "
-                f"(got {len(tokens)})"
-            )
-        captured: dict[int, torch.Tensor] = {}
-        hooks = []
-        for idx in IDEOGRAM46_TAP_LAYERS:
-            def _make_hook(layer_idx: int):
-                def _hook(_module, _inputs, output):
-                    hidden = output[0] if isinstance(output, tuple) else output
-                    captured[layer_idx] = hidden
-                return _hook
-            hooks.append(self.model.layers[idx].register_forward_hook(_make_hook(idx)))
-        try:
-            self.to_device()
-            input_ids = torch.tensor([tokens], dtype=torch.long, device=self.device)
-            self.model(
-                input_ids=input_ids,
-                attention_mask=torch.ones_like(input_ids),
-                use_cache=False,
-            )
-            if len(captured) != len(IDEOGRAM46_TAP_LAYERS):
-                missing = [i for i in IDEOGRAM46_TAP_LAYERS if i not in captured]
-                raise RuntimeError(
-                    f"Qwen3-VL did not produce Ideogram 4.6 activations for layers {missing}"
+            else:
+                self.to_device()
+                input_ids = torch.tensor([tokens], dtype=torch.long, device=self.device)
+                self.model(
+                    input_ids=input_ids,
+                    attention_mask=torch.ones_like(input_ids),
+                    use_cache=False,
                 )
-            stacked = torch.stack([captured[idx] for idx in IDEOGRAM46_TAP_LAYERS], dim=0)
-            bsz, seq_len = stacked.shape[1], stacked.shape[2]
-            return stacked.permute(1, 2, 3, 0).contiguous().view(bsz, seq_len, -1)
+            missing = [index for index, output in zip(layers, captured) if output is None]
+            if missing:
+                raise RuntimeError(f"Qwen3-VL produced no output for decoder layers {missing}")
+            return tuple(captured), tokens
         finally:
             for hook in hooks:
                 hook.remove()
@@ -1487,27 +1320,22 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         self,
         prompt: str,
         images: Sequence[torch.Tensor],
+        template: str,
         grounding_px: int = 768,
-        system_prompt: str = "",
         *,
         reference_keys: tuple[str, ...] | None = None,
     ) -> torch.Tensor:
         """Encode grounded CFG text with positive token magnitudes."""
-        if not images:
-            return self.encode_weighted(prompt)
-        if len(images) > 2:
-            raise ValueError("identity edit supports at most two reference images")
         parsed = parse_weighted_negative_prompt(prompt)
         if not parsed.spans:
             return self.encode_grounded(
                 prompt,
                 images,
+                template,
                 grounding_px,
-                system_prompt,
                 reference_keys=reference_keys,
             )
 
-        template = krea2_edit_template(len(images), system_prompt)
         conversation, _, suffix = self._format_prompt_template(
             template,
             parsed.text,
