@@ -31,6 +31,8 @@ def _sampling(descriptor: BackendDescriptor, model: str) -> dict[str, Any]:
 _DEFAULT_BUNDLE = default_bundle()
 #: The default model's own refine preset.
 _DEFAULT_REFINE = descriptor_for(_DEFAULT_BUNDLE.backend).refine_defaults
+#: The default model's first declared visual relay mode.
+_DEFAULT_VISUAL_RELAY_MODE = next(iter(descriptor_for(_DEFAULT_BUNDLE.backend).visual_relay_modes))
 
 
 @dataclass(frozen=True)
@@ -196,7 +198,7 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
             ),
             values={
                 **_BASE_VALUES,
-                "visual-relay-mode": "fast",
+                "visual-relay-mode": _DEFAULT_VISUAL_RELAY_MODE,
                 "dit-model": _DEFAULT_BUNDLE.model,
                 "loras": [],
             },
