@@ -46,6 +46,12 @@ EXPLORE = WorkflowOption(
     "explore", "Explore · 8 steps", steps=8, sampler="euler", scheduler="simple", cfg=1.0,
     fixed_steps=True, creative_adapters=False,
 )
+#: Style Reference's fixed step count.
+STYLE_REFERENCE_STEPS = 8
+#: Denoise programs (each the ``denoise.<program id>`` capability).
+FAST_PROGRAM_ID = f"{FAST.id}-{FAST.steps}"
+EXPLORE_PROGRAM_ID = f"{EXPLORE.id}-{EXPLORE.steps}"
+STYLE_REFERENCE_PROGRAM_ID = f"style-reference-{STYLE_REFERENCE_STEPS}"
 
 
 def _style_reference_compatible(entry) -> bool:
@@ -67,7 +73,7 @@ STYLE = ReferenceMode(
     "style", "style_reference", "Style Reference",
     (ImageRole("style", min=1, max=2),),
     settings={
-        "workflow": STANDARD.id, "steps": 8, "cfg": 1.0, "batch_size": 1,
+        "workflow": STANDARD.id, "steps": STYLE_REFERENCE_STEPS, "cfg": 1.0, "batch_size": 1,
         "visual_relay_mode": "off", "seed_variance_strength": 0.0,
         "prompt_adherence_strength": 0.0, "prompt_adherence_text_scale": 1.0,
         "negative_guidance_strength": 0.0,
@@ -119,21 +125,21 @@ CAPABILITIES = (
     ),
     CapabilityContract("denoise.standard", 1, "denoise", "Configured single-schedule denoising"),
     CapabilityContract(
-        "denoise.fast-4", 1, "denoise", "Four-step distilled Euler/simple denoising",
+        f"denoise.{FAST_PROGRAM_ID}", 1, "denoise", "Four-step distilled Euler/simple denoising",
         allowed_conditioning=("text",),
-        exact_sampler="euler", exact_scheduler="simple", exact_steps=4,
+        exact_sampler=FAST.sampler, exact_scheduler=FAST.scheduler, exact_steps=FAST.steps,
     ),
     CapabilityContract(
-        "denoise.explore-8", 1, "denoise",
+        f"denoise.{EXPLORE_PROGRAM_ID}", 1, "denoise",
         "Eight-step Euler/simple denoising with SDA on steps zero and one",
         allowed_conditioning=("text",),
-        exact_sampler="euler", exact_scheduler="simple", exact_steps=8,
+        exact_sampler=EXPLORE.sampler, exact_scheduler=EXPLORE.scheduler, exact_steps=EXPLORE.steps,
         allows_creative_adapters=False,
     ),
     CapabilityContract(
-        "denoise.style-reference-8", 1, "denoise", "Eight-step Ostris Style Reference denoising",
+        f"denoise.{STYLE_REFERENCE_PROGRAM_ID}", 1, "denoise", "Eight-step Ostris Style Reference denoising",
         allowed_conditioning=("style-reference",),
-        exact_steps=8,
+        exact_steps=STYLE_REFERENCE_STEPS,
         allows_creative_adapters=False,
     ),
     *guidance_contracts(
@@ -352,8 +358,8 @@ def compile_render(cfg: SupportsPlanning) -> CompiledRender:
         _validate_visual_relay(cfg)
         strategy, conditioning, roles = "visual-relay", "relay", ("generated-source",)
     elif mode == STYLE.id:
-        if cfg.steps != 8:
-            raise ValueError("Style Reference requires exactly 8 steps")
+        if cfg.steps != STYLE_REFERENCE_STEPS:
+            raise ValueError(f"Style Reference requires exactly {STYLE_REFERENCE_STEPS} steps")
         _direct_only(cfg, STYLE.label)
         strategy, conditioning = "single-pass", "style-reference"
     elif mode == STRUCTURE.id:
@@ -415,8 +421,8 @@ def _denoise_program(
         )
         return (
             DenoiseProgram(
-                "style-reference-8", 1, cfg.sampler_name, cfg.scheduler, 8, 1.0,
-                (DenoisePhase(0, 8),),
+                STYLE_REFERENCE_PROGRAM_ID, 1, cfg.sampler_name, cfg.scheduler,
+                STYLE_REFERENCE_STEPS, 1.0, (DenoisePhase(0, STYLE_REFERENCE_STEPS),),
             ),
             (*selected, adapter), (),
         )
@@ -436,11 +442,11 @@ def _denoise_program(
         if cfg.run_tiled_redraw:
             raise ValueError("The Fast workflow does not support tiled redraw")
         adapter = AdapterPlan(
-            "distillation.fast-4", bundled_asset("distillation"), 1.0, "protocol", "static-merge",
+            f"distillation.{FAST_PROGRAM_ID}", bundled_asset("distillation"), 1.0, "protocol", "static-merge",
         )
         return (
             DenoiseProgram(
-                "fast-4", 1, FAST.sampler, FAST.scheduler, FAST.steps, FAST.cfg,
+                FAST_PROGRAM_ID, 1, FAST.sampler, FAST.scheduler, FAST.steps, FAST.cfg,
                 (DenoisePhase(0, FAST.steps),),
             ),
             (*selected, adapter), (),
@@ -459,7 +465,7 @@ def _denoise_program(
         )
         return (
             DenoiseProgram(
-                "explore-8", 1, EXPLORE.sampler, EXPLORE.scheduler, EXPLORE.steps, EXPLORE.cfg,
+                EXPLORE_PROGRAM_ID, 1, EXPLORE.sampler, EXPLORE.scheduler, EXPLORE.steps, EXPLORE.cfg,
                 (DenoisePhase(0, 2, (SDA_ADAPTER_ID,)), DenoisePhase(2, EXPLORE.steps)),
             ),
             (), (adapter,),
