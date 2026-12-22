@@ -50,6 +50,7 @@
           "size_bytes": 457111760
         }
       ],
+      "default": true,
       "family": "krea2",
       "id": "krea2-moody-v70",
       "license": {

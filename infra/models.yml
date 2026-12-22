@@ -5,6 +5,8 @@ model_manifest_version: 1
 # Regenerate with `cd app && uv run python -m imago.bundles --write`.
 model_bundles:
   - id: krea2-moody-v70
+    # The model every configuration starts from unless a recipe chooses another.
+    default: true
     name: Moody Krea 2 Mix V7
     model: krea2/krea2-moody-mix__v7.0-bf16.safetensors
     backend: krea2

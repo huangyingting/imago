@@ -13,6 +13,7 @@ import torch
 from PIL import Image, ImageOps
 
 from . import image_ops, loaders
+from .bundles import default_bundle
 from .anatomy_review import (
     DEFAULT_INSTRUCTION,
     AnatomyReviewSettings,
@@ -95,8 +96,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--text-encoder-model",
-        default="qwen3-vl-4b__bf16.safetensors",
-        help="Qwen3-VL-4B checkpoint under text_encoders",
+        default=default_bundle().component("text_encoder").name,
+        help="vision-language text encoder under text_encoders (default: the default bundle's)",
     )
     parser.add_argument(
         "--grounding-px",

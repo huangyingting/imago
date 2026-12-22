@@ -7,6 +7,7 @@ from typing import Any
 
 from .backends import krea2_contract, moss_image_contract
 from .backends.base import BackendDescriptor
+from .bundles import default_bundle
 from .visual_relay import (
     DEFAULT_GROUNDING_SYSTEM_PROMPT,
     DEFAULT_SOURCE_PREFIX,
@@ -38,6 +39,7 @@ def _sampling(descriptor: BackendDescriptor, model: str) -> dict[str, Any]:
     }
 
 
+_DEFAULT_BUNDLE = default_bundle()
 _KREA2_REFINE = krea2_contract.DESCRIPTOR.refine_defaults
 
 
@@ -100,7 +102,7 @@ _BASE_VALUES = {
     "workflow": "standard",
     "prompt-style": "off",
     "prompt-prefix": "",
-    **_sampling(krea2_contract.DESCRIPTOR, "krea2/krea2-moody-mix__v7.0-bf16.safetensors"),
+    **_sampling(krea2_contract.DESCRIPTOR, _DEFAULT_BUNDLE.model),
     "seed-variance-strength": 0.0,
     "seed-variance-percent": 50.0,
     "seed-variance-distribution": "uniform",
@@ -111,8 +113,8 @@ _BASE_VALUES = {
     "prompt-adherence-text-scale": 1.0,
     "negative-guidance-strength": 0.0,
     "negative-guidance-steps": 5,
-    "text-encoder-model": "qwen3-vl-4b__bf16.safetensors",
-    "vae": "qwen-image-16ch__bf16.safetensors",
+    "text-encoder-model": _DEFAULT_BUNDLE.component("text_encoder").name,
+    "vae": _DEFAULT_BUNDLE.component("vae").name,
     "fp8-backend": "auto",
     "int8-backend": "auto",
     "loras": [
@@ -247,7 +249,7 @@ _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
             values={
                 **_BASE_VALUES,
                 "visual-relay-mode": "fast",
-                "dit-model": "krea2/krea2-moody-mix__v7.0-bf16.safetensors",
+                "dit-model": _DEFAULT_BUNDLE.model,
                 "loras": [],
             },
         ),
