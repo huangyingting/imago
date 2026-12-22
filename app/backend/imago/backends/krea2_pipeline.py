@@ -476,22 +476,15 @@ class Krea2Pipeline(ComponentRuntime):
         if z.ndim == 4:
             z = z.unsqueeze(2)
         vae = self.decode_vae
-        images = []
-        for item in z.split(1):
-            pixels = vae_module.decode_within_memory(
-                item,
-                untiled=vae.decode,
-                tiled=lambda latent: vae_module.decode_tiled(vae.decode, latent, scale=8),
-                bytes_needed=item.shape[-2] * item.shape[-1] * 8 * 8 * _DECODE_BYTES_PER_PIXEL,
-                device=self.device,
-                label="Krea 2",
-            )
-            pixels = torch.clamp((pixels.float() + 1.0) / 2.0, min=0.0, max=1.0)
+
+        def finish(pixels: Tensor) -> Tensor:
             pixels = pixels.squeeze(2)
-            if degrid:
-                pixels = vae_module.suppress_vae_nyquist_grid(pixels)
-            images.append(pixels.movedim(1, -1).cpu())
-        return torch.cat(images)
+            return (vae_module.suppress_vae_nyquist_grid(pixels) if degrid else pixels).movedim(1, -1)
+
+        return vae_module.decode_items(
+            z, vae.decode, scale=8, bytes_per_pixel=_DECODE_BYTES_PER_PIXEL,
+            device=self.device, label="Krea 2", finish=finish,
+        )
 
     def refine_frame(
         self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,

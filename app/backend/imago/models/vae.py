@@ -388,6 +388,36 @@ def decode_within_memory(
     return tiled(z)
 
 
+def decode_items(
+    latents: Tensor,
+    decode: Callable[[Tensor], Tensor],
+    *,
+    scale: int,
+    bytes_per_pixel: int,
+    device: torch.device | str,
+    label: str,
+    finish: Callable[[Tensor], Tensor] = lambda pixels: pixels,
+    tile: int = 128,
+    overlap: int = 32,
+) -> Tensor:
+    """Decode ``latents`` one item at a time (VAE activations grow with the
+    batch, throughput does not), each in one pass when it fits and otherwise
+    tiled. Pixels map from ``[-1, 1]`` to ``[0, 1]``; ``finish`` then runs on
+    the decoding device (degrid, layout) before each item moves to the CPU."""
+    images = []
+    for item in latents.split(1):
+        pixels = decode_within_memory(
+            item,
+            untiled=decode,
+            tiled=lambda latent: decode_tiled(decode, latent, scale=scale, tile=tile, overlap=overlap),
+            bytes_needed=item.shape[-2] * item.shape[-1] * scale * scale * bytes_per_pixel,
+            device=device,
+            label=label,
+        )
+        images.append(finish(((pixels.float() + 1.0) / 2.0).clamp(0.0, 1.0)).cpu())
+    return torch.cat(images)
+
+
 DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT = 0.015
 _NYQUIST_KERNEL_9 = (1.0, -8.0, 28.0, -56.0, 70.0, -56.0, 28.0, -8.0, 1.0)
 #: Phase-locked lattice amplitude below which an image is treated as clean.

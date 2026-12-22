@@ -17,7 +17,7 @@ from .. import accel, loaders, performance, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
-from ..models.vae import decode_tiled, decode_within_memory, diffusers_tiling_suspended
+from ..models.vae import decode_items, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ..residency import MemoryReservation
 from .base import RefineSettings, RenderRequest, StageTimer
@@ -483,19 +483,11 @@ class ZImageRuntime(ComponentRuntime):
         def decode(latent: Tensor) -> Tensor:
             return vae.decode(latent.to(vae.dtype), return_dict=False)[0]
 
-        images = []
         with diffusers_tiling_suspended(vae):
-            for item in latents.split(1):
-                image = decode_within_memory(
-                    item,
-                    untiled=decode,
-                    tiled=lambda latent: decode_tiled(decode, latent, scale=8),
-                    bytes_needed=item.shape[-2] * item.shape[-1] * 8 * 8 * _DECODE_BYTES_PER_PIXEL,
-                    device=self.models.device,
-                    label="Z-Image",
-                )
-                images.append((image.float() / 2 + 0.5).clamp(0, 1).movedim(1, -1).cpu())
-        return torch.cat(images)
+            return decode_items(
+                latents, decode, scale=8, bytes_per_pixel=_DECODE_BYTES_PER_PIXEL,
+                device=self.models.device, label="Z-Image", finish=lambda pixels: pixels.movedim(1, -1),
+            )
 
     @torch.inference_mode()
     def refine_frame(

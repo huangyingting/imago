@@ -24,7 +24,7 @@ from ..models.qwen_image21 import (
     process_latent_out,
 )
 from ..models.text_encoder import QWEN3VL_8B_LOADER, Qwen3VLTextEncoder, load_qwen3vl_8b
-from ..models.vae import decode_tiled, decode_within_memory, suppress_vae_nyquist_grid
+from ..models.vae import decode_items, suppress_vae_nyquist_grid
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ..residency import MemoryReservation
 from .base import RefineSettings, RenderRequest, StageTimer
@@ -307,21 +307,6 @@ class QwenImageRuntime(ComponentRuntime):
         latent = self.vae.encode(x).latent_dist.mode().squeeze(2)  # (B, 64, H//16, W//16)
         return process_latent_in(latent)
 
-    def _decode_latent(self, z: Tensor) -> Tensor:
-        """Decode in one pass when it fits; otherwise in overlapping tiles,
-        which bounds activation memory at any resolution."""
-        return decode_within_memory(
-            z,
-            untiled=lambda latent: self.vae.decode(latent).sample,
-            # 1024 px tiles (latent / 16) blending over 256 px.
-            tiled=lambda latent: decode_tiled(
-                lambda part: self.vae.decode(part).sample, latent, scale=16, tile=64, overlap=16,
-            ),
-            bytes_needed=z.shape[0] * z.shape[-2] * z.shape[-1] * 16 * 16 * _DECODE_BYTES_PER_PIXEL,
-            device=self.models.device,
-            label="Qwen Image",
-        )
-
     @torch.no_grad()
     def decode_vae(
         self,
@@ -332,13 +317,20 @@ class QwenImageRuntime(ComponentRuntime):
     ) -> Tensor:
         """Decode normalized 64-ch latent -> BHWC float32 [0, 1] (RGBA if transparent or requested, else RGB)."""
         z = process_latent_out(latent.to(self.models.device, dtype=self.models.dtype)).unsqueeze(2)
-        # One item at a time: VAE activations grow with the batch, throughput does not.
-        decoded = torch.cat([self._decode_latent(item) for item in z.split(1)]).squeeze(2)  # (B, 4, H, W)
-        rgba_bchw = (decoded.float() * 0.5 + 0.5).clamp_(0.0, 1.0)
-        rgb = suppress_vae_nyquist_grid(rgba_bchw[:, :3]) if degrid else rgba_bchw[:, :3]
-        if preserve_alpha or float(rgba_bchw[:, 3].min().item()) < _OPAQUE_ALPHA_THRESHOLD:
-            return torch.cat([rgb, rgba_bchw[:, 3:4]], dim=1).movedim(1, -1).contiguous()
-        return rgb.movedim(1, -1).contiguous()
+
+        def finish(pixels: Tensor) -> Tensor:
+            pixels = pixels.squeeze(2)  # (1, 4, H, W): RGB plus alpha
+            rgb = suppress_vae_nyquist_grid(pixels[:, :3]) if degrid else pixels[:, :3]
+            return torch.cat([rgb, pixels[:, 3:4]], dim=1)
+
+        # 1024 px tiles (latent / 16) blending over 256 px.
+        rgba = decode_items(
+            z, lambda part: self.vae.decode(part).sample, scale=16, tile=64, overlap=16,
+            bytes_per_pixel=_DECODE_BYTES_PER_PIXEL, device=self.models.device, label="Qwen Image", finish=finish,
+        )
+        if preserve_alpha or float(rgba[:, 3].min()) < _OPAQUE_ALPHA_THRESHOLD:
+            return rgba.movedim(1, -1).contiguous()
+        return rgba[:, :3].movedim(1, -1).contiguous()
 
     @torch.no_grad()
     def encode_prompt(self, prompt: str) -> Tensor:

@@ -447,12 +447,7 @@ class Ideogram46Runtime(ComponentRuntime):
         results: list[Tensor] = []
         for idx in range(batch_size):
             item_seed = sampling.item_seed(seed, idx)
-            gen = torch.Generator(device="cpu").manual_seed(item_seed)
-            noise = torch.randn(
-                (1, n_img, dit.config.in_channels),
-                generator=gen,
-                dtype=torch.float32,
-            ).to(device=device)
+            noise = sampling.seeded_noise((1, n_img, dit.config.in_channels), item_seed).to(device=device)
             if sampler_name == "euler":
                 if init_latent is not None and denoise < 1.0:
                     clean = init_latent[idx : idx + 1].to(device=device, dtype=torch.float32)
