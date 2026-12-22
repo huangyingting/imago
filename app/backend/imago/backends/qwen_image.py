@@ -16,7 +16,7 @@ from torch import Tensor
 from .. import accel, image_ops, loaders, performance, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
-from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
+from ..memory_admission import GIB, weights_reservation
 from ..models.qwen_image21 import (
     QwenImage21Transformer2DModel,
     prefix_kv_cache,
@@ -56,7 +56,6 @@ _OPAQUE_ALPHA_THRESHOLD = 253.0 / 255.0
 # Fallback VAE decode tiles (pixels) when a one-pass decode does not fit.
 #: Untiled VAE decode working set per output pixel (measured 6,718 B/px on an
 #: H100, ~26 GiB at 2048x2048); memory admission reserves the same amount.
-_DECODE_BYTES_PER_PIXEL = 6912
 
 
 @dataclass(frozen=True)
@@ -326,7 +325,7 @@ class QwenImageRuntime(ComponentRuntime):
         # 1024 px tiles (latent / 16) blending over 256 px.
         rgba = decode_items(
             z, lambda part: self.vae.decode(part).sample, scale=16, tile=64, overlap=16,
-            bytes_per_pixel=_DECODE_BYTES_PER_PIXEL, device=self.models.device, label="Qwen Image", finish=finish,
+            bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel, device=self.models.device, label="Qwen Image", finish=finish,
         )
         if preserve_alpha or float(rgba[:, 3].min()) < _OPAQUE_ALPHA_THRESHOLD:
             return rgba.movedim(1, -1).contiguous()
@@ -584,12 +583,7 @@ class QwenImageBackend:
     ) -> MemoryReservation | None:
         models = model_config(environment, plan)
         width, height = cfg.resolve_size()
-        # The untiled 64-channel VAE decode dominates; each further batch image
-        # adds ~0.1 GiB (images denoise and decode one at a time).
-        activations = max(4 * GIB, batch_activation_bytes(
-            width, height, cfg.batch_size,
-            base=GIB, first_per_pixel=_DECODE_BYTES_PER_PIXEL, extra_per_pixel=128,
-        ))
+        activations = DESCRIPTOR.memory.activation_bytes(width, height, cfg.batch_size)
         res = weights_reservation(
             BACKEND_ID,
             environment,

@@ -562,13 +562,24 @@ def test_named_refine_model_fills_its_published_refine_presets():
 
 def test_batch_activation_estimate_charges_the_decode_peak_once():
     """VAEs decode one image at a time, so a batch adds only per-image extras."""
-    from imago.memory_admission import GIB, batch_activation_bytes
+    from imago.backends.base import MemoryProfile
+    from imago.memory_admission import GIB
 
-    single = batch_activation_bytes(2048, 2048, 1, base=2 * GIB, first_per_pixel=1536, extra_per_pixel=128)
-    six = batch_activation_bytes(2048, 2048, 6, base=2 * GIB, first_per_pixel=1536, extra_per_pixel=128)
+    profile = MemoryProfile(decode_per_pixel=1536, extra_per_pixel=128)
+    single = profile.activation_bytes(2048, 2048, 1)
+    six = profile.activation_bytes(2048, 2048, 6)
     assert single == 2 * GIB + 2048 * 2048 * 1536
     assert six - single == 5 * 2048 * 2048 * 128
-    assert batch_activation_bytes(1024, 1024, 4, base=3 * GIB, extra_per_image=2 * GIB) == 9 * GIB
+    flat = MemoryProfile(decode_per_pixel=0, base_bytes=3 * GIB, extra_per_image=2 * GIB)
+    assert flat.activation_bytes(1024, 1024, 4) == 9 * GIB
+    # References add their encoding; a floor holds small canvases.
+    assert MemoryProfile(decode_per_pixel=0, min_bytes=4 * GIB).activation_bytes(64, 64, 1, references=2) == 6 * GIB
+
+
+@pytest.mark.parametrize("backend_id", registered_backends())
+def test_every_model_declares_its_working_memory(backend_id: str):
+    memory = get_backend(backend_id).descriptor.memory
+    assert memory is not None and memory.decode_per_pixel > 0
 
 
 def test_z_image_decodes_pipeline_latents_per_image_without_vae_retiling():

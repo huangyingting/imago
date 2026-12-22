@@ -22,7 +22,7 @@ from .. import image_ops, loaders, sampling
 from ..bundles import resolve_bundle
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ..loaders import normalize_model_root
-from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
+from ..memory_admission import weights_reservation
 from ..models.ideogram46 import (
     DEFAULT_ALPHA,
     DEFAULT_MU,
@@ -41,7 +41,7 @@ from ..models.ideogram46_magic_prompt import (
     expand_magic_prompt as _expand_magic_prompt,
     is_magic_prompt_caption,
 )
-from ..models.flux2_vae import DECODE_BYTES_PER_PIXEL, FLUX2_VAE_LOADER, decode_flux2, load_flux2_vae
+from ..models.flux2_vae import FLUX2_VAE_LOADER, decode_flux2, load_flux2_vae
 from ..models.text_encoder import QWEN3VL_8B_LOADER, load_qwen3vl_8b
 from ..planning import (
     AdapterPlan,
@@ -64,7 +64,6 @@ _MAX_PIXELS = DESCRIPTOR.resolution.max_pixels
 _MIN_SIDE = DESCRIPTOR.resolution.min_dimension
 _MAX_SIDE = DESCRIPTOR.resolution.max_dimension
 # Flux2 32-channel VAE decode peak activation budget per output pixel.
-_DECODE_BYTES_PER_PIXEL = DECODE_BYTES_PER_PIXEL
 
 
 def _snap_dimension(value: float, multiple: int) -> int:
@@ -381,7 +380,10 @@ class Ideogram46Runtime(ComponentRuntime):
             device=self.models.device, dtype=vae_dtype,
         )
 
-        return decode_flux2(vae, z_lat, device=self.models.device, label="Ideogram 4.6", degrid=degrid)
+        return decode_flux2(
+            vae, z_lat, device=self.models.device, label="Ideogram 4.6",
+            bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel, degrid=degrid,
+        )
 
     @torch.inference_mode()
     def sample_latent(
@@ -597,22 +599,12 @@ class Ideogram46Backend:
     ) -> MemoryReservation | None:
         models = model_config(environment, plan)
         width, height = cfg.resolve_size()
-        activations = max(
-            4 * GIB,
-            batch_activation_bytes(
-                width,
-                height,
-                cfg.batch_size,
-                base=2 * GIB,
-                first_per_pixel=_DECODE_BYTES_PER_PIXEL,
-                extra_per_pixel=128,
-            ),
+        ref_res = int(cfg.reference_resolution or 1024)
+        activations = DESCRIPTOR.memory.activation_bytes(
+            width, height, cfg.batch_size,
+            references=len(plan.render.conditioning.reference_roles),
+            reference_pixels=min(_MAX_PIXELS, ref_res * ref_res),
         )
-        num_refs = sum(1 for role, _path, _id in cfg.references if role in {"source", "reference"})
-        if num_refs > 0:
-            ref_res = int(cfg.reference_resolution or 1024)
-            ref_pixels = min(_MAX_PIXELS, ref_res * ref_res)
-            activations += max(512 * (1 << 20), ref_pixels * 256)
         dit_files = resolve_dit_files(models.dit)
         assets = tuple(("dit", shard) for shard in dit_files) + (
             ("text_encoder", models.text_encoder),
@@ -633,7 +625,7 @@ class Ideogram46Backend:
                 width,
                 height,
                 cfg.batch_size,
-                num_refs,
+                len(plan.render.conditioning.reference_roles),
             ),
         )
 

@@ -6,6 +6,7 @@ Pure data only; the runtime lives in :mod:`imago.backends.ideogram46`.
 from __future__ import annotations
 
 from .base import (
+    MemoryProfile,
     GUIDANCE_NONE,
     REFINE_CAPABILITIES,
     BackendDescriptor,
@@ -89,6 +90,11 @@ DESCRIPTOR = BackendDescriptor(
         large_canvas_upscale_by=1.0,
         large_canvas_threshold=1536,
         color_match=True,
+    ),
+    # Measured working memory beyond the weights (issue #220).
+    memory=MemoryProfile(
+        decode_per_pixel=4352, extra_per_pixel=128, min_bytes=4 << 30,
+        reference_bytes=512 << 20, reference_per_pixel=256,
     ),
     refine_tiling=RefineTiling(
         overlap_quarter=(32, 256), feather="cosine-full", per_image=False,
