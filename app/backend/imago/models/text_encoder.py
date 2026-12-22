@@ -35,7 +35,7 @@ from ..negative_prompt import (
     parse_weighted_negative_prompt,
 )
 from ..prompting import EXPANSION_SYSTEM_PROMPT
-from ..style_reference import VLM_MAX_PIXELS, fit_area_pixels
+from ..image_ops import fit_area_pixels
 
 TOKENIZER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qwen_tokenizer")
 
@@ -309,6 +309,10 @@ def krea2_edit_template(image_count: int, system_prompt: str = "") -> str:
         f"<|im_start|>user\n{vision}"
         "{}<|im_end|>\n<|im_start|>assistant\n"
     )
+
+
+#: Pixel budget for each image the vision tower reads.
+VLM_MAX_PIXELS = 384 * 384
 
 
 def krea2_style_reference_template(image_count: int) -> str:

@@ -15,11 +15,12 @@ from imago.planning import (
     resolve_execution_plan,
     validate_execution_plan,
 )
+from imago.bundles import default_bundle
 from imago.workflow import WorkflowConfig
 
 
 def test_default_plan_preserves_configured_generation_and_finish_order():
-    cfg = WorkflowConfig()
+    cfg = WorkflowConfig(loras=list(default_bundle().loras))
 
     plan = resolve_execution_plan(cfg)
 
@@ -215,7 +216,7 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
 )
 def test_incompatible_semantic_intents_fail_before_execution(updates, message):
     with pytest.raises(ValueError, match=message):
-        resolve_execution_plan(WorkflowConfig(**updates))
+        resolve_execution_plan(WorkflowConfig(**{"loras": list(default_bundle().loras), **updates}))
 
 
 def test_fixed_workflows_take_text_conditioning_only():

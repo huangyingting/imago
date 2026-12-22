@@ -461,6 +461,25 @@ def _read(path: Path) -> dict[str, Any]:
         return tomllib.load(fh)
 
 
+def _model_preset(model: str, model_root: object) -> dict[str, Any]:
+    """Profile values that belong to the profile's model, for ``model``: its
+    own sampling preset and default LoRAs."""
+    from .backends.registry import descriptor_for
+    from .bundles import BundleError, backend_for_model, default_loras
+    from .loaders import DEFAULT_MODEL_ROOT
+
+    values: dict[str, Any] = {
+        "loras": [{"name": name, "strength": strength} for name, strength in default_loras(model)],
+    }
+    try:
+        backend_id = backend_for_model(str(model_root or DEFAULT_MODEL_ROOT), model)
+    except (BundleError, FileNotFoundError, ValueError):
+        # Preflight reports a model that does not resolve.
+        return values
+    values.update((key, value) for key, value in descriptor_for(backend_id).sampling_preset(model).items() if value is not None)
+    return values
+
+
 def _map_entries(
     entries: dict[str, Any],
     options: dict[str, str],
@@ -560,6 +579,9 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
                 "[pipeline-overrides]"
             )
 
+    model = overrides.get("dit-model")
+    if model is not None and model != profile_values.get("dit-model"):
+        profile_values.update(_model_preset(model, raw.get("model-root")))
     out = _map_entries(profile_values, valid, file, context="pipeline profile")
     out.update(
         _map_entries(overrides, valid, file, context="pipeline-overrides")

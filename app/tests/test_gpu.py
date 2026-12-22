@@ -126,7 +126,7 @@ def test_gpu_factored_edit_attention_matches_dense_bias(batch, kvheads, mask_val
 def test_gpu_factored_edit_attention_stays_fused_at_generation_resolution():
     from torch.nn.attention import SDPBackend, sdpa_kernel
 
-    from imago import edit
+    from imago.backends import krea2_edit as edit
     from imago.models.dit import reference_attention
 
     bias = edit._reference_attention_bias(
@@ -580,7 +580,7 @@ def test_public_int8_convrot_qwen_encodes(model_root):
 
 
 def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
-    from imago.pipeline import Krea2Models, Krea2Pipeline
+    from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
 
     dit = (
         Path(model_root)

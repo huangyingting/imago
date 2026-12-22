@@ -9,10 +9,11 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from torch import Tensor
 
-from .. import enhancers, loaders, memory_admission, performance, visual_relay
+from .. import depth_estimation, enhancers, loaders, memory_admission, performance
+from . import krea2_relay
 from . import krea2_loading
 from ..components import COMPONENTS, ComponentCache, RuntimeCache
-from ..pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
+from .krea2_pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
 from ..residency import MemoryReservation
 from .base import MultipassRender, RedrawRequest, RenderRequest, StageTimer, prefetch
@@ -228,7 +229,7 @@ class Krea2Backend:
             "controlnet", bundled_asset("depth_control"), cfg.model_root,
             f"{label} depth ControlNet-LoRA",
         )
-        depth_path = visual_relay.validate_depth_model(cfg.model_root, bundled_asset("depth_estimator"))
+        depth_path = depth_estimation.validate_depth_model(cfg.model_root, bundled_asset("depth_estimator"))
         fidelity = (cfg.visual_relay_mode if relay else cfg.reference_variant) == "fidelity"
         identity_path = (
             loaders.require_model(
@@ -257,7 +258,7 @@ class Krea2Backend:
         )
         try:
             if relay:
-                result = visual_relay.run(
+                result = krea2_relay.run(
                     runtime,
                     mode=cfg.visual_relay_mode,
                     source_prefix=cfg.visual_relay_source_prefix,
@@ -271,7 +272,7 @@ class Krea2Backend:
                     {"relay_source": result.source, "relay_depth": result.depth},
                     result.target_prompt,
                 )
-            result = visual_relay.run_from_image(
+            result = krea2_relay.run_from_image(
                 runtime,
                 source=request.references[0],
                 mode=cfg.reference_variant,

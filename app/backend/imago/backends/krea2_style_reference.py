@@ -6,62 +6,18 @@ implementation pinned in ``THIRD_PARTY_NOTICES.md``.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Sequence
 
 import torch
-import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
 
-from .edit import PreparedSources, project_edit_sources
-from .models.dit import SingleStreamDiT, timestep_embedding
+from .krea2_edit import PreparedSources, project_edit_sources
+from ..models.dit import SingleStreamDiT, timestep_embedding
 
-VLM_MAX_PIXELS = 384 * 384
 REFERENCE_MAX_PIXELS = 1024 * 1024
 REFERENCE_SNAP = 16
-
-
-def fit_area_pixels(
-    image: Tensor,
-    max_pixels: int,
-    snap: int = 1,
-) -> Tensor:
-    """Downscale one BHWC RGB image to an area budget without stretching it."""
-    if image.ndim != 4 or image.shape[0] != 1 or image.shape[-1] < 3:
-        raise ValueError("each style reference must be one BHWC RGB image")
-    if max_pixels < 1 or snap < 1:
-        raise ValueError("reference pixel budget and snap must be positive")
-
-    samples = image[..., :3].movedim(-1, 1)
-    height, width = samples.shape[-2:]
-    if width * height <= max_pixels:
-        return image[..., :3]
-    if min(width, height) < snap or max_pixels < snap * snap:
-        snap = 1
-    scale = min(1.0, math.sqrt(max_pixels / (width * height)))
-    resized_width = max(round(width * scale / snap) * snap, snap)
-    resized_height = max(round(height * scale / snap) * snap, snap)
-    resized_width = min(resized_width, (width // snap) * snap)
-    resized_height = min(resized_height, (height // snap) * snap)
-    while resized_width * resized_height > max_pixels:
-        if (
-            resized_width > snap
-            and resized_width / width >= resized_height / height
-        ):
-            resized_width -= snap
-        elif resized_height > snap:
-            resized_height -= snap
-        else:
-            resized_width -= snap
-    if (resized_height, resized_width) == (height, width):
-        return image[..., :3]
-    return F.interpolate(
-        samples.float(),
-        size=(resized_height, resized_width),
-        mode="area",
-    ).movedim(1, -1).clamp(0, 1)
 
 
 def _image_ids(

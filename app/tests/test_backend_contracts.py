@@ -177,7 +177,7 @@ def test_moss_backend_prepare_render_works_with_encode_prompt_only_runtime():
 
 def test_krea2_runtime_release_clears_all_caches():
     import torch
-    from imago.pipeline import Krea2Models
+    from imago.backends.krea2_pipeline import Krea2Models
 
     rt = Krea2Runtime(Krea2Models(device="cpu", dtype=torch.float32))
     rt._schedule_cache[("k",)] = torch.zeros(1)
@@ -462,12 +462,10 @@ def test_shared_modules_reach_model_families_only_through_the_registry():
 
     root = Path(__file__).resolve().parents[1] / "backend" / "imago"
     pattern = re.compile(r"backends(\.|\s+import\s+)(krea2|moss_image|qwen_image|z_image|ideogram46)")
-    own = {"pipeline.py"}  # Krea 2's diffusion pipeline
     offenders = [
         f"{path.relative_to(root)}:{number}: {line.strip()}"
         for path in root.rglob("*.py")
         if path.relative_to(root).parts[0] not in {"backends", "models", "third_party", "seedvr2"}
-        and str(path.relative_to(root)) not in own
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if line.lstrip().startswith(("from ", "import ")) and pattern.search(line)
     ]
@@ -494,11 +492,35 @@ def test_every_other_bundle_gets_a_profile_with_its_own_models_and_preset():
         assert values["loras"] == [{"name": name, "strength": strength} for name, strength in bundle.loras]
 
 
-def test_default_loras_come_from_the_default_bundle():
-    from imago.bundles import default_bundle
+def test_default_loras_belong_to_their_bundle_model_only(tmp_path):
+    from imago.backends.registry import descriptor_for
+    from imago.bundles import declared_bundles, default_bundle, default_loras
+    from imago.cli import config_from_args, parse_args
     from imago.workflow import WorkflowConfig
 
-    assert WorkflowConfig().loras == list(default_bundle().loras)
+    def model_bundle(model):
+        return next(bundle for bundle in declared_bundles() if bundle.model == model)
+
+    # The configuration boundary carries no model's LoRAs.
+    assert WorkflowConfig().loras == []
+    assert default_loras(default_bundle().model) == default_bundle().loras
+    assert default_loras("krea2/local-finetune.safetensors") == ()
+    other = next(bundle for bundle in declared_bundles() if bundle.backend != default_bundle().backend)
+    for model in (default_bundle().model, other.model):
+        file = tmp_path / "service.toml"
+        file.write_text(
+            'config-schema = 4\n'
+            'pipeline-profile = "balanced"\n'
+            'profile-revision = 1\n'
+            '[pipeline-overrides]\n'
+            f'dit-model = "{model}"\n'
+        )
+        # Without configured LoRAs or sampling, the selected model's own apply.
+        cfg = config_from_args(parse_args(["--config", str(file)]))
+        assert cfg.dit_model_name == model
+        assert cfg.loras == list(default_loras(model))
+        preset = descriptor_for(model_bundle(model).backend).sampling_preset(model)
+        assert (cfg.steps, cfg.sampler_name, cfg.scheduler) == (preset["steps"], preset["sampler"], preset["scheduler"])
 
 
 def test_moss_descriptor_owns_profiles_and_negative_prompt():

@@ -7,7 +7,7 @@ from typing import Any
 
 from .backends.registry import descriptor_for
 from .backends.base import BackendDescriptor
-from .bundles import declared_bundles, default_bundle
+from .bundles import declared_bundles, default_bundle, default_loras
 from .visual_relay import (
     DEFAULT_GROUNDING_SYSTEM_PROMPT,
     DEFAULT_SOURCE_PREFIX,
@@ -15,8 +15,8 @@ from .visual_relay import (
 )
 
 CONFIG_SCHEMA = 4
-DEFAULT_BASE_PROFILE = "krea2-default"
-ORIGINAL_WORKFLOW_BASE_PROFILE = "krea2-original-1.5mp"
+DEFAULT_BASE_PROFILE = "default"
+ORIGINAL_WORKFLOW_BASE_PROFILE = "original-1.5mp"
 VISUAL_RELAY_BASE_PROFILE = "visual-relay"
 DEFAULT_ENHANCEMENT_PRESET = "seedvr2-blend"
 DEFAULT_PROFILE = "balanced"
@@ -105,7 +105,7 @@ _BASE_VALUES = {
     "vae": _DEFAULT_BUNDLE.component("vae").name,
     "fp8-backend": "auto",
     "int8-backend": "auto",
-    "loras": [{"name": name, "strength": strength} for name, strength in _DEFAULT_BUNDLE.loras],
+    "loras": [{"name": name, "strength": strength} for name, strength in default_loras(_DEFAULT_BUNDLE.model)],
     "visual-relay-mode": "off",
     "visual-relay-source-prefix": DEFAULT_SOURCE_PREFIX,
     "visual-relay-target-prefix": DEFAULT_TARGET_PREFIX,
@@ -369,7 +369,7 @@ def _bundle_profiles() -> None:
                     **_BASE_VALUES,
                     **_sampling(descriptor_for(bundle.backend), bundle.model),
                     "megapixels": 1.0,
-                    "loras": [{"name": name, "strength": strength} for name, strength in bundle.loras],
+                    "loras": [{"name": name, "strength": strength} for name, strength in default_loras(bundle.model)],
                 },
             ),
         }

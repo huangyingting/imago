@@ -14,19 +14,19 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from . import accel, edit, loaders, performance, sampling, style_reference
-from .backends import krea2_loading
-from .models import vae as vae_module
-from .models.dit import SingleStreamDiT
-from .models.vae import WanVAE
-from .prompting import EXPANSION_SYSTEM_PROMPT
-from .components import COMPONENTS, Component, ComponentCache, ComponentRuntime
+from .. import accel, image_ops, loaders, performance, sampling
+from . import krea2_edit as edit, krea2_loading, krea2_style_reference as style_reference
+from ..models import vae as vae_module
+from ..models.dit import SingleStreamDiT
+from ..models.vae import WanVAE
+from ..prompting import EXPANSION_SYSTEM_PROMPT
+from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 
 logger = logging.getLogger(__name__)
 
 
 def _bundled(role: str) -> str:
-    from .bundles import template_bundle
+    from ..bundles import template_bundle
 
     bundle = template_bundle("krea2")
     if bundle is None:
@@ -190,7 +190,7 @@ class Krea2Pipeline(ComponentRuntime):
                 self.config.int8_backend,
             )
         for lora_name, strength in self.config.loras:
-            from .lora import apply_lora, load_lora_file
+            from ..lora import apply_lora, load_lora_file
 
             path = loaders.require_model(
                 "loras", lora_name, self.config.model_root, f"LoRA {lora_name!r}"
@@ -204,7 +204,7 @@ class Krea2Pipeline(ComponentRuntime):
                 )
         runtime_adapter_gates: dict[str, Tensor] = {}
         for adapter_id, lora_name, strength in self.config.runtime_loras:
-            from .lora import apply_lora, load_lora_file
+            from ..lora import apply_lora, load_lora_file
 
             if adapter_id in runtime_adapter_gates:
                 raise ValueError(
@@ -1179,7 +1179,7 @@ class Krea2Pipeline(ComponentRuntime):
                     return list(cached)
         source_latents = []
         for reference in references:
-            fitted = style_reference.fit_area_pixels(
+            fitted = image_ops.fit_area_pixels(
                 reference,
                 style_reference.REFERENCE_MAX_PIXELS,
                 style_reference.REFERENCE_SNAP,

@@ -29,7 +29,7 @@ from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model
 
 from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
-from imago import http_api, jobs as jobs_module, metadata, visual_relay
+from imago import depth_estimation, http_api, jobs as jobs_module, metadata
 from imago.cli import build_config_parser
 from imago.comparisons import (
     COMPARISON_STORE_VERSION,
@@ -2538,7 +2538,7 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
         / bundled_asset("depth_estimator")
     )
     depth_model.mkdir(parents=True)
-    for name in visual_relay.DEPTH_MODEL_FILES:
+    for name in depth_estimation.DEPTH_MODEL_FILES:
         (depth_model / name).touch()
     text_encoder = (
         model_root / "text_encoders" / config.text_encoder_model_name

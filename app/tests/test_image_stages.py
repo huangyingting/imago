@@ -714,13 +714,8 @@ def test_workflow_defaults_match_the_json():
     assert cfg.seed == 1099257494857840
     assert cfg.steps == 8 and cfg.cfg == 1.0
     assert cfg.sampler_name == "er_sde" and cfg.scheduler == "simple"
-    assert cfg.resolve_loras() == [
-        (
-            "krea2/styles/"
-            "krea2-atmospheric-photography__v1.0.0.safetensors",
-            0.5,
-        )
-    ]
+    # LoRAs belong to the model a profile or config selects.
+    assert cfg.resolve_loras() == []
     assert cfg.tiled_redraw_upscale_by == 2.0 and cfg.tiled_redraw_seed == 82616517812345
     assert (
         cfg.tiled_redraw_denoise == pytest.approx(0.1)

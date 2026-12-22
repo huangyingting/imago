@@ -1012,8 +1012,10 @@ but not to guarantee platform-independent identical pixels.
 | DiT patching, RoPE, and forward pass | `models/dit.py` |
 | Conditioning enhancers | `enhancers.py` |
 | Flow schedules and solvers | `sampling.py` |
-| Base latent/VAE pipeline | `pipeline.py` |
-| Identity Edit geometry and attention | `edit.py` |
+| Krea 2 latent/VAE pipeline | `backends/krea2_pipeline.py` |
+| Krea 2 Identity Edit geometry and attention | `backends/krea2_edit.py` |
+| Krea 2 style reference, visual relay and structure control | `backends/krea2_style_reference.py`, `backends/krea2_relay.py` |
+| Depth estimation | `depth_estimation.py` |
 | Checkpoint classification and reservations | `quantization.py` |
 | FP8 and INT8 kernels | `marlin.py`, `int8.py` |
 | Model loading and LoRA | `loaders.py`, `lora.py` |

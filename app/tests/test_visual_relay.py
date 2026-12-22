@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 import torch
 
-from imago import metadata, visual_relay, workflow
+from imago import depth_estimation, metadata, visual_relay, workflow
+from imago.backends import krea2_relay
 from imago.backends import krea2 as krea2_backend
 from imago.backends.krea2_contract import bundled_asset
 from imago.workflow import WorkflowConfig
@@ -35,9 +36,9 @@ def dlss_upscale_order(monkeypatch):
 
 
 def test_source_dimensions_preserve_aspect_ratio_and_model_alignment():
-    assert visual_relay.source_dimensions(2048, 2048) == (1024, 1024)
-    assert visual_relay.source_dimensions(2048, 1024) == (1024, 512)
-    assert visual_relay.source_dimensions(768, 1024) == (768, 1024)
+    assert krea2_relay.source_dimensions(2048, 2048) == (1024, 1024)
+    assert krea2_relay.source_dimensions(2048, 1024) == (1024, 512)
+    assert krea2_relay.source_dimensions(768, 1024) == (768, 1024)
 
 
 def test_relay_presets_match_exact_prefixes_and_detect_custom_values():
@@ -60,14 +61,14 @@ def test_relay_presets_match_exact_prefixes_and_detect_custom_values():
 def test_validate_depth_model_requires_the_complete_snapshot(tmp_path):
     model = tmp_path / "depth_anything" / "depth"
     model.mkdir(parents=True)
-    for name in visual_relay.DEPTH_MODEL_FILES:
+    for name in depth_estimation.DEPTH_MODEL_FILES:
         (model / name).touch()
 
-    assert visual_relay.validate_depth_model(str(tmp_path), "depth") == model
+    assert depth_estimation.validate_depth_model(str(tmp_path), "depth") == model
 
     (model / "model.safetensors").unlink()
     try:
-        visual_relay.validate_depth_model(str(tmp_path), "depth")
+        depth_estimation.validate_depth_model(str(tmp_path), "depth")
     except FileNotFoundError as exc:
         assert "model.safetensors" in str(exc)
     else:
@@ -80,12 +81,12 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
     source = torch.full((1, 32, 32, 3), 0.25)
     depth = torch.full((1, 32, 32, 3), 0.5)
     observed = {}
-    real_run = visual_relay.run
+    real_run = krea2_relay.run
 
     def fake_run(_pipe, **kwargs):
         inspect.signature(real_run).bind(_pipe, **kwargs)
         observed.update(kwargs)
-        return visual_relay.RelayResult(
+        return krea2_relay.RelayResult(
             image=image,
             source=source,
             depth=depth,
@@ -95,9 +96,9 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
             source_height=32,
         )
 
-    monkeypatch.setattr(visual_relay, "run", fake_run)
+    monkeypatch.setattr(krea2_relay, "run", fake_run)
     monkeypatch.setattr(
-        visual_relay,
+        depth_estimation,
         "validate_depth_model",
         lambda *_args: Path("/models/depth"),
     )
@@ -191,7 +192,7 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     depth = torch.full((1, 32, 48, 3), 0.5)
     image = torch.full((1, 64, 64, 3), 0.75)
     observed = {}
-    real_run_from_image = visual_relay.run_from_image
+    real_run_from_image = krea2_relay.run_from_image
 
     class FakePipeline:
         def __init__(self, config, **_kwargs):
@@ -203,16 +204,16 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     def fake_run_from_image(_pipe, **kwargs):
         inspect.signature(real_run_from_image).bind(_pipe, **kwargs)
         observed.update(kwargs)
-        return visual_relay.StructureControlResult(
+        return krea2_relay.StructureControlResult(
             image=image,
             source=kwargs["source"],
             control=depth,
         )
 
     monkeypatch.setattr(krea2_backend, "Krea2Pipeline", FakePipeline)
-    monkeypatch.setattr(visual_relay, "run_from_image", fake_run_from_image)
+    monkeypatch.setattr(krea2_relay, "run_from_image", fake_run_from_image)
     monkeypatch.setattr(
-        visual_relay,
+        depth_estimation,
         "validate_depth_model",
         lambda *_args: Path("/models/depth"),
     )
@@ -317,12 +318,12 @@ def test_uploaded_structure_mode_selects_fidelity_layers(
         return source, source
 
     monkeypatch.setattr(
-        visual_relay,
+        krea2_relay,
         "_run_controlled_target",
         fake_controlled_target,
     )
 
-    visual_relay.run_from_image(
+    krea2_relay.run_from_image(
         object(),
         source=source,
         prompt="translate this image",
@@ -397,13 +398,13 @@ def test_install_depth_control_and_apply_lora_support_quantized_linears(tmp_path
     assert len(model.blocks[0].attn.wq.adapters) == 1
 
     control_tensors = {"first.weight": torch.ones(8, 8)}
-    for suffix in visual_relay.CONTROL_TARGETS:
+    for suffix in krea2_relay.CONTROL_TARGETS:
         control_tensors[f"blocks.0.{suffix}.A"] = torch.ones(2, 8)
         control_tensors[f"blocks.0.{suffix}.B"] = torch.ones(8, 2)
     control_path = tmp_path / "depth_ctrl.safetensors"
     save_file(control_tensors, control_path)
 
-    proj = visual_relay.install_depth_control(model, str(control_path), 0.75)
+    proj = krea2_relay.install_depth_control(model, str(control_path), 0.75)
     assert proj.shape == (8, 4)
     assert proj.dtype == model.first.weight.dtype
 

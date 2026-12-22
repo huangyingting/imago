@@ -34,6 +34,7 @@ from imago.jobs import (
     SubmittedJobQueue,
 )
 from imago.anatomy_review import AnatomyReviewRejected, AnatomyVerdict
+from imago.bundles import default_bundle
 from imago.workflow import (
     LoraTriggerBucket,
     PipelineOutOfMemoryError,
@@ -2668,8 +2669,8 @@ def test_job_parameters_apply_a_lora_stack_in_listed_order(tmp_path):
 
 
 def test_an_empty_lora_stack_disables_every_adapter():
-    base = WorkflowConfig(job_output_dir="/tmp/jobs")
-    assert base.resolve_loras(), "the default config ships an adapter"
+    base = WorkflowConfig(job_output_dir="/tmp/jobs", loras=list(default_bundle().loras))
+    assert base.resolve_loras(), "the default model's config ships an adapter"
 
     cfg = JobParameters(loras=()).apply(base, "p", "")
 

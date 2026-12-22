@@ -1,4 +1,4 @@
-"""Batch image description and quality review with the Qwen3-VL encoder."""
+"""Batch image description and quality review with the resident vision-language model."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from .anatomy_review import (
     parse_anatomy_verification,
     review_head_match,
 )
-from .models.text_encoder import ANATOMY_VERIFICATION_SYSTEM_PROMPT, Qwen3VLTextEncoder
+from .models.text_encoder import ANATOMY_VERIFICATION_SYSTEM_PROMPT
 
 __all__ = [
     "DEFAULT_INSTRUCTION",
@@ -145,10 +145,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     instruction = args.instruction.strip()
     if not instruction:
         raise ValueError("instruction must not be empty")
-    encoder = Qwen3VLTextEncoder(
-        loaders.require_model("text_encoders", args.text_encoder_model, args.model_root, "text encoder"),
-        device="cuda",
-        dtype=torch.bfloat16,
+    loaders.require_model("text_encoders", args.text_encoder_model, args.model_root, "text encoder")
+    from .workflow import WorkflowConfig, _conditioning_pipeline
+
+    # The backend that declares a vision-language runtime analyzes the images.
+    encoder = _conditioning_pipeline(
+        WorkflowConfig(
+            model_root=args.model_root,
+            text_encoder_model_name=args.text_encoder_model,
+            device="cuda",
+            dtype=torch.bfloat16,
+        )
     )
 
     with output.open("w", encoding="utf-8") as report:

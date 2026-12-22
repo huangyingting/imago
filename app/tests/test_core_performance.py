@@ -10,7 +10,8 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 
-from imago import edit, native_fp8, workflow
+from imago import native_fp8, workflow
+from imago.backends import krea2_edit as edit
 from imago.models.dit import (
     Krea2Config, LastLayer, SingleStreamDiT, SwiGLU, reference_attention,
 )
@@ -18,7 +19,7 @@ from imago.models.text_encoder import IMAGE_PAD, Krea2TextEncoder, multimodal_po
 from imago.negative_prompt import TokenWeight
 from imago.backends import krea2_loading, registry as backend_registry
 from imago.backends.krea2 import Krea2Backend
-from imago.pipeline import Krea2Models, Krea2Pipeline
+from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
 from imago.quantization import LowRankAdapter
 from imago.components import Component, ComponentCache
 from imago.residency import HostTier, MemoryReservation, ResidencyManager, tensor_bytes

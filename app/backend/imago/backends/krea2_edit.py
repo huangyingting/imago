@@ -15,7 +15,7 @@ import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
 
-from .models.dit import ReferenceAttentionBias, SingleStreamDiT, timestep_embedding
+from ..models.dit import ReferenceAttentionBias, SingleStreamDiT, timestep_embedding
 
 @dataclass(frozen=True)
 class ReferenceGeometry:

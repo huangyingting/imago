@@ -51,7 +51,7 @@ flowchart TB
     subgraph Inference
         BACKENDS[Backend registry and render sessions]
         PIPE[Krea2 / MOSS runtime]
-        EDIT[edit.py, enhancers.py, and negative_prompt.py]
+        EDIT[enhancers.py, negative_prompt.py, depth_estimation.py]
         STAGES[tiled_redraw.py, seedvr2, blend.py]
     end
 
@@ -424,8 +424,10 @@ configuration starting from it applies; the default bundle's become the default
 profile's LoRAs. Every other declared bundle gets a base and service profile of
 the same id: its own sampling preset (`BackendDescriptor.sampling_preset`) at
 1 MP without enhancement. A comparison renders each configuration with the
-comparison's sampler, scheduler and steps when that model's backend takes them,
-and otherwise with the model's own preset; CFG always comes from the model.
+comparison's sampler and scheduler when that model's backend takes them, and
+otherwise with the model's own preset. Steps come from the model unless the
+request or the LoRA's evaluation contract fixes them; CFG always comes from the
+model.
 The managed DMD adapter lives under `loras/_internal/` and remains an
 unmerged FP32 side branch at strength 1. Neither MOSS variant accepts arbitrary
 creative LoRAs or Krea latent/reference controls.

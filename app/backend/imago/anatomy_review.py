@@ -1,6 +1,6 @@
 """Anatomy review gate that screens a base render before expensive upscaling.
 
-The review reuses the resident Qwen3-VL text encoder, so it costs a short
+The review reuses the resident vision-language text encoder, so it costs a short
 generation rather than another model load. Only the cheap base image is
 inspected: rejecting there avoids the tiled redraw, SeedVR2, and blend stages,
 which dominate the cost of a render.
