@@ -37,6 +37,8 @@ from ..moss_image_contract import (
 _DECODE_BYTES_PER_PIXEL = 4352
 
 logger = logging.getLogger(__name__)
+#: Loader name shared by the MOSS and MOSS DMD runtimes' components.
+LOADER = "moss_image"
 
 if TYPE_CHECKING:
     from ...planning import ExecutionPlan
@@ -472,15 +474,17 @@ class MossRuntime(ComponentRuntime):
         dtype = str(models.dtype)
         adapters = tuple(path for path, _strength, _managed in models.adapters)
         self.components = {
+            # MOSS and MOSS DMD load every part the same way; their DiTs differ
+            # by the managed adapter, their encoder and VAE are one copy.
             "dit": Component(owner, "dit", (models.dit, *adapters), (
                 dtype, models.adapters, models.dmd, models.int8_backend,
                 models.fp8_backend, models.acceleration_mode,
-            ), models.device, immutable=True),
+            ), models.device, immutable=True, loader=LOADER),
             "text_encoder": Component(
                 owner, "text_encoder", (models.text_encoder, models.tokenizer), (dtype,), models.device,
-                immutable=True,
+                immutable=True, loader=LOADER,
             ),
-            "vae": Component(owner, "vae", (models.vae,), (), models.device, immutable=True),
+            "vae": Component(owner, "vae", (models.vae,), (), models.device, immutable=True, loader=LOADER),
         }
         self._prompt_cache: OrderedDict[str, Tensor] = OrderedDict()
 

@@ -108,6 +108,11 @@ class _Resident:
     release: Callable[[], None]
     measure: Callable[[], int]
     last_used: float
+    #: Backends using the component; one shared by several lists them all.
+    owners: Callable[[], frozenset[str]] | None = None
+
+    def used_by(self) -> frozenset[str]:
+        return self.owners() if self.owners is not None else frozenset({self.key.owner})
 
 
 @dataclass
@@ -210,9 +215,10 @@ class ResidencyManager:
         key: ComponentKey,
         release: Callable[[], None],
         measure: Callable[[], int] = lambda: 0,
+        owners: Callable[[], frozenset[str]] | None = None,
     ) -> None:
         with self._lock:
-            self._residents[key] = _Resident(key, release, measure, self.clock())
+            self._residents[key] = _Resident(key, release, measure, self.clock(), owners)
 
     def register_object(
         self,
@@ -304,11 +310,11 @@ class ResidencyManager:
 
     def _tier(self, resident: _Resident) -> int:
         """Eviction tier: lower tiers leave the GPU first."""
-        owner = resident.key.owner
-        if owner in self._job_current:
+        owners = resident.used_by()
+        if owners & self._job_current:
             return 3
         upcoming = self._job_upcoming if self._job_upcoming is not None else self._job_owners
-        if owner in upcoming:
+        if owners & upcoming:
             return 2
         return 1 if resident.key.role in self.keep_warm else 0
 
@@ -362,13 +368,13 @@ class ResidencyManager:
             if reservation is not None and reservation.owner != owner:
                 raise ValueError("reservation owner does not match activation")
             others = sorted(
-                (r for r in self._residents.values() if r.key.owner != owner),
+                (r for r in self._residents.values() if owner not in r.used_by()),
                 key=lambda r: (self._rank(r.key.role), r.last_used),
             )
             victims = [
                 r for r in others if r.key.role not in self.keep_warm
                 and not (reservation and reservation.keep_foreign)
-                and not (reservation and r.key.owner in reservation.protected_owners)
+                and not (reservation and r.used_by() & set(reservation.protected_owners))
             ]
             budget = (
                 self.budget_bytes if self.budget_bytes is not None
@@ -380,8 +386,8 @@ class ResidencyManager:
                 if reservation is not None and reservation.requires(key)
             }
             protected = {
-                key for key in sizes if reservation is not None
-                and key.owner in reservation.protected_owners and key not in needed
+                r.key for r in self._residents.values() if reservation is not None
+                and r.used_by() & set(reservation.protected_owners) and r.key not in needed
             }
             protected_bytes = sum(sizes[key] for key in protected)
             estimate = (
@@ -439,7 +445,7 @@ class ResidencyManager:
                     break
                 remaining_optional = [
                     r for r in self._residents.values() if not reservation.requires(r.key)
-                    and r.key.owner not in reservation.protected_owners
+                    and not r.used_by() & set(reservation.protected_owners)
                 ]
                 if not remaining_optional:
                     self._reject_admission(required, budget)

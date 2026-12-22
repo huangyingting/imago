@@ -60,13 +60,17 @@ def _asset_stats(path: Path) -> tuple[tuple[str, int, int, int, int], ...]:
 
 @dataclass(frozen=True, eq=False)
 class Component:
-    """One model part on one device, identified by what determines its weights.
+    """One model part on one device, identified by what is loaded and how.
 
-    ``assets`` are the files it is loaded from; the first names it in
-    residency and memory reservations. ``options`` holds everything else that
-    changes the prepared weights: dtype, quantization, adapters, compilation.
-    Two components are the same exactly when owner, role, device, options and
-    every asset file (path, size, mtime, inode) match.
+    ``owner`` is the backend asking for it. ``loader`` names the code that
+    loads and prepares it; backends that load the same files the same way
+    give the same loader and share one copy (it defaults to the owner, so a
+    backend's private loading is never shared). ``assets`` are the files it
+    is loaded from; the first names it in residency and memory reservations.
+    ``options`` holds everything else that changes the prepared weights:
+    dtype, quantization, adapters, compilation. Two components are the same
+    exactly when loader, role, device, options and every asset file (path,
+    size, mtime, inode) match.
     """
 
     owner: str
@@ -78,13 +82,14 @@ class Component:
     #: memory keeps a copy after a restore and moving the component off the
     #: GPU again copies only buffers. Not part of the identity.
     immutable: bool = False
+    loader: str = ""
     identity: tuple = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         assets = tuple(Path(asset) for asset in self.assets)
         object.__setattr__(self, "assets", assets)
         object.__setattr__(self, "identity", (
-            self.owner, self.role, str(self.device), self.options,
+            self.loader or self.owner, self.role, str(self.device), self.options,
             tuple(str(asset) for asset in assets),
             tuple(stat for asset in assets for stat in _asset_stats(asset)),
         ))
@@ -101,8 +106,9 @@ class Component:
 
     @property
     def key(self) -> ComponentKey:
+        """The residency key: the same for every backend sharing the component."""
         digest = hashlib.sha1(repr(self.identity).encode()).hexdigest()[:12]
-        return ComponentKey(self.owner, self.role, self.label, digest)
+        return ComponentKey(self.loader or self.owner, self.role, self.label, digest)
 
 
 def payload_modules(payload: Any) -> tuple[torch.nn.Module, ...]:
@@ -140,6 +146,8 @@ class ComponentCache:
         #: How each component's payload is parked and measured, kept across
         #: evictions so a prefetch restores it the same way.
         self._handling: dict[Component, tuple[Callable, Callable | None]] = {}
+        #: Backends that have asked for each component.
+        self._users: dict[Component, set[str]] = {}
 
     def get(
         self,
@@ -160,6 +168,7 @@ class ComponentCache:
             self._uses += 1
             self._used[component] = self._uses
             self._handling[component] = (modules, measure)
+            self._users.setdefault(component, set()).add(component.owner)
             entry = self._entries.get(component)
             if entry is not None:
                 self._counters["resident_hits"] += 1
@@ -186,11 +195,7 @@ class ComponentCache:
             with self._lock:
                 self._entries[component] = _Entry(payload, modules, measure)
                 self._loading.pop(component, None)
-            self.residency.register(
-                component.key,
-                lambda: self.evict(component),
-                lambda: self._measure(component),
-            )
+            self._register(component)
             return payload
 
     def mark(self) -> int:
@@ -223,9 +228,7 @@ class ComponentCache:
                 with self._lock:
                     self._entries[component] = _Entry(payload, *self._handling.get(component, (payload_modules, None)))
                     self._loading.pop(component, None)
-                self.residency.register(
-                    component.key, lambda c=component: self.evict(c), lambda c=component: self._measure(c),
-                )
+                self._register(component)
             free_bytes -= size
             restored.append(component)
         return restored
@@ -256,11 +259,12 @@ class ComponentCache:
             self.host.park(component, entry.payload, entry.modules(entry.payload))
 
     def drop(self, owner: str | None = None, predicate: Callable[[Component], bool] | None = None) -> None:
-        """Release matching components without parking them."""
+        """Release matching components without parking them. ``owner``
+        matches every component that backend has used, shared ones included."""
         with self._lock:
             victims = [
                 component for component in self._entries
-                if (owner is None or component.owner == owner)
+                if (owner is None or owner in self._users.get(component, ()))
                 and (predicate is None or predicate(component))
             ]
         for component in victims:
@@ -273,7 +277,10 @@ class ComponentCache:
             counters = dict(self._counters)
         return {
             "loaded": [
-                {"owner": c.owner, "role": c.role, "asset": c.label, "bytes": self._measure(c)}
+                {
+                    "owner": c.loader or c.owner, "role": c.role, "asset": c.label,
+                    "users": sorted(self._users.get(c, ())), "bytes": self._measure(c),
+                }
                 for c in loaded
             ],
             **counters,
@@ -281,7 +288,15 @@ class ComponentCache:
 
     def loaded(self, owner: str | None = None) -> list[Component]:
         with self._lock:
-            return [c for c in self._entries if owner is None or c.owner == owner]
+            return [c for c in self._entries if owner is None or owner in self._users.get(c, ())]
+
+    def _register(self, component: Component) -> None:
+        self.residency.register(
+            component.key,
+            lambda: self.evict(component),
+            lambda: self._measure(component),
+            lambda: frozenset(self._users.get(component, {component.owner})),
+        )
 
     def _remove(self, component: Component) -> _Entry | None:
         with self._lock:

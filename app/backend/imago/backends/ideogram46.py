@@ -42,6 +42,7 @@ from ..models.ideogram46_magic_prompt import (
     expand_magic_prompt as _expand_magic_prompt,
     is_magic_prompt_caption,
 )
+from ..models.text_encoder import QWEN3VL_8B_LOADER, load_qwen3vl_8b
 from ..models.vae import (
     decode_tiled,
     decode_within_memory,
@@ -237,7 +238,7 @@ class Ideogram46Runtime(ComponentRuntime):
             ),
             "text_encoder": Component(
                 BACKEND_ID, "text_encoder", (models.text_encoder,), quantization, models.device,
-                immutable=True,
+                immutable=True, loader=QWEN3VL_8B_LOADER,
             ),
             "vae": Component(BACKEND_ID, "vae", (models.vae,), (), models.device, immutable=True),
         }
@@ -261,16 +262,9 @@ class Ideogram46Runtime(ComponentRuntime):
         return self.component("text_encoder", self._load_text_encoder, on_evict=self._forget_prompts)
 
     def _load_text_encoder(self) -> Any:
-        from ..models.text_encoder import QWEN3VL_8B_CONFIG, Qwen3VLTextEncoder
-
-        return Qwen3VLTextEncoder(
-            str(self.models.text_encoder),
-            device=self.models.device,
-            dtype=self.models.dtype,
-            keep_loaded=True,
-            fp8_backend=self.models.fp8_backend,
-            int8_backend=self.models.int8_backend,
-            model_config=QWEN3VL_8B_CONFIG,
+        return load_qwen3vl_8b(
+            self.models.text_encoder, device=self.models.device, dtype=self.models.dtype,
+            fp8_backend=self.models.fp8_backend, int8_backend=self.models.int8_backend,
         )
 
     def _ensure_vae(self) -> Any:
