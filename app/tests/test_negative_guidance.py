@@ -215,7 +215,7 @@ def test_workflow_routes_weighted_negative_to_independent_branch(
             return torch.zeros(1, 3, 8)
 
         @staticmethod
-        def encode_prompt_weighted(prompt):
+        def encode_negative(prompt):
             calls.append(("negative", prompt))
             return negative_cond
 

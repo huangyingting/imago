@@ -21,8 +21,8 @@ from ...sampling import seeded_noise
 from ...memory_admission import GIB, batch_activation_bytes, weights_reservation
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ...residency import MemoryReservation
-from ..refine_tiling import refine_tiled, scale_for_redraw
-from ..base import RedrawRequest, RenderRequest, StageTimer
+
+from ..base import RefineSettings, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
 from ..moss_image_contract import (
     BF16_TEXT_ENCODER,
@@ -693,19 +693,15 @@ class MossRuntime(ComponentRuntime):
         return decode_flux2(vae, z, device=self.models.device, label="MOSS", degrid=degrid)
 
     @torch.inference_mode()
-    def _refine_single_frame(
-        self,
-        image: Tensor,
-        positive: Tensor,
-        negative: Tensor | None,
-        *,
-        steps: int,
-        denoise: float,
-        cfg: float,
-        seed: int,
-        sampler: str,
-        scheduler: str,
+    def refine_frame(
+        self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,
     ) -> Tensor:
+        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime)."""
+        image, positive = frame, conditioning
+        steps, denoise, cfg = settings.steps, settings.denoise, settings.cfg
+        sampler, scheduler = settings.sampler, settings.scheduler
+        if cfg != 1.0 and negative is None:
+            negative = self.encode("")
         from ... import sampling
         from ...models.moss_image import moss_sigmas
         from .sampling import MossFlowSampling
@@ -750,47 +746,6 @@ class MossRuntime(ComponentRuntime):
         noise = seeded_noise(latent.shape, seed).to(self.models.device)
         refined = sampling.sample(velocity, noise, latent, sigmas, sampler, model_sampling, seed=seed)
         return self.decode(refined)
-
-    @torch.inference_mode()
-    def refine_image(
-        self,
-        image: Tensor,
-        positive: Tensor,
-        negative: Tensor | None,
-        *,
-        steps: int,
-        denoise: float,
-        cfg: float,
-        seed: int,
-        sampler: str,
-        scheduler: str,
-        traversal: str = "linear",
-    ) -> Tensor:
-        """Refine a BHWC [0, 1] RGB image at its size, as the descriptor's
-        refine tiling declares (whole frames up to ~4.7 MP)."""
-        strength = max(0.0, min(1.0, float(denoise)))
-        if image.ndim == 3:
-            image = image.unsqueeze(0)
-        scaled = image.detach().float().cpu()
-
-        if strength <= 0.0:
-            return scaled
-
-        eff_sampler = sampler
-        eff_scheduler = scheduler
-        eff_steps = max(1, int(steps))
-        eff_cfg = float(cfg)
-        if eff_cfg != 1.0 and negative is None:
-            negative = self.encode("")
-
-        def refine(frame: Tensor, frame_seed: int) -> Tensor:
-            return self._refine_single_frame(
-                frame, positive, negative,
-                steps=eff_steps, denoise=strength, cfg=eff_cfg, seed=frame_seed,
-                sampler=eff_sampler, scheduler=eff_scheduler,
-            )
-
-        return refine_tiled(scaled, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device, traversal=traversal)
 
 
 
@@ -1033,23 +988,6 @@ class MossBackend:
             uncond_skip_start_percent=profile.uncond_skip_start_percent,
             uncond_skip_end_percent=profile.uncond_skip_end_percent,
             split_stages=getattr(type(runtime), "sample", None) is MossRuntime.sample,
-        )
-
-    def redraw(self, runtime, request: RedrawRequest) -> Tensor:
-        if self.descriptor.variant == "dmd":
-            raise ValueError("MOSS DMD does not support tiled redraw")
-        params = request.params
-        return runtime.refine_image(
-            scale_for_redraw(request, DESCRIPTOR.refine_tiling.multiple, runtime.models.device),
-            request.conditioning,
-            request.negative,
-            steps=params.steps,
-            denoise=params.denoise,
-            cfg=params.cfg,
-            seed=params.seed,
-            sampler=params.sampler_name,
-            scheduler=params.scheduler,
-            traversal=params.order,
         )
 
     def release(self):

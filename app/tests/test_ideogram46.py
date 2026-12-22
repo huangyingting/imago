@@ -15,6 +15,7 @@ from safetensors.torch import save_file
 from imago import bundles, planning, validation, workflow
 from imago.backends import registry
 from imago.backends.base import RedrawRequest, RenderInputs, RenderRequest
+from imago.backends.refine_tiling import redraw
 from imago.backends.ideogram46 import (
     Ideogram46Backend,
     Ideogram46Models,
@@ -739,7 +740,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
     # Redraw / refine
     redraw_req = RedrawRequest(
         image=torch.full((1, 256, 256, 3), 0.5, dtype=torch.float32),
-        conditioning=None,
+        conditioning=runtime.encode_prompt("crisp texture"),
         negative=None,
         upscale_model=None,
         params=TiledRedrawParams(
@@ -751,10 +752,9 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
             sampler_name="euler",
             scheduler="logit_normal",
         ),
-        prompt="crisp texture",
         vae_degrid=False,
     )
-    refined = backend.redraw(runtime, redraw_req)
+    refined = redraw(backend.descriptor.refine_tiling, runtime, redraw_req)
     assert refined.shape == (1, 256, 256, 3)
 
 
@@ -1499,7 +1499,8 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
     # 6. redraw: disabled / denoise=0 skip sampling; invalid sampler/scheduler/size raise
     base_img = torch.full((1, 256, 256, 3), 0.4, dtype=torch.float32)
     vae_before = vae_encode_calls
-    out_zero = backend.redraw(
+    out_zero = redraw(
+        backend.descriptor.refine_tiling,
         rt,
         RedrawRequest(
             image=base_img,
@@ -1507,13 +1508,13 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             negative=None,
             upscale_model=None,
             params=TiledRedrawParams(steps=2, denoise=0.0, upscale_by=1.0, scheduler="logit_normal"),
-            prompt="x",
         ),
     )
     assert torch.equal(out_zero, base_img)
     assert vae_encode_calls == vae_before
 
-    out_disabled = backend.redraw(
+    out_disabled = redraw(
+        backend.descriptor.refine_tiling,
         rt,
         RedrawRequest(
             image=base_img,
@@ -1521,7 +1522,6 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             negative=None,
             upscale_model=None,
             params=TiledRedrawParams(steps=2, denoise=0.4, upscale_by=2.0, order="disabled", scheduler="logit_normal"),
-            prompt="x",
         ),
     )
     assert out_disabled.shape == (1, 512, 512, 3)

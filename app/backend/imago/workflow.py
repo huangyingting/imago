@@ -45,8 +45,8 @@ from .image_ops import image_dimensions
 from .backends import RenderRequest, instantiated_backends, resolve_backend
 from .backends.base import (
     ModelBackend,
-    RedrawBackend,
     RedrawRequest,
+    RefineRuntime,
     RenderInputs,
     RenderStages,
     prefetch as _prefetch,
@@ -1465,86 +1465,89 @@ def run_workflow(config: WorkflowConfig | None = None,
     return result
 
 
-def _run_cross_model_redraw(
+def _redraw(
     cfg: WorkflowConfig,
-    finishing_input: Tensor,
+    image: Tensor,
     rendered_prompt: str,
     upscale_model: Any,
     params: tiled_redraw.TiledRedrawParams,
     width: int,
     height: int,
+    *,
+    base: tuple[Any, Any] | None = None,
 ) -> Tensor:
+    """Redraw ``image`` the same way on every model. ``base`` is the render's
+    ``(backend, runtime)``, reused when the refine model and LoRAs are its own;
+    otherwise the refine model gets its own runtime."""
+    from .backends.refine_tiling import redraw
     from .backends.registry import descriptor_for
     from .bundles import backend_for_model
 
-    redraw_model = cfg.tiled_redraw_model_name or cfg.dit_model_name
-    refine_backend_id = backend_for_model(cfg.model_root, redraw_model)
-    refine_desc = descriptor_for(refine_backend_id)
-    refine_loras = [
-        (name, strength) for name, strength in cfg.tiled_redraw_loras if strength
-    ]
-    # Validation already holds the refine settings to the refine model's
-    # samplers, schedulers and CFG support.
-    refine_cfg_scale = float(params.cfg)
-    # The job's negative prompt, else the refine model's own default.
-    refine_negative_prompt = cfg.negative_prompt or refine_desc.default_negative_prompt
-    refine_cfg = replace(
-        cfg.without_references(),
-        dit_model_name=redraw_model,
-        loras=refine_loras,
-        visual_relay_mode="off",
-        workflow="standard",
-        run_tiled_redraw=False,
-        run_color_match=False,
-        run_model_upscale=False,
-        run_seedvr2=False,
-        run_blend=False,
-        run_dlss5=False,
-        negative_guidance_strength=0.0,
-        seed_variance_strength=0.0,
-        prompt_adherence_strength=0.0,
-        prompt_adherence_text_scale=1.0,
-        decode_vae_name=None,
-        width=max(refine_desc.resolution.multiple, (width // refine_desc.resolution.multiple) * refine_desc.resolution.multiple),
-        height=max(refine_desc.resolution.multiple, (height // refine_desc.resolution.multiple) * refine_desc.resolution.multiple),
-        steps=cfg.tiled_redraw_steps,
-        cfg=refine_cfg_scale,
-        sampler_name=params.sampler_name,
-        scheduler=params.scheduler,
-        negative_prompt=refine_negative_prompt,
-    )
-    refine_plan = resolve_execution_plan(refine_cfg)
-    refine_backend = resolve_backend(refine_plan)
-    if not isinstance(refine_backend, RedrawBackend):
-        raise ValueError(
-            f"backend {refine_backend.descriptor.backend_id!r} does not implement tiled redraw"
+    refine_model = cfg.tiled_redraw_model_name or cfg.dit_model_name
+    refine_loras = [(name, strength) for name, strength in cfg.tiled_redraw_loras if strength]
+    reuse = base is not None and refine_model == cfg.dit_model_name and not refine_loras
+    if reuse:
+        backend, runtime = base
+        descriptor = backend.descriptor
+        negative_prompt = cfg.negative_prompt
+        negative_guidance = cfg.negative_guidance_strength
+    else:
+        descriptor = descriptor_for(backend_for_model(cfg.model_root, refine_model))
+        multiple = descriptor.resolution.multiple
+        # The job's negative prompt, else the refine model's own default.
+        negative_prompt = cfg.negative_prompt or descriptor.default_negative_prompt
+        negative_guidance = 0.0
+        refine_cfg = replace(
+            cfg.without_references(),
+            dit_model_name=refine_model,
+            loras=refine_loras,
+            visual_relay_mode="off",
+            workflow="standard",
+            run_tiled_redraw=False,
+            run_color_match=False,
+            run_model_upscale=False,
+            run_seedvr2=False,
+            run_blend=False,
+            run_dlss5=False,
+            negative_guidance_strength=0.0,
+            seed_variance_strength=0.0,
+            prompt_adherence_strength=0.0,
+            prompt_adherence_text_scale=1.0,
+            decode_vae_name=None,
+            width=max(multiple, (width // multiple) * multiple),
+            height=max(multiple, (height // multiple) * multiple),
+            steps=cfg.tiled_redraw_steps,
+            cfg=float(params.cfg),
+            sampler_name=params.sampler_name,
+            scheduler=params.scheduler,
+            negative_prompt=negative_prompt,
         )
+        refine_plan = resolve_execution_plan(refine_cfg)
+        runtime = _cached_pipeline(refine_cfg, refine_plan)
+    if not isinstance(runtime, RefineRuntime):
+        raise ValueError(f"backend {descriptor.backend_id!r} does not implement tiled redraw")
     _advance_job("tiled-redraw")
-    refine_pipe = _cached_pipeline(refine_cfg, refine_plan)
-    refine_cond = refine_pipe.encode_prompt(rendered_prompt)
-    refine_neg = (
-        refine_pipe.encode_prompt(refine_negative_prompt)
-        if refine_cfg_scale != 1.0
+    conditioning = runtime.encode_prompt(rendered_prompt)
+    negative = (
+        runtime.encode_negative(negative_prompt)
+        if float(params.cfg) != 1.0 or negative_guidance
         else None
     )
-    try:
-        return refine_backend.redraw(
-            refine_pipe,
-            RedrawRequest(
-                image=finishing_input,
-                conditioning=refine_cond,
-                negative=refine_neg,
-                upscale_model=upscale_model,
-                params=params,
-                prompt=rendered_prompt,
-                negative_guidance_strength=0.0,
-                negative_guidance_steps=max(1, cfg.negative_guidance_steps),
-                vae_degrid=cfg.vae_degrid,
-                upscale_degrid=cfg.seedvr2.degrid,
-            ),
-        )
-    finally:
-        del refine_pipe, refine_cond, refine_neg
+    return redraw(
+        descriptor.refine_tiling,
+        runtime,
+        RedrawRequest(
+            image=image,
+            conditioning=conditioning,
+            negative=negative,
+            upscale_model=upscale_model,
+            params=params,
+            negative_guidance_strength=negative_guidance,
+            negative_guidance_steps=max(1, cfg.negative_guidance_steps),
+            vae_degrid=cfg.vae_degrid,
+            upscale_degrid=cfg.seedvr2.degrid,
+        ),
+    )
 
 
 # ``(role, id, image)`` for each configured reference, in configured order.
@@ -1620,7 +1623,7 @@ def _run_promotion(
                 cfg.upscale_model_name, cfg.device, cfg.model_root
             )
             params = _tiled_redraw_params(cfg)
-            upscaled = _run_cross_model_redraw(
+            upscaled = _redraw(
                 cfg,
                 finishing_input,
                 rendered_prompt,
@@ -1843,39 +1846,16 @@ def _run_tiled_redraw(
         upscale_model = _cached_upscale_model(
             cfg.upscale_model_name, cfg.device, cfg.model_root
         )
-        redraw_model = cfg.tiled_redraw_model_name
-        use_independent_refine = bool(
-            (redraw_model and redraw_model != cfg.dit_model_name)
-            or any(strength for _, strength in cfg.tiled_redraw_loras)
+        upscaled = _redraw(
+            cfg,
+            finishing_rgb,
+            session.rendered_prompt,
+            upscale_model,
+            params,
+            width,
+            height,
+            base=(backend, pipe),
         )
-        if use_independent_refine:
-            upscaled = _run_cross_model_redraw(
-                cfg,
-                finishing_rgb,
-                session.rendered_prompt,
-                upscale_model,
-                params,
-                width,
-                height,
-            )
-        else:
-            if not isinstance(backend, RedrawBackend):
-                raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement tiled redraw")
-            upscaled = backend.redraw(
-                pipe,
-                RedrawRequest(
-                    image=finishing_rgb,
-                    conditioning=session.conditioning,
-                    negative=session.negative_conditioning,
-                    upscale_model=upscale_model,
-                    params=params,
-                    prompt=session.rendered_prompt,
-                    negative_guidance_strength=cfg.negative_guidance_strength,
-                    negative_guidance_steps=cfg.negative_guidance_steps,
-                    vae_degrid=cfg.vae_degrid,
-                    upscale_degrid=cfg.seedvr2.degrid,
-                ),
-            )
         gc.collect()
         torch.cuda.empty_cache()
     return upscaled

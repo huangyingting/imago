@@ -417,6 +417,15 @@ class ComponentRuntime:
     def evict(self, role: str) -> None:
         self.cache.evict(self.components[role])
 
+    @property
+    def device(self) -> Any:
+        """The device of the runtime's model configuration (``models``)."""
+        return self.models.device  # type: ignore[attr-defined]
+
+    def encode_negative(self, prompt: str) -> Any:
+        """A negative prompt encodes like any prompt unless a model overrides it."""
+        return self.encode_prompt(prompt)  # type: ignore[attr-defined]
+
     def release(self) -> None:
         """Drop runtime-local caches; components stay shared until evicted."""
         for derived in self._role_caches.values():

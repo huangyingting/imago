@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from dataclasses import replace
 import types
 from pathlib import Path
 import pytest
@@ -12,7 +13,7 @@ from imago.backends.base import (
     MemoryPlanningBackend,
     ModelBackend,
     ModelRuntime,
-    RedrawBackend,
+    RefineRuntime,
     RedrawRequest,
 )
 from imago.backends.ideogram46 import Ideogram46Runtime
@@ -30,7 +31,6 @@ def test_registered_backend_satisfies_uniform_protocols(backend_id: str):
     backend = get_backend(backend_id)
 
     assert isinstance(backend, ModelBackend)
-    assert isinstance(backend, RedrawBackend)
     assert isinstance(backend, MemoryPlanningBackend)
     assert backend.descriptor.backend_id == backend_id
 
@@ -44,11 +44,6 @@ def test_registered_backend_satisfies_uniform_protocols(backend_id: str):
     assert callable(backend.descriptor.compiler())
     assert not hasattr(backend, "capabilities")
     assert not hasattr(backend, "compile_render")
-
-    redraw_sig = inspect.signature(backend.redraw)
-    params = list(redraw_sig.parameters.values())
-    assert len(params) == 2, f"{backend_id}.redraw must accept (runtime, request: RedrawRequest)"
-    assert params[1].name == "request"
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())
@@ -274,7 +269,7 @@ def _parameter_names(fn) -> list[str]:
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())
-@pytest.mark.parametrize("protocol", [ModelBackend, RedrawBackend, MemoryPlanningBackend])
+@pytest.mark.parametrize("protocol", [ModelBackend, MemoryPlanningBackend])
 def test_backend_method_signatures_match_protocol(backend_id: str, protocol):
     backend_cls = type(get_backend(backend_id))
     for name in _protocol_methods(protocol):
@@ -288,10 +283,12 @@ def test_backend_method_signatures_match_protocol(backend_id: str, protocol):
     [Ideogram46Runtime, Krea2Runtime, MossRuntime, QwenImageRuntime, ZImageRuntime],
 )
 def test_runtime_method_signatures_match_protocol(runtime_cls):
-    for name in _protocol_methods(ModelRuntime):
-        assert _parameter_names(getattr(runtime_cls, name)) == _parameter_names(
-            getattr(ModelRuntime, name)
-        ), f"{runtime_cls.__name__}.{name} drifts from ModelRuntime.{name}"
+    # Every runtime renders and redraws through the same contracts.
+    for protocol in (ModelRuntime, RefineRuntime):
+        for name in _protocol_methods(protocol):
+            assert _parameter_names(getattr(runtime_cls, name)) == _parameter_names(
+                getattr(protocol, name)
+            ), f"{runtime_cls.__name__}.{name} drifts from {protocol.__name__}.{name}"
 
 
 def test_moss_conditioning_runtime_follows_shared_contract(monkeypatch):
@@ -317,37 +314,34 @@ def test_moss_runtime_requires_plan_for_environment():
         get_backend("moss_image").runtime(env)
 
 
-def test_z_image_redraw_encodes_text_prompt_for_foreign_conditioning():
+def test_every_model_redraws_through_the_shared_redraw():
     import torch
+    from imago.backends.base import RefineTiling
+    from imago.backends.refine_tiling import redraw
     from imago.tiled_redraw import TiledRedrawParams
 
     class Runtime:
+        device = "cpu"
+
         def __init__(self):
-            self.prompts = []
-            self.models = types.SimpleNamespace(device="cpu")
+            self.frames = []
 
-        def encode_prompt(self, prompt):
-            self.prompts.append(prompt)
-            return [torch.zeros(1, 4)]
-
-        def refine_image(self, image, prompt_embeds, **_kwargs):
-            return image
+        def refine_frame(self, frame, conditioning, negative, seed, settings):
+            self.frames.append((tuple(frame.shape), conditioning, negative, seed, settings.steps))
+            return frame + 1
 
     runtime = Runtime()
     image = torch.zeros(1, 16, 16, 3)
-    out = get_backend("z_image").redraw(
-        runtime,
-        RedrawRequest(
-            image=image,
-            conditioning=torch.zeros(1, 4, 8),
-            negative=None,
-            upscale_model=None,
-            params=TiledRedrawParams(upscale_by=1.0),
-            prompt="a lighthouse",
-        ),
+    request = RedrawRequest(
+        image=image, conditioning="cond", negative="neg", upscale_model=None,
+        params=TiledRedrawParams(upscale_by=2.0, steps=3, denoise=0.3, seed=9, order="linear"),
     )
-    assert out is image
-    assert runtime.prompts == ["a lighthouse"]
+    out = redraw(RefineTiling(multiple=16), runtime, request)
+    # The canvas is scaled once, then refined whole with the runtime's own encoding.
+    assert out.shape == (1, 32, 32, 3)
+    assert runtime.frames == [((1, 32, 32, 3), "cond", "neg", 9, 3)]
+    unchanged = redraw(RefineTiling(), runtime, replace(request, params=TiledRedrawParams(upscale_by=1.0, denoise=0.0)))
+    assert torch.equal(unchanged, image) and len(runtime.frames) == 1
 
 
 def test_lora_collection_cache_tracks_manifest_and_file_changes(tmp_path):

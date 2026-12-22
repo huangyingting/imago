@@ -713,9 +713,9 @@ def test_weighted_negative_conditioning_cache_uses_prompt_text():
     encoder = Encoder()
     pipe.install("text_encoder", encoder)
 
-    first = pipe.encode_prompt_weighted("(extra limbs:1.5)")
-    second = pipe.encode_prompt_weighted("(extra limbs:1.5)")
-    third = pipe.encode_prompt_weighted("(reversed foot:1.5)")
+    first = pipe.encode_negative("(extra limbs:1.5)")
+    second = pipe.encode_negative("(extra limbs:1.5)")
+    third = pipe.encode_negative("(reversed foot:1.5)")
 
     assert encoder.calls == [
         "(extra limbs:1.5)",

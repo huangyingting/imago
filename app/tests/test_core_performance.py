@@ -134,8 +134,8 @@ def test_krea_auxiliary_conditioning_is_registered_without_replacing_active_dit(
     assert pipe.loaded("dit") is not None
     residency = backend.components.residency
     assert {item["role"] for item in residency.resident()} == {"dit", "text_encoder"}
-    assert pipe.config.fp8_backend == "convert"
-    assert pipe.config.int8_backend == "convert"
+    assert pipe.models.fp8_backend == "convert"
+    assert pipe.models.int8_backend == "convert"
 
 
 def test_changing_only_text_encoder_preserves_one_dit(monkeypatch):

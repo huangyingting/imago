@@ -27,10 +27,9 @@ from ..models.text_encoder import QWEN3VL_8B_LOADER, Qwen3VLTextEncoder, load_qw
 from ..models.vae import decode_tiled, decode_within_memory, suppress_vae_nyquist_grid
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ..residency import MemoryReservation
-from .base import RedrawRequest, RenderRequest, StageTimer
+from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
-from .refine_tiling import refine_tiled, scale_for_redraw
 from .render_planning import CompiledRender, reference_roles
 
 logger = logging.getLogger(__name__)
@@ -477,53 +476,31 @@ class QwenImageRuntime(ComponentRuntime):
             )
 
     @torch.no_grad()
-    def refine_image(
-        self,
-        image: Tensor,
-        prompt: str | Tensor,
-        *,
-        steps: int,
-        denoise: float,
-        seed: int,
-        sampler_name: str,
-        scheduler: str,
-        degrid: bool = True,
-        traversal: str = "linear",
+    def refine_frame(
+        self, frame: Tensor, conditioning: Tensor, negative: Tensor | None, seed: int, settings: RefineSettings,
     ) -> Tensor:
-        channels = image.shape[-1]
-        if denoise <= 0.0:
-            # An empty sigma schedule would sample a zero-batch latent.
-            return image
-        positive = (
-            prompt
-            if isinstance(prompt, Tensor)
-            else self.encode_conditioning(prompt)[0]
+        """Partially denoise one BHWC ``[0, 1]`` frame, keeping its alpha (RefineRuntime)."""
+        _, height, width, channels = frame.shape
+        samples = self.sample_latent(
+            conditioning,
+            negative=negative,
+            ref_latents=(),
+            image_slots=(),
+            negative_image_slots=(),
+            width=width,
+            height=height,
+            steps=settings.steps,
+            cfg=settings.cfg,
+            sampler_name=settings.sampler,
+            scheduler=settings.scheduler,
+            seed=seed,
+            init_latent=self.encode_vae(frame),
+            denoise=settings.denoise,
         )
+        # decode_vae adds alpha whenever the decode is not fully opaque;
+        # a refine returns exactly the channels it was given.
         out_ch = 4 if channels == 4 else 3
-
-        def refine(frame: Tensor, frame_seed: int) -> Tensor:
-            _, height, width, _ = frame.shape
-            samples = self.sample_latent(
-                positive,
-                negative=None,
-                ref_latents=(),
-                image_slots=(),
-                negative_image_slots=(),
-                width=width,
-                height=height,
-                steps=steps,
-                cfg=1.0,
-                sampler_name=sampler_name,
-                scheduler=scheduler,
-                seed=frame_seed,
-                init_latent=self.encode_vae(frame),
-                denoise=denoise,
-            )
-            # decode_vae adds alpha whenever the decode is not fully opaque;
-            # a refine returns exactly the channels it was given.
-            return self.decode_vae(samples, preserve_alpha=(out_ch == 4), degrid=degrid)[..., :out_ch]
-
-        return refine_tiled(image, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device, traversal=traversal)
+        return self.decode_vae(samples, preserve_alpha=(out_ch == 4), degrid=settings.degrid)[..., :out_ch]
 
 
 @dataclass
@@ -730,28 +707,6 @@ class QwenImageBackend:
             batch_size=request.plan.intent.batch_size,
             preserve_alpha=preserve_alpha,
             vae_degrid=inputs.vae_degrid,
-        )
-
-    def redraw(self, runtime: QwenImageRuntime, request: RedrawRequest) -> Tensor:
-        params = request.params
-        prepared = scale_for_redraw(request, DESCRIPTOR.refine_tiling.multiple, runtime.models.device)
-        conditioning: str | Tensor = (
-            request.prompt
-            if request.prompt
-            else request.conditioning
-            if isinstance(request.conditioning, Tensor)
-            else str(request.conditioning or "")
-        )
-        return runtime.refine_image(
-            prepared,
-            conditioning,
-            steps=params.steps,
-            denoise=params.denoise,
-            seed=params.seed,
-            sampler_name=params.sampler_name,
-            scheduler=params.scheduler,
-            degrid=request.vae_degrid,
-            traversal=params.order,
         )
 
     def release(self) -> None:

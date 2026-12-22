@@ -624,18 +624,43 @@ class MultipassRender:
 
 @dataclass(frozen=True)
 class RedrawRequest:
-    """Typed refinement/redraw input shared across every model backend."""
+    """One redraw of ``image``, the same for every model: ``conditioning``
+    and ``negative`` come from the refine runtime's own encoders."""
 
     image: Tensor
     conditioning: Any
     negative: Any
     upscale_model: Any
     params: TiledRedrawParams
-    prompt: str = ""
     negative_guidance_strength: float = 0.0
     negative_guidance_steps: int = 5
     vae_degrid: bool = True
     upscale_degrid: bool = True
+
+
+@dataclass(frozen=True)
+class RefineSettings:
+    """What one refined frame needs from a :class:`RedrawRequest`."""
+
+    steps: int
+    denoise: float
+    cfg: float
+    sampler: str
+    scheduler: str
+    degrid: bool = True
+    negative_guidance_strength: float = 0.0
+    negative_guidance_steps: int = 5
+
+    @classmethod
+    def from_request(cls, request: RedrawRequest) -> RefineSettings:
+        params = request.params
+        return cls(
+            steps=params.steps, denoise=params.denoise, cfg=params.cfg,
+            sampler=params.sampler_name, scheduler=params.scheduler,
+            degrid=request.vae_degrid,
+            negative_guidance_strength=request.negative_guidance_strength,
+            negative_guidance_steps=request.negative_guidance_steps,
+        )
 
 
 @runtime_checkable
@@ -653,6 +678,10 @@ class ModelRuntime(Protocol):
     def encode_prompt(self, prompt: str) -> Any:
         """Encode a literal text prompt into backend-specific conditioning."""
 
+    def encode_negative(self, prompt: str) -> Any:
+        """Encode a negative prompt (``encode_prompt`` unless the model
+        weighs negative text its own way)."""
+
     def release(self) -> None:
         """Drop runtime-local caches; shared components stay until evicted."""
 
@@ -662,8 +691,6 @@ class RenderSession(Protocol):
     """Encoded conditioning that can render several seeds without re-encoding."""
 
     runtime: Any
-    conditioning: Any
-    negative_conditioning: Any
     rendered_prompt: str
 
     def sample(self, seed: int) -> Tensor:
@@ -730,8 +757,16 @@ class RenderStages(Protocol):
 
 
 @runtime_checkable
-class RedrawBackend(Protocol):
-    def redraw(self, runtime: Any, request: RedrawRequest) -> Tensor: ...
+class RefineRuntime(Protocol):
+    """A runtime that can redraw: everything else about a redraw (canvas,
+    tiling, seeds, traversal) is shared (:func:`imago.backends.refine_tiling.redraw`)."""
+
+    device: Any
+
+    def refine_frame(
+        self, frame: Tensor, conditioning: Any, negative: Any, seed: int, settings: RefineSettings,
+    ) -> Tensor:
+        """Partially denoise one BHWC ``[0, 1]`` frame at its size."""
 
 
 @runtime_checkable

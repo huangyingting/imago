@@ -20,9 +20,8 @@ from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
 from ..models.vae import decode_tiled, decode_within_memory, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ..residency import MemoryReservation
-from .base import RedrawRequest, RenderRequest, StageTimer
+from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
-from .refine_tiling import refine_tiled, scale_for_redraw
 from .z_image_contract import DESCRIPTOR
 from .render_planning import CompiledRender
 
@@ -499,42 +498,29 @@ class ZImageRuntime(ComponentRuntime):
         return torch.cat(images)
 
     @torch.inference_mode()
-    def refine_image(
-        self,
-        image: Tensor,
-        prompt_embeds: list[Tensor],
-        *,
-        steps: int,
-        denoise: float,
-        seed: int,
-        traversal: str = "linear",
+    def refine_frame(
+        self, frame: Tensor, conditioning: list[Tensor], negative: Any, seed: int, settings: RefineSettings,
     ) -> Tensor:
-        strength = max(0.0, min(1.0, float(denoise)))
-        if strength <= 0.0:
-            return image.detach().float().cpu()
+        """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime); the
+        model takes no negative conditioning."""
+        del negative
+        strength = max(0.0, min(1.0, float(settings.denoise)))
         # Diffusers runs int(num_inference_steps * strength) steps; size the
         # schedule so exactly ``steps`` run, as every backend's refine does.
-        inference_steps = max(int(steps), round(int(steps) / strength))
-        while int(inference_steps * strength) < int(steps):
+        inference_steps = max(settings.steps, round(settings.steps / strength))
+        while int(inference_steps * strength) < settings.steps:
             inference_steps += 1
-        pipe = self._img2img_pipeline()
-        if image.ndim == 3:
-            image = image.unsqueeze(0)
-
-        def refine(frame: Tensor, frame_seed: int) -> Tensor:
-            out = pipe(
-                prompt_embeds=prompt_embeds,
-                image=frame.detach().float().clamp(0.0, 1.0).movedim(-1, 1),
-                strength=strength,
-                num_inference_steps=inference_steps,
-                guidance_scale=0.0,
-                # Seeded on the CPU, like every backend's noise.
-                generator=torch.Generator(device="cpu").manual_seed(frame_seed),
-                output_type="pt",
-            ).images
-            return _output_to_bhwc(out, device=self.models.device)
-
-        return refine_tiled(image, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device, traversal=traversal)
+        out = self._img2img_pipeline()(
+            prompt_embeds=conditioning,
+            image=frame.detach().float().clamp(0.0, 1.0).movedim(-1, 1),
+            strength=strength,
+            num_inference_steps=inference_steps,
+            guidance_scale=0.0,
+            # Seeded on the CPU, like every backend's noise.
+            generator=torch.Generator(device="cpu").manual_seed(seed),
+            output_type="pt",
+        ).images
+        return _output_to_bhwc(out, device=self.models.device)
 
     def release(self) -> None:
         """Drop this runtime's caches; its components stay shared until evicted."""
@@ -665,26 +651,6 @@ class ZImageBackend:
             height=request.height,
             steps=request.plan.render.denoise.steps,
             batch_size=request.plan.intent.batch_size,
-        )
-
-    def redraw(self, runtime: ZImageRuntime, request: RedrawRequest) -> Tensor:
-        params = request.params
-        prepared = scale_for_redraw(request, DESCRIPTOR.refine_tiling.multiple, runtime.models.device)
-        prompt_embeds = (
-            request.conditioning
-            if isinstance(request.conditioning, list)
-            else runtime.encode_prompt(
-                request.prompt
-                or (request.conditioning if isinstance(request.conditioning, str) else "")
-            )
-        )
-        return runtime.refine_image(
-            prepared,
-            prompt_embeds,
-            steps=params.steps,
-            denoise=params.denoise,
-            seed=params.seed,
-            traversal=params.order,
         )
 
     def release(self) -> None:
