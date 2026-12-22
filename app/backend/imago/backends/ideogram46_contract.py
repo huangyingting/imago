@@ -60,7 +60,6 @@ DESCRIPTOR = BackendDescriptor(
             source_canvas=True,
         ),
     ),
-    edit_preserve_unedited=True,
     resolution=ResolutionPolicy(
         multiple=16,
         min_dimension=256,

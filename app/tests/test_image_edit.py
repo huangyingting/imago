@@ -52,7 +52,7 @@ def test_a_new_models_declared_mode_is_validated_durable_and_protected(tmp_path,
     )
     descriptor = BackendDescriptor("fake", "fake", "Fake", frozenset({"text_to_image", "edit"}),
                                    ("none",), 4, 8, samplers=("er_sde",), schedulers=("simple",),
-                                   reference_modes=(inpaint,), edit_preserve_unedited=True,
+                                   reference_modes=(inpaint,),
                                    capabilities=(CapabilityContract("conditioning.text", 1, "conditioning", "text"),
                                                  CapabilityContract("conditioning.edit", 1, "conditioning", "edit"),
                                                  CapabilityContract("denoise.standard", 1, "denoise", "denoise"),

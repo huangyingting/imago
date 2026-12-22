@@ -469,7 +469,6 @@ export interface ModelBackend {
   composer?: ModelComposerPolicy;
   output_alpha?: boolean;
   reference_modes?: ReferenceMode[];
-  edit_preserve_unedited?: boolean;
   render_stages?: string[];
   lora_families?: string[];
   lora_formats: string[];
