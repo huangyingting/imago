@@ -18,7 +18,6 @@ from ..loaders import (
     _load_into,
     _require_family_lora,
     _resolve_weight_only_fp8_backend,
-    available_models,
     load_state_dict,
     require_model,
 )
@@ -27,28 +26,6 @@ from ..models.dit import Krea2Config, SingleStreamDiT
 from ..models.vae import WanVAE
 
 logger = logging.getLogger(__name__)
-
-
-def available_krea2_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
-    """List only positively recognized Krea2 diffusion checkpoints under ``diffusion_models/krea2/``."""
-    from ..bundles import checkpoint_family
-
-    models = []
-    for name in available_models("diffusion_models", model_root, recursive=True):
-        parts = name.split("/")
-        if len(parts) != 2 or parts[0].startswith((".", "_")):
-            continue
-        if parts[0] != "krea2":
-            continue
-        if checkpoint_family(model_root, name) not in {None, "krea2"}:
-            continue
-        try:
-            require_krea2_model(name, model_root)
-        except (OSError, ValueError) as exc:
-            logger.warning("excluding incompatible diffusion model %s: %s", name, exc)
-        else:
-            models.append(name)
-    return models
 
 
 def require_krea2_model(

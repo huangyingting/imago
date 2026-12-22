@@ -6,21 +6,19 @@ import gc
 import logging
 import math
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import torch
 from torch import Tensor, nn
 
-from ... import accel, loaders, performance
+from ... import accel, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
 from ...models.flux2_vae import FLUX2_VAE_LOADER, decode_flux2, load_flux2_vae
 from ...sampling import seeded_noise
-from ...memory_admission import weights_reservation
 from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
-from ...residency import MemoryReservation
 
 from ..base import RefineSettings, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
@@ -41,7 +39,6 @@ LOADER = "moss_image"
 
 if TYPE_CHECKING:
     from ...planning import ExecutionPlan
-    from ...workflow import WorkflowConfig
 
 
 @dataclass(frozen=True)
@@ -818,22 +815,12 @@ class MossBackend:
         model_path: str | Path | None = None,
     ) -> Path:
         del model_path
-        if self.descriptor.variant == "dmd":
-            raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
         from .lora_checks import require_moss_lora
 
         return Path(require_moss_lora(name, model_root))
 
-    def installed_models(self, model_root: str) -> list[str]:
-        return loaders.installed_bundle_models(self, model_root)
-
-    @staticmethod
-    def edit_canvas_dimensions(width: int, height: int, resolution: int | None) -> None:
-        del width, height, resolution
-        return None
-
-    def generation_metadata(self, cfg, plan=None):
-        model = plan.render.foundation.model if plan is not None else cfg.dit_model_name
+    def generation_metadata(self, cfg, plan):
+        model = plan.render.foundation.model
         bundle = resolve_bundle(cfg, model, self.descriptor.backend_id)
         profile = moss_profile(model, cfg.workflow)
         skip_layers = (
@@ -871,75 +858,17 @@ class MossBackend:
                     "dtype": "float32",
                     "merged": False,
                 }
-        decode_vae_name = (
-            plan.render.foundation.decode_vae
-            if plan is not None
-            else cfg.decode_vae_name or bundle.component("vae").name
+        # The planned foundation names the bundle's encoder; record the INT8
+        # build when that is the one that ran (see model_config).
+        models = (
+            {"text_encoder": INT8_TEXT_ENCODER}
+            if _uses_int8_text_encoder(cfg.model_root, cfg.device)
+            else {}
         )
         return {
-            "models": {
-                "diffusion": bundle.model,
-                # Record the encoder that actually ran (see model_config).
-                "text_encoder": (
-                    INT8_TEXT_ENCODER
-                    if _uses_int8_text_encoder(cfg.model_root, cfg.device)
-                    else bundle.component("text_encoder").name
-                ),
-                "vae": bundle.component("vae").name,
-                "decode_vae": decode_vae_name,
-            },
+            "models": models,
             "base": {"moss_image": protocol},
         }
-
-    def asset_files(self, environment: RuntimeEnvironment, request: WorkflowConfig, plan: ExecutionPlan) -> tuple[Path, ...]:
-        del request
-        models = model_config(environment, plan)
-        foundation = plan.render.foundation
-        bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)
-        files: list[Path] = []
-        for component in bundle.components:
-            if component.role == "text_encoder" and models.text_encoder.is_file():
-                files.append(models.text_encoder)
-            elif component.role == "vae" and models.vae.is_file():
-                files.append(models.vae)
-            else:
-                files.extend(component.paths(environment.model_root))
-        for adapter in foundation.static_adapters:
-            files.append(Path(normalize_model_root(environment.model_root)) / "loras" / adapter.model)
-        return tuple(dict.fromkeys(files))
-
-
-    def memory_reservation(
-        self, environment: RuntimeEnvironment, cfg: WorkflowConfig, plan: ExecutionPlan,
-    ) -> MemoryReservation | None:
-        models = model_config(environment, plan)
-        assets = self.asset_files(environment, cfg, plan)
-        adapter_paths = {path for path, _strength, _managed in models.adapters}
-        fp32_files = {
-            path for path in assets
-            if path == models.vae or path.parent == models.vae or path in adapter_paths
-        }
-        regular = weights_reservation(
-            self.descriptor.backend_id, environment,
-            tuple(("model", path) for path in assets if path not in fp32_files),
-            element_bytes=torch.empty((), dtype=models.dtype).element_size(),
-            activation_bytes=self.descriptor.memory.activation_bytes(*cfg.resolve_size(), cfg.batch_size),
-            signature=(models, cfg.resolve_size(), cfg.batch_size, plan.render.denoise),
-            keep_foreign=True,
-        )
-        if regular is None:
-            return None
-        fp32 = weights_reservation(
-            self.descriptor.backend_id, environment,
-            tuple(("fp32", path) for path in assets if path in fp32_files),
-            element_bytes=4, activation_bytes=0, signature=(models.vae, models.adapters),
-        )
-        assert fp32 is not None
-        return replace(
-            regular, workload=f"{regular.workload}:{fp32.workload}",
-            weights_bytes=regular.weights_bytes + fp32.weights_bytes,
-            assets=tuple((role, getattr(models, role).name) for role in ("dit", "text_encoder", "vae")),
-        )
 
     def runtime(self, cfg, plan=None):
         if plan is None:
@@ -949,9 +878,6 @@ class MossBackend:
 
             plan = resolve_execution_plan(cfg)
         return self.runtimes.get(model_config(_environment(cfg), plan))
-
-    def conditioning_runtime(self, cfg):
-        return self.runtime(cfg)
 
     def isolated_runtime(self, cfg, plan):
         return self._new_runtime(model_config(_environment(cfg), plan))

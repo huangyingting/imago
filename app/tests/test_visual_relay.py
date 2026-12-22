@@ -13,6 +13,7 @@ from imago.backends import krea2_relay
 from imago.backends import krea2 as krea2_backend
 from imago.backends.krea2_contract import bundled_asset
 from imago.workflow import WorkflowConfig
+from imago.planning import resolve_execution_plan
 
 
 @pytest.fixture
@@ -160,6 +161,7 @@ def test_manifest_records_both_relay_prompts_and_atomic_fidelity():
         rendered_prompt=(
             f"{cfg.visual_relay_target_prefix} {cfg.resolve_effective_prompt()}"
         ),
+        execution_plan=resolve_execution_plan(cfg),
     )
     relay = manifest["base"]["visual_relay"]
 
@@ -195,6 +197,8 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     real_run_from_image = krea2_relay.run_from_image
 
     class FakePipeline:
+        components = {}
+
         def __init__(self, config, **_kwargs):
             self.config = config
 
@@ -278,6 +282,7 @@ def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
         cfg.resolve_effective_prompt(),
         1024,
         1024,
+        execution_plan=resolve_execution_plan(cfg),
     )
     references = manifest["base"]["references"]
     control = manifest["base"]["krea2"]["structure_control"]

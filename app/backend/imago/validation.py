@@ -644,7 +644,7 @@ def _required_input_file(name: str, label: str) -> Path:
 
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
-    from .backends.registry import resolve_backend
+    from .backends.registry import resolve_backend, validate_bundle, validate_lora
     from .bundles import resolve_bundle
 
     plan = resolve_execution_plan(cfg)
@@ -672,7 +672,7 @@ def validate_models(cfg: WorkflowConfig) -> None:
             raise FileNotFoundError(f"model-root directory not found: {root}")
 
     bundle = resolve_bundle(cfg, foundation.model, foundation.backend_id)
-    backend.validate_assets(cfg.model_root, bundle)
+    validate_bundle(cfg.model_root, bundle)
 
     dit_path = Path(
         loaders.resolve_model("diffusion_models", bundle.component("dit").name, cfg.model_root)
@@ -694,8 +694,8 @@ def validate_models(cfg: WorkflowConfig) -> None:
             f"{adapter.role} adapter {adapter.model!r}",
         )
         if adapter.role not in descriptor.builtin_adapter_roles:
-            backend.validate_lora(
-                adapter.model, cfg.model_root, model_path=dit_path,
+            validate_lora(
+                foundation.backend_id, adapter.model, cfg.model_root, model_path=dit_path,
             )
 
     for role, path, _reference_id in cfg.references:
@@ -782,20 +782,18 @@ def validate_enhancement_models(cfg: WorkflowConfig) -> None:
             (name, strength) for name, strength in cfg.tiled_redraw_loras if strength
         ]
         if active_refine_loras:
-            from .backends.registry import descriptor_for, get_backend
+            from .backends.registry import descriptor_for, validate_lora
             from .bundles import backend_for_model
 
             refine_model = cfg.tiled_redraw_model_name or cfg.dit_model_name
             refine_backend_id = backend_for_model(cfg.model_root, refine_model)
-            refine_desc = descriptor_for(refine_backend_id)
-            if not refine_desc.lora_formats:
+            if not descriptor_for(refine_backend_id).implements("loras"):
                 raise ValueError(
                     f"tiled redraw model {refine_model!r} ({refine_backend_id}) does not support LoRAs"
                 )
-            refine_backend = get_backend(refine_backend_id)
             model_path = loaders.require_generation_model(refine_model, cfg.model_root)
             for name, _strength in active_refine_loras:
-                refine_backend.validate_lora(name, cfg.model_root, model_path=model_path)
+                validate_lora(refine_backend_id, name, cfg.model_root, model_path=model_path)
     if cfg.run_seedvr2:
         _required_seedvr2_model(
             cfg,

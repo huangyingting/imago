@@ -16,6 +16,7 @@ from imago import (
     metadata,
     resolution,
 )
+from imago.planning import resolve_execution_plan
 
 
 # --- resolution ---------------------------------------------------------------------
@@ -286,7 +287,7 @@ def test_save_image_jpeg_truncates_oversized_prompt_metadata(tmp_path, caplog):
 
     prompt = "highly detailed subject " * 1_000
     cfg = WorkflowConfig(prompt=prompt)
-    manifest = metadata.build_generation_manifest(cfg, prompt, 64, 64)
+    manifest = metadata.build_generation_manifest(cfg, prompt, 64, 64, execution_plan=resolve_execution_plan(cfg))
     parameters = image_output.build_a1111_parameters(
         prompt, "", cfg.steps, cfg.sampler_name, cfg.cfg, cfg.seed,
         64, 64, cfg.dit_model_name,
@@ -329,7 +330,7 @@ def test_save_image_png_keeps_oversized_prompt_metadata(tmp_path):
 
     prompt = "highly detailed subject " * 1_000
     cfg = WorkflowConfig(prompt=prompt)
-    manifest = metadata.build_generation_manifest(cfg, prompt, 64, 64)
+    manifest = metadata.build_generation_manifest(cfg, prompt, 64, 64, execution_plan=resolve_execution_plan(cfg))
     parameters = image_output.build_a1111_parameters(
         prompt, "", cfg.steps, cfg.sampler_name, cfg.cfg, cfg.seed,
         64, 64, cfg.dit_model_name,
@@ -435,7 +436,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         blend_factor=0.3,
         extension=extension,
     )
-    manifest = metadata.build_generation_manifest(cfg, cfg.prompt, 640, 384)
+    manifest = metadata.build_generation_manifest(cfg, cfg.prompt, 640, 384, execution_plan=resolve_execution_plan(cfg))
     assert str(private_model.parent) not in metadata.encode_manifest(manifest)
     assert "model_root" not in metadata.encode_manifest(manifest)
     parameters = image_output.build_a1111_parameters(
@@ -530,9 +531,11 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
     cfg = WorkflowConfig(
         prompt="edit instruction",
         loras=[],
+        width=512,
+        height=512,
     ).with_references("identity", (("subject", str(source), ""),))
 
-    manifest = metadata.build_generation_manifest(cfg, cfg.prompt, 512, 512)
+    manifest = metadata.build_generation_manifest(cfg, cfg.prompt, 512, 512, execution_plan=resolve_execution_plan(cfg))
     encoded = metadata.encode_manifest(manifest)
 
     assert str(source.parent) not in encoded
@@ -595,6 +598,7 @@ def test_generation_manifest_records_style_reference_provenance(tmp_path):
         1_024,
         1_024,
         reference_ids=reference_ids,
+        execution_plan=resolve_execution_plan(cfg),
     )
 
     assert manifest["base"]["references"] == {
@@ -639,7 +643,7 @@ def test_generation_manifest_records_raw_and_effective_lora_prompts():
         cfg.resolve_lora_trigger_buckets(),
     )
 
-    manifest = metadata.build_generation_manifest(cfg, effective, 512, 512)
+    manifest = metadata.build_generation_manifest(cfg, effective, 512, 512, execution_plan=resolve_execution_plan(cfg))
 
     assert manifest["prompt"]["positive"] == (
         "alpha, shared, beta, an untouched user phrase, alpha"
@@ -670,7 +674,7 @@ def test_png_keeps_a1111_parameters_alongside_generation_manifest(tmp_path):
         "metadata",
         extension="png",
         metadata="A1111 parameters",
-        generation_manifest=metadata.build_generation_manifest(cfg, cfg.prompt, 8, 8),
+        generation_manifest=metadata.build_generation_manifest(cfg, cfg.prompt, 8, 8, execution_plan=resolve_execution_plan(cfg)),
     )
     with Image.open(path) as image:
         assert image.info["parameters"] == "A1111 parameters"

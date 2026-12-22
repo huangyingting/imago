@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 from safetensors.torch import save_file
 
-from imago import bundles, planning, validation, workflow
+from imago import bundles, memory_admission, planning, validation, workflow
 from imago.backends import registry
 from imago.backends.base import RedrawRequest, RenderInputs, RenderRequest
 from imago.backends.refine_tiling import redraw
@@ -1132,7 +1132,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     ).apply_recipe(base_cfg, "a red barn", validate_model=True)
     assert resolved_cfg.magic_prompt is True
 
-    # Real RuntimeEnvironment must work with model_config and memory_reservation
+    # Real RuntimeEnvironment must work with model_config and the reservation
     from imago.backends.configuration import RuntimeEnvironment
     from imago.backends.ideogram46 import Ideogram46Backend, model_config
     from imago.planning import resolve_execution_plan
@@ -1144,7 +1144,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     assert models.fp8_backend == "auto"
     assert models.int8_backend == "auto"
     cpu_env = RuntimeEnvironment(model_root=env.model_root, device="cpu")
-    assert Ideogram46Backend().memory_reservation(cpu_env, resolved_cfg, plan) is None
+    assert memory_admission.render_reservation(cpu_env, resolved_cfg, plan, ()) is None
 
     # prepare_render runs Magic Prompt expansion and records rendered_prompt on session
     cfg = _tiny_config()
@@ -1389,7 +1389,10 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
     # 3. A sharded DiT reserves every shard, and turbo does not discount
     #    unquantized peak weights
     cuda_env = RuntimeEnvironment(model_root=str(tmp_path), device="cuda")
-    res_std = Ideogram46Backend().memory_reservation(cuda_env, wf_cfg, plan)
+    backend = Ideogram46Backend()
+    res_std = memory_admission.render_reservation(
+        cuda_env, wf_cfg, plan, backend.isolated_runtime(wf_cfg, plan).components.values(),
+    )
     assert res_std is not None
     assert [name for role, name in res_std.assets if role == "dit"] == [
         "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors",
@@ -1406,8 +1409,9 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
         scheduler="logit_normal",
         acceleration_mode="turbo",
     )
-    res_turbo = Ideogram46Backend().memory_reservation(
-        cuda_env, turbo_cfg, resolve_execution_plan(turbo_cfg),
+    turbo_plan = resolve_execution_plan(turbo_cfg)
+    res_turbo = memory_admission.render_reservation(
+        cuda_env, turbo_cfg, turbo_plan, backend.isolated_runtime(turbo_cfg, turbo_plan).components.values(),
     )
     assert res_turbo is not None
     assert res_turbo.weights_bytes == res_std.weights_bytes

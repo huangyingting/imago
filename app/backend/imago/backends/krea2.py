@@ -9,15 +9,13 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from torch import Tensor
 
-from .. import depth_estimation, enhancers, loaders, memory_admission, performance
+from .. import depth_estimation, enhancers, loaders, performance
 from . import krea2_relay
 from . import krea2_loading
 from ..components import COMPONENTS, ComponentCache, RuntimeCache
 from .krea2_pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
-from ..residency import MemoryReservation
 from .base import MultipassRender, RenderRequest, StageTimer, prefetch
-from .configuration import RuntimeEnvironment
 from .krea2_contract import DESCRIPTOR, IDENTITY, STRUCTURE, STYLE, bundled_asset
 
 if TYPE_CHECKING:
@@ -160,11 +158,7 @@ class Krea2Backend:
         return Path(krea2_loading.require_krea2_lora(name, model_root, model_path=model_path))
 
     @staticmethod
-    def installed_models(model_root: str) -> list[str]:
-        return krea2_loading.available_krea2_models(model_root)
-
-    @staticmethod
-    def generation_metadata(cfg: Any, plan: ExecutionPlan | None = None) -> dict[str, Any]:
+    def generation_metadata(cfg: Any, plan: ExecutionPlan) -> dict[str, Any]:
         """Krea 2's details of the selected reference mode: grounding,
         boosts, depth control and the adapters it adds."""
         from ..metadata import _model_id
@@ -304,20 +298,6 @@ class Krea2Backend:
         elif render.conditioning.protocol == "identity":
             krea2_assets.validate_identity_edit_models(cfg)
 
-    @staticmethod
-    def edit_canvas_dimensions(width: int, height: int, resolution: int | None) -> None:
-        del width, height, resolution
-        return None
-
-    def memory_reservation(
-        self,
-        environment: RuntimeEnvironment,
-        cfg: Any,
-        plan: ExecutionPlan,
-    ) -> MemoryReservation | None:
-        return memory_admission.render_reservation(environment, cfg, plan)
-
-    # --- runtimes -----------------------------------------------------------
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Krea2Pipeline:
         models = model_config(cfg, plan)
         previous = self.runtimes.current()

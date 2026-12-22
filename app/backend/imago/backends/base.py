@@ -16,8 +16,6 @@ if TYPE_CHECKING:
     from ..planning import ExecutionPlan
     from ..workflow import WorkflowConfig
     from ..tiled_redraw import TiledRedrawParams
-    from ..residency import MemoryReservation
-    from .configuration import RuntimeEnvironment
 
 #: ``stage(name)`` returns a context manager that records one timed stage.
 StageTimer = Callable[[str], AbstractContextManager[None]]
@@ -329,6 +327,9 @@ class MemoryProfile:
     min_bytes: int = 0
     reference_bytes: int = _GIB
     reference_per_pixel: int = 0
+    #: Share of the DiT's stored weights that turbo (INT8) keeps on the GPU;
+    #: 1 for loaders that quantize there, which peak at the full weights.
+    turbo_dit_weight_fraction: float = 1.0
 
     def activation_bytes(
         self, width: int, height: int, batch: int, references: int = 0, reference_pixels: int = 1024 * 1024,
@@ -738,35 +739,8 @@ class ModelBackend(Protocol):
 
     descriptor: BackendDescriptor
 
-    def validate_assets(self, model_root: str, bundle: Any) -> None:
-        """Verify that every required file for ``bundle`` is installed."""
-
-    def validate_lora(
-        self,
-        name: str,
-        model_root: str,
-        *,
-        model_path: str | Path | None = None,
-    ) -> Path:
-        """Validate a LoRA reference against this backend's compatibility rules."""
-
-    def installed_models(self, model_root: str) -> list[str]:
-        """List complete, compatible checkpoints this backend can render."""
-
-    def edit_canvas_dimensions(
-        self,
-        width: int,
-        height: int,
-        resolution: int | None,
-    ) -> tuple[int, int] | None:
-        """Output canvas for an edit that keeps the source size, or ``None``
-        when the backend renders edits at the requested size."""
-
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Any:
         """Return the cached resident runtime for ``plan``'s foundation."""
-
-    def conditioning_runtime(self, cfg: Any) -> Any:
-        """Return a runtime for text/VLM work without evicting the active DiT."""
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> Any:
         """Return an uncached runtime for multi-pass strategies."""
@@ -786,6 +760,45 @@ class ModelBackend(Protocol):
 
 
 @runtime_checkable
+class AssetCheckingBackend(Protocol):
+    """A backend that checks its installed files beyond their presence
+    (which :func:`imago.backends.registry.validate_bundle` checks for all)."""
+
+    def validate_assets(self, model_root: str, bundle: Any) -> None:
+        """Reject files of ``bundle`` this backend cannot load."""
+
+
+@runtime_checkable
+class LoraBackend(Protocol):
+    """A backend whose descriptor implements ``loras``."""
+
+    def validate_lora(
+        self,
+        name: str,
+        model_root: str,
+        *,
+        model_path: str | Path | None = None,
+    ) -> Path:
+        """Validate a LoRA reference against this backend's compatibility rules."""
+
+
+@runtime_checkable
+class SourceCanvasBackend(Protocol):
+    """A backend with reference modes that keep the source canvas."""
+
+    def edit_canvas_dimensions(self, width: int, height: int, resolution: int | None) -> tuple[int, int]:
+        """The output canvas for a ``width`` x ``height`` source."""
+
+
+@runtime_checkable
+class VisionLanguageBackend(Protocol):
+    """The backend of a ``vision_language`` descriptor."""
+
+    def conditioning_runtime(self, cfg: Any) -> Any:
+        """Return a runtime for text/VLM work without evicting the active DiT."""
+
+
+@runtime_checkable
 class RenderStages(Protocol):
     def sample_latent(self, seed: int) -> Tensor: ...
     def decode(self, latent: Tensor) -> Tensor: ...
@@ -802,18 +815,6 @@ class RefineRuntime(Protocol):
         self, frame: Tensor, conditioning: Any, negative: Any, seed: int, settings: RefineSettings,
     ) -> Tensor:
         """Partially denoise one BHWC ``[0, 1]`` frame at its size."""
-
-
-@runtime_checkable
-class MemoryPlanningBackend(Protocol):
-    """Optional native working-set estimate used before loading a runtime."""
-
-    def memory_reservation(
-        self,
-        environment: RuntimeEnvironment,
-        cfg: Any,
-        plan: ExecutionPlan,
-    ) -> MemoryReservation | None: ...
 
 
 def import_model_libraries() -> None:

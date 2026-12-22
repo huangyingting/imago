@@ -25,7 +25,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import struct
 import sys
 from dataclasses import dataclass, field
@@ -252,15 +251,15 @@ def _sniff_family(paths: Iterable[Path]) -> str | None:
     return families.pop() if len(families) == 1 else None
 
 
-def _weights_dir(path: Path) -> Path:
+def checkpoint_weights_dir(path: Path) -> Path:
     """Diffusers repositories keep the transformer weights under ``transformer/``."""
     return path / "transformer" if (path / "transformer").is_dir() else path
 
 
 def directory_checkpoint_files(path: Path) -> tuple[str, ...]:
     """The weight files of a directory checkpoint, relative to
-    :func:`_weights_dir`: the shards its index names, else its safetensors."""
-    base = _weights_dir(path)
+    :func:`checkpoint_weights_dir`: the shards its index names, else its safetensors."""
+    base = checkpoint_weights_dir(path)
     for index_name in ("diffusion_pytorch_model.safetensors.index.json", "model.safetensors.index.json"):
         try:
             weight_map = json.loads((base / index_name).read_text(encoding="utf-8")).get("weight_map")
@@ -276,6 +275,15 @@ def directory_checkpoint_files(path: Path) -> tuple[str, ...]:
     return tuple(sorted(p.name for p in base.glob("*.safetensors") if p.is_file()))
 
 
+def checkpoint_weight_files(path: Path) -> tuple[Path, ...]:
+    """A checkpoint's weight files: the file itself, or a directory
+    checkpoint's shards (see :func:`directory_checkpoint_files`)."""
+    if not path.is_dir():
+        return (path,)
+    base = checkpoint_weights_dir(path)
+    return tuple(base / name for name in directory_checkpoint_files(path))
+
+
 def checkpoint_family(model_root: str, name: str) -> str | None:
     """Return the family a diffusion checkpoint's directory + key layout identifies."""
     from .backends.registry import registered_descriptors
@@ -283,7 +291,7 @@ def checkpoint_family(model_root: str, name: str) -> str | None:
 
     path = Path(normalize_model_root(model_root)) / "diffusion_models" / name
     if path.is_dir():
-        base = _weights_dir(path)
+        base = checkpoint_weights_dir(path)
         try:
             config = json.loads((base / "config.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -326,7 +334,7 @@ def _local_bundle(cfg: Any, name: str, backend_id: str) -> ModelBundle:
     descriptor = descriptor_for(backend_id)
     path = Path(normalize_model_root(cfg.model_root)) / "diffusion_models" / name
     if path.is_dir():
-        weights = _weights_dir(path).relative_to(path.parent.parent)
+        weights = checkpoint_weights_dir(path).relative_to(path.parent.parent)
         dit = BundleComponent("dit", f"diffusion_models/{weights}", files=directory_checkpoint_files(path))
     else:
         dit = BundleComponent("dit", f"diffusion_models/{name}")

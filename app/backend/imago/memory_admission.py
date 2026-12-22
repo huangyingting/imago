@@ -7,7 +7,7 @@ import math
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import lru_cache
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,11 +15,11 @@ import torch
 from safetensors import safe_open
 
 from .backends.configuration import RuntimeEnvironment, model_dtype
-from .backends.base import MemoryPlanningBackend
 from .residency import ComponentKey, MemoryReservation, ResidencyManager
 
 if TYPE_CHECKING:
     from .backends.base import ModelBackend
+    from .components import Component
     from .planning import ExecutionPlan
     from .workflow import WorkflowConfig
 
@@ -55,24 +55,34 @@ def weights_reservation(
     signature: tuple[object, ...],
     keep_foreign: bool = False,
     protected_owners: tuple[str, ...] = (),
+    role_scale: Mapping[str, float] | None = None,
 ) -> MemoryReservation | None:
+    """Reserve ``assets`` (files, or directory checkpoints and their shards)
+    at no less than ``element_bytes`` per weight; ``role_scale`` shrinks the
+    weights of roles that load smaller than they are stored."""
     if not uses_cuda(environment):
         return None
-    weights = 0
+    from .bundles import checkpoint_weight_files
+
+    weights = 0.0
     files = []
+    names = []
     seen: set[Path] = set()
-    for _role, path in assets:
-        path = path.expanduser().resolve()
-        if path in seen:
-            continue
-        seen.add(path)
-        stat = path.stat()
-        weights += _weight_bytes(path, stat.st_size, stat.st_mtime_ns, element_bytes)
-        files.append((str(path), stat.st_size, stat.st_mtime_ns))
+    for role, asset in assets:
+        for path in checkpoint_weight_files(asset.expanduser()):
+            path = path.resolve()
+            if path in seen:
+                continue
+            seen.add(path)
+            stat = path.stat()
+            scale = (role_scale or {}).get(role, 1.0)
+            weights += _weight_bytes(path, stat.st_size, stat.st_mtime_ns, element_bytes) * scale
+            files.append((str(path), stat.st_size, stat.st_mtime_ns))
+            names.append((role, path.name))
     key = hashlib.sha256(repr((owner, signature, files, element_bytes, activation_bytes)).encode()).hexdigest()[:20]
     return MemoryReservation(
         owner, f"{owner}:{key}", math.ceil(weights * 1.12), activation_bytes,
-        tuple((role, path.name) for role, path in assets),
+        tuple(names),
         environment.device, keep_foreign=keep_foreign,
         protected_owners=protected_owners,
     )
@@ -82,30 +92,41 @@ def render_reservation(
     environment: RuntimeEnvironment,
     request: WorkflowConfig,
     plan: ExecutionPlan,
-    *,
-    extra_assets: tuple[tuple[str, Path], ...] = (),
+    components: Iterable[Component],
 ) -> MemoryReservation | None:
+    """A render's reservation: the exact files of the runtime's ``components``
+    at the planned dtype, plus the model's declared working memory."""
     if not uses_cuda(environment):
         return None
-    from .backends.assets import foundation_assets
     from .backends.registry import descriptor_for
 
+    components = tuple(components)
     foundation = plan.render.foundation
-    assets = (*foundation_assets(environment, plan), *extra_assets)
+    descriptor = descriptor_for(foundation.backend_id)
+    memory = descriptor.memory
     width, height = request.resolve_size()
     references = len(plan.render.conditioning.reference_roles)
+    reference_pixels = min(descriptor.resolution.max_pixels, (request.reference_resolution or 1024) ** 2)
     # The model's declared working set: denoiser and VAE activations,
     # encoded references and temporary buffers.
-    activations = descriptor_for(foundation.backend_id).memory.activation_bytes(
-        width, height, request.batch_size, references=references,
+    activations = memory.activation_bytes(
+        width, height, request.batch_size, references=references, reference_pixels=reference_pixels,
     )
-    return weights_reservation(
-        foundation.backend_id, environment, assets,
+    reservation = weights_reservation(
+        foundation.backend_id, environment,
+        tuple((component.role, asset) for component in components for asset in component.assets),
         element_bytes=torch.empty((), dtype=model_dtype(plan)).element_size(),
         activation_bytes=activations,
-        signature=(foundation, width, height, request.batch_size, references),
+        signature=(foundation, width, height, request.batch_size, references, reference_pixels),
         keep_foreign=True,
+        role_scale=(
+            {"dit": memory.turbo_dit_weight_fraction}
+            if foundation.acceleration_mode == "turbo" else None
+        ),
     )
+    if reservation is None:
+        return None
+    return replace(reservation, components=frozenset(component.key for component in components))
 
 
 def admit_render(
@@ -114,29 +135,13 @@ def admit_render(
     environment: RuntimeEnvironment,
     request: WorkflowConfig,
     plan: ExecutionPlan,
-    *,
-    components: Iterable[ComponentKey] = (),
-    extra_assets: tuple[tuple[str, Path], ...] = (),
-    extra_activation_bytes: int = 0,
+    components: Iterable[Component],
 ) -> None:
     """Make room for a render on ``components`` (the runtime's exact model
     parts) plus its estimated working set."""
-    provider = backend.memory_reservation if isinstance(backend, MemoryPlanningBackend) else render_reservation
-    reservation = provider(environment, request, plan)
-    if reservation is not None and components:
-        reservation = replace(reservation, components=frozenset(components))
-    if reservation is not None and (extra_assets or extra_activation_bytes):
-        extra = weights_reservation(
-            reservation.owner, environment, extra_assets, element_bytes=4,
-            activation_bytes=extra_activation_bytes, signature=(reservation.workload,),
-        )
-        reservation = replace(
-            reservation, workload=extra.workload,
-            weights_bytes=reservation.weights_bytes + extra.weights_bytes,
-            activation_bytes=reservation.activation_bytes + extra.activation_bytes,
-            assets=reservation.assets + extra.assets,
-        )
-    manager.activate(backend.descriptor.backend_id, reservation)
+    manager.activate(
+        backend.descriptor.backend_id, render_reservation(environment, request, plan, components),
+    )
 
 
 @contextmanager

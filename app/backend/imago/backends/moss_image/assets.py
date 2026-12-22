@@ -8,14 +8,8 @@ from ...loaders import normalize_model_root
 
 
 def validate_assets(model_root: str, bundle: ModelBundle) -> None:
-    missing = bundle.missing(model_root)
-    if missing:
-        paths = ", ".join(component.asset for component in missing)
-        raise FileNotFoundError(
-            f"MOSS model bundle is incomplete: {paths}. "
-            "Run tools/download_moss_image.py --variant "
-            f"{'dmd' if bundle.backend == 'moss_image_dmd' else 'sft'}."
-        )
+    """Reject installed MOSS components whose configuration or index this
+    runtime cannot load (presence is checked for every bundle)."""
     root = Path(normalize_model_root(model_root))
     for role, field, expected, index_name in (
         ("dit", "_class_name", "MOSSImageTransformer", "diffusion_pytorch_model.safetensors.index.json"),

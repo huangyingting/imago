@@ -19,6 +19,7 @@ from imago.negative_prompt import (
 )
 from imago.profiles import resolve_profile
 from imago.validation import validate_settings
+from imago.planning import resolve_execution_plan
 
 
 def tokenizers():
@@ -357,6 +358,7 @@ def test_profile_cli_validation_and_metadata_expose_negative_conditioning_guidan
         "A group portrait.",
         512,
         512,
+        execution_plan=resolve_execution_plan(cfg),
     )
     assert manifest["base"]["negative_guidance"] == {
         "enabled": True,

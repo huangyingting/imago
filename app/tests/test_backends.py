@@ -64,6 +64,11 @@ class FakeSession:
         return torch.full((1, self.height, self.width, 3), 0.25)
 
 
+#: Runtimes with no model parts of their own.
+FAKE_RUNTIME = SimpleNamespace(components={})
+FAKE_ISOLATED = SimpleNamespace(components={})
+
+
 class FakeBackend:
     def __init__(self, backend_id="fake"):
         self.descriptor = _descriptor(backend_id)
@@ -72,13 +77,13 @@ class FakeBackend:
         self.released = 0
 
     def runtime(self, cfg, plan=None):
-        return "fake-runtime"
+        return FAKE_RUNTIME
 
     def conditioning_runtime(self, cfg):
-        return "fake-runtime"
+        return FAKE_RUNTIME
 
     def isolated_runtime(self, cfg, plan):
-        return "fake-isolated"
+        return FAKE_ISOLATED
 
     def prepare_render(self, runtime, request, *, stage, say):
         self.requests.append(request)
@@ -266,7 +271,7 @@ def test_workflow_runs_end_to_end_through_a_fake_backend(monkeypatch, fake_backe
     assert (request.width, request.height) == (32, 32)
     assert request.references == ()
     assert request.plan.render.foundation.backend_id == "fake"
-    assert session.runtime == "fake-runtime"
+    assert session.runtime is FAKE_RUNTIME
     assert session.seeds == [7]
     assert "fake encode" in progress
     assert result.paths == ["output.png"]
@@ -331,7 +336,7 @@ def test_runtime_is_admitted_with_its_exact_components_before_anything_loads(mon
     assert [call[0] for call in calls] == ["runtime", "admit"]
     _name, args, kwargs = calls[1]
     assert args[1] is fake_backend and args[-1] is plan
-    assert kwargs["components"] == (component.key,)
+    assert kwargs["components"] == (component,)
 
 
 def test_oom_evicts_all_backends_and_finishing_caches(monkeypatch, fake_backend):
