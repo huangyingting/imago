@@ -20,13 +20,18 @@ from .base import (
     guidance_contracts,
 )
 
+#: Turbo's one denoise program and the only sampling it takes.
+DENOISE_PROGRAM_ID = "z-image-turbo"
+SAMPLER = "euler"
+SCHEDULER = "simple"
+
 CAPABILITIES = (
     CapabilityContract("conditioning.text", 1, "conditioning", "Qwen3 4B text conditioning"),
     CapabilityContract(
-        "denoise.z-image-turbo", 1, "denoise",
+        f"denoise.{DENOISE_PROGRAM_ID}", 1, "denoise",
         "Z-Image Turbo FlowMatch Euler sampling with no CFG",
         allowed_conditioning=("text",),
-        exact_sampler="euler", exact_scheduler="simple",
+        exact_sampler=SAMPLER, exact_scheduler=SCHEDULER,
         allows_creative_adapters=False,
     ),
     *guidance_contracts(GUIDANCE_NONE),
@@ -46,10 +51,10 @@ DESCRIPTOR = BackendDescriptor(
     latent_arch="flux1_16ch",
     resolution=ResolutionPolicy(multiple=16),
     backend_params=(),
-    samplers=("euler",),
-    schedulers=("simple",),
-    default_sampler="euler",
-    default_scheduler="simple",
+    samplers=(SAMPLER,),
+    schedulers=(SCHEDULER,),
+    default_sampler=SAMPLER,
+    default_scheduler=SCHEDULER,
     default_steps=9,
     default_cfg=1,
     minimum_cfg=1,

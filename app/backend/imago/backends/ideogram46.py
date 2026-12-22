@@ -46,7 +46,7 @@ from ..planning import (
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
-from .ideogram46_contract import DESCRIPTOR
+from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 
 from .render_planning import CompiledRender, single_pass
 
@@ -133,7 +133,7 @@ def prepare_reference_image(
 def compile_render(cfg: Any) -> CompiledRender:
     """Compile an Ideogram 4.6 render plan from a validated WorkflowConfig."""
     return single_pass(
-        cfg, "ideogram-4.6", cfg_scale=1.0,
+        cfg, DENOISE_PROGRAM_ID, cfg_scale=1.0,
         adapters=(_magic_prompt_adapter(),) if getattr(cfg, "magic_prompt", False) else (),
     )
 

@@ -22,6 +22,9 @@ from .base import (
     guidance_contracts,
 )
 
+#: The model's one denoise program.
+DENOISE_PROGRAM_ID = "ideogram-4.6"
+
 CAPABILITIES = (
     CapabilityContract(
         "conditioning.text", 1, "conditioning",
@@ -32,7 +35,7 @@ CAPABILITIES = (
         "Ideogram 4.6 dev multi-reference instruction editing with 4x4 reference VAE tokens",
     ),
     CapabilityContract(
-        "denoise.ideogram-4.6", 1, "denoise",
+        f"denoise.{DENOISE_PROGRAM_ID}", 1, "denoise",
         "Ideogram 4.6 dev CFG-free rectified-flow sampling with a resolution-shifted logit-normal schedule",
         allowed_conditioning=("text", "edit"),
         exact_scheduler="logit_normal",
