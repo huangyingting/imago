@@ -732,3 +732,373 @@ def test_descriptor_workflows_and_display_helpers():
     wf_by_id = {wf.workflow_id: wf for wf in STUDIO_WORKFLOWS}
     assert "ideogram46" in wf_by_id["text-to-image"].allowed_families
     assert "ideogram46" in wf_by_id["image-edit"].allowed_families
+
+
+def test_magic_prompt_aspect_ratio_and_json_helpers():
+    from imago.models.ideogram46_magic_prompt import (
+        extract_first_json_object,
+        is_magic_prompt_caption,
+        magic_prompt_aspect_ratio,
+        prepare_magic_prompt_reference,
+    )
+
+    assert magic_prompt_aspect_ratio(1024, 1024) == "1:1"
+    assert magic_prompt_aspect_ratio(1920, 1080) == "16:9"
+    assert magic_prompt_aspect_ratio(7000, 1000) == "6:1"
+    assert magic_prompt_aspect_ratio(1000, 7000) == "1:6"
+    with pytest.raises(ValueError, match="positive"):
+        magic_prompt_aspect_ratio(0, 512)
+
+    assert extract_first_json_object('{"a":1,"b":{"c":2}}') == {"a": 1, "b": {"c": 2}}
+    assert extract_first_json_object('```json\n{"prompt":"hello"}\n```') == {"prompt": "hello"}
+    assert extract_first_json_object('prefix text {"k": "v"} trailing') == {"k": "v"}
+    assert extract_first_json_object("no json here") is None
+
+    assert is_magic_prompt_caption('{"high_level_description":"a cat"}')
+    assert is_magic_prompt_caption('{"instruction_caption":{"high_level_instruction":"change sky"}}')
+    assert not is_magic_prompt_caption("a cat on a mat")
+    assert not is_magic_prompt_caption('{"unrelated": 1}')
+
+    small = torch.rand((1, 512, 768, 3), dtype=torch.float32)
+    assert torch.equal(prepare_magic_prompt_reference(small), small)
+
+    large = torch.rand((1, 1200, 2400, 3), dtype=torch.float32)
+    shrunk = prepare_magic_prompt_reference(large)
+    assert shrunk.shape == (1, 512, 1024, 3)
+    assert 0.0 <= float(shrunk.min()) and float(shrunk.max()) <= 1.0
+
+
+def test_expand_magic_prompt_t2i_and_edit_protocols(tmp_path: Path):
+    import json
+    from imago.models.ideogram46_magic_prompt import (
+        MAGIC_PROMPT_EDIT,
+        MAGIC_PROMPT_T2I_BRIEF,
+        MAGIC_PROMPT_T2I_CAPTION,
+        expand_magic_prompt,
+    )
+
+    lora_path = tmp_path / "magic_prompt.safetensors"
+    lora_path.write_bytes(b"placeholder")
+
+    calls: list[dict] = []
+
+    class _FakeEncoder:
+        def __init__(self, replies: list[str]) -> None:
+            self._replies = list(replies)
+            self.lora_contexts: list[tuple[Path, bool]] = []
+
+        def temporary_lora_adapters(self, path, *, include_visual: bool = False):
+            self.lora_contexts.append((Path(path), include_visual))
+            return nullcontext(4)
+
+        def generate_chat(self, user_prompt: str, *, system_prompt: str, images=(), **kwargs):
+            calls.append(
+                {
+                    "system": system_prompt,
+                    "user": user_prompt,
+                    "image_count": len(images),
+                    "kwargs": kwargs,
+                }
+            )
+            return self._replies.pop(0)
+
+    # 1. T2I two-stage expansion (brief -> caption), strips aspect_ratio & bbox, orders keys
+    t2i_enc = _FakeEncoder(
+        [
+            json.dumps({"aspect_ratio": "16:9", "prompt": "medium: photograph\nscene: Neon café"}),
+            json.dumps(
+                {
+                    "aspect_ratio": "16:9",
+                    "high_level_description": "A neon café at night",
+                    "compositional_deconstruction": {
+                        "background": "Rain-slick street",
+                        "elements": [
+                            {
+                                "desc": "Glowing sign",
+                                "bbox": [0, 0, 1, 1],
+                                "text": "CAFÉ",
+                                "type": "text",
+                                "extra_note": "warm glow",
+                            }
+                        ],
+                    },
+                }
+            ),
+        ]
+    )
+    t2i_out = expand_magic_prompt(
+        t2i_enc,
+        lora_path,
+        "a neon cafe at night",
+        width=1920,
+        height=1080,
+        seed=123,
+    )
+    assert t2i_enc.lora_contexts == [(lora_path, False)]
+    assert len(calls) == 2
+    assert calls[0]["system"] == MAGIC_PROMPT_T2I_BRIEF
+    assert calls[0]["user"] == "Aspect ratio: 16:9\nPrompt: a neon cafe at night"
+    assert calls[1]["system"] == MAGIC_PROMPT_T2I_CAPTION
+    assert "medium: photograph" in calls[1]["user"]
+    parsed_t2i = json.loads(t2i_out)
+    assert "aspect_ratio" not in parsed_t2i
+    elem = parsed_t2i["compositional_deconstruction"]["elements"][0]
+    assert "bbox" not in elem
+    assert list(elem.keys()) == ["type", "text", "desc", "extra_note"]
+    assert "CAFÉ" in t2i_out  # UTF-8 preserved (ensure_ascii=False)
+    assert " " not in t2i_out.split('"high_level_description"')[0]  # minified
+
+    # Already-structured caption bypasses the LoRA completely
+    already = expand_magic_prompt(t2i_enc, lora_path, t2i_out, width=1024, height=1024)
+    assert already == t2i_out
+    assert len(t2i_enc.lora_contexts) == 1
+
+    # 2. Edit single-stage multimodal expansion
+    calls.clear()
+    edit_enc = _FakeEncoder(
+        [
+            json.dumps(
+                {
+                    "target_canvas": "4:3",
+                    "instruction_caption": {
+                        "style_that_stay_the_same": [{"desc": "film grain", "type": "style", "bbox": [0]}],
+                        "high_level_instruction": "Turn the jacket blue",
+                        "content_change_instructions": [{"desc": "Blue denim jacket", "type": "obj"}],
+                        "content_that_stay_the_same": [{"desc": "Subject face", "type": "obj"}],
+                        "style_change_instructions": [],
+                        "ignored_key": "drop me",
+                    },
+                }
+            )
+        ]
+    )
+    refs = (
+        torch.zeros((1, 600, 800, 3), dtype=torch.float32),
+        torch.zeros((1, 512, 512, 3), dtype=torch.float32),
+    )
+    edit_out = expand_magic_prompt(
+        edit_enc,
+        lora_path,
+        "make the jacket blue",
+        references=refs,
+        seed=7,
+    )
+    assert edit_enc.lora_contexts == [(lora_path, True)]
+    assert len(calls) == 1
+    assert calls[0]["system"] == MAGIC_PROMPT_EDIT
+    assert calls[0]["image_count"] == 2
+    assert "  image 1: 4:3\n  image 2: 1:1" in calls[0]["user"]
+    parsed_edit = json.loads(edit_out)
+    assert list(parsed_edit.keys()) == ["instruction_caption"]
+    ic = parsed_edit["instruction_caption"]
+    assert list(ic.keys()) == [
+        "high_level_instruction",
+        "content_change_instructions",
+        "content_that_stay_the_same",
+        "style_change_instructions",
+        "style_that_stay_the_same",
+    ]
+    assert ic["style_that_stay_the_same"] == [{"type": "style", "desc": "film grain"}]
+
+
+def test_qwen3vl_untied_lm_head_and_reversible_lora_hooks(tmp_path: Path):
+    import threading
+    from safetensors.torch import save_file
+    from imago.models.text_encoder import Qwen3VLTextEncoder
+
+    # Synthetic untied checkpoint containing lm_head.weight
+    ckpt_path = tmp_path / "qwen3_untied.safetensors"
+    head_weight = torch.randn((16, 8), dtype=torch.float32)
+    save_file({"lm_head.weight": head_weight}, str(ckpt_path))
+
+    # Build a minimal Qwen3VLTextEncoder shell without loading the 8B weights
+    enc = Qwen3VLTextEncoder.__new__(Qwen3VLTextEncoder)
+    nn.Module.__init__(enc)
+    enc.device = torch.device("cpu")
+    enc.dtype = torch.float32
+    enc.checkpoint = str(ckpt_path)
+    enc.lm_head = None
+    enc._lm_head_lock = threading.Lock()
+    enc._fp8_backend = "auto"
+    enc._int8_backend = "auto"
+    enc._on_device = True
+    enc._visual_on_device = True
+    enc.keep_loaded = True
+    enc.config = SimpleNamespace(text_config=SimpleNamespace(tie_word_embeddings=False))
+
+    # Minimal text and vision module trees matching Qwen3-VL paths
+    text_proj = nn.Linear(8, 8, bias=False)
+    vis_proj = nn.Linear(6, 6, bias=False)
+    enc.model = nn.Module()
+    enc.model.layers = nn.ModuleList([nn.Module()])
+    enc.model.layers[0].self_attn = nn.Module()
+    enc.model.layers[0].self_attn.q_proj = text_proj
+    enc._visual = nn.Module()
+    enc._visual.blocks = nn.ModuleList([nn.Module()])
+    enc._visual.blocks[0].attn = nn.Module()
+    enc._visual.blocks[0].attn.qkv = vis_proj
+
+    # 1. Lazy untied lm_head loading
+    loaded_head = enc._ensure_lm_head()
+    assert loaded_head is not None
+    assert torch.allclose(loaded_head.weight, head_weight)
+
+    # Missing lm_head.weight on an untied checkpoint must fail loudly
+    empty_ckpt = tmp_path / "qwen3_missing_head.safetensors"
+    save_file({"model.embed_tokens.weight": torch.zeros((16, 8))}, str(empty_ckpt))
+    enc.lm_head = None
+    enc.checkpoint = str(empty_ckpt)
+    with pytest.raises(RuntimeError, match="lm_head.weight"):
+        enc._ensure_lm_head()
+
+    # 2. Reversible LoRA hooks for text + vision linears
+    lora_path = tmp_path / "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors"
+    a_text = torch.randn((2, 8), dtype=torch.float32)
+    b_text = torch.randn((8, 2), dtype=torch.float32)
+    a_vis = torch.randn((2, 6), dtype=torch.float32)
+    b_vis = torch.randn((6, 2), dtype=torch.float32)
+    save_file(
+        {
+            "text_encoders.transformer.model.layers.0.self_attn.q_proj.lora_A.weight": a_text,
+            "text_encoders.transformer.model.layers.0.self_attn.q_proj.lora_B.weight": b_text,
+            "text_encoders.transformer.model.layers.0.self_attn.q_proj.alpha": torch.tensor(4.0),
+            "text_encoders.transformer.visual.blocks.0.attn.qkv.lora_A.weight": a_vis,
+            "text_encoders.transformer.visual.blocks.0.attn.qkv.lora_B.weight": b_vis,
+            "text_encoders.transformer.visual.blocks.0.attn.qkv.alpha": torch.tensor(2.0),
+        },
+        str(lora_path),
+    )
+
+    x_text = torch.randn((1, 3, 8), dtype=torch.float32)
+    x_vis = torch.randn((1, 4, 6), dtype=torch.float32)
+    base_text_out = text_proj(x_text).clone()
+    base_vis_out = vis_proj(x_vis).clone()
+    base_text_weight = text_proj.weight.detach().clone()
+
+    # T2I (include_visual=False): only text hook fires
+    with enc.temporary_lora_adapters(lora_path, include_visual=False) as count:
+        assert count == 1
+        expected_text = base_text_out + torch.nn.functional.linear(
+            torch.nn.functional.linear(x_text, a_text), b_text
+        ) * (4.0 / 2.0)
+        assert torch.allclose(text_proj(x_text), expected_text, atol=1e-5)
+        assert torch.equal(vis_proj(x_vis), base_vis_out)
+    assert torch.equal(text_proj(x_text), base_text_out)
+    assert torch.equal(text_proj.weight, base_text_weight)
+
+    # Edit (include_visual=True): both text and vision hooks fire, cleaned up even on error
+    with pytest.raises(RuntimeError, match="boom"):
+        with enc.temporary_lora_adapters(lora_path, include_visual=True) as count:
+            assert count == 2
+            expected_vis = base_vis_out + torch.nn.functional.linear(
+                torch.nn.functional.linear(x_vis, a_vis), b_vis
+            ) * (2.0 / 2.0)
+            assert torch.allclose(vis_proj(x_vis), expected_vis, atol=1e-5)
+            raise RuntimeError("boom")
+    assert torch.equal(text_proj(x_text), base_text_out)
+    assert torch.equal(vis_proj(x_vis), base_vis_out)
+
+
+def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: Path):
+    from imago import jobs
+    from imago.bundles import resolve_bundle, resolve_ideogram46_magic_prompt_lora
+    from imago.model_layout import DEFAULT_IDEOGRAM46_MAGIC_PROMPT_LORA
+
+    _create_shared_pool(tmp_path)
+    (tmp_path / "diffusion_models" / "ideogram46").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "diffusion_models" / "ideogram46" / "ideogram_4.6_bf16.safetensors").write_bytes(b"dit")
+
+    # Optional component does not make bundle incomplete when absent
+    base_cfg = workflow.WorkflowConfig(
+        model_root=str(tmp_path),
+        dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
+        loras=[],
+        steps=12,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="logit_normal",
+    )
+    bundle = resolve_bundle(base_cfg, "ideogram46/ideogram_4.6_bf16.safetensors", "ideogram46")
+    assert bundle.missing(str(tmp_path)) == ()
+    assert resolve_ideogram46_magic_prompt_lora(str(tmp_path)) is None
+
+    # Job validation rejects magic_prompt on non-Ideogram backends and when LoRA is absent
+    with pytest.raises(ValueError, match="Magic Prompt"):
+        validation.validate_settings(workflow.WorkflowConfig(magic_prompt=True))
+    with pytest.raises(jobs.InvalidJobRequest, match="Magic Prompt LoRA"):
+        jobs.JobParameters.from_json(
+            {"model": "ideogram46/ideogram_4.6_bf16.safetensors", "magic_prompt": True}
+        ).apply_recipe(base_cfg, "a red barn", validate_model=True)
+
+    # Installing the LoRA in canonical _internal/ideogram46/ enables discovery & job submission
+    lora_file = tmp_path / "loras" / DEFAULT_IDEOGRAM46_MAGIC_PROMPT_LORA
+    lora_file.parent.mkdir(parents=True, exist_ok=True)
+    lora_file.write_bytes(b"lora")
+    assert resolve_ideogram46_magic_prompt_lora(str(tmp_path)) == lora_file
+
+    resolved_cfg = jobs.JobParameters.from_json(
+        {"model": "ideogram46/ideogram_4.6_bf16.safetensors", "magic_prompt": True}
+    ).apply_recipe(base_cfg, "a red barn", validate_model=True)
+    assert resolved_cfg.magic_prompt is True
+
+    # prepare_render runs Magic Prompt expansion and records rendered_prompt on session
+    cfg = _tiny_config()
+    encoded_prompts: list[str] = []
+
+    class _MockEncoder:
+        def temporary_lora_adapters(self, _path, *, include_visual: bool = False):
+            return nullcontext(1)
+
+        def generate_chat(self, _user, *, system_prompt: str, images=(), **_kw):
+            if "YAML-style" in system_prompt:
+                return '{"aspect_ratio":"1:1","prompt":"medium: photograph\\nscene: Red barn"}'
+            return '{"aspect_ratio":"1:1","high_level_description":"A red barn","compositional_deconstruction":{"background":"Meadow","elements":[]}}'
+
+        def encode_ideogram46(self, prompt: str, *, add_generation_prompt: bool = True):
+            encoded_prompts.append(prompt)
+            return torch.randn(1, 6, cfg.llm_features_dim)
+
+    runtime = Ideogram46Runtime(
+        Ideogram46Models(
+            dit=tmp_path / "dit",
+            text_encoder=tmp_path / "te.safetensors",
+            vae=tmp_path / "vae.safetensors",
+            magic_prompt_lora=lora_file,
+            device="cpu",
+            dtype=torch.float32,
+        )
+    )
+    runtime._text_encoder = _MockEncoder()
+    denoise_plan = planning.DenoiseProgram(
+        "ideogram-4.6", 1, "euler", "logit_normal", 2, 1.0, (planning.DenoisePhase(0, 2),),
+        guidance=planning.GuidancePlan("none", 1.0),
+    )
+    fake_plan = SimpleNamespace(
+        render=SimpleNamespace(denoise=denoise_plan),
+        intent=SimpleNamespace(batch_size=1),
+    )
+    from contextlib import contextmanager
+
+    stages: list[str] = []
+
+    @contextmanager
+    def _track_stage(name: str):
+        stages.append(name)
+        yield
+
+    session = Ideogram46Backend().prepare_render(
+        runtime,
+        RenderRequest(
+            plan=fake_plan,
+            inputs=RenderInputs(vae_degrid=False, magic_prompt=True, seed=99),
+            prompt="a red barn",
+            width=1024,
+            height=1024,
+        ),
+        stage=_track_stage,
+        say=lambda _msg: None,
+    )
+    assert "magic_prompt" in stages
+    assert session.rendered_prompt.startswith('{"high_level_description":"A red barn"')
+    assert encoded_prompts == [session.rendered_prompt]
+

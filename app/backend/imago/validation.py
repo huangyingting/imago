@@ -319,6 +319,7 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
         ("mcp-enabled", cfg.mcp_enabled),
         ("anatomy-review", cfg.anatomy_review),
         ("vae-degrid", cfg.vae_degrid),
+        ("magic-prompt", cfg.magic_prompt),
         ("seedvr2-degrid", cfg.seedvr2.degrid),
     ):
         if not isinstance(value, bool):
@@ -327,6 +328,8 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
 
 def _validate_backend_inputs(cfg: WorkflowConfig, descriptor: BackendDescriptor) -> None:
     """Inputs the selected backend must declare support for."""
+    if cfg.magic_prompt and "magic_prompt" not in descriptor.backend_params:
+        raise ValueError("model does not support Magic Prompt")
     if cfg.edit_source_image:
         if cfg.edit_mode not in descriptor.edit_modes:
             raise ValueError(f"model does not support edit mode {cfg.edit_mode!r}")

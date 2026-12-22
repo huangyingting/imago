@@ -44,6 +44,7 @@ export interface GenerationFormValues {
   model: string;
   decodeVae?: string;
   vaeDegrid: boolean;
+  magicPrompt: boolean;
   negativePrompt: string;
   cfg: string;
   sampler: "" | Sampler;
@@ -303,6 +304,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   model: "",
   decodeVae: "",
   vaeDegrid: true,
+  magicPrompt: false,
   negativePrompt: "",
   cfg: "",
   sampler: "",

@@ -350,12 +350,29 @@ def _pick_first_existing(root: Path, subdir: str, candidates: tuple[str, ...]) -
     return f"{subdir}/{candidates[0]}"
 
 
+def resolve_ideogram46_magic_prompt_lora(model_root: str | Path) -> Path | None:
+    """Locate the installed Ideogram 4.6 Magic Prompt LoRA under ``model_root/loras``."""
+    from .model_layout import IDEOGRAM46_MAGIC_PROMPT_LORA_CANDIDATES
+
+    root = Path(normalize_model_root(str(model_root)))
+    for candidate in IDEOGRAM46_MAGIC_PROMPT_LORA_CANDIDATES:
+        path = root / "loras" / candidate
+        if path.is_file():
+            return path
+    return None
+
+
 def _default_local_components(
     backend_id: str,
     model_root: Path | None = None,
 ) -> tuple[BundleComponent, ...]:
     if backend_id == "ideogram46":
-        from .model_layout import DEFAULT_IDEOGRAM46_TEXT_ENCODER, DEFAULT_IDEOGRAM46_VAE
+        from .model_layout import (
+            DEFAULT_IDEOGRAM46_MAGIC_PROMPT_LORA,
+            DEFAULT_IDEOGRAM46_TEXT_ENCODER,
+            DEFAULT_IDEOGRAM46_VAE,
+            IDEOGRAM46_MAGIC_PROMPT_LORA_CANDIDATES,
+        )
 
         te_candidates = (
             DEFAULT_IDEOGRAM46_TEXT_ENCODER,
@@ -370,12 +387,17 @@ def _default_local_components(
         if model_root is not None:
             te_asset = _pick_first_existing(model_root, "text_encoders", te_candidates)
             vae_asset = _pick_first_existing(model_root, "vae", vae_candidates)
+            lora_asset = _pick_first_existing(
+                model_root, "loras", IDEOGRAM46_MAGIC_PROMPT_LORA_CANDIDATES,
+            )
         else:
             te_asset = f"text_encoders/{te_candidates[0]}"
             vae_asset = f"vae/{vae_candidates[0]}"
+            lora_asset = f"loras/{DEFAULT_IDEOGRAM46_MAGIC_PROMPT_LORA}"
         return (
             BundleComponent("text_encoder", te_asset),
             BundleComponent("vae", vae_asset),
+            BundleComponent("magic_prompt_lora", lora_asset, optional=True),
         )
     return ()
 
