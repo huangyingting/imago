@@ -349,8 +349,8 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         {select("tiled-redraw-model", "tiledRedrawUpscaleModel", "Upscale model", blendUpscalers(values.tiledRedrawUpscaleModel))}
         {number("tiled-redraw-scale", "tiledRedrawUpscaleBy", "Redraw scale", 1, 4, 0.5)}
         {number("tiled-redraw-steps", "tiledRedrawSteps", "Redraw steps", 1, 100, 1)}
-        {select("tiled-redraw-sampler", "tiledRedrawSampler", "Sampler", choices(enhancement?.samplers, values.tiledRedrawSampler))}
-        {select("tiled-redraw-scheduler", "tiledRedrawScheduler", "Scheduler", choices(enhancement?.schedulers, values.tiledRedrawScheduler))}
+        {select("tiled-redraw-sampler", "tiledRedrawSampler", "Sampler", choices(refineBackend?.samplers ?? enhancement?.samplers, values.tiledRedrawSampler))}
+        {select("tiled-redraw-scheduler", "tiledRedrawScheduler", "Scheduler", choices(refineBackend?.schedulers ?? enhancement?.schedulers, values.tiledRedrawScheduler))}
         {select("tiled-redraw-traversal", "tiledRedrawTraversal", "Traversal", choices(["checkerboard", "linear", "disabled"], values.tiledRedrawTraversal))}
         {field(
           "tiled-redraw-seed",
