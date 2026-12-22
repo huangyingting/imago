@@ -49,7 +49,6 @@ class MossModels:
     device: str
     dtype: torch.dtype
     dmd: bool
-    asset_identity: tuple[tuple[str, int, int, int, int], ...] = ()
     int8_backend: str = "auto"
     fp8_backend: str = "auto"
     acceleration_mode: str = "standard"
@@ -73,12 +72,6 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
     int8_te = root / "text_encoders" / INT8_TEXT_ENCODER
     use_int8_te = _uses_int8_text_encoder(environment.model_root, environment.device)
     te_path = int8_te if use_int8_te else root / "text_encoders" / foundation.text_encoder
-    files = dict.fromkeys((
-        *(path for component in bundle.components for path in component.paths(environment.model_root)),
-        *(root / "loras" / adapter.model for adapter in foundation.static_adapters),
-        *((vae_path,) if vae_path.is_file() else ()),
-        *((int8_te,) if use_int8_te else ()),
-    ))
     return MossModels(
         dit=root / bundle.component("dit").asset,
         text_encoder=te_path,
@@ -96,11 +89,6 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> MossMo
         int8_backend=foundation.int8_backend,
         fp8_backend=foundation.fp8_backend,
         acceleration_mode=foundation.acceleration_mode,
-        asset_identity=tuple(
-            (str(path), stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino)
-            for path in files if path.is_file()
-            for stat in (path.stat(),)
-        ),
     )
 
 
