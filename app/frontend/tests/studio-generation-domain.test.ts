@@ -165,7 +165,11 @@ describe("planPromptQueue", () => {
       url: `/v1/identity-references/${"d".repeat(32)}`,
     };
     const plan = planPromptQueue(
-      { ...queueForm, model: KREA2_MODEL, decodeVae: "", prompt: "first scene\n\nsecond scene" },
+      {
+        ...queueForm, model: KREA2_MODEL, decodeVae: "", prompt: "first scene\n\nsecond scene",
+        // Hydration selects the server's default structure mode.
+        structureControlMode: "fast",
+      },
       true,
       "en-US",
       {

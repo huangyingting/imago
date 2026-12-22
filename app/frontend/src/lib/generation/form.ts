@@ -306,7 +306,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   visualRelayTargetPreset: "cinematic-photo",
   visualRelayTargetPrefix: DEFAULT_VISUAL_RELAY_TARGET_PREFIX,
   structureControlType: "depth",
-  structureControlMode: "fast",
+  structureControlMode: "",
   structureControlStrength: "1",
   outputSubdir: "",
   outputFormat: "jpg",

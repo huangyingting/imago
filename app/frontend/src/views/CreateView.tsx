@@ -355,15 +355,7 @@ function CreateViewComponent({
   );
   const structureControlModes = useMemo(() => {
     if (!structureControlCapability?.available) return [];
-    const modes = structureControlCapability.modes ?? [{
-      id: "fast" as const,
-      label: "Fast",
-      description:
-        "Preserve composition and pose with visual grounding and Depth.",
-      available: true,
-      compatible_models: structureControlCapability.compatible_models,
-    }];
-    return modes
+    return structureControlCapability.modes
       .filter(
         (mode) =>
           mode.available !== false &&
