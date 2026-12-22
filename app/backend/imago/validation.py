@@ -8,7 +8,7 @@ import os
 import tempfile
 from numbers import Integral, Real
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING
 
 import torch
 
@@ -704,11 +704,6 @@ def validate_models(cfg: WorkflowConfig) -> None:
     validate_enhancement_models(cfg)
 
 
-@runtime_checkable
-class _PlanAssets(Protocol):
-    def validate_plan_assets(self, cfg: WorkflowConfig, plan: ExecutionPlan) -> None: ...
-
-
 def validate_reference_models(
     cfg: WorkflowConfig,
     plan: ExecutionPlan | None = None,
@@ -716,13 +711,14 @@ def validate_reference_models(
 ) -> None:
     """Deployment assets the planned conditioning needs beyond the model
     bundle and its adapters, as the rendering backend declares them."""
+    from .backends.base import PlanAssetBackend
     from .backends.registry import resolve_backend
 
     plan = plan or resolve_execution_plan(cfg)
     if not plan.render.conditioning.reference_roles:
         return
     backend = backend or resolve_backend(plan)
-    if isinstance(backend, _PlanAssets):
+    if isinstance(backend, PlanAssetBackend):
         backend.validate_plan_assets(cfg, plan)
 
 

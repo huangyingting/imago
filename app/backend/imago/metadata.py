@@ -7,7 +7,7 @@ import json
 import os
 from pathlib import Path
 from struct import error as StructError
-from typing import TYPE_CHECKING, Any, Mapping, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Mapping
 
 import torch
 from PIL import Image
@@ -22,13 +22,6 @@ if TYPE_CHECKING:
 SCHEMA = "imago.generation"
 SCHEMA_VERSION = 19
 PNG_KEY = "imago"
-
-
-@runtime_checkable
-class _BackendMetadata(Protocol):
-    def generation_metadata(
-        self, cfg: WorkflowConfig, plan: ExecutionPlan,
-    ) -> dict[str, Any]: ...
 
 
 def _model_id(name: str) -> str:
@@ -420,6 +413,7 @@ def _attach_backend_metadata(
 ) -> None:
     """Record the rendering backend, its model bundle, backend-specific model
     and base settings, and the resolved execution plan."""
+    from .backends.base import MetadataBackend
     from .backends.registry import get_backend
     from .bundles import bundle_id_for_model, declared_bundle, resolve_bundle
 
@@ -436,7 +430,7 @@ def _attach_backend_metadata(
         bundle = resolve_bundle(cfg, _model_id(foundation.model), backend_id)
     if bundle is not None:
         manifest["model_bundle"] = bundle.as_json()
-    if isinstance(backend, _BackendMetadata):
+    if isinstance(backend, MetadataBackend):
         metadata = backend.generation_metadata(cfg, execution_plan)
         manifest["models"].update(metadata["models"])
         manifest["base"].update(metadata["base"])
