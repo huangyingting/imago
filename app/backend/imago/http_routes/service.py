@@ -57,6 +57,15 @@ class ServiceRoutes:
         self._json(HTTPStatus.OK, performance.PERFORMANCE.snapshot())
         return
 
+    def _get_memory(self, target: Any, parts: list[str]) -> None:
+        if target.query:
+            raise InvalidImageRequest("memory does not accept query parameters")
+        from ..components import COMPONENTS
+        from ..residency import RESIDENCY
+
+        self._json(HTTPStatus.OK, {"residency": RESIDENCY.status(), "components": COMPONENTS.status()})
+        return
+
     def _get_defaults(self, target: Any, parts: list[str]) -> None:
         if target.query:
             raise InvalidImageRequest(

@@ -20,6 +20,7 @@ from omegaconf import OmegaConf
 from torch import Tensor
 from torchvision.transforms import Compose, Lambda, Normalize
 
+from ..components import COMPONENTS, Component, ComponentCache
 from ..models.vae import DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT, suppress_vae_nyquist_grid
 from .color_fix import apply_color_correction
 from .config import load_config
@@ -81,9 +82,13 @@ def default_model_dir() -> str:
     return os.path.join(DEFAULT_MODEL_ROOT, "SEEDVR2")
 
 
-def _resolve(name: str, model_dir: str) -> str:
+def _weight_path(name: str, model_dir: str) -> str:
     name = os.path.expanduser(name)
-    path = name if os.path.isabs(name) else os.path.join(model_dir, name)
+    return name if os.path.isabs(name) else os.path.join(model_dir, name)
+
+
+def _resolve(name: str, model_dir: str) -> str:
+    path = _weight_path(name, model_dir)
     if not os.path.isfile(path):
         raise FileNotFoundError(
             f"missing SeedVR2 weight at {path!r}. Download it from "
@@ -413,20 +418,9 @@ class SeedVR2Upscaler:
         return outputs[0] if len(outputs) == 1 else torch.cat(outputs, dim=0)
 
 
-#: The 7B DiT takes ~7 s to load, so keep one upscaler for the whole process.
-_CACHED: dict[tuple, SeedVR2Upscaler] = {}
-_CACHE_LOCK = threading.RLock()
-
-
-def _cache_key(cfg: SeedVR2Config) -> tuple:
-    return (cfg.dit_model, cfg.vae_model, cfg.variant, cfg.model_dir, cfg.device,
-            cfg.dtype, cfg.fp8_backend, cfg.acceleration_mode)
-
-
-def upscaler_loaded(cfg: SeedVR2Config) -> bool:
-    """Whether ``cfg``'s models are already resident from an earlier call."""
-    with _CACHE_LOCK:
-        return _cache_key(cfg) in _CACHED
+OWNER = "finish:seedvr2"
+#: Requests share one upscaler and set its per-request settings.
+_REQUEST_LOCK = threading.RLock()
 
 
 def weight_paths(cfg: SeedVR2Config) -> tuple[Path, Path]:
@@ -435,28 +429,66 @@ def weight_paths(cfg: SeedVR2Config) -> tuple[Path, Path]:
     return Path(_resolve(cfg.dit_model, model_dir)), Path(_resolve(cfg.vae_model, model_dir))
 
 
-def release_upscaler() -> None:
-    """Drop the cached upscaler and free its VRAM."""
-    with _CACHE_LOCK:
-        for upscaler in _CACHED.values():
+def upscaler_component(cfg: SeedVR2Config) -> Component:
+    """The DiT + VAE pair ``cfg`` loads, as one shared model component."""
+    model_dir = cfg.model_dir or default_model_dir()
+    return Component(
+        OWNER, "dit", (
+            Path(_weight_path(cfg.dit_model, model_dir)), Path(_weight_path(cfg.vae_model, model_dir)),
+        ),
+        (cfg.variant, cfg.dtype, cfg.fp8_backend, cfg.acceleration_mode), str(cfg.device),
+    )
+
+
+def _upscaler_modules(upscaler: SeedVR2Upscaler) -> tuple[torch.nn.Module, ...]:
+    runner = getattr(upscaler, "runner", None)
+    if runner is None:
+        return ()
+    return tuple(
+        module for module in (getattr(runner, "dit", None), getattr(runner, "vae", None))
+        if isinstance(module, torch.nn.Module)
+    )
+
+
+def _forget_rope_frequencies() -> None:
+    from .dit.rope import RotaryEmbeddingBase
+
+    RotaryEmbeddingBase.get_axial_freqs.cache_clear()
+
+
+def upscaler_loaded(cfg: SeedVR2Config, components: ComponentCache = COMPONENTS) -> bool:
+    """Whether ``cfg``'s models are already on the GPU from an earlier call."""
+    upscaler = components.resident(upscaler_component(cfg))
+    return upscaler is not None and upscaler.runner is not None
+
+
+def release_upscaler(components: ComponentCache = COMPONENTS) -> None:
+    """Drop every loaded upscaler and free its VRAM."""
+    for component in components.loaded(OWNER):
+        upscaler = components.resident(component)
+        if upscaler is not None:
             upscaler.unload()
-        _CACHED.clear()
+    components.drop(OWNER)
+    _forget_rope_frequencies()
 
 
-def seedvr2_upscale(image: Tensor, cfg: SeedVR2Config | None = None, **overrides) -> Tensor:
+def seedvr2_upscale(
+    image: Tensor, cfg: SeedVR2Config | None = None, *,
+    components: ComponentCache = COMPONENTS, **overrides,
+) -> Tensor:
     """Upscale an IMAGE batch, reusing the models loaded by a previous call.
 
+    The 7B DiT takes ~7 s to load, so the upscaler is a shared component: it
+    stays loaded until memory pressure moves it to host memory.
     Images are split into independent one-frame jobs;
     ``SeedVR2Upscaler.upscale`` remains the lower-level video API.
     """
     cfg = cfg or SeedVR2Config()
     if overrides:
         cfg = SeedVR2Config(**{**cfg.__dict__, **overrides})
-    key = _cache_key(cfg)
-    with _CACHE_LOCK:
-        upscaler = _CACHED.get(key)
-        if upscaler is None:
-            release_upscaler()
-            upscaler = _CACHED.setdefault(key, SeedVR2Upscaler(cfg))
+    component = upscaler_component(cfg)
+    components.listen(component, _forget_rope_frequencies)
+    with _REQUEST_LOCK:
+        upscaler = components.get(component, lambda: SeedVR2Upscaler(cfg), modules=_upscaler_modules)
         upscaler.cfg = cfg
         return upscaler.upscale_images(image)

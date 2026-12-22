@@ -16,6 +16,7 @@ from safetensors import safe_open
 from torch import Tensor, nn
 
 from . import edit, image_ops, loaders
+from .components import COMPONENTS, Component
 from .lora import apply_lora, load_lora_file
 from .models.dit import SingleStreamDiT, timestep_embedding
 from .models import vae as vae_module
@@ -54,9 +55,6 @@ DEPTH_MODEL_FILES = (
     "model.safetensors",
     "preprocessor_config.json",
 )
-
-_DEPTH_CACHE: tuple[str, str, object, object] | None = None
-
 
 @dataclass(frozen=True)
 class RelayPreset:
@@ -295,38 +293,38 @@ def validate_depth_model(model_root: str, name: str) -> Path:
     return path
 
 
+DEPTH_OWNER = "aux:depth"
+
+
 def release_depth_model() -> None:
     """Drop the optional depth estimator and release its CUDA allocation."""
-    global _DEPTH_CACHE
-    _DEPTH_CACHE = None
+    COMPONENTS.drop(DEPTH_OWNER)
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
 
 def _depth_estimator(model_path: Path, device: str):
-    global _DEPTH_CACHE
-    key = (str(model_path), device)
-    if _DEPTH_CACHE is not None and _DEPTH_CACHE[:2] == key:
-        return _DEPTH_CACHE[2], _DEPTH_CACHE[3]
+    """The depth processor and model, one shared component."""
 
-    from transformers import AutoImageProcessor, AutoModelForDepthEstimation
+    def load():
+        from transformers import AutoImageProcessor, AutoModelForDepthEstimation
 
-    release_depth_model()
-    processor = AutoImageProcessor.from_pretrained(
-        model_path,
-        local_files_only=True,
-        use_fast=False,
-    )
-    dtype = torch.float16 if torch.device(device).type == "cuda" else torch.float32
-    model = AutoModelForDepthEstimation.from_pretrained(
-        model_path,
-        local_files_only=True,
-        dtype=dtype,
-    ).to(device)
-    model.eval().requires_grad_(False)
-    _DEPTH_CACHE = (key[0], key[1], processor, model)
-    return processor, model
+        processor = AutoImageProcessor.from_pretrained(
+            model_path,
+            local_files_only=True,
+            use_fast=False,
+        )
+        dtype = torch.float16 if torch.device(device).type == "cuda" else torch.float32
+        model = AutoModelForDepthEstimation.from_pretrained(
+            model_path,
+            local_files_only=True,
+            dtype=dtype,
+        ).to(device)
+        model.eval().requires_grad_(False)
+        return processor, model
+
+    return COMPONENTS.get(Component(DEPTH_OWNER, "model", (model_path,), (), device), load)
 
 
 @torch.no_grad()

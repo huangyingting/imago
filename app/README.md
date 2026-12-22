@@ -2592,6 +2592,7 @@ library, thumbnail cache, or release environments.
 | `GET /health` | Returns HTTP 200 when rendering prerequisites are ready and 503 while starting, degraded, or stopping; startup prerequisite failures include `readiness_error` |
 | `GET /v1/status` | Process instance ID, active mode, worker stage, current source/theme item, queue progress, uptime, last error, and `readiness_error` |
 | `GET /v1/performance` | Bounded process-local stage wall/CUDA timings, queue wait, and model load/switch samples with P50/P95/max; no prompt text or paths |
+| `GET /v1/memory` | GPU-resident model components, the last admissions, pinned host memory (parked components, kept copies, budget) and how component requests were served (resident, restored from host memory, loaded) |
 | `POST /v1/jobs/{id}/promote` | Enhance a succeeded lossless draft without rerunning diffusion; accepts optional `enhancement` |
 | `POST /v1/source/pause` / `POST /v1/source/resume` | Pause or resume source dispatch without interrupting the active render or foreground jobs |
 | `DELETE /v1/jobs/{id}` | Cancel queued work immediately or request running foreground cancellation at the next safe stage (HTTP 202) |

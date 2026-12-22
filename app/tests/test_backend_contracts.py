@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from pathlib import Path
 import pytest
 
 from imago import planning
@@ -17,7 +18,8 @@ from imago.backends.krea2 import Krea2Runtime
 from imago.backends.moss_image import MossRuntime
 from imago.backends.qwen_image import QwenImageRuntime
 from imago.backends.registry import get_backend, registered_backends
-from imago.backends.z_image import ZImageRuntime
+from imago.backends.z_image import ZImageModels, ZImageRuntime
+from imago.components import ComponentRuntime
 from imago.models.text_encoder import Qwen3VLTextEncoder
 
 
@@ -63,18 +65,12 @@ def test_backend_validate_lora_rejects_unsupported_families(backend_id: str, tmp
     [Krea2Runtime, MossRuntime, QwenImageRuntime, ZImageRuntime],
 )
 def test_model_runtimes_expose_uniform_protocol_methods(runtime_cls):
-    for method_name in (
-        "encode_prompt",
-        "component_bytes",
-        "release_component",
-        "release",
-    ):
+    for method_name in ("encode_prompt", "release"):
         assert callable(getattr(runtime_cls, method_name, None)), (
             f"{runtime_cls.__name__} missing ModelRuntime.{method_name}"
         )
-    # Protocol conformance check on an uninitialized shell instance
-    shell = runtime_cls.__new__(runtime_cls)
-    assert isinstance(shell, ModelRuntime)
+    # Components, residency and host-memory parking come from the shared base.
+    assert issubclass(runtime_cls, ComponentRuntime)
 
 
 def test_shared_text_encoder_uses_family_neutral_name():
@@ -536,9 +532,11 @@ def test_z_image_decodes_pipeline_latents_per_image_without_vae_retiling():
             pixels = latent[:, :3].repeat_interleave(8, dim=-2).repeat_interleave(8, dim=-1)
             return (pixels.clamp(-1, 1),)
 
-    runtime = ZImageRuntime.__new__(ZImageRuntime)
-    runtime.models = SimpleNamespace(device="cpu")
-    runtime._vae = vae = VAE()
+    runtime = ZImageRuntime(ZImageModels(
+        dit=Path("dit"), text_encoder=Path("te"), tokenizer=Path("tok"), vae=Path("vae"),
+        device="cpu", dtype=torch.float32,
+    ))
+    runtime.install("vae", vae := VAE())
     latents = torch.full((2, 16, 4, 6), 1.0)
 
     images = runtime.decode_latents(latents)

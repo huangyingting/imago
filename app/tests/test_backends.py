@@ -6,6 +6,8 @@ import ast
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 
@@ -18,7 +20,8 @@ from imago.backends import (
 )
 from imago.backends.base import CapabilityContract
 from imago.backends.krea2 import DESCRIPTOR as KREA2, Krea2Backend
-from imago.residency import ResidencyManager
+from imago.components import Component, ComponentCache
+from imago.residency import HostTier, ResidencyManager
 
 SRC = Path(__file__).resolve().parents[1] / "backend" / "imago"
 BUILTIN_IDS = ("krea2", "moss_image", "moss_image_dmd", "qwen_image", "z_image")
@@ -102,7 +105,9 @@ def isolated_registry(monkeypatch):
     monkeypatch.setattr(registry, "_INSTANCES", {})
     monkeypatch.setattr(registry, "_DESCRIPTORS", {})
     monkeypatch.setattr(registry, "_BUILTINS_LOADED", False)
-    monkeypatch.setattr(workflow, "RESIDENCY", ResidencyManager())
+    manager = ResidencyManager()
+    monkeypatch.setattr(workflow, "RESIDENCY", manager)
+    monkeypatch.setattr(workflow, "COMPONENTS", ComponentCache(manager, HostTier(budget_bytes=0)))
     return registry
 
 
@@ -307,19 +312,26 @@ def test_fake_backend_keeps_main_pixel_finish_order(monkeypatch, fake_backend, p
     assert fake_backend.sessions[0].seeds == [cfg.seed]
 
 
-def test_runtime_admission_precedes_backend_loading(monkeypatch, fake_backend):
+def test_runtime_is_admitted_with_its_exact_components_before_anything_loads(monkeypatch, fake_backend):
+    """Runtimes load lazily, so the (thin) runtime is created first and its
+    exact components are admitted before any of them loads."""
     calls = []
     cfg = workflow.WorkflowConfig(
         dit_model_name="fake.safetensors", loras=[], device="cpu",
         run_seedvr2=False, run_blend=False,
     )
     plan = planning.resolve_execution_plan(cfg)
-    monkeypatch.setattr(workflow, "admit_render", lambda *args: calls.append(("admit", args)))
-    monkeypatch.setattr(fake_backend, "runtime", lambda *_args: calls.append(("runtime", ())) or "runtime")
-    assert workflow._cached_pipeline(cfg, plan) == "runtime"
-    assert [name for name, _ in calls] == ["admit", "runtime"]
-    assert calls[0][1][1] is fake_backend
-    assert calls[0][1][-1] is plan
+    component = Component("fake", "dit", (), ("adapters",), "cpu")
+    runtime = SimpleNamespace(components={"dit": component})
+    monkeypatch.setattr(
+        workflow, "admit_render", lambda *args, **kwargs: calls.append(("admit", args, kwargs)),
+    )
+    monkeypatch.setattr(fake_backend, "runtime", lambda *_args: calls.append(("runtime",)) or runtime)
+    assert workflow._cached_pipeline(cfg, plan) is runtime
+    assert [call[0] for call in calls] == ["runtime", "admit"]
+    _name, args, kwargs = calls[1]
+    assert args[1] is fake_backend and args[-1] is plan
+    assert kwargs["components"] == (component.key,)
 
 
 def test_oom_evicts_all_backends_and_finishing_caches(monkeypatch, fake_backend):
@@ -329,15 +341,17 @@ def test_oom_evicts_all_backends_and_finishing_caches(monkeypatch, fake_backend)
         lambda *_args, **_kwargs: (_ for _ in ()).throw(torch.cuda.OutOfMemoryError("OOM")),
     )
     registry.get_backend("fake")
-    monkeypatch.setattr(workflow, "_UPSCALERS", {("model",): object()})
-    monkeypatch.setattr(workflow, "_RESTORERS", {("model",): object()})
+    upscaler = workflow._upscaler_component("4x.pth", "cpu", "/models")
+    restorer = workflow._restorer_component("r.pth", "cpu", "/models")
+    workflow.COMPONENTS.put(upscaler, torch.nn.Linear(1, 1))
+    workflow.COMPONENTS.put(restorer, torch.nn.Linear(1, 1))
     released = []
     monkeypatch.setattr(workflow.dlss5, "release_model", lambda: released.append("dlss5"))
     with pytest.raises(torch.cuda.OutOfMemoryError):
         workflow.run_workflow(workflow.WorkflowConfig(loras=[], device="cpu"))
     assert fake_backend.released == 1
-    assert not workflow._UPSCALERS
-    assert not workflow._RESTORERS
+    assert workflow.COMPONENTS.resident(upscaler) is None
+    assert workflow.COMPONENTS.resident(restorer) is None
     assert released == ["dlss5"]
 
 

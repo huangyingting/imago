@@ -2926,6 +2926,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         "/health": "_get_health",
         "/v1/status": "_get_status",
         "/v1/performance": "_get_performance",
+        "/v1/memory": "_get_memory",
         "/v1/defaults": "_get_defaults",
         "/v1/models": "_get_models",
         "/v1/capabilities": "_get_capabilities",

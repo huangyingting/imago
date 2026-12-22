@@ -59,7 +59,8 @@ def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch
             self.latents.append(latent)
             return (torch.zeros(latent.shape[0], 3, 32, 32),)
 
-    pipe._dit, pipe._vae = dit, VAE()
+    pipe.install("dit", dit)
+    pipe.install("vae", VAE())
     conditioning = torch.zeros(1, 3, 16)
     images = pipe.sample(
         conditioning, None if dmd else conditioning,
@@ -76,8 +77,9 @@ def test_native_runtime_matches_official_euler_cfg_noise_and_latent_unpack(batch
         for index in range(batch_size)
     ])
     expected = torch.nn.functional.pixel_shuffle(noise - (2 if dmd else 4), 2)
-    assert [latent.shape[0] for latent in pipe._vae.latents] == [1] * batch_size
-    torch.testing.assert_close(torch.cat(pipe._vae.latents), expected)
+    vae = pipe.loaded("vae")
+    assert [latent.shape[0] for latent in vae.latents] == [1] * batch_size
+    torch.testing.assert_close(torch.cat(vae.latents), expected)
     assert calls == ([()] * 8 * batch_size if dmd else [(), (22,)] * batch_size)
     assert images.shape == (batch_size, 32, 32, 3)
     assert images.dtype == torch.float32 and torch.all(images == 0.5)
@@ -177,17 +179,17 @@ def test_native_backend_uses_common_batched_image_output_and_metadata(tmp_path, 
 
 @pytest.mark.parametrize("deny_retry", [False, True])
 def test_admission_retries_after_releasing_only_completed_enhancement_caches(monkeypatch, deny_retry):
-    from imago.residency import MemoryAdmissionError, ResidencyManager
+    from imago.components import ComponentCache
+    from imago.residency import HostTier, MemoryAdmissionError, ResidencyManager
 
     cfg = config()
     plan = resolve_execution_plan(cfg)
-    backend = MossBackend(residency=ResidencyManager())
+    backend = MossBackend(components=ComponentCache(ResidencyManager(), HostTier(budget_bytes=0)))
     pipe = backend.runtime(cfg, plan)
-    pipe._dit = torch.nn.Linear(1, 1)
-    dit = pipe._dit
+    pipe.install("dit", dit := torch.nn.Linear(1, 1))
     events = []
 
-    def admit(*args):
+    def admit(*args, **kwargs):
         events.append("admit")
         if events.count("admit") == 1 or deny_retry:
             raise MemoryAdmissionError("incoming model needs more room")
@@ -202,7 +204,7 @@ def test_admission_retries_after_releasing_only_completed_enhancement_caches(mon
     else:
         assert workflow._cached_pipeline(cfg, plan) is pipe
     assert events == ["admit", "finish", "dlss", "admit"]
-    assert pipe._dit is dit
+    assert pipe.loaded("dit") is dit
     backend.release()
 
 
@@ -292,8 +294,8 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
             b, _c, h, w = z.shape
             return (torch.zeros(b, 3, h * 8, w * 8),)
 
-    pipe._dit = dit
-    pipe._vae = FakeVAE()
+    pipe.install("dit", dit)
+    pipe.install("vae", FakeVAE())
     img = torch.full((1, 64, 64, 3), 0.5)
     pos = neg = torch.zeros(1, 3, 16)
     params = TiledRedrawParams(

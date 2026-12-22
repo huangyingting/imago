@@ -72,7 +72,8 @@ from .profiles import (
     identity_edit_values,
 )
 from .prompting import EXPANSION_SYSTEM_PROMPT
-from .residency import RESIDENCY, MemoryAdmissionError
+from .components import COMPONENTS, Component
+from .residency import HOST_TIER, RESIDENCY, MemoryAdmissionError, device_budget
 from .seedvr2 import SeedVR2Config
 from .validation import preflight
 
@@ -634,6 +635,9 @@ class WorkflowCancelled(RuntimeError):
 
 
 _CANCEL_REQUESTED: ContextVar[Callable[[], bool] | None] = ContextVar("workflow_cancel_requested", default=None)
+#: The running job's stages with the model owners each uses, and the stage
+#: reached; residency keeps what the remaining stages need.
+_JOB_STAGES: ContextVar[dict[str, Any] | None] = ContextVar("workflow_job_stages", default=None)
 
 
 def _check_cancelled() -> None:
@@ -734,8 +738,6 @@ def _stage(timings: dict[str, float], name: str, cfg: WorkflowConfig,
 #: Loaded models are kept for the lifetime of the process, so a second
 #: ``run_workflow`` call in the same process skips all checkpoint loading.
 #: Diffusion runtimes are owned by their backend (see ``backends``).
-_UPSCALERS: dict[tuple, object] = {}
-_RESTORERS: dict[tuple, object] = {}
 _INPUT_CACHE: OrderedDict[tuple, tuple[int | None, LoadedInput]] = OrderedDict()
 _INPUT_CACHE_LOCK = threading.Lock()
 _INPUT_CACHE_MAX_BYTES = 512 * 1024**2
@@ -846,31 +848,36 @@ def _cached_pipeline(
     """Return the resident runtime of the backend that executes ``plan``."""
     plan = plan or resolve_execution_plan(cfg)
     backend = resolve_backend(plan)
-    _admit_runtime(backend, cfg, plan)
-    return backend.runtime(cfg, plan)
+    runtime = backend.runtime(cfg, plan)
+    _admit_runtime(backend, cfg, plan, runtime)
+    return runtime
 
 
 def _isolated_pipeline(cfg: WorkflowConfig, plan: ExecutionPlan):
     backend = resolve_backend(plan)
-    _admit_runtime(backend, cfg, plan)
-    return backend.isolated_runtime(cfg, plan)
+    runtime = backend.isolated_runtime(cfg, plan)
+    _admit_runtime(backend, cfg, plan, runtime)
+    return runtime
 
 
 def _admit_runtime(
-    backend: ModelBackend, cfg: WorkflowConfig, plan: ExecutionPlan,
+    backend: ModelBackend, cfg: WorkflowConfig, plan: ExecutionPlan, runtime: Any,
 ) -> None:
+    """Admit ``runtime``'s exact components before any of them loads (runtimes
+    load lazily, so creating one first costs nothing)."""
     environment = RuntimeEnvironment.from_config(cfg)
     previous = RESIDENCY.status()["active_backend"]
     started = time.perf_counter()
+    components = tuple(c.key for c in getattr(runtime, "components", {}).values())
     try:
-        admit_render(RESIDENCY, backend, environment, cfg, plan)
+        admit_render(RESIDENCY, backend, environment, cfg, plan, components=components)
     except MemoryAdmissionError as exc:
         logger.warning(
             "GPU admission requires releasing completed enhancement caches: %s", exc,
         )
         _release_finished_enhancement_models()
         dlss5.release_model()
-        admit_render(RESIDENCY, backend, environment, cfg, plan)
+        admit_render(RESIDENCY, backend, environment, cfg, plan, components=components)
     if previous is not None and previous != backend.descriptor.backend_id:
         performance.PERFORMANCE.record(
             "model_switch", "backend", time.perf_counter() - started,
@@ -892,51 +899,150 @@ def _conditioning_pipeline(cfg: WorkflowConfig):
     return get_backend(provider.backend_id).conditioning_runtime(cfg)
 
 
+UPSCALER_OWNER = "finish:upscaler"
+RESTORATION_OWNER = "finish:restoration"
+
+
+def _image_model_modules(model: Any) -> tuple[torch.nn.Module, ...]:
+    """Spandrel descriptors wrap the module that holds the weights."""
+    inner = getattr(model, "model", model)
+    return (inner,) if isinstance(inner, torch.nn.Module) else ()
+
+
+def _upscaler_component(model_name: str, device: str, model_root: str) -> Component:
+    path = Path(loaders.resolve_model("upscale_models", model_name, model_root))
+    return Component(UPSCALER_OWNER, "upscaler", (path,), (), device)
+
+
+def _restorer_component(model_name: str, device: str, model_root: str) -> Component:
+    path = Path(loaders.resolve_model("restoration_models", model_name, model_root))
+    return Component(RESTORATION_OWNER, "restorer", (path,), (), device)
+
+
 def _cached_upscale_model(model_name: str, device: str, model_root: str):
-    key = (model_root, model_name, device)
-    model = _UPSCALERS.get(key)
-    if model is None:
-        model = _UPSCALERS.setdefault(
-            key, loaders.load_upscale_model(model_name, device, model_root))
-    return model
+    return COMPONENTS.get(
+        _upscaler_component(model_name, device, model_root),
+        lambda: loaders.load_upscale_model(model_name, device, model_root),
+        modules=_image_model_modules,
+    )
 
 
 def _cached_restoration_model(model_name: str, device: str, model_root: str):
-    key = (model_root, model_name, device)
-    model = _RESTORERS.get(key)
-    if model is None:
-        model = _RESTORERS.setdefault(
-            key,
-            loaders.load_restoration_model(model_name, device, model_root),
+    return COMPONENTS.get(
+        _restorer_component(model_name, device, model_root),
+        lambda: loaders.load_restoration_model(model_name, device, model_root),
+        modules=_image_model_modules,
+    )
+
+
+def _job_stages(cfg: WorkflowConfig, plan: ExecutionPlan) -> list[tuple[str, frozenset[str]]]:
+    """``(stage, owners)`` in execution order, the render first."""
+    from .backends.registry import registered_descriptors
+    from .seedvr2 import OWNER as SEEDVR2_OWNER
+
+    foundation = plan.render.foundation.backend_id
+    render = {foundation}
+    if cfg.visual_relay_mode != "off" or plan.render.strategy == "structure-control":
+        render.add(visual_relay.DEPTH_OWNER)
+    if cfg.anatomy_review:
+        render.update(d.backend_id for d in registered_descriptors() if d.vision_language)
+    finishing = {
+        "model-upscale": {UPSCALER_OWNER}, "seedvr2": {SEEDVR2_OWNER}, "blend": {UPSCALER_OWNER},
+        "restoration": {RESTORATION_OWNER}, "dlss5": {dlss5.OWNER},
+    }
+    stages = [("render", frozenset(render))]
+    for stage in plan.finish:
+        owners = (
+            {stage.backend_id or foundation, UPSCALER_OWNER} if stage.stage_id == "tiled-redraw"
+            else finishing.get(stage.stage_id, set())
         )
-    return model
+        stages.append((stage.stage_id, frozenset(owners)))
+    return stages
 
 
-def _release_cached_models(*, release_dlss: bool = True) -> None:
+#: GPU memory a prefetch leaves free for whatever starts next.
+PREFETCH_HEADROOM_BYTES = 2 * 1024**3
+
+
+def _prefetch_for_next_job(
+    used: list[Component], next_owners: frozenset[str] | None, device: str,
+) -> None:
+    """Bring back, in the background, components this job used (or those of
+    them the queued next job uses) that were parked, into free GPU memory
+    only. It runs while this job's outputs are saved and the next job is set
+    up; anything unneeded leaves again cheaply under pressure."""
+    if torch.device(device).type != "cuda" or not torch.cuda.is_available():
+        return
+    wanted = [c for c in used if next_owners is None or c.owner in next_owners]
+    if not any(HOST_TIER.parked_size(c) is not None for c in wanted):
+        return
+
+    def restore() -> None:
+        try:
+            with _INFERENCE_COORDINATOR.acquire():
+                free = device_budget(device) - torch.cuda.memory_allocated(device)
+                restored = COMPONENTS.prefetch(wanted, int(free) - PREFETCH_HEADROOM_BYTES)
+                if restored:
+                    logger.info("prefetched %s for the next job", ", ".join(f"{c.owner}:{c.role}" for c in restored))
+        except Exception:
+            logger.exception("prefetch for the next job failed")
+
+    threading.Thread(target=restore, name="imago-prefetch", daemon=True).start()
+
+
+def job_owners(cfg: WorkflowConfig) -> frozenset[str] | None:
+    """Every model owner a render of ``cfg`` uses, or None if it cannot plan."""
+    try:
+        stages = _job_stages(cfg, resolve_execution_plan(cfg))
+    except Exception:  # an invalid queued job fails when it runs, not here
+        return None
+    return frozenset().union(*(owners for _stage, owners in stages))
+
+
+def _begin_job(cfg: WorkflowConfig, plan: ExecutionPlan) -> None:
+    state = _JOB_STAGES.get()
+    if state is None:
+        return
+    state["stages"], state["position"] = _job_stages(cfg, plan), 0
+    RESIDENCY.plan_job(frozenset().union(*(owners for _stage, owners in state["stages"])))
+
+
+def _advance_job(stage_id: str) -> None:
+    """Tell residency that ``stage_id`` starts: earlier stages' models are
+    now only as valuable as the next job makes them."""
+    state = _JOB_STAGES.get()
+    if state is None:
+        return
+    stages = state["stages"]
+    for index in range(state["position"], len(stages)):
+        if stages[index][0] == stage_id:
+            state["position"] = index
+            RESIDENCY.advance_job(frozenset().union(*(owners for _stage, owners in stages[index:])))
+            return
+
+
+def _release_cached_models() -> None:
+    """Every model leaves the GPU (parked in host memory when it fits)."""
     RESIDENCY.release_all()
     for backend in instantiated_backends():
         backend.release()
-    _UPSCALERS.clear()
-    _RESTORERS.clear()
     with _INPUT_CACHE_LOCK:
         _INPUT_CACHE.clear()
     from .seedvr2 import release_upscaler
 
     release_upscaler()
     visual_relay.release_depth_model()
-    if release_dlss:
-        dlss5.release_model()
+    dlss5.release_model()
     gc.collect()
     torch.cuda.empty_cache()
 
 
 def _release_finished_enhancement_models() -> None:
-    """Release completed enhancement stages without evicting the base pipeline."""
-    _UPSCALERS.clear()
-    _RESTORERS.clear()
-    from .seedvr2 import release_upscaler
-
-    release_upscaler()
+    """Move completed enhancement models off the GPU without evicting the base
+    pipeline. DLSS is released separately by its caller."""
+    for component in COMPONENTS.loaded():
+        if component.owner.startswith("finish:") and component.owner != dlss5.OWNER:
+            COMPONENTS.evict(component)
     gc.collect()
     torch.cuda.empty_cache()
 
@@ -1169,17 +1275,19 @@ def _admit_finishing(
     resident, plus its measured working set (see ``memory_admission``).
     Resident components are evicted, least recently used first, only as far
     as the estimate requires."""
+    _advance_job(stage.replace("_", "-"))
     environment = RuntimeEnvironment.from_config(cfg)
     if not memory_admission.uses_cuda(environment):
         return
     pixels = int(image.shape[1]) * int(image.shape[2])
     if stage == "seedvr2":
-        from .seedvr2 import upscaler_loaded, weight_paths
+        from .seedvr2 import OWNER as SEEDVR2_OWNER
+        from .seedvr2 import upscaler_component, weight_paths
 
         seedvr2 = cfg.resolve_seedvr2()
         dit, vae = weight_paths(seedvr2)
-        assets = (("dit", dit), ("vae", vae))
-        loaded = upscaler_loaded(seedvr2)
+        owner, assets = SEEDVR2_OWNER, (("dit", dit), ("vae", vae))
+        components = (upscaler_component(seedvr2),)
         tile_pixels = (seedvr2.vae_tile or 1088) ** 2
         activation = int(memory_admission.SEEDVR2_WORKING_BYTES * max(
             1.0, tile_pixels / memory_admission.SEEDVR2_REFERENCE_TILE_PIXELS,
@@ -1187,7 +1295,8 @@ def _admit_finishing(
         signature = (seedvr2.dit_model, seedvr2.vae_model, seedvr2.vae_tile)
     elif stage == "dlss5":
         weights, _config = dlss5.require_models(cfg.model_root)
-        assets, loaded = (("model", Path(weights)),), dlss5.model_loaded()
+        owner, assets = dlss5.OWNER, (("model", Path(weights)),)
+        components = (dlss5.model_component(cfg.model_root, cfg.device),)
         activation = pixels * memory_admission.DLSS5_BYTES_PER_PIXEL
         signature = (int(image.shape[1]), int(image.shape[2]))
     elif stage in {"model_upscale", "blend"}:
@@ -1195,26 +1304,29 @@ def _admit_finishing(
             (cfg.model_upscale_name,) if stage == "model_upscale"
             else tuple(name for name in (cfg.blend_upscale_model_name, cfg.blend_refiner_model_name) if name)
         )
+        owner = UPSCALER_OWNER
         assets = tuple(
             ("upscaler", Path(loaders.resolve_model("upscale_models", name, cfg.model_root)))
             for name in names
         )
-        loaded = all((cfg.model_root, name, cfg.device) in _UPSCALERS for name in names)
+        components = tuple(_upscaler_component(name, cfg.device, cfg.model_root) for name in names)
         activation = memory_admission.UPSCALER_WORKING_BYTES
         signature = names
     elif stage == "restoration":
         name = restoration.required_model_name(cfg.restoration_mode)
+        owner = RESTORATION_OWNER
         assets = (
             (("restorer", Path(loaders.resolve_model("restoration_models", name, cfg.model_root))),)
             if name else ()
         )
-        loaded = name is None or (cfg.model_root, name, cfg.device) in _RESTORERS
+        components = (_restorer_component(name, cfg.device, cfg.model_root),) if name else ()
         activation = memory_admission.RESTORATION_WORKING_BYTES
         signature = (cfg.restoration_mode,)
     else:
         return
     memory_admission.admit_finishing(RESIDENCY, memory_admission.finishing_reservation(
-        stage, environment, assets=assets, loaded=loaded, activation_bytes=activation,
+        stage, environment, owner=owner, assets=assets,
+        components=tuple(component.key for component in components), activation_bytes=activation,
         signature=signature, protected_owners=protected_owners,
     ))
 
@@ -1636,17 +1748,27 @@ def run_workflow(config: WorkflowConfig | None = None,
         ),
     )
     token = _CANCEL_REQUESTED.set(cancel_requested)
+    job = _JOB_STAGES.set({"stages": [], "position": 0})
     try:
         with _INFERENCE_COORDINATOR.acquire():
+            mark = COMPONENTS.mark()
             try:
                 output = _run_workflow(cfg, progress, inputs=inputs)
             except (PipelineOutOfMemoryError, torch.cuda.OutOfMemoryError):
                 _release_cached_models()
                 raise
+            else:
+                # A service saves outputs in the background; the GPU is free meanwhile.
+                if output_writer is not None:
+                    _prefetch_for_next_job(COMPONENTS.used_since(mark), RESIDENCY.next_job_owners(), cfg.device)
+            finally:
+                RESIDENCY.end_job()
+                HOST_TIER.trim()
         _check_cancelled()
         if begin_finalizing is not None and not begin_finalizing():
             raise WorkflowCancelled("job cancelled")
     finally:
+        _JOB_STAGES.reset(job)
         _CANCEL_REQUESTED.reset(token)
     result = output.result
     if cfg.save and output_writer is not None:
@@ -1728,6 +1850,7 @@ def _run_cross_model_redraw(
         raise ValueError(
             f"backend {refine_backend.descriptor.backend_id!r} does not implement tiled redraw"
         )
+    _advance_job("tiled-redraw")
     refine_pipe = _cached_pipeline(refine_cfg, refine_plan)
     refine_cond = refine_pipe.encode_prompt(rendered_prompt)
     refine_neg = (
@@ -1884,6 +2007,7 @@ def _run_workflow(config: WorkflowConfig | None = None,
             cfg.edit_scene_image,
         )
     plan = resolve_execution_plan(cfg)
+    _begin_job(cfg, plan)
     denoise = plan.render.denoise
     cfg = replace(
         cfg,

@@ -6,7 +6,6 @@ import gc
 import logging
 import math
 import re
-import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,7 +26,8 @@ from ..models.qwen_image21 import (
 )
 from ..models.text_encoder import QWEN3VL_8B_CONFIG, Qwen3VLTextEncoder
 from ..models.vae import decode_tiled, decode_within_memory, suppress_vae_nyquist_grid
-from ..residency import HOST_TIER, RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
+from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
+from ..residency import MemoryReservation
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
@@ -40,7 +40,6 @@ if TYPE_CHECKING:
     from ..workflow import WorkflowConfig
 
 BACKEND_ID = "qwen_image"
-COMPONENT_ROLES = ("dit", "text_encoder", "vae")
 QWEN_IMAGE21_SHIFT = 0.69
 _ALPHA_PROMPT_RE = re.compile(
     r"transparent|alpha\s+channel|\brgba\b|output\s+a\s+png|透明|去背景|无背景",
@@ -235,92 +234,96 @@ def _feather_mask(
     return (wy[:, None] * wx[None, :]).unsqueeze(-1)
 
 
-class QwenImageRuntime:
+class QwenImageRuntime(ComponentRuntime):
     """Lazy, residency-managed runtime for Qwen-Image-2.1."""
 
-    def __init__(self, models: QwenImageModels):
+    def __init__(self, models: QwenImageModels, components: ComponentCache = COMPONENTS):
+        super().__init__(components)
         self.models = models
-        self._dit: QwenImage21Transformer2DModel | None = None
-        self._text_encoder: Qwen3VLTextEncoder | None = None
-        self._vae = None
+        dtype = str(models.dtype)
+        self.components = {
+            "dit": Component(BACKEND_ID, "dit", (models.dit,), (dtype, models.acceleration_mode), models.device, immutable=True),
+            "text_encoder": Component(BACKEND_ID, "text_encoder", (models.text_encoder,), (dtype,), models.device, immutable=True),
+            "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
+        }
         self._model_sampling = sampling.FlowModelSampling(shift=QWEN_IMAGE21_SHIFT)
         self._prompt_cache: OrderedDict[str, tuple[Tensor, list[int]]] = OrderedDict()
 
     @property
     def dit(self) -> QwenImage21Transformer2DModel:
-        self._unpark("dit")
-        if self._dit is None:
-            from safetensors.torch import load_file
+        return self.component("dit", self._load_dit)
 
-            with performance.PERFORMANCE.measure(
-                "model_load", "qwen_image:dit", model=self.models.dit.name
-            ):
-                raw = load_file(str(self.models.dit))
-                stripped: dict[str, Tensor] = {}
-                for key, val in raw.items():
-                    for prefix in ("model.diffusion_model.", "diffusion_model."):
-                        if key.startswith(prefix):
-                            key = key[len(prefix) :]
-                            break
-                    stripped[key] = val
-                del raw
-                cfg_dict = _detect_dit_config(stripped)
-                with torch.device("meta"):
-                    model = QwenImage21Transformer2DModel(**cfg_dict)
-                model.load_state_dict(stripped, strict=True, assign=True)
-                del stripped
-                model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
-                accel.tune_backends()
-                converted = model.optimize_for_inference(
-                    int8_turbo=(self.models.acceleration_mode == "turbo")
+    def _load_dit(self) -> QwenImage21Transformer2DModel:
+        from safetensors.torch import load_file
+
+        with performance.PERFORMANCE.measure(
+            "model_load", "qwen_image:dit", model=self.models.dit.name
+        ):
+            raw = load_file(str(self.models.dit))
+            stripped: dict[str, Tensor] = {}
+            for key, val in raw.items():
+                for prefix in ("model.diffusion_model.", "diffusion_model."):
+                    if key.startswith(prefix):
+                        key = key[len(prefix) :]
+                        break
+                stripped[key] = val
+            del raw
+            cfg_dict = _detect_dit_config(stripped)
+            with torch.device("meta"):
+                model = QwenImage21Transformer2DModel(**cfg_dict)
+            model.load_state_dict(stripped, strict=True, assign=True)
+            del stripped
+            model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+            accel.tune_backends()
+            converted = model.optimize_for_inference(
+                int8_turbo=(self.models.acceleration_mode == "turbo")
+            )
+            if converted > 0:
+                logger.info(
+                    "Qwen-Image-2.1: quantized %d transformer linears to ConvRot INT8 (turbo)",
+                    converted,
                 )
-                if converted > 0:
-                    logger.info(
-                        "Qwen-Image-2.1: quantized %d transformer linears to ConvRot INT8 (turbo)",
-                        converted,
+            if torch.device(self.models.device).type == "cuda" and hasattr(model, "transformer_blocks"):
+                for block in model.transformer_blocks:
+                    block._compiled_cached = accel.compile_module(
+                        block._forward_cached_impl, dynamic=True
                     )
-                if torch.device(self.models.device).type == "cuda" and hasattr(model, "transformer_blocks"):
-                    for block in model.transformer_blocks:
-                        block._compiled_cached = accel.compile_module(
-                            block._forward_cached_impl, dynamic=True
-                        )
-                    accel.compile_repeated_blocks(model.transformer_blocks)
-                self._dit = model
-        return self._dit
+                accel.compile_repeated_blocks(model.transformer_blocks)
+        return model
 
     @property
     def text_encoder(self) -> Qwen3VLTextEncoder:
-        self._unpark("text_encoder")
-        if self._text_encoder is None:
-            with performance.PERFORMANCE.measure(
-                "model_load", "qwen_image:text_encoder", model=self.models.text_encoder.name
-            ):
-                self._text_encoder = Qwen3VLTextEncoder(
-                    str(self.models.text_encoder),
-                    device=self.models.device,
-                    dtype=self.models.dtype,
-                    keep_loaded=True,
-                    model_config=QWEN3VL_8B_CONFIG,
-                )
-        return self._text_encoder
+        return self.component("text_encoder", self._load_text_encoder, on_evict=self._forget_prompts)
+
+    def _load_text_encoder(self) -> Qwen3VLTextEncoder:
+        with performance.PERFORMANCE.measure(
+            "model_load", "qwen_image:text_encoder", model=self.models.text_encoder.name
+        ):
+            return Qwen3VLTextEncoder(
+                str(self.models.text_encoder),
+                device=self.models.device,
+                dtype=self.models.dtype,
+                keep_loaded=True,
+                model_config=QWEN3VL_8B_CONFIG,
+            )
 
     @property
     def vae(self):
-        self._unpark("vae")
-        if self._vae is None:
-            from diffusers import AutoencoderKLQwenImage21
-            from safetensors.torch import load_file
+        return self.component("vae", self._load_vae)
 
-            with performance.PERFORMANCE.measure(
-                "model_load", "qwen_image:vae", model=self.models.vae.name
-            ):
-                with torch.device("meta"):
-                    vae = AutoencoderKLQwenImage21()
-                state = load_file(str(self.models.vae))
-                vae.load_state_dict(state, strict=True, assign=True)
-                del state
-                self._vae = vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
-        return self._vae
+    def _load_vae(self):
+        from diffusers import AutoencoderKLQwenImage21
+        from safetensors.torch import load_file
+
+        with performance.PERFORMANCE.measure(
+            "model_load", "qwen_image:vae", model=self.models.vae.name
+        ):
+            with torch.device("meta"):
+                vae = AutoencoderKLQwenImage21()
+            state = load_file(str(self.models.vae))
+            vae.load_state_dict(state, strict=True, assign=True)
+            del state
+            return vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
 
     @torch.no_grad()
     def encode_vae(self, image_rgba_bhwc: Tensor) -> Tensor:
@@ -620,35 +623,12 @@ class QwenImageRuntime:
         blended = (accum / weights.clamp_min(1e-6)).clamp(0.0, 1.0)
         return blended.unsqueeze(0).cpu()
 
-    def component_bytes(self, role: str) -> int:
-        return tensor_bytes(getattr(self, f"_{role}"))
-
-    def release(self) -> None:
-        self._dit = self._text_encoder = self._vae = None
+    def _forget_prompts(self) -> None:
         self._prompt_cache.clear()
 
-    def release_component(self, role: str) -> None:
-        if role not in COMPONENT_ROLES:
-            raise ValueError(f"unknown Qwen-Image-2.1 component: {role}")
-        setattr(self, f"_{role}", None)
-        if role == "text_encoder":
-            self._prompt_cache.clear()
-
-    def park_component(self, role: str) -> None:
-        """Release ``role`` from the GPU, keeping it in host memory if it fits."""
-        module = getattr(self, f"_{role}")
-        if module is not None:
-            HOST_TIER.park((BACKEND_ID, role, self.models), module, (module,))
-        self.release_component(role)
-
-    def park(self) -> None:
-        for role in COMPONENT_ROLES:
-            self.park_component(role)
-        self.release()
-
-    def _unpark(self, role: str) -> None:
-        if getattr(self, f"_{role}") is None:
-            setattr(self, f"_{role}", HOST_TIER.take((BACKEND_ID, role, self.models), self.models.device))
+    def release(self) -> None:
+        """Drop this runtime's caches; its components stay shared until evicted."""
+        self._prompt_cache.clear()
 
 
 @dataclass
@@ -701,29 +681,9 @@ class QwenImageRenderSession:
 class QwenImageBackend:
     descriptor = DESCRIPTOR
 
-    def __init__(self, residency=RESIDENCY):
-        self._lock = threading.RLock()
-        self._runtimes: dict[QwenImageModels, QwenImageRuntime] = {}
-        self.residency = residency
-
-    def _register_runtime(self, runtime: QwenImageRuntime) -> QwenImageRuntime:
-        dtype_name = str(runtime.models.dtype).removeprefix("torch.")
-        for role, label in (
-            ("dit", runtime.models.dit.name),
-            ("text_encoder", runtime.models.text_encoder.name),
-            ("vae", runtime.models.vae.name),
-        ):
-            def release_role(rt=runtime, name=role):
-                with self._lock:
-                    rt.park_component(name)
-                    self.residency.forget_owner(BACKEND_ID, (name,))
-
-            self.residency.register(
-                ComponentKey(BACKEND_ID, role, label, dtype_name),
-                release_role,
-                lambda rt=runtime, name=role: rt.component_bytes(name),
-            )
-        return runtime
+    def __init__(self, components: ComponentCache = COMPONENTS):
+        self.components = components
+        self.runtimes = RuntimeCache(lambda models: QwenImageRuntime(models, components))
 
     def validate_assets(self, model_root: str, bundle) -> None:
         missing = bundle.missing(model_root)
@@ -799,25 +759,14 @@ class QwenImageBackend:
 
         environment = RuntimeEnvironment.from_config(cfg)
         resolved = plan or resolve_execution_plan(cfg)
-        models = model_config(environment, resolved)
-        with self._lock:
-            runtime = self._runtimes.get(models)
-            if runtime is None:
-                for previous in self._runtimes.values():
-                    previous.park()
-                self._runtimes.clear()
-                self.residency.forget_owner(BACKEND_ID)
-                gc.collect()
-                runtime = QwenImageRuntime(models)
-                self._runtimes[models] = runtime
-            return self._register_runtime(runtime)
+        return self.runtimes.get(model_config(environment, resolved))
 
     def conditioning_runtime(self, cfg: Any) -> QwenImageRuntime:
         return self.runtime(cfg)
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> QwenImageRuntime:
         models = model_config(RuntimeEnvironment.from_config(cfg), plan)
-        return QwenImageRuntime(models)
+        return QwenImageRuntime(models, self.components)
 
     def prepare_render(
         self,
@@ -925,9 +874,6 @@ class QwenImageBackend:
         )
 
     def release(self) -> None:
-        with self._lock:
-            for runtime in self._runtimes.values():
-                runtime.release()
-            self._runtimes.clear()
-            self.residency.forget_owner(BACKEND_ID)
+        self.runtimes.clear()
+        self.components.drop(BACKEND_ID)
         gc.collect()

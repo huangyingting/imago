@@ -6,7 +6,6 @@ import gc
 import logging
 import math
 import re
-import threading
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -21,7 +20,8 @@ from ...loaders import normalize_model_root
 from ...models.vae import decode_tiled, decode_within_memory, diffusers_tiling_suspended
 from ...sampling import seeded_noise
 from ...memory_admission import GIB, batch_activation_bytes, weights_reservation
-from ...residency import HOST_TIER, RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
+from ...components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
+from ...residency import MemoryReservation
 from ..base import RedrawRequest, RenderRequest, StageTimer
 from ..configuration import RuntimeEnvironment, model_dtype
 from ..moss_image_contract import (
@@ -37,7 +37,6 @@ from ..moss_image_contract import (
 _DECODE_BYTES_PER_PIXEL = 4352
 
 logger = logging.getLogger(__name__)
-COMPONENT_ROLES = ("dit", "text_encoder", "vae")
 
 if TYPE_CHECKING:
     from ...planning import ExecutionPlan
@@ -463,82 +462,98 @@ def _item_sigma(sigma: Tensor, index: int) -> Tensor:
     return sigma[index : index + 1] if sigma.ndim and sigma.shape[0] > 1 else sigma
 
 
-class MossRuntime:
-    def __init__(self, models: MossModels):
+class MossRuntime(ComponentRuntime):
+    def __init__(
+        self, models: MossModels, components: ComponentCache = COMPONENTS,
+        owner: str = DESCRIPTOR.backend_id,
+    ):
+        super().__init__(components)
         self.models = models
-        self._dit = self._text_encoder = self._tokenizer = self._vae = None
+        dtype = str(models.dtype)
+        adapters = tuple(path for path, _strength, _managed in models.adapters)
+        self.components = {
+            "dit": Component(owner, "dit", (models.dit, *adapters), (
+                dtype, models.adapters, models.dmd, models.int8_backend,
+                models.fp8_backend, models.acceleration_mode,
+            ), models.device, immutable=True),
+            "text_encoder": Component(
+                owner, "text_encoder", (models.text_encoder, models.tokenizer), (dtype,), models.device,
+                immutable=True,
+            ),
+            "vae": Component(owner, "vae", (models.vae,), (), models.device, immutable=True),
+        }
         self._prompt_cache: OrderedDict[str, Tensor] = OrderedDict()
 
     @property
     def dit(self):
-        self._unpark("dit")
-        if self._dit is None:
-            from ...models.moss_image import MOSSImageTransformer
-            from ...lora import load_lora_file
+        return self.component("dit", self._load_dit)
 
-            with performance.PERFORMANCE.measure("model_load", "moss_image:dit", model=self.models.dit.name):
-                if self.models.dit.is_file():
-                    from .checkpoint import load_checkpoint
+    def _load_dit(self):
+        from ...models.moss_image import MOSSImageTransformer
+        from ...lora import load_lora_file
 
-                    model = load_checkpoint(
-                        self.models.dit, dtype=self.models.dtype, device=self.models.device,
-                        int8_backend=self.models.int8_backend,
-                        fp8_backend=self.models.fp8_backend,
-                    )
-                else:
-                    model = MOSSImageTransformer.from_pretrained(
-                        self.models.dit, torch_dtype=self.models.dtype, local_files_only=True,
-                    ).eval().requires_grad_(False).to(self.models.device)
-            loaded_adapters = []
-            uses_split_qkv = False
-            for path, strength, managed in self.models.adapters:
-                with performance.PERFORMANCE.measure("model_load", "moss_image:adapter", model=path.name):
-                    w = load_lora_file(str(path))
-                    default_alpha = _read_lora_default_alpha(path)
-                if any(
-                    (_normalize_moss_adapter_key(k) or ("", ""))[0].rsplit(".", 1)[-1] in {"q", "k", "v"}
-                    for k in w
-                ):
-                    uses_split_qkv = True
-                loaded_adapters.append((path, w, strength, managed, default_alpha))
-            if (
-                self.models.acceleration_mode == "turbo"
-                and not (
-                    getattr(model, "_uses_int8", False)
-                    or getattr(model, "_uses_native_fp8", False)
-                    or getattr(model, "_uses_marlin", False)
+        with performance.PERFORMANCE.measure("model_load", "moss_image:dit", model=self.models.dit.name):
+            if self.models.dit.is_file():
+                from .checkpoint import load_checkpoint
+
+                model = load_checkpoint(
+                    self.models.dit, dtype=self.models.dtype, device=self.models.device,
+                    int8_backend=self.models.int8_backend,
+                    fp8_backend=self.models.fp8_backend,
                 )
-                and hasattr(model, "layers")
+            else:
+                model = MOSSImageTransformer.from_pretrained(
+                    self.models.dit, torch_dtype=self.models.dtype, local_files_only=True,
+                ).eval().requires_grad_(False).to(self.models.device)
+        loaded_adapters = []
+        uses_split_qkv = False
+        for path, strength, managed in self.models.adapters:
+            with performance.PERFORMANCE.measure("model_load", "moss_image:adapter", model=path.name):
+                w = load_lora_file(str(path))
+                default_alpha = _read_lora_default_alpha(path)
+            if any(
+                (_normalize_moss_adapter_key(k) or ("", ""))[0].rsplit(".", 1)[-1] in {"q", "k", "v"}
+                for k in w
             ):
-                from ...int8 import device_supports_int8, quantize_blocks_to_int8_convrot
+                uses_split_qkv = True
+            loaded_adapters.append((path, w, strength, managed, default_alpha))
+        if (
+            self.models.acceleration_mode == "turbo"
+            and not (
+                getattr(model, "_uses_int8", False)
+                or getattr(model, "_uses_native_fp8", False)
+                or getattr(model, "_uses_marlin", False)
+            )
+            and hasattr(model, "layers")
+        ):
+            from ...int8 import device_supports_int8, quantize_blocks_to_int8_convrot
 
-                if device_supports_int8(self.models.device, self.models.dtype):
-                    converted = quantize_blocks_to_int8_convrot(model.layers)
-                    if converted > 0:
-                        model._uses_int8 = True
-                        torch.cuda.empty_cache()
-                        logger.info(
-                            "MOSS: quantized %d transformer linears to ConvRot INT8 (turbo)",
-                            converted,
-                        )
-            accel.tune_backends()
-            if not uses_split_qkv and hasattr(model, "optimize_for_inference"):
-                model.optimize_for_inference(
-                    int8_turbo=self.models.acceleration_mode == "turbo",
-                )
-            for path, w, strength, managed, default_alpha in loaded_adapters:
-                count = apply_adapter(
-                    model, w, strength, complete=managed, default_alpha=default_alpha,
-                )
-                logger.info("MOSS: attached %d unmerged FP32 projections from %s", count, path)
-            if uses_split_qkv and hasattr(model, "optimize_for_inference"):
-                model.optimize_for_inference(
-                    int8_turbo=self.models.acceleration_mode == "turbo",
-                )
-            if torch.device(self.models.device).type == "cuda" and hasattr(model, "layers"):
-                accel.compile_repeated_blocks(model.layers)
-            self._dit = model
-        return self._dit
+            if device_supports_int8(self.models.device, self.models.dtype):
+                converted = quantize_blocks_to_int8_convrot(model.layers)
+                if converted > 0:
+                    model._uses_int8 = True
+                    torch.cuda.empty_cache()
+                    logger.info(
+                        "MOSS: quantized %d transformer linears to ConvRot INT8 (turbo)",
+                        converted,
+                    )
+        accel.tune_backends()
+        if not uses_split_qkv and hasattr(model, "optimize_for_inference"):
+            model.optimize_for_inference(
+                int8_turbo=self.models.acceleration_mode == "turbo",
+            )
+        for path, w, strength, managed, default_alpha in loaded_adapters:
+            count = apply_adapter(
+                model, w, strength, complete=managed, default_alpha=default_alpha,
+            )
+            logger.info("MOSS: attached %d unmerged FP32 projections from %s", count, path)
+        if uses_split_qkv and hasattr(model, "optimize_for_inference"):
+            model.optimize_for_inference(
+                int8_turbo=self.models.acceleration_mode == "turbo",
+            )
+        if torch.device(self.models.device).type == "cuda" and hasattr(model, "layers"):
+            accel.compile_repeated_blocks(model.layers)
+        return model
 
     @torch.inference_mode()
     def encode(self, prompt: str) -> Tensor:
@@ -546,39 +561,18 @@ class MossRuntime:
         if cached is not None:
             self._prompt_cache.move_to_end(prompt)
             return cached
-        self._unpark("text_encoder")
-        if self._text_encoder is None:
-            from transformers import AutoModel, AutoTokenizer
-
-            with performance.PERFORMANCE.measure("model_load", "moss_image:text_encoder", model=self.models.text_encoder.name):
-                self._tokenizer = AutoTokenizer.from_pretrained(
-                    self.models.tokenizer, local_files_only=True, trust_remote_code=False,
-                )
-                if self.models.text_encoder.is_file():
-                    config_dir = self.models.text_encoder.parent / BF16_TEXT_ENCODER
-                    self._text_encoder = _load_int8_qwen35_text_encoder(
-                        self.models.text_encoder,
-                        config_dir,
-                        self.models.device,
-                        self.models.dtype,
-                    )
-                    logger.info("MOSS: loaded INT8 ConvRot Qwen3.5-9B text encoder (%s)", self.models.text_encoder.name)
-                else:
-                    self._text_encoder = AutoModel.from_pretrained(
-                        self.models.text_encoder, dtype=self.models.dtype,
-                        local_files_only=True, trust_remote_code=False,
-                    ).eval().requires_grad_(False).to(self.models.device)
-        formatted = self._tokenizer.apply_chat_template(
+        text_encoder, tokenizer = self.component("text_encoder", self._load_text_encoder, on_evict=self._forget_prompts)
+        formatted = tokenizer.apply_chat_template(
             [{"role": "user", "content": prompt}], tokenize=False,
             add_generation_prompt=True, enable_thinking=True,
         )
-        inputs = self._tokenizer(formatted, return_tensors="pt")
+        inputs = tokenizer(formatted, return_tensors="pt")
         if inputs.input_ids.shape[1] > 4096:
             raise ValueError("MOSS prompt exceeds 4096 tokens including the chat template")
         runner = (
-            self._text_encoder.language_model
-            if getattr(self._text_encoder, "visual", True) is None and hasattr(self._text_encoder, "language_model")
-            else self._text_encoder
+            text_encoder.language_model
+            if getattr(text_encoder, "visual", True) is None and hasattr(text_encoder, "language_model")
+            else text_encoder
         )
         hidden = runner(
             **inputs.to(self.models.device), use_cache=False, return_dict=True,
@@ -587,6 +581,33 @@ class MossRuntime:
         if len(self._prompt_cache) > 16:
             self._prompt_cache.popitem(last=False)
         return hidden
+
+    def _load_text_encoder(self) -> tuple[Any, Any]:
+        """The Qwen3.5 encoder and its tokenizer, one component."""
+        from transformers import AutoModel, AutoTokenizer
+
+        with performance.PERFORMANCE.measure("model_load", "moss_image:text_encoder", model=self.models.text_encoder.name):
+            tokenizer = AutoTokenizer.from_pretrained(
+                self.models.tokenizer, local_files_only=True, trust_remote_code=False,
+            )
+            if self.models.text_encoder.is_file():
+                config_dir = self.models.text_encoder.parent / BF16_TEXT_ENCODER
+                text_encoder = _load_int8_qwen35_text_encoder(
+                    self.models.text_encoder,
+                    config_dir,
+                    self.models.device,
+                    self.models.dtype,
+                )
+                logger.info("MOSS: loaded INT8 ConvRot Qwen3.5-9B text encoder (%s)", self.models.text_encoder.name)
+            else:
+                text_encoder = AutoModel.from_pretrained(
+                    self.models.text_encoder, dtype=self.models.dtype,
+                    local_files_only=True, trust_remote_code=False,
+                ).eval().requires_grad_(False).to(self.models.device)
+        return text_encoder, tokenizer
+
+    def _forget_prompts(self) -> None:
+        self._prompt_cache.clear()
 
     @torch.inference_mode()
     def sample(self, positive: Tensor, negative: Tensor | None, **kwargs) -> Tensor:
@@ -700,18 +721,18 @@ class MossRuntime:
         return self.encode(prompt)
 
     def _ensure_vae(self) -> Any:
-        self._unpark("vae")
-        if self._vae is None:
-            with performance.PERFORMANCE.measure("model_load", "moss_image:vae", model=self.models.vae.name):
-                vae = load_flux2_vae(self.models.vae, self.models.device)
-                vae.enable_tiling()
-                if torch.device(self.models.device).type == "cuda":
-                    accel.tune_backends()
-                    vae = accel.channels_last(vae)
-                    if hasattr(vae, "decoder"):
-                        vae.decoder = accel.compile_module(vae.decoder)
-                self._vae = vae
-        return self._vae
+        return self.component("vae", self._load_vae)
+
+    def _load_vae(self) -> Any:
+        with performance.PERFORMANCE.measure("model_load", "moss_image:vae", model=self.models.vae.name):
+            vae = load_flux2_vae(self.models.vae, self.models.device)
+            vae.enable_tiling()
+            if torch.device(self.models.device).type == "cuda":
+                accel.tune_backends()
+                vae = accel.channels_last(vae)
+                if hasattr(vae, "decoder"):
+                    vae.decoder = accel.compile_module(vae.decoder)
+        return vae
 
     @torch.inference_mode()
     def encode_image(self, image: Tensor) -> Tensor:
@@ -929,42 +950,14 @@ class MossRuntime:
                 tile_idx += 1
         return (acc / wsum.clamp_min(1e-6)).clamp(0.0, 1.0)
 
-    def component_bytes(self, role: str) -> int:
-        return tensor_bytes(getattr(self, f"_{role}"))
-
     def release(self) -> None:
-        self._dit = self._text_encoder = self._tokenizer = self._vae = None
+        """Drop this runtime's caches; its components stay shared until evicted."""
         self._prompt_cache.clear()
 
-    def release_component(self, role: str) -> None:
-        if role not in COMPONENT_ROLES:
-            raise ValueError(f"unknown MOSS model component: {role}")
-        setattr(self, f"_{role}", None)
-        if role == "text_encoder":
-            self._tokenizer = None
-            self._prompt_cache.clear()
-
-    def park_component(self, role: str) -> None:
-        """Release ``role`` from the GPU, keeping it in host memory if it fits."""
-        module = getattr(self, f"_{role}")
-        if module is not None:
-            payload = (module, self._tokenizer) if role == "text_encoder" else module
-            HOST_TIER.park((DESCRIPTOR.backend_id, role, self.models), payload, (module,))
-        self.release_component(role)
-
-    def park(self) -> None:
-        for role in COMPONENT_ROLES:
-            self.park_component(role)
-        self.release()
-
-    def _unpark(self, role: str) -> None:
-        if getattr(self, f"_{role}") is not None:
-            return
-        payload = HOST_TIER.take((DESCRIPTOR.backend_id, role, self.models), self.models.device)
-        if payload is not None and role == "text_encoder":
-            self._text_encoder, self._tokenizer = payload
-        elif payload is not None:
-            setattr(self, f"_{role}", payload)
+    def inherit(self, previous: MossRuntime) -> None:
+        """Keep encoded prompts across a runtime change that keeps the encoder."""
+        if previous.components["text_encoder"] == self.components["text_encoder"]:
+            self._prompt_cache = previous._prompt_cache.copy()
 
 
 @dataclass
@@ -1012,10 +1005,12 @@ class MossRenderSession:
 class MossBackend:
     descriptor = DESCRIPTOR
 
-    def __init__(self, residency=RESIDENCY, runtime_factory=MossRuntime):
-        self.residency, self.runtime_factory = residency, runtime_factory
-        self._runtime = self._models = None
-        self._lock = threading.RLock()
+    def __init__(self, components: ComponentCache = COMPONENTS, runtime_factory=MossRuntime):
+        self.components, self.runtime_factory = components, runtime_factory
+        self.runtimes = RuntimeCache(self._new_runtime)
+
+    def _new_runtime(self, models: MossModels) -> MossRuntime:
+        return self.runtime_factory(models, self.components, self.descriptor.backend_id)
 
     @staticmethod
     def validate_assets(model_root, bundle):
@@ -1164,107 +1159,13 @@ class MossBackend:
             from ...planning import resolve_execution_plan
 
             plan = resolve_execution_plan(cfg)
-        models = model_config(_environment(cfg), plan)
-        with self._lock:
-            if self._runtime is None or self._models != models:
-                prev_rt, prev_models = self._runtime, self._models
-                def _identities_match(a: MossModels, b: MossModels, prefixes: tuple[Path, ...]) -> bool:
-                    def _filter(ident: tuple[tuple[str, int, int, int, int], ...]) -> tuple:
-                        roots = tuple(str(p) for p in prefixes)
-                        return tuple(
-                            entry for entry in ident
-                            if any(entry[0] == r or entry[0].startswith(r + "/") for r in roots)
-                        )
-                    return _filter(a.asset_identity) == _filter(b.asset_identity)
-
-                reused_te = (
-                    prev_rt is not None
-                    and prev_models is not None
-                    and prev_models.text_encoder == models.text_encoder
-                    and prev_models.tokenizer == models.tokenizer
-                    and prev_models.device == models.device
-                    and prev_models.dtype == models.dtype
-                    and prev_rt._text_encoder is not None
-                    and _identities_match(prev_models, models, (models.text_encoder, models.tokenizer))
-                )
-                reused_vae = (
-                    prev_rt is not None
-                    and prev_models is not None
-                    and prev_models.vae == models.vae
-                    and prev_models.device == models.device
-                    and prev_rt._vae is not None
-                    and _identities_match(prev_models, models, (models.vae,))
-                )
-                reused_dit = (
-                    prev_rt is not None
-                    and prev_models is not None
-                    and prev_models.dit == models.dit
-                    and prev_models.adapters == models.adapters
-                    and prev_models.device == models.device
-                    and prev_models.dtype == models.dtype
-                    and prev_models.int8_backend == models.int8_backend
-                    and prev_models.fp8_backend == models.fp8_backend
-                    and prev_models.acceleration_mode == models.acceleration_mode
-                    and prev_rt._dit is not None
-                    and _identities_match(
-                        prev_models,
-                        models,
-                        (models.dit, *(p for p, _s, _m in models.adapters)),
-                    )
-                )
-                saved_te = (prev_rt._text_encoder, prev_rt._tokenizer) if reused_te else (None, None)
-                saved_prompt_cache = (
-                    prev_rt._prompt_cache.copy()
-                    if reused_te and hasattr(prev_rt, "_prompt_cache")
-                    else None
-                )
-                saved_vae = prev_rt._vae if reused_vae else None
-                saved_dit = prev_rt._dit if reused_dit else None
-                if prev_rt is not None:
-                    if reused_te:
-                        prev_rt._text_encoder = prev_rt._tokenizer = None
-                    if reused_vae:
-                        prev_rt._vae = None
-                    if reused_dit:
-                        prev_rt._dit = None
-                    prev_rt.park()
-                self.residency.forget_owner(self.descriptor.backend_id)
-                gc.collect()
-                if torch.cuda.is_available() and not (reused_te and reused_vae and reused_dit):
-                    torch.cuda.empty_cache()
-                new_rt = self.runtime_factory(models)
-                new_rt._text_encoder, new_rt._tokenizer = saved_te
-                if saved_prompt_cache is not None and hasattr(new_rt, "_prompt_cache"):
-                    new_rt._prompt_cache = saved_prompt_cache
-                new_rt._vae = saved_vae
-                new_rt._dit = saved_dit
-                self._runtime = new_rt
-                self._models = models
-            runtime = self._runtime
-            for role in ("dit", "text_encoder", "vae"):
-                path = getattr(models, role)
-
-                def release(role=role):
-                    with self._lock:
-                        if self._runtime is runtime:
-                            runtime.park_component(role)
-                            self.residency.forget_owner(self.descriptor.backend_id, (role,))
-
-                self.residency.register(
-                    ComponentKey(
-                        self.descriptor.backend_id, role, path.name,
-                        "float32" if role == "vae" else str(models.dtype).removeprefix("torch."),
-                    ),
-                    release,
-                    lambda role=role: runtime.component_bytes(role) if self._runtime is runtime else 0,
-                )
-            return runtime
+        return self.runtimes.get(model_config(_environment(cfg), plan))
 
     def conditioning_runtime(self, cfg):
         return self.runtime(cfg)
 
     def isolated_runtime(self, cfg, plan):
-        return self.runtime_factory(model_config(_environment(cfg), plan))
+        return self._new_runtime(model_config(_environment(cfg), plan))
 
     def prepare_render(self, runtime, request: RenderRequest, *, stage: StageTimer, say) -> MossRenderSession:
         denoise = request.plan.render.denoise
@@ -1316,11 +1217,8 @@ class MossBackend:
         )
 
     def release(self):
-        with self._lock:
-            if self._runtime is not None:
-                self._runtime.release()
-            self._runtime = self._models = None
-            self.residency.forget_owner(self.descriptor.backend_id)
+        self.runtimes.clear()
+        self.components.drop(self.descriptor.backend_id)
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()

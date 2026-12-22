@@ -312,10 +312,12 @@ def test_qwen_decode_goes_straight_to_tiled_when_free_memory_is_short(monkeypatc
     decoded in 1024 px tiles without a doomed one-pass attempt."""
     from types import SimpleNamespace
 
-    from imago.backends.qwen_image import QwenImageRuntime
+    from imago.backends.qwen_image import QwenImageModels, QwenImageRuntime
 
-    runtime = QwenImageRuntime(SimpleNamespace(device="cuda", dtype=torch.float32))
-    runtime._vae = vae = _RecordingVAE()
+    runtime = QwenImageRuntime(QwenImageModels(
+        dit=Path("dit"), text_encoder=Path("te"), vae=Path("vae"), device="cuda", dtype=torch.float32,
+    ))
+    runtime.install("vae", vae := _RecordingVAE())
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _device: (free_gib * 1024**3, 96 * 1024**3))
     monkeypatch.setattr(torch.cuda, "memory_reserved", lambda _device: 0)

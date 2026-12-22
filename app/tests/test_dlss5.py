@@ -662,4 +662,4 @@ def test_real_weights_cuda_full_graph(controls):
     assert torch.equal(output[..., 3], image[..., 3])
     assert torch.equal(output, repeated)
     assert not torch.equal(output[..., :3], image[..., :3])
-    dlss5._load_model.cache_clear()
+    dlss5.release_model()
