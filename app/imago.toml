@@ -33,17 +33,16 @@
 
 # --- Pipeline profile ---
 # Profiles own pixel-affecting generation and enhancement settings.
-# Identity Edit is an independent layer and requires edit-subject-image when enabled.
+# Reference-mode applies one of the model's reference modes to every render and
+# requires the reference images it declares.
 # Use [pipeline-overrides] at the end of this file for intentional deviations.
 #
-# Configuration schema version; must be 3
-config-schema = 3
+# Configuration schema version; must be 4
+config-schema = 4
 # Versioned packaged profile controlling pixel-affecting settings
 pipeline-profile = "balanced"
 # Pinned packaged profile revision
 profile-revision = 1
-# Enable the Identity Edit layer; requires edit-subject-image
-identity-edit = false
 
 # --- Input mode ---
 # Only the block selected by prompt-mode is validated and used.
@@ -136,22 +135,20 @@ batch-size = 1
 # Integer seed or 'random' (chosen once at startup)
 seed = "random"
 
-# --- Identity edit ---
-# Edit mode is opt-in and automatically adds the configured identity-edit adapter.
-# The subject image enters both Qwen3-VL for semantic grounding and the DiT as clean
-# RoPE-frame reference tokens.
-# Add edit-scene-image for two-reference placement; runtime ordering is scene first,
-# subject last.
+# --- Reference images ---
+# reference-mode selects one of the model's declared modes; each reference entry is
+# ROLE=PATH for a role that mode takes.
+# A mode fixes the sampling, adapters and LoRAs it declares; Krea 2's identity mode
+# adds its bundled identity adapter.
+# Roles enter conditioning in the order the mode declares them, independent of the
+# order they are listed.
 #
-# IDENTITY EDIT ONLY: subject image used for both clean VAE reference tokens and
-# Qwen3-VL grounding; omitted disables edit mode
-# edit-subject-image = "/data/imago/subject.jpg"
-# IDENTITY EDIT ONLY: optional scene image placed before the required subject
-# reference
-# edit-scene-image = "/data/imago/scene.jpg"
-# IDENTITY EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity
-# boost
-# edit-subject-boost-mask = "/data/imago/subject-boost-mask.png"
+# One of the model's reference modes (for example a Krea 2 identity edit) applied to
+# every service render; omitted renders from text alone
+# reference-mode = "identity"
+# ROLE=PATH images for reference-mode, by the roles the mode declares (for example
+# subject=..., scene=...)
+# reference = ["subject=/data/imago/subject.jpg", "scene=/data/imago/scene.jpg"]
 
 # --- Models ---
 # Model-root must be absolute; individual checkpoint values may be absolute or

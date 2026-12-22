@@ -17,6 +17,7 @@ import pytest
 import imago.cli as cli
 from imago import config as config_module
 from imago.cli import config_from_args, main, parse_args
+from imago.planning import resolve_execution_plan
 from imago.profiles import PROFILE_MANAGED_KEYS
 from imago.recipes import RecipeStore
 
@@ -25,12 +26,11 @@ _PROFILE_METADATA = {
     "config-schema",
     "pipeline-profile",
     "profile-revision",
-    "identity-edit",
 }
 
 
 def _write_config(file: Path, text: str) -> None:
-    """Write concise test input as a complete schema-3 configuration."""
+    """Write concise test input as a complete configuration."""
     raw = tomllib.loads(text)
     keys = set(raw)
     if keys & _PROFILE_METADATA:
@@ -47,18 +47,10 @@ def _write_config(file: Path, text: str) -> None:
         for key, value in raw.items()
         if key not in overrides
     }
-    identity_edit = bool(
-        keys
-        & {
-            "edit-subject-image",
-            "edit-scene-image",
-        }
-    )
     values = {
-        "config-schema": 3,
+        "config-schema": 4,
         "pipeline-profile": "balanced",
         "profile-revision": 1,
-        "identity-edit": identity_edit,
         **operational,
     }
     Path.write_text(
@@ -88,10 +80,9 @@ def test_toml_config_supplies_service_options(tmp_path):
 def test_dlss_toml_overrides(tmp_path):
     file = tmp_path / "dlss.toml"
     file.write_text(
-        'config-schema = 3\n'
+        'config-schema = 4\n'
         'pipeline-profile = "fast"\n'
         'profile-revision = 1\n'
-        'identity-edit = false\n'
         '[pipeline-overrides]\n'
         'run-dlss5 = true\n'
         'run-model-upscale = true\n'
@@ -249,7 +240,7 @@ def test_config_rejects_implicit_schema_v1(tmp_path):
 
     with pytest.raises(
         SystemExit,
-        match="schema-3 configuration requires",
+        match="schema-4 configuration requires",
     ):
         parse_args(["--config", str(file)])
 
@@ -273,10 +264,10 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
 
     with file.open("rb") as fh:
         generated = tomllib.load(fh)
-    assert generated["config-schema"] == 3
+    assert generated["config-schema"] == 4
     assert generated["pipeline-profile"] == "balanced"
     assert generated["profile-revision"] == 1
-    assert generated["identity-edit"] is False
+    assert "reference-mode" not in generated
     assert generated["default-recipe-id"] == "default"
     assert generated["batch-size"] == 1
     for managed in (
@@ -339,10 +330,10 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert "idle-output-dir" not in generated
 
     args = parse_args(["--config", str(file)])
-    assert args.config_schema == 3
+    assert args.config_schema == 4
     assert args.pipeline_profile == "balanced"
     assert args.profile_revision == 1
-    assert args.identity_edit is False
+    assert args.reference_mode is None
     assert args.batch_size == 1
     assert args.steps == 8
     assert args.sampler_name == "er_sde"
@@ -356,7 +347,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert args.probe_output_dir == "media/evaluations"
     assert args.service_mode is False
     cfg = config_from_args(args)
-    assert cfg.config_schema == 3
+    assert cfg.config_schema == 4
     assert cfg.pipeline_profile == "balanced"
     assert cfg.profile_revision == 1
     assert 0 <= cfg.seed <= cli.MAX_SEED
@@ -368,10 +359,9 @@ def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 3\n"
+        "config-schema = 4\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
-        "identity-edit = false\n"
         'media-dir = "custom-media"\n\n'
         "[pipeline-overrides]\n"
         "steps = 6\n"
@@ -391,10 +381,9 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 3\n"
+        "config-schema = 4\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
-        "identity-edit = false\n"
         "steps = 6\n"
     )
 
@@ -405,16 +394,15 @@ def test_profile_rejects_managed_setting_at_top_level(tmp_path):
 @pytest.mark.parametrize(
     "metadata",
     [
-        "config-schema = 3\n",
+        "config-schema = 4\n",
         "profile-revision = 1\n",
-        "identity-edit = false\n",
     ],
 )
 def test_profile_metadata_requires_complete_schema_3_header(tmp_path, metadata):
     file = tmp_path / "imago.toml"
     _write_config(file, metadata)
 
-    with pytest.raises(SystemExit, match="schema-3 configuration requires"):
+    with pytest.raises(SystemExit, match="schema-4 configuration requires"):
         parse_args(["--config", str(file)])
 
 
@@ -422,10 +410,9 @@ def test_profile_metadata_rejects_underscore_spellings(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config_schema = 3\n"
+        "config_schema = 4\n"
         'pipeline_profile = "balanced"\n'
         "profile_revision = 1\n"
-        "identity_edit = false\n"
     )
 
     with pytest.raises(SystemExit, match="unknown option 'config_schema'"):
@@ -454,7 +441,7 @@ def test_apply_profile_replaces_pipeline_overrides_and_preserves_operations(
     ]) == 0
 
     applied = tomllib.loads(file.read_text())
-    assert applied["config-schema"] == 3
+    assert applied["config-schema"] == 4
     assert applied["pipeline-profile"] == "balanced"
     assert applied["profile-revision"] == 1
     assert applied["media-dir"] == "kept-media"
@@ -471,10 +458,9 @@ def test_apply_profile_replaces_unresolvable_profile_metadata(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 3\n"
+        "config-schema = 4\n"
         'pipeline-profile = "removed-profile"\n'
         "profile-revision = 1\n"
-        "identity-edit = false\n"
         'media-dir = "kept-media"\n',
     )
 
@@ -496,7 +482,7 @@ def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
 
     with pytest.raises(
         SystemExit,
-        match="schema-3 configuration requires",
+        match="schema-4 configuration requires",
     ):
         main([
             "--config",
@@ -506,30 +492,34 @@ def test_apply_profile_rejects_implicit_schema_v1(tmp_path):
         ])
 
 
-def test_apply_profile_can_enable_identity_edit_with_reference(tmp_path):
+IDENTITY_SERVICE = (
+    'reference-mode = "identity"\n'
+    'reference = ["subject={subject}"]\n'
+    'media-dir = "media"\n'
+    "[pipeline-overrides]\n"
+    "megapixels = 1.5\n"
+)
+
+
+def test_profile_application_keeps_the_reference_mode(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "imago.toml"
-    _write_config(file, 'media-dir = "media"\n')
+    _write_config(file, IDENTITY_SERVICE.format(subject=reference))
 
     assert main([
-        "--config",
-        str(file),
-        "--apply-profile",
-        "balanced",
-        "--identity-reference",
-        str(reference),
+        "--config", str(file), "--apply-profile", "balanced", "--keep-pipeline-overrides",
     ]) == 0
 
-    args = parse_args(["--config", str(file)])
-    cfg = config_from_args(args)
-    assert args.pipeline_profile == "balanced"
-    assert args.identity_edit is True
-    assert cfg.edit_subject_image == str(reference)
-    assert cfg.sampler_name == "er_sde"
-    identity_cfg = cfg.with_identity_references(reference)
-    assert identity_cfg.sampler_name == "euler"
-    assert identity_cfg.loras == []
+    stored = tomllib.loads(file.read_text())
+    assert stored["reference-mode"] == "identity"
+    assert stored["reference"] == [f"subject={reference}"]
+    cfg = config_from_args(parse_args(["--config", str(file)]))
+    assert cfg.pipeline_profile == "balanced"
+    assert cfg.references == (("subject", str(reference), ""),)
+    # The identity mode fixes its sampling and LoRAs; profile tunables stay.
+    assert cfg.sampler_name == "euler"
+    assert cfg.loras == []
     assert cfg.edit_grounding_px == 512
 
 
@@ -558,11 +548,6 @@ def test_service_profiles_are_canonical_and_composed(capsys):
             "strength": 0.5,
         }
     ]
-    assert shown["identity_edit_layer"]["edit-lora"] == (
-        "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors"
-    )
-    assert shown["identity_edit_layer"]["edit-subject-boost"] == 1.0
-    assert shown["identity_edit_layer"]["edit-scene-boost"] == 1.0
 
     assert main(["--show-profile", "visual-relay"]) == 0
     relay = json.loads(capsys.readouterr().out)
@@ -592,157 +577,66 @@ def test_service_profiles_are_canonical_and_composed(capsys):
     assert maximum["settings"]["blend-factor"] == 0.4
     assert maximum["settings"]["blend-refiner-model"] == ""
 
-def test_identity_edit_is_an_overlay_on_composable_service_bundle(tmp_path):
+def test_a_service_reference_mode_layers_on_the_profile(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "imago.toml"
-    _write_config(
-        file,
-        "config-schema = 3\n"
-        'pipeline-profile = "balanced"\n'
-        "profile-revision = 1\n"
-        "identity-edit = true\n"
-        f'edit-subject-image = "{reference}"\n'
-    )
+    _write_config(file, IDENTITY_SERVICE.format(subject=reference))
 
     cfg = config_from_args(parse_args(["--config", str(file)]))
 
     assert cfg.pipeline_profile == "balanced"
     assert cfg.enhancement_preset == "seedvr2-blend"
-    assert cfg.edit_subject_image == str(reference)
-    assert cfg.sampler_name == "er_sde"
-    assert cfg.with_identity_references(reference).sampler_name == "euler"
+    assert cfg.reference_mode == "identity"
+    assert cfg.sampler_name == "euler"
     assert cfg.run_seedvr2 is True
     assert cfg.run_blend is True
 
 
-def test_enable_identity_edit_requires_reference(tmp_path):
+def test_a_reference_mode_requires_the_roles_it_declares(tmp_path):
     file = tmp_path / "imago.toml"
-    _write_config(file, 'media-dir = "media"\n')
+    _write_config(file, 'reference-mode = "identity"\nmedia-dir = "media"\n[pipeline-overrides]\nmegapixels = 1.5\n')
 
-    with pytest.raises(SystemExit, match="requires edit-subject-image"):
-        main([
-            "--config",
-            str(file),
-            "--apply-profile",
-            "balanced",
-            "--enable-identity-edit",
-        ])
+    with pytest.raises(SystemExit, match="exactly 1 'subject'"):
+        config_from_args(parse_args(["--config", str(file)]))
 
 
-def test_enable_identity_edit_keeps_role_based_references(tmp_path):
+def test_references_condition_in_the_order_the_mode_declares(tmp_path):
     scene = tmp_path / "scene.jpg"
     subject = tmp_path / "subject.jpg"
-    scene.write_bytes(b"scene")
-    subject.write_bytes(b"subject")
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        f'edit-scene-image = "{scene}"\n'
-        f'edit-subject-image = "{subject}"\n'
+        'reference-mode = "identity"\n'
+        f'reference = ["subject={subject}", "scene={scene}"]\n'
         'media-dir = "media"\n'
+        "[pipeline-overrides]\nmegapixels = 1.5\n",
     )
 
-    assert main([
-        "--config",
-        str(file),
-        "--apply-profile",
-        "balanced",
-        "--enable-identity-edit",
-    ]) == 0
+    cfg = config_from_args(parse_args(["--config", str(file)]))
 
-    stored = tomllib.loads(file.read_text())
-    assert stored["pipeline-profile"] == "balanced"
-    assert stored["identity-edit"] is True
-    assert stored["edit-subject-image"] == str(subject)
-    assert stored["edit-scene-image"] == str(scene)
-    assert config_from_args(
-        parse_args(["--config", str(file)])
-    ).edit_subject_image == str(subject)
+    assert cfg.reference_paths("subject") == (str(subject),)
+    assert cfg.reference_paths("scene") == (str(scene),)
+    assert resolve_execution_plan(cfg).render.conditioning.reference_roles == ("scene", "subject")
 
 
-def test_disabling_identity_edit_keeps_profile_and_reference(tmp_path):
+def test_tiled_redraw_profile_rejects_the_identity_mode(tmp_path):
     reference = tmp_path / "reference.jpg"
     reference.write_bytes(b"reference")
     file = tmp_path / "imago.toml"
-    _write_config(
-        file,
-        "config-schema = 3\n"
-        'pipeline-profile = "balanced"\n'
-        "profile-revision = 1\n"
-        "identity-edit = true\n"
-        f'edit-subject-image = "{reference}"\n'
-    )
+    _write_config(file, IDENTITY_SERVICE.format(subject=reference))
 
-    assert main([
-        "--config",
-        str(file),
-        "--disable-identity-edit",
-    ]) == 0
-
-    stored = tomllib.loads(file.read_text())
-    assert stored["pipeline-profile"] == "balanced"
-    assert stored["identity-edit"] is False
-    assert stored["edit-subject-image"] == str(reference)
-    assert (
-        config_from_args(
-            parse_args(["--config", str(file)])
-        ).edit_subject_image
-        is None
-    )
-
-
-def test_applying_base_profile_disables_identity_and_keeps_reference(tmp_path):
-    reference = tmp_path / "reference.jpg"
-    reference.write_bytes(b"reference")
-    file = tmp_path / "imago.toml"
-    _write_config(
-        file,
-        "config-schema = 3\n"
-        'pipeline-profile = "balanced"\n'
-        "profile-revision = 1\n"
-        "identity-edit = true\n"
-        f'edit-subject-image = "{reference}"\n'
-    )
-
-    assert main([
-        "--config",
-        str(file),
-        "--apply-profile",
-        "balanced",
-    ]) == 0
-
-    stored = tomllib.loads(file.read_text())
-    assert stored["pipeline-profile"] == "balanced"
-    assert stored["identity-edit"] is False
-    assert stored["edit-subject-image"] == str(reference)
-
-
-def test_tiled_redraw_profile_rejects_identity_reference(tmp_path):
-    reference = tmp_path / "reference.jpg"
-    reference.write_bytes(b"reference")
-    file = tmp_path / "imago.toml"
-    _write_config(file, 'media-dir = "media"\n')
-
-    with pytest.raises(SystemExit, match="does not support Identity Edit"):
-        main([
-            "--config",
-            str(file),
-            "--apply-profile",
-            "maximum-detail",
-            "--identity-reference",
-            str(reference),
-        ])
+    with pytest.raises(SystemExit, match="tiled redraw is not supported in identity edit mode"):
+        main(["--config", str(file), "--apply-profile", "maximum-detail", "--keep-pipeline-overrides"])
 
 
 def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        "config-schema = 3\n"
+        "config-schema = 4\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
-        "identity-edit = false\n"
         'media-dir = "media"\n'
     )
     before = file.read_bytes()
@@ -754,17 +648,11 @@ def test_upgrade_current_profile_is_a_noop(tmp_path, capsys):
     assert "already the latest revision" in capsys.readouterr().out
 
 
-def test_identity_edit_requires_reference(tmp_path):
+def test_reference_images_require_a_reference_mode(tmp_path):
     file = tmp_path / "imago.toml"
-    _write_config(
-        file,
-        "config-schema = 3\n"
-        'pipeline-profile = "balanced"\n'
-        "profile-revision = 1\n"
-        "identity-edit = true\n"
-    )
+    _write_config(file, 'reference = ["subject=/data/subject.jpg"]\nmedia-dir = "media"\n')
 
-    with pytest.raises(SystemExit, match="requires edit-subject-image"):
+    with pytest.raises(SystemExit, match="reference images require reference-mode"):
         config_from_args(parse_args(["--config", str(file)]))
 
 
@@ -1700,7 +1588,8 @@ def test_source_file_profile_replaces_recipe_pipeline_and_keeps_operations(
         loras=[("recipe.safetensors", 0.7)],
         width=512,
         height=768,
-        edit_subject_image="/recipe/subject.png",
+        reference_mode="identity",
+        references=(("subject", "/recipe/subject.png", ""),),
         run_final_cleanup=True,
         final_cleanup_strength=0.25,
         seedvr2=SeedVR2Config(
@@ -1728,7 +1617,7 @@ def test_source_file_profile_replaces_recipe_pipeline_and_keeps_operations(
     assert result.run_seedvr2 and result.run_blend
     assert result.seedvr2.resolution == 4096
     assert result.seedvr2.max_resolution == 4096
-    assert result.edit_subject_image is None
+    assert result.reference_mode is None
     assert result.seed == (cfg.seed + prompt.seed_offset) & cli.MAX_SEED
     assert result.output_dir == cfg.output_dir
     assert result.job_output_dir == cfg.job_output_dir
@@ -2367,44 +2256,20 @@ def test_toml_supports_multiple_loras_and_tiled_redraw_sampling(tmp_path):
     assert cfg.tiled_redraw_scheduler == "sgm_uniform"
 
 
-def test_toml_enables_edit_mode_and_adds_identity_adapter(tmp_path):
+def test_toml_configures_grounded_edit_tunables(tmp_path):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        'edit-subject-image = "/data/reference.jpg"\n'
-        'edit-lora = "identity.safetensors"\n'
-        "edit-subject-boost = 4\n"
-        'edit-prompt-prefix = "Use this identity for the lead."\n'
-        "loras = []\n"
-    )
-
-    cfg = config_from_args(parse_args(["--config", str(file)]))
-
-    assert cfg.edit_enabled
-    assert cfg.edit_subject_image == "/data/reference.jpg"
-    assert cfg.edit_subject_boost == 4
-    assert cfg.edit_prompt_prefix == "Use this identity for the lead."
-    assert cfg.resolve_loras() == [("identity.safetensors", 1.0)]
-
-
-def test_toml_uses_canonical_subject_and_scene_controls(tmp_path):
-    file = tmp_path / "imago.toml"
-    _write_config(
-        file,
-        'edit-subject-image = "/data/subject.jpg"\n'
-        'edit-scene-image = "/data/scene.jpg"\n'
         "edit-subject-boost = 4\n"
         "edit-scene-boost = 2\n"
-        'edit-subject-boost-mask = "/data/subject-mask.png"\n'
+        'edit-prompt-prefix = "Use this identity for the lead."\n'
     )
 
     cfg = config_from_args(parse_args(["--config", str(file)]))
 
-    assert cfg.edit_subject_image == "/data/subject.jpg"
-    assert cfg.edit_scene_image == "/data/scene.jpg"
     assert cfg.edit_subject_boost == 4
     assert cfg.edit_scene_boost == 2
-    assert cfg.edit_subject_boost_mask == "/data/subject-mask.png"
+    assert cfg.edit_prompt_prefix == "Use this identity for the lead."
 
 
 @pytest.mark.parametrize(
@@ -2415,6 +2280,9 @@ def test_toml_uses_canonical_subject_and_scene_controls(tmp_path):
         "edit-ref-boost",
         "edit-ref-boost-a",
         "edit-ref-boost-mask",
+        "edit-subject-image",
+        "edit-lora",
+        "identity-edit",
     ],
 )
 def test_toml_rejects_removed_edit_options(tmp_path, removed_option):

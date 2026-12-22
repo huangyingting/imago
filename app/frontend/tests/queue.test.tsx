@@ -7,6 +7,7 @@ import { IdleLane, SourceLane } from "../src/components/SourceLane";
 import { QueuePanel } from "../src/components/QueuePanel";
 import { api } from "../src/lib/api";
 import type { Job, ServiceStatus } from "../src/types/api";
+import { KREA2_MODEL, backendFor } from "./backendFixtures";
 import { render } from "./harness";
 
 function status(overrides: Partial<ServiceStatus> = {}): ServiceStatus {
@@ -330,10 +331,16 @@ describe("QueuePanel", () => {
           job({
             request: {
               prompt: "Styled editorial portrait",
-              style_reference: {
-                images: ["a".repeat(32), "b".repeat(32)],
+              references: {
+                mode: "style",
+                images: { style: ["a".repeat(32), "b".repeat(32)] },
               },
             },
+            effective: {
+              params: {},
+              output: { subdir: "" },
+              references: backendFor(KREA2_MODEL).reference_modes!.find((item) => item.id === "style")!,
+            } as unknown as Job["effective"],
           }),
         ]}
         revision={0}

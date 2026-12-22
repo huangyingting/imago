@@ -91,6 +91,8 @@ import {
   type VisualGuidanceSource,
   refinePresetFields,
   validateGenerationSettings,
+  panelImageLimit,
+  referenceMode,
 } from "../lib/generation";
 import type {
   ComposerChoiceOption,
@@ -379,7 +381,6 @@ function CreateViewComponent({
     () =>
       planPromptQueue(values, queueEachLine, locale, {
         backend: selectedBackend,
-        identityEnabled: false,
         structureControlAvailable,
         structureControlReference: activeStructureReference,
         styleReferenceAvailable,
@@ -499,11 +500,6 @@ function CreateViewComponent({
       },
       recipeId: selectedRecipeId,
       ...(draftOnly ? {draftOnly: true} : {}),
-      identityEnabled: false,
-      identity: {
-        subject: null,
-        scene: null,
-      },
       structureControl: {
         reference: structureReference,
       },
@@ -735,7 +731,7 @@ function CreateViewComponent({
               scheduler: nextBackend.default_scheduler,
             } : {}),
             workflow: "standard",
-            ...(latestValuesRef.current.editMode && !nextBackend?.edit_modes?.includes(latestValuesRef.current.editMode)
+            ...(latestValuesRef.current.editMode && !referenceMode(nextBackend, latestValuesRef.current.editMode)
               ? { editMode: "", editSource: "", editReferences: [], editMask: "", editResolution: "", editUseSourceSize: false } : {}),
             ...(sameLoraFamily ? {} : { loras: [] }),
             // Refine LoRAs follow the main model when Refine reuses it.
@@ -809,7 +805,7 @@ function CreateViewComponent({
       } else {
         dispatchForm({ type: "patch-fields", values: { [field]: value } });
       }
-      if (field === "model" && latestValuesRef.current.editMode && nextBackend && !nextBackend.edit_modes?.includes(latestValuesRef.current.editMode)) {
+      if (field === "model" && latestValuesRef.current.editMode && nextBackend && !referenceMode(nextBackend, latestValuesRef.current.editMode)) {
         setSubmitError(c("The selected model does not support the current edit mode; edit inputs were cleared."));
       } else {
         setSubmitError(null);
@@ -1236,11 +1232,9 @@ function CreateViewComponent({
   // The service publishes the workflows its installed models can run.
   const studioWorkflows = useMemo(() => options?.workflows ?? [], [options]);
   const activeWorkflowId: StudioWorkflowId =
-    values.editMode === "remove_background"
-      ? "remove-background"
-      : values.editMode
-        ? "image-edit"
-        : visualGuidanceSource !== "off" || styleReferenceEnabled
+    values.editMode
+      ? (studioWorkflows.find((item) => item.edit_mode === values.editMode)?.id ?? "image-edit") as StudioWorkflowId
+      : visualGuidanceSource !== "off" || styleReferenceEnabled
           ? "visual-guidance"
           : "text-to-image";
   const activeWorkflow = studioWorkflows.find((wf) => wf.id === activeWorkflowId) ?? null;
@@ -1377,8 +1371,9 @@ function CreateViewComponent({
     visualRelayModes,
   });
 
-  const maxEditRefs = selectedBackend?.max_references?.edit ?? 1;
-  const multiEditRefsEnabled = maxEditRefs > 1 && values.editMode !== "remove_background";
+  const editReferenceMode = referenceMode(selectedBackend, values.editMode);
+  const maxEditRefs = panelImageLimit(editReferenceMode);
+  const multiEditRefsEnabled = maxEditRefs > 1;
   const allEditRefs = [
     ...(values.editSource ? [values.editSource] : []),
     ...(multiEditRefsEnabled ? (values.editReferences ?? []) : []),
@@ -1667,7 +1662,7 @@ function CreateViewComponent({
 
           {values.editMode && (
             <WorkflowCanvas
-              mode={values.editMode}
+              referenceMode={editReferenceMode}
               backend={selectedBackend}
               references={allEditRefs}
               maxReferences={maxEditRefs}
@@ -1704,6 +1699,7 @@ function CreateViewComponent({
 
           <PromptField
             c={c}
+            editReferenceMode={editReferenceMode}
             draft={draft}
             draftOnly={draftOnly}
             handlePromptPaste={handlePromptPaste}

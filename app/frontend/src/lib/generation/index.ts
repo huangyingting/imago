@@ -61,3 +61,14 @@ export {
 export {
   localizeGenerationErrors,
 } from "./errors";
+export {
+  maskRole,
+  panelImageLimit,
+  panelImages,
+  panelOrder,
+  primaryRole,
+  referenceMode,
+  referenceModeForTask,
+  referenceModesForTask,
+  secondaryRole,
+} from "./references";

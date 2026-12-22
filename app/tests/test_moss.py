@@ -100,9 +100,14 @@ def test_moss_rejects_undeclared_shards(shared_bundle, shard):
     ("updates", "feature"),
     [
         ({"dit_model_name": "moss_image_sft_dmd", "steps": 8, "cfg": 1, "loras": [("krea.safetensors", 1)]}, "LoRAs"),
-        ({"edit_subject_image": "subject.png"}, "Identity Edit"),
-        ({"style_reference_images": ("style.png",)}, "Style Reference"),
-        ({"structure_control_image": "depth.png"}, "structure control"),
+        (
+            {"reference_mode": "identity", "references": (("subject", "subject.png", ""),)},
+            "does not offer the 'identity' reference mode",
+        ),
+        (
+            {"reference_mode": "style", "references": (("style", "style.png", ""),)},
+            "does not offer the 'style' reference mode",
+        ),
         ({"visual_relay_mode": "fast"}, "visual relay"),
         ({"workflow": "explore"}, "does not offer the 'explore' workflow"),
         ({"anatomy_review": True}, "anatomy review"),

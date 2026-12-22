@@ -12,7 +12,7 @@ import type {
   Recipe,
   ServiceStatus,
 } from "../src/types/api";
-import { studioWorkflows } from "./backendFixtures";
+import { KREA2_MODEL, backendFor, backendLike, studioWorkflows } from "./backendFixtures";
 import { overlay, render } from "./harness";
 
 const STATUS: ServiceStatus = {
@@ -249,6 +249,14 @@ describe("studio shell", () => {
             ...DEFAULTS.options.models,
             "krea2_turbo_bf16.safetensors",
           ],
+          // The base model declares Krea 2's reference modes.
+          model_backends: {
+            "base.safetensors": {
+              ...backendLike(KREA2_MODEL),
+              decode_vaes: DEFAULTS.options.decode_vaes,
+              composer: { ...backendLike(KREA2_MODEL).composer!, workflows: [] },
+            },
+          },
           style_reference: {
             available: true,
             min_images: 1,
@@ -429,7 +437,7 @@ describe("studio shell", () => {
 
       expect(submit.mock.calls[0]?.[0]).toMatchObject({
         prompt: "Styled scene",
-        style_reference: { images: [ids[1], ids[0]] },
+        references: { mode: "style", images: { style: [ids[1], ids[0]] } },
         params: {
           model: "base.safetensors",
           steps: 8,
@@ -767,13 +775,18 @@ describe("studio shell", () => {
           negative_guidance_steps: 4,
           cfg: 1,
         },
-        control: {
-          image: structureId,
-          type: "depth",
-          mode: "fidelity",
+        references: {
+          mode: "structure",
+          images: { structure: [structureId] },
+          variant: "fidelity",
           strength: 0.75,
         },
       },
+      effective: {
+        params: {},
+        output: { subdir: "" },
+        references: backendFor(KREA2_MODEL).reference_modes!.find((item) => item.id === "structure")!,
+      } as unknown as Job["effective"],
       attempts: 1,
       created_at: "2026-09-01T00:00:00Z",
       started_at: null,
@@ -855,14 +868,14 @@ describe("studio shell", () => {
     harness.unmount();
   });
 
-  it("routes an identity job remix to Studio without its references", async () => {
+  it("routes a reference job remix to Studio without unmapped references", async () => {
     const referenceId = "0123456789abcdef0123456789abcdef";
     const job: Job = {
       id: "fedcba9876543210",
       state: "succeeded",
       request: {
         prompt: "A portrait in soft light",
-        identity: { subject: referenceId },
+        references: { mode: "identity", images: { subject: [referenceId] } },
       },
       attempts: 1,
       created_at: "2026-09-01T00:00:00Z",

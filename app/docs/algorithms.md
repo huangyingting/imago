@@ -968,10 +968,11 @@ PNG stores text chunks and uses lossless compression level 1. JPEG and WebP
 store parameters in EXIF `UserComment` and JSON in EXIF `ImageDescription`.
 JPEG and WebP honor configured quality.
 
-The generation manifest (schema 16) records all pixel-affecting settings; only
-that version is read back for Remix. Edit references are keyed by `subject` and
-`scene`; their independent boosts and the subject boost mask use the same role
-names. Reference and mask identifiers hash exact loaded
+The generation manifest (schema 17) records all pixel-affecting settings; only
+that version is read back for Remix. `base.references` records the reference
+mode, its task and label, and each image by its declared role (numbered when a
+role takes several, such as `style-1`); backend-specific details such as Krea 2
+grounding and boosts sit in the backend's own section. Reference and mask identifiers hash exact loaded
 bytes rather than only paths. Each file adds stage name, batch index,
 dimensions, and actual format.
 

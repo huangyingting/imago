@@ -3,11 +3,11 @@ from imago import jobs, recipes
 
 def test_storage_versions_stay_stable():
     assert jobs.SubmittedJobQueue._SCHEMA_VERSION == 2
-    assert jobs.JOB_REQUEST_SCHEMA_VERSION == 17
-    assert recipes.RECIPE_STORE_VERSION == 1
+    assert jobs.JOB_REQUEST_SCHEMA_VERSION == 18
+    assert recipes.RECIPE_STORE_VERSION == 2
 
 
-def test_recipe_store_envelope_remains_version_one(monkeypatch):
+def test_recipe_store_envelope_carries_the_store_version(monkeypatch):
     captured = {}
     monkeypatch.setattr(
         recipes.RecipeStore,
@@ -33,7 +33,7 @@ def test_recipe_store_envelope_remains_version_one(monkeypatch):
         "default_recipe_id",
         "recipes",
     }
-    assert captured["version"] == 1
+    assert captured["version"] == recipes.RECIPE_STORE_VERSION
     assert set(captured["recipes"][0]) == {
         "id",
         "name",

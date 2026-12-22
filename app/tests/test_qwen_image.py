@@ -19,7 +19,7 @@ from imago.backends.registry import descriptor_for
 from imago.bundles import declared_bundle, resolve_bundle
 from imago.image_ops import pil_to_tensor
 from imago.image_output import save_image_batch
-from imago.jobs import InvalidJobRequest, JobImageEdit, SubmittedJobQueue
+from imago.jobs import InvalidJobRequest, SubmittedJobQueue
 from imago.models.qwen_image21 import (
     PrefixKVCache,
     QwenImage21Transformer2DModel,
@@ -42,8 +42,12 @@ def test_qwen_image_descriptor_and_bundle_metadata():
     assert desc.backend_id == "qwen_image"
     assert desc.output_alpha is True
     assert desc.resolution.multiple == 32
-    assert desc.max_references["edit"] == 10
-    assert desc.edit_modes == ("instruction", "remove_background")
+    assert [mode.id for mode in desc.reference_modes] == ["instruction", "remove_background"]
+    instruction = desc.reference_mode("instruction")
+    assert [(role.role, role.min, role.max) for role in instruction.roles] == [
+        ("source", 1, 1), ("reference", 0, 9),
+    ]
+    assert desc.reference_mode("remove_background").alpha_output is True
     assert "text_to_image" in desc.tasks
     assert "edit" in desc.tasks
     assert "refine" in desc.tasks
@@ -165,9 +169,7 @@ def test_qwen_image_planning_and_validation(tmp_path: Path):
         scheduler="simple",
         loras=[],
         decode_vae_name=None,
-        edit_source_image=str(src),
-        edit_mode="instruction",
-    )
+    ).with_references("instruction", (("source", str(src), ""),))
     plan = resolve_execution_plan(cfg)
     assert plan.render.foundation.backend_id == "qwen_image"
     assert plan.render.conditioning.protocol == "edit"
@@ -226,10 +228,9 @@ def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
         {
             "prompt": "Combine <image1>, <image2>, and <image3>",
             "params": {"model": "qwen_image/qwen-image-2.1__bf16.safetensors"},
-            "edit": {
-                "source": "ref1",
+            "references": {
                 "mode": "instruction",
-                "references": ["ref2", "ref3"],
+                "images": {"source": ["ref1"], "reference": ["ref2", "ref3"]},
                 "resolution": 1024,
                 "use_source_size": True,
             },
@@ -239,20 +240,19 @@ def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
     )
     assert queue.active_reference_ids() >= {"ref1", "ref2", "ref3"}
     job_json = job.as_json()
-    assert job_json["request"]["edit"]["references"] == ["ref2", "ref3"]
-    assert job_json["request"]["edit"]["resolution"] == 1024
-    assert job_json["request"]["edit"]["use_source_size"] is True
+    assert job_json["request"]["references"]["images"]["reference"] == ["ref2", "ref3"]
+    assert job_json["request"]["references"]["resolution"] == 1024
+    assert job_json["request"]["references"]["use_source_size"] is True
 
-    # Reject more than 10 references (1 source + 10 extra = 11)
-    with pytest.raises(InvalidJobRequest, match="at most 10"):
+    # The instruction mode takes one source and at most nine more references.
+    with pytest.raises(InvalidJobRequest, match="at most 9 'reference'"):
         queue.submit(
             {
                 "prompt": "Too many images",
                 "params": {"model": "qwen_image/qwen-image-2.1__bf16.safetensors"},
-                "edit": {
-                    "source": "ref1",
+                "references": {
                     "mode": "instruction",
-                    "references": [f"ref{i}" for i in range(2, 12)],
+                    "images": {"source": ["ref1"], "reference": [f"ref{i}" for i in range(2, 12)]},
                 },
             },
             base_config=base,
@@ -264,9 +264,9 @@ def test_qwen_image_job_queue_multi_ref_and_remove_background(tmp_path: Path):
         {
             "prompt": "",
             "params": {"model": "qwen_image/qwen-image-2.1__bf16.safetensors"},
-            "edit": {
-                "source": "ref1",
+            "references": {
                 "mode": "remove_background",
+                "images": {"source": ["ref1"]},
                 "resolution": 1024,
                 "use_source_size": True,
             },

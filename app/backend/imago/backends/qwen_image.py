@@ -32,7 +32,7 @@ from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
 from .refine_tiling import refine_tiled
-from .render_planning import CompiledRender
+from .render_planning import CompiledRender, reference_roles
 
 logger = logging.getLogger(__name__)
 
@@ -152,14 +152,8 @@ def prepare_reference_image(
 def compile_render(cfg: WorkflowConfig) -> CompiledRender:
     from ..planning import DenoisePhase, DenoiseProgram, GuidancePlan
 
-    editing = bool(cfg.edit_source_image)
-    extra_refs = tuple(cfg.edit_reference_images)
-    roles = (
-        ("source", *(f"reference-{i}" for i in range(2, len(extra_refs) + 2)))
-        if editing
-        else ()
-    )
-    conditioning = "edit" if editing else "text"
+    roles = reference_roles(cfg)
+    conditioning = "edit" if roles else "text"
     guidance = GuidancePlan("cfg" if cfg.cfg != 1 else "none", float(cfg.cfg))
     return CompiledRender(
         strategy="single-pass",
@@ -685,7 +679,7 @@ class QwenImageBackend:
     ) -> QwenImageRenderSession:
         inputs = request.inputs
         denoise = request.plan.render.denoise
-        edit_mode = inputs.edit_mode
+        edit_mode = inputs.reference_mode
         raw_refs = list(request.references)
         prompt = request.prompt
         if edit_mode == "remove_background" and not prompt.strip():
@@ -697,10 +691,10 @@ class QwenImageBackend:
         if raw_refs:
             say(f"[1/8] preparing {len(raw_refs)} reference image{'s' if len(raw_refs) != 1 else ''} (Qwen Image 2.1)")
             with stage("edit_source_encode"):
-                resolution = getattr(inputs, "edit_resolution", None)
+                resolution = inputs.reference_resolution
                 for index, ref in enumerate(raw_refs):
                     vlm_rgb, vae_rgba = prepare_reference_image(ref, resolution=resolution)
-                    if index == 0 and getattr(inputs, "edit_use_source_size", False):
+                    if index == 0 and inputs.reference_source_size:
                         height, width = int(vae_rgba.shape[1]), int(vae_rgba.shape[2])
                     vlm_images.append(vlm_rgb)
                     ref_latents.append(runtime.encode_vae(vae_rgba))

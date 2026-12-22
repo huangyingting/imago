@@ -25,14 +25,10 @@ describe("persistence contracts", () => {
     const draft = {
       recipeId: "portrait",
       values: { prompt: "A portrait", cfg: "1" },
-      identityEnabled: false,
-      identity: { subject: null, scene: null },
     };
 
     expect(JSON.parse(JSON.stringify(draft))).toEqual(draft);
     expect(Object.keys(draft).sort()).toEqual([
-      "identity",
-      "identityEnabled",
       "recipeId",
       "values",
     ]);

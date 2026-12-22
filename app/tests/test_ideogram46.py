@@ -570,13 +570,10 @@ def test_declared_int8_bundle_uses_its_own_text_encoder(tmp_path: Path):
         cfg=1.0,
         sampler_name="euler",
         scheduler="logit_normal",
-        edit_mode="instruction",
-        edit_source_image="ref1.png",
-        edit_reference_images=("ref2.png",),
-    )
+    ).with_references("instruction", (("source", "ref1.png", ""), ("reference", "ref2.png", "")))
     edit_plan = planning.resolve_execution_plan(edit_cfg)
     assert edit_plan.render.conditioning.protocol == "edit"
-    assert edit_plan.render.conditioning.reference_roles == ("source", "reference-2")
+    assert edit_plan.render.conditioning.reference_roles == ("source", "reference-1")
 
     refine_cfg = workflow.WorkflowConfig(
         model_root=str(tmp_path),
@@ -623,15 +620,16 @@ def test_validation_rejects_unsupported_settings():
         validate_settings(workflow.WorkflowConfig(**{**base, "width": 2048, "height": 256}))
     with pytest.raises(ValueError, match="does not support LoRAs"):
         validate_settings(workflow.WorkflowConfig(**{**base, "loras": (("a.safetensors", 1.0),)}))
-    with pytest.raises(ValueError, match="does not support edit masks"):
-        validate_settings(workflow.WorkflowConfig(**{
-            **base, "edit_mode": "instruction", "edit_source_image": "s.png", "edit_mask_image": "m.png",
-        }))
-    with pytest.raises(ValueError, match="at most 10 edit reference"):
-        validate_settings(workflow.WorkflowConfig(**{
-            **base, "edit_mode": "instruction", "edit_source_image": "s.png",
-            "edit_reference_images": tuple(f"r{i}.png" for i in range(10)),
-        }))
+    edit = workflow.WorkflowConfig(**base)
+    with pytest.raises(ValueError, match="does not take 'mask' images"):
+        validate_settings(edit.with_references(
+            "instruction", (("source", "s.png", ""), ("mask", "m.png", "")),
+        ))
+    with pytest.raises(ValueError, match="at most 9 'reference'"):
+        validate_settings(edit.with_references(
+            "instruction",
+            (("source", "s.png", ""), *(("reference", f"r{i}.png", "") for i in range(10))),
+        ))
 
 
 def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
@@ -708,7 +706,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
     ref_img = torch.full((1, 256, 256, 3), 0.4, dtype=torch.float32)
     edit_req = RenderRequest(
         plan=fake_plan,
-        inputs=RenderInputs(edit_mode="instruction", edit_use_source_size=True, vae_degrid=False),
+        inputs=RenderInputs(reference_mode="instruction", reference_source_size=True, vae_degrid=False),
         prompt="make it brighter",
         width=256,
         height=256,
@@ -757,7 +755,7 @@ def test_descriptor_workflows_and_display_helpers():
     published = workflows.available_studio_workflows(
         ["ideogram46/ideogram_4.6_bf16.safetensors"],
         {"ideogram46/ideogram_4.6_bf16.safetensors": meta},
-        identity_available=False, guidance_available=False,
+        guidance_available=False,
     )
     assert {wf["id"] for wf in published} >= {"text-to-image", "image-edit"}
 
@@ -1413,7 +1411,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
     assert rt.expand_magic_prompt(structured, width=1024, height=1024) == structured
     assert rt.expand_magic_prompt("   ", width=1024, height=1024) == "   "
 
-    # 5. prepare_render: edit_use_source_size matches edit_canvas_dimensions (16-aligned)
+    # 5. prepare_render: reference_source_size matches edit_canvas_dimensions (16-aligned)
     #    and over-budget reference tokens fail BEFORE VAE encode
     vae_encode_calls = 0
 
@@ -1452,7 +1450,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
             rt,
             RenderRequest(
                 plan=fake_plan,
-                inputs=RenderInputs(edit_mode="instruction", vae_degrid=False),
+                inputs=RenderInputs(reference_mode="instruction", vae_degrid=False),
                 prompt="edit",
                 width=1024,
                 height=1024,
@@ -1469,7 +1467,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
         rt,
         RenderRequest(
             plan=fake_plan,
-            inputs=RenderInputs(edit_mode="instruction", edit_use_source_size=True, vae_degrid=False),
+            inputs=RenderInputs(reference_mode="instruction", reference_source_size=True, vae_degrid=False),
             prompt="edit",
             width=992,
             height=496,

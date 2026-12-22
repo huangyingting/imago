@@ -99,7 +99,6 @@ from .recipes import (
     InvalidRecipeRequest,
 )
 from .validation import (
-    identity_edit_models_available,
     style_reference_models_available,
     structure_control_models_available,
     visual_relay_models_available,
@@ -591,8 +590,14 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "upscale_models",
         cfg.model_root,
     )
-    identity_available = identity_edit_models_available(cfg)
     style_ref_available = style_reference_models_available(cfg)
+    # Option ranges come from the reference modes the models declare.
+    modes_by_task: dict[str, list] = {}
+    for descriptor in registered_descriptors():
+        for mode in descriptor.reference_modes:
+            modes_by_task.setdefault(mode.task, []).append(mode)
+    style_roles = [mode.roles[0] for mode in modes_by_task.get("style_reference", ())]
+    structure_modes = modes_by_task.get("structure_control", [])
     guidance_available = bool(
         structure_control_models
         or style_ref_available
@@ -604,7 +609,6 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     studio_workflows = available_studio_workflows(
         diffusion_models,
         model_backends,
-        identity_available=identity_available,
         guidance_available=guidance_available,
     )
     return {
@@ -615,15 +619,10 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "prompt_styles": prompt_style_options(),
         "decode_vaes": decode_vaes,
         "lora_collections": lora_collections,
-        "identity_edit": {
-            "available": identity_available,
-            "sizes": aspect_ratio_presets(long_side=1_408),
-            "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
-        },
         "style_reference": {
             "available": style_ref_available,
-            "min_images": 1,
-            "max_images": 2,
+            "min_images": min((role.min for role in style_roles), default=1),
+            "max_images": max((role.max for role in style_roles), default=1),
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
         },
         "structure_control": {
@@ -670,10 +669,10 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
                 },
             ],
             "default_type": "depth",
-            "default_mode": "fast",
+            "default_mode": structure_modes[0].variants[0] if structure_modes else "fast",
             "default_strength": 1.0,
-            "min_strength": 0.01,
-            "max_strength": 2.0,
+            "min_strength": min((mode.strength[0] for mode in structure_modes), default=1.0),
+            "max_strength": max((mode.strength[1] for mode in structure_modes), default=1.0),
             "max_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
         },
         "visual_relay_modes": [

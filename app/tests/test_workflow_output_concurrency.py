@@ -39,7 +39,6 @@ def test_cpu_saves_serialize_without_blocking_the_next_inference(monkeypatch, tm
             cfg,
             workflow.resolve_execution_plan(cfg),
             {},
-            None,
             cfg.prompt,
         )
 
@@ -88,7 +87,7 @@ def test_service_writer_overlaps_next_inference_and_bounds_pending_saves(monkeyp
             inferred.set()
         image = torch.zeros(1, 2, 2, 3)
         result = workflow.WorkflowResult(image, image, cfg.prompt, 2, 2)
-        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, None, cfg.prompt)
+        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, cfg.prompt)
 
     monkeypatch.setattr(workflow, "_run_workflow", infer)
     original = image_output.tensor_to_pil
@@ -127,7 +126,7 @@ def test_sync_and_async_saving_preserve_fixed_seed_pixels(monkeypatch, tmp_path)
     def infer(cfg, progress, *, inputs):
         image = torch.full((1, 2, 2, 3), (cfg.seed % 256) / 255)
         result = workflow.WorkflowResult(image, image, cfg.prompt, 2, 2, seed=cfg.seed)
-        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, None, cfg.prompt)
+        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, cfg.prompt)
 
     monkeypatch.setattr(workflow, "_run_workflow", infer)
     cfg = workflow.WorkflowConfig(prompt="same", seed=73, width=8, height=8, device="cpu", output_dir=str(tmp_path / "sync"), filename="same", subdir="", save=True, save_intermediates=False)
@@ -152,7 +151,7 @@ def test_source_skips_inflight_save_and_marks_only_after_disk(monkeypatch, tmp_p
         inferred.append(cfg.prompt)
         image = torch.zeros(1, 2, 2, 3)
         result = workflow.WorkflowResult(image, image, cfg.prompt, 2, 2)
-        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, None, cfg.prompt)
+        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, cfg.prompt)
 
     monkeypatch.setattr(workflow, "_run_workflow", infer)
     original = image_output.tensor_to_pil
@@ -189,7 +188,7 @@ def test_source_save_failure_remains_pending_and_stops_worker(monkeypatch, tmp_p
     def infer(cfg, progress, *, inputs):
         image = torch.zeros(1, 2, 2, 3)
         result = workflow.WorkflowResult(image, image, cfg.prompt, 2, 2)
-        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, None, cfg.prompt)
+        return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, cfg.prompt)
     monkeypatch.setattr(workflow, "_run_workflow", infer)
     def fail(output):
         raise OSError("disk unavailable")

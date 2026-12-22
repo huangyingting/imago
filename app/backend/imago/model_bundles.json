@@ -48,6 +48,13 @@
           "role": "style_reference",
           "sha256": "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
           "size_bytes": 457111760
+        },
+        {
+          "asset": "loras/_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
+          "optional": true,
+          "role": "identity",
+          "sha256": "c53843f9451963a6cb3c22dc4975205056b93a6575fb9347dd2bc6e055ef9877",
+          "size_bytes": 1828285728
         }
       ],
       "default": true,
@@ -116,6 +123,13 @@
           "role": "style_reference",
           "sha256": "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8",
           "size_bytes": 457111760
+        },
+        {
+          "asset": "loras/_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
+          "optional": true,
+          "role": "identity",
+          "sha256": "c53843f9451963a6cb3c22dc4975205056b93a6575fb9347dd2bc6e055ef9877",
+          "size_bytes": 1828285728
         }
       ],
       "family": "krea2",

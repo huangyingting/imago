@@ -39,15 +39,13 @@ export function studioWorkflows(models: string[], guidanceModels: string[] = [])
     {
       ...shared, id: "text-to-image", label: "Text to image",
       description: "Generate from a prompt.", canvas: "prompt", models,
-      sections: ["generation", "style", "character", "negative", "checks", "upscale", "finishing", "delivery"],
-      max_references: 0, supports_refine: true,
+      sections: ["generation", "style", "character", "negative", "checks", "upscale", "finishing", "delivery"], supports_refine: true,
     },
     ...(guidanceModels.length > 0 ? [{
       ...shared, id: "visual-guidance", label: "Visual guidance",
       description: "Guide composition or aesthetics.", canvas: "guidance-references" as const,
       models: guidanceModels,
-      sections: ["generation", "guidance", "style", "character", "negative", "upscale", "finishing", "delivery"],
-      max_references: 2, supports_refine: false,
+      sections: ["generation", "guidance", "style", "character", "negative", "upscale", "finishing", "delivery"], supports_refine: false,
     }] : []),
   ];
 }

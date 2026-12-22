@@ -210,14 +210,6 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
         )
 
     monkeypatch.setattr(krea2_backend, "Krea2Pipeline", FakePipeline)
-    monkeypatch.setattr(
-        workflow,
-        "_load_input_image",
-        lambda _path: workflow.LoadedInput(
-            source,
-            {"sha256": "source-hash"},
-        ),
-    )
     monkeypatch.setattr(visual_relay, "run_from_image", fake_run_from_image)
     monkeypatch.setattr(
         visual_relay,
@@ -234,9 +226,6 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
         prompt="turn this pose into a bronze sculpture",
         width=64,
         height=64,
-        structure_control_image="/state/reference.png",
-        structure_control_mode="fidelity",
-        structure_control_strength=0.8,
         loras=[],
         run_seedvr2=False,
         run_blend=False,
@@ -246,10 +235,13 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
         dlss5_position=position,
         save=False,
         device="cpu",
+    ).with_references(
+        "structure", (("structure", "/state/reference.png", "ref"),),
+        strength=0.8, variant="fidelity",
     )
     output = workflow._run_workflow(
         cfg,
-        inputs=(None, None, None),
+        inputs=(("structure", "ref", workflow.LoadedInput(source, {"sha256": "source-hash"})),),
     )
 
     assert observed["source"] is source
@@ -276,11 +268,8 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
 def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
     reference = tmp_path / "reference.png"
     reference.write_bytes(b"normalized reference pixels")
-    cfg = WorkflowConfig(
-        prompt="a bronze sculpture",
-        structure_control_image=str(reference),
-        structure_control_mode="fidelity",
-        structure_control_strength=0.75,
+    cfg = WorkflowConfig(prompt="a bronze sculpture").with_references(
+        "structure", (("structure", str(reference), ""),), strength=0.75, variant="fidelity",
     )
 
     manifest = metadata.build_generation_manifest(
@@ -289,16 +278,16 @@ def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
         1024,
         1024,
     )
-    control = manifest["base"]["structure_control"]
+    references = manifest["base"]["references"]
+    control = manifest["base"]["krea2"]["structure_control"]
 
-    assert control["enabled"] is True
+    assert references["mode"] == "structure"
+    assert references["variant"] == "fidelity"
+    assert references["strength"] == 0.75
+    assert references["images"]["structure"]["sha256"]
     assert control["type"] == "depth"
-    assert control["mode"] == "fidelity"
-    assert control["strength"] == 0.75
-    assert control["input"]["sha256"]
     assert control["control_model"] == cfg.visual_relay_control_name
     assert control["depth_model"] == cfg.visual_relay_depth_model_name
-    assert control["identity_edit"] is True
     assert control["identity_adapter"] == {
         "name": "_internal/krea2/conradlocke-identity-edit__v2.0.0.safetensors",
         "strength": 1.0,

@@ -29,9 +29,11 @@ import { lockScroll, unlockScroll } from "../hooks/useOverlay";
 import { useSwipe } from "../hooks/useSwipe";
 import {
   type MessageKey,
+  serviceLabel,
   type Translate,
   translate,
   useI18n,
+  workflowLabel,
 } from "../i18n";
 import { ApiError, api, errorMessage } from "../lib/api";
 import {
@@ -181,11 +183,12 @@ function summarizeMetadata(
   const width = imageData?.width ?? base?.width ?? image.width;
   const height = imageData?.height ?? base?.height ?? image.height;
   const negative = describeNegativeUse(base, t);
-  const styleReference =
-    base && isRecord(base.style_reference) ? base.style_reference : null;
-  const styleReferenceCount = Array.isArray(styleReference?.references)
-    ? styleReference.references.length
+  const references =
+    base && isRecord(base.references) ? base.references : null;
+  const referenceCount = isRecord(references?.images)
+    ? Object.keys(references.images).length
     : 0;
+  const referenceLabel = typeof references?.label === "string" ? references.label : "";
 
   return {
     positivePrompt: stringValue(prompt?.positive),
@@ -197,37 +200,22 @@ function summarizeMetadata(
         ? `${width} × ${height}`
         : null,
     rows: [
-      ...(intent
+      ...(typeof intent?.workflow === "string"
         ? [
             {
-              label: t("Performance"),
-              value: t(intent.performance === "fast" ? "Fast" : "Standard"),
-            },
-            {
-              label: t("Variation"),
-              value: t(intent.variation === "explore" ? "Explore" : "Stable"),
+              label: t("Workflow"),
+              value: workflowLabel(intent.workflow, t),
             },
           ]
         : []),
-      ...(styleReference?.enabled === true
+      ...(referenceLabel && referenceCount
         ? [
             {
               label: t("Conditioning"),
               value: t(
-                styleReferenceCount === 1
-                  ? "Style Reference · {count} reference"
-                  : "Style Reference · {count} references",
-                { count: styleReferenceCount },
+                referenceCount === 1 ? "{mode} · {count} reference" : "{mode} · {count} references",
+                { mode: serviceLabel(referenceLabel, t), count: referenceCount },
               ),
-            },
-            {
-              label: t("Reference protocol"),
-              value: displayValue(
-                styleReference.protocol,
-                locale,
-                t,
-              ),
-              wide: true,
             },
           ]
         : []),
@@ -270,7 +258,7 @@ export function ImageDetailDrawer({
   const { locale, t } = useI18n();
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
   const [promoting, setPromoting] = useState(false);
-  const [sendingEdit, setSendingEdit] = useState<"instruction" | "remove_background" | null>(null);
+  const [sendingEdit, setSendingEdit] = useState<"image-edit" | "remove-background" | null>(null);
   // "refine:<model>" refines the draft with that installed refinement model.
   const [promoteMode, setPromoteMode] = useState<string>("default");
   const [refineModels, setRefineModels] = useState<Array<{ id: string; label: string }>>([]);
@@ -289,16 +277,17 @@ export function ImageDetailDrawer({
     return () => { live = false; };
   }, [metadata?.draft]);
 
-  const sendToEditWorkflow = async (mode: "instruction" | "remove_background") => {
+  const sendToEditWorkflow = async (workflowId: "image-edit" | "remove-background") => {
     if (!onRemix) return;
-    setSendingEdit(mode);
+    setSendingEdit(workflowId);
     try {
-      // The edit model comes from the installed workflows, which differ per node.
+      // The Studio workflow names the edit mode; its model comes from the
+      // installed workflows, which differ per node.
       const defaults = api.cachedDefaults() ?? (await api.defaults());
-      const model = defaults.options.workflows?.find(
-        (workflow) => workflow.edit_mode === mode,
-      )?.models[0];
-      if (!model) {
+      const workflow = defaults.options.workflows?.find((item) => item.id === workflowId);
+      const model = workflow?.models[0];
+      const mode = workflow?.edit_mode;
+      if (!model || !mode) {
         throw new Error(t("No installed model supports this edit"));
       }
       const resp = await fetch(image.urls.image);
@@ -338,8 +327,8 @@ export function ImageDetailDrawer({
           blendEnabled: false,
           modelUpscaleEnabled: false,
           negativePrompt: "",
-          // Remove background hides the finishing controls; none may run unseen.
-          ...(mode === "remove_background"
+          // A workflow without finishing hides those controls; none may run unseen.
+          ...(!workflow.supports_finishing
             ? {
                 finalCleanup: false,
                 restorationMode: "off" as const,
@@ -915,11 +904,11 @@ export function ImageDetailDrawer({
                       type="button"
                       className="icon-button icon-button--quiet"
                       disabled={sendingEdit !== null}
-                      aria-busy={sendingEdit === "instruction"}
+                      aria-busy={sendingEdit === "image-edit"}
                       aria-label={t("Edit in Studio")}
-                      onClick={() => void sendToEditWorkflow("instruction")}
+                      onClick={() => void sendToEditWorkflow("image-edit")}
                     >
-                      {sendingEdit === "instruction" ? (
+                      {sendingEdit === "image-edit" ? (
                         <LoaderCircle className="spin" size={16} aria-hidden="true" />
                       ) : (
                         <ImagePlus size={16} aria-hidden="true" />
@@ -931,11 +920,11 @@ export function ImageDetailDrawer({
                       type="button"
                       className="icon-button icon-button--quiet"
                       disabled={sendingEdit !== null}
-                      aria-busy={sendingEdit === "remove_background"}
+                      aria-busy={sendingEdit === "remove-background"}
                       aria-label={t("Remove background")}
-                      onClick={() => void sendToEditWorkflow("remove_background")}
+                      onClick={() => void sendToEditWorkflow("remove-background")}
                     >
-                      {sendingEdit === "remove_background" ? (
+                      {sendingEdit === "remove-background" ? (
                         <LoaderCircle className="spin" size={16} aria-hidden="true" />
                       ) : (
                         <Scissors size={16} aria-hidden="true" />

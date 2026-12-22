@@ -2,7 +2,7 @@ import type { ActionDispatch, Dispatch, FormEvent, RefObject, SetStateAction } f
 import type { NotificationInput } from "../../../hooks/useNotifications";
 import type { Locale } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
-import type { GenerationErrors, GenerationFormValues, VisualGuidanceSource } from "../../../lib/generation";
+import { referenceMode, type GenerationErrors, type GenerationFormValues, type VisualGuidanceSource } from "../../../lib/generation";
 import type { IdentityReference, Job, ModelBackend } from "../../../types/api";
 import { planPromptQueue } from "../domain/promptQueue";
 import type { StudioSettingsGroup } from "../domain/sections";
@@ -209,12 +209,11 @@ export function useStudioSubmission({
     setSubmitError(null);
     // Background removal hides the repeat, draft, and per-line controls, so
     // values left over from another workflow must not apply to it.
-    const removingBackground = values.editMode === "remove_background";
+    const removingBackground = Boolean(referenceMode(selectedBackend, values.editMode)?.alpha_output);
     const splitLines = queueEachLine && !removingBackground;
     const asDraft = draftOnly && !removingBackground;
     const nextPlan = planPromptQueue(values, splitLines, locale, {
       backend: selectedBackend,
-      identityEnabled: false,
       structureControlAvailable,
       structureControlReference: activeStructureReference,
       styleReferenceAvailable,

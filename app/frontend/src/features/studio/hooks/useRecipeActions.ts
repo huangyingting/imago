@@ -210,13 +210,11 @@ export function useRecipeActions({
     } else if (!structureReference) {
       setVisualGuidanceSource("off");
     }
-    if (recipe.workflow === "image-edit") {
+    const recipeWorkflow = options?.workflows?.find((item) => item.id === recipe.workflow);
+    if (recipeWorkflow?.edit_mode) {
       setStyleReferenceEnabled(false);
-      recipeValues.editMode = "instruction";
-    } else if (recipe.workflow === "remove-background") {
-      setStyleReferenceEnabled(false);
-      recipeValues.editMode = "remove_background";
-      recipeValues.outputFormat = "png";
+      recipeValues.editMode = recipeWorkflow.edit_mode;
+      if (recipeWorkflow.forces_png) recipeValues.outputFormat = "png";
     } else if (recipe.workflow === "text-to-image") {
       setStyleReferenceEnabled(false);
       setVisualGuidanceSource("off");

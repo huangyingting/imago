@@ -94,10 +94,6 @@
     "default_scheduler": "simple",
     "default_steps": 8,
     "display_name": "Krea 2",
-    "edit_mask": false,
-    "edit_modes": [
-      "identity"
-    ],
     "edit_preserve_unedited": false,
     "family": "krea2",
     "family_label": "Krea 2",
@@ -137,15 +133,87 @@
       "kohya_lora_unet",
       "lokr"
     ],
-    "max_references": {
-      "edit": 2,
-      "structure_control": 1,
-      "style_reference": 2
-    },
     "minimum_cfg": null,
     "model_badge": "V7.0 · BF16",
     "model_label": "Moody Mix",
     "output_alpha": false,
+    "reference_modes": [
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "identity",
+        "keeps_loras": false,
+        "label": "Identity Edit",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 0,
+            "role": "scene"
+          },
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "subject"
+          },
+          {
+            "mask": true,
+            "max": 1,
+            "min": 0,
+            "role": "subject_mask"
+          }
+        ],
+        "source_canvas": false,
+        "strength": null,
+        "task": "edit",
+        "variants": []
+      },
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "style",
+        "keeps_loras": false,
+        "label": "Style Reference",
+        "roles": [
+          {
+            "mask": false,
+            "max": 2,
+            "min": 1,
+            "role": "style"
+          }
+        ],
+        "source_canvas": false,
+        "strength": null,
+        "task": "style_reference",
+        "variants": []
+      },
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "structure",
+        "keeps_loras": true,
+        "label": "Structure control",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "structure"
+          }
+        ],
+        "source_canvas": false,
+        "strength": [
+          0.01,
+          2.0
+        ],
+        "task": "structure_control",
+        "variants": [
+          "fast",
+          "fidelity"
+        ]
+      }
+    ],
     "refine_defaults": {
       "cfg": 1.0,
       "color_match": true,
@@ -179,6 +247,7 @@
       },
       "presets": [],
       "task_max_pixels": {
+        "edit": 2000000,
         "structure_control": 4300000,
         "visual_relay": 4300000
       }
@@ -293,8 +362,6 @@
     "default_scheduler": "beta",
     "default_steps": 25,
     "display_name": "MOSS-Image SFT",
-    "edit_mask": false,
-    "edit_modes": [],
     "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
@@ -327,11 +394,11 @@
       "peft_transformer",
       "kohya_lora_unet"
     ],
-    "max_references": {},
     "minimum_cfg": 1,
     "model_badge": "V7.2 · FP8",
     "model_label": "Moody Mix",
     "output_alpha": false,
+    "reference_modes": [],
     "refine_defaults": {
       "cfg": 2.5,
       "color_match": false,
@@ -554,8 +621,6 @@
     "default_scheduler": "beta",
     "default_steps": 25,
     "display_name": "MOSS-Image SFT",
-    "edit_mask": false,
-    "edit_modes": [],
     "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
@@ -588,11 +653,11 @@
       "peft_transformer",
       "kohya_lora_unet"
     ],
-    "max_references": {},
     "minimum_cfg": 1,
     "model_badge": "V2 · INT8",
     "model_label": "PornMaster",
     "output_alpha": false,
+    "reference_modes": [],
     "refine_defaults": {
       "cfg": 2.5,
       "color_match": false,
@@ -815,8 +880,6 @@
     "default_scheduler": "beta",
     "default_steps": 25,
     "display_name": "MOSS-Image SFT",
-    "edit_mask": false,
-    "edit_modes": [],
     "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
@@ -849,11 +912,11 @@
       "peft_transformer",
       "kohya_lora_unet"
     ],
-    "max_references": {},
     "minimum_cfg": 1,
     "model_badge": "",
     "model_label": "Moss Image SFT",
     "output_alpha": false,
+    "reference_modes": [],
     "refine_defaults": {
       "cfg": 2.5,
       "color_match": false,
@@ -1045,8 +1108,6 @@
     "default_scheduler": "moss",
     "default_steps": 8,
     "display_name": "MOSS-Image SFT (8-step DMD)",
-    "edit_mask": false,
-    "edit_modes": [],
     "edit_preserve_unedited": false,
     "family": "moss_image",
     "family_label": "MOSS-Image",
@@ -1071,11 +1132,11 @@
     },
     "lora_families": [],
     "lora_formats": [],
-    "max_references": {},
     "minimum_cfg": 1,
     "model_badge": "",
     "model_label": "Moss Image SFT DMD",
     "output_alpha": false,
+    "reference_modes": [],
     "refine_defaults": null,
     "render_stages": [
       "conditioning",
@@ -1160,11 +1221,6 @@
     "default_scheduler": "simple",
     "default_steps": 25,
     "display_name": "Qwen Image 2.1",
-    "edit_mask": false,
-    "edit_modes": [
-      "instruction",
-      "remove_background"
-    ],
     "edit_preserve_unedited": false,
     "family": "qwen_image",
     "family_label": "Qwen Image 2.1",
@@ -1188,13 +1244,56 @@
     },
     "lora_families": [],
     "lora_formats": [],
-    "max_references": {
-      "edit": 10
-    },
     "minimum_cfg": 1,
     "model_badge": "BF16",
     "model_label": "2.1",
     "output_alpha": true,
+    "reference_modes": [
+      {
+        "alpha_output": false,
+        "default_prompt": "",
+        "id": "instruction",
+        "keeps_loras": true,
+        "label": "Image edit",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "source"
+          },
+          {
+            "mask": false,
+            "max": 9,
+            "min": 0,
+            "role": "reference"
+          }
+        ],
+        "source_canvas": true,
+        "strength": null,
+        "task": "edit",
+        "variants": []
+      },
+      {
+        "alpha_output": true,
+        "default_prompt": "Remove the background, and output a PNG image",
+        "id": "remove_background",
+        "keeps_loras": true,
+        "label": "Remove background",
+        "roles": [
+          {
+            "mask": false,
+            "max": 1,
+            "min": 1,
+            "role": "source"
+          }
+        ],
+        "source_canvas": true,
+        "strength": null,
+        "task": "edit",
+        "variants": []
+      }
+    ],
     "refine_defaults": {
       "cfg": 1.0,
       "color_match": true,
@@ -1289,8 +1388,6 @@
     "default_scheduler": "simple",
     "default_steps": 9,
     "display_name": "Z-Image Turbo",
-    "edit_mask": false,
-    "edit_modes": [],
     "edit_preserve_unedited": false,
     "family": "z_image",
     "family_label": "Z-Image Turbo",
@@ -1313,11 +1410,11 @@
     },
     "lora_families": [],
     "lora_formats": [],
-    "max_references": {},
     "minimum_cfg": 1,
     "model_badge": "BF16",
     "model_label": "Turbo",
     "output_alpha": false,
+    "reference_modes": [],
     "refine_defaults": {
       "cfg": 1.0,
       "color_match": true,

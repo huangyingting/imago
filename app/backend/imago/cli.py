@@ -66,9 +66,9 @@ from .mcp_server import McpHttpServer, loopback_http_url
 from .planning import ACCELERATION_MODES
 from .prompting import EXPANSION_SYSTEM_PROMPT
 from .profiles import (
+    CONFIG_SCHEMA,
     DEFAULT_PROFILE,
     get_profile,
-    identity_edit_values,
     latest_revision,
     profile_names,
     resolve_profile,
@@ -529,7 +529,7 @@ def _unit_float(value: object, option: str) -> float:
 
 def _add_pipeline_profile_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--config-schema", type=int, default=d.config_schema,
-                   help="configuration schema version; must be 3")
+                   help=f"configuration schema version; must be {CONFIG_SCHEMA}")
     g.add_argument("--pipeline-profile", default=d.pipeline_profile,
                    help="versioned packaged profile controlling pixel-affecting settings")
     g.add_argument("--profile-revision", type=int, default=d.profile_revision,
@@ -539,8 +539,6 @@ def _add_pipeline_profile_options(g: argparse._ArgumentGroup, d: WorkflowConfig)
         default=d.default_recipe_id,
         help="stable internal ID of the immutable Original recipe",
     )
-    g.add_argument("--identity-edit", action="store_true",
-                   help="enable the Identity Edit layer; requires edit-subject-image")
 
 
 def _add_input_mode_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
@@ -664,23 +662,24 @@ def _add_conditioning_enhancers_options(g: argparse._ArgumentGroup, d: WorkflowC
     )
 
 
-def _add_identity_edit_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
+def _add_reference_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument(
-        "--edit-subject-image",
-        default=d.edit_subject_image,
-        help="subject reference for identity editing; omitted disables edit mode",
+        "--reference-mode",
+        default=d.reference_mode,
+        help="one of the selected model's reference modes; omitted renders from text alone",
     )
     g.add_argument(
-        "--edit-scene-image",
-        default=d.edit_scene_image,
-        help="optional scene reference used before the subject reference",
+        "--reference",
+        dest="references",
+        action="append",
+        default=None,
+        metavar="ROLE=PATH",
+        help="reference image for a role the reference mode takes; repeat for several",
     )
-    g.add_argument("--edit-lora", dest="edit_lora_name",
-                   default=d.edit_lora_name,
-                   help="identity-edit adapter under model-root/loras")
-    g.add_argument("--edit-lora-strength", type=float,
-                   default=d.edit_lora_strength,
-                   help="identity-edit adapter strength")
+    g.add_argument("--reference-strength", type=float, default=None,
+                   help="strength for reference modes that take one")
+    g.add_argument("--reference-variant", default=None,
+                   help="variant for reference modes that offer several")
     g.add_argument(
         "--edit-subject-boost",
         type=float,
@@ -692,11 +691,6 @@ def _add_identity_edit_options(g: argparse._ArgumentGroup, d: WorkflowConfig) ->
         type=float,
         default=d.edit_scene_boost,
         help="target-to-scene-reference multiplier in two-reference edits",
-    )
-    g.add_argument(
-        "--edit-subject-boost-mask",
-        default=d.edit_subject_boost_mask,
-        help="optional grayscale region mask for the subject reference",
     )
     g.add_argument("--edit-grounding-px", type=int,
                    default=d.edit_grounding_px,
@@ -1085,7 +1079,7 @@ _CONFIG_OPTION_GROUPS: tuple[
     ("resolution", _add_resolution_options),
     ("sampling", _add_sampling_options),
     ("conditioning enhancers", _add_conditioning_enhancers_options),
-    ("Identity edit", _add_identity_edit_options),
+    ("Reference images", _add_reference_options),
     ("visual relay", _add_visual_relay_options),
     ("models", _add_models_options),
     ("Tiled redraw", _add_tiled_redraw_options),
@@ -1179,22 +1173,6 @@ def build_parser() -> argparse.ArgumentParser:
         default=argparse.SUPPRESS,
         help="override the configured global negative prompt",
     )
-    identity = p.add_mutually_exclusive_group()
-    identity.add_argument(
-        "--identity-reference",
-        metavar="FILE",
-        help="enable Identity Edit with this subject reference while applying a profile",
-    )
-    identity.add_argument(
-        "--enable-identity-edit",
-        action="store_true",
-        help="enable Identity Edit using the configured edit-subject-image",
-    )
-    identity.add_argument(
-        "--disable-identity-edit",
-        action="store_true",
-        help="disable Identity Edit while preserving configured reference paths",
-    )
     p.add_argument(
         "--keep-pipeline-overrides",
         action="store_true",
@@ -1229,8 +1207,14 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     _resolve_media_dir(args)
     defaults = WorkflowConfig()
     profile = get_profile(args.pipeline_profile, args.profile_revision)
-    if args.identity_edit and not args.edit_subject_image:
-        raise SystemExit("identity-edit requires edit-subject-image")
+    references = []
+    for entry in args.references or ():
+        role, separator, path = str(entry).partition("=")
+        if not separator or not role or not path:
+            raise SystemExit(f"reference must be ROLE=PATH (got {entry!r})")
+        references.append((role, path, ""))
+    if references and not args.reference_mode:
+        raise SystemExit("reference images require reference-mode")
     try:
         model_root = loaders.normalize_model_root(args.model_root)
     except ValueError as exc:
@@ -1331,17 +1315,8 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         prompt_adherence_text_scale=args.prompt_adherence_text_scale,
         negative_guidance_strength=args.negative_guidance_strength,
         negative_guidance_steps=args.negative_guidance_steps,
-        edit_subject_image=(
-            args.edit_subject_image if args.identity_edit else None
-        ),
-        edit_scene_image=(
-            args.edit_scene_image if args.identity_edit else None
-        ),
-        edit_lora_name=args.edit_lora_name,
-        edit_lora_strength=args.edit_lora_strength,
         edit_subject_boost=args.edit_subject_boost,
         edit_scene_boost=args.edit_scene_boost,
-        edit_subject_boost_mask=args.edit_subject_boost_mask,
         edit_grounding_px=args.edit_grounding_px,
         edit_system_prompt=args.edit_system_prompt,
         edit_prompt_prefix=args.edit_prompt_prefix,
@@ -1421,6 +1396,11 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         dtype=DTYPES[dtype_name],
     )
     try:
+        if args.reference_mode:
+            cfg = cfg.with_references(
+                args.reference_mode, references,
+                strength=args.reference_strength, variant=args.reference_variant,
+            )
         validate_settings(cfg)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
@@ -1435,9 +1415,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         or cli_args.show_profile
         or cli_args.apply_profile
         or cli_args.upgrade_profile
-        or cli_args.identity_reference
-        or cli_args.enable_identity_edit
-        or cli_args.disable_identity_edit
     ):
         return cli_args
     settings_parser = build_config_parser()
@@ -1741,7 +1718,7 @@ def _apply_source_profile(
         else:
             updates[destination] = value
     return replace(
-        cfg.without_identity_references(),
+        cfg.without_references(),
         **updates,
         pipeline_profile=profile.name,
         profile_revision=profile.revision,
@@ -2687,7 +2664,6 @@ def _print_profile(name: str) -> int:
                     profile.name,
                     profile.revision,
                 ),
-                "identity_edit_layer": identity_edit_values(),
             },
             ensure_ascii=False,
             indent=2,
@@ -2696,15 +2672,15 @@ def _print_profile(name: str) -> int:
     return 0
 
 
-def _run_profile_update(args: argparse.Namespace, identity_update: bool) -> int:
-    """Apply or upgrade a packaged pipeline profile (and the Identity Edit
-    layer) in the config file, restoring it if the merged result is invalid."""
+def _run_profile_update(args: argparse.Namespace) -> int:
+    """Apply or upgrade a packaged pipeline profile in the config file,
+    restoring it if the merged result is invalid."""
     if not args.config:
         raise SystemExit("profile updates require --config FILE")
     profile_name = args.apply_profile
     configured_profile = None
     configured_revision = None
-    if args.upgrade_profile or identity_update and not args.apply_profile:
+    if args.upgrade_profile:
         configured = load_config(
             args.config,
             config_options(build_config_parser()),
@@ -2728,8 +2704,7 @@ def _run_profile_update(args: argparse.Namespace, identity_update: bool) -> int:
             and configured_revision == revision
         ):
             print(f"{profile_name}@{revision} is already the latest revision")
-            if not identity_update:
-                return 0
+            return 0
         else:
             current = resolve_profile(
                 configured_profile,
@@ -2757,13 +2732,9 @@ def _run_profile_update(args: argparse.Namespace, identity_update: bool) -> int:
         config_options(build_config_parser()),
         profile_name=profile_name,
         revision=revision,
-        identity_reference=args.identity_reference,
-        enable_identity_edit=args.enable_identity_edit,
-        disable_identity_edit=args.disable_identity_edit,
         keep_overrides=(
             args.keep_pipeline_overrides
             or bool(args.upgrade_profile)
-            or identity_update and not args.apply_profile
         ),
     )
     # Validate the merged value types and cross-setting invariants before
@@ -2775,9 +2746,7 @@ def _run_profile_update(args: argparse.Namespace, identity_update: bool) -> int:
         shutil.copy2(result.backup, result.path)
         raise
     print(
-        f"applied {result.profile}@{result.revision} "
-        f"(identity-edit={'on' if result.identity_edit else 'off'}) "
-        f"to {result.path}"
+        f"applied {result.profile}@{result.revision} to {result.path}"
     )
     print(f"backup: {result.backup}")
     if result.removed_pipeline_keys:
@@ -3006,13 +2975,8 @@ def main(argv: list[str] | None = None) -> int:
         return _print_profiles()
     if args.show_profile:
         return _print_profile(args.show_profile)
-    identity_update = bool(
-        args.identity_reference
-        or args.enable_identity_edit
-        or args.disable_identity_edit
-    )
-    if args.apply_profile or args.upgrade_profile or identity_update:
-        return _run_profile_update(args, identity_update)
+    if args.apply_profile or args.upgrade_profile:
+        return _run_profile_update(args)
     if args.keep_pipeline_overrides:
         raise SystemExit(
             "--keep-pipeline-overrides requires a profile update"

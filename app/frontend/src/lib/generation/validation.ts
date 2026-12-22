@@ -1,5 +1,6 @@
 import type {
   EnhancementSettings,
+  JobReferences,
   JobSubmission,
   LoraSelection,
   OutputFormat,
@@ -35,6 +36,13 @@ import {
   type GenerationValidation,
   type GenerationValidationContext,
 } from "./form";
+import {
+  maskRole,
+  panelImageLimit,
+  panelImages,
+  referenceMode,
+  referenceModeForTask,
+} from "./references";
 import { compatibleModel, compatibleVisualRelayMode } from "./remix";
 import { localizeGenerationErrors } from "./errors";
 
@@ -478,9 +486,10 @@ export function validateGenerationForm(
   const errors: GenerationErrors = {};
   const prompt = values.prompt.trim();
   const params: NonNullable<JobSubmission["params"]> = {};
-  let control: JobSubmission["control"];
+  let control: JobReferences | undefined;
 
-  if (!prompt && values.editMode !== "remove_background") {
+  // A mode that supplies its own prompt runs without one.
+  if (!prompt && !referenceMode(context.backend, values.editMode)?.default_prompt) {
     errors.prompt = "Enter a prompt to generate an image.";
   } else if (prompt.length > MAX_PROMPT_LENGTH) {
     errors.prompt = `Prompt must be at most ${MAX_PROMPT_LENGTH.toLocaleString()} characters.`;
@@ -811,10 +820,6 @@ export function validateGenerationForm(
       errors.tiledRedrawEnabled =
         "Visual Relay does not support tiled redraw.";
     }
-    if (context.identityEnabled) {
-      errors.identity =
-        "Visual Relay cannot be combined with uploaded Identity Edit references.";
-    }
   }
 
   const structureReference = context.structureControlReference;
@@ -853,21 +858,22 @@ export function validateGenerationForm(
           `${MIN_STRUCTURE_CONTROL_STRENGTH} and ` +
           `${MAX_STRUCTURE_CONTROL_STRENGTH}.`;
       } else if (values.structureControlType === "depth") {
-        control = {
-          image: structureReference.id,
-          type: values.structureControlType,
-          mode: values.structureControlMode,
-          strength: structureStrength,
-        };
+        const mode = referenceModeForTask(context.backend, "structure_control");
+        if (mode) {
+          control = {
+            mode: mode.id,
+            images: panelImages(mode, [structureReference.id]),
+            variant: values.structureControlMode,
+            strength: structureStrength,
+          };
+        } else {
+          errors.structureControl = "This model does not offer structure control.";
+        }
       }
     }
     if (values.visualRelayMode !== "off") {
       errors.structureControl =
         "Structure control cannot be combined with Visual Relay.";
-    }
-    if (context.identityEnabled) {
-      errors.structureControl =
-        "Structure control cannot be combined with Identity Edit.";
     }
     if (cfg !== null && cfg !== 1) {
       errors.cfg = "Structure control requires CFG 1.";
@@ -930,11 +936,7 @@ export function validateGenerationForm(
       errors.styleReference =
         "Style Reference images must be different.";
     }
-    if (
-      context.identityEnabled ||
-      control !== undefined ||
-      visualRelayMode !== "off"
-    ) {
+    if (control !== undefined || visualRelayMode !== "off") {
       errors.styleReference =
         "Style Reference cannot be combined with another image-guidance mode.";
     }
@@ -1018,9 +1020,6 @@ export function validateGenerationForm(
     if (values.visualRelayMode !== "off" && !b.tasks.includes("visual_relay")) {
       errors.visualRelayMode = unsupported;
     }
-    if (context.identityEnabled && !b.edit_modes?.includes("identity")) {
-      errors.identity = unsupported;
-    }
     if (context.structureControlReference && !b.tasks.includes("structure_control")) {
       errors.structureControl = unsupported;
     }
@@ -1033,36 +1032,43 @@ export function validateGenerationForm(
       errors.dimensions = `${b.display_name} dimensions must be multiples of ${multiple}.`;
     }
   }
-  const editModes = context.backend?.edit_modes ?? [];
-  const extraEditRefs = (values.editReferences ?? []).filter(Boolean);
+  // The edit panel's images fill the roles the selected mode declares.
+  const editMode = referenceMode(context.backend, values.editMode);
+  const editImages = [values.editSource ?? "", ...(values.editReferences ?? []).filter(Boolean)];
   const rawEditRes = values.editResolution?.trim();
   const parsedEditRes = rawEditRes !== undefined && rawEditRes !== "" ? Number(rawEditRes) : undefined;
-  const edit = values.editMode && editModes.includes(values.editMode) ? {
-    source: values.editSource ?? "",
-    mode: values.editMode,
-    ...(extraEditRefs.length > 0 && values.editMode !== "remove_background" ? { references: extraEditRefs } : {}),
-    ...(values.editMask ? { mask: values.editMask } : {}),
-    ...(values.editStrength ? { strength: Number(values.editStrength) } : {}),
-    ...(parsedEditRes !== undefined && Number.isFinite(parsedEditRes) ? { resolution: parsedEditRes } : {}),
-    ...(values.editUseSourceSize ? { use_source_size: true } : {}),
+  const editStrength = values.editStrength ? Number(values.editStrength) : undefined;
+  const edit: JobReferences | undefined = editMode ? {
+    mode: editMode.id,
+    images: panelImages(editMode, editImages.filter(Boolean), values.editMask || undefined),
+    ...(editMode.strength && editStrength !== undefined ? { strength: editStrength } : {}),
+    ...(editMode.source_canvas && parsedEditRes !== undefined && Number.isFinite(parsedEditRes) ? { resolution: parsedEditRes } : {}),
+    ...(editMode.source_canvas && values.editUseSourceSize ? { use_source_size: true } : {}),
   } : undefined;
-  if (values.editMode && !editModes.includes(values.editMode)) errors.editMode = "This model does not support this edit mode.";
-  if (edit && !edit.source) errors.editSource = "Upload a source image before editing.";
-  const maxEditRefs = context.backend?.max_references?.edit ?? 1;
-  if (edit && 1 + (edit.references?.length ?? 0) > maxEditRefs) {
+  if (values.editMode && !editMode) errors.editMode = "This model does not support this edit mode.";
+  if (editMode && !values.editSource) errors.editSource = "Upload a source image before editing.";
+  const maxEditRefs = panelImageLimit(editMode);
+  if (editMode && editImages.filter(Boolean).length > maxEditRefs) {
     errors.editReferences = `This model supports at most ${maxEditRefs} edit reference image(s).`;
   }
   if (edit && parsedEditRes !== undefined && (!Number.isInteger(parsedEditRes) || parsedEditRes < 0 || parsedEditRes > 4096 || parsedEditRes % 32 !== 0)) {
     errors.editResolution = "Reference resolution must be 0 or a multiple of 32 up to 4096.";
   }
-  if (edit?.mode === "inpaint" && !edit.mask) errors.editMask = "Inpainting requires a mask.";
-  if (edit?.mask && !context.backend?.edit_mask) errors.editMask = "This model does not support edit masks.";
-  if (edit?.strength !== undefined && (!Number.isFinite(edit.strength) || edit.strength < 0 || edit.strength > 1)) errors.editStrength = "Edit strength must be between 0 and 1.";
-  if (edit && (control || styleReferenceEnabled || context.identityEnabled || context.structureControlReference)) errors.editMode = "Image editing cannot be combined with other reference modes.";
+  const editMask = maskRole(editMode);
+  if (editMask && editMask.min > 0 && !values.editMask) errors.editMask = "This edit mode requires a mask.";
+  if (editMode?.strength && editStrength !== undefined
+    && (!Number.isFinite(editStrength) || editStrength < editMode.strength[0] || editStrength > editMode.strength[1])) {
+    errors.editStrength = `Edit strength must be between ${editMode.strength[0]} and ${editMode.strength[1]}.`;
+  }
+  if (edit && (control || styleReferenceEnabled || context.structureControlReference)) errors.editMode = "Image editing cannot be combined with other reference modes.";
   const effectiveFormat: OutputFormat =
-    edit?.mode === "remove_background" && context.backend?.output_alpha
+    editMode?.alpha_output && context.backend?.output_alpha
       ? "png"
       : values.outputFormat;
+  const styleMode = referenceModeForTask(context.backend, "style_reference");
+  if (styleReferenceEnabled && !styleMode) {
+    errors.styleReference = "This model does not offer Style Reference.";
+  }
   const hasErrors = Object.keys(errors).length > 0;
   if (hasErrors) {
     return { errors: localizeGenerationErrors(errors, locale), payload: null };
@@ -1073,12 +1079,13 @@ export function validateGenerationForm(
     payload: {
       prompt,
       params,
-      ...(control ? { control } : {}),
-      ...(edit ? { edit } : {}),
-      ...(styleReferenceEnabled
+      ...(control ? { references: control } : {}),
+      ...(edit ? { references: edit } : {}),
+      ...(styleReferenceEnabled && styleMode
         ? {
-            style_reference: {
-              images: styleReferences.map((reference) => reference.id),
+            references: {
+              mode: styleMode.id,
+              images: panelImages(styleMode, styleReferences.map((reference) => reference.id)),
             },
           }
         : {}),
@@ -1105,7 +1112,7 @@ export function validateGenerationSettings(
     ...(values.editMode
       ? {
           editSource: values.editSource || "recipe-source",
-          ...(values.editMode === "inpaint" && !values.editMask
+          ...(maskRole(referenceMode(backend, values.editMode)) && !values.editMask
             ? { editMask: "recipe-mask" }
             : {}),
         }

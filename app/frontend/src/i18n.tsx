@@ -185,8 +185,7 @@ const EN_US = {
   "Evaluation settings": "Settings",
   "Sampling": "Sampling",
   "Render behavior": "Render behavior",
-  "Performance": "Performance",
-  "Variation": "Variation",
+  "Workflow": "Workflow",
   "Fast": "Fast",
   "INT8 Turbo": "INT8 Turbo",
   "Stable": "Stable",
@@ -390,13 +389,9 @@ const EN_US = {
   "Blend": "Blend",
   "Base only": "Base only",
   "Identity Edit": "Identity Edit",
-  "Depth reference {strength}": "Depth reference {strength}",
   "Conditioning": "Conditioning",
-  "Reference protocol": "Reference protocol",
-  "Style Reference · {count} reference":
-    "Style Reference · {count} reference",
-  "Style Reference · {count} references":
-    "Style Reference · {count} references",
+  "{mode} · {count} reference": "{mode} · {count} reference",
+  "{mode} · {count} references": "{mode} · {count} references",
   "{count} steps": "{count} steps",
   "seed {seed}": "seed {seed}",
   "{count} images": "{count} images",
@@ -842,8 +837,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Evaluation settings": "更多生成设置",
   "Sampling": "采样设置",
   "Render behavior": "渲染行为",
-  "Performance": "性能",
-  "Variation": "变化程度",
+  "Workflow": "工作流",
   "Fast": "快速",
   "INT8 Turbo": "INT8 加速",
   "Stable": "稳定",
@@ -1044,13 +1038,9 @@ const ZH_CN: Record<MessageKey, string> = {
   "Blend": "混合",
   "Base only": "仅基础生成",
   "Identity Edit": "身份编辑",
-  "Depth reference {strength}": "深度参考 {strength}",
   "Conditioning": "条件控制",
-  "Reference protocol": "参考协议",
-  "Style Reference · {count} reference":
-    "风格参考 · {count} 张参考图",
-  "Style Reference · {count} references":
-    "风格参考 · {count} 张参考图",
+  "{mode} · {count} reference": "{mode} · {count} 张参考图",
+  "{mode} · {count} references": "{mode} · {count} 张参考图",
   "{count} steps": "{count} 步",
   "seed {seed}": "种子 {seed}",
   "{count} images": "{count} 张图像",
@@ -1319,6 +1309,16 @@ function preferredLocale(): Locale {
 
 export function isMessageKey(key: string): key is MessageKey {
   return Object.hasOwn(EN_US, key);
+}
+
+/** A label the service publishes, translated when the catalog has it. */
+export function serviceLabel(label: string, t: Translate): string {
+  return isMessageKey(label) ? t(label) : label;
+}
+
+/** A model workflow's ID as a translated label. */
+export function workflowLabel(id: string, t: Translate): string {
+  return serviceLabel(id.charAt(0).toUpperCase() + id.slice(1), t);
 }
 
 export function translate(

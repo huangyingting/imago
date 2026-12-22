@@ -13,7 +13,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from .backends.base import FEATURE_LABELS, BackendDescriptor, CapabilityContract
+from .backends.base import FEATURE_LABELS, BackendDescriptor, CapabilityContract, ReferenceMode
 from .backends.render_planning import CompiledRender
 from .loaders import LoraCatalogEntry
 from .stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, StageGraph, finish_graph, program_graph, render_graph
@@ -46,10 +46,12 @@ class SupportsPlanning(Protocol):
     seed: int
     batch_size: int
     visual_relay_mode: str
-    edit_enabled: bool
-    structure_control_enabled: bool
-    style_reference_enabled: bool
-    style_reference_images: tuple[str, ...]
+    reference_mode: str | None
+    references: tuple[tuple[str, str, str], ...]
+    reference_strength: float
+    reference_variant: str
+    reference_resolution: int | None
+    reference_source_size: bool
     run_tiled_redraw: bool
     run_color_match: bool
     run_seedvr2: bool
@@ -66,9 +68,6 @@ class SupportsPlanning(Protocol):
     prompt_adherence_strength: float
     prompt_adherence_text_scale: float
     negative_guidance_strength: float
-    edit_source_image: str | None
-    edit_mode: str | None
-    edit_mask_image: str | None
     extension: str
     quality: int
 
@@ -77,6 +76,10 @@ class SupportsPlanning(Protocol):
     def resolve_loras(self) -> list[tuple[str, float]]: ...
 
     def resolve_lora_catalog(self) -> dict[str, LoraCatalogEntry]: ...
+
+    def reference_spec(self) -> ReferenceMode | None: ...
+
+    def reference_paths(self, role: str) -> tuple[str, ...]: ...
 
 
 #: Model-independent finishing stages every backend's plan may use.
@@ -591,11 +594,6 @@ def validate_execution_plan(plan: ExecutionPlan) -> None:
             )
 
 
-_TASK_LABELS = {
-    "style_reference": "Style Reference",
-    "visual_relay": "visual relay",
-    "structure_control": "structure control",
-}
 
 
 def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> None:
@@ -615,22 +613,9 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
     for feature, used in features.items():
         if used and not descriptor.implements(feature):
             raise ValueError(f"{name} does not support {FEATURE_LABELS[feature]}")
-    tasks = {
-        "style_reference": cfg.style_reference_enabled,
-        "visual_relay": cfg.visual_relay_mode != "off",
-        "structure_control": cfg.structure_control_enabled,
-    }
-    for task, used in tasks.items():
-        if used and not descriptor.supports(task):
-            raise ValueError(f"{name} does not support {_TASK_LABELS[task]}")
-    if cfg.edit_enabled and "identity" not in descriptor.edit_modes:
-        raise ValueError(f"{name} does not support Identity Edit")
-    if cfg.edit_source_image and (
-        not descriptor.supports("edit") or cfg.edit_mode not in descriptor.edit_modes
-    ):
-        raise ValueError(f"{name} does not support edit mode {cfg.edit_mode!r}")
-    if cfg.edit_mask_image and not descriptor.edit_mask:
-        raise ValueError(f"{name} does not support edit masks")
+    if cfg.visual_relay_mode != "off" and not descriptor.supports("visual_relay"):
+        raise ValueError(f"{name} does not support visual relay")
+    _validate_references(cfg, descriptor)
     if cfg.decode_vae_name is not None and vae_latent_arch(cfg.decode_vae_name) not in {
         None, descriptor.latent_arch,
     }:
@@ -654,11 +639,44 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
         raise ValueError(f"{name} requires CFG >= {descriptor.minimum_cfg:g}")
     if getattr(cfg, "magic_prompt", False) and "magic_prompt" not in descriptor.backend_params:
         raise ValueError(f"{name} does not support Magic Prompt")
-    if cfg.edit_source_image:
-        max_refs = descriptor.max_references.get("edit", 1)
-        if 1 + len(cfg.edit_reference_images) > max_refs:
-            raise ValueError(f"{name} accepts at most {max_refs} edit reference image(s)")
     _validate_canvas(cfg, descriptor)
+
+
+def _validate_references(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> None:
+    """The reference mode, its images by role and its options, as the
+    selected model declares them."""
+    name = descriptor.display_name
+    if cfg.reference_mode is None:
+        if cfg.references:
+            raise ValueError("reference images require a reference mode")
+        return
+    mode = descriptor.reference_mode(cfg.reference_mode)
+    if mode is None:
+        offered = ", ".join(item.id for item in descriptor.reference_modes) or "none"
+        raise ValueError(
+            f"{name} does not offer the {cfg.reference_mode!r} reference mode (offers: {offered})"
+        )
+    unknown = sorted({role for role, _path, _id in cfg.references} - {item.role for item in mode.roles})
+    if unknown:
+        raise ValueError(f"{mode.label} does not take {unknown[0]!r} images")
+    for role in mode.roles:
+        count = len(cfg.reference_paths(role.role))
+        if not role.min <= count <= role.max:
+            bound = f"exactly {role.min}" if role.min == role.max else (
+                f"at most {role.max}" if count > role.max else f"at least {role.min}"
+            )
+            raise ValueError(f"{mode.label} takes {bound} {role.role!r} image(s) (got {count})")
+    if mode.strength is None:
+        if cfg.reference_strength != 1.0:
+            raise ValueError(f"{mode.label} does not take a strength")
+    elif not mode.strength[0] <= cfg.reference_strength <= mode.strength[1]:
+        low, high = mode.strength
+        raise ValueError(f"{mode.label} strength must be between {low:g} and {high:g}")
+    if cfg.reference_variant not in (mode.variants or ("",)):
+        choices = ", ".join(mode.variants) or "none"
+        raise ValueError(f"{mode.label} variant must be one of: {choices}")
+    if not mode.source_canvas and (cfg.reference_resolution is not None or cfg.reference_source_size):
+        raise ValueError(f"{mode.label} renders at the requested size")
 
 
 def _validate_canvas(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> None:
@@ -679,14 +697,14 @@ def _validate_canvas(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> No
         raise ValueError(f"{name} canvas must not exceed {policy.max_pixels:,} pixels (got {width}x{height})")
     if policy.max_aspect is not None and max(width, height) / min(width, height) > policy.max_aspect:
         raise ValueError(f"{name} aspect ratio must be at most {policy.max_aspect:g}:1 (got {width}x{height})")
-    task = (
-        "visual_relay" if cfg.visual_relay_mode != "off"
-        else "structure_control" if cfg.structure_control_enabled else None
-    )
+    mode = cfg.reference_spec()
+    task = "visual_relay" if cfg.visual_relay_mode != "off" else mode.task if mode is not None else None
     limit = policy.task_max_pixels.get(task) if task else None
     if limit is not None and width * height > limit:
+        label = "visual relay" if mode is None else mode.label
         raise ValueError(
-            f"depth-controlled target must not exceed {limit:,} pixels; use SeedVR2 for larger output"
+            f"{name} {label} canvas must not exceed {limit:,} pixels; "
+            "enlarge it in finishing instead"
         )
 
 
@@ -738,7 +756,7 @@ def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:
             cfg.batch_size,
             cfg.workflow,
             roles,
-            "edit" if cfg.edit_source_image else "text_to_image",
+            mode.task if (mode := cfg.reference_spec()) is not None else "text_to_image",
         ),
         render=RenderPlan(
             strategy,

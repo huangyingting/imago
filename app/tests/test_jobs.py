@@ -12,6 +12,8 @@ from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
 from imago import batch, cli, jobs as jobs_module
+from imago.backends.krea2_contract import bundled_adapter
+from imago.planning import resolve_execution_plan
 from imago.comparisons import (
     COMPARISON_STORE_VERSION,
     ComparisonNotFoundError,
@@ -25,10 +27,9 @@ from imago.jobs import (
     JobNotCancellableError,
     JobNotFoundError,
     JobEnhancement,
-    JobImageControl,
     JobLora,
     JobParameters,
-    JobStyleReferences,
+    JobReferences,
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     SubmittedJobQueue,
 )
@@ -432,14 +433,12 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
         height=1_408,
         run_tiled_redraw=False,
         loras=[("style.safetensors", 0.5)],
-        edit_lora_name="custom-identity.safetensors",
-        edit_lora_strength=0.8,
         edit_subject_boost=4.0,
         edit_scene_boost=2.0,
         edit_grounding_px=640,
         edit_prompt_prefix="Keep this person recognizable",
     )
-    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora = model_root / "loras" / bundled_adapter("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     text_encoder = (
@@ -450,26 +449,20 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
         {"model.visual.layer.weight": torch.zeros(1, dtype=torch.bfloat16)},
         text_encoder,
     )
+    images = {"subject": [subject.reference_id], "scene": [scene.reference_id]}
 
     with SubmittedJobQueue(state) as queue:
         submitted = queue.submit(
             {
                 "prompt": "restage this person at a night market",
-                "identity": {
-                    "subject": subject.reference_id,
-                    "scene": scene.reference_id,
-                },
+                "references": {"mode": "identity", "images": images},
             },
             config,
             reference_store.resolve,
         )
-        assert submitted.as_json()["request"]["identity"] == {
-            "subject": subject.reference_id,
-            "scene": scene.reference_id,
+        assert submitted.as_json()["request"]["references"] == {
+            "mode": "identity", "images": images,
         }
-        assert submitted.as_json()["request"]["identity"]["subject"] == (
-            subject.reference_id
-        )
         assert queue.active_reference_ids() == {
             subject.reference_id,
             scene.reference_id,
@@ -479,13 +472,15 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
         restored = queue.get(submitted.job_id)
         render = restored.render_config(config)
 
-    assert render.edit_subject_image == str(subject.path)
-    assert render.edit_scene_image == str(scene.path)
+    assert render.reference_mode == "identity"
+    assert render.reference_paths("subject") == (str(subject.path),)
+    assert render.reference_paths("scene") == (str(scene.path),)
+    # The identity mode fixes its sampling, drops LoRAs and adds its adapter.
     assert render.sampler_name == "euler"
     assert render.scheduler == "simple"
     assert render.loras == []
-    assert render.edit_lora_name == "custom-identity.safetensors"
-    assert render.edit_lora_strength == 0.8
+    adapters = resolve_execution_plan(render).render.foundation.static_adapters
+    assert [adapter.model for adapter in adapters] == [bundled_adapter("identity")]
     assert render.edit_subject_boost == 4.0
     assert render.edit_scene_boost == 2.0
     assert render.edit_grounding_px == 640
@@ -509,30 +504,26 @@ def test_submitted_job_snapshots_durable_structure_control(
     )
     monkeypatch.setattr(
         jobs_module,
-        "validate_structure_control_models",
+        "validate_reference_models",
         lambda _cfg: None,
     )
+    request = {
+        "mode": "structure",
+        "images": {"structure": [reference.reference_id]},
+        "strength": 0.85,
+        "variant": "fidelity",
+    }
 
     with SubmittedJobQueue(state) as queue:
         submitted = queue.submit(
             {
                 "prompt": "turn this composition into a paper diorama",
-                "control": {
-                    "image": reference.reference_id,
-                    "type": "depth",
-                    "mode": "fidelity",
-                    "strength": 0.85,
-                },
+                "references": request,
             },
             config,
             reference_store.resolve,
         )
-        assert submitted.as_json()["request"]["control"] == {
-            "image": reference.reference_id,
-            "type": "depth",
-            "mode": "fidelity",
-            "strength": 0.85,
-        }
+        assert submitted.as_json()["request"]["references"] == request
         assert queue.active_reference_ids() == {
             reference.reference_id,
         }
@@ -548,11 +539,10 @@ def test_submitted_job_snapshots_durable_structure_control(
         queue.complete(claimed.job_id, ["output.webp"])
         assert queue.active_reference_ids() == set()
 
-    assert render.structure_control_enabled is True
-    assert render.structure_control_image == str(reference.path)
-    assert render.structure_control_type == "depth"
-    assert render.structure_control_mode == "fidelity"
-    assert render.structure_control_strength == 0.85
+    assert render.reference_mode == "structure"
+    assert render.reference_paths("structure") == (str(reference.path),)
+    assert render.reference_variant == "fidelity"
+    assert render.reference_strength == 0.85
 
 
 def test_submitted_job_snapshots_style_references(
@@ -578,30 +568,24 @@ def test_submitted_job_snapshots_style_references(
     )
     monkeypatch.setattr(
         jobs_module,
-        "validate_style_reference_models",
+        "validate_reference_models",
         lambda _cfg: None,
     )
+    request = {
+        "mode": "style",
+        "images": {"style": [reference.reference_id for reference in references]},
+    }
 
     with SubmittedJobQueue(state) as queue:
         submitted = queue.submit(
             {
                 "prompt": "a quiet editorial portrait",
-                "style_reference": {
-                    "images": [
-                        reference.reference_id
-                        for reference in references
-                    ],
-                },
+                "references": request,
             },
             config,
             reference_store.resolve,
         )
-        assert submitted.as_json()["request"]["style_reference"] == {
-            "images": [
-                reference.reference_id
-                for reference in references
-            ],
-        }
+        assert submitted.as_json()["request"]["references"] == request
         assert queue.active_reference_ids() == {
             reference.reference_id for reference in references
         }
@@ -610,13 +594,10 @@ def test_submitted_job_snapshots_style_references(
         restored = queue.get(submitted.job_id)
         render = restored.render_config(config)
 
-    assert render.style_reference_images == tuple(
-        str(reference.path) for reference in references
+    assert render.references == tuple(
+        ("style", str(reference.path), reference.reference_id)
+        for reference in references
     )
-    assert render.style_reference_ids == tuple(
-        reference.reference_id for reference in references
-    )
-    assert render.style_reference_enabled is True
     assert render.dit_model_name == "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
     assert render.loras == []
     assert render.sampler_name == "er_sde"
@@ -629,27 +610,44 @@ def test_submitted_job_snapshots_style_references(
     ("payload", "message"),
     [
         ([], "JSON object"),
-        ({}, "must be an array"),
-        ({"images": []}, "one or two"),
-        ({"images": ["a", "b", "c"]}, "one or two"),
-        ({"images": ["a", "a"]}, "unique"),
-        ({"images": ["a"], "strength": 1}, "unknown style_reference"),
+        ({"mode": "style"}, "must map roles"),
+        ({"mode": "style", "images": {"style": []}}, "non-empty list"),
+        ({"mode": "style", "images": {"style": ["a", "a"]}}, "unique"),
+        ({"mode": "style", "images": {"style": ["a"]}, "type": "depth"}, "unknown references field"),
+        ({"mode": "structure", "images": {"structure": ["a"]}, "strength": True}, "finite number"),
+        ({"mode": "instruction", "images": {"source": ["a"]}, "use_source_size": 1}, "boolean"),
     ],
 )
-def test_style_reference_rejects_invalid_json(payload, message):
+def test_references_reject_invalid_json(payload, message):
     with pytest.raises(InvalidJobRequest, match=message):
-        JobStyleReferences.from_json(payload)
+        JobReferences.from_json(payload)
 
 
-def test_style_reference_rejects_another_conditioning_mode(tmp_path):
+@pytest.mark.parametrize(
+    ("references", "message"),
+    [
+        ({"mode": "style", "images": {"style": ["a", "b", "c"]}}, "at most 2 'style'"),
+        ({"mode": "style", "images": {"subject": ["a"]}}, "does not take 'subject' images"),
+        ({"mode": "structure", "images": {"structure": ["a"]}, "strength": 2.1}, "between 0.01 and 2"),
+        ({"mode": "structure", "images": {"structure": ["a"]}, "variant": "quality"}, "fast, fidelity"),
+        ({"mode": "instruction", "images": {"source": ["a"]}}, "does not offer the 'instruction'"),
+    ],
+)
+def test_references_follow_the_selected_models_declaration(tmp_path, references, message):
     with SubmittedJobQueue(tmp_path / "state") as queue:
-        with pytest.raises(InvalidJobRequest, match="mutually exclusive"):
+        with pytest.raises(InvalidJobRequest, match=message):
             queue.submit(
-                {
-                    "prompt": "portrait",
-                    "identity": {"subject": "a"},
-                    "style_reference": {"images": ["b"]},
-                },
+                {"prompt": "portrait", "references": references},
+                WorkflowConfig(width=1024, height=1024),
+                lambda reference_id: f"{reference_id}.png",
+            )
+
+
+def test_requests_reject_the_superseded_reference_blocks(tmp_path):
+    with SubmittedJobQueue(tmp_path / "state") as queue:
+        with pytest.raises(InvalidJobRequest, match="identity"):
+            queue.submit(
+                {"prompt": "portrait", "identity": {"subject": "a"}},
                 WorkflowConfig(),
                 lambda reference_id: reference_id,
             )
@@ -661,7 +659,7 @@ def test_style_reference_normalizes_inherited_tiled_redraw(
 ):
     monkeypatch.setattr(
         jobs_module,
-        "validate_style_reference_models",
+        "validate_reference_models",
         lambda _cfg: None,
     )
     config = WorkflowConfig(
@@ -672,7 +670,7 @@ def test_style_reference_normalizes_inherited_tiled_redraw(
         submitted = queue.submit(
             {
                 "prompt": "portrait",
-                "style_reference": {"images": ["a" * 32]},
+                "references": {"mode": "style", "images": {"style": ["a" * 32]}},
             },
             config,
             lambda _reference_id: "style.png",
@@ -686,63 +684,31 @@ def test_style_reference_normalizes_inherited_tiled_redraw(
     assert render.run_color_match is False
 
 
-def test_style_reference_rejects_explicit_tiled_redraw(
+def test_a_reference_mode_fixes_the_finishing_it_declares(
     tmp_path,
     monkeypatch,
 ):
-    monkeypatch.setattr(
-        jobs_module,
-        "validate_enhancement_models",
-        lambda _cfg: None,
-    )
+    monkeypatch.setattr(jobs_module, "validate_enhancement_models", lambda _cfg: None)
+    monkeypatch.setattr(jobs_module, "validate_reference_models", lambda _cfg: None)
     with SubmittedJobQueue(tmp_path / "state") as queue:
-        with pytest.raises(InvalidJobRequest, match="no tiled redraw"):
-            queue.submit(
-                {
-                    "prompt": "portrait",
-                    "style_reference": {"images": ["a" * 32]},
-                    "enhancement": {
-                        "tiled_redraw": {"enabled": True},
-                    },
-                },
-                WorkflowConfig(),
-                lambda _reference_id: "style.png",
-            )
+        submitted = queue.submit(
+            {
+                "prompt": "portrait",
+                "references": {"mode": "style", "images": {"style": ["a" * 32]}},
+                "enhancement": {"tiled_redraw": {"enabled": True}},
+            },
+            WorkflowConfig(),
+            lambda _reference_id: "style.png",
+        )
+
+    assert submitted.enhancement.tiled_redraw.enabled is False
+    assert submitted.render_config(WorkflowConfig()).run_tiled_redraw is False
 
 
-@pytest.mark.parametrize(
-    ("payload", "message"),
-    [
-        ([], "JSON object"),
-        ({"image": "a" * 32}, "control.type must be a string"),
-        ({"image": "a" * 32, "method": "depth"}, "unknown control field"),
-        ({"image": "a" * 32, "type": "canny"}, "must be depth"),
-        (
-            {"image": "a" * 32, "type": "depth", "mode": "quality"},
-            "fast or fidelity",
-        ),
-        (
-            {"image": "a" * 32, "type": "depth", "strength": True},
-            "finite number",
-        ),
-        (
-            {"image": "a" * 32, "type": "depth", "strength": 2.1},
-            "at most 2",
-        ),
-    ],
-)
-def test_structure_control_rejects_invalid_json(payload, message):
-    with pytest.raises(InvalidJobRequest, match=message):
-        JobImageControl.from_json(payload)
+def test_structure_control_defaults_to_its_first_variant():
+    cfg = WorkflowConfig().with_references("structure", (("structure", "a.png", ""),))
 
-
-def test_structure_control_defaults_legacy_requests_to_fast():
-    control = JobImageControl.from_json(
-        {"image": "a" * 32, "type": "depth", "strength": 1}
-    )
-
-    assert control is not None
-    assert control.mode == "fast"
+    assert cfg.reference_variant == "fast"
 
 
 def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
@@ -758,7 +724,7 @@ def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
         height=1_024,
         run_tiled_redraw=True,
     )
-    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora = model_root / "loras" / bundled_adapter("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     text_encoder = (
@@ -778,7 +744,7 @@ def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
             queue.submit(
                 {
                     "prompt": "identity",
-                    "identity": {"subject": subject.reference_id},
+                    "references": {"mode": "identity", "images": {"subject": [subject.reference_id]}},
                 },
                 config,
                 reference_store.resolve,
@@ -1104,7 +1070,7 @@ def test_submitted_job_rejects_unsafe_identity_requests(tmp_path):
         width=2_048,
         height=2_048,
     )
-    identity_lora = model_root / "loras" / config.edit_lora_name
+    identity_lora = model_root / "loras" / bundled_adapter("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     resolver = IdentityReferenceStore(state).resolve
@@ -1114,7 +1080,7 @@ def test_submitted_job_rejects_unsafe_identity_requests(tmp_path):
             queue.submit(
                 {
                     "prompt": "identity",
-                    "identity": {"subject": "0" * 32},
+                    "references": {"mode": "identity", "images": {"subject": ["0" * 32]}},
                 },
                 config,
                 resolver,
@@ -1128,7 +1094,7 @@ def test_submitted_job_rejects_unsafe_identity_requests(tmp_path):
             queue.submit(
                 {
                     "prompt": "identity",
-                    "identity": {"subject": reference.reference_id},
+                    "references": {"mode": "identity", "images": {"subject": [reference.reference_id]}},
                 },
                 config,
                 resolver,
@@ -2602,7 +2568,7 @@ def test_style_reference_snapshots_catalogued_character_and_control(
     )
     monkeypatch.setattr(
         jobs_module,
-        "validate_style_reference_models",
+        "validate_reference_models",
         lambda _cfg: None,
     )
 
@@ -2621,7 +2587,7 @@ def test_style_reference_snapshots_catalogued_character_and_control(
                         "triggers": [],
                     }],
                 },
-                "style_reference": {"images": ["a" * 32]},
+                "references": {"mode": "style", "images": {"style": ["a" * 32]}},
             },
             base,
             lambda _reference_id: "style.png",
@@ -2992,7 +2958,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 17
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 18
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None

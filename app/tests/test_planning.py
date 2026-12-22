@@ -90,14 +90,11 @@ def test_style_reference_plan_preserves_model_and_sampling_kernel():
         loras=[],
         run_seedvr2=False,
         run_blend=False,
-    ).with_style_references(("style-one.png", "style-two.png"))
+    ).with_references("style", (("style", "style-one.png", ""), ("style", "style-two.png", "")))
 
     plan = resolve_execution_plan(cfg)
 
-    assert plan.intent.reference_roles == (
-        "style-reference-1",
-        "style-reference-2",
-    )
+    assert plan.intent.reference_roles == ("style-1", "style-2")
     assert plan.render.strategy == "single-pass"
     assert plan.render.conditioning.protocol == "style-reference"
     assert plan.render.foundation.model == cfg.dit_model_name
@@ -131,7 +128,7 @@ def test_style_reference_plan_merges_one_catalogued_character_first(
         loras=[(character, 0.8)],
         run_seedvr2=False,
         run_blend=False,
-    ).with_style_references(("style.png",))
+    ).with_references("style", (("style", "style.png", ""),))
 
     plan = resolve_execution_plan(cfg)
 
@@ -161,7 +158,7 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
         loras=[(control, 1.5), (style, 3.0)],
         run_seedvr2=False,
         run_blend=False,
-    ).with_style_references(("style.png",))
+    ).with_references("style", (("style", "style.png", ""),))
 
     plan = resolve_execution_plan(cfg)
 
@@ -181,14 +178,6 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
         (
             {"workflow": "explore"},
             "cannot be combined with creative",
-        ),
-        (
-            {
-                "workflow": "fast",
-                "edit_subject_image": "/tmp/subject.png",
-                "loras": [],
-            },
-            "supports text conditioning only",
         ),
         (
             {
@@ -227,6 +216,17 @@ def test_style_reference_plan_merges_explicitly_compatible_loras(
 def test_incompatible_semantic_intents_fail_before_execution(updates, message):
     with pytest.raises(ValueError, match=message):
         resolve_execution_plan(WorkflowConfig(**updates))
+
+
+def test_fixed_workflows_take_text_conditioning_only():
+    cfg = replace(
+        WorkflowConfig(width=1024, height=1024, loras=[]).with_references(
+            "identity", (("subject", "/tmp/subject.png", ""),),
+        ),
+        workflow="fast",
+    )
+    with pytest.raises(ValueError, match="supports text conditioning only"):
+        resolve_execution_plan(cfg)
 
 
 def test_visual_relay_is_an_explicit_multi_pass_render_strategy():

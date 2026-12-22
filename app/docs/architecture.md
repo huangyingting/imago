@@ -150,10 +150,13 @@ The public override layer is deliberately narrower than TOML. It maps
 allowlisted generation fields onto the already-resolved service configuration;
 operational paths other than the relative job subdirectory are never accepted
 from clients. `"random"` seeds become concrete before the SQLite transaction.
-Job requests use schema 16; stored rows with any other version are rejected.
+Job requests use schema 18; stored rows with any other version are rejected.
 `workflow` selects one of the sampling programs the model declares (for
-example Krea 2 `fast` and `explore`, MOSS `fast`) and resolves to `standard`;
-`style_reference.images` is an ordered list.
+example Krea 2 `fast` and `explore`, MOSS `fast`) and resolves to `standard`.
+Uploaded images travel in one `references` block: `mode` names one of the
+model's reference modes and `images` maps each declared role to ordered image
+IDs, with `strength`, `variant`, `resolution` and `use_source_size` where the
+mode declares them.
 
 `RuntimeStatus` is a lock-protected snapshot shared between the worker and HTTP
 threads. Its state machine is:
@@ -252,8 +255,8 @@ Conditioning ownership remains explicit:
 
 Style Reference images are transient job-owned inputs. They are stored in the
 existing managed-reference store and retained while a job is queued or running,
-but never become recipe data. The request envelope and generation manifest use
-schema 16; every enhancement carries direct model upscaling and DLSS5NR settings
+but never become recipe data. The request envelope uses schema 18 and the
+generation manifest schema 17; every enhancement carries direct model upscaling and DLSS5NR settings
 (placement, conditioning, and finishing seed), disabled unless selected. The
 submitted-job SQLite schema is version 2. Compare and MCP intentionally remain
 direct-text-only.
@@ -679,11 +682,13 @@ render this diagram or expose graph editing.
 
 `GET /v1/capabilities` returns model policies and typed finish ports.
 `POST /v1/generation/validate` (alias `/v1/plans/preview`) compiles the same job
-request used by submission without persisting a job or loading models. Generic
-`edit` requests use `source`, `mode`, optional `mask` and `strength`; upload
-source/mask through `POST /v1/edit-references?kind=source|mask`. The managed
-store retains edit geometry and alpha, protects queued/running inputs, and
-writes edit hashes and mode to output provenance.
+request used by submission without persisting a job or loading models. A
+`references` block names one of the model's reference modes (each descriptor
+declares its modes: the task, the image roles with their counts, and any
+strength, variants, source canvas, default prompt or alpha output); upload
+images through `POST /v1/edit-references?kind=source|mask`. The managed store
+retains edit geometry and alpha, protects queued/running inputs, and writes
+each image's hash by role, with the mode, to output provenance.
 
 ### Backend seam
 

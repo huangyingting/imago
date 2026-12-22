@@ -155,9 +155,9 @@ export function useGuidanceWorkflows({
         type: "patch-fields",
         values: { editMode: "" },
       });
-    } else if (workflowId === "image-edit" || workflowId === "remove-background") {
+    } else if (target?.edit_mode) {
       applyGuidanceMode("off");
-      const editMode = workflowId === "remove-background" ? "remove_background" : "instruction";
+      const editMode = target.edit_mode;
       dispatchForm({
         type: "patch-fields",
         values: {

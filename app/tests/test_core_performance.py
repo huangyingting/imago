@@ -566,7 +566,6 @@ def test_workflow_saves_outside_inference_and_deduplicates_aliased_stages(monkey
             cfg,
             workflow.resolve_execution_plan(cfg),
             {},
-            None,
             "prompt",
         )
 
@@ -592,34 +591,31 @@ def test_workflow_decodes_references_before_acquiring_inference(monkeypatch):
     coordinator = workflow._InferenceCoordinator()
     monkeypatch.setattr(workflow, "_INFERENCE_COORDINATOR", coordinator)
     monkeypatch.setattr(workflow, "preflight", lambda cfg: None)
-    cfg = cpu_config(
-        save=False, edit_subject_image="subject.png", edit_scene_image="scene.png",
-        edit_subject_boost_mask="mask.png",
+    cfg = cpu_config(save=False).with_references(
+        "identity",
+        (("subject", "subject.png", ""), ("scene", "scene.png", ""), ("subject_mask", "mask.png", "")),
     )
     image = torch.zeros(1, 32, 32, 3)
     result = workflow.WorkflowResult(image, image, "prompt", 32, 32)
     calls = []
 
-    def load(path):
+    def load(path, **_options):
         assert not coordinator._active
         calls.append(path)
         return workflow.LoadedInput(image, {"name": path, "sha256": path})
 
     def infer(config, progress, *, inputs):
         assert coordinator._active
-        assert len(inputs) == 5
-        assert all(
-            isinstance(item, workflow.LoadedInput)
-            for item in inputs[:3]
-        )
-        assert inputs[3] == ()
-        assert inputs[4] == ()
+        assert [(role, type(item)) for role, _id, item in inputs] == [
+            ("subject", workflow.LoadedInput),
+            ("scene", workflow.LoadedInput),
+            ("subject_mask", workflow.LoadedInput),
+        ]
         return workflow._WorkflowOutput(
             result,
             cfg,
             workflow.resolve_execution_plan(cfg),
             {},
-            None,
             "prompt",
         )
 

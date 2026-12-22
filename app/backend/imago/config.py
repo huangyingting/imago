@@ -40,10 +40,9 @@ from .profiles import (
     DEFAULT_PROFILE_REVISION,
     PROFILE_MANAGED_KEYS,
     get_profile,
-    identity_edit_values,
+    grounded_edit_values,
     latest_revision,
     resolve_profile,
-    validate_identity_edit_profile,
 )
 from .state import atomic_write_text, fsync_directory
 
@@ -141,9 +140,6 @@ _TEMPLATE_SKIP = {
     "show_effective_config",
     "apply_profile",
     "upgrade_profile",
-    "identity_reference",
-    "enable_identity_edit",
-    "disable_identity_edit",
     "keep_pipeline_overrides",
 }
 _TEMPLATE_HIDE: set[str] = {
@@ -166,9 +162,8 @@ _PLACEHOLDERS: dict[str, Any] = {
     "width": 1248,
     "height": 1248,
     "log_file": "/data/imago/runtime/logs/imago.log",
-    "edit_subject_image": "/data/imago/subject.jpg",
-    "edit_scene_image": "/data/imago/scene.jpg",
-    "edit_subject_boost_mask": "/data/imago/subject-boost-mask.png",
+    "reference_mode": "identity",
+    "references": ["subject=/data/imago/subject.jpg", "scene=/data/imago/scene.jpg"],
 }
 _TEMPLATE_DEFAULTS: dict[str, Any] = {
     "config_schema": CONFIG_SCHEMA,
@@ -196,10 +191,9 @@ _HELP_OVERRIDES = {
     "vae_degrid": "Suppress the faint 2px Nyquist lattice produced by Wan/Qwen-Image VAE decoders before upscaling",
     "magic_prompt": "MODELS WITH MAGIC PROMPT ONLY: expand the prompt into the model's own structured caption with its Magic Prompt adapter before encoding",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
-    "edit_subject_image": "IDENTITY EDIT ONLY: subject image used for both clean VAE reference tokens and Qwen3-VL grounding; omitted disables edit mode",
-    "edit_scene_image": "IDENTITY EDIT ONLY: optional scene image placed before the required subject reference",
-    "edit_subject_boost_mask": "IDENTITY EDIT ONLY: optional grayscale mask limiting the subject-reference fidelity boost",
-    "edit_prompt_prefix": "IDENTITY EDIT ONLY: text prepended once to identify the reference person as the main character; an empty string disables it",
+    "reference_mode": "One of the model's reference modes (for example a Krea 2 identity edit) applied to every service render; omitted renders from text alone",
+    "references": "ROLE=PATH images for reference-mode, by the roles the mode declares (for example subject=..., scene=...)",
+    "edit_prompt_prefix": "Text prepended once in reference modes that take a prompt prefix, such as identifying the reference person as the main character; an empty string disables it",
     "state_dir": "Persistent operational state root containing the SQLite source queue, theme progress, and process lock; keep it separate from disposable image output; relative paths resolve from the working directory",
     "media_dir": "Media root: source, jobs, idle, and uncatalogued evaluations live in separate managed subdirectories; relative paths resolve from the working directory",
     "filename": "Filename template supporting %time, %date, %width, %height, and %counter; collisions are resolved safely",
@@ -229,7 +223,7 @@ _HELP_OVERRIDES = {
 _GROUP_INTROS = {
     "pipeline profile": (
         "Profiles own pixel-affecting generation and enhancement settings.",
-        "Identity Edit is an independent layer and requires edit-subject-image when enabled.",
+        "reference-mode applies one of the model's reference modes to every render and requires the reference images it declares.",
         "Use [pipeline-overrides] at the end of this file for intentional deviations.",
     ),
     "input mode": (
@@ -263,10 +257,10 @@ _GROUP_INTROS = {
         "Prompt adherence strengthens Krea 2's text-fusion path and can be combined cautiously with seed variance.",
         "Negative-conditioning guidance evaluates an independent weighted negative-conditioning branch.",
     ),
-    "Identity edit": (
-        "Edit mode is opt-in and automatically adds the configured identity-edit adapter.",
-        "The subject image enters both Qwen3-VL for semantic grounding and the DiT as clean RoPE-frame reference tokens.",
-        "Add edit-scene-image for two-reference placement; runtime ordering is scene first, subject last.",
+    "Reference images": (
+        "reference-mode selects one of the model's declared modes; each reference entry is ROLE=PATH for a role that mode takes.",
+        "A mode fixes the sampling, adapters and LoRAs it declares; Krea 2's identity mode adds its bundled identity adapter.",
+        "Roles enter conditioning in the order the mode declares them, independent of the order they are listed.",
     ),
     "visual relay": (
         "Visual relay uses one unchanged user prompt for both source- and target-medium stages.",
@@ -515,7 +509,6 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
         "config-schema",
         "pipeline-profile",
         "profile-revision",
-        "identity-edit",
     }
     for key in tuple(raw):
         if key not in metadata_keys:
@@ -523,22 +516,15 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
         profile_metadata[key] = raw.pop(key)
 
     profile_name = profile_metadata.get("pipeline-profile")
-    required_metadata = {
-        "config-schema",
-        "pipeline-profile",
-        "profile-revision",
-        "identity-edit",
-    }
-    missing_metadata = required_metadata - profile_metadata.keys()
+    missing_metadata = metadata_keys - profile_metadata.keys()
     if missing_metadata:
         missing = ", ".join(sorted(missing_metadata))
         raise SystemExit(
-            f"{file}: schema-3 configuration requires {missing}"
+            f"{file}: schema-{CONFIG_SCHEMA} configuration requires {missing}"
         )
 
     schema = profile_metadata.get("config-schema")
     revision = profile_metadata.get("profile-revision")
-    configured_identity = profile_metadata["identity-edit"]
     if schema != CONFIG_SCHEMA:
         raise SystemExit(
             f"{file}: config-schema must be {CONFIG_SCHEMA}"
@@ -547,20 +533,9 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
         raise SystemExit(f"{file}: pipeline-profile must be a non-empty string")
     if isinstance(revision, bool) or not isinstance(revision, int):
         raise SystemExit(f"{file}: profile-revision must be an integer")
-    if not isinstance(configured_identity, bool):
-        raise SystemExit(f"{file}: identity-edit must be true or false")
     try:
-        identity_edit = configured_identity
         profile_values = resolve_profile(profile_name, revision)
-        profile_values.update(
-            {
-                key: value
-                for key, value in identity_edit_values().items()
-                if key not in {"sampler", "scheduler", "loras"}
-            }
-        )
-        if identity_edit:
-            validate_identity_edit_profile(profile_name, revision)
+        profile_values.update(grounded_edit_values())
     except ValueError as exc:
         raise SystemExit(f"{file}: {exc}") from exc
 
@@ -595,7 +570,6 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
             "config_schema": schema,
             "pipeline_profile": profile_name,
             "profile_revision": revision,
-            "identity_edit": identity_edit,
         }
     )
     return out
@@ -609,7 +583,6 @@ class AppliedProfile:
     backup: Path
     profile: str
     revision: int
-    identity_edit: bool
     removed_pipeline_keys: tuple[str, ...]
 
 
@@ -692,72 +665,17 @@ def apply_pipeline_profile(
     *,
     profile_name: str | None = None,
     revision: int | None = None,
-    identity_reference: str | None = None,
-    enable_identity_edit: bool = False,
-    disable_identity_edit: bool = False,
     keep_overrides: bool = False,
 ) -> AppliedProfile:
     """Atomically apply profile intent while preserving operational values."""
     file = Path(path).expanduser()
     raw = _read(file)
-    if enable_identity_edit and disable_identity_edit:
-        raise SystemExit("cannot enable and disable Identity Edit together")
-    if identity_reference is not None and disable_identity_edit:
-        raise SystemExit(
-            "identity-reference cannot be combined with disable-identity-edit"
-        )
-
-    profile_requested = profile_name is not None
     if profile_name is None:
-        configured = load_config(str(file), valid)
-        profile_name = configured["pipeline_profile"]
-        existing_identity = configured["identity_edit"]
-    else:
-        required_metadata = {
-            "config-schema",
-            "pipeline-profile",
-            "profile-revision",
-            "identity-edit",
-        }
-        if not required_metadata.issubset(raw):
-            load_config(str(file), valid)
-        existing_identity = False
-
-    enable_requested = identity_reference is not None or enable_identity_edit
-    try:
-        if enable_requested:
-            validate_identity_edit_profile(profile_name, revision)
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
-
+        profile_name = load_config(str(file), valid)["pipeline_profile"]
+    elif not {"config-schema", "pipeline-profile", "profile-revision"}.issubset(raw):
+        load_config(str(file), valid)
     if revision is None:
         revision = latest_revision(profile_name)
-    if enable_requested:
-        identity_edit = True
-    elif disable_identity_edit:
-        identity_edit = False
-    elif profile_requested:
-        identity_edit = False
-    else:
-        identity_edit = existing_identity
-    if identity_edit and resolve_profile(
-        profile_name,
-        revision,
-    )["run-tiled-redraw"]:
-        raise SystemExit(
-            f"pipeline profile {profile_name!r} does not support Identity Edit"
-        )
-
-    if identity_reference is not None:
-        reference = Path(identity_reference).expanduser()
-        if not reference.is_file():
-            raise SystemExit(f"identity reference not found: {reference}")
-        raw["edit-subject-image"] = str(reference)
-    if identity_edit and not isinstance(raw.get("edit-subject-image"), str):
-        raise SystemExit(
-            f"pipeline profile {profile_name!r} requires edit-subject-image "
-            "or --identity-reference"
-        )
 
     removed = tuple(
         key
@@ -779,14 +697,12 @@ def apply_pipeline_profile(
         "config-schema",
         "pipeline-profile",
         "profile-revision",
-        "identity-edit",
     ):
         raw.pop(key, None)
     rendered_values = {
         "config-schema": CONFIG_SCHEMA,
         "pipeline-profile": profile_name,
         "profile-revision": revision,
-        "identity-edit": identity_edit,
         **raw,
     }
     rendered = _render_mapping(rendered_values, overrides)
@@ -812,7 +728,6 @@ def apply_pipeline_profile(
         backup=backup,
         profile=profile_name,
         revision=revision,
-        identity_edit=identity_edit,
         removed_pipeline_keys=removed,
     )
 

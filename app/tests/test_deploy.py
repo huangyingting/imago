@@ -98,9 +98,8 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'chmod 0660 "${CONFIG_PATH}"' not in script
     assert "--pipeline PROFILE" in script
     assert "--upgrade-profile" in script
-    assert "--identity-reference FILE" in script
-    assert "--enable-identity-edit" in script
-    assert "--disable-identity-edit" in script
+    # A reference mode is ordinary configuration, not an installer option.
+    assert "identity" not in script
     assert 'PROFILE_COMMAND+=(--apply-profile "${PIPELINE_PROFILE}")' in script
     assert '"${STAGED_RELEASE}/.venv/bin/imago"' in script
     assert "--show-effective-config >/dev/null" in script

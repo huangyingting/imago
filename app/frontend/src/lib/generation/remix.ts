@@ -32,6 +32,7 @@ import {
   type GenerationFormValues,
   type GenerationRemix,
 } from "./form";
+import { panelOrder } from "./references";
 import { validateLoras } from "./validation";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -501,27 +502,23 @@ export function generationRemixFromMetadata(
     values.negativeGuidanceSteps = String(guidanceSteps);
   }
 
-  const styleReferenceData = isRecord(base?.style_reference)
-    ? base.style_reference
-    : null;
-  const styleReferenceRecords = Array.isArray(
-    styleReferenceData?.references,
-  )
-    ? styleReferenceData.references
-        .map((entry) =>
-          isRecord(entry) ? managedReferenceFromId(entry.id) : null,
-        )
-        .filter(
-          (entry): entry is IdentityReference => entry !== null,
-        )
-    : [];
+  // The manifest records each reference image by its role, in the mode's order.
+  const references = isRecord(base?.references) ? base.references : null;
+  const styleReferenceRecords =
+    references?.task === "style_reference" && isRecord(references.images)
+      ? Object.values(references.images)
+          .map((entry) =>
+            isRecord(entry) ? managedReferenceFromId(entry.id) : null,
+          )
+          .filter(
+            (entry): entry is IdentityReference => entry !== null,
+          )
+      : [];
 
   return {
     source,
     values,
-    ...(styleReferenceData?.enabled === true &&
-    styleReferenceRecords.length >= 1 &&
-    styleReferenceRecords.length <= 2
+    ...(styleReferenceRecords.length >= 1
       ? {
           styleReference: {
             enabled: true,
@@ -547,17 +544,8 @@ export function jobResubmission(job: Job): JobSubmission | null {
   if (job.request.enhancement && !job.draft) {
     submission.enhancement = structuredClone(job.request.enhancement);
   }
-  if (job.request.identity) {
-    submission.identity = { ...job.request.identity };
-  }
-  if (job.request.control) {
-    submission.control = { ...job.request.control };
-  }
-  if (job.request.edit) submission.edit = { ...job.request.edit };
-  if (job.request.style_reference) {
-    submission.style_reference = {
-      images: [...job.request.style_reference.images],
-    };
+  if (job.request.references) {
+    submission.references = structuredClone(job.request.references);
   }
   const requested = job.request.params;
   if (requested) {
@@ -606,13 +594,6 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
     accelerationMode:
       requested?.acceleration_mode ?? effective?.acceleration_mode ?? "standard",
     workflow: requested?.workflow ?? effective?.workflow ?? "standard",
-    editMode: job.request.edit?.mode,
-    editSource: job.request.edit?.source,
-    editReferences: job.request.edit?.references ? [...job.request.edit.references] : undefined,
-    editMask: job.request.edit?.mask,
-    editStrength: job.request.edit?.strength === undefined ? undefined : String(job.request.edit.strength),
-    editResolution: job.request.edit?.resolution === undefined ? undefined : String(job.request.edit.resolution),
-    editUseSourceSize: job.request.edit?.use_source_size,
     // Experimental anatomy screening must never be re-enabled implicitly.
     anatomyReview: false,
     finalCleanup: false,
@@ -786,55 +767,43 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   if ((OUTPUT_FORMATS as readonly unknown[]).includes(outputFormat)) {
     values.outputFormat = outputFormat as OutputFormat;
   }
-  const identity = job.request.identity;
-  const control = job.request.control;
-  const styleReferences = job.request.style_reference?.images
+  // The job's reference images return to the Studio panel of their task,
+  // in the order the mode's declaration gives that panel.
+  const references = job.request.references;
+  const mode = job.effective?.references;
+  const panel = references && mode && mode.id === references.mode
+    ? panelOrder(mode, references.images)
+    : null;
+  const managed = (panel?.images ?? [])
     .map(managedReferenceFromId)
-    .filter(
-      (reference): reference is IdentityReference => reference !== null,
-    ) ?? [];
-  if (
-    control?.type === "depth" &&
-    (control.mode === undefined ||
-      control.mode === "fast" ||
-      control.mode === "fidelity") &&
-    Number.isFinite(control.strength) &&
-    control.strength >= MIN_STRUCTURE_CONTROL_STRENGTH &&
-    control.strength <= MAX_STRUCTURE_CONTROL_STRENGTH
-  ) {
-    values.structureControlType = control.type;
-    values.structureControlMode = control.mode ?? "fast";
-    values.structureControlStrength = String(control.strength);
+    .filter((reference): reference is IdentityReference => reference !== null);
+  if (panel && mode?.task === "edit") {
+    values.editMode = mode.id;
+    values.editSource = panel.images[0];
+    values.editReferences = panel.images.slice(1);
+    if (panel.mask) values.editMask = panel.mask;
+    if (references?.strength !== undefined) values.editStrength = String(references.strength);
+    if (references?.resolution !== undefined) values.editResolution = String(references.resolution);
+    if (references?.use_source_size) values.editUseSourceSize = true;
   }
+  const structure = mode?.task === "structure_control" ? managed[0] : undefined;
+  const strength = references?.strength ?? 1;
+  if (
+    structure &&
+    (references?.variant === undefined || references.variant === "fast" || references.variant === "fidelity") &&
+    strength >= MIN_STRUCTURE_CONTROL_STRENGTH &&
+    strength <= MAX_STRUCTURE_CONTROL_STRENGTH
+  ) {
+    values.structureControlMode = references?.variant ?? "fast";
+    values.structureControlStrength = String(strength);
+  }
+  const styleReferences = mode?.task === "style_reference" ? managed : [];
   return {
     source: `job ${job.id.slice(0, 8)}`,
     values,
-    identity: identity
-      ? {
-          subject: {
-            id: identity.subject,
-            url: `/v1/identity-references/${identity.subject}`,
-          },
-          scene: identity.scene
-            ? {
-                id: identity.scene,
-                url: `/v1/identity-references/${identity.scene}`,
-              }
-            : null,
-        }
-      : undefined,
-    structureControl: control
-      ? {
-          reference: {
-            id: control.image,
-            url: `/v1/identity-references/${control.image}`,
-            thumbnail_url:
-              `/v1/identity-references/${control.image}/thumbnail`,
-          },
-        }
-      : undefined,
+    structureControl: structure ? { reference: structure } : undefined,
     styleReference:
-      styleReferences.length >= 1 && styleReferences.length <= 2
+      styleReferences.length >= 1
         ? {
             enabled: true,
             references: styleReferences,

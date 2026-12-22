@@ -10,7 +10,7 @@ from imago.backends import registry
 from imago.backends.base import BackendDescriptor, CapabilityContract
 from imago.backends.moss_image_contract import DESCRIPTOR as MOSS
 from imago.backends.z_image_contract import DESCRIPTOR as Z_IMAGE
-from imago.jobs import InvalidJobRequest, JobEnhancement, JobParameters, _edit_mode_prompt
+from imago.jobs import InvalidJobRequest, JobEnhancement, JobParameters, _reference_mode_prompt
 from imago.validation import validate_settings
 from imago.workflow import WorkflowConfig
 from imago.workflows import available_studio_workflows
@@ -103,23 +103,23 @@ def test_model_workflows_are_generic_job_parameters():
         JobParameters.from_json({"moss_workflow": "fast"})
 
 
-def test_edit_mode_prompts_come_from_the_selected_models_descriptor():
+def test_reference_mode_prompts_come_from_the_selected_models_descriptor():
     base = WorkflowConfig(dit_model_name=QWEN_MODEL)
-    assert _edit_mode_prompt({}, "remove_background", base) == (
-        registry.descriptor_for("qwen_image").edit_prompts["remove_background"]
+    assert _reference_mode_prompt({}, "remove_background", base) == (
+        registry.descriptor_for("qwen_image").reference_mode("remove_background").default_prompt
     )
-    assert _edit_mode_prompt({"model": KREA}, "remove_background", base) is None
+    assert _reference_mode_prompt({"model": KREA}, "remove_background", base) is None
 
 
 def test_studio_workflows_follow_declared_tasks_and_edit_modes():
     backends = {
-        "a": {"family": "alpha", "tasks": ["text_to_image"], "edit_modes": []},
-        "b": {"family": "beta", "tasks": ["text_to_image", "edit"], "edit_modes": ["instruction"]},
+        "a": {"family": "alpha", "tasks": ["text_to_image"], "reference_modes": []},
+        "b": {"family": "beta", "tasks": ["text_to_image", "edit"], "reference_modes": [{"id": "instruction"}]},
     }
     found = {
         item["id"]: item
         for item in available_studio_workflows(
-            list(backends), backends, identity_available=True, guidance_available=True,
+            list(backends), backends, guidance_available=True,
         )
     }
     assert set(found) == {"text-to-image", "image-edit"}

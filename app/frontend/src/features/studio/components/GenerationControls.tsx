@@ -10,6 +10,7 @@ import {
   SAMPLERS,
   SCHEDULERS,
   clampSteps,
+  referenceMode,
   resolveBackendCapabilities,
   type GenerationField,
   type GenerationFormValues,
@@ -135,7 +136,7 @@ export function GenerationControls({
         ) : <p className="field__hint">{c("Loading checkpoints…")}</p>}
       </Field>
       {framing}
-      {promptStyles.length > 0 && values.editMode !== "remove_background" && (
+      {promptStyles.length > 0 && !referenceMode(backend, values.editMode)?.default_prompt && (
         <>
           <Field
             id="prompt-style" label={c("Style look")} inline

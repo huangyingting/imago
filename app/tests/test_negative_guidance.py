@@ -308,15 +308,14 @@ def test_workflow_routes_grounded_weighted_negative(monkeypatch):
         {"name": "subject.png", "sha256": "sha256-a"},
     )
     prepare_workflow(monkeypatch, Pipeline())
-    monkeypatch.setattr(workflow, "_load_input_image", lambda _path: loaded)
+    monkeypatch.setattr(workflow, "_load_input_image", lambda _path, **_options: loaded)
     weighted = "(extra limbs:1.4)"
     workflow.run_workflow(
         minimal_workflow_config(
             negative_prompt=weighted,
             negative_guidance_strength=0.2,
-            edit_subject_image="subject.png",
             edit_prompt_prefix="",
-        )
+        ).with_references("identity", (("subject", "subject.png", ""),))
     )
 
     assert calls[:2] == [

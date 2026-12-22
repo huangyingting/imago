@@ -133,10 +133,13 @@ describe("Image detail dialog", () => {
       ...metadata,
       base: {
         ...metadata.base as Record<string, unknown>,
-        style_reference: {
-          enabled: true,
-          protocol: "ostris-krea2-style-reference",
-          references: ids.map((id) => ({ id, sha256: `${id}-sha` })),
+        references: {
+          mode: "style",
+          task: "style_reference",
+          label: "Style Reference",
+          images: Object.fromEntries(
+            ids.map((id, index) => [`style-${index + 1}`, { id, sha256: `${id}-sha` }]),
+          ),
         },
       },
     });
@@ -156,9 +159,6 @@ describe("Image detail dialog", () => {
 
     expect(overlay().textContent).toContain(
       "ConditioningStyle Reference · 2 references",
-    );
-    expect(overlay().textContent).toContain(
-      "Reference protocolostris-krea2-style-reference",
     );
     await harness.act(() => {
       overlay()
@@ -184,10 +184,11 @@ describe("Image detail dialog", () => {
       ...metadata,
       base: {
         ...metadata.base as Record<string, unknown>,
-        style_reference: {
-          enabled: true,
-          protocol: "ostris-krea2-style-reference",
-          references: [{ name: "reference.png", sha256: "sha" }],
+        references: {
+          mode: "style",
+          task: "style_reference",
+          label: "Style Reference",
+          images: { "style-1": { name: "reference.png", sha256: "sha" } },
         },
       },
     });
@@ -645,8 +646,8 @@ describe("Image detail dialog", () => {
     vi.spyOn(api, "cachedDefaults").mockReturnValue({
       options: {
         workflows: [
-          { id: "edit", edit_mode: "instruction", models: ["edit/model-a.safetensors"] },
-          { id: "cutout", edit_mode: "remove_background", models: ["cutout/model-b.safetensors"] },
+          { id: "image-edit", edit_mode: "instruction", models: ["edit/model-a.safetensors"], supports_finishing: true },
+          { id: "remove-background", edit_mode: "remove_background", models: ["cutout/model-b.safetensors"], supports_finishing: false },
         ],
       },
     } as unknown as ReturnType<typeof api.cachedDefaults>);
