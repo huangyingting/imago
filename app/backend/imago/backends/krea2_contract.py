@@ -242,6 +242,13 @@ DESCRIPTOR = BackendDescriptor(
     robustness_pairs=(
         ("euler", "beta"), ("heunpp2", "simple"), ("exp_heun_2_x0", "sgm_uniform"), ("dpmpp_sde_gpu", "simple"),
     ),
+    visual_relay_modes={
+        "fast": ("Fast", "Translate a flat source through grounded reference and Depth."),
+        "fidelity": (
+            "Fidelity",
+            "Add Identity and a 1024 clean-latent reference for stronger expression and pose fidelity.",
+        ),
+    },
     # Visual relay and structure control condition on an estimated depth map.
     strategy_auxiliary_models={"visual-relay": ("depth",), "structure-control": ("depth",)},
     refine_defaults=RefineDefaults(

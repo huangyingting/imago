@@ -515,6 +515,9 @@ class BackendDescriptor:
     memory: MemoryProfile | None = None
     #: Negative prompt applied when a job switches to this backend without one.
     default_negative_prompt: str = ""
+    #: Visual relay modes (id -> label, description) for a backend whose
+    #: tasks include ``visual_relay``; ``off`` is always available.
+    visual_relay_modes: Mapping[str, tuple[str, str]] = field(default_factory=dict, compare=False)
     #: Benchmarked sampling combinations a comparison may offer.
     sampling_presets: tuple[SamplingPreset, ...] = ()
     #: ``(sampler, scheduler)`` pairs a robustness comparison rotates through.
@@ -580,6 +583,8 @@ class BackendDescriptor:
         ):
             if not self.accepts_sampling(sampler, scheduler):
                 raise ValueError(f"{self.backend_id} does not take {sampler}/{scheduler}")
+        if bool(self.visual_relay_modes) != ("visual_relay" in self.tasks):
+            raise ValueError("a backend declares visual relay modes exactly when it performs visual_relay")
         if set(self.backend_params) & FEATURES:
             raise ValueError("generation features are declared in features, not backend_params")
         unknown_toggles = set(self.backend_params) - BACKEND_TOGGLES

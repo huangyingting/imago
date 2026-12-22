@@ -949,7 +949,7 @@ def test_job_parameters_apply_visual_relay_settings():
 def test_job_rejects_unknown_visual_relay_mode():
     with pytest.raises(
         InvalidJobRequest,
-        match="visual_relay_mode must be off, fast, or fidelity",
+        match="visual_relay_mode must be one of: off, fast, fidelity",
     ):
         JobParameters.from_json({"visual_relay_mode": "satirical"})
 

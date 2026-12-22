@@ -14,11 +14,11 @@ from einops import rearrange
 from safetensors import safe_open
 from torch import Tensor, nn
 
+from .krea2_contract import DESCRIPTOR
 from ..depth_estimation import estimate_depth
 from ..lora import apply_lora, load_lora_file
 from ..models import vae as vae_module
 from ..models.dit import SingleStreamDiT, timestep_embedding
-from ..visual_relay import MODES
 from . import krea2_edit as edit
 from .krea2_pipeline import Krea2Pipeline
 
@@ -430,7 +430,7 @@ def run(
     degrid: bool = True,
 ) -> RelayResult:
     """Generate the source medium, depth, then the target medium."""
-    if mode not in MODES - {"off"}:
+    if mode not in DESCRIPTOR.visual_relay_modes:
         raise ValueError(f"unsupported visual relay mode {mode!r}")
     source_prompt = _join_prompt(source_prefix, prompt)
     target_prompt = _join_prompt(target_prefix, prompt)
@@ -518,7 +518,7 @@ def run_from_image(
     """Generate directly from one uploaded image at the requested fidelity."""
     if source.ndim != 4 or source.shape[0] != 1 or source.shape[-1] != 3:
         raise ValueError("structure reference must be one BHWC RGB image")
-    if mode not in MODES - {"off"}:
+    if mode not in DESCRIPTOR.visual_relay_modes:
         raise ValueError(f"unsupported structure control mode {mode!r}")
     image, depth = _run_controlled_target(
         pipe,
