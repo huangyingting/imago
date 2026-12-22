@@ -8,7 +8,6 @@ import logging
 import os
 import threading
 import time
-from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -20,6 +19,7 @@ import torch
 from torch import Tensor
 from PIL import Image, ImageOps
 
+from .lru import LruCache
 from . import (
     accel,
     blend,
@@ -639,9 +639,9 @@ def _stage(timings: dict[str, float], name: str, cfg: WorkflowConfig,
 #: Loaded models are kept for the lifetime of the process, so a second
 #: ``run_workflow`` call in the same process skips all checkpoint loading.
 #: Diffusion runtimes are owned by their backend (see ``backends``).
-_INPUT_CACHE: OrderedDict[tuple, tuple[int | None, LoadedInput]] = OrderedDict()
-_INPUT_CACHE_LOCK = threading.Lock()
-_INPUT_CACHE_MAX_BYTES = 512 * 1024**2
+_INPUT_CACHE: LruCache[tuple, tuple[int | None, LoadedInput]] = LruCache(
+    8, max_bytes=512 * 1024**2, size_of=lambda entry: entry[1].tensor.nbytes,
+)
 _OUTPUT_LOCK = threading.Lock()
 
 
@@ -924,8 +924,7 @@ def _release_cached_models() -> None:
     RESIDENCY.release_all()
     for backend in instantiated_backends():
         backend.release()
-    with _INPUT_CACHE_LOCK:
-        _INPUT_CACHE.clear()
+    _INPUT_CACHE.clear()
     from .seedvr2 import release_upscaler
 
     release_upscaler()
@@ -1052,14 +1051,12 @@ def _load_input(path: str, mode: str) -> LoadedInput:
     source = Path(path).expanduser().absolute()
     snapshot = _input_snapshot(source)
     key = (str(source), mode, snapshot)
-    with _INPUT_CACHE_LOCK:
-        entry = _INPUT_CACHE.get(key)
-        if (
-            entry is not None and entry[0] is not None
-            and entry[0] == _tensor_version(entry[1].tensor)
-        ):
-            _INPUT_CACHE.move_to_end(key)
-            return entry[1]
+    entry = _INPUT_CACHE.get(key)
+    if (
+        entry is not None and entry[0] is not None
+        and entry[0] == _tensor_version(entry[1].tensor)
+    ):
+        return entry[1]
     data = source.read_bytes()
     with Image.open(io.BytesIO(data)) as image:
         transposed = ImageOps.exif_transpose(image)
@@ -1075,17 +1072,10 @@ def _load_input(path: str, mode: str) -> LoadedInput:
     except OSError:
         unchanged = False
     if unchanged:
-        with _INPUT_CACHE_LOCK:
-            for old_key in list(_INPUT_CACHE):
-                if old_key[:2] == key[:2]:
-                    del _INPUT_CACHE[old_key]
-            _INPUT_CACHE[key] = (_tensor_version(tensor), loaded)
-            size = sum(item.tensor.nbytes for _, item in _INPUT_CACHE.values())
-            while _INPUT_CACHE and (
-                len(_INPUT_CACHE) > 8 or size > _INPUT_CACHE_MAX_BYTES
-            ):
-                _, (_, removed) = _INPUT_CACHE.popitem(last=False)
-                size -= removed.tensor.nbytes
+        for old_key in list(_INPUT_CACHE):
+            if old_key[:2] == key[:2]:
+                _INPUT_CACHE.pop(old_key)
+        _INPUT_CACHE.put(key, (_tensor_version(tensor), loaded))
     return loaded
 
 

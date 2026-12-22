@@ -6,7 +6,6 @@ import gc
 import logging
 import math
 import threading
-from collections import OrderedDict
 from dataclasses import dataclass, field
 from numbers import Real
 from pathlib import Path
@@ -21,6 +20,7 @@ from ..models.dit import SingleStreamDiT
 from ..models.vae import WanVAE
 from ..prompting import EXPANSION_SYSTEM_PROMPT
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
+from ..lru import LruCache
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +139,20 @@ def _components(config: Krea2Models) -> dict[str, Component]:
     }
 
 
+#: Caches derived from model parts: the parts they depend on, how many
+#: entries and how many tensor bytes they keep.
+_DERIVED_CACHES: dict[str, tuple[tuple[str, ...], int, int | None]] = {
+    "prompts": (("text_encoder",), 8, 256 * 1024**2),
+    "weighted_prompts": (("text_encoder",), 8, 256 * 1024**2),
+    "grounded": (("text_encoder",), 8, 256 * 1024**2),
+    "prepared_contexts": (("dit", "text_encoder"), 8, 256 * 1024**2),
+    "frequencies": (("dit",), 4, None),
+    "schedules": ((), 4, None),
+    "edit_sources": (("vae",), 4, None),
+    "projected_sources": (("dit", "vae"), 4, None),
+}
+
+
 class Krea2Pipeline(ComponentRuntime):
     """Own the lazily loaded models and expose generation operations."""
 
@@ -155,23 +169,11 @@ class Krea2Pipeline(ComponentRuntime):
         self.model_sampling = sampling.FlowModelSampling(shift=1.15)
         self.components = _components(self.config)
         self._sampler_cache_lock = threading.Lock()
-        self._prepared_contexts: OrderedDict[tuple, tuple[Tensor, Tensor]] = (
-            OrderedDict()
-        )
-        self._prompt_cache: OrderedDict[str, tuple[int | None, Tensor]] = OrderedDict()
-        self._frequency_cache: OrderedDict[tuple, Tensor] = OrderedDict()
-        self._schedule_cache: OrderedDict[tuple, Tensor] = OrderedDict()
-        self._weighted_prompt_cache: OrderedDict[str, Tensor] = OrderedDict()
-        self._grounded_cache: OrderedDict[tuple, Tensor] = OrderedDict()
-        self._edit_source_cache: OrderedDict[tuple, tuple[Tensor, ...]] = OrderedDict()
-        self._projected_source_cache: OrderedDict[
-            tuple, edit.PreparedSources
-        ] = OrderedDict()
 
     # --- components ------------------------------------------------------------
     @property
     def dit(self) -> SingleStreamDiT:
-        return self.component("dit", self._load_dit, on_evict=self._forget_dit_caches)[0]
+        return self.component("dit", self._load_dit)[0]
 
     @property
     def _runtime_adapter_gates(self) -> dict[str, Tensor]:
@@ -253,7 +255,7 @@ class Krea2Pipeline(ComponentRuntime):
 
     @property
     def vae(self) -> WanVAE:
-        return self.component("vae", self._load_vae, on_evict=self._forget_vae_caches)
+        return self.component("vae", self._load_vae)
 
     def _load_vae(self) -> WanVAE:
         with performance.PERFORMANCE.measure("model_load", "krea2:vae", model=self.config.vae_name):
@@ -275,7 +277,7 @@ class Krea2Pipeline(ComponentRuntime):
 
     @property
     def text_encoder(self):
-        return self.component("text_encoder", self._load_text_encoder, on_evict=self._forget_prompts)
+        return self.component("text_encoder", self._load_text_encoder)
 
     def _load_text_encoder(self):
         with performance.PERFORMANCE.measure("model_load", "krea2:text_encoder", model=self.config.text_encoder_model_name):
@@ -288,6 +290,10 @@ class Krea2Pipeline(ComponentRuntime):
                 self.config.int8_backend,
             )
 
+    def _cache(self, name: str) -> LruCache:
+        roles, entries, max_bytes = _DERIVED_CACHES[name]
+        return self.role_cache(roles, name, max_entries=entries, max_bytes=max_bytes)
+
     def release_dit(self) -> None:
         """Move the DiT off the GPU (to host memory when it fits)."""
         self.evict("dit")
@@ -296,97 +302,34 @@ class Krea2Pipeline(ComponentRuntime):
         """Move the Qwen3-VL weights off the GPU once conditioning is computed."""
         released = self.loaded("text_encoder") is not None
         self.evict("text_encoder")
-        self._forget_prompts()
         if released:
             gc.collect()
             torch.cuda.empty_cache()
-
-    def _forget_dit_caches(self) -> None:
-        with self._sampler_cache_lock:
-            self._prepared_contexts.clear()
-            self._frequency_cache.clear()
-            self._projected_source_cache.clear()
-
-    def _forget_vae_caches(self) -> None:
-        with self._sampler_cache_lock:
-            self._edit_source_cache.clear()
-            self._projected_source_cache.clear()
-
-    def _forget_prompts(self) -> None:
-        with self._sampler_cache_lock:
-            self._prompt_cache.clear()
-            self._weighted_prompt_cache.clear()
-            self._grounded_cache.clear()
-
-    def release(self) -> None:
-        with self._sampler_cache_lock:
-            self._schedule_cache.clear()
-            self._prompt_cache.clear()
-            self._weighted_prompt_cache.clear()
-            self._grounded_cache.clear()
-            self._edit_source_cache.clear()
-            self._projected_source_cache.clear()
-            self._prepared_contexts.clear()
-            self._frequency_cache.clear()
-
-    def inherit(self, previous: Krea2Pipeline) -> None:
-        """Carry caches that stay valid for the components both runtimes share."""
-        same = {
-            role: self.components[role] == previous.components[role]
-            for role in ("dit", "text_encoder", "vae")
-        }
-        with previous._sampler_cache_lock:
-            if same["text_encoder"]:
-                self._prompt_cache = previous._prompt_cache.copy()
-                self._weighted_prompt_cache = previous._weighted_prompt_cache.copy()
-                self._grounded_cache = previous._grounded_cache.copy()
-            if same["vae"]:
-                self._edit_source_cache = previous._edit_source_cache.copy()
-            if same["dit"]:
-                self._frequency_cache = previous._frequency_cache.copy()
-                if same["text_encoder"]:
-                    self._prepared_contexts = previous._prepared_contexts.copy()
-                if same["vae"]:
-                    self._projected_source_cache = previous._projected_source_cache.copy()
 
     # --- conditioning and latent operations -----------------------------------
     def encode_prompt(self, prompt: str) -> Tensor:
         """Encode text; cached conditioning should be treated as read-only."""
         with self._sampler_cache_lock:
-            entry = self._prompt_cache.get(prompt)
+            entry = self._cache("prompts").get(prompt)
             if entry is not None:
                 version, conditioning = entry
                 if version is not None and self._tensor_version(conditioning) == version:
-                    self._prompt_cache.move_to_end(prompt)
                     return conditioning
-                del self._prompt_cache[prompt]
+                self._cache("prompts").pop(prompt)
         conditioning = self.text_encoder.encode(prompt)
         with self._sampler_cache_lock:
-            self._remember(
-                self._prompt_cache,
-                prompt,
-                (self._tensor_version(conditioning), conditioning),
-                max_entries=8,
-                max_bytes=256 * 1024**2,
-            )
+            self._cache("prompts").put(prompt, (self._tensor_version(conditioning), conditioning))
         return conditioning
 
     def encode_prompt_weighted(self, prompt: str) -> Tensor:
         """Encode CFG negative text with ``(concept:weight)`` syntax."""
         with self._sampler_cache_lock:
-            cached = self._weighted_prompt_cache.get(prompt)
+            cached = self._cache("weighted_prompts").get(prompt)
             if cached is not None:
-                self._weighted_prompt_cache.move_to_end(prompt)
                 return cached
         conditioning = self.text_encoder.encode_weighted(prompt)
         with self._sampler_cache_lock:
-            return self._remember(
-                self._weighted_prompt_cache,
-                prompt,
-                conditioning,
-                max_entries=8,
-                max_bytes=256 * 1024**2,
-            )
+            return self._cache("weighted_prompts").put(prompt, conditioning)
 
     def encode_grounded(
         self,
@@ -406,9 +349,8 @@ class Krea2Pipeline(ComponentRuntime):
         )
         if reference_keys is not None:
             with self._sampler_cache_lock:
-                cached = self._grounded_cache.get(cache_key)
+                cached = self._cache("grounded").get(cache_key)
                 if cached is not None:
-                    self._grounded_cache.move_to_end(cache_key)
                     return cached
         conditioning = self.text_encoder.encode_grounded(
             prompt,
@@ -420,13 +362,7 @@ class Krea2Pipeline(ComponentRuntime):
         if reference_keys is None:
             return conditioning
         with self._sampler_cache_lock:
-            return self._remember(
-                self._grounded_cache,
-                cache_key,
-                conditioning,
-                max_entries=8,
-                max_bytes=256 * 1024**2,
-            )
+            return self._cache("grounded").put(cache_key, conditioning)
 
     def encode_grounded_weighted(
         self,
@@ -447,9 +383,8 @@ class Krea2Pipeline(ComponentRuntime):
         )
         if reference_keys is not None:
             with self._sampler_cache_lock:
-                cached = self._grounded_cache.get(cache_key)
+                cached = self._cache("grounded").get(cache_key)
                 if cached is not None:
-                    self._grounded_cache.move_to_end(cache_key)
                     return cached
         conditioning = self.text_encoder.encode_grounded_weighted(
             prompt,
@@ -461,13 +396,7 @@ class Krea2Pipeline(ComponentRuntime):
         if reference_keys is None:
             return conditioning
         with self._sampler_cache_lock:
-            return self._remember(
-                self._grounded_cache,
-                cache_key,
-                conditioning,
-                max_entries=8,
-                max_bytes=256 * 1024**2,
-            )
+            return self._cache("grounded").put(cache_key, conditioning)
 
     def encode_style_references(
         self,
@@ -484,9 +413,8 @@ class Krea2Pipeline(ComponentRuntime):
         )
         if reference_keys is not None:
             with self._sampler_cache_lock:
-                cached = self._grounded_cache.get(cache_key)
+                cached = self._cache("grounded").get(cache_key)
                 if cached is not None:
-                    self._grounded_cache.move_to_end(cache_key)
                     return cached
         conditioning = self.text_encoder.encode_style_references(
             prompt,
@@ -496,13 +424,7 @@ class Krea2Pipeline(ComponentRuntime):
         if reference_keys is None:
             return conditioning
         with self._sampler_cache_lock:
-            return self._remember(
-                self._grounded_cache,
-                cache_key,
-                conditioning,
-                max_entries=8,
-                max_bytes=256 * 1024**2,
-            )
+            return self._cache("grounded").put(cache_key, conditioning)
 
     def expand_theme(
         self,
@@ -627,30 +549,6 @@ class Krea2Pipeline(ComponentRuntime):
         except RuntimeError:
             return None
 
-    @staticmethod
-    def _remember(
-        cache: OrderedDict,
-        key: object,
-        value,
-        max_entries: int = 4,
-        max_bytes: int | None = None,
-    ):
-        cache[key] = value
-        cache.move_to_end(key)
-        while len(cache) > max_entries:
-            cache.popitem(last=False)
-        if max_bytes is not None:
-            def nbytes(item):
-                if isinstance(item, Tensor):
-                    return item.nbytes
-                if isinstance(item, (tuple, list)):
-                    return sum(nbytes(part) for part in item)
-                return 0
-            size = sum(nbytes(item) for item in cache.values())
-            while cache and size > max_bytes:
-                _, removed = cache.popitem(last=False)
-                size -= nbytes(removed)
-        return value
 
     def _prepare_context(
         self,
@@ -676,29 +574,22 @@ class Krea2Pipeline(ComponentRuntime):
                     prompt_adherence_strength,
                     prompt_adherence_text_scale,
                 )
-            entry = self._prepared_contexts.get(key)
+            entry = self._cache("prepared_contexts").get(key)
             if entry is not None:
-                self._prepared_contexts.move_to_end(key)
                 return entry[1]
             stale = [
-                old_key for old_key in self._prepared_contexts
+                old_key for old_key in self._cache("prepared_contexts")
                 if old_key[0] == id(cond) and old_key[1] != version
             ]
             for old_key in stale:
-                del self._prepared_contexts[old_key]
+                self._cache("prepared_contexts").pop(old_key)
             context = dit.prepare_context(
                 cond.to(self.device, self.dtype),
                 batch_size,
                 prompt_adherence_strength,
                 prompt_adherence_text_scale,
             )
-            self._remember(
-                self._prepared_contexts,
-                key,
-                (cond, context),
-                max_entries=8,
-                max_bytes=256 * 1024**2,
-            )
+            self._cache("prepared_contexts").put(key, (cond, context))
             return context
 
     def _prepare_frequencies(self, latent: Tensor, text_length: int) -> Tensor:
@@ -711,21 +602,16 @@ class Krea2Pipeline(ComponentRuntime):
             str(latent.device),
         )
         with self._sampler_cache_lock:
-            freqs = self._frequency_cache.get(key)
+            freqs = self._cache("frequencies").get(key)
             if freqs is not None:
-                self._frequency_cache.move_to_end(key)
                 return freqs
-            return self._remember(
-                self._frequency_cache,
-                key,
-                dit.prepare_frequencies(
+            return self._cache("frequencies").put(key, dit.prepare_frequencies(
                     latent.shape[0],
                     latent.shape[-2],
                     latent.shape[-1],
                     text_length,
                     latent.device,
-                ),
-            )
+                ))
 
     def _prepare_sigmas(
         self,
@@ -745,9 +631,8 @@ class Krea2Pipeline(ComponentRuntime):
             force_full_denoise,
         )
         with self._sampler_cache_lock:
-            sigmas = self._schedule_cache.get(key)
+            sigmas = self._cache("schedules").get(key)
             if sigmas is not None:
-                self._schedule_cache.move_to_end(key)
                 return sigmas
             sigmas = sampling.calculate_sigmas(
                 self.model_sampling,
@@ -761,7 +646,7 @@ class Krea2Pipeline(ComponentRuntime):
                 last_step,
                 force_full_denoise,
             )
-            return self._remember(self._schedule_cache, key, sigmas)
+            return self._cache("schedules").put(key, sigmas)
 
     def _make_denoiser(
         self,
@@ -1166,9 +1051,8 @@ class Krea2Pipeline(ComponentRuntime):
         cache_key = (reference_keys, width, height)
         if reference_keys is not None:
             with self._sampler_cache_lock:
-                cached = self._edit_source_cache.get(cache_key)
+                cached = self._cache("edit_sources").get(cache_key)
                 if cached is not None:
-                    self._edit_source_cache.move_to_end(cache_key)
                     return list(cached)
         target = self.empty_latent(width, height)
         source_latents: list[Tensor] = []
@@ -1185,12 +1069,7 @@ class Krea2Pipeline(ComponentRuntime):
             source_latents.append(source)
         if reference_keys is not None:
             with self._sampler_cache_lock:
-                self._remember(
-                    self._edit_source_cache,
-                    cache_key,
-                    tuple(source_latents),
-                    max_entries=4,
-                )
+                self._cache("edit_sources").put(cache_key, tuple(source_latents))
         return source_latents
 
     def prepare_edit_mask(
@@ -1222,9 +1101,8 @@ class Krea2Pipeline(ComponentRuntime):
         cache_key = ("style-reference", reference_keys)
         if reference_keys is not None:
             with self._sampler_cache_lock:
-                cached = self._edit_source_cache.get(cache_key)
+                cached = self._cache("edit_sources").get(cache_key)
                 if cached is not None:
-                    self._edit_source_cache.move_to_end(cache_key)
                     return list(cached)
         source_latents = []
         for reference in references:
@@ -1240,12 +1118,7 @@ class Krea2Pipeline(ComponentRuntime):
             source_latents.append(source)
         if reference_keys is not None:
             with self._sampler_cache_lock:
-                self._remember(
-                    self._edit_source_cache,
-                    cache_key,
-                    tuple(source_latents),
-                    max_entries=4,
-                )
+                self._cache("edit_sources").put(cache_key, tuple(source_latents))
         return source_latents
 
     @torch.no_grad()
@@ -1295,11 +1168,7 @@ class Krea2Pipeline(ComponentRuntime):
             prepared_sources = None
             if source_cache_key is not None:
                 with self._sampler_cache_lock:
-                    prepared_sources = self._projected_source_cache.get(
-                        projected_key
-                    )
-                    if prepared_sources is not None:
-                        self._projected_source_cache.move_to_end(projected_key)
+                    prepared_sources = self._cache("projected_sources").get(projected_key)
             if prepared_sources is None:
                 prepared_sources = edit.project_edit_sources(
                     self.dit,
@@ -1308,12 +1177,7 @@ class Krea2Pipeline(ComponentRuntime):
                 )
                 if source_cache_key is not None:
                     with self._sampler_cache_lock:
-                        self._remember(
-                            self._projected_source_cache,
-                            projected_key,
-                            prepared_sources,
-                            max_entries=4,
-                        )
+                        self._cache("projected_sources").put(projected_key, prepared_sources)
             positive = self._make_edit_denoiser(
                 cond,
                 latent_image,
@@ -1401,11 +1265,7 @@ class Krea2Pipeline(ComponentRuntime):
             prepared_sources = None
             if source_cache_key is not None:
                 with self._sampler_cache_lock:
-                    prepared_sources = self._projected_source_cache.get(
-                        projected_key
-                    )
-                    if prepared_sources is not None:
-                        self._projected_source_cache.move_to_end(projected_key)
+                    prepared_sources = self._cache("projected_sources").get(projected_key)
             if prepared_sources is None:
                 prepared_sources = edit.project_edit_sources(
                     self.dit,
@@ -1414,12 +1274,7 @@ class Krea2Pipeline(ComponentRuntime):
                 )
                 if source_cache_key is not None:
                     with self._sampler_cache_lock:
-                        self._remember(
-                            self._projected_source_cache,
-                            projected_key,
-                            prepared_sources,
-                            max_entries=4,
-                        )
+                        self._cache("projected_sources").put(projected_key, prepared_sources)
             return self._make_style_reference_denoiser(
                 cond,
                 latent_image,

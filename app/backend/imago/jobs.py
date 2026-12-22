@@ -13,7 +13,6 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timezone
@@ -23,6 +22,7 @@ from typing import Any, Literal
 import torch
 from safetensors import SafetensorError
 
+from .lru import LruCache
 from . import loaders, restoration, visual_relay
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
@@ -526,7 +526,7 @@ def _reference_mode_prompt(
 def _refine_defaults(model_root: str, model: object) -> Any:
     """``RefineDefaults`` published by ``model``'s backend, if any."""
     from .backends.registry import descriptor_for
-    from .bundles import BundleError, backend_for_model
+    from .bundles import backend_for_model
 
     if not isinstance(model, str):
         return None
@@ -538,7 +538,7 @@ def _refine_defaults(model_root: str, model: object) -> Any:
 
 def _refine_backend(model_root: str, model: object) -> str | None:
     """Backend ID of refine ``model``, or None when it cannot be resolved."""
-    from .bundles import BundleError, backend_for_model
+    from .bundles import backend_for_model
 
     if not isinstance(model, str) or not model:
         return None
@@ -2077,8 +2077,7 @@ class SubmittedJobQueue:
         self._lock = threading.RLock()
         # Finished rows never change, but serializing one restores, validates
         # and re-plans its config snapshot; keep the JSON keyed by the row.
-        self._finished_json: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
-        self._finished_json_lock = threading.Lock()
+        self._finished_json: LruCache[tuple[Any, ...], dict[str, Any]] = LruCache(FINISHED_JOB_JSON_CACHE_SIZE)
         self._available = threading.Event()
         self._wake_callback: Callable[[], None] | None = None
         self._change_callback: Callable[[str, "SubmittedJob"], None] | None = None
@@ -2688,16 +2687,11 @@ class SubmittedJobQueue:
         if row["state"] not in FINISHED_JOB_STATES:
             return self._record(row).as_json()
         key = tuple(row)
-        with self._finished_json_lock:
-            cached = self._finished_json.get(key)
-            if cached is not None:
-                self._finished_json.move_to_end(key)
-                return copy.deepcopy(cached)
+        cached = self._finished_json.get(key)
+        if cached is not None:
+            return copy.deepcopy(cached)
         payload = self._record(row).as_json()
-        with self._finished_json_lock:
-            self._finished_json[key] = copy.deepcopy(payload)
-            while len(self._finished_json) > FINISHED_JOB_JSON_CACHE_SIZE:
-                self._finished_json.popitem(last=False)
+        self._finished_json.put(key, copy.deepcopy(payload))
         return payload
 
     def cancel(self, job_id: str) -> SubmittedJob:

@@ -1,9 +1,6 @@
-from collections import OrderedDict
 from dataclasses import replace
 from types import SimpleNamespace
 import os
-import threading
-import weakref
 
 import pytest
 import torch
@@ -11,6 +8,7 @@ import torch.nn.functional as F
 from PIL import Image
 
 from imago import native_fp8, workflow
+from imago.lru import LruCache
 from imago.backends import krea2_edit as edit
 from imago.models.dit import (
     Krea2Config, LastLayer, SingleStreamDiT, SwiGLU, reference_attention,
@@ -68,7 +66,7 @@ def test_model_switch_shares_components_and_conditioning(monkeypatch):
     first.install("dit", (torch.nn.Linear(1, 1), {}))
     conditioning = first.encode_prompt("same prompt")
     assert first.vae is vae
-    first._prepared_contexts[(1,)] = (conditioning, conditioning)
+    first._cache("prepared_contexts").put((1,), (conditioning, conditioning))
     second = workflow._cached_pipeline(replace(cfg, loras=[("new.safetensors", 0.5)]))
     # The old DiT stays cached until memory pressure evicts it; the new
     # adapter set is a different DiT.
@@ -79,7 +77,7 @@ def test_model_switch_shares_components_and_conditioning(monkeypatch):
     assert encoder.calls == 1
     assert loads == ["text", "vae"]
     assert backend.runtimes.current() is second
-    assert not second._prepared_contexts
+    assert not len(second._cache("prepared_contexts"))
     assert workflow._conditioning_pipeline(cfg) is second
 
 
@@ -146,11 +144,11 @@ def test_changing_only_text_encoder_preserves_one_dit(monkeypatch):
     first = workflow._cached_pipeline(cfg)
     model = torch.nn.Linear(1, 1)
     first.install("dit", (model, {}))
-    first._prompt_cache["old"] = (0, torch.zeros(1))
+    first._cache("prompts").put("old", (0, torch.zeros(1)))
     second = workflow._cached_pipeline(replace(cfg, text_encoder_model_name="other.safetensors"))
     assert second.dit is model
     assert first.loaded("dit")[0] is model
-    assert not second._prompt_cache
+    assert not len(second._cache("prompts"))
     assert backend.runtimes.current() is second
 
 
@@ -160,14 +158,14 @@ def test_changing_only_vae_keeps_prepared_text_but_not_source_projections(monkey
     first = workflow._cached_pipeline(cfg)
     first.install("dit", (torch.nn.Linear(1, 1), {}))
     cond = torch.zeros(1, 3, 8)
-    first._prepared_contexts[(id(cond), 0, 1, 0.0, 1.0)] = (cond, cond + 1)
-    first._edit_source_cache[("ref",)] = (cond,)
-    first._projected_source_cache[("ref",)] = object()
-    prepared = first._prepared_contexts.copy()
+    first._cache("prepared_contexts").put((id(cond), 0, 1, 0.0, 1.0), (cond, cond + 1))
+    first._cache("edit_sources").put(("ref",), (cond,))
+    first._cache("projected_sources").put(("ref",), object())
+    prepared = list(first._cache("prepared_contexts"))
     second = workflow._cached_pipeline(replace(cfg, vae_name="other.safetensors"))
-    assert second._prepared_contexts == prepared
-    assert not second._edit_source_cache
-    assert not second._projected_source_cache
+    assert list(second._cache("prepared_contexts")) == prepared
+    assert not len(second._cache("edit_sources"))
+    assert not len(second._cache("projected_sources"))
 
 
 def test_repeated_free_text_encoder_does_not_flush_cuda_cache_again(monkeypatch):
@@ -192,19 +190,21 @@ def test_positive_cache_is_bounded_and_invalidates_mutation():
     assert pipe.encode_prompt("repeat") is not first
     for index in range(10):
         pipe.encode_prompt(str(index))
-    assert len(pipe._prompt_cache) == 8
+    assert len(pipe._cache("prompts")) == 8
     assert calls.count("repeat") == 2
 
 
 def test_conditioning_cache_byte_bound_evicts_oldest_and_oversized_values():
-    cache = OrderedDict()
+    from imago.lru import LruCache
+
+    cache = LruCache(4, max_bytes=16)
     first, second = torch.zeros(4), torch.ones(4)
-    Krea2Pipeline._remember(cache, "first", (0, first), max_bytes=16)
-    Krea2Pipeline._remember(cache, "second", (0, second), max_bytes=16)
+    cache.put("first", (0, first))
+    cache.put("second", (0, second))
     assert list(cache) == ["second"]
     oversized = torch.zeros(8)
-    assert Krea2Pipeline._remember(cache, "large", oversized, max_bytes=16) is oversized
-    assert not cache
+    assert cache.put("large", oversized) is oversized
+    assert not len(cache)
 
 
 def test_prepared_context_cache_keeps_both_guidance_sources_and_versions():
@@ -227,7 +227,7 @@ def test_prepared_context_cache_keeps_both_guidance_sources_and_versions():
     assert len(calls) == 3
     for batch in range(2, 12):
         pipe._prepare_context(positive, batch, 0.0, 1.0)
-    assert len(pipe._prepared_contexts) == 8
+    assert len(pipe._cache("prepared_contexts")) == 8
 
 
 def fake_scaled_mm(a, b, *, scale_a, scale_b, bias, out_dtype, **kwargs):
@@ -354,8 +354,7 @@ def stub_encoder():
     torch.nn.Module.__init__(encoder)
     encoder.device = torch.device("cpu")
     encoder.dtype = torch.float32
-    encoder._visual_features = OrderedDict()
-    encoder._visual_features_lock = threading.Lock()
+    encoder._visual_features = LruCache(8, max_bytes=128 * 1024**2)
     encoder.to_device = lambda: None
     encoder.offload = lambda: None
     return encoder
@@ -513,7 +512,7 @@ def test_unit_weight_skips_neutral_forward(weight, expected_calls, grounded):
 
 
 def test_decoded_input_cache_invalidates_replacement_and_mutation(tmp_path, monkeypatch):
-    monkeypatch.setattr(workflow, "_INPUT_CACHE", OrderedDict())
+    monkeypatch.setattr(workflow, "_INPUT_CACHE", LruCache(8, size_of=lambda entry: entry[1].tensor.nbytes))
     path = tmp_path / "input.png"
     Image.new("RGB", (16, 16), "red").save(path)
     original_read = type(path).read_bytes
@@ -539,12 +538,13 @@ def test_decoded_input_cache_invalidates_replacement_and_mutation(tmp_path, monk
 
 
 def test_decoded_input_cache_obeys_byte_bound(tmp_path, monkeypatch):
-    monkeypatch.setattr(workflow, "_INPUT_CACHE", OrderedDict())
-    monkeypatch.setattr(workflow, "_INPUT_CACHE_MAX_BYTES", 100)
+    monkeypatch.setattr(
+        workflow, "_INPUT_CACHE", LruCache(8, max_bytes=100, size_of=lambda entry: entry[1].tensor.nbytes),
+    )
     path = tmp_path / "large.png"
     Image.new("RGB", (16, 16), "red").save(path)
     workflow._load_input_image(str(path))
-    assert not workflow._INPUT_CACHE
+    assert not len(workflow._INPUT_CACHE)
 
 
 def test_workflow_saves_outside_inference_and_deduplicates_aliased_stages(monkeypatch):

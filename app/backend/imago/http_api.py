@@ -16,7 +16,7 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections import OrderedDict, deque
+from collections import deque
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
@@ -31,6 +31,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from .lru import LruCache
 from . import blend, color_match, sampling, visual_relay
 from .config import prune_recipe_generation_settings
 from .comparisons import (
@@ -937,9 +938,9 @@ class ImageCatalog:
         self._ordered_positions: dict[str, int] = {}
         self._gallery_records: tuple[ImageRecord, ...] | None = None
         self._gallery_positions: dict[str, int] = {}
-        self._manifest_cache: OrderedDict[
+        self._manifest_cache: LruCache[
             str, tuple[str, dict[str, Any] | None, str | None]
-        ] = OrderedDict()
+        ] = LruCache(MAX_CACHED_MANIFESTS)
         # Encoding must not run under the catalog lock, so each thumbnail gets
         # its own gate: concurrent requests for different images proceed in
         # parallel while requests for the same one wait instead of duplicating
@@ -1573,12 +1574,7 @@ class ImageCatalog:
         manifest: dict[str, Any] | None,
         error: str | None = None,
     ) -> None:
-        self._manifest_cache[record.image_id] = (
-            record.revision, manifest, error,
-        )
-        self._manifest_cache.move_to_end(record.image_id)
-        while len(self._manifest_cache) > MAX_CACHED_MANIFESTS:
-            self._manifest_cache.popitem(last=False)
+        self._manifest_cache.put(record.image_id, (record.revision, manifest, error))
         self._search_documents[record.image_id] = (
             record.revision, self._document_for_record(record, manifest),
         )
@@ -1791,7 +1787,6 @@ class ImageCatalog:
         with self._lock:
             cached = self._manifest_cache.get(record.image_id)
             if cached is not None and cached[0] == record.revision:
-                self._manifest_cache.move_to_end(record.image_id)
                 if cached[2] is not None:
                     raise ValueError(cached[2])
                 return cached[1]

@@ -6,7 +6,6 @@ import gc
 import logging
 import math
 import re
-from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Sequence
@@ -221,7 +220,6 @@ class QwenImageRuntime(ComponentRuntime):
             "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
         }
         self._model_sampling = sampling.FlowModelSampling(shift=QWEN_IMAGE21_SHIFT)
-        self._prompt_cache: OrderedDict[str, tuple[Tensor, list[int]]] = OrderedDict()
 
     @property
     def dit(self) -> QwenImage21Transformer2DModel:
@@ -267,7 +265,7 @@ class QwenImageRuntime(ComponentRuntime):
 
     @property
     def text_encoder(self) -> Qwen3VLTextEncoder:
-        return self.component("text_encoder", self._load_text_encoder, on_evict=self._forget_prompts)
+        return self.component("text_encoder", self._load_text_encoder)
 
     def _load_text_encoder(self) -> Qwen3VLTextEncoder:
         with performance.PERFORMANCE.measure(
@@ -356,10 +354,10 @@ class QwenImageRuntime(ComponentRuntime):
         *,
         reference_keys: tuple[str, ...] | None = None,
     ) -> tuple[Tensor, list[int]]:
+        prompts = self.role_cache("text_encoder", "prompts", max_entries=16)
         if not vlm_images:
-            cached = self._prompt_cache.get(prompt)
+            cached = prompts.get(prompt)
             if cached is not None:
-                self._prompt_cache.move_to_end(prompt)
                 return cached[0], list(cached[1])
         cond, slots = self.text_encoder.encode_qwen_image21(
             prompt,
@@ -368,9 +366,7 @@ class QwenImageRuntime(ComponentRuntime):
             reference_keys=reference_keys,
         )
         if not vlm_images:
-            self._prompt_cache[prompt] = (cond, list(slots))
-            if len(self._prompt_cache) > 16:
-                self._prompt_cache.popitem(last=False)
+            prompts.put(prompt, (cond, list(slots)))
         return cond, slots
 
     @torch.no_grad()
@@ -528,13 +524,6 @@ class QwenImageRuntime(ComponentRuntime):
             return self.decode_vae(samples, preserve_alpha=(out_ch == 4), degrid=degrid)[..., :out_ch]
 
         return refine_tiled(image, refine, DESCRIPTOR.refine_tiling, seed=seed, device=self.models.device, traversal=traversal)
-
-    def _forget_prompts(self) -> None:
-        self._prompt_cache.clear()
-
-    def release(self) -> None:
-        """Drop this runtime's caches; its components stay shared until evicted."""
-        self._prompt_cache.clear()
 
 
 @dataclass

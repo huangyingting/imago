@@ -22,8 +22,12 @@ class Runtime(ComponentRuntime):
             "dit": Component("fake", "dit", (), (models,), "cpu"),
             "text_encoder": Component("fake", "text_encoder", (), (encoder,), "cpu"),
         }
-        self.prompts = {"cached": torch.zeros(1)}
+        self.prompts.put("cached", torch.zeros(1))
         self.loads = 0
+
+    @property
+    def prompts(self):
+        return self.role_cache("text_encoder", "prompts", max_entries=4)
 
     def _load(self):
         self.loads += 1
@@ -35,14 +39,7 @@ class Runtime(ComponentRuntime):
 
     @property
     def text_encoder(self):
-        return self.component("text_encoder", self._load, on_evict=self._forget_prompts)
-
-    def _forget_prompts(self):
-        self.prompts.clear()
-
-    def inherit(self, previous):
-        if previous.components["text_encoder"] == self.components["text_encoder"]:
-            self.prompts = dict(previous.prompts)
+        return self.component("text_encoder", self._load)
 
 
 def test_runtimes_naming_the_same_component_share_one_copy():
@@ -70,7 +67,7 @@ def test_eviction_notifies_listeners_without_keeping_runtimes_alive():
     runtime.text_encoder
     shared.residency.activate("other", MemoryReservation("other", "big", 1, 0, keep_foreign=True))
     assert runtime.loaded("text_encoder") is None
-    assert runtime.prompts == {}
+    assert not len(runtime.prompts)
 
     other = Runtime(shared)
     other.text_encoder
@@ -96,7 +93,7 @@ def test_runtime_cache_replaces_runtimes_and_carries_valid_caches():
     runtimes = RuntimeCache(lambda models: Runtime(shared, models=models))
     first = runtimes.get("a")
     assert runtimes.get("a") is first
-    first.prompts["kept"] = torch.ones(1)
+    first.prompts.put("kept", torch.ones(1))
     second = runtimes.get("b")
     assert second is not first and runtimes.current() is second
     assert "kept" in second.prompts
@@ -167,3 +164,37 @@ def test_moss_and_its_distilled_variant_share_everything_but_the_dit(tmp_path):
     assert base.components["text_encoder"] == dmd.components["text_encoder"]
     assert base.components["vae"] == dmd.components["vae"]
     assert base.components["dit"] != dmd.components["dit"]
+
+
+def test_derived_caches_follow_every_part_they_depend_on():
+    shared = cache()
+    first = Runtime(shared)
+    both = first.role_cache(("dit", "text_encoder"), "contexts", max_entries=2)
+    both.put("k", torch.ones(1))
+    # A new DiT invalidates what was derived from the old one.
+    second = Runtime(shared, models="b")
+    second.inherit(first)
+    assert not len(second.role_cache(("dit", "text_encoder"), "contexts", max_entries=2))
+    assert "cached" in second.prompts
+    # The same parts carry it over; evicting either part empties it.
+    third = Runtime(shared)
+    third.inherit(first)
+    carried = third.role_cache(("dit", "text_encoder"), "contexts", max_entries=2)
+    assert "k" in carried
+    third.dit
+    shared.evict(third.components["dit"])
+    assert not len(carried)
+
+
+def test_lru_cache_bounds_entries_and_bytes():
+    from imago.lru import LruCache
+
+    lru = LruCache(2, max_bytes=8)
+    lru.put("a", torch.zeros(1))
+    lru.put("b", torch.zeros(1))
+    assert lru.get("a") is not None
+    lru.put("c", torch.zeros(1))
+    assert list(lru) == ["a", "c"]
+    assert lru.get_or_compute("d", lambda: torch.zeros(2)).numel() == 2
+    assert list(lru) == ["d"]
+

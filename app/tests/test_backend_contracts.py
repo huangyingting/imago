@@ -181,13 +181,13 @@ def test_krea2_runtime_release_clears_all_caches():
     from imago.backends.krea2_pipeline import Krea2Models
 
     rt = Krea2Runtime(Krea2Models(device="cpu", dtype=torch.float32))
-    rt._schedule_cache[("k",)] = torch.zeros(1)
-    rt._edit_source_cache[("e",)] = (torch.zeros(1),)
-    rt._prompt_cache["p"] = (1, torch.zeros(1))
+    rt._cache("schedules").put(("k",), torch.zeros(1))
+    rt._cache("edit_sources").put(("e",), (torch.zeros(1),))
+    rt._cache("prompts").put("p", (1, torch.zeros(1)))
     rt.release()
-    assert not rt._schedule_cache
-    assert not rt._edit_source_cache
-    assert not rt._prompt_cache
+    assert not len(rt._cache("schedules"))
+    assert not len(rt._cache("edit_sources"))
+    assert not len(rt._cache("prompts"))
 
 
 def test_capability_revision_resolves_for_backend_fallback(monkeypatch):
