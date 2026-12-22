@@ -455,13 +455,16 @@ def model_backend_payload(
         "capabilities": list(contracts),
         "fixed_steps": next(iter(exact_steps)) if len(exact_steps) == 1 else None,
     }
+    preset = descriptor.sampling_preset(model)
+    payload.update(
+        default_steps=preset["steps"],
+        default_cfg=preset["cfg"],
+        default_sampler=preset["sampler"],
+        default_scheduler=preset["scheduler"],
+    )
     if profile is not None:
         payload.update(
             sampling_profile=profile.profile_id,
-            default_steps=profile.steps,
-            default_cfg=profile.cfg,
-            default_sampler=profile.sampler,
-            default_scheduler=profile.scheduler,
             fixed_steps=profile.steps if profile.fixed_steps else None,
             sizes=megapixel_aspect_ratio_presets(profile.megapixels, profile.multiple),
         )
