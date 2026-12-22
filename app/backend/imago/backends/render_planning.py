@@ -17,6 +17,12 @@ class CompiledRender:
     denoise: DenoiseProgram
     static_adapters: tuple[AdapterPlan, ...] = ()
     runtime_adapters: tuple[AdapterPlan, ...] = ()
+    #: The denoise capability the program satisfies, when it is not
+    #: ``denoise.<program id>``.
+    denoise_capability: str = ""
+
+    def denoise_capability_id(self) -> str:
+        return self.denoise_capability or f"denoise.{self.denoise.program_id}"
 
 
 def reference_roles(cfg: SupportsPlanning) -> tuple[str, ...]:
