@@ -668,10 +668,42 @@ def validate_backend_request(cfg: SupportsPlanning, descriptor: BackendDescripto
         raise ValueError(f"{name} requires CFG 1 (no CFG)")
     if descriptor.minimum_cfg is not None and cfg.cfg < descriptor.minimum_cfg:
         raise ValueError(f"{name} requires CFG >= {descriptor.minimum_cfg:g}")
+    if getattr(cfg, "magic_prompt", False) and "magic_prompt" not in descriptor.backend_params:
+        raise ValueError(f"{name} does not support Magic Prompt")
+    if cfg.edit_source_image:
+        max_refs = descriptor.max_references.get("edit", 1)
+        if 1 + len(cfg.edit_reference_images) > max_refs:
+            raise ValueError(f"{name} accepts at most {max_refs} edit reference image(s)")
+    _validate_canvas(cfg, descriptor)
+
+
+def _validate_canvas(cfg: SupportsPlanning, descriptor: BackendDescriptor) -> None:
+    """The canvas the backend's resolution policy allows."""
+    name, policy = descriptor.display_name, descriptor.resolution
     width, height = cfg.resolve_size()
-    multiple = descriptor.resolution.multiple
-    if width % multiple or height % multiple:
-        raise ValueError(f"{name} dimensions must be multiples of {multiple}")
+    if width % policy.multiple or height % policy.multiple:
+        raise ValueError(f"{name} dimensions must be multiples of {policy.multiple}")
+    if min(width, height) < policy.min_dimension:
+        raise ValueError(
+            f"{name} dimensions must be at least {policy.min_dimension}px (got {width}x{height})"
+        )
+    if max(width, height) > policy.max_dimension:
+        raise ValueError(
+            f"{name} dimensions must be at most {policy.max_dimension}px (got {width}x{height})"
+        )
+    if width * height > policy.max_pixels:
+        raise ValueError(f"{name} canvas must not exceed {policy.max_pixels:,} pixels (got {width}x{height})")
+    if policy.max_aspect is not None and max(width, height) / min(width, height) > policy.max_aspect:
+        raise ValueError(f"{name} aspect ratio must be at most {policy.max_aspect:g}:1 (got {width}x{height})")
+    task = (
+        "visual_relay" if cfg.visual_relay_mode != "off"
+        else "structure_control" if cfg.structure_control_enabled else None
+    )
+    limit = policy.task_max_pixels.get(task) if task else None
+    if limit is not None and width * height > limit:
+        raise ValueError(
+            f"depth-controlled target must not exceed {limit:,} pixels; use SeedVR2 for larger output"
+        )
 
 
 def resolve_execution_plan(cfg: SupportsPlanning) -> ExecutionPlan:

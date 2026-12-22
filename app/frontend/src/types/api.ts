@@ -212,6 +212,7 @@ export interface JobSubmitParams {
   model?: string;
   decode_vae?: string;
   vae_degrid?: boolean;
+  magic_prompt?: boolean;
   negative_prompt?: string;
   negative_guidance_strength?: number;
   negative_guidance_steps?: number;
@@ -312,6 +313,7 @@ export interface EffectiveJob {
     model: string;
     decode_vae?: string;
     vae_degrid?: boolean;
+    magic_prompt?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -628,6 +630,7 @@ export interface GenerationDefaults {
     model: string;
     decode_vae?: string;
     vae_degrid?: boolean;
+    magic_prompt?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -669,6 +672,7 @@ export interface RecipeSettings {
     model: string;
     decode_vae?: string;
     vae_degrid?: boolean;
+    magic_prompt?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;

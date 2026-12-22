@@ -318,6 +318,100 @@
         ]
       },
       "variant": "base"
+    },
+    {
+      "backend": "ideogram46",
+      "components": [
+        {
+          "asset": "diffusion_models/ideogram46/ideogram_4.6_bf16.safetensors",
+          "role": "dit",
+          "sha256": "33efa1039530cd9e1545fd8d169e11c2d68dcac6988f447b2f4be53cf7b30d29",
+          "size_bytes": 18563372656
+        },
+        {
+          "asset": "text_encoders/qwen3-vl-8b__bf16.safetensors",
+          "role": "text_encoder",
+          "sha256": "68bdc82bc1b66851162ae656225e7e2068166b603db19bd5d5a3b90eb12669a9",
+          "size_bytes": 17534334616
+        },
+        {
+          "asset": "vae/flux2-vae__f32.safetensors",
+          "role": "vae",
+          "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+          "size_bytes": 336211292
+        },
+        {
+          "asset": "loras/_internal/ideogram46/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+          "optional": true,
+          "role": "magic_prompt_lora",
+          "sha256": "6619532aa6cd3ee869a5efeb7f808b35fbdf48c0e96e52bcba24fdcedf2670c0",
+          "size_bytes": 840052936
+        }
+      ],
+      "family": "ideogram46",
+      "id": "ideogram-46-dev",
+      "license": {
+        "commercial_use": true,
+        "id": "ideogram-4-6-non-commercial",
+        "terms": "Non-commercial use and commercial use under USD 1M trailing annual revenue; higher revenue requires an Ideogram commercial license.",
+        "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"
+      },
+      "model": "ideogram46/ideogram_4.6_bf16.safetensors",
+      "name": "Ideogram 4.6 dev",
+      "requirements": {
+        "dtypes": [
+          "bfloat16"
+        ],
+        "revision": "d93b2476272e07ca999f8931ed950b7d8691c2ac"
+      },
+      "variant": "dev"
+    },
+    {
+      "backend": "ideogram46",
+      "components": [
+        {
+          "asset": "diffusion_models/ideogram46/ideogram_4.6_int8_convrot.safetensors",
+          "role": "dit",
+          "sha256": "065b12b2ccd96cf7a79a89d8bb8bd932e7fd756b24ed249c980d1a712042d5af",
+          "size_bytes": 9588217306
+        },
+        {
+          "asset": "text_encoders/qwen3-vl-8b__int8_convrot.safetensors",
+          "role": "text_encoder",
+          "sha256": "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f",
+          "size_bytes": 9350798360
+        },
+        {
+          "asset": "vae/flux2-vae__f32.safetensors",
+          "role": "vae",
+          "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+          "size_bytes": 336211292
+        },
+        {
+          "asset": "loras/_internal/ideogram46/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+          "optional": true,
+          "role": "magic_prompt_lora",
+          "sha256": "6619532aa6cd3ee869a5efeb7f808b35fbdf48c0e96e52bcba24fdcedf2670c0",
+          "size_bytes": 840052936
+        }
+      ],
+      "family": "ideogram46",
+      "id": "ideogram-46-dev-int8",
+      "license": {
+        "commercial_use": true,
+        "id": "ideogram-4-6-non-commercial",
+        "terms": "Non-commercial use and commercial use under USD 1M trailing annual revenue; higher revenue requires an Ideogram commercial license.",
+        "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"
+      },
+      "model": "ideogram46/ideogram_4.6_int8_convrot.safetensors",
+      "name": "Ideogram 4.6 dev INT8",
+      "requirements": {
+        "dtypes": [
+          "bfloat16"
+        ],
+        "revision": "d93b2476272e07ca999f8931ed950b7d8691c2ac"
+      },
+      "variant": "dev"
     }
   ],
   "schema_version": 2

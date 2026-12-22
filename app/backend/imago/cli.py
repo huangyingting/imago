@@ -810,6 +810,12 @@ def _add_models_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
         default=d.vae_degrid,
         help="suppress the faint 2px Nyquist grid left by Wan/Qwen-Image VAE decodes",
     )
+    g.add_argument(
+        "--magic-prompt",
+        action=argparse.BooleanOptionalAction,
+        default=d.magic_prompt,
+        help="expand the prompt into the model's own structured caption with its Magic Prompt adapter (models that declare magic_prompt)",
+    )
     g.add_argument("--fp8-backend", default=d.fp8_backend,
                    choices=WEIGHT_ONLY_FP8_BACKENDS,
                    help="Krea2 DiT/Qwen weight-only FP8 execution: auto uses "
@@ -840,8 +846,10 @@ def _add_tiled_redraw_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
                    default=d.tiled_redraw_sampler_name, choices=sorted(sampling.SAMPLERS),
                    help="upscale sampler; all native finalist samplers are supported")
     g.add_argument("--tiled-redraw-scheduler", default=d.tiled_redraw_scheduler,
-                   choices=sorted(sampling.SCHEDULERS),
-                   help="upscale scheduler: beta, normal, sgm_uniform, or simple")
+                   choices=sorted(
+                       {name for backend in registered_descriptors() for name in backend.schedulers}
+                   ),
+                   help="upscale scheduler: beta, normal, sgm_uniform, simple, moss, or logit_normal")
     g.add_argument("--tiled-redraw-denoise", type=float, default=d.tiled_redraw_denoise,
                    help="tile denoise strength from 0 to 1; higher values alter more detail")
     g.add_argument(
@@ -1256,7 +1264,9 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         args.tiled_redraw_sampler_name, sampling.SAMPLERS, "tiled-redraw-sampler"
     )
     tiled_redraw_scheduler = _require_choice(
-        args.tiled_redraw_scheduler, sampling.SCHEDULERS, "tiled-redraw-scheduler"
+        args.tiled_redraw_scheduler,
+        {name for backend in registered_descriptors() for name in backend.schedulers},
+        "tiled-redraw-scheduler",
     )
     color_method = _require_choice(
         args.color_match_method, color_match.METHODS, "color-match-method"
@@ -1303,6 +1313,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         vae_name=args.vae_name,
         decode_vae_name=args.decode_vae_name,
         vae_degrid=args.vae_degrid,
+        magic_prompt=args.magic_prompt,
         fp8_backend=args.fp8_backend,
         int8_backend=args.int8_backend,
         loras=loras,
