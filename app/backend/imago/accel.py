@@ -144,10 +144,18 @@ def compile_module(module: M, **kwargs) -> M:
     if _compile_disabled() or not torch.cuda.is_available():
         return module
     import torch._inductor.config as inductor_config
+    import torch.fx.experimental._config as fx_config
 
     # With Inductor's parallel compile workers, one seed rendered slightly
     # differently from process to process; one thread makes it bit-identical.
     inductor_config.compile_threads = 1
+    # One dynamic-shape graph from the first call, without duck sizing, so a
+    # module runs the same kernels for an input whatever shapes it saw
+    # before. Otherwise a first square input compiles a square-only graph
+    # that later inputs bypass, and the same latent decodes differently in a
+    # long mixed session than in a fresh one (MOSS and Ideogram's FLUX.2 VAE).
+    fx_config.use_duck_shape = False
+    kwargs.setdefault("dynamic", True)
     try:
         compiled = torch.compile(module, **kwargs)
     except Exception as exc:  # pragma: no cover - depends on the local toolchain
@@ -163,13 +171,14 @@ def compile_repeated_blocks(blocks: torch.nn.ModuleList) -> None:
 
     Compiling the blocks rather than the whole model keeps the compile to a
     single graph that is reused by every layer, which is what makes the cold
-    cost bearable, and ``dynamic=True`` keeps one graph across the several
-    sequence lengths the workflow uses (base resolution, upscale tiles).
+    cost bearable, and the dynamic graph (see :func:`compile_module`) is
+    reused across the sequence lengths the workflow uses (base resolution,
+    upscale tiles).
     """
     if _compile_disabled() or not torch.cuda.is_available():
         return
     for i, block in enumerate(blocks):
-        blocks[i] = compile_module(block, dynamic=True)
+        blocks[i] = compile_module(block)
 
 
 def channels_last(module: M) -> M:
