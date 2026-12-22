@@ -505,19 +505,21 @@ class RedrawRequest:
 
 @runtime_checkable
 class ModelRuntime(Protocol):
-    """Uniform runtime contract shared by every model family."""
+    """Uniform runtime contract shared by every model family.
+
+    A runtime declares its model parts in ``components`` (role ->
+    :class:`imago.components.Component`) and loads them through the shared
+    component cache, which owns residency, eviction and host-memory parking
+    (see :class:`imago.components.ComponentRuntime`).
+    """
+
+    components: dict[str, Any]
 
     def encode_prompt(self, prompt: str) -> Any:
         """Encode a literal text prompt into backend-specific conditioning."""
 
-    def component_bytes(self, role: str) -> int:
-        """Return currently resident byte footprint of ``role``."""
-
-    def release_component(self, role: str) -> None:
-        """Evict a single resident component (``dit``, ``text_encoder``, ``vae``)."""
-
     def release(self) -> None:
-        """Release all weights and caches held by this runtime."""
+        """Drop runtime-local caches; shared components stay until evicted."""
 
 
 @runtime_checkable

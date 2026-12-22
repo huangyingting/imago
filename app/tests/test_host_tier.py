@@ -5,10 +5,13 @@ from __future__ import annotations
 import pytest
 import torch
 
-from imago import pipeline, residency
-from imago.backends import z_image
-from imago.pipeline import Krea2Models, Krea2Pipeline, SharedModels
-from imago.residency import HostTier
+from pathlib import Path
+
+from imago import residency
+from imago.backends.z_image import ZImageModels, ZImageRuntime
+from imago.components import ComponentCache
+from imago.pipeline import Krea2Models, Krea2Pipeline
+from imago.residency import HostTier, ResidencyManager
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 
@@ -76,9 +79,9 @@ def test_parking_frees_gpu_memory_and_reuses_arenas():
     assert tier.park("a", model, (model,))
     assert tier.pinned_bytes() == pinned
     tier.clear()
-    assert tier.status() == {
-        "budget_bytes": 512 * MIB, "parked_bytes": 0, "pinned_bytes": 0, "entries": 0,
-    }
+    status = tier.status()
+    assert (status["parked_bytes"], status["pinned_bytes"], status["entries"]) == (0, 0, 0)
+    assert status["parks"] == 2 and status["restores"] == 1
 
 
 def test_budget_drops_the_oldest_entry_and_refuses_what_cannot_fit():
@@ -104,42 +107,41 @@ def test_shared_tensor_views_are_refused_rather_than_split():
     assert model.broadcast.is_cuda
 
 
-def test_runtime_parks_on_eviction_and_restores_without_loading(monkeypatch):
-    tier = HostTier(budget_bytes=512 * MIB)
-    monkeypatch.setattr(z_image, "HOST_TIER", tier)
-    runtime = z_image.ZImageRuntime(type("Models", (), {"device": "cuda"})())
+def test_evicted_component_parks_and_restores_without_loading():
+    cache = ComponentCache(ResidencyManager(), HostTier(budget_bytes=512 * MIB))
+    runtime = ZImageRuntime(ZImageModels(
+        dit=Path("dit"), text_encoder=Path("te"), tokenizer=Path("tok"), vae=Path("vae"),
+        device="cuda", dtype=torch.bfloat16,
+    ), cache)
     dit = torch.nn.Linear(64, 64, device="cuda")
-    runtime._dit = dit
+    runtime.install("dit", dit)
 
-    runtime.park_component("dit")
-    assert runtime._dit is None and dit.weight.device.type == "cpu"
+    cache.residency.release_all()
+    assert runtime.loaded("dit") is None and dit.weight.device.type == "cpu"
     assert runtime.dit is dit and dit.weight.is_cuda
 
 
-def test_krea_shared_models_and_dit_gates_round_trip(monkeypatch):
-    tier = HostTier(budget_bytes=512 * MIB)
-    monkeypatch.setattr(pipeline, "HOST_TIER", tier)
-    shared = SharedModels()
-    pipe = Krea2Pipeline(Krea2Models(), shared_models=shared)
+def test_krea_dit_gates_and_vae_round_trip_through_host_memory():
+    manager = ResidencyManager()
+    cache = ComponentCache(manager, HostTier(budget_bytes=512 * MIB))
+    pipe = Krea2Pipeline(Krea2Models(), components=cache)
     model, gates = gated_model()
-    pipe._dit, pipe._runtime_adapter_gates = model, gates
+    pipe.install("dit", (model, gates))
     vae = torch.nn.Linear(8, 8, device="cuda")
-    shared.get("vae", pipe.config.vae_key, lambda: vae)
+    pipe.install("vae", vae)
 
-    pipe.park_dit()
-    assert shared.discard("vae", pipe.config.vae_key)
-    assert tier.status()["entries"] == 2
+    manager.release_all()
+    assert cache.host.status()["entries"] == 2
 
     assert pipe.dit is model
     assert pipe._runtime_adapter_gates["style"] is model[0].gate and model[0].gate.is_cuda
     assert pipe.vae is vae and vae.weight.is_cuda
-    assert tier.status()["entries"] == 0
+    assert cache.host.status()["entries"] == 0
 
 
 def test_residency_status_reports_the_host_tier():
-    assert residency.ResidencyManager(budget_bytes=1).status()["host"].keys() == {
-        "budget_bytes", "parked_bytes", "pinned_bytes", "entries",
-    }
+    host = residency.ResidencyManager(budget_bytes=1).status()["host"]
+    assert {"budget_bytes", "allowed_bytes", "pinned_bytes", "entries", "kept_copies", "restores"} <= host.keys()
 
 
 class RebuildsBuffer(torch.nn.Module):
@@ -161,3 +163,65 @@ def test_buffers_rebuilt_while_parked_return_to_the_gpu():
     assert tier.park("rope", model, (model,))
     tier.take("rope", "cuda")
     assert model[0].bands.is_cuda and model[1].weight.is_cuda
+
+
+def test_host_memory_pressure_shrinks_the_tier_oldest_first():
+    reserve = max(
+        residency.HOST_RESERVE_MIN_BYTES,
+        int(residency._physical_memory() * residency.HOST_RESERVE_FRACTION),
+    )
+    unpinned = [reserve + 1024 * MIB]  # host memory free if nothing were pinned
+    tier = HostTier(budget_bytes=1024 * MIB)
+    tier.available = lambda: unpinned[0] - tier.pinned_bytes()
+    first = torch.nn.Linear(4096, 2048, bias=False, device="cuda")   # 32 MiB, one 64 MiB arena
+    second = torch.nn.Linear(4096, 2048, bias=False, device="cuda")
+    assert tier.park("first", first, (first,)) and tier.park("second", second, (second,))
+
+    # Other work now needs all but one arena's worth beyond the reserve.
+    unpinned[0] = reserve + 64 * MIB
+    tier.trim()
+    assert tier.pinned_bytes() <= tier.allowed_bytes() == 64 * MIB
+    assert tier.take("first", "cuda") is None  # the oldest went first
+    assert tier.take("second", "cuda") is second and second.weight.is_cuda
+
+
+def test_parking_is_refused_while_the_gpu_is_leased():
+    tier = HostTier(budget_bytes=128 * MIB, blocked=lambda: True)
+    model = torch.nn.Linear(64, 64, device="cuda")
+    assert not tier.park("leased", model, (model,))
+    assert model.weight.is_cuda and tier.allowed_bytes() == 0
+
+
+def test_a_kept_copy_parks_again_without_copying_unchanged_weights():
+    tier = HostTier(budget_bytes=512 * MIB)
+    model, gates = gated_model()
+    assert tier.park("dit", (model, gates), (model,))
+    model, gates = tier.take("dit", "cuda", keep_copy=True)
+    host_weight = tier._mirrors["dit"].views[id(model[0].linear.weight)].host
+    with torch.no_grad():
+        gates["style"].fill_(1)  # buffers change while sampling
+
+    copies = []
+    original_copy = torch.Tensor.copy_
+    torch.Tensor.copy_ = lambda self, *args, **kwargs: copies.append(self.shape) or original_copy(self, *args, **kwargs)
+    try:
+        assert tier.park("dit", (model, gates), (model,))
+    finally:
+        torch.Tensor.copy_ = original_copy
+    assert model[0].linear.weight.data_ptr() == host_weight.data_ptr()  # no copy
+    assert copies and all(shape == torch.Size([]) for shape in copies)  # only the gate
+    restored, restored_gates = tier.take("dit", "cuda")
+    assert restored_gates["style"].item() == 1 and restored_gates["style"] is model[1].gate
+
+
+def test_a_kept_copy_is_not_trusted_after_the_weights_move():
+    tier = HostTier(budget_bytes=512 * MIB)
+    model = torch.nn.Linear(64, 64, device="cuda")
+    assert tier.park("m", model, (model,))
+    tier.take("m", "cuda", keep_copy=True)
+    with torch.no_grad():
+        model.weight.data = model.weight.data * 2  # replaced: a different tensor
+    expected = model.weight.detach().clone()
+    assert tier.park("m", model, (model,))
+    tier.take("m", "cuda")
+    assert torch.equal(model.weight, expected)

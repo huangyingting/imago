@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -12,6 +11,7 @@ import torch
 from torch import Tensor
 
 from . import loaders
+from .components import COMPONENTS, Component, ComponentCache
 
 if TYPE_CHECKING:
     from .dlss5nr import DLSS5NR
@@ -78,32 +78,44 @@ def validate_controls(
         raise ValueError("dlss5-auto-mask must be true or false")
 
 
-def _snapshot(path: str) -> tuple[int, int, int, int]:
-    stat = Path(path).stat()
-    return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+OWNER = "finish:dlss5"
 
 
-@lru_cache(maxsize=1)
-def _load_model(
-    weights: str,
-    config: str,
-    device: str,
-    snapshots: tuple[tuple[int, int, int, int], tuple[int, int, int, int]],
-) -> DLSS5NR:
+def model_component(model_root: str, device: str) -> Component:
+    weights, config = require_models(model_root)
+    return Component(OWNER, "model", (Path(weights), Path(config)), (), device)
+
+
+def _load_model(weights: str, config: str, device: str) -> DLSS5NR:
     from .dlss5nr import DLSS5NR
 
     logger.info("Loading DLSS5NR on %s (native FP16 on CUDA)", device)
     return DLSS5NR(weights, config, device=device)
 
 
-def model_loaded() -> bool:
+def _resident_bytes(model: DLSS5NR) -> int:
+    """DLSS keeps its weights in a lazily filled store, not module parameters."""
+    store = getattr(getattr(model, "weights", None), "cache", {})
+    return sum(tensor.numel() * tensor.element_size() for tensor in store.values())
+
+
+def _model(model_root: str, device: str, components: ComponentCache = COMPONENTS) -> DLSS5NR:
+    weights, config = require_models(model_root)
+    # 0.15 GB: dropped rather than parked when evicted.
+    return components.get(
+        model_component(model_root, device), lambda: _load_model(weights, config, device),
+        modules=lambda _model: (), measure=_resident_bytes,
+    )
+
+
+def model_loaded(model_root: str, device: str, components: ComponentCache = COMPONENTS) -> bool:
     """Whether the DLSS model is resident from an earlier call."""
-    return _load_model.cache_info().currsize > 0
+    return components.resident(model_component(model_root, device)) is not None
 
 
-def release_model() -> None:
+def release_model(components: ComponentCache = COMPONENTS) -> None:
     """Drop the cached DLSS model and release its accelerator allocations."""
-    _load_model.cache_clear()
+    components.drop(OWNER)
 
 
 @torch.inference_mode()
@@ -144,10 +156,7 @@ def enhance(
     from .dlss5nr.preprocess import make_features
 
     geometry = geometry_from_valid(image.shape[2], image.shape[1])
-    weights, config = require_models(model_root)
-    model = _load_model(
-        weights, config, device, (_snapshot(weights), _snapshot(config))
-    )
+    model = _model(model_root, device)
     outputs = []
     # The upstream graph is single-image; don't multiply its 4K VRAM peak by
     # the generation batch size or retain one image's head during the next.

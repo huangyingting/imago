@@ -419,16 +419,31 @@ The managed DMD adapter lives under `loras/_internal/` and remains an
 unmerged FP32 side branch at strength 1. Neither MOSS variant accepts arbitrary
 creative LoRAs or Krea latent/reference controls.
 
-The residency manager measures lazily loaded backend components and admits an
-incoming render against its estimated weights and working set. Cross-backend
-eviction is budget-driven, not a model-name switch in the workflow. Cache release
-and the outer OOM handler still clear all backend runtimes, upscalers,
-restorers, inputs, SeedVR2, depth, and DLSS5NR resources.
+Every model part on the GPU is a `Component` in the shared
+`ComponentCache` (`components.py`): diffusion DiTs, text encoders and VAEs,
+SeedVR2, DLSS5NR, upscalers, restorers and the depth estimator. A component is
+identified by owner, role, device, load options and the exact asset files, so
+runtimes that name the same one share a single copy. Backends declare their
+components and loaders (`ComponentRuntime`) and own no cache code.
+
+The residency manager measures loaded components and admits each render or
+finishing stage against its exact components plus its estimated working set.
+Under pressure it evicts by job need: components neither the remaining stages
+nor the next job use go first (unneeded text encoders last among those), then
+ones only the next job uses; within a tier it moves the fewest bytes. The next
+job is the queued one when known, otherwise assumed to resemble the current.
+
+Evicted components are parked in pinned host memory (`HOST_TIER`) and restored
+from there before any disk load. Its budget follows `MemAvailable`, leaving a
+reserve for everything else, and it pauses during an exclusive GPU lease.
+Components whose weights never change keep their host copy after a restore,
+so the next eviction copies only buffers. After a service job, parked
+components it used are prefetched into free GPU memory while outputs save.
+`GET /v1/memory` reports residents, host memory and how requests were served.
+The outer OOM handler releases every component.
 
 Theme expansion and descriptions keep the Krea Qwen3-VL conditioning helper;
 they do not replace the active diffusion backend.
-SeedVR2 has its own cache policy because it can offload or retain its DiT
-independently.
 
 Weighted negative syntax is resolved before conditioning. Negative-conditioning
 guidance keeps positive and weighted-negative conditioning independent and

@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import gc
-import threading
 import time
-import weakref
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
@@ -13,14 +10,10 @@ from typing import TYPE_CHECKING, Any, Callable
 from torch import Tensor
 
 from .. import enhancers, loaders, memory_admission, performance
-from ..pipeline import (
-    Krea2Models,
-    Krea2Pipeline,
-    RuntimeAdapterWindow,
-    SharedModels,
-)
+from ..components import COMPONENTS, ComponentCache, RuntimeCache
+from ..pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
-from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
+from ..residency import MemoryReservation
 from .base import RedrawRequest, RenderRequest, StageTimer, prefetch
 from .configuration import RuntimeEnvironment
 from .krea2_contract import DESCRIPTOR
@@ -147,12 +140,9 @@ class Krea2Backend:
 
     descriptor = DESCRIPTOR
 
-    def __init__(self, residency=RESIDENCY) -> None:
-        self.pipelines: dict[Krea2Models, Krea2Pipeline] = {}
-        self.shared_models = SharedModels()
-        self.residency = residency
-        self._runtimes: weakref.WeakSet[Krea2Pipeline] = weakref.WeakSet()
-        self._lock = threading.RLock()
+    def __init__(self, components: ComponentCache = COMPONENTS) -> None:
+        self.components = components
+        self.runtimes = RuntimeCache(lambda models: Krea2Pipeline(models, components=components))
 
     @staticmethod
     def validate_assets(model_root: str, bundle: Any) -> None:
@@ -184,123 +174,52 @@ class Krea2Backend:
     ) -> MemoryReservation | None:
         return memory_admission.render_reservation(environment, cfg, plan)
 
-    def _register_runtime(self, pipe: Krea2Pipeline) -> Krea2Pipeline:
-        self._runtimes.add(pipe)
-        models = pipe.config
-        reference = weakref.ref(pipe)
-        for role, asset, shared_key in (
-            ("dit", models.dit_model_name, models.dit_key),
-            ("text_encoder", models.text_encoder_model_name, models.text_encoder_key),
-            ("vae", models.vae_name, models.vae_key),
-            ("decode_vae", models.decode_vae_name, models.decode_vae_key),
-        ):
-            if role == "decode_vae" and models.decode_vae_name == models.vae_name:
-                continue
-
-            def measure(role=role, shared_key=shared_key) -> int:
-                current = reference()
-                direct = getattr(current, f"_{role}", None)
-                with self.shared_models._lock:
-                    entry = self.shared_models._models.get(role)
-                    shared = entry[1] if entry is not None and entry[0] == shared_key else None
-                return tensor_bytes(direct if direct is not None else shared)
-
-            def release(role=role, shared_key=shared_key) -> None:
-                if role == "dit":
-                    self.release_dits()
-                    return
-                with self._lock:
-                    self.shared_models.discard(role, shared_key)
-                    for runtime in self._runtimes:
-                        if getattr(runtime.config, f"{role}_key") == shared_key:
-                            setattr(runtime, f"_{role}", None)
-
-            precision = repr(shared_key)
-            self.residency.register(
-                ComponentKey(BACKEND_ID, role, asset, precision), release, measure,
+    # --- runtimes -----------------------------------------------------------
+    def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Krea2Pipeline:
+        models = model_config(cfg, plan)
+        previous = self.runtimes.current()
+        started = time.perf_counter()
+        pipe = self.runtimes.get(models)
+        if previous is not None and previous is not pipe:
+            performance.PERFORMANCE.record(
+                "model_switch", BACKEND_ID, time.perf_counter() - started,
+                previous=previous.config.dit_model_name, model=models.dit_model_name,
+                reused_dit=previous.components["dit"] == pipe.components["dit"],
+                adapters_changed=(
+                    previous.config.loras != models.loras
+                    or previous.config.runtime_loras != models.runtime_loras
+                ),
             )
         return pipe
 
-    # --- residency ----------------------------------------------------------
-    def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Krea2Pipeline:
-        models = model_config(cfg, plan)
-        with self._lock:
-            pipe = self.pipelines.get(models)
-            if pipe is None:
-                previous = next(iter(self.pipelines.values()), None)
-                reuse_dit = (
-                    previous is not None
-                    and previous.config.dit_key == models.dit_key
-                )
-                started = time.perf_counter()
-                if previous is not None and not reuse_dit:
-                    previous.park_dit()
-                self.pipelines.clear()
-                self.residency.forget_owner(BACKEND_ID, ("dit",))
-                gc.collect()
-                pipe = Krea2Pipeline(models, shared_models=self.shared_models)
-                if previous is not None:
-                    pipe.inherit_conditioning(previous)
-                    if reuse_dit:
-                        pipe.inherit_dit(previous)
-                self.pipelines[models] = pipe
-                if previous is not None:
-                    performance.PERFORMANCE.record(
-                        "model_switch", BACKEND_ID, time.perf_counter() - started,
-                        previous=previous.config.dit_model_name, model=models.dit_model_name,
-                        reused_dit=reuse_dit, adapters_changed=(
-                            previous.config.loras != models.loras
-                            or previous.config.runtime_loras != models.runtime_loras
-                        ),
-                    )
-            return self._register_runtime(pipe)
-
     def conditioning_runtime(self, cfg: Any) -> Krea2Pipeline:
-        """Descriptions and expansion must not evict the active diffusion model."""
-        with self._lock:
-            models = Krea2Models(
-                model_root=cfg.model_root,
-                text_encoder_model_name=cfg.text_encoder_model_name,
-                device=cfg.device,
-                dtype=cfg.dtype,
-                fp8_backend=cfg.fp8_backend,
-                int8_backend=cfg.int8_backend,
-            )
-            current = next(iter(self.pipelines.values()), None)
-            if current is not None and current.config.text_encoder_key == models.text_encoder_key:
-                return self._register_runtime(current)
-            if current is None:
-                plan = resolve_execution_plan(cfg)
-                if plan.render.foundation.backend_id == BACKEND_ID:
-                    return self.runtime(cfg, plan)
-            return self._register_runtime(Krea2Pipeline(models, shared_models=self.shared_models))
+        """Descriptions and expansion share the text encoder without replacing
+        the active diffusion runtime."""
+        models = Krea2Models(
+            model_root=cfg.model_root,
+            text_encoder_model_name=cfg.text_encoder_model_name,
+            device=cfg.device,
+            dtype=cfg.dtype,
+            fp8_backend=cfg.fp8_backend,
+            int8_backend=cfg.int8_backend,
+        )
+        current = self.runtimes.current()
+        if current is not None and current.config.text_encoder_key == models.text_encoder_key:
+            return current
+        if current is None:
+            plan = resolve_execution_plan(cfg)
+            if plan.render.foundation.backend_id == BACKEND_ID:
+                return self.runtime(cfg, plan)
+        return Krea2Pipeline(models, components=self.components)
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> Krea2Pipeline:
-        """Release the cached DiT and build an uncompiled multi-pass pipeline."""
-        self.release_dits()
-        models = replace(
-            model_config(cfg, plan),
-            compile_blocks=False,
-            optimize_dit=False,
-        )
-        return self._register_runtime(Krea2Pipeline(models, shared_models=self.shared_models))
-
-    def release_dits(self) -> None:
-        with self._lock:
-            for cached in self._runtimes:
-                cached.park_dit()
-            self.pipelines.clear()
-            self.residency.forget_owner(BACKEND_ID, ("dit",))
-        gc.collect()
+        """An uncompiled multi-pass pipeline; it shares everything but the DiT."""
+        models = replace(model_config(cfg, plan), compile_blocks=False, optimize_dit=False)
+        return Krea2Pipeline(models, components=self.components)
 
     def release(self) -> None:
-        with self._lock:
-            for runtime in self._runtimes:
-                runtime.release_dit()
-                runtime._text_encoder = runtime._vae = runtime._decode_vae = None
-            self.pipelines.clear()
-            self.shared_models.clear()
-            self.residency.forget_owner(BACKEND_ID)
+        self.runtimes.clear()
+        self.components.drop(BACKEND_ID)
 
     # --- rendering ----------------------------------------------------------
     def redraw(self, runtime, request: RedrawRequest) -> Tensor:

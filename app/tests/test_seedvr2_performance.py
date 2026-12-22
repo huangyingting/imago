@@ -385,7 +385,7 @@ def test_model_cache_key_excludes_runtime_settings_but_keeps_model_identity(monk
         def unload(self):
             unloaded.append(self)
 
-    monkeypatch.setattr(runner, "_CACHED", {})
+    runner.release_upscaler()
     monkeypatch.setattr(runner, "SeedVR2Upscaler", FakeUpscaler)
     cfg = runner.SeedVR2Config(device="cpu")
     image = torch.zeros(1, 1, 1, 1)
@@ -395,7 +395,8 @@ def test_model_cache_key_excludes_runtime_settings_but_keeps_model_identity(monk
     assert len(created) == 1 and not unloaded
     for changes in ({"dit_model": "other.safetensors"}, {"dtype": "float32"}, {"fp8_backend": "convert"}):
         runner.seedvr2_upscale(image, replace(cfg, **changes))
-    assert len(created) == 4 and len(unloaded) == 3
+    # Other models are separate components, kept until memory pressure.
+    assert len(created) == 4 and not unloaded
     runner.release_upscaler()
     assert len(unloaded) == 4
 

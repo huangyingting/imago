@@ -39,3 +39,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if "gpu" in item.keywords:
             item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def _empty_component_cache():
+    """Runtimes share the process-wide component cache; never leak fakes."""
+    yield
+    from imago.components import COMPONENTS
+
+    COMPONENTS.drop()

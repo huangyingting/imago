@@ -9,6 +9,7 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from numbers import Real
+from pathlib import Path
 
 import torch
 from torch import Tensor
@@ -18,7 +19,7 @@ from .models import vae as vae_module
 from .models.dit import SingleStreamDiT
 from .models.vae import WanVAE
 from .prompting import EXPANSION_SYSTEM_PROMPT
-from .residency import HOST_TIER
+from .components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 
 logger = logging.getLogger(__name__)
 
@@ -96,85 +97,52 @@ class RuntimeAdapterWindow:
     end_step: int
 
 
-def _host_key(kind: str, key: tuple) -> tuple:
-    return ("krea2", kind, key)
+OWNER = "krea2"
 
 
-def _park(kind: str, key: tuple, model: object) -> None:
-    if isinstance(model, torch.nn.Module):
-        HOST_TIER.park(_host_key(kind, key), model, (model,))
+def _components(config: Krea2Models) -> dict[str, Component]:
+    def path(kind: str, name: str) -> Path:
+        return Path(loaders.resolve_model(kind, name, config.model_root))
+
+    dtype = str(config.dtype)
+    adapters = tuple(path("loras", name) for name, _strength in config.loras) + tuple(
+        path("loras", name) for _adapter, name, _strength in config.runtime_loras
+    )
+    return {
+        # Runtime adapter gates are buffers, which a kept copy always refreshes.
+        "dit": Component(
+            OWNER, "dit", (path("diffusion_models", config.dit_model_name), *adapters),
+            (dtype, config.fp8_backend, config.int8_backend, config.loras, config.runtime_loras,
+             config.compile_blocks, config.optimize_dit, config.acceleration_mode),
+            config.device, immutable=True,
+        ),
+        "text_encoder": Component(
+            OWNER, "text_encoder", (path("text_encoders", config.text_encoder_model_name),),
+            (dtype, config.fp8_backend, config.int8_backend), config.device, immutable=True,
+        ),
+        "vae": Component(OWNER, "vae", (path("vae", config.vae_name),), (dtype,), config.device, immutable=True),
+        "decode_vae": Component(
+            OWNER, "decode_vae", (path("vae", config.decode_vae_name),), (dtype,), config.device,
+            immutable=True,
+        ),
+    }
 
 
-class SharedModels:
-    """Keep at most one Qwen and one VAE, independently of DiT/LoRA identity.
-
-    Models leaving the GPU are parked in host memory when they fit.
-    """
-
-    def __init__(self) -> None:
-        self._lock = threading.RLock()
-        self._models: dict[str, tuple[tuple, object]] = {}
-
-    def get(self, kind: str, key: tuple, load):
-        with self._lock:
-            entry = self._models.get(kind)
-            if entry is not None and entry[0] == key:
-                return entry[1]
-            self._models.pop(kind, None)
-            replacing = entry is not None
-            if replacing:
-                _park(kind, *entry)
-            del entry
-            if replacing:
-                gc.collect()
-            model = load()
-            self._models[kind] = (key, model)
-            return model
-
-    def discard(self, kind: str, key: tuple) -> bool:
-        with self._lock:
-            entry = self._models.get(kind)
-            if entry is not None and entry[0] == key:
-                del self._models[kind]
-                _park(kind, *entry)
-                return True
-            return False
-
-    def discard_kind(self, kind: str) -> bool:
-        with self._lock:
-            entry = self._models.pop(kind, None)
-            if entry is None:
-                return False
-            _park(kind, *entry)
-            del entry
-            gc.collect()
-            return True
-
-    def clear(self) -> None:
-        with self._lock:
-            self._models.clear()
-
-
-class Krea2Pipeline:
+class Krea2Pipeline(ComponentRuntime):
     """Own the lazily loaded models and expose generation operations."""
 
     def __init__(
         self,
         config: Krea2Models | None = None,
         *,
-        shared_models: SharedModels | None = None,
+        components: ComponentCache = COMPONENTS,
     ):
+        super().__init__(components)
         self.config = config or Krea2Models()
         self.device = self.config.device
         self.dtype = self.config.dtype
         self.model_sampling = sampling.FlowModelSampling(shift=1.15)
-        self._dit: SingleStreamDiT | None = None
-        self._runtime_adapter_gates: dict[str, Tensor] = {}
-        self._dit_lock = threading.Lock()
-        self._vae: WanVAE | None = None
-        self._decode_vae: WanVAE | None = None
-        self._text_encoder = None
-        self._shared_models = shared_models
+        self.components = _components(self.config)
         self._sampler_cache_lock = threading.Lock()
         self._prepared_contexts: OrderedDict[tuple, tuple[Tensor, Tensor]] = (
             OrderedDict()
@@ -189,221 +157,157 @@ class Krea2Pipeline:
             tuple, edit.PreparedSources
         ] = OrderedDict()
 
-    # --- lazy loaders ----------------------------------------------------------
+    # --- components ------------------------------------------------------------
     @property
     def dit(self) -> SingleStreamDiT:
-        if self._dit is not None:
-            return self._dit
-        with self._dit_lock:
-            if self._dit is not None:
-                return self._dit
-            parked = HOST_TIER.take(_host_key("dit", self.config.dit_key), self.device)
-            if parked is not None:
-                self._dit, self._runtime_adapter_gates = parked
-                return self._dit
-            self._runtime_adapter_gates.clear()
-            with performance.PERFORMANCE.measure("model_load", "krea2:dit", model=self.config.dit_model_name):
-                dit = loaders.load_dit(
-                    self.config.dit_model_name,
-                    self.device,
-                    self.dtype,
-                    self.config.model_root,
-                    self.config.fp8_backend,
-                    self.config.int8_backend,
-                )
-            for lora_name, strength in self.config.loras:
-                from .lora import apply_lora, load_lora_file
+        return self.component("dit", self._load_dit, on_evict=self._forget_dit_caches)[0]
 
-                path = loaders.require_model(
-                    "loras", lora_name, self.config.model_root, f"LoRA {lora_name!r}"
-                )
-                with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
-                    apply_lora(
-                        dit,
-                        load_lora_file(path),
-                        strength,
-                        lora_name=lora_name,
-                    )
-            runtime_adapter_gates: dict[str, Tensor] = {}
-            for adapter_id, lora_name, strength in self.config.runtime_loras:
-                from .lora import apply_lora, load_lora_file
+    @property
+    def _runtime_adapter_gates(self) -> dict[str, Tensor]:
+        """Runtime LoRA gates of the loaded DiT, written in place while sampling."""
+        loaded = self.loaded("dit")
+        return {} if loaded is None else loaded[1]
 
-                if adapter_id in runtime_adapter_gates:
-                    raise ValueError(
-                        f"runtime adapter ID {adapter_id!r} is duplicated"
-                    )
-                gate = torch.zeros(
-                    (),
-                    device=self.device,
-                    dtype=self.dtype,
+    def _load_dit(self) -> tuple[SingleStreamDiT, dict[str, Tensor]]:
+        with performance.PERFORMANCE.measure("model_load", "krea2:dit", model=self.config.dit_model_name):
+            dit = loaders.load_dit(
+                self.config.dit_model_name,
+                self.device,
+                self.dtype,
+                self.config.model_root,
+                self.config.fp8_backend,
+                self.config.int8_backend,
+            )
+        for lora_name, strength in self.config.loras:
+            from .lora import apply_lora, load_lora_file
+
+            path = loaders.require_model(
+                "loras", lora_name, self.config.model_root, f"LoRA {lora_name!r}"
+            )
+            with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
+                apply_lora(
+                    dit,
+                    load_lora_file(path),
+                    strength,
+                    lora_name=lora_name,
                 )
-                path = loaders.require_model(
-                    "loras",
-                    lora_name,
-                    self.config.model_root,
-                    f"runtime LoRA {lora_name!r}",
+        runtime_adapter_gates: dict[str, Tensor] = {}
+        for adapter_id, lora_name, strength in self.config.runtime_loras:
+            from .lora import apply_lora, load_lora_file
+
+            if adapter_id in runtime_adapter_gates:
+                raise ValueError(
+                    f"runtime adapter ID {adapter_id!r} is duplicated"
                 )
-                with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
-                    apply_lora(
-                        dit,
-                        load_lora_file(path),
-                        strength,
-                        lora_name=lora_name,
-                        runtime_gate=gate,
-                        adapter_id=adapter_id,
-                    )
-                runtime_adapter_gates[adapter_id] = gate
-            loaders.finalize_dit_quantization(dit)
-            if self.config.optimize_dit:
-                with performance.PERFORMANCE.measure(
-                    "model_load", "krea2:optimize", model=self.config.dit_model_name
-                ):
-                    if hasattr(dit, "optimize_for_inference"):
-                        dit.optimize_for_inference(
-                            int8_turbo=self.config.acceleration_mode == "turbo",
-                        )
-            # Compute-dtype and ConvRot INT8 (torch.ops.comfy_kitchen) weights
-            # benefit from one reusable compiled graph across repeated blocks.
-            # Marlin and Native FP8 currently graph-break inside their GEMMs.
-            if self.config.compile_blocks and not (
-                getattr(dit, "_uses_marlin", False)
-                or getattr(dit, "_uses_native_fp8", False)
+            gate = torch.zeros(
+                (),
+                device=self.device,
+                dtype=self.dtype,
+            )
+            path = loaders.require_model(
+                "loras",
+                lora_name,
+                self.config.model_root,
+                f"runtime LoRA {lora_name!r}",
+            )
+            with performance.PERFORMANCE.measure("model_load", "krea2:adapter", model=lora_name):
+                apply_lora(
+                    dit,
+                    load_lora_file(path),
+                    strength,
+                    lora_name=lora_name,
+                    runtime_gate=gate,
+                    adapter_id=adapter_id,
+                )
+            runtime_adapter_gates[adapter_id] = gate
+        loaders.finalize_dit_quantization(dit)
+        if self.config.optimize_dit:
+            with performance.PERFORMANCE.measure(
+                "model_load", "krea2:optimize", model=self.config.dit_model_name
             ):
-                with performance.PERFORMANCE.measure("model_load", "krea2:compile", model=self.config.dit_model_name):
-                    accel.compile_repeated_blocks(dit.blocks)
-            self._runtime_adapter_gates = runtime_adapter_gates
-            self._dit = dit
-            return dit
+                if hasattr(dit, "optimize_for_inference"):
+                    dit.optimize_for_inference(
+                        int8_turbo=self.config.acceleration_mode == "turbo",
+                    )
+        # Compute-dtype and ConvRot INT8 (torch.ops.comfy_kitchen) weights
+        # benefit from one reusable compiled graph across repeated blocks.
+        # Marlin and Native FP8 currently graph-break inside their GEMMs.
+        if self.config.compile_blocks and not (
+            getattr(dit, "_uses_marlin", False)
+            or getattr(dit, "_uses_native_fp8", False)
+        ):
+            with performance.PERFORMANCE.measure("model_load", "krea2:compile", model=self.config.dit_model_name):
+                accel.compile_repeated_blocks(dit.blocks)
+        return dit, runtime_adapter_gates
 
     @property
     def vae(self) -> WanVAE:
-        if self._vae is not None:
-            return self._vae
-        def load():
-            parked = HOST_TIER.take(_host_key("vae", self.config.vae_key), self.device)
-            if parked is not None:
-                return parked
-            with performance.PERFORMANCE.measure("model_load", "krea2:vae", model=self.config.vae_name):
-                return loaders.load_vae(
-                    self.config.vae_name, self.device, self.dtype, self.config.model_root
-                )
-        if self._shared_models is not None:
-            return self._shared_models.get("vae", self.config.vae_key, load)
-        self._vae = load()
-        return self._vae
+        return self.component("vae", self._load_vae, on_evict=self._forget_vae_caches)
+
+    def _load_vae(self) -> WanVAE:
+        with performance.PERFORMANCE.measure("model_load", "krea2:vae", model=self.config.vae_name):
+            return loaders.load_vae(
+                self.config.vae_name, self.device, self.dtype, self.config.model_root
+            )
 
     @property
     def decode_vae(self) -> WanVAE:
         if self.config.decode_vae_name == self.config.vae_name:
-            if self._shared_models is not None:
-                self._shared_models.discard_kind("decode_vae")
             return self.vae
-        if self._decode_vae is not None:
-            return self._decode_vae
+        return self.component("decode_vae", self._load_decode_vae)
 
-        def load():
-            parked = HOST_TIER.take(_host_key("decode_vae", self.config.decode_vae_key), self.device)
-            if parked is not None:
-                return parked
-            with performance.PERFORMANCE.measure("model_load", "krea2:decode_vae", model=self.config.decode_vae_name):
-                return loaders.load_vae(
-                    self.config.decode_vae_name,
-                    self.device,
-                    self.dtype,
-                    self.config.model_root,
-                )
-
-        if self._shared_models is not None:
-            return self._shared_models.get(
-                "decode_vae",
-                self.config.decode_vae_key,
-                load,
+    def _load_decode_vae(self) -> WanVAE:
+        with performance.PERFORMANCE.measure("model_load", "krea2:decode_vae", model=self.config.decode_vae_name):
+            return loaders.load_vae(
+                self.config.decode_vae_name, self.device, self.dtype, self.config.model_root,
             )
-        self._decode_vae = load()
-        return self._decode_vae
 
     @property
     def text_encoder(self):
-        if self._text_encoder is not None:
-            return self._text_encoder
-        def load():
-            parked = HOST_TIER.take(_host_key("text_encoder", self.config.text_encoder_key), self.device)
-            if parked is not None:
-                return parked
-            with performance.PERFORMANCE.measure("model_load", "krea2:text_encoder", model=self.config.text_encoder_model_name):
-                return loaders.load_text_encoder(
-                    self.config.text_encoder_model_name,
-                    self.device,
-                    self.dtype,
-                    self.config.model_root,
-                    self.config.fp8_backend,
-                    self.config.int8_backend,
-                )
-        if self._shared_models is not None:
-            return self._shared_models.get(
-                "text_encoder", self.config.text_encoder_key, load
-            )
-        self._text_encoder = load()
-        return self._text_encoder
+        return self.component("text_encoder", self._load_text_encoder, on_evict=self._forget_prompts)
 
-    def park_dit(self) -> None:
-        """Release the DiT, keeping it and its adapter gates in host memory if
-        they fit."""
-        with self._dit_lock:
-            if self._dit is not None:
-                HOST_TIER.park(
-                    _host_key("dit", self.config.dit_key),
-                    (self._dit, self._runtime_adapter_gates), (self._dit,),
-                )
-        self.release_dit()
+    def _load_text_encoder(self):
+        with performance.PERFORMANCE.measure("model_load", "krea2:text_encoder", model=self.config.text_encoder_model_name):
+            return loaders.load_text_encoder(
+                self.config.text_encoder_model_name,
+                self.device,
+                self.dtype,
+                self.config.model_root,
+                self.config.fp8_backend,
+                self.config.int8_backend,
+            )
 
     def release_dit(self) -> None:
-        """Release the previous DiT before loading a different model/adapter set."""
-        with self._dit_lock:
-            self._dit = None
-            self._runtime_adapter_gates.clear()
-            with self._sampler_cache_lock:
-                self._prepared_contexts.clear()
-                self._frequency_cache.clear()
-                self._projected_source_cache.clear()
+        """Move the DiT off the GPU (to host memory when it fits)."""
+        self.evict("dit")
 
-    def component_bytes(self, role: str) -> int:
-        from .residency import tensor_bytes
+    def free_text_encoder(self) -> None:
+        """Move the Qwen3-VL weights off the GPU once conditioning is computed."""
+        released = self.loaded("text_encoder") is not None
+        self.evict("text_encoder")
+        self._forget_prompts()
+        if released:
+            gc.collect()
+            torch.cuda.empty_cache()
 
-        direct = getattr(self, f"_{role}", None)
-        if direct is not None:
-            return tensor_bytes(direct)
-        if self._shared_models is not None and role in ("text_encoder", "vae", "decode_vae"):
-            key = getattr(self.config, f"{role}_key")
-            with self._shared_models._lock:
-                entry = self._shared_models._models.get(role)
-                if entry is not None and entry[0] == key:
-                    return tensor_bytes(entry[1])
-        return 0
+    def _forget_dit_caches(self) -> None:
+        with self._sampler_cache_lock:
+            self._prepared_contexts.clear()
+            self._frequency_cache.clear()
+            self._projected_source_cache.clear()
 
-    def release_component(self, role: str) -> None:
-        if role == "dit":
-            self.release_dit()
-            return
-        if role == "text_encoder":
-            self.free_text_encoder()
-            return
-        if role in ("vae", "decode_vae"):
-            setattr(self, f"_{role}", None)
-            if self._shared_models is not None:
-                self._shared_models.discard(role, getattr(self.config, f"{role}_key"))
-            if role == "vae":
-                with self._sampler_cache_lock:
-                    self._edit_source_cache.clear()
-                    self._projected_source_cache.clear()
-            return
-        raise ValueError(f"unknown Krea 2 model component: {role}")
+    def _forget_vae_caches(self) -> None:
+        with self._sampler_cache_lock:
+            self._edit_source_cache.clear()
+            self._projected_source_cache.clear()
+
+    def _forget_prompts(self) -> None:
+        with self._sampler_cache_lock:
+            self._prompt_cache.clear()
+            self._weighted_prompt_cache.clear()
+            self._grounded_cache.clear()
 
     def release(self) -> None:
-        self.release_dit()
-        self.free_text_encoder()
-        self.release_component("vae")
-        self.release_component("decode_vae")
         with self._sampler_cache_lock:
             self._schedule_cache.clear()
             self._prompt_cache.clear()
@@ -414,46 +318,25 @@ class Krea2Pipeline:
             self._prepared_contexts.clear()
             self._frequency_cache.clear()
 
-    def inherit_conditioning(self, previous: Krea2Pipeline) -> None:
-        """Carry model-independent inputs across a serialized DiT replacement."""
+    def inherit(self, previous: Krea2Pipeline) -> None:
+        """Carry caches that stay valid for the components both runtimes share."""
+        same = {
+            role: self.components[role] == previous.components[role]
+            for role in ("dit", "text_encoder", "vae")
+        }
         with previous._sampler_cache_lock:
-            if self.config.text_encoder_key == previous.config.text_encoder_key:
+            if same["text_encoder"]:
                 self._prompt_cache = previous._prompt_cache.copy()
                 self._weighted_prompt_cache = previous._weighted_prompt_cache.copy()
                 self._grounded_cache = previous._grounded_cache.copy()
-            if self.config.vae_key == previous.config.vae_key:
+            if same["vae"]:
                 self._edit_source_cache = previous._edit_source_cache.copy()
-
-    def inherit_dit(self, previous: Krea2Pipeline) -> None:
-        """Transfer, rather than duplicate, an unchanged resident DiT."""
-        if self.config.dit_key != previous.config.dit_key:
-            raise ValueError("cannot reuse a different DiT or adapter configuration")
-        with previous._dit_lock:
-            self._dit, previous._dit = previous._dit, None
-            self._runtime_adapter_gates = previous._runtime_adapter_gates
-            previous._runtime_adapter_gates = {}
-        with previous._sampler_cache_lock:
-            self._frequency_cache = previous._frequency_cache.copy()
-            if self.config.text_encoder_key == previous.config.text_encoder_key:
-                self._prepared_contexts = previous._prepared_contexts.copy()
-            if self.config.vae_key == previous.config.vae_key:
-                self._projected_source_cache = previous._projected_source_cache.copy()
-
-    def free_text_encoder(self) -> None:
-        """Drop the Qwen3-VL weights once conditioning has been computed."""
-        released = self._text_encoder is not None
-        self._text_encoder = None
-        if self._shared_models is not None:
-            released = self._shared_models.discard(
-                "text_encoder", self.config.text_encoder_key
-            ) or released
-        with self._sampler_cache_lock:
-            self._prompt_cache.clear()
-            self._weighted_prompt_cache.clear()
-            self._grounded_cache.clear()
-        if released:
-            gc.collect()
-            torch.cuda.empty_cache()
+            if same["dit"]:
+                self._frequency_cache = previous._frequency_cache.copy()
+                if same["text_encoder"]:
+                    self._prepared_contexts = previous._prepared_contexts.copy()
+                if same["vae"]:
+                    self._projected_source_cache = previous._projected_source_cache.copy()
 
     # --- conditioning and latent operations -----------------------------------
     def encode_prompt(self, prompt: str) -> Tensor:

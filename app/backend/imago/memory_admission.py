@@ -7,6 +7,7 @@ import math
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import lru_cache
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,7 +16,7 @@ from safetensors import safe_open
 
 from .backends.configuration import RuntimeEnvironment, model_dtype
 from .backends.base import MemoryPlanningBackend
-from .residency import MemoryReservation, ResidencyManager
+from .residency import ComponentKey, MemoryReservation, ResidencyManager
 
 if TYPE_CHECKING:
     from .backends.base import ModelBackend
@@ -143,11 +144,16 @@ def admit_render(
     request: WorkflowConfig,
     plan: ExecutionPlan,
     *,
+    components: Iterable[ComponentKey] = (),
     extra_assets: tuple[tuple[str, Path], ...] = (),
     extra_activation_bytes: int = 0,
 ) -> None:
+    """Make room for a render on ``components`` (the runtime's exact model
+    parts) plus its estimated working set."""
     provider = backend.memory_reservation if isinstance(backend, MemoryPlanningBackend) else render_reservation
     reservation = provider(environment, request, plan)
+    if reservation is not None and components:
+        reservation = replace(reservation, components=frozenset(components))
     if reservation is not None and (extra_assets or extra_activation_bytes):
         extra = weights_reservation(
             reservation.owner, environment, extra_assets, element_bytes=4,
@@ -195,19 +201,24 @@ def finishing_reservation(
     stage: str,
     environment: RuntimeEnvironment,
     *,
+    owner: str,
     assets: tuple[tuple[str, Path], ...],
-    loaded: bool,
+    components: tuple[ComponentKey, ...],
     activation_bytes: int,
     signature: tuple[object, ...],
     protected_owners: tuple[str, ...] = (),
 ) -> MemoryReservation | None:
-    """Room a finishing stage needs: its weights unless already resident, plus
-    its working set. Resident components are evicted only as far as needed."""
-    return weights_reservation(
-        f"finish:{stage}", environment, () if loaded else assets,
-        element_bytes=2, activation_bytes=activation_bytes, signature=signature,
+    """Room a finishing stage needs: its model components (``owner``'s
+    ``assets``, which stay resident if they already are) plus its working set.
+    Other resident components are evicted only as far as needed."""
+    reservation = weights_reservation(
+        owner, environment, assets,
+        element_bytes=2, activation_bytes=activation_bytes, signature=(stage, *signature),
         keep_foreign=True, protected_owners=protected_owners,
     )
+    if reservation is None or not components:
+        return reservation
+    return replace(reservation, components=frozenset(components))
 
 
 def admit_finishing(manager: ResidencyManager, reservation: MemoryReservation | None) -> None:

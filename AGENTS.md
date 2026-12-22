@@ -14,7 +14,7 @@
 ### Model contract
 A model family is one backend. Everything specific to it lives in two modules under `backend/imago/backends/`:
 - `<id>_contract.py`: the `BackendDescriptor`. It declares tasks, features, capability contracts, presets (sampling defaults, workflows via `sampling_profile`, `refine_defaults`), the checkpoint signature, VAE prefixes, edit-mode prompts, the render compiler, and the runtime class.
-- The runtime module: the `ModelBackend` that loads weights, renders, and redraws.
+- The runtime module: the `ModelBackend` that loads weights, renders, and redraws. Its runtime subclasses `ComponentRuntime` and declares each model part as a `Component` with a loader; the shared component cache handles residency, eviction, host-memory parking and prefetch.
 
 To add a model, write those two modules, list the descriptor in `backends/descriptors.py`, and declare its bundle in `infra/models.yml`. Planning, jobs, validation, Studio workflows, comparisons and the UI read the descriptor; never name a model family in them. Regenerate `frontend/tests/fixtures/model-backends.json` with `tools/export_backend_fixtures.py` after a descriptor change.
 

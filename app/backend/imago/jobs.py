@@ -3212,6 +3212,19 @@ class SubmittedJobQueue:
                     return job
         return None
 
+    def peek_next(self) -> SubmittedJob | None:
+        """The job ``claim_next`` would return, without claiming it."""
+        with self._lock:
+            row = self._db.execute(
+                """
+                SELECT * FROM submitted_jobs
+                WHERE state = 'queued'
+                ORDER BY sequence
+                LIMIT 1
+                """
+            ).fetchone()
+        return None if row is None else self._record(row)
+
     def claim_next(self) -> SubmittedJob | None:
         with JOB_DISPATCH_LOCK, self._lock:
             self._db.execute("BEGIN IMMEDIATE")

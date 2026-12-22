@@ -18,13 +18,18 @@ from imago.models.text_encoder import IMAGE_PAD, Krea2TextEncoder, multimodal_po
 from imago.negative_prompt import TokenWeight
 from imago.backends import registry as backend_registry
 from imago.backends.krea2 import Krea2Backend
-from imago.pipeline import Krea2Models, Krea2Pipeline, SharedModels
+from imago.pipeline import Krea2Models, Krea2Pipeline
 from imago.quantization import LowRankAdapter
-from imago.residency import MemoryReservation, ResidencyManager, tensor_bytes
+from imago.components import Component, ComponentCache
+from imago.residency import HostTier, MemoryReservation, ResidencyManager, tensor_bytes
+
+
+def isolated_cache(manager=None):
+    return ComponentCache(manager or ResidencyManager(), HostTier(budget_bytes=0))
 
 
 def fresh_krea2_backend(monkeypatch):
-    backend = Krea2Backend(residency=ResidencyManager())
+    backend = Krea2Backend(components=isolated_cache())
     monkeypatch.setitem(backend_registry._INSTANCES, "krea2", backend)
     return backend
 
@@ -37,7 +42,7 @@ def cpu_config(**kwargs):
     )
 
 
-def test_model_switch_reuses_components_and_conditioning_without_retaining_dit(monkeypatch):
+def test_model_switch_shares_components_and_conditioning(monkeypatch):
     backend = fresh_krea2_backend(monkeypatch)
     loads = []
 
@@ -59,60 +64,51 @@ def test_model_switch_reuses_components_and_conditioning_without_retaining_dit(m
     )
     cfg = cpu_config(save=False)
     first = workflow._cached_pipeline(cfg)
-    first._dit = torch.nn.Linear(1, 1)
-    old_dit = weakref.ref(first._dit)
+    first.install("dit", (torch.nn.Linear(1, 1), {}))
     conditioning = first.encode_prompt("same prompt")
     assert first.vae is vae
     first._prepared_contexts[(1,)] = (conditioning, conditioning)
     second = workflow._cached_pipeline(replace(cfg, loras=[("new.safetensors", 0.5)]))
-    assert old_dit() is None
+    # The old DiT stays cached until memory pressure evicts it; the new
+    # adapter set is a different DiT.
+    assert first.loaded("dit") is not None and second.loaded("dit") is None
     assert second.text_encoder is encoder
     assert second.vae is vae
     assert second.encode_prompt("same prompt") is conditioning
     assert encoder.calls == 1
     assert loads == ["text", "vae"]
-    assert len(backend.pipelines) == 1
+    assert backend.runtimes.current() is second
     assert not second._prepared_contexts
     assert workflow._conditioning_pipeline(cfg) is second
-    assert next(iter(backend.pipelines.values())) is second
 
 
-def test_shared_components_evict_before_loading_and_do_not_cache_failure():
-    cache = SharedModels()
-    first = cache.get("text", ("one",), lambda: torch.nn.Linear(1, 1))
-    old = weakref.ref(first)
-    del first
+def test_component_cache_does_not_cache_a_failed_load():
+    cache = isolated_cache()
+    component = Component("krea2", "text_encoder", (), ("one",), "cpu")
 
     def fail():
-        assert old() is None
         raise RuntimeError("failed load")
 
     with pytest.raises(RuntimeError, match="failed load"):
-        cache.get("text", ("two",), fail)
-    assert not cache._models
-    second = cache.get("text", ("two",), object)
-    assert cache.get("text", ("two",), lambda: pytest.fail("reload")) is second
-    cache.clear()
-    assert not cache._models
+        cache.get(component, fail)
+    assert cache.resident(component) is None
+    loaded = cache.get(component, object)
+    assert cache.get(component, lambda: pytest.fail("reload")) is loaded
+    cache.drop()
+    assert cache.resident(component) is None
 
 
-def test_krea_residency_measures_lazy_shared_components_without_loading_weights():
+def test_krea_residency_measures_loaded_components_and_evicts_them():
     manager = ResidencyManager(budget_bytes=1_000_000)
-    backend = Krea2Backend(residency=manager)
-    models = Krea2Models(device="cpu", dtype=torch.float32)
-    pipe = backend._register_runtime(
-        Krea2Pipeline(models, shared_models=backend.shared_models),
-    )
-    backend.pipelines[models] = pipe
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32), components=isolated_cache(manager))
     assert manager.resident_bytes() == 0
 
     dit = torch.nn.Linear(2, 2)
     encoder = torch.nn.Linear(3, 3)
     vae = torch.nn.Linear(4, 4)
-    pipe._dit = dit
-    backend.shared_models.get("text_encoder", models.text_encoder_key, lambda: encoder)
-    backend.shared_models.get("vae", models.vae_key, lambda: vae)
-    assert pipe._text_encoder is pipe._vae is None
+    pipe.install("dit", (dit, {}))
+    pipe.install("text_encoder", encoder)
+    pipe.install("vae", vae)
     sizes = {item["role"]: item["bytes"] for item in manager.resident()}
     assert sizes == {
         "dit": tensor_bytes(dit),
@@ -122,11 +118,9 @@ def test_krea_residency_measures_lazy_shared_components_without_loading_weights(
 
     incoming = MemoryReservation("fake", "fake:request", 1, 1, keep_foreign=True)
     assert manager.activate("fake", incoming) == []
-    assert pipe._dit is dit
+    assert pipe.loaded("dit")[0] is dit
     manager.release_all()
-    assert not backend.pipelines
-    assert not backend.shared_models._models
-    assert pipe._dit is None
+    assert pipe.loaded("dit") is None and pipe.loaded("vae") is None
     assert manager.resident_bytes() == 0
 
 
@@ -134,11 +128,13 @@ def test_krea_auxiliary_conditioning_is_registered_without_replacing_active_dit(
     backend = fresh_krea2_backend(monkeypatch)
     cfg = cpu_config(save=False, fp8_backend="convert", int8_backend="convert")
     pipe = workflow._cached_pipeline(cfg)
-    pipe._dit = torch.nn.Linear(1, 1)
-    backend.residency.forget_owner("krea2", ("text_encoder",))
-    assert backend.conditioning_runtime(cfg) is pipe
-    assert pipe._dit is not None
-    assert any(item["role"] == "text_encoder" for item in backend.residency.resident())
+    pipe.install("dit", (torch.nn.Linear(1, 1), {}))
+    conditioning = backend.conditioning_runtime(cfg)
+    assert conditioning is pipe
+    conditioning.install("text_encoder", torch.nn.Linear(1, 1))
+    assert pipe.loaded("dit") is not None
+    residency = backend.components.residency
+    assert {item["role"] for item in residency.resident()} == {"dit", "text_encoder"}
     assert pipe.config.fp8_backend == "convert"
     assert pipe.config.int8_backend == "convert"
 
@@ -148,35 +144,34 @@ def test_changing_only_text_encoder_preserves_one_dit(monkeypatch):
     cfg = cpu_config(save=False)
     first = workflow._cached_pipeline(cfg)
     model = torch.nn.Linear(1, 1)
-    first._dit = model
+    first.install("dit", (model, {}))
     first._prompt_cache["old"] = (0, torch.zeros(1))
     second = workflow._cached_pipeline(replace(cfg, text_encoder_model_name="other.safetensors"))
     assert second.dit is model
-    assert first._dit is None
+    assert first.loaded("dit")[0] is model
     assert not second._prompt_cache
-    assert len(backend.pipelines) == 1
+    assert backend.runtimes.current() is second
 
 
 def test_changing_only_vae_keeps_prepared_text_but_not_source_projections(monkeypatch):
     backend = fresh_krea2_backend(monkeypatch)
     cfg = cpu_config(save=False)
     first = workflow._cached_pipeline(cfg)
-    first._dit = torch.nn.Linear(1, 1)
+    first.install("dit", (torch.nn.Linear(1, 1), {}))
     cond = torch.zeros(1, 3, 8)
     first._prepared_contexts[(id(cond), 0, 1, 0.0, 1.0)] = (cond, cond + 1)
     first._edit_source_cache[("ref",)] = (cond,)
     first._projected_source_cache[("ref",)] = object()
+    prepared = first._prepared_contexts.copy()
     second = workflow._cached_pipeline(replace(cfg, vae_name="other.safetensors"))
-    assert second._prepared_contexts == first._prepared_contexts
+    assert second._prepared_contexts == prepared
     assert not second._edit_source_cache
     assert not second._projected_source_cache
 
 
 def test_repeated_free_text_encoder_does_not_flush_cuda_cache_again(monkeypatch):
-    cache = SharedModels()
-    models = Krea2Models(device="cpu", dtype=torch.float32)
-    cache.get("text_encoder", models.text_encoder_key, object)
-    pipe = Krea2Pipeline(models, shared_models=cache)
+    pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32), components=isolated_cache())
+    pipe.install("text_encoder", object())
     flushes = []
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: flushes.append(True))
     pipe.free_text_encoder()
@@ -187,9 +182,9 @@ def test_repeated_free_text_encoder_does_not_flush_cuda_cache_again(monkeypatch)
 def test_positive_cache_is_bounded_and_invalidates_mutation():
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     calls = []
-    pipe._text_encoder = SimpleNamespace(
+    pipe.install("text_encoder", SimpleNamespace(
         encode=lambda prompt: calls.append(prompt) or torch.zeros(1, 2, 8)
-    )
+    ))
     first = pipe.encode_prompt("repeat")
     assert pipe.encode_prompt("repeat") is first
     first.add_(1)
@@ -219,7 +214,7 @@ def test_prepared_context_cache_keeps_both_guidance_sources_and_versions():
         calls.append((id(cond), batch_size, settings))
         return cond + 1
 
-    pipe._dit = SimpleNamespace(prepare_context=prepare)
+    pipe.install("dit", (SimpleNamespace(prepare_context=prepare), {}))
     positive, negative = torch.zeros(1, 3, 8), torch.ones(1, 3, 8)
     for _ in range(3):
         pipe._prepare_context(positive, 1, 0.0, 1.0)

@@ -75,6 +75,7 @@ from .profiles import (
 )
 from .seedvr2 import FP8_BACKENDS, SeedVR2Config
 from .recipes import RecipeStore, InvalidRecipeRequest
+from .residency import RESIDENCY
 from .state import atomic_write_text
 from .validation import (
     DeviceConfigurationError, preflight, prepare_writable_directory, validate_settings,
@@ -88,6 +89,7 @@ from .workflow import (
     WorkflowCancelled,
     describe_image,
     expand_theme,
+    job_owners,
     run_workflow,
 )
 
@@ -1639,6 +1641,10 @@ def _render_next_submitted(
             else cfg
         )
         render_cfg = job.render_config(render_base)
+        queued = submitted_jobs.peek_next()
+        RESIDENCY.plan_next_job(
+            job_owners(queued.render_config(render_base)) if queued is not None else None
+        )
         result = (
             _render(render_cfg, runtime)
             if runtime is not None

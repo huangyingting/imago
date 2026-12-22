@@ -16,7 +16,7 @@ from imago.planning import (
     validate_execution_plan,
 )
 from imago.quantization import LowRankAdapter
-from imago.residency import _device_budget
+from imago.residency import device_budget
 from imago.seedvr2.color_fix import lab_color_transfer
 from imago.seedvr2.vae.tiling import tiled_decode, tiled_encode
 from imago.workflow import WorkflowConfig
@@ -28,11 +28,11 @@ def test_gpu_budget_fraction_uses_90_percent_on_large_gpus(monkeypatch):
 
     total_80g = 80 * 1024**3
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _dev=None: (79 * 1024**3, total_80g))
-    assert _device_budget("cuda") == pytest.approx(total_80g * 0.90)
+    assert device_budget("cuda") == pytest.approx(total_80g * 0.90)
 
     total_24g = 24 * 1024**3
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda _dev=None: (23 * 1024**3, total_24g))
-    assert _device_budget("cuda") == pytest.approx(total_24g * 0.85)
+    assert device_budget("cuda") == pytest.approx(total_24g * 0.85)
 
 
 def test_bf16_swiglu_and_attention_projection_fusion_matches_unfused():

@@ -72,6 +72,10 @@ class MemoryReservation:
     device: str = "cuda"
     keep_foreign: bool = False
     protected_owners: tuple[str, ...] = ()
+    #: Exact components the work runs on. Without them, residents are matched
+    #: by owner, role and asset name, which cannot tell a checkpoint with
+    #: runtime adapters or without compilation from the plain one.
+    components: frozenset[ComponentKey] = frozenset()
 
     def __post_init__(self) -> None:
         if not self.owner or not self.workload or any(
@@ -85,6 +89,8 @@ class MemoryReservation:
         return self.weights_bytes + self.activation_bytes
 
     def requires(self, key: ComponentKey) -> bool:
+        if self.components:
+            return key in self.components
         return key.owner == self.owner and (key.role, Path(key.asset).name) in self.assets
 
 
@@ -159,7 +165,7 @@ def tensor_bytes(value: Any, *, device_type: str | None = None) -> int:
     return total
 
 
-def _device_budget(device: str = "cuda") -> float:
+def device_budget(device: str = "cuda") -> float:
     if torch.device(device).type != "cuda":
         return float("inf")
     if torch.cuda.is_available():
@@ -191,6 +197,9 @@ class ResidencyManager:
     _observed: OrderedDict[str, int] = field(default_factory=OrderedDict, repr=False)
     _optional_bytes: int = field(default=0, repr=False)
     _admission_history: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=16), repr=False)
+    _job_owners: frozenset[str] = field(default=frozenset(), repr=False)
+    _job_current: frozenset[str] = field(default=frozenset(), repr=False)
+    _job_upcoming: frozenset[str] | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         self._lease_changed = threading.Condition(self._lock)
@@ -262,6 +271,75 @@ class ResidencyManager:
             residents = list(self._residents.values())
         return sum(r.measure() for r in residents)
 
+    # --- job needs -----------------------------------------------------------
+    def plan_job(self, owners: Iterable[str]) -> None:
+        """Start a job that uses ``owners``.
+
+        Eviction prefers components that neither the rest of this job nor the
+        next job needs, then ones only the next job needs. Without a known
+        next job (:meth:`plan_next_job`), it is assumed to resemble this one
+        (repeated and idle generation).
+        """
+        with self._lock:
+            self._job_owners = self._job_current = frozenset(owners)
+
+    def advance_job(self, remaining: Iterable[str]) -> None:
+        """Owners the job's remaining stages still need."""
+        with self._lock:
+            self._job_current = frozenset(remaining)
+
+    def plan_next_job(self, owners: Iterable[str] | None) -> None:
+        """Owners the job queued after the running one uses, if known."""
+        with self._lock:
+            self._job_upcoming = None if owners is None else frozenset(owners)
+
+    def next_job_owners(self) -> frozenset[str] | None:
+        with self._lock:
+            return self._job_upcoming
+
+    def end_job(self) -> None:
+        with self._lock:
+            self._job_owners = self._job_current = frozenset()
+            self._job_upcoming = None
+
+    def _tier(self, resident: _Resident) -> int:
+        """Eviction tier: lower tiers leave the GPU first."""
+        owner = resident.key.owner
+        if owner in self._job_current:
+            return 3
+        upcoming = self._job_upcoming if self._job_upcoming is not None else self._job_owners
+        if owner in upcoming:
+            return 2
+        return 1 if resident.key.role in self.keep_warm else 0
+
+    def _choose(self, candidates: list[_Resident], sizes: dict[ComponentKey, int], deficit: float) -> list[_Resident]:
+        """Victims freeing ``deficit`` bytes at the least cost.
+
+        Tiers are exhausted in order. Within a tier the smallest component
+        that covers what is still missing goes alone; otherwise the largest
+        goes and the search repeats. That moves the fewest bytes, which is
+        what both host parking and reloading cost. Ties go to the least
+        recently used.
+        """
+        chosen: list[_Resident] = []
+        tiers: dict[int, list[_Resident]] = {}
+        for resident in candidates:
+            tiers.setdefault(self._tier(resident), []).append(resident)
+        for tier in sorted(tiers):
+            pool = sorted(tiers[tier], key=lambda r: r.last_used)
+            while deficit > 0 and pool:
+                covering = [r for r in pool if sizes[r.key] >= deficit]
+                pick = (
+                    min(covering, key=lambda r: sizes[r.key]) if covering
+                    else max(pool, key=lambda r: sizes[r.key])
+                )
+                pool.remove(pick)
+                chosen.append(pick)
+                deficit -= sizes[pick.key]
+            if deficit <= 0:
+                break
+        return chosen
+
     # --- switching -----------------------------------------------------------
     def _rank(self, role: str) -> int:
         if role in self.keep_warm:
@@ -294,7 +372,7 @@ class ResidencyManager:
             ]
             budget = (
                 self.budget_bytes if self.budget_bytes is not None
-                else _device_budget(reservation.device if reservation else "cuda")
+                else device_budget(reservation.device if reservation else "cuda")
             )
             sizes = {r.key: r.measure() for r in self._residents.values()}
             needed = {
@@ -328,18 +406,14 @@ class ResidencyManager:
                 }
                 if estimate + protected_bytes > budget:
                     self._reject_admission(estimate + protected_bytes, budget)
-            optional = sorted(
-                (r for r in self._residents.values() if r.key not in (needed | protected) and r not in victims),
-                key=lambda r: (self._rank(r.key.role), r.last_used),
-            )
+            optional = [
+                r for r in self._residents.values()
+                if r.key not in (needed | protected) and r not in victims
+            ]
             remaining = sum(
                 sizes[r.key] for r in optional
             ) + estimate + protected_bytes + self._untracked_bytes(reservation, sum(sizes.values()))
-            for resident in optional:
-                if remaining <= budget:
-                    break
-                victims.append(resident)
-                remaining -= sizes[resident.key]
+            victims.extend(self._choose(optional, sizes, remaining - budget))
             if make_active:
                 self._active_owner = owner
         released = self._release(victims)
@@ -352,7 +426,7 @@ class ResidencyManager:
                 required = estimate + self._optional_bytes
                 # Release callbacks may leave live session tensors outside the cache.
                 required += self._untracked_bytes(reservation, self.resident_bytes())
-                budget = self.budget_bytes if self.budget_bytes is not None else _device_budget(reservation.device)
+                budget = self.budget_bytes if self.budget_bytes is not None else device_budget(reservation.device)
                 self._admission["estimated_peak_bytes"] = required
                 self._admission["evicted_components"] = len(released)
                 self._admission["budget_bytes"] = None if math.isinf(budget) else int(budget)
@@ -363,14 +437,16 @@ class ResidencyManager:
                         reservation.workload, required, budget, len(released),
                     )
                     break
-                remaining_optional = sorted(
-                    (r for r in self._residents.values() if not reservation.requires(r.key)
-                     and r.key.owner not in reservation.protected_owners),
-                    key=lambda r: (self._rank(r.key.role), r.last_used),
-                )
+                remaining_optional = [
+                    r for r in self._residents.values() if not reservation.requires(r.key)
+                    and r.key.owner not in reservation.protected_owners
+                ]
                 if not remaining_optional:
                     self._reject_admission(required, budget)
-            released.extend(self._release(remaining_optional[:1]))
+                more = self._choose(
+                    remaining_optional, {r.key: r.measure() for r in remaining_optional}, required - budget,
+                )
+            released.extend(self._release(more or remaining_optional[:1]))
         return released
 
     def _untracked_bytes(self, reservation: MemoryReservation | None, tracked: int) -> int:
@@ -558,16 +634,35 @@ class ResidencyManager:
 #: Share of physical memory parked model weights may pin.
 HOST_TIER_MEMORY_FRACTION = 0.35
 HOST_TIER_MAX_BYTES = 96 * (1024 ** 3)
+#: Memory always left to everything else (job images, input caches, other
+#: processes and the page cache that model reloads read from).
+HOST_RESERVE_FRACTION = 0.15
+HOST_RESERVE_MIN_BYTES = 16 * (1024 ** 3)
 _ARENA_ALIGNMENT = 512
 _ARENA_GRANULE = 64 * (1024 ** 2)
 
 
-def _default_host_budget() -> int:
+def _physical_memory() -> int:
     try:
-        physical = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     except (OSError, ValueError):
         return 0
-    return int(min(HOST_TIER_MAX_BYTES, physical * HOST_TIER_MEMORY_FRACTION))
+
+
+def _default_host_budget() -> int:
+    return int(min(HOST_TIER_MAX_BYTES, _physical_memory() * HOST_TIER_MEMORY_FRACTION))
+
+
+def _available_memory() -> int | None:
+    """``MemAvailable``: what the host can still give without swapping."""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
 
 
 class _Arena:
@@ -608,6 +703,26 @@ class _Parked:
     slots: list[tuple[torch.nn.Module, str, str]]  # (module, "_parameters" | "_buffers", name)
 
 
+@dataclass
+class _MirrorView:
+    tensor: weakref.ref
+    host: torch.Tensor
+    pointer: int
+    version: int | None
+    parameter: bool
+
+
+@dataclass
+class _Mirror:
+    """A restored component's host copy, kept so moving it off the GPU again
+    only copies what changed."""
+
+    arena: _Arena
+    nbytes: int
+    views: dict[int, _MirrorView]
+    immutable: bool
+
+
 def _span(tensor: torch.Tensor) -> int:
     """Bytes ``tensor`` covers from its first element, aligned for the arena."""
     if tensor.numel() == 0:
@@ -637,7 +752,7 @@ def _cuda_slots(modules: Iterable[torch.nn.Module]) -> list[tuple[torch.nn.Modul
 @torch.no_grad()
 def _restore_slots(
     slots: list[tuple[torch.nn.Module, str, str]], device: torch.device,
-    moved: dict[int, tuple[torch.Tensor, torch.Tensor]],
+    moved: dict[int, tuple[torch.Tensor, torch.Tensor, torch.Tensor]],
 ) -> None:
     """Return GPU tensors a module rebuilt on the CPU while parked (a module's
     own ``_apply`` may recreate derived buffers such as rotary bands)."""
@@ -645,13 +760,14 @@ def _restore_slots(
         tensor = getattr(module, kind).get(name)
         if tensor is None or tensor.device.type != "cpu":
             continue
+        source = tensor.data
         with torch.inference_mode(tensor.is_inference()):
-            result = tensor.data.to(device)
+            result = source.to(device)
         if kind == "_parameters":
             tensor.data = result
         else:
             module._buffers[name] = result
-            moved[id(tensor)] = (tensor, result)
+        moved[id(tensor)] = (tensor, result, source)
     torch.cuda.synchronize()
 
 
@@ -677,11 +793,69 @@ class HostTier:
     reuse, stay within the budget; the least recently parked entries go first.
     """
 
-    def __init__(self, budget_bytes: int | None = None):
+    def __init__(
+        self,
+        budget_bytes: int | None = None,
+        *,
+        available: Callable[[], int | None] = _available_memory,
+        blocked: Callable[[], bool] = lambda: False,
+    ):
         self.budget_bytes = _default_host_budget() if budget_bytes is None else budget_bytes
+        self.available = available
+        self.blocked = blocked
         self._lock = threading.RLock()
         self._entries: OrderedDict[Any, _Parked] = OrderedDict()
+        self._mirrors: OrderedDict[Any, _Mirror] = OrderedDict()
         self._free: list[_Arena] = []
+        self._counters = {
+            "parks": 0, "parks_from_kept_copy": 0, "restores": 0,
+            "parked_bytes_total": 0, "restored_bytes_total": 0,
+            "park_seconds_total": 0.0, "restore_seconds_total": 0.0,
+        }
+
+    def _count(self, kind: str, nbytes: int, seconds: float) -> None:
+        with self._lock:
+            counters = self._counters
+            if kind == "restore":
+                counters["restores"] += 1
+                counters["restored_bytes_total"] += nbytes
+                counters["restore_seconds_total"] += seconds
+            else:
+                counters["parks"] += 1
+                counters["parks_from_kept_copy"] += kind == "park-kept"
+                counters["parked_bytes_total"] += nbytes
+                counters["park_seconds_total"] += seconds
+
+    def allowed_bytes(self) -> int:
+        """Pinned bytes the host can afford now: the budget, less whatever
+        would cut into the reserve left to everything else."""
+        if self.blocked():
+            return 0
+        available = self.available()
+        if available is None:
+            return self.budget_bytes
+        reserve = max(HOST_RESERVE_MIN_BYTES, int(_physical_memory() * HOST_RESERVE_FRACTION))
+        return max(0, min(self.budget_bytes, self.pinned_bytes() + available - reserve))
+
+    def trim(self) -> None:
+        """Unpin down to :meth:`allowed_bytes`: idle arenas first, then the
+        oldest parked components."""
+        with self._lock:
+            allowed = self.allowed_bytes()
+            while self.pinned_bytes() > allowed and (self._free or self._mirrors or self._entries):
+                self._give_up_one()
+
+    def _give_up_one(self) -> None:
+        """Release the cheapest pinned memory: an idle arena, then a mirror
+        (its component is still on the GPU), then the oldest parked entry."""
+        if self._free:
+            largest = max(self._free, key=lambda arena: arena.nbytes)
+            self._free.remove(largest)
+            largest.close()
+        elif self._mirrors:
+            self._free.append(self._mirrors.popitem(last=False)[1].arena)
+        else:
+            self._discard_entry(next(iter(self._entries)))
 
     def park(self, identity: Any, payload: Any, modules: Iterable[torch.nn.Module]) -> bool:
         """Move ``modules`` to pinned host memory and keep ``payload`` under
@@ -690,10 +864,29 @@ class HostTier:
         tensors = _module_tensors(modules)
         nbytes = sum(_span(tensor) for tensor in tensors)
         if (not nbytes or nbytes > self.budget_bytes or not torch.cuda.is_available()
-                or not all(_dense(tensor) for tensor in tensors)):
+                or self.blocked() or not all(_dense(tensor) for tensor in tensors)):
             return False
         with self._lock:
             self._discard_entry(identity)
+            mirror = self._mirrors.pop(identity, None)
+            if mirror is not None:
+                started = time.perf_counter()
+                try:
+                    parked = self._park_mirrored(mirror, payload, modules, tensors, nbytes)
+                except Exception:
+                    _move_modules(modules, tensors[0].device, mirror.arena)
+                    logger.exception("could not park %s onto its kept copy", identity)
+                    parked = None
+                if parked is not None:
+                    self._entries[identity] = parked
+                    seconds = time.perf_counter() - started
+                    self._count("park-kept", nbytes, seconds)
+                    logger.info(
+                        "parked %.2f GiB in host memory from its kept copy in %.2f s",
+                        nbytes / 1024**3, seconds,
+                    )
+                    return True
+                self._free.append(mirror.arena)
             try:
                 arena = self._arena(nbytes)
             except RuntimeError as exc:  # the host refused to pin the memory
@@ -710,14 +903,18 @@ class HostTier:
                 logger.exception("could not park %s in host memory", identity)
                 return False
             self._entries[identity] = _Parked(_remap(payload, moved), modules, arena, nbytes, slots)
-        logger.info(
-            "parked %.2f GiB in host memory in %.2f s",
-            nbytes / 1024**3, time.perf_counter() - started,
-        )
+        seconds = time.perf_counter() - started
+        self._count("park", nbytes, seconds)
+        logger.info("parked %.2f GiB in host memory in %.2f s", nbytes / 1024**3, seconds)
         return True
 
-    def take(self, identity: Any, device: str | torch.device) -> Any | None:
-        """Restore the component parked under ``identity`` to ``device``."""
+    def take(self, identity: Any, device: str | torch.device, *, keep_copy: bool = False) -> Any | None:
+        """Restore the component parked under ``identity`` to ``device``.
+
+        ``keep_copy`` (for components whose weights never change once loaded)
+        keeps the host copy, so parking the component again copies only
+        buffers and tensors that did change.
+        """
         with self._lock:
             entry = self._entries.pop(identity, None)
             if entry is None:
@@ -725,20 +922,96 @@ class HostTier:
             started = time.perf_counter()
             moved = _move_modules(entry.modules, torch.device(device), entry.arena)
             _restore_slots(entry.slots, torch.device(device), moved)
-            self._free.append(entry.arena)
-        logger.info(
-            "restored %.2f GiB from host memory in %.2f s",
-            entry.nbytes / 1024**3, time.perf_counter() - started,
-        )
+            if keep_copy:
+                self._mirrors[identity] = _Mirror(entry.arena, entry.nbytes, _mirror_views(moved), True)
+            else:
+                self._free.append(entry.arena)
+        seconds = time.perf_counter() - started
+        self._count("restore", entry.nbytes, seconds)
+        logger.info("restored %.2f GiB from host memory in %.2f s", entry.nbytes / 1024**3, seconds)
         return _remap(entry.payload, moved)
+
+    def reserve(self, modules: Iterable[torch.nn.Module]) -> None:
+        """Pin, in the background, an arena that ``modules`` will fit, so the
+        first eviction of a freshly loaded component only pays for the copy."""
+        if not torch.cuda.is_available() or self.blocked():
+            return
+        tensors = _module_tensors(modules)
+        nbytes = sum(_span(tensor) for tensor in tensors)
+        size = -(-nbytes // _ARENA_GRANULE) * _ARENA_GRANULE
+        with self._lock:
+            if not nbytes or any(nbytes <= arena.nbytes <= max(2 * nbytes, size) for arena in self._free):
+                return
+            if self.pinned_bytes() + size > self.allowed_bytes():
+                return
+
+        def pin() -> None:
+            try:
+                arena = _Arena(size)
+            except RuntimeError as exc:
+                logger.warning("could not reserve host memory: %s", exc)
+                return
+            with self._lock:
+                if self.pinned_bytes() + size <= self.allowed_bytes():
+                    self._free.append(arena)
+                    return
+            arena.close()
+
+        threading.Thread(target=pin, name="imago-host-reserve", daemon=True).start()
+
+    def parked_size(self, identity: Any) -> int | None:
+        with self._lock:
+            entry = self._entries.get(identity)
+            return None if entry is None else entry.nbytes
 
     def clear(self) -> None:
         """Drop every parked component and unpin all host memory."""
         with self._lock:
             for identity in list(self._entries):
                 self._discard_entry(identity)
+            while self._mirrors:
+                self._free.append(self._mirrors.popitem()[1].arena)
             while self._free:
                 self._free.pop().close()
+
+    @torch.no_grad()
+    def _park_mirrored(
+        self, mirror: _Mirror, payload: Any, modules: tuple[torch.nn.Module, ...],
+        tensors: list[torch.Tensor], nbytes: int,
+    ) -> _Parked | None:
+        """Park onto the kept host copy, or None when it no longer matches."""
+        if nbytes != mirror.nbytes:
+            return None
+        for tensor in tensors:
+            view = mirror.views.get(id(tensor))
+            if (
+                view is None or view.tensor() is not tensor or tensor.data_ptr() != view.pointer
+                or tensor.shape != view.host.shape or tensor.stride() != view.host.stride()
+                or tensor.dtype != view.host.dtype
+            ):
+                return None
+        slots = _cuda_slots(modules)
+        moved: dict[int, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
+
+        def move(tensor: torch.Tensor) -> torch.Tensor:
+            if id(tensor) in moved:
+                return moved[id(tensor)][1]
+            if tensor.device.type != "cuda" or tensor.numel() == 0:
+                return tensor
+            view = mirror.views[id(tensor)]
+            unchanged = mirror.immutable and view.parameter and (
+                tensor.is_inference() or tensor._version == view.version
+            )
+            if not unchanged:
+                with torch.inference_mode(view.host.is_inference()):
+                    view.host.copy_(tensor, non_blocking=True)
+            moved[id(tensor)] = (tensor, view.host, tensor)
+            return view.host
+
+        for module in modules:
+            module._apply(move)
+        torch.cuda.synchronize()
+        return _Parked(_remap(payload, moved), modules, mirror.arena, nbytes, slots)
 
     def _discard_entry(self, identity: Any) -> None:
         entry = self._entries.pop(identity, None)
@@ -758,16 +1031,11 @@ class HostTier:
                 arena = min(fits, key=lambda candidate: candidate.nbytes)
                 self._free.remove(arena)
                 return arena
-            if self.pinned_bytes() + size <= self.budget_bytes:
+            if self.pinned_bytes() + size <= self.allowed_bytes():
                 return _Arena(size)
-            if self._free:
-                largest = max(self._free, key=lambda candidate: candidate.nbytes)
-                self._free.remove(largest)
-                largest.close()
-            elif self._entries:
-                self._discard_entry(next(iter(self._entries)))
-            else:
+            if not (self._free or self._mirrors or self._entries):
                 raise RuntimeError("host tier budget exhausted")
+            self._give_up_one()
 
     def parked_bytes(self) -> int:
         with self._lock:
@@ -775,8 +1043,10 @@ class HostTier:
 
     def pinned_bytes(self) -> int:
         with self._lock:
-            return sum(entry.arena.nbytes for entry in self._entries.values()) + sum(
-                arena.nbytes for arena in self._free
+            return (
+                sum(entry.arena.nbytes for entry in self._entries.values())
+                + sum(mirror.arena.nbytes for mirror in self._mirrors.values())
+                + sum(arena.nbytes for arena in self._free)
             )
 
     def status(self) -> dict[str, Any]:
@@ -785,7 +1055,10 @@ class HostTier:
                 "budget_bytes": self.budget_bytes,
                 "parked_bytes": self.parked_bytes(),
                 "pinned_bytes": self.pinned_bytes(),
+                "allowed_bytes": self.allowed_bytes(),
                 "entries": len(self._entries),
+                "kept_copies": len(self._mirrors),
+                **self._counters,
             }
 
 
@@ -800,9 +1073,10 @@ def _move_modules(
 
     Each tensor keeps its strides (compiled graphs check them), and a tensor
     registered in several modules (a shared adapter gate) stays one tensor.
-    Returns ``id(original) -> (original, moved)`` for every moved tensor.
+    Returns ``id(original) -> (original, moved, source)`` for every moved
+    tensor, ``source`` being the data it was moved from.
     """
-    moved: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+    moved: dict[int, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
     offset = 0
 
     def move(tensor: torch.Tensor) -> torch.Tensor:
@@ -828,7 +1102,7 @@ def _move_modules(
                 result.copy_(tensor, non_blocking=True)
             else:
                 result = tensor.to(target, non_blocking=True)
-        moved[id(tensor)] = (tensor, result)
+        moved[id(tensor)] = (tensor, result, tensor.data)
         return result
 
     for module in modules:
@@ -837,7 +1111,21 @@ def _move_modules(
     return moved
 
 
-def _remap(value: Any, moved: dict[int, tuple[torch.Tensor, torch.Tensor]]) -> Any:
+def _mirror_views(moved: dict[int, tuple[torch.Tensor, torch.Tensor, torch.Tensor]]) -> dict[int, _MirrorView]:
+    """What a restore moved, keyed as the next park will see it: parameters
+    keep their object (only ``.data`` changes); buffers are the new tensors."""
+    views = {}
+    for original, result, source in moved.values():
+        parameter = isinstance(original, torch.nn.Parameter)
+        tensor = original if parameter else result
+        views[id(tensor)] = _MirrorView(
+            weakref.ref(tensor), source, tensor.data_ptr(),
+            None if tensor.is_inference() else tensor._version, parameter,
+        )
+    return views
+
+
+def _remap(value: Any, moved: dict[int, tuple[torch.Tensor, ...]]) -> Any:
     """``value`` with tensors that moved alongside the modules replaced."""
     if isinstance(value, torch.Tensor):
         return moved[id(value)][1] if id(value) in moved else value
@@ -849,4 +1137,5 @@ def _remap(value: Any, moved: dict[int, tuple[torch.Tensor, torch.Tensor]]) -> A
 
 
 RESIDENCY = ResidencyManager()
-HOST_TIER = HostTier()
+#: Parking pauses while training or evaluation holds the GPU exclusively.
+HOST_TIER = HostTier(blocked=lambda: RESIDENCY.lease() is not None)

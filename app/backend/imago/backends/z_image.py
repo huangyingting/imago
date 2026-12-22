@@ -5,7 +5,6 @@ from __future__ import annotations
 import gc
 import logging
 import math
-import threading
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +20,8 @@ from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
 from ..memory_admission import GIB, batch_activation_bytes, weights_reservation
 from ..models.vae import decode_tiled, decode_within_memory, diffusers_tiling_suspended
-from ..residency import HOST_TIER, RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
+from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
+from ..residency import MemoryReservation
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .z_image_contract import DESCRIPTOR
@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from ..workflow import WorkflowConfig
 
 BACKEND_ID = "z_image"
-COMPONENT_ROLES = ("dit", "text_encoder", "vae")
 
 _QWEN3_CHAT_TEMPLATE = (
     "{% for message in messages %}<|im_start|>{{ message['role'] }}\n"
@@ -292,13 +291,17 @@ def _feather_mask(h: int, w: int, top: int, left: int, full_h: int, full_w: int,
     return (wy[:, None] * wx[None, :]).unsqueeze(-1)
 
 
-class ZImageRuntime:
-    def __init__(self, models: ZImageModels):
+class ZImageRuntime(ComponentRuntime):
+    def __init__(self, models: ZImageModels, components: ComponentCache = COMPONENTS):
+        super().__init__(components)
         self.models = models
-        self._dit = None
-        self._text_encoder = None
+        dtype = str(models.dtype)
+        self.components = {
+            "dit": Component(BACKEND_ID, "dit", (models.dit,), (dtype, models.acceleration_mode), models.device, immutable=True),
+            "text_encoder": Component(BACKEND_ID, "text_encoder", (models.text_encoder,), (dtype,), models.device, immutable=True),
+            "vae": Component(BACKEND_ID, "vae", (models.vae,), (dtype,), models.device, immutable=True),
+        }
         self._tokenizer = None
-        self._vae = None
         self._scheduler = None
         self._prompt_cache: OrderedDict[str, list[Tensor]] = OrderedDict()
 
@@ -316,56 +319,56 @@ class ZImageRuntime:
 
     @property
     def dit(self):
-        self._unpark("dit")
-        if self._dit is None:
-            from diffusers import ZImageTransformer2DModel
-            from diffusers.loaders.single_file_utils import (
-                convert_z_image_transformer_checkpoint_to_diffusers,
-            )
-            from safetensors.torch import load_file
+        return self.component("dit", self._load_dit)
 
-            with performance.PERFORMANCE.measure(
-                "model_load", "z_image:dit", model=self.models.dit.name
-            ):
-                raw = load_file(str(self.models.dit))
-                converted = convert_z_image_transformer_checkpoint_to_diffusers(raw)
-                del raw
-                with torch.device("meta"):
-                    model = ZImageTransformer2DModel()
-                model.load_state_dict(converted, strict=True, assign=True)
-                del converted
-                model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
-                is_cuda = torch.device(self.models.device).type == "cuda"
-                use_int8_attn = False
-                if self.models.acceleration_mode == "turbo" and hasattr(model, "layers"):
-                    from ..int8 import (
-                        device_supports_int8,
-                        device_supports_int8_attention,
-                        quantize_blocks_to_int8_convrot,
-                    )
+    def _load_dit(self):
+        from diffusers import ZImageTransformer2DModel
+        from diffusers.loaders.single_file_utils import (
+            convert_z_image_transformer_checkpoint_to_diffusers,
+        )
+        from safetensors.torch import load_file
 
-                    if device_supports_int8(self.models.device, self.models.dtype):
-                        converted = quantize_blocks_to_int8_convrot(model.layers)
-                        if converted > 0:
-                            torch.cuda.empty_cache()
-                            logger.info(
-                                "Z-Image: quantized %d transformer linears to ConvRot INT8 (turbo)",
-                                converted,
-                            )
-                    use_int8_attn = device_supports_int8_attention(
-                        self.models.device, self.models.dtype
-                    )
-                if is_cuda:
-                    accel.tune_backends()
-                    fused = _optimize_z_image_transformer(
-                        model, use_int8_attention=use_int8_attn
-                    )
-                    if fused > 0:
+        with performance.PERFORMANCE.measure(
+            "model_load", "z_image:dit", model=self.models.dit.name
+        ):
+            raw = load_file(str(self.models.dit))
+            converted = convert_z_image_transformer_checkpoint_to_diffusers(raw)
+            del raw
+            with torch.device("meta"):
+                model = ZImageTransformer2DModel()
+            model.load_state_dict(converted, strict=True, assign=True)
+            del converted
+            model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+            is_cuda = torch.device(self.models.device).type == "cuda"
+            use_int8_attn = False
+            if self.models.acceleration_mode == "turbo" and hasattr(model, "layers"):
+                from ..int8 import (
+                    device_supports_int8,
+                    device_supports_int8_attention,
+                    quantize_blocks_to_int8_convrot,
+                )
+
+                if device_supports_int8(self.models.device, self.models.dtype):
+                    converted = quantize_blocks_to_int8_convrot(model.layers)
+                    if converted > 0:
                         torch.cuda.empty_cache()
-                    if hasattr(model, "layers"):
-                        accel.compile_repeated_blocks(model.layers)
-                self._dit = model
-        return self._dit
+                        logger.info(
+                            "Z-Image: quantized %d transformer linears to ConvRot INT8 (turbo)",
+                            converted,
+                        )
+                use_int8_attn = device_supports_int8_attention(
+                    self.models.device, self.models.dtype
+                )
+            if is_cuda:
+                accel.tune_backends()
+                fused = _optimize_z_image_transformer(
+                    model, use_int8_attention=use_int8_attn
+                )
+                if fused > 0:
+                    torch.cuda.empty_cache()
+                if hasattr(model, "layers"):
+                    accel.compile_repeated_blocks(model.layers)
+        return model
 
     @property
     def tokenizer(self):
@@ -384,81 +387,81 @@ class ZImageRuntime:
 
     @property
     def text_encoder(self):
-        self._unpark("text_encoder")
-        if self._text_encoder is None:
-            from safetensors.torch import load_file
-            from transformers import Qwen3Config, Qwen3Model
-            from transformers.models.qwen3.modeling_qwen3 import Qwen3RotaryEmbedding
+        return self.component("text_encoder", self._load_text_encoder, on_evict=self._forget_prompts)
 
-            with performance.PERFORMANCE.measure(
-                "model_load", "z_image:text_encoder", model=self.models.text_encoder.name
-            ):
-                qcfg = Qwen3Config(
-                    vocab_size=151936,
-                    hidden_size=2560,
-                    intermediate_size=9728,
-                    num_hidden_layers=36,
-                    num_attention_heads=32,
-                    num_key_value_heads=8,
-                    head_dim=128,
-                    rms_norm_eps=1e-6,
-                    rope_theta=1000000.0,
-                    max_position_embeddings=40960,
-                    tie_word_embeddings=True,
-                )
-                with torch.device("meta"):
-                    model = Qwen3Model(qcfg)
-                raw = load_file(str(self.models.text_encoder))
-                stripped = {
-                    (k[6:] if k.startswith("model.") else k): v for k, v in raw.items()
-                }
-                del raw
-                model.load_state_dict(stripped, strict=True, assign=True)
-                del stripped
-                model.rotary_emb = Qwen3RotaryEmbedding(config=qcfg)
-                model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
-                self._text_encoder = model
-        return self._text_encoder
+    def _load_text_encoder(self):
+        from safetensors.torch import load_file
+        from transformers import Qwen3Config, Qwen3Model
+        from transformers.models.qwen3.modeling_qwen3 import Qwen3RotaryEmbedding
+
+        with performance.PERFORMANCE.measure(
+            "model_load", "z_image:text_encoder", model=self.models.text_encoder.name
+        ):
+            qcfg = Qwen3Config(
+                vocab_size=151936,
+                hidden_size=2560,
+                intermediate_size=9728,
+                num_hidden_layers=36,
+                num_attention_heads=32,
+                num_key_value_heads=8,
+                head_dim=128,
+                rms_norm_eps=1e-6,
+                rope_theta=1000000.0,
+                max_position_embeddings=40960,
+                tie_word_embeddings=True,
+            )
+            with torch.device("meta"):
+                model = Qwen3Model(qcfg)
+            raw = load_file(str(self.models.text_encoder))
+            stripped = {
+                (k[6:] if k.startswith("model.") else k): v for k, v in raw.items()
+            }
+            del raw
+            model.load_state_dict(stripped, strict=True, assign=True)
+            del stripped
+            model.rotary_emb = Qwen3RotaryEmbedding(config=qcfg)
+            model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+        return model
 
     @property
     def vae(self):
-        self._unpark("vae")
-        if self._vae is None:
-            from diffusers import AutoencoderKL
-            from diffusers.loaders.single_file_utils import convert_ldm_vae_checkpoint
-            from safetensors.torch import load_file
+        return self.component("vae", self._load_vae)
 
-            with performance.PERFORMANCE.measure(
-                "model_load", "z_image:vae", model=self.models.vae.name
-            ):
-                vae = AutoencoderKL(
-                    in_channels=3,
-                    out_channels=3,
-                    down_block_types=("DownEncoderBlock2D",) * 4,
-                    up_block_types=("UpDecoderBlock2D",) * 4,
-                    block_out_channels=(128, 256, 512, 512),
-                    layers_per_block=2,
-                    act_fn="silu",
-                    latent_channels=16,
-                    norm_num_groups=32,
-                    sample_size=1024,
-                    scaling_factor=0.3611,
-                    shift_factor=0.1159,
-                    use_quant_conv=False,
-                    use_post_quant_conv=False,
-                )
-                raw = load_file(str(self.models.vae))
-                converted = convert_ldm_vae_checkpoint(raw, vae.config)
-                del raw
-                vae.load_state_dict(converted, strict=True)
-                del converted
-                vae = vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
-                vae.enable_tiling()
-                if torch.device(self.models.device).type == "cuda":
-                    accel.tune_backends()
-                    vae = accel.channels_last(vae)
-                self._vae = vae
-        return self._vae
+    def _load_vae(self):
+        from diffusers import AutoencoderKL
+        from diffusers.loaders.single_file_utils import convert_ldm_vae_checkpoint
+        from safetensors.torch import load_file
+
+        with performance.PERFORMANCE.measure(
+            "model_load", "z_image:vae", model=self.models.vae.name
+        ):
+            vae = AutoencoderKL(
+                in_channels=3,
+                out_channels=3,
+                down_block_types=("DownEncoderBlock2D",) * 4,
+                up_block_types=("UpDecoderBlock2D",) * 4,
+                block_out_channels=(128, 256, 512, 512),
+                layers_per_block=2,
+                act_fn="silu",
+                latent_channels=16,
+                norm_num_groups=32,
+                sample_size=1024,
+                scaling_factor=0.3611,
+                shift_factor=0.1159,
+                use_quant_conv=False,
+                use_post_quant_conv=False,
+            )
+            raw = load_file(str(self.models.vae))
+            converted = convert_ldm_vae_checkpoint(raw, vae.config)
+            del raw
+            vae.load_state_dict(converted, strict=True)
+            del converted
+            vae = vae.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
+            vae.enable_tiling()
+            if torch.device(self.models.device).type == "cuda":
+                accel.tune_backends()
+                vae = accel.channels_last(vae)
+        return vae
 
     def _t2i_pipeline(self):
         from diffusers import ZImagePipeline
@@ -655,36 +658,13 @@ class ZImageRuntime:
         blended = (accum / weights.clamp_min(1e-6)).clamp(0.0, 1.0)
         return blended.unsqueeze(0).cpu()
 
-    def component_bytes(self, role: str) -> int:
-        return tensor_bytes(getattr(self, f"_{role}"))
-
-    def release(self) -> None:
-        self._dit = self._text_encoder = self._tokenizer = self._vae = self._scheduler = None
+    def _forget_prompts(self) -> None:
         self._prompt_cache.clear()
 
-    def release_component(self, role: str) -> None:
-        if role not in COMPONENT_ROLES:
-            raise ValueError(f"unknown Z-Image model component: {role}")
-        setattr(self, f"_{role}", None)
-        if role == "text_encoder":
-            self._tokenizer = None
-            self._prompt_cache.clear()
-
-    def park_component(self, role: str) -> None:
-        """Release ``role`` from the GPU, keeping it in host memory if it fits."""
-        module = getattr(self, f"_{role}")
-        if module is not None:
-            HOST_TIER.park((BACKEND_ID, role, self.models), module, (module,))
-        self.release_component(role)
-
-    def park(self) -> None:
-        for role in COMPONENT_ROLES:
-            self.park_component(role)
-        self.release()
-
-    def _unpark(self, role: str) -> None:
-        if getattr(self, f"_{role}") is None:
-            setattr(self, f"_{role}", HOST_TIER.take((BACKEND_ID, role, self.models), self.models.device))
+    def release(self) -> None:
+        """Drop this runtime's caches; its components stay shared until evicted."""
+        self._tokenizer = self._scheduler = None
+        self._prompt_cache.clear()
 
 
 @dataclass
@@ -712,29 +692,9 @@ class ZImageRenderSession:
 class ZImageBackend:
     descriptor = DESCRIPTOR
 
-    def __init__(self, residency=RESIDENCY):
-        self._lock = threading.RLock()
-        self._runtimes: dict[ZImageModels, ZImageRuntime] = {}
-        self.residency = residency
-
-    def _register_runtime(self, runtime: ZImageRuntime) -> ZImageRuntime:
-        dtype_name = str(runtime.models.dtype).removeprefix("torch.")
-        for role, label in (
-            ("dit", runtime.models.dit.name),
-            ("text_encoder", runtime.models.text_encoder.name),
-            ("vae", runtime.models.vae.name),
-        ):
-            def release_role(rt=runtime, name=role):
-                with self._lock:
-                    rt.park_component(name)
-                    self.residency.forget_owner(BACKEND_ID, (name,))
-
-            self.residency.register(
-                ComponentKey(BACKEND_ID, role, label, dtype_name),
-                release_role,
-                lambda rt=runtime, name=role: rt.component_bytes(name),
-            )
-        return runtime
+    def __init__(self, components: ComponentCache = COMPONENTS):
+        self.components = components
+        self.runtimes = RuntimeCache(lambda models: ZImageRuntime(models, components))
 
     def validate_assets(self, model_root: str, bundle) -> None:
         missing = bundle.missing(model_root)
@@ -801,25 +761,14 @@ class ZImageBackend:
 
         environment = RuntimeEnvironment.from_config(cfg)
         resolved = plan or resolve_execution_plan(cfg)
-        models = model_config(environment, resolved)
-        with self._lock:
-            runtime = self._runtimes.get(models)
-            if runtime is None:
-                for previous in self._runtimes.values():
-                    previous.park()
-                self._runtimes.clear()
-                self.residency.forget_owner(BACKEND_ID)
-                gc.collect()
-                runtime = ZImageRuntime(models)
-                self._runtimes[models] = runtime
-            return self._register_runtime(runtime)
+        return self.runtimes.get(model_config(environment, resolved))
 
     def conditioning_runtime(self, cfg: Any) -> ZImageRuntime:
         return self.runtime(cfg)
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> ZImageRuntime:
         models = model_config(RuntimeEnvironment.from_config(cfg), plan)
-        return ZImageRuntime(models)
+        return ZImageRuntime(models, self.components)
 
     def prepare_render(
         self,
@@ -878,9 +827,6 @@ class ZImageBackend:
         )
 
     def release(self) -> None:
-        with self._lock:
-            for runtime in self._runtimes.values():
-                runtime.release()
-            self._runtimes.clear()
-            self.residency.forget_owner(BACKEND_ID)
+        self.runtimes.clear()
+        self.components.drop(BACKEND_ID)
         gc.collect()

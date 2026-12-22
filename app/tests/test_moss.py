@@ -309,24 +309,25 @@ def test_recipes_report_ambiguous_moss_variants_as_invalid_settings(shared_bundl
 
 
 def test_moss_cache_preserves_models_until_memory_pressure(shared_bundle):
-    from imago.residency import MemoryReservation, ResidencyManager
+    from imago.components import ComponentCache
+    from imago.residency import HostTier, MemoryReservation, ResidencyManager
 
     cfg = moss_config(model_root=str(shared_bundle.parents[2]))
     manager = ResidencyManager(budget_bytes=32)
-    backend = MossBackend(residency=manager)
+    backend = MossBackend(components=ComponentCache(manager, HostTier(budget_bytes=0)))
     plan = resolve_execution_plan(cfg)
     runtime = backend.runtime(cfg, plan)
     assert backend.runtime(cfg, plan) is runtime
-    runtime._dit = torch.nn.Linear(1, 1, bias=False)
-    runtime._text_encoder = torch.nn.Linear(1, 1, bias=False)
+    runtime.install("dit", torch.nn.Linear(1, 1, bias=False))
+    runtime.install("text_encoder", (torch.nn.Linear(1, 1, bias=False), object()))
     manager.activate("other", MemoryReservation("other", "small", 4, 4, keep_foreign=True))
-    assert runtime._dit is not None and runtime._text_encoder is not None
+    assert runtime.loaded("dit") is not None and runtime.loaded("text_encoder") is not None
     manager.activate("other", MemoryReservation("other", "medium", 28, 0, keep_foreign=True))
-    assert runtime._dit is None and runtime._text_encoder is not None
+    assert runtime.loaded("dit") is None and runtime.loaded("text_encoder") is not None
     manager.activate("other", MemoryReservation("other", "large", 29, 0, keep_foreign=True))
-    assert runtime._dit is None and runtime._text_encoder is None
+    assert runtime.loaded("dit") is None and runtime.loaded("text_encoder") is None
     assert backend.runtime(cfg, plan) is runtime
-    assert {key.role for key in manager._residents} == {"dit", "text_encoder", "vae"}
+    assert not manager._residents
 
 
 def test_native_cache_identity_covers_every_shard_config_and_managed_adapter(shared_dmd_bundle):
@@ -397,8 +398,7 @@ def test_moss_token_limit_rejects_instead_of_truncating_layout(shared_bundle):
 
     cfg = moss_config(model_root=str(shared_bundle.parents[2]))
     pipe = MossRuntime(model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg)))
-    pipe._tokenizer = Tokenizer()
-    pipe._text_encoder = object()
+    pipe.install("text_encoder", (object(), Tokenizer()))
     with pytest.raises(ValueError, match="4096 tokens"):
         pipe.encode('{"items":[{"text":"KEEP ME"}]}')
 
@@ -555,15 +555,15 @@ def test_moody_v2_single_pass_uses_beta_sigmas_and_full_model_cfg(shared_bundle)
         calls.append((float(timestep), skip_layers))
         return torch.zeros_like(latent)
 
-    pipe._dit = dit
-    pipe._vae = SimpleNamespace(
+    pipe.install("dit", dit)
+    pipe.install("vae", SimpleNamespace(
         bn=SimpleNamespace(
             running_var=torch.ones(128),
             running_mean=torch.zeros(128),
         ),
         config=SimpleNamespace(batch_norm_eps=0),
         decode=lambda z, **kwargs: (torch.zeros(1, 3, 32, 32),),
-    )
+    ))
     conditioning = torch.zeros(1, 3, 16)
     pipe.sample(
         conditioning,
@@ -634,15 +634,15 @@ def test_pornmaster_v2_uses_simple_sigmas_er_sde_and_early_negative_skip(shared_
         return latent
 
     monkeypatch.setattr(sampling, "sample", sample)
-    pipe._dit = dit
-    pipe._vae = SimpleNamespace(
+    pipe.install("dit", dit)
+    pipe.install("vae", SimpleNamespace(
         bn=SimpleNamespace(
             running_var=torch.ones(128),
             running_mean=torch.zeros(128),
         ),
         config=SimpleNamespace(batch_norm_eps=0),
         decode=lambda z, **kwargs: (torch.zeros(1, 3, 32, 32),),
-    )
+    ))
     conditioning = torch.zeros(1, 3, 16)
     pipe.sample(
         conditioning,
@@ -1080,13 +1080,13 @@ def test_moss_sampler_uses_fp32_noise_cfg_and_negative_block_22(shared_bundle):
         calls.append((latent.dtype, float(timestep), skip_layers, cond.shape[0]))
         return torch.full_like(latent, 1 if skip_layers else 2, dtype=torch.bfloat16)
 
-    pipe._dit = dit
+    pipe.install("dit", dit)
     captured = []
-    pipe._vae = SimpleNamespace(
+    pipe.install("vae", SimpleNamespace(
         bn=SimpleNamespace(running_var=torch.zeros(128), running_mean=torch.zeros(128)),
         config=SimpleNamespace(batch_norm_eps=1),
         decode=lambda z, **kwargs: (captured.append(z) or torch.zeros(z.shape[0], 3, 48, 32),),
-    )
+    ))
     cond = torch.zeros(1, 3, 16)
     output = pipe.sample(cond, cond, width=32, height=48, seed=42, steps=2, cfg=3, batch_size=2)
     # Item i draws its noise from seed + i and decodes on its own.
@@ -1108,18 +1108,18 @@ def test_moss_decode_undoes_flux2_normalization_and_patch_packing(shared_bundle,
     pipe = MossRuntime(model_config(RuntimeEnvironment.from_config(cfg), resolve_execution_plan(cfg)))
     packed = torch.arange(128 * 2 * 3, dtype=torch.float32).reshape(1, 128, 2, 3)
     monkeypatch.setattr(torch, "randn", lambda *args, **kwargs: packed.clone())
-    pipe._dit = lambda latent, *args, **kwargs: torch.zeros_like(latent)
+    pipe.install("dit", lambda latent, *args, **kwargs: torch.zeros_like(latent))
     decoded = []
 
     def decode(z, return_dict):
         decoded.append(z)
         return (torch.zeros(1, 3, 32, 48),)
 
-    pipe._vae = SimpleNamespace(
+    pipe.install("vae", SimpleNamespace(
         bn=SimpleNamespace(running_var=torch.ones(128) * 4, running_mean=torch.ones(128)),
         config=SimpleNamespace(batch_norm_eps=0),
         decode=decode,
-    )
+    ))
     output = pipe.sample(torch.zeros(1, 3, 16), None, width=48, height=32, seed=42, steps=1, cfg=1)
     expected = (packed * 2 + 1).reshape(1, 32, 2, 2, 2, 3).permute(
         0, 1, 4, 2, 5, 3,

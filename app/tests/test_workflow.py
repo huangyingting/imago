@@ -422,7 +422,6 @@ def test_prefetch_retains_and_reraises_worker_exception():
 
 
 def test_upscale_cache_keeps_blend_and_refiner_models(monkeypatch):
-    workflow._UPSCALERS.clear()
     loaded = []
 
     def fake_load(name, device, root):
@@ -439,7 +438,6 @@ def test_upscale_cache_keeps_blend_and_refiner_models(monkeypatch):
         ("4x.pth", "cpu", "/models"),
         ("1x.pth", "cpu", "/models"),
     ]
-    workflow._UPSCALERS.clear()
 
 
 def test_workflow_does_not_sample_after_prefetch_failure(monkeypatch):
