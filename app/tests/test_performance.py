@@ -10,7 +10,7 @@ import torch
 
 from imago import batch, cli, http_api, jobs, performance, workflow
 from imago.backends.krea2 import Krea2Backend
-from imago.backends.krea2_pipeline import Krea2Models
+from imago.backends.krea2_pipeline import Krea2Models, _components
 from imago.components import ComponentCache
 from imago.residency import HostTier, ResidencyManager
 
@@ -101,7 +101,7 @@ def test_equivalent_model_paths_reuse_the_runtime():
     first = Krea2Models(model_root="/data/ComfyUI/models/../models", loras=[(lora, .5)])
     second = Krea2Models(model_root="/data/ComfyUI/models", loras=[(lora, .5)])
     assert first == second
-    assert first.dit_key == second.dit_key
+    assert _components(first)["dit"] == _components(second)["dit"]
     assert first.loras == ((lora, .5),)
 
 

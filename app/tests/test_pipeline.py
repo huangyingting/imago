@@ -105,7 +105,7 @@ def test_runtime_adapters_are_part_of_model_cache_identity():
     assert configured.runtime_loras == (
         ("diversity.sda", "sda.safetensors", 1.0),
     )
-    assert configured.dit_key != Krea2Models().dit_key
+    assert pipeline_module._components(configured)["dit"] != pipeline_module._components(Krea2Models())["dit"]
 
 
 def test_runtimes_with_the_same_dit_share_it_and_its_adapter_gates():

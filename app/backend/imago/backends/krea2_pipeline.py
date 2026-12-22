@@ -62,15 +62,6 @@ class Krea2Models:
             self.dtype, self.fp8_backend, self.int8_backend,
         )
 
-    @property
-    def dit_key(self) -> tuple:
-        return (
-            self.model_root, self.dit_model_name, self.loras, self.device,
-            self.runtime_loras,
-            self.dtype, self.fp8_backend, self.int8_backend,
-            self.compile_blocks, self.optimize_dit, self.acceleration_mode,
-        )
-
 
 @dataclass(frozen=True)
 class RuntimeAdapterWindow:

@@ -42,7 +42,6 @@ DEFAULT_KEEP_WARM: frozenset[str] = frozenset({"text_encoder", "assistant_vlm"})
 DEFAULT_BUDGET_FRACTION = 0.85
 HIGH_VRAM_BUDGET_FRACTION = 0.90
 HIGH_VRAM_THRESHOLD_BYTES = 40 * (1024 ** 3)
-MAX_LEASE_SECONDS = 7 * 24 * 3600
 logger = logging.getLogger(__name__)
 
 
