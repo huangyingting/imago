@@ -105,10 +105,4 @@ export function fileName(path: string): string {
 export function formatSeed(seed: number | string | bigint): string {
   return typeof seed === "number" ? seed.toLocaleString("en-US") : String(seed);
 }
-
-export function sentenceCase(value: string): string {
-  return value
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
 import { translate } from "../i18n";

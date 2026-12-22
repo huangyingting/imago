@@ -357,13 +357,6 @@ export interface Job {
   program?: { version: number; fingerprint: string; backend: string; bundle: string; stages: string[] };
 }
 
-export interface ModelCatalogEntry {
-  id: string; name: string; model: string; backend: string; family: string; variant: string;
-  installed: boolean; selectable: boolean; missing: string[]; tasks: string[]; reference_modes: string[]; render_stages: string[];
-  license: { id?: string | null; commercial_use?: boolean | null; url?: string | null };
-  components: Array<{ role: string; asset: string; optional?: boolean }>;
-}
-
 export interface JobCounts {
   queued: number;
   running: number;

@@ -67,6 +67,5 @@ export {
   primaryRole,
   referenceMode,
   referenceModeForTask,
-  referenceModesForTask,
   secondaryRole,
 } from "./references";

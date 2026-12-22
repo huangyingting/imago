@@ -483,12 +483,10 @@ describe("Composer model selection", () => {
   });
 
   it("keeps model selection in the inspector without a duplicate library entry", async () => {
-    const models = vi.spyOn(api, "models");
     const harness = await mount();
     expect(harness.container.querySelector("#model")).not.toBeNull();
     expect(harness.container.querySelector("#program-model-catalog")).toBeNull();
     expect([...harness.container.querySelectorAll("button")].some((button) => button.textContent === "Model library")).toBe(false);
-    expect(models).not.toHaveBeenCalled();
     harness.unmount();
   });
 
