@@ -466,7 +466,7 @@ def backend_for_model(model_root: str, model: str | None) -> str:
         Path(normalize_model_root(model_root)) / "diffusion_models" / model
     ).is_dir():
         # A standalone finetune resolves to the one variant that accepts
-        # local finetunes (e.g. MOSS SFT, never an implicit DMD adapter).
+        # local finetunes (never a variant that needs a specific adapter).
         finetune = _finetune_backends(family)
         if len(finetune) == 1:
             return finetune[0]

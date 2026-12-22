@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .lru import LruCache
-from . import blend, color_match, sampling, visual_relay
+from . import blend, color_match, visual_relay
 from .config import prune_recipe_generation_settings
 from .comparisons import (
     ComparisonNotFoundError,
@@ -730,18 +730,20 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         "program_preview": True,
         "enhancement": {
             "presets": presets,
-            "refinement_models": [
+            "refinement_models": (refinement_models := [
                 model
                 for model in diffusion_models
                 if "refine" in model_backends[model]["tasks"]
-            ],
+            ]),
             "upscale_models": upscale_models,
             "upscale_model_options": _upscale_model_options(upscale_models),
             "refiner_models": (refiner_models := _refiner_models(upscale_models, cfg.model_root)),
             "blend_presets": _blend_presets(upscale_models, refiner_models),
             "seedvr2_models": seedvr2_models,
-            "samplers": sorted(sampling.SAMPLERS),
-            "schedulers": sorted(sampling.SCHEDULERS),
+            # What some redraw model takes; each model's own lists are in
+            # model_backends, and validation holds a redraw to its model's.
+            "samplers": sorted({name for model in refinement_models for name in model_backends[model]["samplers"]}),
+            "schedulers": sorted({name for model in refinement_models for name in model_backends[model]["schedulers"]}),
             "color_match_methods": list(color_match.METHODS),
             "color_corrections": ["none", "wavelet", "adain", "lab"],
             "blend_modes": list(blend.MODES),

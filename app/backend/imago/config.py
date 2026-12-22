@@ -13,7 +13,7 @@ versioned profile, e.g.::
     reconcile-interval = 300 # Safety scan every five minutes
 
     [pipeline-overrides]
-    steps = 8
+    run-tiled-redraw = true
 
 Schema 3 is mandatory. Applying a profile replaces versioned profile intent
 while preserving operational values.
@@ -176,7 +176,7 @@ _HELP_OVERRIDES = {
     "sources": "SOURCE MODE: Git-style glob list where normal entries include and leading ! entries exclude; supports *, **, ?, and character classes; regex is not supported; concrete folders recursively include .txt, .text, .prompt, and .prompts files; concrete files are included regardless of extension; relative entries resolve from the process working directory",
     "reconcile_interval": "SOURCE MODE ONLY: filesystem events ingest new files immediately; this full metadata scan recovers missed events, and 0 consumes current files then exits",
     "theme": "THEME MODE: subject and requirements that the resident vision-language model expands into image prompts",
-    "theme_system_prompt": "THEME MODE ONLY: editable expansion instructions; the generated value is the official Krea 2 prompt-expansion system prompt",
+    "theme_system_prompt": "THEME MODE ONLY: editable expansion instructions; the generated value is the bundled prompt-expansion system prompt",
     "negative_prompt": "Global weighted negative concepts applied to every prompt; comma, semicolon, or newline separates concepts",
     "negative_guidance_strength": "Negative-conditioning guidance strength; 0 disables and 0.2 adds 20% of the direction away from negative conditioning",
     "negative_guidance_steps": "Number of initial sampling steps that evaluate negative conditioning; values above total steps cover the full schedule",
@@ -185,7 +185,7 @@ _HELP_OVERRIDES = {
     "acceleration_mode": "Compute acceleration mode; standard uses lossless compute precision and turbo enables dynamic ConvRot INT8 and INT8 attention on supported GPUs",
     "model_root": "Absolute model-library root containing diffusion_models, text_encoders, vae, loras, controlnet, depth_anything, upscale_models, restoration_models, SEEDVR2, and optional DLSS5NR",
     "decode_vae_name": "VAE used only for final image decoding; encoding continues to use vae",
-    "vae_degrid": "Suppress the faint 2px Nyquist lattice produced by Wan/Qwen-Image VAE decoders before upscaling",
+    "vae_degrid": "MODELS WITH VAE DEGRIDDING ONLY: suppress the faint 2px Nyquist lattice their VAE decoders produce before upscaling",
     "magic_prompt": "MODELS WITH MAGIC PROMPT ONLY: expand the prompt into the model's own structured caption with its Magic Prompt adapter before encoding",
     "loras": "LoRAs under model-root/loras, applied in listed order with independent strengths; use an empty array to disable all LoRAs",
     "reference_mode": "One of the model's reference modes (for example an identity edit) applied to every service render; omitted renders from text alone",
@@ -411,6 +411,9 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
                 continue
             lines.append(f"{key} = {_toml_value(value)}")
     profile = get_profile(DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION)
+    # Example overrides show the profile's own values (its sampling is the
+    # default model's preset).
+    values = resolve_profile(DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION)
     lines.extend(
         (
             "",
@@ -420,9 +423,10 @@ def render_config_template(parser: argparse.ArgumentParser) -> str:
             "# Uncomment only settings that should intentionally differ from the profile.",
             "# Run `imago --config FILE --show-effective-config` to inspect the merge.",
             "# [pipeline-overrides]",
-            "# steps = 8",
-            "# sampler = \"er_sde\"",
-            "# run-tiled-redraw = false",
+            *(
+                f"# {key} = {_toml_value(values[key])}"
+                for key in ("steps", "sampler", "run-tiled-redraw")
+            ),
         )
     )
     return "\n".join(lines) + "\n"

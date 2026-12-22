@@ -213,3 +213,16 @@ def test_http_options_publishes_workflows(tmp_path: Path):
     opts = http_api._composer_options(cfg)
     assert "workflows" in opts
     assert any(w["id"] == "text-to-image" for w in opts["workflows"])
+
+
+def test_http_options_offer_redraw_sampling_the_redraw_models_take(tmp_path: Path):
+    model_root = tmp_path / "models"
+    write_model_root(model_root)
+    opts = http_api._composer_options(WorkflowConfig(model_root=str(model_root), loras=[]))
+    enhancement, backends = opts["enhancement"], opts["model_backends"]
+    assert enhancement["refinement_models"]
+    for key in ("samplers", "schedulers"):
+        # Each redraw model's own list is published with the model.
+        assert enhancement[key] == sorted(
+            {name for model in enhancement["refinement_models"] for name in backends[model][key]}
+        )
