@@ -7,7 +7,7 @@ import pytest
 from imago import bundles, planning
 from imago.backends import registry
 from imago.backends.base import BackendDescriptor
-from imago.backends.render_planning import CompiledRender, compile_standard_render
+from imago.backends.render_planning import CompiledRender
 from imago.sampling import SAMPLERS, SCHEDULERS
 from imago.planning import (
     PLAN_SCHEMA,
@@ -18,6 +18,7 @@ from imago.planning import (
     validate_execution_plan,
 )
 from imago.workflow import WorkflowConfig
+from model_fixtures import TEST_RENDER_COMPILER, compile_text_render
 
 
 def _cfg(**kwargs):
@@ -33,7 +34,7 @@ COMPILE_CALLS = []
 
 def compile_recorded(cfg):
     COMPILE_CALLS.append(cfg)
-    compiled = compile_standard_render(cfg)
+    compiled = compile_text_render(cfg)
     assert isinstance(compiled, CompiledRender)
     return compiled
 
@@ -49,6 +50,7 @@ def _fake_descriptor(**overrides):
             CapabilityContract("denoise.standard", 1, "denoise", "Fake denoise"),
             CapabilityContract("guidance.none", 1, "guidance", "No CFG"),
         ),
+        render_compiler=TEST_RENDER_COMPILER,
     )
     values.update(overrides)
     return BackendDescriptor(**values)

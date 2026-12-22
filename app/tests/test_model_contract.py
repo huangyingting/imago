@@ -16,6 +16,7 @@ from imago.jobs import InvalidJobRequest, JobEnhancement, JobParameters, _refere
 from imago.validation import validate_settings
 from imago.workflow import WorkflowConfig
 from imago.workflows import available_studio_workflows
+from model_fixtures import TEST_RENDER_COMPILER
 
 KREA = "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
 MOSS_MODEL = "moss_image_sft"
@@ -147,6 +148,7 @@ def new_family(monkeypatch):
             CapabilityContract("denoise.standard", 1, "denoise", "Denoise"),
             CapabilityContract("guidance.none", 1, "guidance", "No CFG"),
         ),
+        render_compiler=TEST_RENDER_COMPILER,
     )
     registry.register_backend("newmodel", lambda: None, descriptor=descriptor)
     return descriptor

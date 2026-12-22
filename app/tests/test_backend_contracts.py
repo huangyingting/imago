@@ -24,6 +24,7 @@ from imago.backends.z_image import ZImageModels, ZImageRuntime
 from imago.components import ComponentRuntime
 from imago.sampling import SAMPLERS, SCHEDULERS
 from imago.models.text_encoder import Qwen3VLTextEncoder
+from model_fixtures import TEST_RENDER_COMPILER
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())
@@ -267,6 +268,7 @@ def test_capability_revision_resolves_for_backend_fallback(monkeypatch):
                 contract,
                 planning.CapabilityContract("guidance.none", 1, "guidance", "No CFG"),
             ),
+            render_compiler=TEST_RENDER_COMPILER,
         )
 
     register_backend(

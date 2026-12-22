@@ -35,29 +35,6 @@ def reference_roles(cfg: SupportsPlanning) -> tuple[str, ...]:
     return tuple(roles)
 
 
-def selected_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
-    from ..planning import AdapterPlan
-
-    result = []
-    catalog = cfg.resolve_lora_catalog()
-    for name, strength in cfg.resolve_loras():
-        entry = catalog.get(name)
-        if entry is not None and entry.kind == "character":
-            role = "character"
-        elif entry is not None and entry.style_reference_compatible:
-            role = entry.kind
-        else:
-            role = "creative"
-        result.append(AdapterPlan(
-            adapter_id=f"{role}.{name}",
-            model=name,
-            strength=float(strength),
-            role=role,
-            lifecycle="static-merge",
-        ))
-    return tuple(result)
-
-
 def single_pass(
     cfg: SupportsPlanning,
     program_id: str,
@@ -84,8 +61,3 @@ def single_pass(
         ),
         adapters,
     )
-
-
-def compile_standard_render(cfg: SupportsPlanning) -> CompiledRender:
-    """An explicit text-only compiler for backends with configured sampling."""
-    return single_pass(cfg, "configured", adapters=selected_adapters(cfg))

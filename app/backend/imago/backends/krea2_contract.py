@@ -27,7 +27,7 @@ from .base import (
     WorkflowOption,
     guidance_contracts,
 )
-from .render_planning import CompiledRender, reference_roles, selected_adapters
+from .render_planning import CompiledRender, reference_roles
 
 if TYPE_CHECKING:
     from ..planning import AdapterPlan, DenoiseProgram, SupportsPlanning
@@ -100,6 +100,7 @@ def bundled_asset(role: str) -> str:
     from ..bundles import required_template_bundle
 
     return required_template_bundle(BACKEND_ID).component(role).name
+
 
 CAPABILITIES = (
     CapabilityContract("conditioning.text", 1, "conditioning", "Text-only Qwen conditioning"),
@@ -316,6 +317,30 @@ def _validate_visual_relay(cfg: SupportsPlanning) -> None:
         raise ValueError("visual relay fidelity requires a positive clean-reference boost")
 
 
+def _selected_adapters(cfg: SupportsPlanning) -> tuple[AdapterPlan, ...]:
+    """The request's LoRAs as statically merged adapters, by catalogue role."""
+    from ..planning import AdapterPlan
+
+    result = []
+    catalog = cfg.resolve_lora_catalog()
+    for name, strength in cfg.resolve_loras():
+        entry = catalog.get(name)
+        if entry is not None and entry.kind == "character":
+            role = "character"
+        elif entry is not None and entry.style_reference_compatible:
+            role = entry.kind
+        else:
+            role = "creative"
+        result.append(AdapterPlan(
+            adapter_id=f"{role}.{name}",
+            model=name,
+            strength=float(strength),
+            role=role,
+            lifecycle="static-merge",
+        ))
+    return tuple(result)
+
+
 def compile_render(cfg: SupportsPlanning) -> CompiledRender:
     """Keep Krea2's conditioning, adapters and special schedules unchanged."""
     from ..planning import AdapterPlan, GuidancePlan
@@ -346,7 +371,7 @@ def compile_render(cfg: SupportsPlanning) -> CompiledRender:
     else:
         strategy, conditioning, roles = "single-pass", "text", ()
     denoise, static, runtime = _denoise_program(
-        cfg, strategy, conditioning, selected_adapters(cfg),
+        cfg, strategy, conditioning, _selected_adapters(cfg),
     )
     if strategy != "single-pass" or conditioning == "style-reference":
         guidance = GuidancePlan("none", 1.0)

@@ -5,7 +5,17 @@ from math import prod
 from pathlib import Path
 import struct
 
+from imago.backends.render_planning import single_pass
 from imago.workflow import WorkflowConfig
+
+
+def compile_text_render(cfg):
+    """Render compiler for test descriptors: one ``denoise.standard`` pass."""
+    return single_pass(cfg, "standard")
+
+
+#: ``render_compiler`` of the test descriptors.
+TEST_RENDER_COMPILER = "model_fixtures:compile_text_render"
 
 KREA2_SHAPES = {
     "first.weight": (6144, 64),
