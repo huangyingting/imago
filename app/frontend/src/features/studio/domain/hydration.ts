@@ -48,7 +48,7 @@ export function restoreVisualRelayPresetSelections(
 function formFromSettings(
   current: GenerationFormValues,
   params: GenerationDefaults["params"] | Recipe["params"],
-  enhancement: EnhancementSettings | undefined,
+  enhancement: EnhancementSettings,
   backend: ModelBackend | undefined,
   decodeVae: string | undefined,
   presets: ComposerOptions["visual_relay_presets"],
@@ -75,10 +75,10 @@ function formFromSettings(
     scheduler: params.scheduler,
     negativeGuidanceStrength: String(params.negative_guidance_strength),
     negativeGuidanceSteps: String(params.negative_guidance_steps),
-    finalCleanup: params.final_cleanup ?? false,
-    finalCleanupStrength: String(params.final_cleanup_strength ?? 0.4),
-    restorationMode: params.restoration_mode ?? "off",
-    restorationStrength: String(params.restoration_strength ?? 1),
+    finalCleanup: params.final_cleanup,
+    finalCleanupStrength: String(params.final_cleanup_strength),
+    restorationMode: params.restoration_mode,
+    restorationStrength: String(params.restoration_strength),
     tonalBalance: params.tonal_balance ?? false,
     promptStyle: params.prompt_style ?? "off",
     promptPrefix: params.prompt_prefix ?? "",
@@ -95,7 +95,7 @@ function formFromSettings(
     ),
     visualRelayTargetPrefix: targetPrefix,
     loras: structuredClone(params.loras),
-    ...(enhancement ? generationFormFromEnhancement(enhancement) : {}),
+    ...generationFormFromEnhancement(enhancement),
   };
 }
 

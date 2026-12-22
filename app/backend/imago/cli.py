@@ -77,13 +77,14 @@ from .recipes import RecipeStore, InvalidRecipeRequest
 from .residency import RESIDENCY
 from .state import atomic_write_text
 from .validation import (
+    MAX_SEEDVR2_SEED,
     MODEL_UPSCALE_RESOLUTION_RANGE,
     DeviceConfigurationError,
     preflight,
     prepare_writable_directory,
     validate_settings,
 )
-from .limits import MAX_PROMPT_LENGTH
+from .limits import MAX_PROMPT_LENGTH, MAX_SEED
 from .workflow import (
     LoraTriggerBucket,
     OutputWriter,
@@ -97,8 +98,6 @@ from .workflow import (
 )
 
 DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
-MAX_SEED = (1 << 64) - 1
-MAX_SEEDVR2 = (1 << 32) - 1
 DEFAULT_SOURCE_RECONCILE_INTERVAL = 300.0
 DEFAULT_THEME_PROMPT_COUNT = 0
 SERVICE_READINESS_RETRY_SECONDS = 5.0
@@ -1209,7 +1208,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         dit_model=args.seedvr2_model,
         fp8_backend=args.seedvr2_fp8_backend,
         model_dir=os.path.join(model_root, "SEEDVR2"),
-        seed=_resolve_seed(args.seedvr2_seed, "seedvr2-seed", MAX_SEEDVR2),
+        seed=_resolve_seed(args.seedvr2_seed, "seedvr2-seed", MAX_SEEDVR2_SEED),
         resolution=args.seedvr2_resolution,
         max_resolution=args.seedvr2_max_resolution,
         color_correction=args.seedvr2_color_correction,
@@ -1742,7 +1741,7 @@ def _render_pending(
             ) & MAX_SEED,
             seedvr2=replace(
                 current_cfg.seedvr2,
-                seed=(current_cfg.seedvr2.seed + offset) & MAX_SEEDVR2,
+                seed=(current_cfg.seedvr2.seed + offset) & MAX_SEEDVR2_SEED,
             ),
         )
         try:
@@ -2269,7 +2268,7 @@ def _render_theme(
             tiled_redraw_seed=(theme_cfg.tiled_redraw_seed + index) & MAX_SEED,
             seedvr2=replace(
                 theme_cfg.seedvr2,
-                seed=(theme_cfg.seedvr2.seed + index) & MAX_SEEDVR2,
+                seed=(theme_cfg.seedvr2.seed + index) & MAX_SEEDVR2_SEED,
             ),
         )
         try:

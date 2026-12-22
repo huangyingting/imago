@@ -178,17 +178,22 @@ export interface EnhancementSettings {
     model: string;
     resolution: number;
   };
-  dlss5: {
+  dlss5: Dlss5Preset & {
     enabled: boolean;
     position: string;
-    intensity: number;
-    style: number;
-    tone: number;
-    structure: number;
-    skin: number;
-    auto_mask: boolean;
-    seed: number | "generation";
   };
+}
+
+/** DLSS 5's response settings, as a stage records them and as the service
+ * publishes its bright natural preset. */
+export interface Dlss5Preset {
+  intensity: number;
+  style: number;
+  tone: number;
+  structure: number;
+  skin: number;
+  auto_mask: boolean;
+  seed: number | "generation";
 }
 
 export type AccelerationMode = "standard" | "turbo";
@@ -507,6 +512,7 @@ export interface ComposerLimits {
   max_lora_strength: number;
   max_visual_relay_prefix_length: number;
   max_output_subdir_length: number;
+  max_model_id_length: number;
   reference_resolution: Required<NumericRange> & { multiple: number };
   negative_guidance_strength: Required<NumericRange>;
   final_cleanup_strength: Required<NumericRange>;
@@ -601,6 +607,8 @@ export interface ComposerOptions {
     color_match_methods: string[];
     color_corrections: string[];
     blend_modes: string[];
+    /** DLSS 5's recommended settings, which "Restore recommended" applies. */
+    dlss5_bright_natural: Dlss5Preset;
   };
 }
 
@@ -644,10 +652,10 @@ export interface GenerationDefaults {
     cfg: number;
     sampler: Sampler;
     scheduler: Scheduler;
-    final_cleanup?: boolean;
-    final_cleanup_strength?: number;
-    restoration_mode?: RestorationMode;
-    restoration_strength?: number;
+    final_cleanup: boolean;
+    final_cleanup_strength: number;
+    restoration_mode: RestorationMode;
+    restoration_strength: number;
     tonal_balance: boolean;
     prompt_style?: string;
     prompt_prefix?: string;
@@ -656,7 +664,7 @@ export interface GenerationDefaults {
     visual_relay_target_prefix?: string;
     loras: LoraSelection[];
   };
-  enhancement?: EnhancementSettings;
+  enhancement: EnhancementSettings;
   output: {
     subdir: string;
     format: OutputFormat;
@@ -683,10 +691,10 @@ export interface RecipeSettings {
     cfg: number;
     sampler: Sampler;
     scheduler: Scheduler;
-    final_cleanup?: boolean;
-    final_cleanup_strength?: number;
-    restoration_mode?: RestorationMode;
-    restoration_strength?: number;
+    final_cleanup: boolean;
+    final_cleanup_strength: number;
+    restoration_mode: RestorationMode;
+    restoration_strength: number;
     tonal_balance: boolean;
     prompt_style?: string;
     prompt_prefix?: string;
@@ -711,7 +719,7 @@ export interface RecipeDraft extends RecipeSettings {
 export interface Recipe
   extends Omit<RecipeDraft, "params" | "enhancement"> {
   id: string;
-  enhancement?: EnhancementSettings;
+  enhancement: EnhancementSettings;
   params: Omit<RecipeSettings["params"], "seed"> & {
     seed: number | string;
   };

@@ -17,11 +17,10 @@ export {
   type StepPolicy,
 } from "./capabilities";
 export {
-  DLSS5_BRIGHT_NATURAL_FORM,
+  dlss5PresetForm,
   dlss5FormValues,
   expectedOutputSize,
   INITIAL_GENERATION_FORM,
-  INITIAL_OPTIONAL_STAGES,
   generationFormFromEnhancement,
   refinePresetFields,
   modelPresetFields,

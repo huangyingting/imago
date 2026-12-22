@@ -41,6 +41,11 @@ import {
 import { compatibleModel, compatibleVisualRelayMode } from "./remix";
 import { localizeGenerationErrors } from "./errors";
 
+/** Whether ``id`` is longer than the service lets a model ID be. */
+function modelIdTooLong(id: string, limits: ComposerLimits | undefined): boolean {
+  return limits !== undefined && id.length > limits.max_model_id_length;
+}
+
 function parseInteger(
   value: string,
   field: GenerationField,
@@ -134,7 +139,7 @@ export function validateLoras(
     const name = entry.name.trim();
     if (
       !name ||
-      name.length > 255 ||
+      modelIdTooLong(name, limits) ||
       name.includes("\\") ||
       name.startsWith("/") ||
       name.split("/").length > 3 ||
@@ -218,7 +223,7 @@ function validateEnhancement(
   ): string | null => {
     const value = String(values[field]).trim();
     if (optional && !value) return null;
-    const compatible = compatibleModel(value);
+    const compatible = modelIdTooLong(value, limits) ? null : compatibleModel(value);
     if (compatible === null) {
       errors[field] = `${label} must be a model ID, not a path.`;
     }
@@ -657,7 +662,7 @@ export function validateGenerationForm(
   } else {
     const modelParts = model.split("/");
     if (
-      model.length > 255 ||
+      modelIdTooLong(model, limits) ||
       model === "." ||
       model === ".." ||
       model.includes("\\") ||
@@ -674,7 +679,7 @@ export function validateGenerationForm(
     if (backend && !backend.features.includes("decode_vae")) {
       errors.decodeVae = `${backend.display_name} does not support a separate decode VAE.`;
     } else if (
-      decodeVae.length > 255 ||
+      modelIdTooLong(decodeVae, limits) ||
       decodeVae === "." ||
       decodeVae === ".." ||
       decodeVae.includes("/") ||
@@ -1012,7 +1017,8 @@ export function validateGenerationForm(
   }
 
   const subdir = validateOutputSubdir(values.outputSubdir, errors, limits);
-  if (!OUTPUT_FORMATS.includes(values.outputFormat)) {
+  const outputFormat = OUTPUT_FORMATS.find((format) => format === values.outputFormat);
+  if (!outputFormat) {
     errors.outputFormat = "Choose PNG, JPEG, or WebP.";
   }
   const enhancement = validateEnhancement(values, errors, limits);
@@ -1094,7 +1100,7 @@ export function validateGenerationForm(
   const effectiveFormat: OutputFormat =
     editMode?.alpha_output && context.backend?.output_alpha
       ? "png"
-      : values.outputFormat;
+      : outputFormat!;
   const styleMode = referenceModeForTask(context.backend, "style_reference");
   if (styleReferenceEnabled && !styleMode) {
     errors.styleReference = "This model does not offer Style Reference.";

@@ -1,12 +1,12 @@
 import { RotateCcw } from "lucide-react";
 
 import {
-  DLSS5_BRIGHT_NATURAL_FORM,
+  dlss5PresetForm,
   type GenerationField,
   type GenerationFormValues,
 } from "../../../lib/generation";
 import { Select } from "../../../components/Select";
-import type { ComposerLimits, NumericRange } from "../../../types/api";
+import type { ComposerLimits, Dlss5Preset, NumericRange } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { StudioField as Field, studioControlDescription as description } from "./StudioField";
 import { StudioDisclosure } from "./StudioDisclosure";
@@ -19,6 +19,8 @@ interface Props {
   text: ComposerTranslate;
   /** The service's bounds; the controls leave them open until it answers. */
   limits: ComposerLimits | undefined;
+  /** The service's recommended DLSS 5 settings, once its options load. */
+  brightNatural: Dlss5Preset | undefined;
 }
 
 const ADVANCED_FIELDS = [
@@ -26,14 +28,22 @@ const ADVANCED_FIELDS = [
   "dlss5Skin", "dlss5AutoMask", "dlss5Seed",
 ] as const;
 
-export function FinishingControls({ values, onChange, onBlur, errorFor, text: c, limits }: Props) {
+export function FinishingControls({
+  values, onChange, onBlur, errorFor, text: c, limits, brightNatural,
+}: Props) {
   const dlss5 = limits?.enhancement.dlss5;
   const advancedError = ADVANCED_FIELDS.some((field) => errorFor(field));
   const dlssError = errorFor("dlss5Enabled") ?? errorFor("dlss5Intensity") ??
     errorFor("dlss5Position") ?? ADVANCED_FIELDS.map(errorFor).find(Boolean);
-  const recommended = values.dlss5Style === "0" && values.dlss5Intensity === "0.5" &&
-    values.dlss5Tone === "1.5" && values.dlss5Structure === "1" &&
-    values.dlss5Skin === "-1" && values.dlss5AutoMask && values.dlss5Seed === "0";
+  const brightNaturalForm = brightNatural && dlss5PresetForm(brightNatural);
+  const recommended = brightNaturalForm !== undefined &&
+    Object.entries(brightNaturalForm).every(
+      ([field, value]) => values[field as keyof typeof brightNaturalForm] === value,
+    );
+  const seedHint = brightNatural && dlss5 && c(
+    "Use {seed} for bright natural, any integer up to {max}, or generation to follow the image seed. Each batch image increments it.",
+    { seed: String(brightNatural.seed), max: String(dlss5.seed.max) },
+  );
 
   const toggle = (
     id: string,
@@ -190,8 +200,8 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c,
                 id="dlss5-bright-natural"
                 type="button"
                 className="finishing-card__reset"
-                disabled={recommended}
-                onClick={() => onChange({ ...DLSS5_BRIGHT_NATURAL_FORM })}
+                disabled={recommended || brightNaturalForm === undefined}
+                onClick={() => brightNaturalForm && onChange({ ...brightNaturalForm })}
                 aria-label={c("Reset to bright natural")}
               >
                 <RotateCcw size={13} aria-hidden="true" />
@@ -288,15 +298,14 @@ export function FinishingControls({ values, onChange, onBlur, errorFor, text: c,
               </Field>
               <Field
                 id="dlss5-seed" label={c("Seed")} inline error={errorFor("dlss5Seed")}
-                hint={c("Use 0 for bright natural, any integer up to 4294967295, or generation to follow the image seed. Each batch image increments it.")}
+                hint={seedHint}
               >
                 <input
                   id="dlss5-seed" type="text" value={values.dlss5Seed}
                   onChange={(event) => onChange({ dlss5Seed: event.target.value })}
                   onBlur={() => onBlur("dlss5Seed")}
                   aria-invalid={Boolean(errorFor("dlss5Seed"))}
-                  aria-describedby={description("dlss5-seed", errorFor("dlss5Seed"),
-                    c("Use 0 for bright natural, any integer up to 4294967295, or generation to follow the image seed. Each batch image increments it."))}
+                  aria-describedby={description("dlss5-seed", errorFor("dlss5Seed"), seedHint)}
                 />
               </Field>
             </StudioDisclosure>

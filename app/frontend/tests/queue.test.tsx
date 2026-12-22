@@ -1,4 +1,3 @@
-import { INITIAL_OPTIONAL_STAGES } from "../src/lib/generation";
 import { renderToString } from "react-dom/server";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -7,7 +6,7 @@ import { IdleLane, SourceLane } from "../src/components/SourceLane";
 import { QueuePanel } from "../src/components/QueuePanel";
 import { api } from "../src/lib/api";
 import type { Job, ServiceStatus } from "../src/types/api";
-import { KREA2_MODEL, backendFor } from "./backendFixtures";
+import { DEFAULT_ENHANCEMENT, KREA2_MODEL, backendFor } from "./backendFixtures";
 import { render } from "./harness";
 
 function status(overrides: Partial<ServiceStatus> = {}): ServiceStatus {
@@ -296,7 +295,7 @@ describe("QueuePanel", () => {
         factor: 0.4, mode: "normal",
       },
       model_upscale: { enabled: true, model: "nomos.pth", resolution: 3072 },
-      dlss5: { ...INITIAL_OPTIONAL_STAGES.dlss5, enabled: true, intensity: 1, position },
+      dlss5: { ...DEFAULT_ENHANCEMENT.dlss5, enabled: true, intensity: 1, position },
     };
     const harness = render(
       <QueuePanel

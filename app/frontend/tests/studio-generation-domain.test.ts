@@ -12,7 +12,7 @@ import {
 } from "../src/lib/generation";
 import {
   COMPOSER_LIMITS,
-  DEFAULT_ENHANCEMENT_FORM,
+  DEFAULT_FORM,
   KREA2_MODEL,
   QWEN_MODEL,
   backendFor,
@@ -20,8 +20,7 @@ import {
 import type { ModelBackend } from "../src/types/api";
 
 const FORM: GenerationFormValues = {
-  ...INITIAL_GENERATION_FORM,
-  ...DEFAULT_ENHANCEMENT_FORM,
+  ...DEFAULT_FORM,
   prompt: "  portrait in rain  ",
   negativePrompt: " text ",
   width: "1376",
@@ -173,8 +172,9 @@ describe("planPromptQueue", () => {
     const plan = planPromptQueue(
       {
         ...queueForm, model: KREA2_MODEL, decodeVae: "", prompt: "first scene\n\nsecond scene",
-        // Hydration selects the server's default structure mode.
+        // Hydration selects the server's default structure mode and strength.
         structureControlMode: "fast",
+        structureControlStrength: "1",
       },
       true,
       "en-US",

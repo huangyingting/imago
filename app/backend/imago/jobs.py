@@ -23,7 +23,7 @@ import torch
 from safetensors import SafetensorError
 
 from .lru import LruCache
-from . import loaders, restoration, visual_relay
+from . import dlss5, loaders, restoration, visual_relay
 from .backends.base import BACKEND_TOGGLES
 from .identity_references import InvalidIdentityReference
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
@@ -37,11 +37,17 @@ from .profiles import (
     get_enhancement_preset,
     resolve_enhancement_preset,
 )
-from .limits import MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
+from .limits import (
+    MAX_MODEL_ID_LENGTH,
+    MAX_PROMPT_LENGTH,
+    MAX_SAMPLING_STEPS,
+    MAX_SEED,
+)
 from .resolution import expected_output_dimensions
 from .seedvr2 import SeedVR2Config
 from .state import resolve_sqlite_state
 from .validation import (
+    MAX_SEEDVR2_SEED,
     validate_enhancement_models,
     validate_reference_models,
     validate_settings,
@@ -186,7 +192,7 @@ def _model_id(
     parts = model.split("/")
     limit = max_parts if max_parts is not None else (3 if allow_subdirectories else 2)
     if (
-        len(model) > 255
+        len(model) > MAX_MODEL_ID_LENGTH
         or model in {".", ".."}
         or "\\" in model
         or Path(model).is_absolute()
@@ -638,13 +644,13 @@ def _optional_model_id(value: object, name: str) -> str | None:
 def _tiled_redraw_seed(value: object, name: str) -> int:
     if isinstance(value, str) and value.strip().casefold() == "random":
         return secrets.randbits(64)
-    return _seed(value, name, (1 << 64) - 1)
+    return _seed(value, name, MAX_SEED)
 
 
 def _dlss5_seed(value: object, name: str) -> int | str:
     if value == "generation":
         return "generation"
-    return _seed(value, name, 2**32 - 1)
+    return _seed(value, name, dlss5.MAX_SEED)
 
 
 # Request parser for every editable field of each enhancement stage, keyed by
@@ -680,7 +686,7 @@ _ENHANCEMENT_STAGE_PARSERS: dict[str, dict[str, Callable[[object, str], Any]]] =
         "resolution": _integer,
         "max_resolution": _integer,
         "color_correction": _text,
-        "seed": lambda value, name: _seed(value, name, (1 << 32) - 1),
+        "seed": lambda value, name: _seed(value, name, MAX_SEEDVR2_SEED),
         "degrid": _boolean,
     },
     "blend": {
@@ -1119,7 +1125,7 @@ class JobParameters:
                 normalized["seed"] = secrets.randbits(64)
             else:
                 seed = _integer(raw_seed, "seed")
-                if not 0 <= seed <= (1 << 64) - 1:
+                if not 0 <= seed <= MAX_SEED:
                     raise InvalidJobRequest(
                         "params.seed must be an unsigned 64-bit integer "
                         "or 'random'"

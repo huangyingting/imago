@@ -15,6 +15,7 @@ import type {
 import {
   COMPOSER_LIMITS,
   DEFAULT_ENHANCEMENT,
+  DEFAULT_FINISHING_PARAMS,
   KREA2_MODEL,
   backendFor,
   backendLike,
@@ -73,6 +74,7 @@ const DEFAULTS: GenerationDefaults = {
   prompt: "",
   params: {
     seed: 1,
+    ...DEFAULT_FINISHING_PARAMS,
     width: 2048,
     height: 2048,
     steps: 8,
@@ -735,6 +737,7 @@ describe("studio shell", () => {
       description: "",
       workflow,
       params: { ...DEFAULTS.params, visual_relay_mode: "off" },
+      enhancement: DEFAULT_ENHANCEMENT,
       output: { subdir: DEFAULTS.output.subdir, format: DEFAULTS.output.format },
       created_at: "2026-09-01T00:00:00Z",
       updated_at: "2026-09-01T00:00:00Z",
