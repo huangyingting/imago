@@ -255,11 +255,12 @@ function CreateViewComponent({
           ? "reference"
           : "generated"),
   );
-  const lastVisualRelayModeRef = useRef<Exclude<VisualRelayMode, "off">>(
+  // The relay mode last used, preferred when relay turns back on ("" until one is).
+  const lastVisualRelayModeRef = useRef<VisualRelayMode>(
     initialDraft?.visualGuidance?.lastRelayMode ??
-      (initialOverrides.visualRelayMode === "fidelity"
-        ? "fidelity"
-        : "fast"),
+      (initialOverrides.visualRelayMode && initialOverrides.visualRelayMode !== "off"
+        ? initialOverrides.visualRelayMode
+        : ""),
   );
   const [structureUploadBusy, setStructureUploadBusy] = useState(false);
   const [structureUploadError, setStructureUploadError] =

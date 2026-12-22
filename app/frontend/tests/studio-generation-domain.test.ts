@@ -190,6 +190,7 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
     family: "qwen_image",
     variant: "2.1",
     display_name: "Qwen Image 2.1",
+    visual_relay_modes: [],
     tasks: ["text_to_image", "edit", "refine"],
     features: [], workflows: ["standard"],
     capabilities: ["denoise.qwen-image"],

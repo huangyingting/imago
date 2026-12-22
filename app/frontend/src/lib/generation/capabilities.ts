@@ -155,11 +155,6 @@ export const OUTPUT_FORMATS: readonly OutputFormat[] = [
   "jpg",
   "webp",
 ];
-export const VISUAL_RELAY_MODES: readonly VisualRelayMode[] = [
-  "off",
-  "fast",
-  "fidelity",
-];
 export const RESTORATION_MODES: readonly RestorationMode[] = [
   "off",
   "smart-sharpen",

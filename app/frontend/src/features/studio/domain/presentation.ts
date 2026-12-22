@@ -1,5 +1,5 @@
 import type { Locale, Translate } from "../../../i18n";
-import { VISUAL_RELAY_MODES, type GenerationFormValues } from "../../../lib/generation";
+import type { GenerationFormValues } from "../../../lib/generation";
 import type { ComposerChoiceOption, ComposerOptions, SizePresetOption, VisualRelayMode } from "../../../types/api";
 import { composerText } from "../text";
 
@@ -12,40 +12,21 @@ export function isActiveVisualRelayMode(
   return mode.id !== "off";
 }
 
-function fallbackVisualRelayLabel(mode: VisualRelayMode): string {
-  switch (mode) {
-    case "off": return "Off";
-    case "fast": return "Fast";
-    case "fidelity": return "Fidelity";
-  }
-}
-
-function visualRelayDescription(locale: Locale, mode: VisualRelayMode): string {
-  switch (mode) {
-    case "off": return composerText(locale, "Generate the requested image directly.");
-    case "fast": return composerText(locale, "Faster. Preserves composition with a reference image and depth guidance.");
-    case "fidelity": return composerText(locale, "Slower. Adds identity guidance to preserve the subject more closely.");
-  }
-}
-
+/** The relay modes the server publishes, ``off`` first, with their text
+translated; without options only ``off`` is offered. */
 export function composeVisualRelayModes(
   locale: Locale,
   options: ComposerChoiceOption<VisualRelayMode>[] | undefined,
 ): ComposerChoiceOption<VisualRelayMode>[] {
-  const provided = new Map(
-    (options ?? [])
-      .filter((option) => VISUAL_RELAY_MODES.includes(option.id))
-      .map((option) => [option.id, option] as const),
-  );
-  return VISUAL_RELAY_MODES
-    .filter((mode) => mode === "off" || provided.get(mode)?.available !== false)
-    .map((mode) => ({
-      id: mode,
-      label: composerText(locale, provided.get(mode)?.label.trim() || fallbackVisualRelayLabel(mode)),
-      native_label: provided.get(mode)?.native_label,
-      description: visualRelayDescription(locale, mode),
-      available: provided.get(mode)?.available,
-      compatible_models: provided.get(mode)?.compatible_models,
+  const provided = options?.length
+    ? options
+    : [{ id: "off", label: "Off", description: "Generate the requested image directly.", available: true }];
+  return provided
+    .filter((option) => option.id === "off" || option.available !== false)
+    .map((option) => ({
+      ...option,
+      label: composerText(locale, option.label.trim() || option.id),
+      description: composerText(locale, option.description ?? ""),
     }));
 }
 

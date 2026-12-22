@@ -294,6 +294,10 @@
     ],
     "variant": "",
     "version": "1",
+    "visual_relay_modes": [
+      "fast",
+      "fidelity"
+    ],
     "workflows": [
       "standard",
       "fast",
@@ -544,6 +548,7 @@
     ],
     "variant": "sft",
     "version": "1",
+    "visual_relay_modes": [],
     "workflows": [
       "standard",
       "fast"
@@ -793,6 +798,7 @@
     ],
     "variant": "sft",
     "version": "1",
+    "visual_relay_modes": [],
     "workflows": [
       "standard",
       "fast"
@@ -898,6 +904,7 @@
     ],
     "variant": "dmd",
     "version": "1",
+    "visual_relay_modes": [],
     "workflows": [
       "standard"
     ]
@@ -1064,6 +1071,7 @@
     ],
     "variant": "base",
     "version": "1",
+    "visual_relay_modes": [],
     "workflows": [
       "standard"
     ]
@@ -1171,6 +1179,7 @@
     ],
     "variant": "turbo",
     "version": "1",
+    "visual_relay_modes": [],
     "workflows": [
       "standard"
     ]

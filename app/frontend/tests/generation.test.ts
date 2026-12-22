@@ -1280,13 +1280,11 @@ describe("validateGenerationForm", () => {
     const result = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "test",
-      visualRelayMode: "turbo" as never,
-    });
+      visualRelayMode: "turbo",
+    }, "en-US", { backend: backendFor(KREA2_MODEL) });
 
     expect(result.payload).toBeNull();
-    expect(result.errors.visualRelayMode).toMatch(
-      /off, fast, or fidelity/i,
-    );
+    expect(result.errors.visualRelayMode).toBe("Choose a Visual Relay mode.");
   });
 });
 

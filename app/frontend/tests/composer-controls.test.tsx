@@ -113,13 +113,13 @@ const OPTIONS: ComposerOptions = {
     {
       id: "fast",
       label: "Fast",
-      description: "Faster, using grounded reference + Depth.",
+      description: "Faster. Preserves composition with a reference image and depth guidance.",
       compatible_models: ["krea2-flux.safetensors"],
     },
     {
       id: "fidelity",
       label: "Fidelity",
-      description: "Slower, adding Identity + 1024 clean-latent.",
+      description: "Slower. Adds identity guidance to preserve the subject more closely.",
       compatible_models: ["krea2-flux.safetensors"],
     },
   ],
@@ -463,6 +463,7 @@ describe("Composer model selection", () => {
   const mossBackend: ModelBackend = {
     id: "moss_image", family: "moss_image", variant: "sft",
     display_name: "MOSS-Image SFT", tasks: ["text_to_image"], features: [], workflows: ["standard"],
+    visual_relay_modes: [],
     capabilities: ["conditioning.text", "denoise.moss-image"],
     guidance_modes: ["none", "cfg"], backend_params: ["model", "steps", "cfg"],
     samplers: ["euler"], schedulers: ["moss"],
@@ -2860,7 +2861,7 @@ describe("Configuration sections", () => {
             variant: "turbo",
             display_name: "Alt Refiner",
             tasks: ["text_to_image", "refine"],
-            features: [], workflows: ["standard"],
+            features: [], workflows: ["standard"], visual_relay_modes: [],
             capabilities: [
               "conditioning.text",
               "denoise.alt",

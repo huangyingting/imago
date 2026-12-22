@@ -24,9 +24,9 @@ export interface UseGuidanceWorkflowsInputs {
   /** Set by applyRecipe for visual-guidance recipes; consumed after render. */
   guidanceAfterRenderRef: RefObject<boolean>;
   hasUnsavedRecipeChanges: boolean;
-  generatedVisualRelayModes: ComposerChoiceOption<"fast" | "fidelity">[];
+  generatedVisualRelayModes: ComposerChoiceOption<VisualRelayMode>[];
   lastVisualGuidanceSourceRef: RefObject<ActiveVisualGuidanceSource>;
-  lastVisualRelayModeRef: RefObject<"fast" | "fidelity">;
+  lastVisualRelayModeRef: RefObject<VisualRelayMode>;
   latestValuesRef: RefObject<GenerationFormValues>;
   options: ComposerOptions | null;
   preferredVisualRelayMode: () => Exclude<VisualRelayMode, "off"> | null;
@@ -292,7 +292,7 @@ export function useGuidanceWorkflows({
       }
       lastVisualGuidanceSourceRef.current = "generated";
       setVisualGuidanceSource("generated");
-      const modeId = preferredVisualRelayMode() ?? activeRelayModes[0]?.id ?? "fast";
+      const modeId = preferredVisualRelayMode() ?? activeRelayModes[0]?.id ?? "off";
       lastVisualRelayModeRef.current = modeId;
       dispatchForm({
         type: "patch-fields",
