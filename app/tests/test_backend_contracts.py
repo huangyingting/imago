@@ -16,7 +16,7 @@ from imago.backends.base import (
     RedrawRequest,
 )
 from imago.backends.ideogram46 import Ideogram46Runtime
-from imago.backends.krea2 import Krea2Runtime
+from imago.backends.krea2_pipeline import Krea2Pipeline
 from imago.backends.moss_image import MossRuntime
 from imago.backends.qwen_image import QwenImageRuntime
 from imago.backends.registry import get_backend, registered_backends
@@ -80,7 +80,7 @@ def test_optional_backend_hooks_follow_the_descriptor(backend_id: str):
 
 @pytest.mark.parametrize(
     "runtime_cls",
-    [Ideogram46Runtime, Krea2Runtime, MossRuntime, QwenImageRuntime, ZImageRuntime],
+    [Ideogram46Runtime, Krea2Pipeline, MossRuntime, QwenImageRuntime, ZImageRuntime],
 )
 def test_model_runtimes_expose_uniform_protocol_methods(runtime_cls):
     for method_name in ("encode_prompt", "release"):
@@ -234,7 +234,7 @@ def test_krea2_runtime_release_clears_all_caches():
     import torch
     from imago.backends.krea2_pipeline import Krea2Models
 
-    rt = Krea2Runtime(Krea2Models(device="cpu", dtype=torch.float32))
+    rt = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     rt._cache("schedules").put(("k",), torch.zeros(1))
     rt._cache("edit_sources").put(("e",), (torch.zeros(1),))
     rt._cache("prompts").put("p", (1, torch.zeros(1)))
@@ -348,7 +348,7 @@ def test_backend_method_signatures_match_protocol(backend_id: str, protocol):
 
 @pytest.mark.parametrize(
     "runtime_cls",
-    [Ideogram46Runtime, Krea2Runtime, MossRuntime, QwenImageRuntime, ZImageRuntime],
+    [Ideogram46Runtime, Krea2Pipeline, MossRuntime, QwenImageRuntime, ZImageRuntime],
 )
 def test_runtime_method_signatures_match_protocol(runtime_cls):
     # Every runtime renders and redraws through the same contracts.
