@@ -204,6 +204,17 @@ def test_mrope_preserves_float32_inv_freq_across_bf16_cast():
     assert sin.dtype == torch.float32
 
 
+def _unfused_state(model) -> dict[str, torch.Tensor]:
+    """The model's state with each fused MLP gate/up projection split back
+    into the checkpoint's ``w1`` (gate) and ``w3`` (up) weights."""
+    state = dict(model.state_dict())
+    for key in [key for key in state if key.endswith("feed_forward._gate_up.weight")]:
+        base = key[: -len("_gate_up.weight")]
+        w1, w3 = state.pop(key).chunk(2, dim=0)
+        state[f"{base}w1.weight"], state[f"{base}w3.weight"] = w1, w3
+    return state
+
+
 def test_diffusers_key_fusion_and_sharded_and_single_file_loading(tmp_path: Path):
     cfg = _tiny_config()
     model = Ideogram46Transformer(cfg).eval()
@@ -258,8 +269,9 @@ def test_diffusers_key_fusion_and_sharded_and_single_file_loading(tmp_path: Path
 
     loaded_sharded = load_ideogram46_transformer(repo_dir, device="cpu", dtype=torch.float32)
     assert loaded_sharded.config == cfg
+    loaded_state = _unfused_state(loaded_sharded)
     for k in fused_sd:
-        assert torch.equal(loaded_sharded.state_dict()[k], fused_sd[k])
+        assert torch.equal(loaded_state[k], fused_sd[k])
 
     # Also test single-file BF16 loading
     single_file = tmp_path / "ideogram_4.6_bf16.safetensors"
@@ -331,9 +343,10 @@ def test_prequantized_int8_convrot_checkpoint_loading(tmp_path: Path):
     )
     assert loaded.config.emb_dim == cfg.emb_dim
     assert loaded._checkpoint_int8_attention is True
+    loaded_state = _unfused_state(loaded)
     for base in quantized_bases:
         assert torch.allclose(
-            loaded.state_dict()[f"{base}.weight"], ref_sd[f"{base}.weight"], atol=0.05, rtol=0.05,
+            loaded_state[f"{base}.weight"], ref_sd[f"{base}.weight"], atol=0.05, rtol=0.05,
         )
 
     llm_txt = torch.randn(1, 4, cfg.llm_features_dim)
@@ -1560,3 +1573,17 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
 
 
 
+
+
+def test_fused_mlp_matches_the_separate_projections():
+    from imago.models.ideogram46 import Ideogram46MLP
+
+    torch.manual_seed(0)
+    mlp = Ideogram46MLP(32, 64)
+    x = torch.randn(2, 5, 32)
+    expected = mlp(x)
+
+    assert mlp.fuse_projections() is True
+    assert not hasattr(mlp, "w1") and not hasattr(mlp, "w3")
+    torch.testing.assert_close(mlp(x), expected)
+    assert mlp.fuse_projections() is True  # idempotent

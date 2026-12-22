@@ -17,9 +17,8 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from ..int8 import (
-    ConvRotInt8Linear,
     device_supports_int8_attention,
-    fuse_convrot_int8_linears,
+    fuse_parallel_linears,
     int8_attention,
 )
 
@@ -68,31 +67,6 @@ def attention(
     else:
         out = F.scaled_dot_product_attention(q, k, v)
     return out.transpose(1, 2).flatten(2)
-
-
-def _fuse_plain_linears(layers: tuple[nn.Linear, ...]) -> nn.Linear | None:
-    first = layers[0]
-    if any(
-        type(layer) is not nn.Linear
-        or layer.bias is not None
-        or layer.in_features != first.in_features
-        or layer.weight.dtype != first.weight.dtype
-        or layer.weight.device != first.weight.device
-        or hasattr(layer, "_moss_adapters")
-        or bool(layer._forward_hooks)
-        for layer in layers
-    ):
-        return None
-    fused_weight = torch.cat([layer.weight.detach() for layer in layers], dim=0).contiguous()
-    fused = nn.Linear(
-        first.in_features,
-        fused_weight.shape[0],
-        bias=False,
-        device=first.weight.device,
-        dtype=first.weight.dtype,
-    )
-    fused.weight = nn.Parameter(fused_weight, requires_grad=False)
-    return fused
 
 
 class TextBlock(nn.Module):
@@ -150,11 +124,7 @@ class Block(nn.Module):
         layers = (self.proj["q"], self.proj["k"], self.proj["v"])
         if any(hasattr(layer, "_moss_adapters") or bool(layer._forward_hooks) for layer in layers):
             return False
-        fused: nn.Module | None = None
-        if all(isinstance(layer, ConvRotInt8Linear) for layer in layers):
-            fused = fuse_convrot_int8_linears(layers)  # type: ignore[arg-type]
-        elif all(type(layer) is nn.Linear for layer in layers):
-            fused = _fuse_plain_linears(layers)  # type: ignore[arg-type]
+        fused = fuse_parallel_linears(layers)
         if fused is None:
             return False
         self._qkv_fused = fused

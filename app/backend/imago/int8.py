@@ -671,6 +671,45 @@ def fuse_convrot_int8_linears(
     )
 
 
+def fuse_parallel_linears(linears: Sequence[nn.Module]) -> nn.Module | None:
+    """One layer computing parallel projections that share an input, so they
+    run as a single GEMM: ConvRot INT8 layers or compute-dtype ``nn.Linear``.
+    ``None`` when they cannot fuse (mixed kinds, adapters, hooks, shapes)."""
+    if len(linears) < 2:
+        return None
+    if all(isinstance(layer, ConvRotInt8Linear) for layer in linears):
+        return fuse_convrot_int8_linears(linears)  # type: ignore[arg-type]
+    first = linears[0]
+    if any(
+        type(layer) is not nn.Linear
+        or get_low_rank_adapters(layer) is not None
+        or hasattr(layer, "_moss_adapters")
+        or bool(layer._forward_hooks)
+        or layer.in_features != first.in_features
+        or layer.weight.device != first.weight.device
+        or layer.weight.dtype != first.weight.dtype
+        for layer in linears
+    ):
+        return None
+    has_bias = any(layer.bias is not None for layer in linears)
+    fused = nn.Linear(
+        first.in_features,
+        sum(layer.out_features for layer in linears),
+        bias=has_bias,
+        device=first.weight.device,
+        dtype=first.weight.dtype,
+    )
+    with torch.no_grad():
+        fused.weight.copy_(torch.cat([layer.weight for layer in linears], dim=0))
+        if fused.bias is not None:
+            fused.bias.copy_(torch.cat([
+                layer.bias if layer.bias is not None
+                else torch.zeros(layer.out_features, device=first.weight.device, dtype=first.weight.dtype)
+                for layer in linears
+            ]))
+    return fused.requires_grad_(False)
+
+
 def convert_int8_linears(
     model: nn.Module,
     specs: Mapping[str, ConvRotSpec],

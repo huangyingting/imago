@@ -17,6 +17,7 @@ from torch import Tensor, nn
 from ... import accel, loaders, performance
 from ...bundles import resolve_bundle
 from ...loaders import normalize_model_root
+from ...models.flux2_vae import FLUX2_VAE_LOADER, load_flux2_vae
 from ...models.vae import decode_tiled, decode_within_memory, diffusers_tiling_suspended
 from ...sampling import seeded_noise
 from ...memory_admission import GIB, batch_activation_bytes, weights_reservation
@@ -363,63 +364,6 @@ def apply_adapter(
     return len(prepared)
 
 
-def load_flux2_vae(path: Path, device: str) -> Any:
-    """Load a single-file FLUX.2 32-channel VAE ``.safetensors`` checkpoint.
-
-    Supports both LDM full checkpoints (512-ch decoder) and OpenMOSS
-    diffusers single-file slim checkpoints (384-ch ``decoder_block_out_channels``).
-    """
-    from diffusers import AutoencoderKLFlux2
-    from diffusers.loaders.single_file_utils import convert_ldm_vae_checkpoint
-    from safetensors.torch import load_file
-
-    raw = load_file(str(path))
-    is_diffusers = any(key.startswith("decoder.up_blocks.") for key in raw)
-    conv_in = raw.get("decoder.conv_in.weight")
-    decoder_ch = int(conv_in.shape[0]) if conv_in is not None else 512
-    decoder_block_out_channels = (
-        (96, 192, 384, 384) if decoder_ch == 384 else None
-    )
-    vae_kwargs: dict[str, Any] = dict(
-        in_channels=3,
-        out_channels=3,
-        down_block_types=("DownEncoderBlock2D",) * 4,
-        up_block_types=("UpDecoderBlock2D",) * 4,
-        block_out_channels=(128, 256, 512, 512),
-        layers_per_block=2,
-        act_fn="silu",
-        latent_channels=32,
-        norm_num_groups=32,
-        sample_size=1024,
-        use_quant_conv=True,
-        use_post_quant_conv=True,
-        mid_block_add_attention=True,
-        batch_norm_eps=1e-4,
-        batch_norm_momentum=0.1,
-        patch_size=(2, 2),
-    )
-    if decoder_block_out_channels is not None:
-        vae_kwargs["decoder_block_out_channels"] = decoder_block_out_channels
-    vae = AutoencoderKLFlux2(**vae_kwargs)
-    if is_diffusers:
-        converted = dict(raw)
-    else:
-        converted = convert_ldm_vae_checkpoint(raw, vae.config)
-        for key, tensor in raw.items():
-            if key.startswith("bn."):
-                converted[key] = tensor
-            elif key.startswith("encoder.quant_conv."):
-                converted[key.removeprefix("encoder.")] = tensor
-            elif key.startswith("decoder.post_quant_conv."):
-                converted[key.removeprefix("decoder.")] = tensor
-        target_sd = vae.state_dict()
-        for key in list(converted):
-            if key in target_sd and converted[key].ndim == 4 and target_sd[key].ndim == 2:
-                converted[key] = converted[key].squeeze(-1).squeeze(-1)
-    vae.load_state_dict(converted, strict=True)
-    return vae.to(device=device, dtype=torch.float32).eval().requires_grad_(False)
-
-
 def _load_int8_qwen35_text_encoder(
     weights_path: Path,
     config_dir: Path,
@@ -485,7 +429,7 @@ class MossRuntime(ComponentRuntime):
                 owner, "text_encoder", (models.text_encoder, models.tokenizer), (dtype,), models.device,
                 immutable=True, loader=LOADER,
             ),
-            "vae": Component(owner, "vae", (models.vae,), (), models.device, immutable=True, loader=LOADER),
+            "vae": Component(owner, "vae", (models.vae,), (), models.device, immutable=True, loader=FLUX2_VAE_LOADER),
         }
         self._prompt_cache: OrderedDict[str, Tensor] = OrderedDict()
 
@@ -729,15 +673,7 @@ class MossRuntime(ComponentRuntime):
         return self.component("vae", self._load_vae)
 
     def _load_vae(self) -> Any:
-        with performance.PERFORMANCE.measure("model_load", "moss_image:vae", model=self.models.vae.name):
-            vae = load_flux2_vae(self.models.vae, self.models.device)
-            vae.enable_tiling()
-            if torch.device(self.models.device).type == "cuda":
-                accel.tune_backends()
-                vae = accel.channels_last(vae)
-                if hasattr(vae, "decoder"):
-                    vae.decoder = accel.compile_module(vae.decoder)
-        return vae
+        return load_flux2_vae(self.models.vae, self.models.device)
 
     @torch.inference_mode()
     def encode_image(self, image: Tensor) -> Tensor:

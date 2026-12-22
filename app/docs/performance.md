@@ -52,6 +52,13 @@ baselines.
   Qwen-Image-2.1 blocks improves steady-state 15-step `1024 × 1024` sampling
   from `5.67 s` (`2.65 it/s`) to **`4.81 s` (`3.14 it/s`, 1.18× speedup)** with
   `<1%` relative latent delta.
+- **Compile VAE decoders.** The FLUX.2 VAE that MOSS and Ideogram share is
+  loaded once by `models/flux2_vae.load_flux2_vae` (channels-last, compiled
+  decoder) under one loader identity, so both use one resident copy. On H100 at
+  `1024²` Ideogram's decode drops `0.187 → 0.095 s`. The Qwen-Image-2.1 VAE
+  decoder compiles too: `127 → 76 ms` at `1024²` and `520 → 373 ms` at `2048²`
+  (`57 dB` vs eager, `63–64 dB` end to end), with peak memory `54.3 → 48.6 GiB`
+  at `2048²`. Channels-last is slower for that VAE (see section 6).
 - **Avoid Python forward hooks inside compiled blocks:** TorchDynamo can
   silently drop `nn.Module.register_forward_hook` when adjacent blocks differ
   in hook presence (e.g., partial-layer MOSS LoRAs that skip block 22). Wrap
@@ -63,9 +70,13 @@ baselines.
 ## 3. Quantization & projection fusion (`int8.py`, `native_fp8.py`, `dit.py`)
 
 ### 3.1 Quantize first, fuse second
-- In `optimize_for_inference(int8_turbo=True)` (Krea 2 `SingleStreamDiT` and
-  `MOSSImageTransformer`), **always run `quantize_blocks_to_int8_convrot`
-  before `fuse_projections()`**.
+- In `optimize_for_inference(int8_turbo=True)` (Krea 2 `SingleStreamDiT`,
+  `MOSSImageTransformer` and Ideogram 4.6), **always run
+  `quantize_blocks_to_int8_convrot` before `fuse_projections()`**. Every model
+  fuses through `int8.fuse_parallel_linears`, which joins ConvRot INT8 or
+  compute-dtype projections that share an input. Ideogram's gate (`w1`) and up
+  (`w3`) projections run as one GEMM with the SwiGLU INT8 epilogue on `w2`
+  (`1024²`, 12 steps on H100: sampling `2.31 → 2.29 s`, peak `35.8 → 34.3 GiB`).
 - Fusing first converts `q, k, v` or `gate, up` into a larger `nn.Linear` and
   previously missed re-fusing attention QKV after dynamic INT8 conversion.
   Quantizing first guarantees both `attn._fused_qkvg` / `_qkv_fused` and
@@ -241,6 +252,7 @@ baselines.
 | **MOSS `input_act="situ"` + `F.rms_norm` inside compiled blocks** | A100 end-to-end MOSS 25-step: `9.43 s → 9.49 s` (`+0.65%`, noise) and `PSNR 24.38 dB` | Under `torch.compile`, Inductor already compiles manual `RMSNorm + modulation` to the exact same latency (`0.171 ms` vs `0.172 ms`), and `input_act="situ"` adds divergence without measurable end-to-end speedup. |
 | **Double-compiling `QwenImage21TransformerBlock.forward_cached`** | Redundant nested Dynamo wrappers | `backends/qwen_image.py` compiles `_forward_cached_impl`; do not also wrap `block.forward_cached` inside `optimize_for_inference()`. Removing the duplicate preserves `68.89 dB` parity (`SSIM 0.99997`) on both Turbo INT8 and Standard BF16. |
 | **`torch.compile` of SeedVR2 VAE `ResnetBlock3D`s** | `7.56 s → 9.21 s` (**22% slower**), `148 s` cold compile | Inductor's conv3d + GroupNorm graphs lose to cuDNN eager kernels. |
+| **Channels-last Qwen-Image-2.1 VAE** | Decode `127.8 → 151.5 ms`, encode `35.0 → 39.1 ms` at `1024²` on H100 | Its causal 2D convolutions take a singleton time axis; NHWC adds layout conversions. The compiled decoder alone is the win. |
 | **`channels_last_3d` SeedVR2 VAE** | `7.90 s → 10.84 s` (**37% slower**) | cuDNN's 3D convolutions are faster in the default NCDHW layout here. |
 | **2112 px SeedVR2 VAE tiles** (2×2 grid) | `8.73 s`, slower than 1088 px tiles; `45 dB` PSNR vs baseline | Larger tiles are slower per pixel and visibly change the output. |
 | **Raising SeedVR2 VAE `conv_max_mem` to 16 GiB** | `7.90 s → 7.86 s` (noise) | Convolutions are not split at the default 4 GiB budget for 1088² tiles. |
