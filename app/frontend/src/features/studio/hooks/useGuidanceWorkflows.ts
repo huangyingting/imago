@@ -243,13 +243,11 @@ export function useGuidanceWorkflows({
     }
 
     const clearConflicting = latestValuesRef.current.tiledRedrawEnabled ||
-      latestValuesRef.current.anatomyReview ||
       Number(latestValuesRef.current.negativeGuidanceStrength) > 0;
     const conflictPatch: Partial<GenerationFormValues> = clearConflicting
       ? {
           tiledRedrawEnabled: false,
           colorMatchEnabled: false,
-          anatomyReview: false,
           negativeGuidanceStrength: "0",
           ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
             ...latestValuesRef.current,

@@ -48,7 +48,6 @@ function job(overrides: Partial<Job> = {}): Job {
         cfg: 1,
         sampler: "euler",
         scheduler: "simple",
-        anatomy_review: false,
         tonal_balance: false,
         visual_relay_mode: "off",
         loras: [],
@@ -758,7 +757,6 @@ describe("QueuePanel", () => {
       values: expect.objectContaining({
         prompt: "a quiet street at dawn",
         steps: "12",
-        anatomyReview: false,
       }),
     }));
     harness.unmount();

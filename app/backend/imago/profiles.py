@@ -14,7 +14,7 @@ from .visual_relay import (
     DEFAULT_TARGET_PREFIX,
 )
 
-CONFIG_SCHEMA = 4
+CONFIG_SCHEMA = 5
 DEFAULT_BASE_PROFILE = "default"
 ORIGINAL_WORKFLOW_BASE_PROFILE = "original-1.5mp"
 VISUAL_RELAY_BASE_PROFILE = "visual-relay"

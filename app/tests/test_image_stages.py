@@ -455,7 +455,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
     for index, path in enumerate(paths):
         restored = metadata.read_generation_manifest(path)
         assert restored is not None
-        assert restored["schema_version"] == 18
+        assert restored["schema_version"] == 19
         assert restored["profile"] == {
             "config_schema": 3,
             "name": "balanced",
@@ -753,7 +753,7 @@ def test_config_parses_workflow_defaults(tmp_path):
 
     file = tmp_path / "settings.toml"
     file.write_text(
-        "config-schema = 4\n"
+        "config-schema = 5\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         "save = false\n"
@@ -776,7 +776,7 @@ def test_config_dtype_choice(tmp_path):
 
     file = tmp_path / "settings.toml"
     file.write_text(
-        "config-schema = 4\n"
+        "config-schema = 5\n"
         'pipeline-profile = "balanced"\n'
         "profile-revision = 1\n"
         'dtype = "float32"\n'

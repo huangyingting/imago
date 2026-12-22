@@ -51,9 +51,6 @@ def test_program_graph_joins_render_and_finish_ports():
     assert nodes["delivery:save"].inputs["image"] == StageRef("finish:blend", "image")
     assert graph.outputs["image"] == StageRef("delivery:save", "image")
     assert plan.as_json()["program_graph"] == graph.as_json()
-    reviewed = resolve_execution_plan(config(run_seedvr2=False, run_blend=False, anatomy_review=True)).program_graph
-    reviewed.validate({**RENDER_SPECS, **FINISH_SPECS, **PRODUCT_SPECS})
-    assert next(node for node in reviewed.nodes if node.stage_id == "review").inputs["image"] == StageRef("render:decode", "image")
 
 
 def test_finish_graph_allows_one_output_to_fan_out_to_multiple_consumers():

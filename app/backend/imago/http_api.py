@@ -17,7 +17,6 @@ import threading
 import time
 import zipfile
 from collections import OrderedDict, deque
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
@@ -71,11 +70,6 @@ from .jobs import (
     SubmittedJobQueue,
     SubmittedJobSchemaError,
 )
-from .labels import (
-    InvalidLabelRequest,
-    Label,
-    LabelStore,
-)
 from .evaluations import EVALUATION_SIDECAR
 from .loaders import (
     LORA_COLLECTION_MANIFEST,
@@ -112,7 +106,6 @@ MAX_PAGE_SIZE = 200
 JSON_GZIP_MIN_BYTES = 1_024
 DEFAULT_THUMBNAIL_SIDE = 512
 MAX_THUMBNAIL_SIDE = 1024
-LABEL_THUMBNAIL_WORKERS = 4
 # The kernel accept queue. The stdlib default of 5 is far below what a gallery
 # page opens at once, and the overflow is dropped rather than refused, costing
 # the client a full SYN-retransmission timeout.
@@ -1686,11 +1679,7 @@ class ImageCatalog:
         return page, next_cursor, len(records)
 
     def snapshot(self) -> list[ImageRecord]:
-        """Every Gallery-visible record, newest first.
-
-        Labelling samples across the whole corpus, which the paginated
-        ``list`` cannot express without walking every page.
-        """
+        """Every Gallery-visible record, newest first."""
         self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
         return list(self._gallery_snapshot())
 
@@ -2152,53 +2141,6 @@ def _build_image_archive(
     return archive, len(records), skipped
 
 
-def _label_thumbnail_sources(
-    catalog: ImageCatalog,
-    staged: list[Label],) -> dict[str, Path]:
-    """Resolve and prepare one 1024px cache thumbnail for every label."""
-    wanted = {label.path for label in staged}
-    if not wanted:
-        return {}
-    records: dict[str, ImageRecord] = {}
-    for record in catalog.snapshot():
-        if record.relative_path not in wanted:
-            continue
-        if record.relative_path in records:
-            raise InvalidLabelRequest(
-                "label image path exists in more than one output root: "
-                f"{record.relative_path}"
-            )
-        records[record.relative_path] = record
-    missing = wanted - records.keys()
-    if missing:
-        raise InvalidLabelRequest(
-            f"label image does not exist: {sorted(missing)[0]}"
-        )
-
-    workers = min(LABEL_THUMBNAIL_WORKERS, len(records))
-    with ThreadPoolExecutor(
-        max_workers=workers,
-        thread_name_prefix="label-thumbnail",
-    ) as executor:
-        pending = {
-            path: executor.submit(
-                catalog.thumbnail,
-                record.image_id,
-                MAX_THUMBNAIL_SIDE,
-            )
-            for path, record in records.items()
-        }
-        sources: dict[str, Path] = {}
-        for path, future in pending.items():
-            try:
-                sources[path] = future.result()
-            except ImageNotFoundError as exc:
-                raise InvalidLabelRequest(
-                    f"label image no longer exists: {path}"
-                ) from exc
-    return sources
-
-
 class RuntimeStatus:
     """Thread-safe snapshot of the source/theme worker's current activity."""
 
@@ -2499,10 +2441,6 @@ class HandlerCore(BaseHTTPRequestHandler):
     @property
     def catalog(self) -> Any:
         return self.api.catalog
-
-    @property
-    def labels(self) -> Any:
-        return self.api.labels
 
     @property
     def favorites(self) -> Any:
@@ -2948,8 +2886,6 @@ class HandlerCore(BaseHTTPRequestHandler):
         "/v1/identity-references": "_get_identity_references",
         "/v1/events": "_get_events",
         "/v1/jobs": "_get_jobs",
-        "/v1/labels": "_get_labels",
-        "/v1/labels/batch": "_get_labels",
         "/v1/images": "_get_images",
         "/v1/images/resolve": "_get_image_resolve",
     }
@@ -2999,12 +2935,6 @@ class HandlerCore(BaseHTTPRequestHandler):
                 HTTPStatus.NOT_FOUND,
                 "generation_data_not_found",
                 "image has no embedded imago generation data",
-            )
-        except InvalidLabelRequest as exc:
-            self._error(
-                HTTPStatus.BAD_REQUEST,
-                "invalid_request",
-                str(exc),
             )
         except InvalidImageRequest as exc:
             self._error(
@@ -3211,7 +3141,6 @@ class HandlerCore(BaseHTTPRequestHandler):
         is_generation_preview = target.path in {"/v1/generation/validate", "/v1/plans/preview", "/v1/program/preview"} and self.submitted_jobs is not None and self.job_config is not None
         is_jobs = target.path == "/v1/jobs" and self.submitted_jobs is not None
         is_promote = len(parts) == 4 and parts[:2] == ["v1", "jobs"] and parts[3] == "promote" and self.submitted_jobs is not None and self.job_config is not None
-        is_labels = target.path == "/v1/labels" and self.labels is not None
         is_bulk_delete = target.path == "/v1/images/delete"
         is_archive = target.path == "/v1/images/archive"
         is_recipes = target.path == "/v1/recipes"
@@ -3238,7 +3167,6 @@ class HandlerCore(BaseHTTPRequestHandler):
             is_jobs
             or is_promote
             or is_generation_preview
-            or is_labels
             or is_description
             or is_identity_reference
             or is_edit_reference
@@ -3373,9 +3301,6 @@ class HandlerCore(BaseHTTPRequestHandler):
             return
         if is_comparisons:
             self._post_comparisons(payload=payload)
-            return
-        if is_labels:
-            self._post_labels(payload=payload)
             return
         self._post_jobs(payload=payload)
 
@@ -3534,7 +3459,6 @@ class HttpApiServer:
         job_config: WorkflowConfig | None = None,
         deployment_marker: str | os.PathLike | None = None,
         max_event_streams: int = MAX_EVENT_STREAMS,
-        labels: LabelStore | None = None,
         favorites: FavoriteStore | None = None,
         image_describer: Callable[[bytes, str], ImageDescription] | None = None,
         backfill_thumbnails: bool = True,
@@ -3549,7 +3473,6 @@ class HttpApiServer:
         self.port = port
         self.catalog = catalog
         self.status = status
-        self.labels = labels
         # Favourites are cheap and always available: the store is a small JSON
         # document beside the thumbnail cache, so the gallery filter never has
         # to degrade because a dependency was not injected.
@@ -3828,7 +3751,6 @@ class HttpApiServer:
             "cfg",
             "sampler_name",
             "scheduler",
-            "anatomy_review",
             "visual_relay_mode",
             "visual_relay_source_prefix",
             "visual_relay_target_prefix",
@@ -4142,7 +4064,6 @@ class HttpApiServer:
 from .http_routes.comparisons import ComparisonRoutes  # noqa: E402
 from .http_routes.images import ImageRoutes  # noqa: E402
 from .http_routes.jobs import JobRoutes  # noqa: E402
-from .http_routes.labels import LabelRoutes  # noqa: E402
 from .http_routes.recipes import RecipeRoutes  # noqa: E402
 from .http_routes.references import ReferenceRoutes  # noqa: E402
 from .http_routes.service import ServiceRoutes  # noqa: E402
@@ -4150,6 +4071,6 @@ from .http_routes.service import ServiceRoutes  # noqa: E402
 
 class ApiRequestHandler(
     ServiceRoutes, RecipeRoutes, JobRoutes, ImageRoutes,
-    ComparisonRoutes, ReferenceRoutes, LabelRoutes, HandlerCore,
+    ComparisonRoutes, ReferenceRoutes, HandlerCore,
 ):
     """HTTP handler for one :class:`HttpApiServer`; state lives on ``self.api``."""

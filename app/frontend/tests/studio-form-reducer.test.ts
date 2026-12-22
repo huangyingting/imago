@@ -48,13 +48,12 @@ describe("studioFormReducer", () => {
   it("patches fields and overrides atomically", () => {
     const state = studioFormReducer(initialStudioFormState(), {
       type: "patch-fields",
-      values: { cfg: "1.2", anatomyReview: true },
+      values: { cfg: "1.2" },
     });
 
     expect(state.values.cfg).toBe("1.2");
     expect(state.overrides).toEqual({
       cfg: "1.2",
-      anatomyReview: true,
     });
   });
 

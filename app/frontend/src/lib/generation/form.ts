@@ -46,7 +46,6 @@ export interface GenerationFormValues {
   scheduler: "" | Scheduler;
   negativeGuidanceStrength: string;
   negativeGuidanceSteps: string;
-  anatomyReview: boolean;
   finalCleanup: boolean;
   finalCleanupStrength: string;
   restorationMode: RestorationMode;
@@ -294,7 +293,6 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   scheduler: "",
   negativeGuidanceStrength: "",
   negativeGuidanceSteps: "",
-  anatomyReview: false,
   finalCleanup: false,
   finalCleanupStrength: "0.4",
   restorationMode: "off",

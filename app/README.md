@@ -145,7 +145,7 @@ needs room. Jobs use the same queue, enhancement stages, output roots, and
 generation metadata as Krea, with backend and bundle identities recorded.
 Krea LoRAs/LoKRs, Fast/Explore, Identity Edit, Style
 Reference, structural control, visual relay, tiled redraw, weighted negative
-guidance and anatomy review are explicitly unsupported on MOSS.
+guidance are explicitly unsupported on MOSS.
 
 #### Eight-step MOSS DMD
 
@@ -198,179 +198,6 @@ imago-analyze /data/imago/media/source/VM01 \
 Use explicit image paths instead of a directory to select a representative
 sample. The stock `qwen3vl_4b_bf16.safetensors` checkpoint is the default and
 recommended reviewer; `--temperature 0` makes the report deterministic.
-
-### Anatomy review gate
-
-The same reviewer can run inside a render instead of over a finished
-directory. It is off by default and enabled with `anatomy-review`:
-
-```toml
-anatomy-review = true
-anatomy-review-attempts = 3
-anatomy-review-on-reject = "abort"
-anatomy-review-head-match = true
-```
-
-The gate inspects the base render only, immediately after the VAE decode and
-before tiled redraw, SeedVR2, and blend. Those later stages dominate the cost
-of a render, so a candidate with obviously broken anatomy is discarded before
-any of them run. The reviewer is the Qwen3-VL text encoder that is already
-resident for prompt encoding, so a review costs a short generation rather than
-another model load, and a retry re-uses the conditioning already computed for
-the prompt: only the sampling seed changes.
-
-A first-pass flag is treated as a candidate, not a verdict. It is re-sent with
-the stricter verification prompt and dropped unless that pass confirms it, and
-malformed model output fails the render rather than silently passing.
-
-#### Head-to-body mismatch
-
-A render that clears the checks above is then voted on for a head that is
-grossly mismatched to the body it sits on — wrong scale, or joined through an
-impossible neck. This defect needs its own pass because the conservative
-single-pass detector is blind to it: asked directly, and even told that an
-error is present, the model reports normal proportions and will invent an
-unrelated finding rather than locate the real one.
-
-What does work is a short forced `MATCH`/`MISMATCH` judgement, repeated over
-several crops of the same render. A single view is far too noisy to act on, so
-a render is only rejected when **every** view agrees. On a 30-render control
-set no sound image ever reached unanimity, while a lone dissenting view was
-common. Voting stops at the first `MATCH`, since unanimity is then impossible;
-the most reliably-clean view runs first, so a sound render normally costs one
-extra call rather than three.
-
-Set `anatomy-review-head-match = false` to skip this vote. Each view's ballot
-is recorded in the manifest under `head_match_views`.
-
-`anatomy-review-attempts` bounds the number of base renders. Each retry draws
-a hashed, well-separated seed rather than an adjacent one, because neighbouring
-seeds tend to reproduce the composition that was just rejected. Set it to `1`
-to gate without ever retrying. When every attempt has been rejected,
-`anatomy-review-on-reject` decides between `abort` (fail the render, the
-default) and `keep` (upscale the last candidate anyway).
-An aborted source prompt is recorded as rejected, so the worker continues
-with the next prompt and does not retry the same rejection after a restart.
-
-Every verdict is recorded in the saved image's generation manifest under
-`base.anatomy_review`, and the seed the accepted render actually used is the
-one written to the manifest and the A1111 parameter string.
-
-Jobs submitted over the HTTP API can override the switch per job with the
-`anatomy_review` parameter, and Imago Studio exposes it under **Delivery &
-safety** in the configuration inspector.
-
-#### Labelled defect set
-
-Tuning a detector against renders nobody has adjudicated cannot work: an
-unlabelled control set makes a false flag and a real catch look identical, so
-every measured "detection rate" is unfalsifiable. The labelling implementation
-and `/v1/labels` API remain available for this work, but the **Label** page is
-temporarily hidden from Imago Studio navigation while its workflow is being
-reconsidered. The retained page draws 64 images at a time and stores what is
-flagged; its tests and server contract remain intact for later re-enablement.
-
-Two decisions are deliberate:
-
-- **The batch is sampled at random, not taken newest-first.** Consecutive
-  renders share a prompt and a composition, so a contiguous slice describes one
-  corner of the corpus rather than the corpus.
-- **Every tile in a saved batch is recorded, not just the flagged ones.**
-  Unflagged images are stored as `clean`, because a detection rate is
-  meaningless without negatives and the negatives are what make the false-flag
-  rate measurable. Images already labelled are excluded from later batches, and
-  a revisited `defect` stays pre-selected so re-saving cannot silently
-  downgrade it.
-
-Labels are keyed by the image's path relative to the output directory rather
-than by image id so the exported dataset keeps a human-readable source key.
-Saving a page also reuses or generates each image's 1024px
-WebP thumbnail and copies it into the stable
-`<state-dir>/anatomy-label-thumbnails/` tree. The version 2 manifest at `<state-dir>/anatomy-labels.json` records that
-state-relative file in each label's `thumbnail` field:
-
-```json
-{
-  "path": "VM01/2026-08-17-021019.jpg",
-  "verdict": "defect",
-  "thumbnail": "anatomy-label-thumbnails/VM01/2026-08-17-021019.jpg.webp"
-}
-```
-
-The captured copy is independent of both the evictable thumbnail cache and the
-original render, so it remains usable for training if either is later deleted.
-Each WebP is replaced atomically before the JSON manifest publishes the label.
-
-#### Surplus-limb census
-
-The defect the labelled set is dominated by is a limb that belongs to nobody:
-a third leg on one hip, a pelvis with no torso, an arm with no shoulder. Of 14
-human-flagged renders, 12 fail at the hip-to-leg junction.
-
-Nothing that *asks* the model about it works, and this was measured rather than
-guessed. Asked whether every limb can be traced to its body, it answered yes
-for all 14 known-bad renders; asked whether any limb cannot, it answered no for
-all 74 images in the set — the reply follows the polarity of the question, not
-the picture. Asked to list limbs with an owner it never gives anyone a third
-leg, it opens a new owner instead. Asked to draw a box around a loose part it
-returns none, on every image. Asked to count bodies and legs in one reply it
-returns exactly twice as many legs as bodies, because it is reciting that a
-body has two legs rather than looking.
-
-What survives measurement is a bare count with the decision taken in code:
-crop the band where hips and legs live, ask for the number of thighs as a
-single digit, and reject the render when there are more than two. Against 36
-human-flagged and all 796 human-cleared renders that detects **11 of 36 defects
-(31%) and costs 68 false flags in 796 clean renders (8.5%)**.
-
-That is the whole operating range, not a starting point. Raising the threshold
-to four thighs cuts false flags to 11 in 796 but detection to 3 of 36, and the
-model almost never reports five, so there is nothing above it. Raising the
-resolution does not help either — 1024 px, 1280 px and 2048 px each cost extra
-false flags for no extra detections — so the census runs at 768 px on one crop
-and costs a single call returning three tokens, which makes it the cheapest
-check in the gate.
-
-The implementation is retained for future work, but deliberately has **no CLI,
-configuration, HTTP, or Studio switch**. Production cannot enable it. The
-numbers above do not justify rejecting renders automatically with this model.
-
-#### Measuring a detector
-
-`python -m imago.image_analysis IMAGES --output report.jsonl` writes one
-JSON record per image, and
-
-```bash
-python -m imago.anatomy_score report.jsonl \
-  --labels /data/imago/state/anatomy-labels.json
-```
-
-grades that report against the labels collected by the retained labelling workflow, reporting
-the detection rate, the false-flag rate, and how many report entries nobody has
-labelled yet. Any change to a prompt or threshold should be justified by this
-number rather than by how the reply reads.
-
-## Engineering documentation
-
-- [Design](docs/design.md): goals, constraints, configuration ownership, and
-  reliability decisions.
-- [Architecture](docs/architecture.md): runtime components, state, model
-  boundaries, deployment, and dependencies.
-- [Core flow](docs/core-flow.md): CLI, queue, theme, service, generation, and
-  output lifecycles.
-- [Algorithms](docs/algorithms.md): numerical details for sampling, editing,
-  quantization, and image enhancement.
-
-Python API:
-
-```python
-from imago.workflow import WorkflowConfig, run_workflow
-
-result = run_workflow(WorkflowConfig(prompt="a red fox in a misty pine forest"))
-print(result.width, result.height, result.paths, result.timings)
-image = result.image            # torch.Tensor, (B, H, W, C) float32 in [0, 1]
-base = result.stages["base"]    # every intermediate stage is kept
-```
 
 ### Requirements
 
@@ -1143,7 +970,7 @@ Fidelity enables Identity and clean-latent together; the unsupported
 clean-latent-without-Identity combination is not representable. Relay jobs use
 one image per batch, full denoise, CFG 1, and at most 4.3 million target pixels.
 Use SeedVR2 after the relay for larger delivery sizes. Tiled redraw, prompt
-adherence, seed variance, negative guidance, anatomy review, and separately
+adherence, seed variance, negative guidance, and separately
 uploaded Identity references are rejected because they do not preserve the
 validated two-stage conditioning contract.
 
@@ -1292,7 +1119,7 @@ managed id in order:
 
 The request is mutually exclusive with Identity Edit and Structure Control.
 Fast, Explore, Visual Relay, negative guidance, seed variance, prompt-adherence
-shaping, anatomy review, tiled redraw, ColorMatch, and LoRAs without explicit
+shaping, tiled redraw, ColorMatch, and LoRAs without explicit
 Style Reference compatibility are also excluded. SeedVR2, Blend, final cleanup,
 and tonal balance remain available. Queue snapshots retain the ordered managed
 ids, compatible LoRA stack, and trigger buckets across restarts and protect
@@ -1874,7 +1701,7 @@ automatic trigger without disabling the LoRA. Optional triggers are explicit
 toggles, and removing a LoRA removes only its bucket. The user's prompt is
 never rewritten; validated buckets are prepended only when the render is
 encoded.
-Delivery & safety exposes anatomy review plus PNG, JPEG, and WebP per job.
+Delivery exposes PNG, JPEG, and WebP per job.
 The configured job output root and subfolder remain service-managed and are not
 shown in Studio. Saving Studio defaults also persists the selected image format.
 
@@ -2141,7 +1968,7 @@ source detail more strongly at additional runtime and VRAM cost.
 Depth control uses batch size 1 and CFG 1, accepts strengths above 0 through
 2, and cannot be combined with generated-reference Visual Relay, a separate
 Identity Edit request, negative guidance, seed variance, prompt adherence,
-anatomy review, or tiled redraw. The direct target is capped at 4.3 million
+or tiled redraw. The direct target is capped at 4.3 million
 pixels; SeedVR2 can enlarge the result afterward. Queue snapshots retain the
 opaque reference id and fidelity mode across restarts and protect active
 references from pruning. Generation metadata records the input hash, control
@@ -2260,7 +2087,7 @@ stretched it to the full height of the gallery.
 The Studio treats reusable generation setups as **recipes**, not as another
 advanced-settings subsection. A compact recipe bar spans the prompt canvas and
 settings inspector: selecting one restores framing, step count, checkpoint,
-LoRA stack and trigger choices, guidance, sampler, scheduler, anatomy review,
+LoRA stack and trigger choices, guidance, sampler, scheduler,
 enhancement, and output settings. The positive prompt remains independent on
 the canvas, never marks a recipe as modified, is never saved in a recipe, and
 survives recipe switches. The negative prompt remains recipe data because it is
@@ -2531,7 +2358,6 @@ replaces the previous cached bundle instead of growing the cache without bound.
 | `cfg` | Positive finite number subject to the existing negative-guidance compatibility rules |
 | `sampler` | `dpm_2_ancestral`, `dpmpp_2s_ancestral`, `dpmpp_sde_gpu`, `er_sde`, `euler`, `euler_ancestral`, `exp_heun_2_x0`, `heun`, `heunpp2`, `res_multistep`, or `sa_solver_pece` |
 | `scheduler` | `beta`, `normal`, `sgm_uniform`, or `simple` |
-| `anatomy_review` | Boolean enabling or disabling the anatomy review gate for this job |
 | `final_cleanup` | Boolean enabling edge-aware cleanup after blend and before tonal balance |
 | `final_cleanup_strength` | Finite number from 0 through 1; `0.4` is the validated 4096-pixel default |
 | `tonal_balance` | Boolean enabling color-preserving cast correction and conservative perceptual black/white-point mapping after all enhancement stages |
@@ -2633,9 +2459,6 @@ library, thumbnail cache, or release environments.
 | `PUT /v1/images/{id}/favorite` | Mark an image as saved; idempotent, and returns the record plus the new total |
 | `DELETE /v1/images/{id}/favorite` | Remove the mark; idempotent |
 | `DELETE /v1/images/{id}` | Permanently remove the image and cached thumbnails |
-| `GET /v1/labels/batch?size=64` | Random unlabelled images to review; `size` defaults to 64 and accepts 1–256. `include_labelled=true` draws from the whole catalog and returns each image's existing `verdict` |
-| `GET /v1/labels` | Every stored label plus per-verdict counts |
-| `POST /v1/labels` | Store a batch of `{"path":…,"verdict":…}` records and capture stable 1024px WebP training thumbnails; verdicts are `defect`, `clean`, or `skip` |
 
 The status instance ID changes on every service start. Studio watches it through
 the event stream and fallback status polling, then reloads itself after a
@@ -2706,14 +2529,6 @@ curl -X POST http://127.0.0.1:8787/v1/images/delete \
 curl -X POST http://127.0.0.1:8787/v1/images/archive \
   -H 'Content-Type: application/json' -o selection.zip \
   --data '{"ids":["IMAGE_ID_A","IMAGE_ID_B"]}'
-curl 'http://127.0.0.1:8787/v1/labels/batch?size=64'
-curl http://127.0.0.1:8787/v1/labels
-curl -X POST http://127.0.0.1:8787/v1/labels \
-  -H 'Content-Type: application/json' \
-  --data '{"labels":[
-    {"path":"VM01/2026-08-17-041648.jpg","verdict":"defect"},
-    {"path":"VM01/2026-08-17-044933.jpg","verdict":"clean"}
-  ]}'
 ```
 
 JSON errors consistently use
@@ -2887,7 +2702,7 @@ ratio and is rounded to a multiple of 8. An optional `seed` accepts an unsigned
 
 Every MCP job uses the service's currently configured base model, an empty
 LoRA stack, Base-only output processing, one image, and no Visual Relay,
-anatomy review, final cleanup, or tonal balance. It cannot select another
+final cleanup, or tonal balance. It cannot select another
 model, LoRA, reference, or enhancement profile. An MCP-enabled service requires
 `batch-size = 1`; disable MCP before configuring larger native batches.
 

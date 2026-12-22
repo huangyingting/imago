@@ -25,8 +25,7 @@
       "guidance.cfg",
       "guidance.krea2-negative",
       "finish.tiled-redraw",
-      "finish.color-match",
-      "review.anatomy"
+      "finish.color-match"
     ],
     "composer": {
       "fixed_steps": null,
@@ -309,8 +308,7 @@
       "guidance.none",
       "guidance.cfg",
       "finish.tiled-redraw",
-      "finish.color-match",
-      "review.anatomy"
+      "finish.color-match"
     ],
     "composer": {
       "fixed_steps": null,
@@ -564,8 +562,7 @@
       "guidance.none",
       "guidance.cfg",
       "finish.tiled-redraw",
-      "finish.color-match",
-      "review.anatomy"
+      "finish.color-match"
     ],
     "composer": {
       "fixed_steps": null,
@@ -926,8 +923,7 @@
       "guidance.none",
       "guidance.cfg",
       "finish.tiled-redraw",
-      "finish.color-match",
-      "review.anatomy"
+      "finish.color-match"
     ],
     "composer": {
       "fixed_steps": null,
@@ -1091,8 +1087,7 @@
       "denoise.z-image-turbo",
       "guidance.none",
       "finish.tiled-redraw",
-      "finish.color-match",
-      "review.anatomy"
+      "finish.color-match"
     ],
     "composer": {
       "fixed_steps": null,

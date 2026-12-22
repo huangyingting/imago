@@ -271,7 +271,7 @@ non-tiled profiles.
 Spandrel followed by an aspect-preserving Lanczos resize. `finish.dlss5` is
 independent, with `enhancement.dlss5.position` selecting `final` (the default,
 after cleanup and tonal balance) or `before-upscale`. Early placement runs on the
-accepted base image after anatomy review, before any tiled redraw, model upscale,
+base image, before any tiled redraw, model upscale,
 or SeedVR2/blend, including relay and image-conditioned generation. It preserves
 the raw base intermediate and runs exactly once. The ordered execution plan and
 image manifest record the placement. Missing placement defaults to `final`.
@@ -745,7 +745,7 @@ Krea-only tiled redraw and ColorMatch remain gated by backend capabilities.
 | Finishing | existing pixel stages and Krea's tiled redraw | choosing the render backend |
 | Persistence (`jobs`, `metadata`, `recipes`) | versioned records with backend identity | validation rules |
 | Provisioning and catalog | bundles, assets, hashes, licenses, LoRA compatibility | runtime policy |
-| Assistant | prompt expansion, description, anatomy review | diffusion conditioning |
+| Assistant | prompt expansion, description | diffusion conditioning |
 
 ### Backend regression coverage
 

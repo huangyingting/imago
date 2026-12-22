@@ -22,7 +22,6 @@ from PIL import Image, ImageOps
 
 from . import (
     accel,
-    anatomy_review as anatomy,
     blend,
     color_match,
     dlss5,
@@ -41,12 +40,6 @@ from . import (
     tiled_redraw,
     upscale,
     visual_relay,
-)
-from .anatomy_review import (
-    DEFAULT_INSTRUCTION as ANATOMY_REVIEW_INSTRUCTION,
-    AnatomyReviewRejected,
-    AnatomyReviewSettings,
-    AnatomyVerdict,
 )
 from .image_ops import image_dimensions
 from .backends import RenderRequest, instantiated_backends, resolve_backend
@@ -260,14 +253,6 @@ class WorkflowConfig:
     tiled_redraw_upscale_by: float = 2.0
     tiled_redraw_traversal: str = "checkerboard"
 
-    # --- anatomy review ---
-    anatomy_review: bool = False
-    anatomy_review_attempts: int = 3
-    anatomy_review_on_reject: str = "abort"
-    anatomy_review_grounding_px: int = 768
-    anatomy_review_max_new_tokens: int = 128
-    anatomy_review_instruction: str = ANATOMY_REVIEW_INSTRUCTION
-    anatomy_review_head_match: bool = True
 
     # --- color match ---
     color_match_method: str = "hm-mkl-hm"
@@ -493,17 +478,6 @@ class WorkflowConfig:
             reference_source_size=False,
         )
 
-    def resolve_anatomy_review(self) -> AnatomyReviewSettings:
-        """Resolve the review switch into validated settings."""
-        return AnatomyReviewSettings(
-            attempts=self.anatomy_review_attempts,
-            on_reject=self.anatomy_review_on_reject,
-            grounding_px=self.anatomy_review_grounding_px,
-            max_new_tokens=self.anatomy_review_max_new_tokens,
-            instruction=self.anatomy_review_instruction,
-            head_match=self.anatomy_review_head_match,
-        )
-
     def resolve_seedvr2(self) -> SeedVR2Config:
         model_dir = self.seedvr2.model_dir or os.path.join(
             self.model_root, "SEEDVR2"
@@ -540,7 +514,6 @@ class WorkflowResult:
     stages: dict[str, Tensor] = field(default_factory=dict)
     timings: dict[str, float] = field(default_factory=dict)
     seed: int = 0
-    anatomy_verdicts: list[AnatomyVerdict] = field(default_factory=list)
     output_future: Future[None] | None = field(default=None, repr=False, compare=False)
 
 
@@ -865,15 +838,12 @@ def _cached_restoration_model(model_name: str, device: str, model_root: str):
 
 def _job_stages(cfg: WorkflowConfig, plan: ExecutionPlan) -> list[tuple[str, frozenset[str]]]:
     """``(stage, owners)`` in execution order, the render first."""
-    from .backends.registry import registered_descriptors
     from .seedvr2 import OWNER as SEEDVR2_OWNER
 
     foundation = plan.render.foundation.backend_id
     render = {foundation}
     if cfg.visual_relay_mode != "off" or plan.render.strategy == "structure-control":
         render.add(depth_estimation.DEPTH_OWNER)
-    if cfg.anatomy_review:
-        render.update(d.backend_id for d in registered_descriptors() if d.vision_language)
     finishing = {
         "model-upscale": {UPSCALER_OWNER}, "seedvr2": {SEEDVR2_OWNER}, "blend": {UPSCALER_OWNER},
         "restoration": {RESTORATION_OWNER}, "dlss5": {dlss5.OWNER},
@@ -1316,8 +1286,6 @@ def _run_nondiffusion_enhancements(
     render_output = plan.render_graph.outputs.get("image")
     if render_output is not None:
         values[(f"render:{render_output.node}", render_output.port)] = image
-    for gate in plan.reviews:
-        values[(f"review:{gate.gate_id}", "image")] = image
     for node in plan.program_graph.ordered():
         if not node.node_id.startswith("finish:"):
             continue
@@ -1536,7 +1504,6 @@ def _run_cross_model_redraw(
         loras=refine_loras,
         visual_relay_mode="off",
         workflow="standard",
-        anatomy_review=False,
         run_tiled_redraw=False,
         run_color_match=False,
         run_model_upscale=False,
@@ -1758,10 +1725,10 @@ def _run_workflow(config: WorkflowConfig | None = None,
             raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement declared render stages")
         return session.sample(seed)
 
-    base, seed, verdicts = _sample_reviewed_base(
-        cfg, plan, pipe, _sample_base, say, timings, width, height,
-    )
-    cfg = replace(cfg, seed=seed)
+    seed = cfg.seed
+    say(f"[2/8] sampling {cfg.steps} steps @ {width}x{height} (seed {seed})")
+    with _stage(timings, "base_sample", cfg, width, height):
+        base = _sample_base(seed)
     stages["base"] = base
     finishing_input = _run_dlss5(
         cfg, base, stages, timings, say, width, height, position="before-upscale",
@@ -1826,7 +1793,6 @@ def _run_workflow(config: WorkflowConfig | None = None,
         WorkflowResult(
             image=final, base_image=base, prompt=prompt, width=out_w, height=out_h,
             stages=stages, timings=timings, seed=seed,
-            anatomy_verdicts=verdicts,
         ),
         cfg, plan, refs.ids, rendered_prompt,
     )
@@ -1863,64 +1829,6 @@ def _resolve_render_references(
                 tensors.append(item.tensor)
                 keys.append(item.identifier["sha256"])
     return _RenderReferences(tuple(tensors), tuple(keys), masks, ids)
-
-
-def _sample_reviewed_base(
-    cfg: WorkflowConfig,
-    plan: ExecutionPlan,
-    pipe: Any,
-    sample_base: Callable[[int], Tensor],
-    say: Callable[[str], None],
-    timings: dict[str, float],
-    width: int,
-    height: int,
-) -> tuple[Tensor, int, list[AnatomyVerdict]]:
-    """Sample the base image, resampling with retry seeds while the anatomy
-    gate (when planned) flags it. Returns the kept image, its seed, and every
-    verdict."""
-    review = (
-        cfg.resolve_anatomy_review()
-        if any(gate.gate_id == "anatomy" for gate in plan.reviews)
-        else None
-    )
-    attempts = review.attempts if review else 1
-    verdicts: list[AnatomyVerdict] = []
-    seed = cfg.seed
-
-    for attempt in range(1, attempts + 1):
-        # Retries reuse the prepared conditioning: only the noise seed
-        # differs, so a rejected render costs one sampling pass, not a re-encode.
-        seed = anatomy.retry_seed(cfg.seed, attempt - 1)
-        suffix = f" (retry {attempt}/{attempts})" if attempt > 1 else ""
-        say(
-            f"[2/8] sampling {cfg.steps} steps @ {width}x{height} "
-            f"(seed {seed}){suffix}"
-        )
-        with _stage(timings, "base_sample", cfg, width, height):
-            base = sample_base(seed)
-        if review is None:
-            break
-
-        with _stage(timings, "anatomy_review", cfg, width, height):
-            # The registered vision-language runtime reviews any model's base.
-            verdict = anatomy.review_image(
-                _conditioning_pipeline(cfg), base, review, attempt=attempt, seed=seed
-            )
-        verdicts.append(verdict)
-        if not verdict.flagged:
-            say(f"[2/8] anatomy review passed on attempt {attempt}/{attempts}")
-            break
-        say(
-            f"[2/8] anatomy review flagged attempt {attempt}/{attempts}: "
-            f"{verdict.analysis.splitlines()[-1]}"
-        )
-    else:
-        # Every attempt was flagged. Stopping here is the whole point of the
-        # gate: the stages below cost far more than the base sample they follow.
-        if review.on_reject == "abort":
-            raise AnatomyReviewRejected(verdicts)
-        say(f"[2/8] anatomy review kept the last of {attempts} flagged attempts")
-    return base, seed, verdicts
 
 
 def _run_tiled_redraw(
@@ -2038,7 +1946,6 @@ def _save_workflow(output: _WorkflowOutput) -> None:
             execution_plan=output.plan,
             reference_ids=output.reference_ids,
             rendered_prompt=output.rendered_prompt,
-            anatomy_verdicts=result.anatomy_verdicts,
         )
         result.paths = image_output.save_image_batch(
             result.image, cfg.output_dir, cfg.filename, cfg.subdir, cfg.extension,

@@ -215,7 +215,6 @@ export interface JobSubmitParams {
   cfg?: number;
   sampler?: Sampler;
   scheduler?: Scheduler;
-  anatomy_review?: boolean;
   final_cleanup?: boolean;
   final_cleanup_strength?: number;
   restoration_mode?: RestorationMode;
@@ -315,7 +314,6 @@ export interface EffectiveJob {
     cfg: number;
     sampler: Sampler;
     scheduler: Scheduler;
-    anatomy_review: boolean;
     final_cleanup?: boolean;
     final_cleanup_strength?: number;
     restoration_mode?: RestorationMode;
@@ -631,7 +629,6 @@ export interface GenerationDefaults {
     cfg: number;
     sampler: Sampler;
     scheduler: Scheduler;
-    anatomy_review: boolean;
     final_cleanup?: boolean;
     final_cleanup_strength?: number;
     restoration_mode?: RestorationMode;
@@ -671,7 +668,6 @@ export interface RecipeSettings {
     cfg: number;
     sampler: Sampler;
     scheduler: Scheduler;
-    anatomy_review: boolean;
     final_cleanup?: boolean;
     final_cleanup_strength?: number;
     restoration_mode?: RestorationMode;

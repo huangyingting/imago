@@ -40,7 +40,6 @@ MCP_BASE_PARAM_FIELDS = frozenset(
         "width",
         "height",
         "loras",
-        "anatomy_review",
         "visual_relay_mode",
         "final_cleanup",
         "tonal_balance",
@@ -418,7 +417,6 @@ def _validate_mcp_base_job(job: dict[str, Any]) -> None:
         or not isinstance(effective_params, dict)
         or effective_params.get("workflow", "standard") != "standard"
         or params.get("loras") != []
-        or params.get("anatomy_review") is not False
         or params.get("visual_relay_mode") != "off"
         or params.get("final_cleanup") is not False
         or params.get("tonal_balance") is not False
@@ -642,7 +640,6 @@ def build_mcp_server(client: ImagoApiClient) -> MCPServer:
                 "height": height,
                 "workflow": "standard",
                 "loras": [],
-                "anatomy_review": False,
                 "visual_relay_mode": "off",
                 "final_cleanup": False,
                 "tonal_balance": False,

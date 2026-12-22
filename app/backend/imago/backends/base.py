@@ -47,7 +47,7 @@ FEATURE_LABELS = {
     "negative_guidance": "negative-conditioning guidance",
 }
 CAPABILITY_SLOTS = frozenset({
-    "conditioning", "denoise", "render", "guidance", "finish", "review",
+    "conditioning", "denoise", "render", "guidance", "finish",
 })
 
 
@@ -96,8 +96,6 @@ GUIDANCE_CFG = ("cfg", "Classifier-free guidance")
 REFINE_CAPABILITIES = (
     CapabilityContract("finish.tiled-redraw", 1, "finish", "Tiled latent redraw"),
     CapabilityContract("finish.color-match", 1, "finish", "Base-to-redraw color matching"),
-    # Reviews the base image with the registered vision-language runtime.
-    CapabilityContract("review.anatomy", 1, "review", "Anatomy review before expensive finishing"),
 )
 
 

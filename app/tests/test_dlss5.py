@@ -631,7 +631,7 @@ def test_metadata_records_dlss_placement_and_direct_model_settings(seed, positio
     assert manifest["stages"]["dlss5"]["enabled"] is True
     assert manifest["stages"]["dlss5"]["intensity"] == 0.8
     stage = manifest["stages"]["dlss5"]
-    assert manifest["schema_version"] == 18
+    assert manifest["schema_version"] == 19
     assert stage["position"] == position
     assert stage["seed"] == (2**32 - 1 if seed == "generation" else seed)
     assert stage["configured_seed"] == seed

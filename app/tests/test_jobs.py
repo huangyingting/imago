@@ -33,7 +33,6 @@ from imago.jobs import (
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     SubmittedJobQueue,
 )
-from imago.anatomy_review import AnatomyReviewRejected, AnatomyVerdict
 from imago.bundles import default_bundle
 from imago.workflow import (
     LoraTriggerBucket,
@@ -1234,10 +1233,6 @@ def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):
             "unknown job parameter",
         ),
         (
-            {"prompt": "ok", "params": {"anatomy_review": "yes"}},
-            "anatomy_review must be a boolean",
-        ),
-        (
             {"prompt": "ok", "output": {"subdir": "../escape"}},
             "must not contain",
         ),
@@ -2267,71 +2262,14 @@ def test_theme_observes_a_recipe_change_after_the_previous_final_item(
     assert observed == [100, 500]
 
 
-def test_job_parameters_carry_the_anatomy_review_switch():
-    params = JobParameters.from_json({"anatomy_review": True})
-
-    assert params.anatomy_review is True
-    assert params.as_json() == {"anatomy_review": True}
 
 
-def test_job_parameters_can_turn_the_anatomy_review_switch_off():
-    params = JobParameters.from_json({"anatomy_review": False})
-
-    assert params.anatomy_review is False
-    assert params.as_json() == {"anatomy_review": False}
 
 
-def test_job_parameters_apply_the_anatomy_review_switch_to_the_config():
-    base = WorkflowConfig(job_output_dir="/tmp/jobs")
-
-    enabled = JobParameters(anatomy_review=True).apply(base, "p", "")
-    inherited = JobParameters().apply(base, "p", "")
-
-    assert enabled.anatomy_review is True
-    assert inherited.anatomy_review is base.anatomy_review
 
 
-def test_effective_job_parameters_report_the_anatomy_review_switch():
-    cfg = WorkflowConfig(anatomy_review=True)
-
-    assert JobParameters.effective_json(cfg)["anatomy_review"] is True
 
 
-def test_submitted_job_reports_an_anatomy_rejection_as_its_error(
-    tmp_path,
-    monkeypatch,
-):
-    base = WorkflowConfig(
-        output_dir=str(tmp_path / "source"),
-        job_output_dir=str(tmp_path / "jobs"),
-    )
-    rejection = AnatomyReviewRejected(
-        (
-            AnatomyVerdict(
-                attempt=1,
-                seed=7,
-                flagged=True,
-                analysis="RESULT: FLAG\nThe figure has three attached arms.",
-            ),
-        )
-    )
-
-    with SubmittedJobQueue(tmp_path / "state") as queue:
-        submitted = queue.submit(
-            {"prompt": "rejected render", "params": {"anatomy_review": True}},
-            base,
-        )
-
-        def reject(_cfg, _runtime=None):
-            raise rejection
-
-        monkeypatch.setattr(cli, "_render", reject)
-
-        assert cli._render_next_submitted(base, queue)
-        job = queue.get(submitted.job_id)
-
-    assert job.state == "failed"
-    assert "three attached arms" in job.error
 
 
 def test_submitted_job_oom_fails_only_the_job(
@@ -2959,7 +2897,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 20
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 21
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None

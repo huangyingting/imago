@@ -310,7 +310,6 @@ export function ImageDetailDrawer({
           // the edit model (mirrors the Studio's model-switch reset).
           loras: [],
           negativeGuidanceStrength: "0",
-          anatomyReview: false,
           workflow: "standard",
           visualRelayMode: "off",
           editMode: mode,
@@ -1288,7 +1287,6 @@ export function ImageDetailDrawer({
                                 source: image.path,
                                 values: {
                                   prompt: description ?? "",
-                                  anatomyReview: false,
                                 },
                               })
                             }
