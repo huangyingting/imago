@@ -204,7 +204,7 @@ class QwenImageRuntime(ComponentRuntime):
         model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
         accel.tune_backends()
         model.optimize_for_inference(int8_turbo=(self.models.acceleration_mode == "turbo"))
-        if torch.device(self.models.device).type == "cuda" and hasattr(model, "transformer_blocks"):
+        if torch.device(self.models.device).type == "cuda":
             for block in model.transformer_blocks:
                 block._compiled_cached = accel.compile_module(
                     block._forward_cached_impl, dynamic=True

@@ -37,6 +37,9 @@ class TinyDiT(torch.nn.Module):
         self.layer.weight.data.zero_()
         self.blocks = torch.nn.ModuleList()
 
+    def optimize_for_inference(self, *, int8_turbo=False):
+        pass
+
 
 class PreparedDiT(torch.nn.Module):
     def __init__(self):

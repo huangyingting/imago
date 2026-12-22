@@ -220,7 +220,7 @@ class ZImageRuntime(ComponentRuntime):
         model = model.to(self.models.device, dtype=self.models.dtype).eval().requires_grad_(False)
         is_cuda = torch.device(self.models.device).type == "cuda"
         use_int8_attn = False
-        if self.models.acceleration_mode == "turbo" and hasattr(model, "layers"):
+        if self.models.acceleration_mode == "turbo":
             from ..int8 import device_supports_int8_attention, quantize_turbo
 
             quantize_turbo(model, model.layers, self.models.device, self.models.dtype, label="Z-Image")
@@ -234,8 +234,7 @@ class ZImageRuntime(ComponentRuntime):
             )
             if fused > 0:
                 torch.cuda.empty_cache()
-            if hasattr(model, "layers"):
-                accel.compile_repeated_blocks(model.layers)
+            accel.compile_repeated_blocks(model.layers)
         return model
 
     @property
