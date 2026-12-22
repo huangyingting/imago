@@ -1,6 +1,8 @@
 import {
   INITIAL_GENERATION_FORM,
   clampSteps,
+  compatibleDecodeVae,
+  modelPresetFields,
   type GenerationFormValues,
 } from "../../../lib/generation";
 import type { ComposerOptions, LoraSelection } from "../../../types/api";
@@ -55,21 +57,16 @@ export function studioFormReducer(
       );
       const merged = { ...event.values, ...overrides };
       const backend = event.modelBackends?.[merged.model];
-      if (backend && !backend.features.includes("decode_vae") && !overrides.decodeVae) {
-        merged.decodeVae = "";
-      }
       if (backend) {
         // A remix or draft that picked another model starts from that
         // model's published presets for any sampling field it did not set.
         if (overrides.model && overrides.model !== event.values.model) {
-          if (overrides.steps === undefined) merged.steps = String(backend.default_steps);
-          if (overrides.cfg === undefined) merged.cfg = String(backend.default_cfg);
-          if (overrides.sampler === undefined) merged.sampler = backend.default_sampler;
-          if (overrides.scheduler === undefined) merged.scheduler = backend.default_scheduler;
+          const presets = modelPresetFields(backend);
+          for (const field of ["steps", "cfg", "sampler", "scheduler"] as const) {
+            if (overrides[field] === undefined) merged[field] = presets[field];
+          }
         }
-        if (merged.decodeVae && backend.decode_vaes && !backend.decode_vaes.includes(merged.decodeVae)) {
-          merged.decodeVae = "";
-        }
+        merged.decodeVae = compatibleDecodeVae(backend, merged.decodeVae);
         // A recorded sampler or scheduler the model no longer declares falls
         // back to its published default.
         if (backend.samplers.length > 0 && !backend.samplers.includes(merged.sampler)) {

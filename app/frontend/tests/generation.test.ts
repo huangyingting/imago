@@ -12,6 +12,7 @@ import {
   MAX_LORA_STRENGTH,
   MAX_PROMPT_LENGTH,
   MAX_UINT64,
+  compatibleDecodeVae,
   jobResubmission,
   lorasCarryOver,
   stepPolicy,
@@ -23,6 +24,7 @@ import {
   KREA2_MODEL,
   MOSS_DMD_MODEL,
   MOSS_MODEL,
+  QWEN_MODEL,
   backendFor,
 } from "./backendFixtures";
 
@@ -131,6 +133,15 @@ describe("MOSS generation settings", () => {
     expect(stepPolicy(undefined)).toMatchObject({
       fixedSteps: null, minimum: 1, maximum: 100, defaultSteps: null, fixedCfg: null,
     });
+  });
+
+  it("keeps only a decode VAE the selected model lists", () => {
+    const listed = moss.decode_vaes![0];
+    expect(compatibleDecodeVae(moss, "other.safetensors", listed)).toBe(listed);
+    expect(compatibleDecodeVae(moss, "other.safetensors")).toBe("");
+    expect(compatibleDecodeVae(backendFor(QWEN_MODEL), listed)).toBe("");
+    // Without the service's description the request stands as chosen.
+    expect(compatibleDecodeVae(undefined, "", "chosen.safetensors")).toBe("chosen.safetensors");
   });
 
   it("carries LoRAs only between models that take them and share a LoRA family", () => {

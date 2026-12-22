@@ -82,6 +82,9 @@ import {
   composerWorkflow,
   expectedOutputSize,
   lorasCarryOver,
+  compatibleDecodeVae,
+  modelPresetFields,
+  offersFinishStage,
   type GenerationErrors,
   type GenerationDraft,
   type GenerationField,
@@ -698,19 +701,11 @@ function CreateViewComponent({
           return String(Math.max(multiple, Math.round(n / multiple) * multiple));
         };
         const sameLoraFamily = lorasCarryOver(prevBackend, nextBackend);
-        const nextDecodeVae = (() => {
-          if (nextBackend && !nextBackend.features.includes("decode_vae")) return "";
-          const allowed = nextBackend?.decode_vaes ?? [];
-          const currentVae = latestValuesRef.current.decodeVae;
-          if (allowed.length > 0) {
-            if (currentVae && allowed.includes(currentVae)) return currentVae;
-            if (defaults?.params.decode_vae && allowed.includes(defaults.params.decode_vae)) {
-              return defaults.params.decode_vae;
-            }
-            return allowed[0];
-          }
-          return nextBackend ? "" : latestValuesRef.current.decodeVae;
-        })();
+        // Keep the current or default decode VAE where the new model lists
+        // it, else take the model's first.
+        const nextDecodeVae = compatibleDecodeVae(
+          nextBackend, latestValuesRef.current.decodeVae, defaults?.params.decode_vae,
+        ) || (nextBackend?.decode_vaes?.[0] ?? "");
         dispatchForm({
           type: "patch-fields",
           values: {
@@ -718,12 +713,7 @@ function CreateViewComponent({
             width: snap(remapped.width),
             height: snap(remapped.height),
             // Each model's sampling presets come from the service.
-            ...(nextBackend ? {
-              steps: String(nextBackend.default_steps),
-              cfg: String(nextBackend.default_cfg),
-              sampler: nextBackend.default_sampler,
-              scheduler: nextBackend.default_scheduler,
-            } : {}),
+            ...(nextBackend ? modelPresetFields(nextBackend) : {}),
             workflow: "standard",
             ...(latestValuesRef.current.editMode && !referenceMode(nextBackend, latestValuesRef.current.editMode)
               ? { editMode: "", editSource: "", editReferences: [], editMask: "", editResolution: "", editUseSourceSize: false } : {}),
@@ -753,7 +743,7 @@ function CreateViewComponent({
               return {};
             })(),
             ...(latestValuesRef.current.tiledRedrawEnabled && !latestValuesRef.current.tiledRedrawModel
-              && !(nextBackend?.capabilities.includes("finish.tiled-redraw"))
+              && !offersFinishStage(nextBackend, "tiled-redraw")
               ? {
                   tiledRedrawEnabled: false, colorMatchEnabled: false,
                   ...enhancementTypeFields(options?.enhancement?.presets ?? [], {

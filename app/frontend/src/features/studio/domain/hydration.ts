@@ -1,5 +1,6 @@
 import {
   clampSteps,
+  compatibleDecodeVae,
   generationFormFromEnhancement,
   type GenerationFormValues,
 } from "../../../lib/generation";
@@ -44,29 +45,6 @@ export function restoreVisualRelayPresetSelections(
   return restored;
 }
 
-function resolveHydratedDecodeVae(
-  params: { model: string; scheduler?: string; decode_vae?: string },
-  backend: ModelBackend | undefined,
-  fallback: string | undefined,
-): string {
-  if (backend && !backend.features.includes("decode_vae")) {
-    return "";
-  }
-  const allowed = backend?.decode_vaes ?? [];
-  if (params.decode_vae) {
-    if (allowed.length > 0 && !allowed.includes(params.decode_vae)) {
-      return "";
-    }
-    return params.decode_vae;
-  }
-  if (!fallback) return "";
-  // The server lists the decode VAEs compatible with the selected model.
-  if (backend) {
-    return allowed.includes(fallback) ? fallback : "";
-  }
-  return fallback;
-}
-
 export function formFromDefaults(
   current: GenerationFormValues,
   defaults: GenerationDefaults,
@@ -87,7 +65,7 @@ export function formFromDefaults(
     seed: String(params.seed),
     steps: String(clampSteps(params.steps, backend, params.workflow)),
     model: params.model,
-    decodeVae: resolveHydratedDecodeVae(params, backend, current.decodeVae),
+    decodeVae: compatibleDecodeVae(backend, params.decode_vae || current.decodeVae),
     vaeDegrid: params.vae_degrid ?? true,
     magicPrompt: params.magic_prompt ?? false,
     negativePrompt: params.negative_prompt,
@@ -155,7 +133,7 @@ export function formFromRecipe(
     steps: String(clampSteps(params.steps, backend, params.workflow)),
     seed: String(params.seed),
     model: params.model,
-    decodeVae: resolveHydratedDecodeVae(params, backend, defaultDecodeVae ?? current.decodeVae),
+    decodeVae: compatibleDecodeVae(backend, params.decode_vae || (defaultDecodeVae ?? current.decodeVae)),
     vaeDegrid: params.vae_degrid ?? true,
     magicPrompt: params.magic_prompt ?? false,
     negativePrompt: params.negative_prompt,

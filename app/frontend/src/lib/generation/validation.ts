@@ -27,6 +27,7 @@ import {
   composerWorkflow,
   stepPolicy,
   supportsLoras,
+  offersFinishStage,
 } from "./capabilities";
 import {
   expectedOutputSize,
@@ -990,7 +991,7 @@ export function validateGenerationForm(
     if (!supportsLoras(b) && values.loras.some((entry) => entry.strength !== 0)) {
       errors.loras = unsupported;
     }
-    if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim() && !b.capabilities.includes("finish.tiled-redraw")) {
+    if (values.tiledRedrawEnabled && !values.tiledRedrawModel.trim() && !offersFinishStage(b, "tiled-redraw")) {
       errors.tiledRedrawEnabled = unsupported;
     }
     if (Number(values.negativeGuidanceStrength) !== 0 && !b.features.includes("negative_guidance")) {

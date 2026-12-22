@@ -4,6 +4,7 @@ import { Select } from "../../../components/Select";
 import {
   expectedOutputSize,
   lorasCarryOver,
+  offersFinishStage,
   refinePresetFields,
   supportsLoras,
   type GenerationField,
@@ -30,7 +31,7 @@ interface Props {
 export function PipelineControls({ values, options, onChange, onFields, onStage, onBlur, errorFor, text: c }: Props) {
   const enhancement = options?.enhancement;
   const backend = options?.model_backends?.[values.model];
-  const available = (stage: string) => !backend || backend.capabilities.includes(`finish.${stage}`);
+  const available = (stage: string) => offersFinishStage(backend, stage);
   const refinementModels = enhancement?.refinement_models ?? [];
   const tiledRedrawNative = available("tiled-redraw");
   const tiledRedrawAvailable = tiledRedrawNative || refinementModels.length > 0;

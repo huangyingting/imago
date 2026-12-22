@@ -67,6 +67,27 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
   };
 }
 
+/** Whether the selected model runs finishing stage ``stage`` (e.g.
+ * "tiled-redraw") itself. Without a server description every stage stays
+ * available and the service validates the submission. */
+export function offersFinishStage(backend: ModelBackend | undefined, stage: string): boolean {
+  return !backend || backend.capabilities.includes(`finish.${stage}`);
+}
+
+/** The first of ``candidates`` the selected model decodes with, or "" for
+ * the service's default. A model without a separate decode VAE takes none;
+ * without a server description the first candidate stands. */
+export function compatibleDecodeVae(
+  backend: ModelBackend | undefined,
+  ...candidates: Array<string | undefined>
+): string {
+  const wanted = candidates.filter((name): name is string => Boolean(name));
+  if (!backend) return wanted[0] ?? "";
+  if (!backend.features.includes("decode_vae")) return "";
+  const allowed = backend.decode_vaes ?? [];
+  return wanted.find((name) => allowed.includes(name)) ?? "";
+}
+
 /** Whether ``backend`` renders with LoRAs. */
 export function supportsLoras(backend: ModelBackend): boolean {
   return backend.features.includes("loras");

@@ -467,6 +467,18 @@ export function generationFormFromEnhancement(
   };
 }
 
+/** The base sampling fields of ``backend``'s published preset. */
+export function modelPresetFields(
+  backend: ModelBackend,
+): Pick<GenerationFormValues, "steps" | "cfg" | "sampler" | "scheduler"> {
+  return {
+    steps: String(backend.default_steps),
+    cfg: String(backend.default_cfg),
+    sampler: backend.default_sampler,
+    scheduler: backend.default_scheduler,
+  };
+}
+
 /** Refine form fields from ``backend``'s published refine preset for a
  * ``width`` x ``height`` base. The service applies the same preset when a
  * request leaves these settings out. */
