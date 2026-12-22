@@ -737,6 +737,7 @@ def test_descriptor_workflows_and_display_helpers():
 def test_magic_prompt_aspect_ratio_and_json_helpers():
     from imago.models.ideogram46_magic_prompt import (
         extract_first_json_object,
+        is_magic_prompt_brief,
         is_magic_prompt_caption,
         magic_prompt_aspect_ratio,
         prepare_magic_prompt_reference,
@@ -755,9 +756,21 @@ def test_magic_prompt_aspect_ratio_and_json_helpers():
     assert extract_first_json_object("no json here") is None
 
     assert is_magic_prompt_caption('{"high_level_description":"a cat"}')
+    assert is_magic_prompt_caption('{"compositional_deconstruction":{"background":"sky","elements":[]}}')
     assert is_magic_prompt_caption('{"instruction_caption":{"high_level_instruction":"change sky"}}')
     assert not is_magic_prompt_caption("a cat on a mat")
     assert not is_magic_prompt_caption('{"unrelated": 1}')
+
+    yaml_brief = (
+        "medium: photograph\n"
+        "scene: A rainy alley at night.\n"
+        "elements:\n"
+        "  - A swordswoman in dark indigo robes\n"
+        "description: 35mm cinema film grain."
+    )
+    assert is_magic_prompt_brief(yaml_brief)
+    assert not is_magic_prompt_brief("medium: photograph\nscene: missing description")
+    assert not is_magic_prompt_brief("a cinematic scene with medium: photograph inside")
 
     small = torch.rand((1, 512, 768, 3), dtype=torch.float32)
     assert torch.equal(prepare_magic_prompt_reference(small), small)
@@ -852,6 +865,43 @@ def test_expand_magic_prompt_t2i_and_edit_protocols(tmp_path: Path):
     already = expand_magic_prompt(t2i_enc, lora_path, t2i_out, width=1024, height=1024)
     assert already == t2i_out
     assert len(t2i_enc.lora_contexts) == 1
+
+    # Structured Stage-1 YAML brief skips Stage 1 and runs only Stage 2 translation
+    calls.clear()
+    brief_prompt = (
+        "medium: photograph\n"
+        "scene: A rainy neon alley.\n"
+        "elements:\n"
+        "  - Two swordsmen clashing blades\n"
+        "description: 35mm anamorphic film still, natural grain."
+    )
+    brief_enc = _FakeEncoder(
+        [
+            json.dumps(
+                {
+                    "aspect_ratio": "16:9",
+                    "high_level_description": "A 35mm film still of two swordsmen in a rainy neon alley.",
+                    "compositional_deconstruction": {
+                        "background": "Rain-slick alley",
+                        "elements": [{"type": "obj", "desc": "Two swordsmen clashing blades"}],
+                    },
+                }
+            )
+        ]
+    )
+    brief_out = expand_magic_prompt(
+        brief_enc,
+        lora_path,
+        brief_prompt,
+        width=1920,
+        height=1080,
+        seed=55,
+    )
+    assert brief_enc.lora_contexts == [(lora_path, False)]
+    assert len(calls) == 1
+    assert calls[0]["system"] == MAGIC_PROMPT_T2I_CAPTION
+    assert calls[0]["user"] == f"Aspect ratio: 16:9\nPrompt: {brief_prompt}"
+    assert json.loads(brief_out)["high_level_description"].startswith("A 35mm film still")
 
     # 2. Edit single-stage multimodal expansion
     calls.clear()

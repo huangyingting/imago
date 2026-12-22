@@ -167,6 +167,22 @@ def extract_first_json_object(text: str) -> dict[str, Any] | None:
         pos = start + 1
 
 
+_BRIEF_REQUIRED_KEYS: tuple[str, ...] = (
+    "medium:",
+    "scene:",
+    "elements:",
+    "description:",
+)
+
+
+def is_magic_prompt_brief(prompt: str) -> bool:
+    """Return True if ``prompt`` is already a Stage-1 YAML-style Magic Prompt brief."""
+    lines = [line.lstrip() for line in prompt.strip().splitlines()]
+    if not lines or not lines[0].startswith("medium:"):
+        return False
+    return all(any(line.startswith(key) for line in lines) for key in _BRIEF_REQUIRED_KEYS)
+
+
 def is_magic_prompt_caption(prompt: str) -> bool:
     """Return True if ``prompt`` is already an Ideogram 4.6 structured JSON caption."""
     stripped = prompt.strip()
@@ -178,7 +194,11 @@ def is_magic_prompt_caption(prompt: str) -> bool:
         return False
     if not isinstance(parsed, dict):
         return False
-    return "high_level_description" in parsed or "instruction_caption" in parsed
+    return (
+        "high_level_description" in parsed
+        or "compositional_deconstruction" in parsed
+        or "instruction_caption" in parsed
+    )
 
 
 def _normalize_t2i_caption(caption: dict[str, Any]) -> dict[str, Any]:
@@ -293,16 +313,19 @@ def expand_magic_prompt(
                 if width is None or height is None
                 else magic_prompt_aspect_ratio(int(width), int(height))
             )
-            brief_obj = _generate_json(
-                MAGIC_PROMPT_T2I_BRIEF,
-                f"Aspect ratio: {ratio}\nPrompt: {prompt}",
-                (),
-            )
-            brief = brief_obj.get("prompt")
-            if not isinstance(brief, str) or not brief.strip():
-                raise ValueError(
-                    f"Magic Prompt brief stage returned no 'prompt' string: {brief_obj!r}"
+            if is_magic_prompt_brief(prompt):
+                brief = prompt.strip()
+            else:
+                brief_obj = _generate_json(
+                    MAGIC_PROMPT_T2I_BRIEF,
+                    f"Aspect ratio: {ratio}\nPrompt: {prompt}",
+                    (),
                 )
+                brief = brief_obj.get("prompt")
+                if not isinstance(brief, str) or not brief.strip():
+                    raise ValueError(
+                        f"Magic Prompt brief stage returned no 'prompt' string: {brief_obj!r}"
+                    )
             caption_raw = _generate_json(
                 MAGIC_PROMPT_T2I_CAPTION,
                 f"Aspect ratio: {ratio}\nPrompt: {brief}",
