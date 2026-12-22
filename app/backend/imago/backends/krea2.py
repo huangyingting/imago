@@ -334,7 +334,6 @@ class Krea2Backend(ComponentBackend):
         prompt = request.prompt
         references = list(request.references)
         keys = request.reference_keys
-        finish_ids = {item.stage_id for item in request.plan.finish}
 
         # Loading the DiT is dominated by file IO and host->device copies, which
         # release the GIL, so it overlaps with the CPU-bound text-encoder import.
@@ -348,11 +347,7 @@ class Krea2Backend(ComponentBackend):
         try:
             say("[1/8] encoding prompt")
             with stage("text_encode"):
-                negative_required = bool(
-                    cfg.guidance_scale != 1.0
-                    or cfg.negative_guidance_strength
-                    or ("tiled-redraw" in finish_ids and cfg.tiled_redraw_cfg != 1.0)
-                )
+                negative_required = bool(cfg.guidance_scale != 1.0 or cfg.negative_guidance_strength)
                 if cfg.conditioning == "style-reference":
                     cond = pipe.encode_style_references(
                         prompt, references, reference_keys=keys,

@@ -195,6 +195,8 @@ def test_moss_backend_prepare_render_works_with_encode_prompt_only_runtime():
             self.prompts.append(prompt)
             return torch.zeros(1, 4, 8)
 
+        encode_negative = encode_prompt
+
     cfg = WorkflowConfig(
         dit_model_name="moss_image_sft",
         loras=(),

@@ -498,7 +498,7 @@ class MossRuntime(ComponentRuntime):
         return model
 
     @torch.inference_mode()
-    def encode(self, prompt: str) -> Tensor:
+    def encode_prompt(self, prompt: str) -> Tensor:
         return self.role_cache("text_encoder", "prompts", max_entries=16).get_or_compute(
             prompt, lambda: self._encode(prompt),
         )
@@ -653,10 +653,6 @@ class MossRuntime(ComponentRuntime):
             )
         return noise
 
-    @torch.inference_mode()
-    def encode_prompt(self, prompt: str) -> Tensor:
-        return self.encode(prompt)
-
     def _ensure_vae(self) -> Any:
         return self.component("vae", self._load_vae)
 
@@ -699,8 +695,6 @@ class MossRuntime(ComponentRuntime):
         image, positive = frame, conditioning
         steps, denoise, cfg = settings.steps, settings.denoise, settings.cfg
         sampler, scheduler = settings.sampler, settings.scheduler
-        if cfg != 1.0 and negative is None:
-            negative = self.encode("")
         from ... import sampling
         from ...models.moss_image import moss_sigmas
         from .sampling import MossFlowSampling
@@ -878,9 +872,8 @@ class MossBackend(ComponentBackend):
         say(f"[1/8] encoding prompt with Qwen3.5 ({self.descriptor.display_name})")
         # Accelerate's meta-initialization hooks are process-global: never prefetch DiT here.
         with stage("text_encode"):
-            encode_fn = getattr(runtime, "encode_prompt", None) or runtime.encode
-            positive = encode_fn(request.prompt)
-            negative = encode_fn(request.inputs.negative_prompt) if denoise.cfg != 1 else None
+            positive = runtime.encode_prompt(request.prompt)
+            negative = runtime.encode_negative(request.inputs.negative_prompt) if denoise.cfg != 1 else None
         return MossRenderSession(
             runtime=runtime,
             conditioning=positive,

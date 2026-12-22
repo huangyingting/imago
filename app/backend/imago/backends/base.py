@@ -615,7 +615,6 @@ class RenderInputs:
     edit_system_prompt: str = ""
     edit_subject_boost: float = 1.0
     edit_scene_boost: float = 1.0
-    tiled_redraw_cfg: float = 1.0
     reference_mode: str | None = None
     reference_resolution: int | None = None
     reference_source_size: bool = False
