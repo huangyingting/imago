@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .backends import krea2_contract, moss_image_contract
+from .backends.registry import descriptor_for
 from .backends.base import BackendDescriptor
-from .bundles import default_bundle
+from .bundles import declared_bundles, default_bundle
 from .visual_relay import (
     DEFAULT_GROUNDING_SYSTEM_PROMPT,
     DEFAULT_SOURCE_PREFIX,
@@ -25,22 +25,12 @@ DEFAULT_PROFILE_REVISION = 1
 
 def _sampling(descriptor: BackendDescriptor, model: str) -> dict[str, Any]:
     """Base-profile sampling values taken from ``model``'s own preset."""
-    profile = (
-        descriptor.sampling_profile(model, "standard")
-        if descriptor.sampling_profile is not None
-        else None
-    )
-    return {
-        "dit-model": model,
-        "steps": profile.steps if profile else descriptor.default_steps,
-        "cfg": float(profile.cfg if profile else descriptor.default_cfg),
-        "sampler": profile.sampler if profile else descriptor.default_sampler,
-        "scheduler": profile.scheduler if profile else descriptor.default_scheduler,
-    }
+    return {"dit-model": model, **descriptor.sampling_preset(model)}
 
 
 _DEFAULT_BUNDLE = default_bundle()
-_KREA2_REFINE = krea2_contract.DESCRIPTOR.refine_defaults
+#: The default model's own refine preset.
+_DEFAULT_REFINE = descriptor_for(_DEFAULT_BUNDLE.backend).refine_defaults
 
 
 @dataclass(frozen=True)
@@ -100,7 +90,7 @@ _BASE_VALUES = {
     "workflow": "standard",
     "prompt-style": "off",
     "prompt-prefix": "",
-    **_sampling(krea2_contract.DESCRIPTOR, _DEFAULT_BUNDLE.model),
+    **_sampling(descriptor_for(_DEFAULT_BUNDLE.backend), _DEFAULT_BUNDLE.model),
     "seed-variance-strength": 0.0,
     "seed-variance-percent": 50.0,
     "seed-variance-distribution": "uniform",
@@ -115,18 +105,8 @@ _BASE_VALUES = {
     "vae": _DEFAULT_BUNDLE.component("vae").name,
     "fp8-backend": "auto",
     "int8-backend": "auto",
-    "loras": [
-        {
-            "name": (
-                "krea2/styles/"
-                "krea2-atmospheric-photography__v1.0.0.safetensors"
-            ),
-            "strength": 0.5,
-        },
-    ],
+    "loras": [{"name": name, "strength": strength} for name, strength in _DEFAULT_BUNDLE.loras],
     "visual-relay-mode": "off",
-    "visual-relay-control": "krea2/krea2-depth-control-lora__21889413.safetensors",
-    "visual-relay-depth-model": "Depth-Anything-V2-Large-hf__7581137e",
     "visual-relay-source-prefix": DEFAULT_SOURCE_PREFIX,
     "visual-relay-target-prefix": DEFAULT_TARGET_PREFIX,
     "visual-relay-source-longest-side": 1024,
@@ -140,11 +120,11 @@ _ENHANCEMENT_VALUES = {
     "upscale-model": "4x-UltraSharpV2_Lite.pth",
     # The default model's refine preset; a job refining with another model
     # takes that model's preset instead.
-    "tiled-redraw-upscale-by": _KREA2_REFINE.upscale_by,
-    "tiled-redraw-steps": _KREA2_REFINE.steps,
-    "tiled-redraw-sampler": _KREA2_REFINE.sampler,
-    "tiled-redraw-scheduler": _KREA2_REFINE.scheduler,
-    "tiled-redraw-denoise": _KREA2_REFINE.denoise,
+    "tiled-redraw-upscale-by": _DEFAULT_REFINE.upscale_by,
+    "tiled-redraw-steps": _DEFAULT_REFINE.steps,
+    "tiled-redraw-sampler": _DEFAULT_REFINE.sampler,
+    "tiled-redraw-scheduler": _DEFAULT_REFINE.scheduler,
+    "tiled-redraw-denoise": _DEFAULT_REFINE.denoise,
     "tiled-redraw-traversal": "checkerboard",
     "run-tiled-redraw": False,
     "run-color-match": False,
@@ -189,37 +169,11 @@ _GROUNDED_EDIT = {
 }
 
 _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
-    "moss-image-sft-dmd": {
-        1: BaseProfile(
-            name="moss-image-sft-dmd",
-            revision=1,
-            description="MOSS-Image-SFT distilled with managed LoRA, 8 steps and no CFG",
-            values={
-                **_BASE_VALUES,
-                **_sampling(moss_image_contract.DMD_DESCRIPTOR, "moss_image_sft_dmd"),
-                "megapixels": 1.0,
-                "loras": [],
-            },
-        ),
-    },
-    "moss-image-sft": {
-        1: BaseProfile(
-            name="moss-image-sft",
-            revision=1,
-            description="MOSS-Image-SFT with the MOSS universal sampling preset",
-            values={
-                **_BASE_VALUES,
-                **_sampling(moss_image_contract.DESCRIPTOR, "moss_image_sft"),
-                "megapixels": 1.0,
-                "loras": [],
-            },
-        ),
-    },
     DEFAULT_BASE_PROFILE: {
         1: BaseProfile(
             name=DEFAULT_BASE_PROFILE,
             revision=1,
-            description="Krea 2 base generation tuned for the installed model library",
+            description="Default-bundle base generation tuned for the installed model library",
             values=_BASE_VALUES,
         ),
     },
@@ -331,28 +285,6 @@ _ENHANCEMENT_PRESETS: dict[str, dict[int, EnhancementPreset]] = {
 }
 
 _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
-    "moss-image-sft-dmd": {
-        1: ServiceProfile(
-            name="moss-image-sft-dmd",
-            revision=1,
-            description="Eight-step MOSS distillation without enhancement",
-            base_profile="moss-image-sft-dmd",
-            base_revision=1,
-            enhancement_preset="base-only",
-            enhancement_revision=1,
-        ),
-    },
-    "moss-image-sft": {
-        1: ServiceProfile(
-            name="moss-image-sft",
-            revision=1,
-            description="MOSS-Image-SFT text/layout generation without enhancement",
-            base_profile="moss-image-sft",
-            base_revision=1,
-            enhancement_preset="base-only",
-            enhancement_revision=1,
-        ),
-    },
     "visual-relay": {
         1: ServiceProfile(
             name="visual-relay",
@@ -418,6 +350,43 @@ _SERVICE_PROFILES: dict[str, dict[int, ServiceProfile]] = {
         ),
     },
 }
+
+
+def _bundle_profiles() -> None:
+    """Every other declared bundle gets a profile named after it: its own
+    models and sampling preset at native size, without enhancement."""
+    for bundle in declared_bundles():
+        if bundle.default:
+            continue
+        if bundle.bundle_id in _BASE_PROFILES or bundle.bundle_id in _SERVICE_PROFILES:
+            raise ValueError(f"bundle {bundle.bundle_id!r} collides with a profile name")
+        _BASE_PROFILES[bundle.bundle_id] = {
+            1: BaseProfile(
+                name=bundle.bundle_id,
+                revision=1,
+                description=f"{bundle.name} with its own sampling preset",
+                values={
+                    **_BASE_VALUES,
+                    **_sampling(descriptor_for(bundle.backend), bundle.model),
+                    "megapixels": 1.0,
+                    "loras": [{"name": name, "strength": strength} for name, strength in bundle.loras],
+                },
+            ),
+        }
+        _SERVICE_PROFILES[bundle.bundle_id] = {
+            1: ServiceProfile(
+                name=bundle.bundle_id,
+                revision=1,
+                description=f"{bundle.name} without enhancement",
+                base_profile=bundle.bundle_id,
+                base_revision=1,
+                enhancement_preset="base-only",
+                enhancement_revision=1,
+            ),
+        }
+
+
+_bundle_profiles()
 
 
 def _get_revision(

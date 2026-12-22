@@ -17,7 +17,7 @@ from ..planning import resolve_execution_plan
 from ..residency import MemoryReservation
 from .base import MultipassRender, RedrawRequest, RenderRequest, StageTimer, prefetch
 from .configuration import RuntimeEnvironment
-from .krea2_contract import DESCRIPTOR, IDENTITY, STRUCTURE, STYLE, bundled_adapter
+from .krea2_contract import DESCRIPTOR, IDENTITY, STRUCTURE, STYLE, bundled_asset
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -170,9 +170,18 @@ class Krea2Backend:
         from ..models.text_encoder import IDENTITY_EDIT_SYSTEM_PROMPT
 
         details: dict[str, Any] = {}
+        if cfg.visual_relay_mode != "off":
+            details["visual_relay"] = {
+                "control_model": _model_id(bundled_asset("depth_control")),
+                "depth_model": _model_id(bundled_asset("depth_estimator")),
+                "identity_adapter": (
+                    {"name": _model_id(bundled_asset("identity")), "strength": 1.0}
+                    if cfg.visual_relay_mode == "fidelity" else None
+                ),
+            }
         if cfg.reference_mode == IDENTITY.id:
             details["identity"] = {
-                "adapter": {"name": _model_id(bundled_adapter("identity")), "strength": 1.0},
+                "adapter": {"name": _model_id(bundled_asset("identity")), "strength": 1.0},
                 "grounding_px": cfg.edit_grounding_px,
                 "prompt_prefix": cfg.edit_prompt_prefix,
                 "system_prompt": cfg.edit_system_prompt.strip() or IDENTITY_EDIT_SYSTEM_PROMPT,
@@ -183,18 +192,18 @@ class Krea2Backend:
         elif cfg.reference_mode == STYLE.id:
             details["style_reference"] = {
                 "protocol": "ostris-krea2-style-reference",
-                "adapter": {"name": _model_id(bundled_adapter("style_reference")), "strength": 1.0},
+                "adapter": {"name": _model_id(bundled_asset("style_reference")), "strength": 1.0},
             }
         elif cfg.reference_mode == STRUCTURE.id:
             fidelity = cfg.reference_variant == "fidelity"
             details["structure_control"] = {
                 "type": "depth",
-                "control_model": _model_id(cfg.visual_relay_control_name),
-                "depth_model": _model_id(cfg.visual_relay_depth_model_name),
+                "control_model": _model_id(bundled_asset("depth_control")),
+                "depth_model": _model_id(bundled_asset("depth_estimator")),
                 "grounding_px": cfg.visual_relay_grounding_px,
                 "grounding_system_prompt": cfg.visual_relay_grounding_system_prompt,
                 "identity_adapter": (
-                    {"name": _model_id(bundled_adapter("identity")), "strength": 1.0}
+                    {"name": _model_id(bundled_asset("identity")), "strength": 1.0}
                     if fidelity else None
                 ),
                 "clean_latent": fidelity,
@@ -216,14 +225,14 @@ class Krea2Backend:
         relay = request.plan.render.strategy == "visual-relay"
         label = "visual relay" if relay else "structure"
         control_path = loaders.require_model(
-            "controlnet", cfg.visual_relay_control_name, cfg.model_root,
+            "controlnet", bundled_asset("depth_control"), cfg.model_root,
             f"{label} depth ControlNet-LoRA",
         )
-        depth_path = visual_relay.validate_depth_model(cfg.model_root, cfg.visual_relay_depth_model_name)
+        depth_path = visual_relay.validate_depth_model(cfg.model_root, bundled_asset("depth_estimator"))
         fidelity = (cfg.visual_relay_mode if relay else cfg.reference_variant) == "fidelity"
         identity_path = (
             loaders.require_model(
-                "loras", bundled_adapter("identity"), cfg.model_root,
+                "loras", bundled_asset("identity"), cfg.model_root,
                 f"{label} Identity Edit adapter",
             )
             if fidelity
@@ -282,17 +291,17 @@ class Krea2Backend:
     def validate_plan_assets(cfg: Any, plan: ExecutionPlan) -> None:
         """The depth, grounding and adapter assets Krea 2's reference modes
         and visual relay need beyond the bundle."""
-        from .. import validation
+        from . import krea2_assets
 
         render = plan.render
         if render.strategy == "visual-relay":
-            validation.validate_visual_relay_models(cfg)
+            krea2_assets.validate_visual_relay_models(cfg)
         elif render.conditioning.protocol == "structure":
-            validation.validate_structure_control_models(cfg)
+            krea2_assets.validate_structure_control_models(cfg)
         elif render.conditioning.protocol == "style-reference":
-            validation.validate_style_reference_models(cfg)
+            krea2_assets.validate_style_reference_models(cfg)
         elif render.conditioning.protocol == "identity":
-            validation.validate_identity_edit_models(cfg)
+            krea2_assets.validate_identity_edit_models(cfg)
 
     @staticmethod
     def edit_canvas_dimensions(width: int, height: int, resolution: int | None) -> None:

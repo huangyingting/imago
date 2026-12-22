@@ -419,6 +419,13 @@ MOSS SFT and its eight-step DMD variant have separate lazy runtime factories
 and bundle identities. Their bundle components use the same typed model-root
 layout and one shared `diffusion_models/moss_image_sft/` base directory.
 Selectable model IDs belong to the bundle catalog, not component filenames.
+A bundle may also declare `loras` (a name under `loras/` and a strength) that a
+configuration starting from it applies; the default bundle's become the default
+profile's LoRAs. Every other declared bundle gets a base and service profile of
+the same id: its own sampling preset (`BackendDescriptor.sampling_preset`) at
+1 MP without enhancement. A comparison renders each configuration with the
+comparison's sampler, scheduler and steps when that model's backend takes them,
+and otherwise with the model's own preset; CFG always comes from the model.
 The managed DMD adapter lives under `loras/_internal/` and remains an
 unmerged FP32 side branch at strength 1. Neither MOSS variant accepts arbitrary
 creative LoRAs or Krea latent/reference controls.
@@ -629,7 +636,8 @@ the official SeedVR2 implementation. It is not a production dependency.
 
 `imago.backends` provides `ModelBackend`, `BackendDescriptor`,
 `RenderRequest`, `RenderSession`, and a lazy process-wide registry. Built-in
-backend IDs are `krea2` (the default), `moss_image`, and `moss_image_dmd`.
+backend IDs are `krea2` (the default), `moss_image`, `moss_image_dmd`,
+`z_image`, `qwen_image` and `ideogram46`.
 Descriptor discovery does not construct model runtimes. The shared model bundle
 catalog supplies backend identity and component paths; planning uses declared or
 template metadata without requiring installed weights. Existence and compatibility
@@ -704,6 +712,9 @@ RenderRequest(...))` on `backend.isolated_runtime`; it returns a
 `MultipassRender` (base image, stage images, rendered prompt) and the workflow
 applies the same non-diffusion finish. A backend can also implement
 `validate_plan_assets(cfg, plan)` for assets its plans need beyond the bundle.
+The Studio offers a model's reference modes, their variants and visual relay
+only when `validation.conditioning_available` can plan them for that model and
+those assets are present, so availability needs no per-model code.
 `release_models()` releases every instantiated backend.
 
 Planning is equally backend-scoped: `register_capabilities` binds a capability

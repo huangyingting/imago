@@ -27,7 +27,7 @@ from PIL.PngImagePlugin import PngInfo
 from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
-from imago.backends.krea2_contract import bundled_adapter
+from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
 from imago import http_api, jobs as jobs_module, metadata, visual_relay
 from imago.cli import build_config_parser
@@ -2403,7 +2403,7 @@ def test_http_api_prepares_and_queues_identity_references(tmp_path):
         width=1_408,
         height=1_408,
     )
-    identity_lora = model_root / "loras" / bundled_adapter("identity")
+    identity_lora = model_root / "loras" / bundled_asset("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     text_encoder = (
@@ -2528,14 +2528,14 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
     dit.parent.mkdir(parents=True)
     write_krea2_checkpoint(dit)
     control_model = (
-        model_root / "controlnet" / config.visual_relay_control_name
+        model_root / "controlnet" / bundled_asset("depth_control")
     )
     control_model.parent.mkdir(parents=True)
     control_model.touch()
     depth_model = (
         model_root
         / "depth_anything"
-        / config.visual_relay_depth_model_name
+        / bundled_asset("depth_estimator")
     )
     depth_model.mkdir(parents=True)
     for name in visual_relay.DEPTH_MODEL_FILES:
@@ -2592,7 +2592,7 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
             ("fidelity", False, []),
         ]
 
-        identity_adapter = model_root / "loras" / bundled_adapter("identity")
+        identity_adapter = model_root / "loras" / bundled_asset("identity")
         identity_adapter.parent.mkdir(parents=True)
         identity_adapter.touch()
         refreshed = json.loads(_request(base, "/v1/defaults")[2])
@@ -3699,7 +3699,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         job_output_dir=str(tmp_path / "job-output"),
         model_root=str(model_root),
     )
-    identity_lora = model_root / "loras" / bundled_adapter("identity")
+    identity_lora = model_root / "loras" / bundled_asset("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.write_bytes(b"")
     text_encoder = (
@@ -3777,7 +3777,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
             ],
         }
     ]
-    assert bundled_adapter("identity") not in {
+    assert bundled_asset("identity") not in {
         item["path"]
         for collection in options["lora_collections"]
         for item in collection["items"]

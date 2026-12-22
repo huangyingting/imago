@@ -1,4 +1,4 @@
-"""Command-line front end for the standalone Krea 2 pipeline."""
+"""Command-line front end for the standalone image-generation pipeline."""
 
 from __future__ import annotations
 
@@ -709,18 +709,6 @@ def _add_visual_relay_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
         help="two-stage visual translation; fidelity adds Identity clean-latent",
     )
     g.add_argument(
-        "--visual-relay-control",
-        dest="visual_relay_control_name",
-        default=d.visual_relay_control_name,
-        help="depth control adapter under model-root/controlnet",
-    )
-    g.add_argument(
-        "--visual-relay-depth-model",
-        dest="visual_relay_depth_model_name",
-        default=d.visual_relay_depth_model_name,
-        help="Depth Anything snapshot directory under model-root/depth_anything",
-    )
-    g.add_argument(
         "--visual-relay-source-prefix",
         default=d.visual_relay_source_prefix,
         help="source-medium instructions prepended to the single user prompt",
@@ -1111,7 +1099,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the public command-line interface."""
     p = argparse.ArgumentParser(
         prog="imago",
-        description="Standalone Krea 2 image-generation and upscaling pipeline.",
+        description="Standalone image-generation and upscaling pipeline.",
     )
     p.add_argument(
         "--config",
@@ -1321,8 +1309,6 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         edit_system_prompt=args.edit_system_prompt,
         edit_prompt_prefix=args.edit_prompt_prefix,
         visual_relay_mode=args.visual_relay_mode,
-        visual_relay_control_name=args.visual_relay_control_name,
-        visual_relay_depth_model_name=args.visual_relay_depth_model_name,
         visual_relay_source_prefix=args.visual_relay_source_prefix,
         visual_relay_target_prefix=args.visual_relay_target_prefix,
         visual_relay_source_longest_side=args.visual_relay_source_longest_side,

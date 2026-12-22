@@ -202,6 +202,8 @@ function comparisonImage(id: string) {
 const options: ComparisonOptions = {
   models: ["base.safetensors", "target.safetensors"],
   default_model: "base.safetensors",
+  samplers: ["euler", "heunpp2"],
+  schedulers: ["beta", "simple"],
   loras: [target],
   catalog_version: "evaluation-catalog@1",
   scenarios: [scenario, textureScenario],

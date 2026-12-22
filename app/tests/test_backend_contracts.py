@@ -436,7 +436,7 @@ def test_family_rules_live_in_backend_contracts():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1] / "backend" / "imago"
-    family_ids = "krea2|moss_image|moss_image_dmd|qwen_image|z_image"
+    family_ids = "krea2|moss_image|moss_image_dmd|qwen_image|z_image|ideogram46"
     pattern = re.compile(rf'[!=]=\s*"({family_ids})"|"({family_ids})"\s*[!=]=')
     allowed = {
         # Krea 2's own checkpoint discovery, reached via Krea2Backend.installed_models.
@@ -453,6 +453,52 @@ def test_family_rules_live_in_backend_contracts():
             if pattern.search(line) and (str(relative), line.strip()) not in allowed:
                 offenders.append(f"{relative}:{number}: {line.strip()}")
     assert not offenders, "\n".join(offenders)
+
+
+def test_shared_modules_reach_model_families_only_through_the_registry():
+    # Shared code reads descriptors and bundles; only a family's own modules
+    # import its backend package.
+    import re
+
+    root = Path(__file__).resolve().parents[1] / "backend" / "imago"
+    pattern = re.compile(r"backends(\.|\s+import\s+)(krea2|moss_image|qwen_image|z_image|ideogram46)")
+    own = {"pipeline.py"}  # Krea 2's diffusion pipeline
+    offenders = [
+        f"{path.relative_to(root)}:{number}: {line.strip()}"
+        for path in root.rglob("*.py")
+        if path.relative_to(root).parts[0] not in {"backends", "models", "third_party", "seedvr2"}
+        and str(path.relative_to(root)) not in own
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if line.lstrip().startswith(("from ", "import ")) and pattern.search(line)
+    ]
+    assert not offenders, "\n".join(offenders)
+
+
+def test_every_other_bundle_gets_a_profile_with_its_own_models_and_preset():
+    from imago import profiles
+    from imago.backends.registry import descriptor_for
+    from imago.bundles import declared_bundles, default_bundle
+
+    default = default_bundle()
+    assert profiles.resolve_profile(profiles.DEFAULT_PROFILE)["loras"] == [
+        {"name": name, "strength": strength} for name, strength in default.loras
+    ]
+    for bundle in declared_bundles():
+        if bundle.default:
+            continue
+        values = profiles.resolve_profile(bundle.bundle_id)
+        descriptor = descriptor_for(bundle.backend)
+        profile = descriptor.sampling_profile(bundle.model, "standard") if descriptor.sampling_profile else None
+        assert values["dit-model"] == bundle.model
+        assert values["steps"] == (profile.steps if profile else descriptor.default_steps)
+        assert values["loras"] == [{"name": name, "strength": strength} for name, strength in bundle.loras]
+
+
+def test_default_loras_come_from_the_default_bundle():
+    from imago.bundles import default_bundle
+    from imago.workflow import WorkflowConfig
+
+    assert WorkflowConfig().loras == list(default_bundle().loras)
 
 
 def test_moss_descriptor_owns_profiles_and_negative_prompt():

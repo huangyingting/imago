@@ -118,6 +118,9 @@ class ModelBundle:
     requirements: dict[str, Any] = field(default_factory=dict)
     declared: bool = True
     default: bool = False
+    #: (name under ``loras/``, strength) a configuration starting from this
+    #: bundle applies until a request chooses its own.
+    loras: tuple[tuple[str, float], ...] = ()
 
     def component(self, role: str) -> BundleComponent:
         for component in self.components:
@@ -193,6 +196,7 @@ def _bundle_from_json(value: dict[str, Any]) -> ModelBundle:
         components=components,
         requirements=dict(value.get("requirements") or {}),
         default=bool(value.get("default", False)),
+        loras=tuple((entry["name"], float(entry["strength"])) for entry in value.get("loras", ())),
     )
     return bundle
 
@@ -604,6 +608,11 @@ def generate(manifest_text: str) -> dict[str, Any]:
         if model in models:
             raise ValueError(f"duplicate model ID: {model}")
         models.add(model)
+        loras = []
+        for lora in entry.get("loras") or ():
+            if f"loras/{lora['name']}" not in assets:
+                raise ValueError(f"bundle {entry['id']!r} names unknown LoRA {lora['name']!r}")
+            loras.append({"name": lora["name"], "strength": float(lora["strength"])})
         license_value = entry.get("license") or {}
         bundles.append({
             "id": entry["id"],
@@ -620,6 +629,7 @@ def generate(manifest_text: str) -> dict[str, Any]:
             },
             "requirements": dict(entry.get("requirements") or {}),
             "components": components,
+            **({"loras": loras} if loras else {}),
             **({"default": True} if entry.get("default") else {}),
         })
     return {"schema_version": BUNDLE_SCHEMA_VERSION, "bundles": bundles}

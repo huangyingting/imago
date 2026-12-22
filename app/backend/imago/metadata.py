@@ -14,7 +14,6 @@ from PIL import Image
 
 from . import __version__, enhancers, restoration, visual_relay
 from .anatomy_review import AnatomyVerdict
-from .backends import krea2_contract
 from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
 if TYPE_CHECKING:
@@ -295,22 +294,7 @@ def _visual_relay_metadata(cfg: WorkflowConfig, prompt: str) -> dict[str, Any]:
         "grounding_system_prompt": (
             cfg.visual_relay_grounding_system_prompt
         ),
-        "control_model": _model_id(
-            cfg.visual_relay_control_name
-        ),
-        "depth_model": _model_id(
-            cfg.visual_relay_depth_model_name
-        ),
         "depth_strength": cfg.visual_relay_depth_strength,
-        "identity_edit": cfg.visual_relay_mode == "fidelity",
-        "identity_adapter": (
-            {
-                "name": _model_id(krea2_contract.bundled_adapter("identity")),
-                "strength": 1.0,
-            }
-            if cfg.visual_relay_mode == "fidelity"
-            else None
-        ),
         "clean_latent": cfg.visual_relay_mode == "fidelity",
         "clean_reference_boost": (
             cfg.visual_relay_clean_reference_boost

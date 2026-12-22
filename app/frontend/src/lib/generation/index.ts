@@ -22,8 +22,6 @@ export {
   resolveBackendCapabilities,
   composerWorkflow,
   clampSteps,
-  SAMPLERS,
-  SCHEDULERS,
   OUTPUT_FORMATS,
   VISUAL_RELAY_MODES,
   RESTORATION_MODES,

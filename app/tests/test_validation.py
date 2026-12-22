@@ -13,8 +13,9 @@ from model_fixtures import write_krea2_checkpoint, write_krea2_lora
 
 from dataclasses import replace
 
+from imago.backends import krea2_assets
 from imago import validation, workflow
-from imago.backends.krea2_contract import bundled_adapter
+from imago.backends.krea2_contract import bundled_asset
 from imago.profiles import CONFIG_SCHEMA
 from imago.cli import _configure_logging
 from imago.loaders import LoraCatalogEntry
@@ -550,11 +551,11 @@ def test_depth_control_accepts_all_krea2_precisions_and_rejects_non_krea2(tmp_pa
     )
     save_file({"transformer.proj.weight": torch.zeros(4, 4)}, non_krea)
 
-    validation._validate_depth_control_dit_weights(bf16)
-    validation._validate_depth_control_dit_weights(int8)
-    validation._validate_depth_control_dit_weights(fp8)
+    krea2_assets._validate_depth_control_dit_weights(bf16)
+    krea2_assets._validate_depth_control_dit_weights(int8)
+    krea2_assets._validate_depth_control_dit_weights(fp8)
     with pytest.raises(ValueError, match="Krea 2 DiT checkpoint"):
-        validation._validate_depth_control_dit_weights(non_krea)
+        krea2_assets._validate_depth_control_dit_weights(non_krea)
 
 
 def test_enhancement_stage_dependencies_are_explicit():
@@ -577,7 +578,7 @@ def _edit_preflight_config(tmp_path):
     cfg = _minimal_model_root(tmp_path)
     source = tmp_path / "source.png"
     source.touch()
-    lora = tmp_path / "loras" / bundled_adapter("identity")
+    lora = tmp_path / "loras" / bundled_asset("identity")
     lora.parent.mkdir(parents=True)
     write_krea2_lora(lora)
     cfg = replace(cfg, width=1408, height=1408).with_references(

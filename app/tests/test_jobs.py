@@ -12,7 +12,7 @@ from safetensors.torch import save_file
 from model_fixtures import write_krea2_checkpoint, write_krea2_lora, write_model_root
 
 from imago import batch, cli, jobs as jobs_module
-from imago.backends.krea2_contract import bundled_adapter
+from imago.backends.krea2_contract import bundled_asset
 from imago.planning import resolve_execution_plan
 from imago.comparisons import (
     COMPARISON_STORE_VERSION,
@@ -438,7 +438,7 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
         edit_grounding_px=640,
         edit_prompt_prefix="Keep this person recognizable",
     )
-    identity_lora = model_root / "loras" / bundled_adapter("identity")
+    identity_lora = model_root / "loras" / bundled_asset("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     text_encoder = (
@@ -480,7 +480,7 @@ def test_submitted_job_snapshots_durable_identity_references(tmp_path):
     assert render.scheduler == "simple"
     assert render.loras == []
     adapters = resolve_execution_plan(render).render.foundation.static_adapters
-    assert [adapter.model for adapter in adapters] == [bundled_adapter("identity")]
+    assert [adapter.model for adapter in adapters] == [bundled_asset("identity")]
     assert render.edit_subject_boost == 4.0
     assert render.edit_scene_boost == 2.0
     assert render.edit_grounding_px == 640
@@ -724,7 +724,7 @@ def test_submitted_job_rejects_identity_with_tiled_redraw(tmp_path):
         height=1_024,
         run_tiled_redraw=True,
     )
-    identity_lora = model_root / "loras" / bundled_adapter("identity")
+    identity_lora = model_root / "loras" / bundled_asset("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     text_encoder = (
@@ -1070,7 +1070,7 @@ def test_submitted_job_rejects_unsafe_identity_requests(tmp_path):
         width=2_048,
         height=2_048,
     )
-    identity_lora = model_root / "loras" / bundled_adapter("identity")
+    identity_lora = model_root / "loras" / bundled_asset("identity")
     identity_lora.parent.mkdir(parents=True)
     identity_lora.touch()
     resolver = IdentityReferenceStore(state).resolve
@@ -2958,7 +2958,7 @@ def test_lora_trigger_buckets_survive_reopen_and_retry(tmp_path):
                 (submitted.job_id,),
             ).fetchone()["request_json"]
         )
-        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 18
+        assert stored["schema_version"] == jobs_module.JOB_REQUEST_SCHEMA_VERSION == 19
         assert stored["params"]["loras"] == request["params"]["loras"]
         first = queue.claim_next()
         assert first is not None

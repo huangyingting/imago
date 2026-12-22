@@ -2,7 +2,6 @@ import type { Locale, Translate } from "../../../i18n";
 import type { Dispatch, SetStateAction } from "react";
 import { Settings2 } from "lucide-react";
 import { Select } from "../../../components/Select";
-import { SAMPLERS } from "../../../lib/generation";
 import type { ComparisonOptions, ComparisonSamplingProfile, Sampler, Scheduler } from "../../../types/api";
 import type { ComparisonPlannerMode } from "../domain";
 import { HelpTip } from "./HelpTip";
@@ -169,7 +168,7 @@ export function ComparisonAdvancedSettings({
                   value={sampler}
                   compact
                   onChange={(value) => setSampler(value as Sampler)}
-                  options={SAMPLERS
+                  options={(options?.samplers ?? [sampler])
                     .map((value) => ({ value, label: value }))}
                 />
               </div>
@@ -185,7 +184,7 @@ export function ComparisonAdvancedSettings({
                   value={scheduler}
                   compact
                   onChange={(value) => setScheduler(value as Scheduler)}
-                  options={(["beta", "simple", "normal", "sgm_uniform"] as Scheduler[])
+                  options={(options?.schedulers ?? [scheduler])
                     .map((value) => ({ value, label: value }))}
                 />
               </div>

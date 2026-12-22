@@ -264,6 +264,28 @@ def test_catalog_model_ids_are_required_unique_and_independent_of_checkpoint_pat
         generate(json.dumps(manifest))
 
 
+def test_bundle_default_loras_name_declared_lora_assets():
+    manifest = {
+        "comfyui_model_assets": [{
+            "destination": "diffusion_models/base.safetensors", "size_bytes": 1, "sha256": "pinned",
+        }],
+        "lora_assets": [{
+            "destination": "loras/custom/style.safetensors", "size_bytes": 1, "sha256": "pinned",
+        }],
+        "model_bundles": [{
+            "id": "styled", "name": "Styled", "model": "styled", "backend": "custom",
+            "family": "custom", "required_roles": ["dit"],
+            "components": [{"role": "dit", "asset": "diffusion_models/base.safetensors"}],
+            "loras": [{"name": "custom/style.safetensors", "strength": 0.5}],
+        }],
+    }
+    catalog = generate(json.dumps(manifest))
+    assert catalog["bundles"][0]["loras"] == [{"name": "custom/style.safetensors", "strength": 0.5}]
+    manifest["model_bundles"][0]["loras"][0]["name"] = "custom/missing.safetensors"
+    with pytest.raises(ValueError, match="unknown LoRA"):
+        generate(json.dumps(manifest))
+
+
 def test_moss_backend_native_redraw_whole_frame_and_tiled():
     from imago.backends.base import RedrawBackend
     from imago.backends.moss_image import MossBackend

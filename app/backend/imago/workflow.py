@@ -1,4 +1,4 @@
-"""Standalone Krea 2 generation and modular upscaling workflow."""
+"""Standalone image generation and modular upscaling workflow."""
 
 from __future__ import annotations
 
@@ -125,10 +125,14 @@ def assemble_effective_prompt(
     return effective
 
 
-def _default_component(role: str) -> str:
+def _default_bundle():
     from .bundles import default_bundle
 
-    bundle = default_bundle()
+    return default_bundle()
+
+
+def _default_component(role: str) -> str:
+    bundle = _default_bundle()
     return bundle.model if role == "dit" else bundle.component(role).name
 
 
@@ -167,14 +171,7 @@ class WorkflowConfig:
     decode_vae_name: str | None = None
     vae_degrid: bool = True
     magic_prompt: bool = False
-    loras: list[tuple[str, float]] = field(
-        default_factory=lambda: [
-            (
-                "krea2/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
-                0.5,
-            ),
-        ]
-    )
+    loras: list[tuple[str, float]] = field(default_factory=lambda: list(_default_bundle().loras))
     lora_trigger_buckets: tuple[LoraTriggerBucket, ...] = ()
     upscale_model_name: str = "4x-UltraSharpV2_Lite.pth"
     blend_upscale_model_name: str = "4x-UltraSharpV2_Lite.pth"
@@ -194,12 +191,6 @@ class WorkflowConfig:
 
     # --- visual relay ---
     visual_relay_mode: str = "off"
-    visual_relay_control_name: str = (
-        "krea2/krea2-depth-control-lora__21889413.safetensors"
-    )
-    visual_relay_depth_model_name: str = (
-        "Depth-Anything-V2-Large-hf__7581137e"
-    )
     visual_relay_source_prefix: str = visual_relay.DEFAULT_SOURCE_PREFIX
     visual_relay_target_prefix: str = visual_relay.DEFAULT_TARGET_PREFIX
     visual_relay_source_longest_side: int = 1024
@@ -995,7 +986,7 @@ def release_models() -> None:
 
 
 def expand_theme(config: WorkflowConfig, theme: str, seed: int) -> str:
-    """Expand one theme using the cached Qwen model."""
+    """Expand one theme with the resident vision-language conditioning model."""
     preflight(config)
     with _INFERENCE_COORDINATOR.acquire():
         return _conditioning_pipeline(config).expand_theme(

@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-import functools
 import ipaddress
 import math
 import os
 import tempfile
-from dataclasses import replace
 from numbers import Integral, Real
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import torch
-from safetensors import SafetensorError, safe_open
 
 from . import (
     blend,
@@ -35,7 +32,6 @@ from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .backends.registry import descriptor_for
 from .bundles import backend_for_model
-from .backends import krea2_contract
 from .planning import ACCELERATION_MODES, resolve_execution_plan
 from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
@@ -103,8 +99,6 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
         ("color-match-method", cfg.color_match_method),
         ("blend-mode", cfg.blend_mode),
         ("visual-relay-mode", cfg.visual_relay_mode),
-        ("visual-relay-control", cfg.visual_relay_control_name),
-        ("visual-relay-depth-model", cfg.visual_relay_depth_model_name),
         ("state-dir", cfg.state_dir),
         ("output-dir", cfg.output_dir),
         ("job-output-dir", cfg.job_output_dir),
@@ -670,256 +664,6 @@ def _required_input_file(name: str, label: str) -> Path:
     return path
 
 
-@functools.lru_cache(maxsize=128)
-def _inspect_edit_vision_weights(
-    path: str, mtime_ns: int, size: int,
-) -> str | None:
-    del mtime_ns, size
-    prefix = "model.visual."
-    with safe_open(path, framework="pt", device="cpu") as checkpoint:
-        visual_keys = [
-            key for key in checkpoint.keys()
-            if key.startswith(prefix)
-        ]
-        if not visual_keys:
-            return (
-                "identity edit requires a Qwen3-VL checkpoint with vision weights"
-            )
-        quantized = any(
-            key.endswith(".comfy_quant")
-            or checkpoint.get_slice(key).get_dtype().startswith("F8")
-            for key in visual_keys
-        )
-    if quantized:
-        return (
-            "grounded editing currently requires compute-dtype Qwen "
-            "vision weights"
-        )
-    return None
-
-
-def _validate_edit_vision_weights(text_encoder: Path) -> None:
-    st = text_encoder.stat()
-    error = _inspect_edit_vision_weights(
-        str(text_encoder), st.st_mtime_ns, st.st_size
-    )
-    if error is not None:
-        raise ValueError(error)
-
-
-@functools.lru_cache(maxsize=128)
-def _inspect_depth_control_dit_weights(
-    path: str, mtime_ns: int, size: int,
-) -> str | None:
-    del mtime_ns, size
-    with safe_open(path, framework="pt", device="cpu") as checkpoint:
-        keys = set(checkpoint.keys())
-    has_first = any(
-        key == "first.weight" or key.endswith(".first.weight")
-        for key in keys
-    )
-    has_block_q = any(
-        key == "blocks.0.attn.wq.weight"
-        or key.endswith(".blocks.0.attn.wq.weight")
-        for key in keys
-    )
-    if not (has_first and has_block_q):
-        return "depth control requires a Krea 2 DiT checkpoint"
-    return None
-
-
-def _validate_depth_control_dit_weights(dit: Path) -> None:
-    """Ensure the DiT checkpoint is a Krea 2 model (any supported precision)."""
-    st = dit.stat()
-    error = _inspect_depth_control_dit_weights(
-        str(dit), st.st_mtime_ns, st.st_size
-    )
-    if error is not None:
-        raise ValueError(error)
-
-
-def validate_identity_edit_models(cfg: WorkflowConfig) -> None:
-    """Validate the deployment resources required before queuing an edit."""
-    _required_model(
-        cfg,
-        "loras",
-        krea2_contract.bundled_adapter("identity"),
-        "Identity Edit adapter",
-    )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        cfg.text_encoder_model_name,
-        "text encoder",
-    )
-    _validate_edit_vision_weights(text_encoder)
-
-
-def validate_visual_relay_models(cfg: WorkflowConfig) -> None:
-    """Validate the deployment resources required by the selected relay mode."""
-    dit = _required_model(
-        cfg,
-        "diffusion_models",
-        cfg.dit_model_name,
-        "Krea 2 checkpoint",
-    )
-    _validate_depth_control_dit_weights(dit)
-    _required_model(
-        cfg,
-        "controlnet",
-        cfg.visual_relay_control_name,
-        "visual relay depth ControlNet-LoRA",
-    )
-    visual_relay.validate_depth_model(
-        cfg.model_root,
-        cfg.visual_relay_depth_model_name,
-    )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        cfg.text_encoder_model_name,
-        "text encoder",
-    )
-    _validate_edit_vision_weights(text_encoder)
-    if cfg.visual_relay_mode == "fidelity":
-        _required_model(
-            cfg,
-            "loras",
-            krea2_contract.bundled_adapter("identity"),
-            "visual relay Identity Edit adapter",
-        )
-
-
-def visual_relay_models_available(
-    cfg: WorkflowConfig,
-    mode: str,
-) -> bool:
-    """Return whether this deployment can execute one visual relay mode."""
-    try:
-        validate_visual_relay_models(
-            replace(cfg, visual_relay_mode=mode)
-        )
-    except (
-        FileNotFoundError,
-        PermissionError,
-        OSError,
-        SafetensorError,
-        ValueError,
-    ):
-        return False
-    return True
-
-
-def validate_structure_control_models(cfg: WorkflowConfig) -> None:
-    """Validate resources shared by uploaded depth-control jobs."""
-    dit = _required_model(
-        cfg,
-        "diffusion_models",
-        cfg.dit_model_name,
-        "Krea 2 checkpoint",
-    )
-    _validate_depth_control_dit_weights(dit)
-    _required_model(
-        cfg,
-        "controlnet",
-        cfg.visual_relay_control_name,
-        "structure depth ControlNet-LoRA",
-    )
-    visual_relay.validate_depth_model(
-        cfg.model_root,
-        cfg.visual_relay_depth_model_name,
-    )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        cfg.text_encoder_model_name,
-        "text encoder",
-    )
-    _validate_edit_vision_weights(text_encoder)
-    if cfg.reference_variant == "fidelity":
-        _required_model(
-            cfg,
-            "loras",
-            krea2_contract.bundled_adapter("identity"),
-            "structure control Identity Edit adapter",
-        )
-
-
-def structure_control_models_available(
-    cfg: WorkflowConfig,
-    mode: str = "fast",
-) -> bool:
-    """Return whether uploaded depth control can execute on this deployment."""
-    try:
-        validate_structure_control_models(
-            replace(cfg, reference_variant=mode)
-        )
-    except (
-        FileNotFoundError,
-        PermissionError,
-        OSError,
-        SafetensorError,
-        ValueError,
-    ):
-        return False
-    return True
-
-
-def validate_style_reference_models(cfg: WorkflowConfig) -> None:
-    """Validate deployment assets used by Ostris Style Reference."""
-
-    _required_model(
-        cfg,
-        "diffusion_models",
-        cfg.dit_model_name,
-        "Style Reference checkpoint",
-    )
-    _required_model(
-        cfg,
-        "loras",
-        krea2_contract.bundled_adapter("style_reference"),
-        "Ostris Style Reference adapter",
-    )
-    for name, strength in cfg.resolve_loras():
-        if strength:
-            _required_model(
-                cfg,
-                "loras",
-                name,
-                "Style Reference character adapter",
-            )
-    text_encoder = _required_model(
-        cfg,
-        "text_encoders",
-        cfg.text_encoder_model_name,
-        "text encoder",
-    )
-    _validate_edit_vision_weights(text_encoder)
-    _required_model(cfg, "vae", cfg.vae_name, "image VAE")
-    _required_model(
-        cfg,
-        "vae",
-        cfg.decode_vae_name or cfg.vae_name,
-        "decode VAE",
-    )
-
-
-def style_reference_models_available(cfg: WorkflowConfig) -> bool:
-    """Return whether the deployment can execute Style Reference jobs."""
-
-    try:
-        validate_style_reference_models(cfg)
-    except (
-        FileNotFoundError,
-        PermissionError,
-        OSError,
-        SafetensorError,
-        ValueError,
-    ):
-        return False
-    return True
-
-
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
     from .backends.registry import resolve_backend
@@ -1002,6 +746,18 @@ def validate_reference_models(
     backend = backend or resolve_backend(plan)
     if isinstance(backend, _PlanAssets):
         backend.validate_plan_assets(cfg, plan)
+
+
+def conditioning_available(cfg: WorkflowConfig) -> bool:
+    """Whether ``cfg``'s model plans its conditioning and this deployment
+    holds the assets that conditioning needs."""
+    from safetensors import SafetensorError
+
+    try:
+        validate_reference_models(cfg)
+    except (OSError, SafetensorError, ValueError):
+        return False
+    return True
 
 
 def validate_enhancement_models(cfg: WorkflowConfig) -> None:

@@ -522,7 +522,7 @@ def quantize_linear_to_int8_convrot(
         or weight.ndim != 2
         or weight.shape[0] % 16 != 0
         or get_low_rank_adapters(linear) is not None
-        or hasattr(linear, "_moss_adapters")
+        or hasattr(linear, "_hooked_adapters")
     ):
         return None
     if group_size is None:
@@ -683,7 +683,7 @@ def fuse_parallel_linears(linears: Sequence[nn.Module]) -> nn.Module | None:
     if any(
         type(layer) is not nn.Linear
         or get_low_rank_adapters(layer) is not None
-        or hasattr(layer, "_moss_adapters")
+        or hasattr(layer, "_hooked_adapters")
         or bool(layer._forward_hooks)
         or layer.in_features != first.in_features
         or layer.weight.device != first.weight.device

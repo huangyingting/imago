@@ -81,9 +81,11 @@ STRUCTURE = ReferenceMode(
 )
 
 
-def bundled_adapter(role: str) -> str:
-    """The adapter the Krea 2 bundle declares for ``role`` (``distillation``,
-    ``diversity``, ``style_reference`` or ``identity``), relative to ``loras``."""
+def bundled_asset(role: str) -> str:
+    """The asset the Krea 2 bundle declares for ``role``, relative to its
+    category: the adapters (``distillation``, ``diversity``,
+    ``style_reference``, ``identity``) and depth control (``depth_control``,
+    ``depth_estimator``)."""
     from ..bundles import template_bundle
 
     bundle = template_bundle("krea2")
@@ -282,7 +284,7 @@ def compile_render(cfg: SupportsPlanning) -> CompiledRender:
             raise ValueError("tiled redraw is not supported in identity edit mode")
         strategy, conditioning = "single-pass", "identity"
         identity = (AdapterPlan(
-            IDENTITY_ADAPTER_ID, bundled_adapter("identity"), 1.0, "protocol", "static-merge",
+            IDENTITY_ADAPTER_ID, bundled_asset("identity"), 1.0, "protocol", "static-merge",
         ),)
     else:
         strategy, conditioning, roles = "single-pass", "text", ()
@@ -326,7 +328,7 @@ def _denoise_program(
                 "and only explicitly compatible LoRAs"
             )
         adapter = AdapterPlan(
-            STYLE_REFERENCE_ADAPTER_ID, bundled_adapter("style_reference"), 1.0,
+            STYLE_REFERENCE_ADAPTER_ID, bundled_asset("style_reference"), 1.0,
             "protocol", "static-merge",
         )
         return (
@@ -352,7 +354,7 @@ def _denoise_program(
         if cfg.run_tiled_redraw:
             raise ValueError("The Fast workflow does not support tiled redraw")
         adapter = AdapterPlan(
-            "distillation.fast-4", bundled_adapter("distillation"), 1.0, "protocol", "static-merge",
+            "distillation.fast-4", bundled_asset("distillation"), 1.0, "protocol", "static-merge",
         )
         return (
             DenoiseProgram(
@@ -371,7 +373,7 @@ def _denoise_program(
         if selected:
             raise ValueError("The Explore workflow cannot be combined with creative or protocol LoRAs")
         adapter = AdapterPlan(
-            SDA_ADAPTER_ID, bundled_adapter("diversity"), 1.0, "scheduled", "runtime-gated",
+            SDA_ADAPTER_ID, bundled_asset("diversity"), 1.0, "scheduled", "runtime-gated",
         )
         return (
             DenoiseProgram(

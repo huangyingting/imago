@@ -98,11 +98,6 @@ from .recipes import (
     RecipeStore,
     InvalidRecipeRequest,
 )
-from .validation import (
-    style_reference_models_available,
-    structure_control_models_available,
-    visual_relay_models_available,
-)
 
 if TYPE_CHECKING:
     from .workflow import OutputWriter, WorkflowConfig
@@ -536,8 +531,9 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     except OSError:
         seedvr2_models = []
     diffusion_models = available_generation_models(cfg.model_root)
-    from .backends.registry import registered_descriptors
+    from .backends.registry import descriptor_for, registered_descriptors
     from .bundles import backend_for_model, declared_bundles
+    from .validation import conditioning_available
 
     family_order = {
         family: index
@@ -546,10 +542,11 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
 
     declared_names = {bundle.model: bundle.name for bundle in declared_bundles()}
     decode_vaes = available_models("vae", cfg.model_root)
+    backend_ids = {model: backend_for_model(cfg.model_root, model) for model in diffusion_models}
     model_backends = {
         model: model_backend_payload(
             model,
-            backend_for_model(cfg.model_root, model),
+            backend_ids[model],
             decode_vaes=decode_vaes,
             declared_name=declared_names.get(model),
         )
@@ -563,34 +560,61 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
             m.casefold(),
         ),
     )
-    structure_control_models_by_mode = {
-        mode: [
+    def reference_models(task: str, variant: str = "") -> list[str]:
+        """Models whose declared ``task`` reference mode (and variant) this
+        deployment can render."""
+        found = []
+        for model in diffusion_models:
+            mode = next(
+                (m for m in descriptor_for(backend_ids[model]).reference_modes if m.task == task),
+                None,
+            )
+            if mode is None or variant not in (mode.variants or ("",)):
+                continue
+            probe = replace(
+                cfg,
+                dit_model_name=model,
+                loras=[],
+                visual_relay_mode="off",
+                reference_mode=mode.id,
+                reference_variant=variant,
+                reference_strength=1.0,
+                references=tuple(
+                    (role.role, f"{role.role}-{index}", "")
+                    for role in mode.roles
+                    for index in range(max(role.min, 1))
+                ),
+            )
+            if conditioning_available(probe):
+                found.append(model)
+        return found
+
+    def relay_models(mode: str) -> list[str]:
+        return [
             model
             for model in diffusion_models
-            if structure_control_models_available(
-                replace(cfg, dit_model_name=model),
-                mode,
+            if conditioning_available(
+                replace(
+                    cfg,
+                    dit_model_name=model,
+                    loras=[],
+                    visual_relay_mode=mode,
+                    reference_mode=None,
+                    references=(),
+                )
             )
         ]
-        for mode in ("fast", "fidelity")
+
+    structure_control_models_by_mode = {
+        mode: reference_models("structure_control", mode) for mode in ("fast", "fidelity")
     }
     structure_control_models = structure_control_models_by_mode["fast"]
-    visual_relay_models_by_mode = {
-        mode: [
-            model
-            for model in diffusion_models
-            if visual_relay_models_available(
-                replace(cfg, dit_model_name=model),
-                mode,
-            )
-        ]
-        for mode in ("fast", "fidelity")
-    }
+    visual_relay_models_by_mode = {mode: relay_models(mode) for mode in ("fast", "fidelity")}
     upscale_models = available_models(
         "upscale_models",
         cfg.model_root,
     )
-    style_ref_available = style_reference_models_available(cfg)
+    style_ref_available = bool(reference_models("style_reference"))
     # Option ranges come from the reference modes the models declare.
     modes_by_task: dict[str, list] = {}
     for descriptor in registered_descriptors():

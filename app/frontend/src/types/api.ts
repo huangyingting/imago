@@ -1070,6 +1070,8 @@ export interface ComparisonPlan
 export interface ComparisonOptions {
   models: string[];
   default_model: string;
+  samplers: Sampler[];
+  schedulers: Scheduler[];
   loras: ComparisonLoraTarget[];
   catalog_version: string;
   scenarios: ComparisonPrompt[];
