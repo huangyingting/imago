@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import math
 import re
 from dataclasses import dataclass
@@ -30,7 +29,6 @@ from .configuration import RuntimeEnvironment, model_dtype
 from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
 from .render_planning import CompiledRender, reference_roles
 
-logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -50,9 +48,6 @@ def prompt_requests_alpha(prompt: str) -> bool:
 
 
 _OPAQUE_ALPHA_THRESHOLD = 253.0 / 255.0
-# Fallback VAE decode tiles (pixels) when a one-pass decode does not fit.
-#: Untiled VAE decode working set per output pixel (measured 6,718 B/px on an
-#: H100, ~26 GiB at 2048x2048); memory admission reserves the same amount.
 
 
 @dataclass(frozen=True)

@@ -30,8 +30,6 @@ from ..moss_image_contract import (
     moss_profile,
 )
 
-#: Untiled FLUX.2 (FP32) VAE decode working set per output pixel (measured
-#: 4,102 B/px on an H100, 16 GiB at 2048x2048), with headroom.
 
 logger = logging.getLogger(__name__)
 #: Loader name shared by the MOSS and MOSS DMD runtimes' components.

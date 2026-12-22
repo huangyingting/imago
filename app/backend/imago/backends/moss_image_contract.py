@@ -125,7 +125,8 @@ DESCRIPTOR = BackendDescriptor(
     latent_channels=128,
     latent_downsample=16,
     latent_arch="flux2_32ch",
-    # Measured working memory beyond the weights (issue #220).
+    # Measured working memory beyond the weights (issue #220); an untiled
+    # FP32 FLUX.2 VAE decode takes 4,102 B/px on an H100 (16 GiB at 2048x2048).
     memory=MemoryProfile(decode_per_pixel=4352, extra_per_pixel=256, reference_bytes=0),
     resolution=ResolutionPolicy(multiple=16),
     backend_params=("vae_degrid",),

@@ -97,7 +97,8 @@ DESCRIPTOR = BackendDescriptor(
         color_match=True,
     ),
     # 32 px latent patches, linear ramp, tiles capped at the raw side.
-    # Measured working memory beyond the weights (issue #220). Turbo
+    # Measured working memory beyond the weights (issue #220); an untiled VAE
+    # decode takes 6,718 B/px on an H100 (~26 GiB at 2048x2048). Turbo
     # quantizes the DiT linears to ConvRot INT8 before they reach the GPU.
     memory=MemoryProfile(
         decode_per_pixel=6912, base_bytes=1 << 30, extra_per_pixel=128, min_bytes=4 << 30,

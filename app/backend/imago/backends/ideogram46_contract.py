@@ -90,7 +90,8 @@ DESCRIPTOR = BackendDescriptor(
         large_canvas_threshold=1536,
         color_match=True,
     ),
-    # Measured working memory beyond the weights (issue #220).
+    # Measured working memory beyond the weights (issue #220); the FLUX.2 VAE
+    # decodes as for MOSS.
     memory=MemoryProfile(
         decode_per_pixel=4352, extra_per_pixel=128, min_bytes=4 << 30,
         reference_bytes=512 << 20, reference_per_pixel=256,
