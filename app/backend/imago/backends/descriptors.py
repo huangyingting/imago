@@ -271,8 +271,8 @@ IDEOGRAM46_DESCRIPTOR = BackendDescriptor(
         max_dimension=8_192,
         max_pixels=16_777_216,
     ),
-    backend_params=("model", "vae_degrid", "magic_prompt", "steps", "seed", "cfg"),
-    samplers=("euler",),
+    backend_params=("model", "vae_degrid", "magic_prompt", "steps", "seed", "cfg", "sampler"),
+    samplers=("euler", "res_multistep", "er_sde", "sa_solver_pece"),
     schedulers=("logit_normal",),
     default_sampler="euler",
     default_scheduler="logit_normal",
@@ -282,7 +282,7 @@ IDEOGRAM46_DESCRIPTOR = BackendDescriptor(
     composer=ComposerPolicy(
         steps_min=4,
         steps_max=32,
-        steps_hint="Ideogram 4.6 dev: 12 steps, Euler, logit-normal schedule, CFG-free.",
+        steps_hint="Ideogram 4.6 dev: 12 steps, logit-normal schedule, CFG-free (Euler, RES Multistep, ER-SDE, or SA-Solver PECE).",
     ),
     refine_defaults=RefineDefaults(
         steps=12,
