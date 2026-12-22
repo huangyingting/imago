@@ -18,7 +18,7 @@ def _prefixed(cfg):
 
 def test_edit_prompt_prefix_is_applied_once_and_only_in_modes_that_take_it():
     original = "Three people walking through a rainy city."
-    prefix = workflow.DEFAULT_EDIT_PROMPT_PREFIX
+    prefix = workflow.WorkflowConfig().edit_prompt_prefix
 
     assert _prefixed(workflow.WorkflowConfig(prompt=original)) == original
     assert _prefixed(_identity(prompt=original)) == f"{prefix}. {original}"
@@ -559,7 +559,7 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
     assert calls == [
         (
             "ground",
-            f"{workflow.DEFAULT_EDIT_PROMPT_PREFIX}. Change her coat to red.",
+            f"{workflow.WorkflowConfig().edit_prompt_prefix}. Change her coat to red.",
             (0, 2),
             EDIT_GROUNDING_PX,
             "",

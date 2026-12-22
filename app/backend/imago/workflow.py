@@ -39,7 +39,6 @@ from . import (
     tonal_balance,
     tiled_redraw,
     upscale,
-    visual_relay,
 )
 from .image_ops import image_dimensions
 from .backends import RenderRequest, instantiated_backends, resolve_backend
@@ -60,9 +59,9 @@ from .planning import (
     ExecutionPlan,
     resolve_execution_plan,
 )
+from .defaults import PIPELINE_DEFAULTS
 from .profiles import (
     CONFIG_SCHEMA,
-    DEFAULT_EDIT_PROMPT_PREFIX,
     DEFAULT_ENHANCEMENT_PRESET,
     DEFAULT_PROFILE,
     DEFAULT_PROFILE_REVISION,
@@ -162,8 +161,8 @@ class WorkflowConfig:
     promote_image: str | None = None
     job_id: str | None = None
     negative_prompt: str = ""
-    prompt_style: str = "off"
-    prompt_prefix: str = ""
+    prompt_style: str = PIPELINE_DEFAULTS["prompt_style"]
+    prompt_prefix: str = PIPELINE_DEFAULTS["prompt_prefix"]
     prompt_theme: Optional[str] = None
     prompt_index: Optional[int] = None
     prompt_seed: Optional[int] = None
@@ -182,33 +181,31 @@ class WorkflowConfig:
     # by the profile or config that selects it, never to another model.
     loras: list[tuple[str, float]] = field(default_factory=list)
     lora_trigger_buckets: tuple[LoraTriggerBucket, ...] = ()
-    upscale_model_name: str = "4x-UltraSharpV2_Lite.pth"
-    blend_upscale_model_name: str = "4x-UltraSharpV2_Lite.pth"
-    blend_refiner_model_name: str | None = None
-    model_upscale_name: str = "4x-UltraSharpV2_Lite.pth"
-    model_upscale_resolution: int = 4096
-    run_model_upscale: bool = False
-    run_dlss5: bool = False
-    dlss5_position: str = "final"
-    dlss5_intensity: float = 0.5
-    dlss5_style: int = 0
-    dlss5_tone: float = 1.5
-    dlss5_structure: float = 1.0
-    dlss5_skin: float = -1.0
-    dlss5_auto_mask: bool = True
-    dlss5_seed: int | Literal["generation"] = 0
+    upscale_model_name: str = PIPELINE_DEFAULTS["upscale_model_name"]
+    blend_upscale_model_name: str = PIPELINE_DEFAULTS["blend_upscale_model_name"]
+    blend_refiner_model_name: str | None = PIPELINE_DEFAULTS["blend_refiner_model_name"]
+    model_upscale_name: str = PIPELINE_DEFAULTS["model_upscale_name"]
+    model_upscale_resolution: int = PIPELINE_DEFAULTS["model_upscale_resolution"]
+    run_model_upscale: bool = PIPELINE_DEFAULTS["run_model_upscale"]
+    run_dlss5: bool = PIPELINE_DEFAULTS["run_dlss5"]
+    dlss5_position: str = PIPELINE_DEFAULTS["dlss5_position"]
+    dlss5_intensity: float = PIPELINE_DEFAULTS["dlss5_intensity"]
+    dlss5_style: int = PIPELINE_DEFAULTS["dlss5_style"]
+    dlss5_tone: float = PIPELINE_DEFAULTS["dlss5_tone"]
+    dlss5_structure: float = PIPELINE_DEFAULTS["dlss5_structure"]
+    dlss5_skin: float = PIPELINE_DEFAULTS["dlss5_skin"]
+    dlss5_auto_mask: bool = PIPELINE_DEFAULTS["dlss5_auto_mask"]
+    dlss5_seed: int | Literal["generation"] = PIPELINE_DEFAULTS["dlss5_seed"]
 
     # --- visual relay ---
-    visual_relay_mode: str = "off"
-    visual_relay_source_prefix: str = visual_relay.DEFAULT_SOURCE_PREFIX
-    visual_relay_target_prefix: str = visual_relay.DEFAULT_TARGET_PREFIX
-    visual_relay_source_longest_side: int = 1024
-    visual_relay_grounding_px: int = 1024
-    visual_relay_grounding_system_prompt: str = (
-        visual_relay.DEFAULT_GROUNDING_SYSTEM_PROMPT
-    )
-    visual_relay_depth_strength: float = 1.0
-    visual_relay_clean_reference_boost: float = 0.5
+    visual_relay_mode: str = PIPELINE_DEFAULTS["visual_relay_mode"]
+    visual_relay_source_prefix: str = PIPELINE_DEFAULTS["visual_relay_source_prefix"]
+    visual_relay_target_prefix: str = PIPELINE_DEFAULTS["visual_relay_target_prefix"]
+    visual_relay_source_longest_side: int = PIPELINE_DEFAULTS["visual_relay_source_longest_side"]
+    visual_relay_grounding_px: int = PIPELINE_DEFAULTS["visual_relay_grounding_px"]
+    visual_relay_grounding_system_prompt: str = PIPELINE_DEFAULTS["visual_relay_grounding_system_prompt"]
+    visual_relay_depth_strength: float = PIPELINE_DEFAULTS["visual_relay_depth_strength"]
+    visual_relay_clean_reference_boost: float = PIPELINE_DEFAULTS["visual_relay_clean_reference_boost"]
 
     # --- reference images ---
     #: One of the selected model's reference modes, or ``None``.
@@ -223,17 +220,17 @@ class WorkflowConfig:
     reference_source_size: bool = False
 
     # --- resolution ---
-    aspect_ratio: str = "1:1"
-    megapixels: float = 4.0
-    multiple_of: int = 32
+    aspect_ratio: str = PIPELINE_DEFAULTS["aspect_ratio"]
+    megapixels: float = PIPELINE_DEFAULTS["megapixels"]
+    multiple_of: int = PIPELINE_DEFAULTS["multiple_of"]
     batch_size: int = 1
     width: Optional[int] = None
     height: Optional[int] = None
 
     # --- base sampling ---
     seed: int = 1099257494857840
-    acceleration_mode: str = "standard"
-    workflow: str = "standard"
+    acceleration_mode: str = PIPELINE_DEFAULTS["acceleration_mode"]
+    workflow: str = PIPELINE_DEFAULTS["workflow"]
     # Sampling and refine defaults are the default model's own presets.
     steps: int = field(default_factory=lambda: _default_sampling("steps"))
     cfg: float = field(default_factory=lambda: _default_sampling("cfg"))
@@ -241,23 +238,23 @@ class WorkflowConfig:
     scheduler: str = field(default_factory=lambda: _default_sampling("scheduler"))
 
     # --- conditioning enhancers ---
-    seed_variance_strength: float = 0.0
-    seed_variance_percent: float = 50.0
-    seed_variance_distribution: str = "uniform"
-    seed_variance_granularity: str = "values"
-    seed_variance_mask_percent: float = 0.0
-    seed_variance_mask_starts_at: str = "beginning"
-    prompt_adherence_strength: float = 0.0
-    prompt_adherence_text_scale: float = 1.0
-    negative_guidance_strength: float = 0.0
-    negative_guidance_steps: int = 5
+    seed_variance_strength: float = PIPELINE_DEFAULTS["seed_variance_strength"]
+    seed_variance_percent: float = PIPELINE_DEFAULTS["seed_variance_percent"]
+    seed_variance_distribution: str = PIPELINE_DEFAULTS["seed_variance_distribution"]
+    seed_variance_granularity: str = PIPELINE_DEFAULTS["seed_variance_granularity"]
+    seed_variance_mask_percent: float = PIPELINE_DEFAULTS["seed_variance_mask_percent"]
+    seed_variance_mask_starts_at: str = PIPELINE_DEFAULTS["seed_variance_mask_starts_at"]
+    prompt_adherence_strength: float = PIPELINE_DEFAULTS["prompt_adherence_strength"]
+    prompt_adherence_text_scale: float = PIPELINE_DEFAULTS["prompt_adherence_text_scale"]
+    negative_guidance_strength: float = PIPELINE_DEFAULTS["negative_guidance_strength"]
+    negative_guidance_steps: int = PIPELINE_DEFAULTS["negative_guidance_steps"]
 
     # --- grounded edit ---
-    edit_subject_boost: float = 1.0
-    edit_scene_boost: float = 1.0
+    edit_subject_boost: float = PIPELINE_DEFAULTS["edit_subject_boost"]
+    edit_scene_boost: float = PIPELINE_DEFAULTS["edit_scene_boost"]
     edit_grounding_px: int = EDIT_GROUNDING_PX
-    edit_system_prompt: str = ""
-    edit_prompt_prefix: str = DEFAULT_EDIT_PROMPT_PREFIX
+    edit_system_prompt: str = PIPELINE_DEFAULTS["edit_system_prompt"]
+    edit_prompt_prefix: str = PIPELINE_DEFAULTS["edit_prompt_prefix"]
 
     # --- tiled diffusion upscale ---
     tiled_redraw_model_name: str | None = None
@@ -269,19 +266,19 @@ class WorkflowConfig:
     tiled_redraw_scheduler: str = field(default_factory=lambda: _default_refine("scheduler"))
     tiled_redraw_denoise: float = field(default_factory=lambda: _default_refine("denoise"))
     tiled_redraw_upscale_by: float = field(default_factory=lambda: _default_refine("upscale_by"))
-    tiled_redraw_traversal: str = "checkerboard"
+    tiled_redraw_traversal: str = PIPELINE_DEFAULTS["tiled_redraw_traversal"]
 
     # --- color match ---
-    color_match_method: str = "hm-mkl-hm"
-    color_match_strength: float = 0.22
-    run_color_match: bool = False
+    color_match_method: str = PIPELINE_DEFAULTS["color_match_method"]
+    color_match_strength: float = PIPELINE_DEFAULTS["color_match_strength"]
+    run_color_match: bool = PIPELINE_DEFAULTS["run_color_match"]
 
     # --- SeedVR2 ---
     seedvr2: SeedVR2Config = field(default_factory=SeedVR2Config)
 
     # --- final blend ---
-    blend_factor: float = 0.4
-    blend_mode: str = "normal"
+    blend_factor: float = PIPELINE_DEFAULTS["blend_factor"]
+    blend_mode: str = PIPELINE_DEFAULTS["blend_mode"]
 
     # --- edge-aware final cleanup ---
     run_final_cleanup: bool = False
@@ -323,14 +320,16 @@ class WorkflowConfig:
     mcp_port: int = 8790
 
     # --- stage toggles / runtime ---
-    run_tiled_redraw: bool = False
+    run_tiled_redraw: bool = PIPELINE_DEFAULTS["run_tiled_redraw"]
+    # On, as in the default enhancement preset; the profiles' shared
+    # enhancement values leave them off for each preset to enable.
     run_seedvr2: bool = True
     run_blend: bool = True
     save: bool = True
     device: str = "cuda"
     dtype: torch.dtype = torch.bfloat16
-    fp8_backend: str = "auto"
-    int8_backend: str = "auto"
+    fp8_backend: str = PIPELINE_DEFAULTS["fp8_backend"]
+    int8_backend: str = PIPELINE_DEFAULTS["int8_backend"]
 
     def resolve_user_prompt(self) -> str:
         return (

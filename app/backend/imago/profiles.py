@@ -8,11 +8,7 @@ from typing import Any
 from .backends.registry import descriptor_for
 from .backends.base import EDIT_GROUNDING_PX, BackendDescriptor
 from .bundles import declared_bundles, default_bundle, default_loras
-from .visual_relay import (
-    DEFAULT_GROUNDING_SYSTEM_PROMPT,
-    DEFAULT_SOURCE_PREFIX,
-    DEFAULT_TARGET_PREFIX,
-)
+from .defaults import PIPELINE_DEFAULTS
 
 CONFIG_SCHEMA = 5
 DEFAULT_BASE_PROFILE = "default"
@@ -33,6 +29,24 @@ _DEFAULT_BUNDLE = default_bundle()
 _DEFAULT_REFINE = descriptor_for(_DEFAULT_BUNDLE.backend).refine_defaults
 #: The default model's first declared visual relay mode.
 _DEFAULT_VISUAL_RELAY_MODE = next(iter(descriptor_for(_DEFAULT_BUNDLE.backend).visual_relay_modes))
+#: Profile keys whose ``WorkflowConfig`` field is not the key spelled with
+#: underscores; tests check every key against the CLI option table.
+_FIELD_FOR_KEY = {
+    "upscale-model": "upscale_model_name",
+    "blend-upscale-model": "blend_upscale_model_name",
+    "blend-refiner-model": "blend_refiner_model_name",
+    "model-upscale-model": "model_upscale_name",
+}
+
+
+def _field(key: str) -> str:
+    """The ``WorkflowConfig`` field a profile ``key`` sets."""
+    return _FIELD_FOR_KEY.get(key, key.replace("-", "_"))
+
+
+def _defaults(*keys: str) -> dict[str, Any]:
+    """The generic pipeline defaults for the profile ``keys``."""
+    return {key: PIPELINE_DEFAULTS[_field(key)] for key in keys}
 
 
 @dataclass(frozen=True)
@@ -85,41 +99,46 @@ class ResolvedProfile:
 
 
 _BASE_VALUES = {
-    "aspect-ratio": "1:1",
-    "megapixels": 4.0,
-    "multiple-of": 32,
-    "acceleration-mode": "standard",
-    "workflow": "standard",
-    "prompt-style": "off",
-    "prompt-prefix": "",
+    **_defaults(
+        "aspect-ratio",
+        "megapixels",
+        "multiple-of",
+        "acceleration-mode",
+        "workflow",
+        "prompt-style",
+        "prompt-prefix",
+    ),
     **_sampling(descriptor_for(_DEFAULT_BUNDLE.backend), _DEFAULT_BUNDLE.model),
-    "seed-variance-strength": 0.0,
-    "seed-variance-percent": 50.0,
-    "seed-variance-distribution": "uniform",
-    "seed-variance-granularity": "values",
-    "seed-variance-mask-percent": 0.0,
-    "seed-variance-mask-starts-at": "beginning",
-    "prompt-adherence-strength": 0.0,
-    "prompt-adherence-text-scale": 1.0,
-    "negative-guidance-strength": 0.0,
-    "negative-guidance-steps": 5,
+    **_defaults(
+        "seed-variance-strength",
+        "seed-variance-percent",
+        "seed-variance-distribution",
+        "seed-variance-granularity",
+        "seed-variance-mask-percent",
+        "seed-variance-mask-starts-at",
+        "prompt-adherence-strength",
+        "prompt-adherence-text-scale",
+        "negative-guidance-strength",
+        "negative-guidance-steps",
+    ),
     "text-encoder-model": _DEFAULT_BUNDLE.component("text_encoder").name,
     "vae": _DEFAULT_BUNDLE.component("vae").name,
-    "fp8-backend": "auto",
-    "int8-backend": "auto",
+    **_defaults("fp8-backend", "int8-backend"),
     "loras": [{"name": name, "strength": strength} for name, strength in default_loras(_DEFAULT_BUNDLE.model)],
-    "visual-relay-mode": "off",
-    "visual-relay-source-prefix": DEFAULT_SOURCE_PREFIX,
-    "visual-relay-target-prefix": DEFAULT_TARGET_PREFIX,
-    "visual-relay-source-longest-side": 1024,
-    "visual-relay-grounding-px": 1024,
-    "visual-relay-grounding-system-prompt": DEFAULT_GROUNDING_SYSTEM_PROMPT,
-    "visual-relay-depth-strength": 1.0,
-    "visual-relay-clean-reference-boost": 0.5,
+    **_defaults(
+        "visual-relay-mode",
+        "visual-relay-source-prefix",
+        "visual-relay-target-prefix",
+        "visual-relay-source-longest-side",
+        "visual-relay-grounding-px",
+        "visual-relay-grounding-system-prompt",
+        "visual-relay-depth-strength",
+        "visual-relay-clean-reference-boost",
+    ),
 }
 
 _ENHANCEMENT_VALUES = {
-    "upscale-model": "4x-UltraSharpV2_Lite.pth",
+    **_defaults("upscale-model"),
     # The default model's refine preset; a job refining with another model
     # takes that model's preset instead.
     "tiled-redraw-upscale-by": _DEFAULT_REFINE.upscale_by,
@@ -127,11 +146,14 @@ _ENHANCEMENT_VALUES = {
     "tiled-redraw-sampler": _DEFAULT_REFINE.sampler,
     "tiled-redraw-scheduler": _DEFAULT_REFINE.scheduler,
     "tiled-redraw-denoise": _DEFAULT_REFINE.denoise,
-    "tiled-redraw-traversal": "checkerboard",
-    "run-tiled-redraw": False,
-    "run-color-match": False,
-    "color-match-method": "hm-mkl-hm",
-    "color-match-strength": 0.22,
+    **_defaults(
+        "tiled-redraw-traversal",
+        "run-tiled-redraw",
+        "run-color-match",
+        "color-match-method",
+        "color-match-strength",
+    ),
+    # Off here, unlike WorkflowConfig: each preset enables its own stages.
     "run-seedvr2": False,
     "seedvr2-resolution": 4096,
     "seedvr2-max-resolution": 4096,
@@ -139,36 +161,32 @@ _ENHANCEMENT_VALUES = {
     "seedvr2-fp8-backend": "auto",
     "seedvr2-color-correction": "lab",
     "run-blend": False,
-    "blend-upscale-model": "4x-UltraSharpV2_Lite.pth",
-    "blend-refiner-model": None,
-    "blend-factor": 0.4,
-    "blend-mode": "normal",
-    "run-model-upscale": False,
-    "model-upscale-model": "4x-UltraSharpV2_Lite.pth",
-    "model-upscale-resolution": 4096,
-    "run-dlss5": False,
-    "dlss5-position": "final",
-    "dlss5-intensity": 0.5,
-    "dlss5-style": 0,
-    "dlss5-tone": 1.5,
-    "dlss5-structure": 1.0,
-    "dlss5-skin": -1.0,
-    "dlss5-auto-mask": True,
-    "dlss5-seed": 0,
+    **_defaults(
+        "blend-upscale-model",
+        "blend-refiner-model",
+        "blend-factor",
+        "blend-mode",
+        "run-model-upscale",
+        "model-upscale-model",
+        "model-upscale-resolution",
+        "run-dlss5",
+        "dlss5-position",
+        "dlss5-intensity",
+        "dlss5-style",
+        "dlss5-tone",
+        "dlss5-structure",
+        "dlss5-skin",
+        "dlss5-auto-mask",
+        "dlss5-seed",
+    ),
 }
-
-DEFAULT_EDIT_PROMPT_PREFIX = (
-    "Use only the reference person's facial identity for the main female character"
-)
 
 #: Grounded-edit tunables shared by every profile; a model's reference mode
 #: declares the sampling and adapters it needs.
 _GROUNDED_EDIT = {
-    "edit-subject-boost": 1.0,
-    "edit-scene-boost": 1.0,
+    **_defaults("edit-subject-boost", "edit-scene-boost"),
     "edit-grounding-px": EDIT_GROUNDING_PX,
-    "edit-system-prompt": "",
-    "edit-prompt-prefix": DEFAULT_EDIT_PROMPT_PREFIX,
+    **_defaults("edit-system-prompt", "edit-prompt-prefix"),
 }
 
 _BASE_PROFILES: dict[str, dict[int, BaseProfile]] = {
