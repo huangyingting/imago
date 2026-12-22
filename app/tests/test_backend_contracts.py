@@ -72,6 +72,10 @@ def test_optional_backend_hooks_follow_the_descriptor(backend_id: str):
     assert isinstance(backend, SourceCanvasBackend) == any(
         mode.source_canvas for mode in descriptor.reference_modes
     )
+    from imago.backends.base import MultipassBackend
+
+    multipass = {strategy for strategy in descriptor.strategy_auxiliary_models if strategy != "single-pass"}
+    assert isinstance(backend, MultipassBackend) or not multipass
 
 
 @pytest.mark.parametrize(
@@ -324,9 +328,18 @@ def _parameter_names(fn) -> list[str]:
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())
-@pytest.mark.parametrize("protocol", [ModelBackend])
+@pytest.mark.parametrize("protocol", [
+    "ModelBackend", "AssetCheckingBackend", "LoraBackend", "SourceCanvasBackend",
+    "VisionLanguageBackend", "PlanAssetBackend", "MetadataBackend", "MultipassBackend",
+])
 def test_backend_method_signatures_match_protocol(backend_id: str, protocol):
-    backend_cls = type(get_backend(backend_id))
+    from imago.backends import base
+
+    protocol = getattr(base, protocol)
+    backend = get_backend(backend_id)
+    if not isinstance(backend, protocol):
+        return
+    backend_cls = type(backend)
     for name in _protocol_methods(protocol):
         assert _parameter_names(getattr(backend_cls, name)) == _parameter_names(
             getattr(protocol, name)

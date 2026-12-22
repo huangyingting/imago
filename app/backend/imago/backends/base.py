@@ -797,6 +797,33 @@ class VisionLanguageBackend(Protocol):
 
 
 @runtime_checkable
+class PlanAssetBackend(Protocol):
+    """A backend whose render strategies or reference modes need deployment
+    assets beyond its bundle and adapters."""
+
+    def validate_plan_assets(self, cfg: Any, plan: ExecutionPlan) -> None:
+        """Reject ``plan`` when an asset it needs is not installed."""
+
+
+@runtime_checkable
+class MetadataBackend(Protocol):
+    """A backend that records model-specific generation details."""
+
+    def generation_metadata(self, cfg: Any, plan: ExecutionPlan) -> dict[str, Any]:
+        """``{"models": {...}, "base": {...}}`` merged into the image manifest."""
+
+
+@runtime_checkable
+class MultipassBackend(Protocol):
+    """A backend with render strategies other than ``single-pass``."""
+
+    def render_multipass(
+        self, runtime: Any, request: RenderRequest, *, cfg: Any, say: Callable[[str], None],
+    ) -> MultipassRender:
+        """Render ``request`` with its plan's multi-pass strategy."""
+
+
+@runtime_checkable
 class RenderStages(Protocol):
     def sample_latent(self, seed: int) -> Tensor: ...
     def decode(self, latent: Tensor) -> Tensor: ...
