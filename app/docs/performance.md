@@ -150,6 +150,26 @@ baselines.
 - Validate per-component `(path, size, mtime_ns, dev, ino)` asset identities on
   cached runtimes so in-place checkpoint or LoRA updates never serve stale
   weights.
+- **Park evicted components in pinned host memory (`HOST_TIER`).** A component
+  evicted from the GPU keeps its prepared state (merged LoRAs, INT8/fused
+  weights, compiled blocks) in page-locked RAM, and the next job that needs it
+  gets a host-to-device copy at about 50 GB/s instead of a reload and re-prepare.
+  - The budget is `min(96 GiB, 35% of RAM)`. The least recently parked entries go first.
+  - Entries are keyed by the runtime's full model identity, so changed assets
+    or adapters never restore stale weights.
+  - Arenas are ordinary allocations pinned with `cudaHostRegister`, about 0.1 s/GiB
+    against 0.5 s/GiB for PyTorch's pinned allocator, and they are reused.
+  - Measured on an H100 NVL, alternating Krea 2, MOSS, Krea 2 Explore, Qwen-Image-2.1
+    and Z-Image at 1024² with every repeat render bit-identical:
+    - per-switch wall time: Krea 2 `4.93 → 3.34 s`, Explore `5.21 → 3.48 s`,
+      Z-Image `4.29 → 2.67 s`, Qwen `6.77 → 6.28 s`;
+    - steady-state cycle `58.1 → 50.4 s`.
+    - Parking 24 GiB takes 0.45 s and restoring it 0.45 s.
+  - The move must keep strides (compiled graphs), the inference-tensor status
+    (Krea adapter gates are written in place under `no_grad`), and shared
+    buffers. `module.to()` splits a buffer registered in several modules; the
+    tier does not. It must also return buffers that a module's own `_apply`
+    rebuilds on the CPU (MOSS `RoPE.bands`).
 
 ---
 
@@ -226,6 +246,8 @@ baselines.
 | **Raising SeedVR2 VAE `conv_max_mem` to 16 GiB** | `7.90 s → 7.86 s` (noise) | Convolutions are not split at the default 4 GiB budget for 1088² tiles. |
 | **Removing workflow `gc.collect()` / `empty_cache()`** | `18.71 s → 18.38 s` end to end (`−0.34 s`) but **+2.6 GiB** peak reserved | The earlier `1.2–2.0 s` estimate did not hold; the memory cost is the wrong trade on A100s that keep several models resident. |
 | **FlashAttention-3 for Krea 2 / SeedVR2** | Not installed: attention is `22%` of GPU time and already runs cuDNN's Hopper WGMMA flash kernel | FA3-class kernels are already in use on H100 (best case `~0.4–0.8 s`), and FA3 does not run on A100. |
+| **Parking through PyTorch's pinned allocator (`pin_memory=True` per tensor)** | First park of a 32 GiB Krea 2 runtime `21.7 s` (vs. `3 s` to reload it) | `cudaHostAlloc` pins at ~0.5 s/GiB and rounds blocks up to powers of two. One registered arena per component pins about 5× faster, and its bytes are exactly accounted. |
+| **Pageable (unpinned) host parking** | 8 GiB in `0.43 s` / out `0.39 s`, vs. `0.15 s` pinned | Copies from pageable memory are about 3× slower, which loses most of the gain over a reload for 30 GiB models. |
 | **MOSS `register_forward_hook` LoRAs under `torch.compile`** | Partial-layer LoRA delta dropped from `4.51%` to `0.53%` | TorchDynamo drops Python forward hooks when layers differ in hook presence (e.g., LoRAs skipping layer 22). Always use `_AdaptedLinear` / native `self.adapters`. |
 
 ---

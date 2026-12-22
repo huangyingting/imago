@@ -12,9 +12,11 @@ warm. Under pressure, :meth:`ResidencyManager.activate` evicts in this order:
 4. keep-warm roles (``text_encoder`` and ``assistant_vlm`` by default),
    only while resident plus incoming working sets exceed the budget.
 
-Within one role the least recently used component goes first. The same
-manager grants one exclusive lease at a time, which lets training and
-evaluation borrow the whole GPU without stopping the service.
+Within one role the least recently used component goes first. Evicted
+components are parked in pinned host memory (:data:`HOST_TIER`) when they fit
+its budget, so bringing them back is a host-to-device copy instead of a load.
+The same manager grants one exclusive lease at a time, which lets training
+and evaluation borrow the whole GPU without stopping the service.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import gc
 import json
 import logging
 import math
+import os
 import threading
 import time
 import weakref
@@ -548,7 +551,302 @@ class ResidencyManager:
             "resident": self.resident(),
             "admission": admission,
             "admission_history": history,
+            "host": HOST_TIER.status(),
         }
 
 
+#: Share of physical memory parked model weights may pin.
+HOST_TIER_MEMORY_FRACTION = 0.35
+HOST_TIER_MAX_BYTES = 96 * (1024 ** 3)
+_ARENA_ALIGNMENT = 512
+_ARENA_GRANULE = 64 * (1024 ** 2)
+
+
+def _default_host_budget() -> int:
+    try:
+        physical = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (OSError, ValueError):
+        return 0
+    return int(min(HOST_TIER_MAX_BYTES, physical * HOST_TIER_MEMORY_FRACTION))
+
+
+class _Arena:
+    """A page-locked host buffer that one parked component is carved from.
+
+    Registering an ordinary allocation pins it about five times faster than
+    the CUDA host allocator (0.1 s against 0.5 s per GiB), and arenas are
+    reused, so a component parked again only pays for the copy.
+    """
+
+    def __init__(self, nbytes: int):
+        self.nbytes = nbytes
+        self.buffer = torch.empty(nbytes, dtype=torch.uint8)
+        torch.cuda.check_error(
+            torch.cuda.cudart().cudaHostRegister(self.buffer.data_ptr(), nbytes, 0)
+        )
+
+    def close(self) -> None:
+        """Unpin the buffer; it must not stay registered once freed, or a
+        later allocation at the same address cannot be pinned."""
+        buffer = self.__dict__.pop("buffer", None)
+        if buffer is not None:
+            torch.cuda.cudart().cudaHostUnregister(buffer.data_ptr())
+
+    __del__ = close
+
+    def holds(self, tensor: torch.Tensor) -> bool:
+        start = self.buffer.data_ptr()
+        return tensor.device.type == "cpu" and start <= tensor.data_ptr() < start + self.nbytes
+
+
+@dataclass
+class _Parked:
+    payload: Any
+    modules: tuple[torch.nn.Module, ...]
+    arena: _Arena
+    nbytes: int
+    slots: list[tuple[torch.nn.Module, str, str]]  # (module, "_parameters" | "_buffers", name)
+
+
+def _span(tensor: torch.Tensor) -> int:
+    """Bytes ``tensor`` covers from its first element, aligned for the arena."""
+    if tensor.numel() == 0:
+        return 0
+    elements = 1 + sum((size - 1) * stride for size, stride in zip(tensor.size(), tensor.stride()))
+    return -(-elements * tensor.element_size() // _ARENA_ALIGNMENT) * _ARENA_ALIGNMENT
+
+
+def _dense(tensor: torch.Tensor) -> bool:
+    """Whether ``tensor`` covers its span exactly once (no broadcast strides)."""
+    if tensor.numel() == 0:
+        return True
+    elements = 1 + sum((size - 1) * stride for size, stride in zip(tensor.size(), tensor.stride()))
+    return elements == tensor.numel() and all(stride > 0 for stride in tensor.stride())
+
+
+def _cuda_slots(modules: Iterable[torch.nn.Module]) -> list[tuple[torch.nn.Module, str, str]]:
+    return [
+        (module, kind, name)
+        for root in modules for module in root.modules()
+        for kind in ("_parameters", "_buffers")
+        for name, tensor in getattr(module, kind).items()
+        if tensor is not None and tensor.device.type == "cuda"
+    ]
+
+
+@torch.no_grad()
+def _restore_slots(
+    slots: list[tuple[torch.nn.Module, str, str]], device: torch.device,
+    moved: dict[int, tuple[torch.Tensor, torch.Tensor]],
+) -> None:
+    """Return GPU tensors a module rebuilt on the CPU while parked (a module's
+    own ``_apply`` may recreate derived buffers such as rotary bands)."""
+    for module, kind, name in slots:
+        tensor = getattr(module, kind).get(name)
+        if tensor is None or tensor.device.type != "cpu":
+            continue
+        with torch.inference_mode(tensor.is_inference()):
+            result = tensor.data.to(device)
+        if kind == "_parameters":
+            tensor.data = result
+        else:
+            module._buffers[name] = result
+            moved[id(tensor)] = (tensor, result)
+    torch.cuda.synchronize()
+
+
+def _module_tensors(modules: Iterable[torch.nn.Module]) -> list[torch.Tensor]:
+    seen: set[int] = set()
+    tensors = []
+    for module in modules:
+        for tensor in [*module.parameters(), *module.buffers()]:
+            if tensor.device.type == "cuda" and id(tensor) not in seen:
+                seen.add(id(tensor))
+                tensors.append(tensor)
+    return tensors
+
+
+class HostTier:
+    """Pinned host memory for model components evicted from the GPU.
+
+    A parked component keeps its exact prepared state (merged adapters,
+    quantized and fused weights, compiled blocks), so restoring it is a
+    host-to-device copy at about 50 GB/s instead of roughly 3 s to load and
+    prepare a model again. Entries are keyed by the runtime's model identity
+    and restored only on an exact match. Pinned bytes, parked or kept for
+    reuse, stay within the budget; the least recently parked entries go first.
+    """
+
+    def __init__(self, budget_bytes: int | None = None):
+        self.budget_bytes = _default_host_budget() if budget_bytes is None else budget_bytes
+        self._lock = threading.RLock()
+        self._entries: OrderedDict[Any, _Parked] = OrderedDict()
+        self._free: list[_Arena] = []
+
+    def park(self, identity: Any, payload: Any, modules: Iterable[torch.nn.Module]) -> bool:
+        """Move ``modules`` to pinned host memory and keep ``payload`` under
+        ``identity``. Returns False when the tier cannot hold them."""
+        modules = tuple(modules)
+        tensors = _module_tensors(modules)
+        nbytes = sum(_span(tensor) for tensor in tensors)
+        if (not nbytes or nbytes > self.budget_bytes or not torch.cuda.is_available()
+                or not all(_dense(tensor) for tensor in tensors)):
+            return False
+        with self._lock:
+            self._discard_entry(identity)
+            try:
+                arena = self._arena(nbytes)
+            except RuntimeError as exc:  # the host refused to pin the memory
+                logger.warning("could not park %s in host memory: %s", identity, exc)
+                return False
+            started = time.perf_counter()
+            device = tensors[0].device
+            slots = _cuda_slots(modules)
+            try:
+                moved = _move_modules(modules, arena)
+            except Exception:
+                _move_modules(modules, device, arena)
+                self._free.append(arena)
+                logger.exception("could not park %s in host memory", identity)
+                return False
+            self._entries[identity] = _Parked(_remap(payload, moved), modules, arena, nbytes, slots)
+        logger.info(
+            "parked %.2f GiB in host memory in %.2f s",
+            nbytes / 1024**3, time.perf_counter() - started,
+        )
+        return True
+
+    def take(self, identity: Any, device: str | torch.device) -> Any | None:
+        """Restore the component parked under ``identity`` to ``device``."""
+        with self._lock:
+            entry = self._entries.pop(identity, None)
+            if entry is None:
+                return None
+            started = time.perf_counter()
+            moved = _move_modules(entry.modules, torch.device(device), entry.arena)
+            _restore_slots(entry.slots, torch.device(device), moved)
+            self._free.append(entry.arena)
+        logger.info(
+            "restored %.2f GiB from host memory in %.2f s",
+            entry.nbytes / 1024**3, time.perf_counter() - started,
+        )
+        return _remap(entry.payload, moved)
+
+    def clear(self) -> None:
+        """Drop every parked component and unpin all host memory."""
+        with self._lock:
+            for identity in list(self._entries):
+                self._discard_entry(identity)
+            while self._free:
+                self._free.pop().close()
+
+    def _discard_entry(self, identity: Any) -> None:
+        entry = self._entries.pop(identity, None)
+        if entry is not None:
+            self._free.append(entry.arena)
+
+    def _arena(self, nbytes: int) -> _Arena:
+        """A free arena that fits ``nbytes`` without wasting half of it, else a
+        new one. Idle arenas, then the oldest entries, make room for it."""
+        size = -(-nbytes // _ARENA_GRANULE) * _ARENA_GRANULE
+        while True:
+            fits = [
+                arena for arena in self._free
+                if nbytes <= arena.nbytes <= max(2 * nbytes, size)
+            ]
+            if fits:
+                arena = min(fits, key=lambda candidate: candidate.nbytes)
+                self._free.remove(arena)
+                return arena
+            if self.pinned_bytes() + size <= self.budget_bytes:
+                return _Arena(size)
+            if self._free:
+                largest = max(self._free, key=lambda candidate: candidate.nbytes)
+                self._free.remove(largest)
+                largest.close()
+            elif self._entries:
+                self._discard_entry(next(iter(self._entries)))
+            else:
+                raise RuntimeError("host tier budget exhausted")
+
+    def parked_bytes(self) -> int:
+        with self._lock:
+            return sum(entry.nbytes for entry in self._entries.values())
+
+    def pinned_bytes(self) -> int:
+        with self._lock:
+            return sum(entry.arena.nbytes for entry in self._entries.values()) + sum(
+                arena.nbytes for arena in self._free
+            )
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "budget_bytes": self.budget_bytes,
+                "parked_bytes": self.parked_bytes(),
+                "pinned_bytes": self.pinned_bytes(),
+                "entries": len(self._entries),
+            }
+
+
+@torch.no_grad()
+def _move_modules(
+    modules: Iterable[torch.nn.Module], target: _Arena | torch.device,
+    source: _Arena | None = None,
+) -> dict[int, tuple[torch.Tensor, torch.Tensor]]:
+    """Move parameters and buffers into ``target``: GPU tensors into an arena
+    (parking), or the tensors held in the ``source`` arena to a device
+    (restoring). Tensors a model keeps on the CPU on purpose stay there.
+
+    Each tensor keeps its strides (compiled graphs check them), and a tensor
+    registered in several modules (a shared adapter gate) stays one tensor.
+    Returns ``id(original) -> (original, moved)`` for every moved tensor.
+    """
+    moved: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+    offset = 0
+
+    def move(tensor: torch.Tensor) -> torch.Tensor:
+        nonlocal offset
+        if id(tensor) in moved:
+            return moved[id(tensor)][1]
+        if isinstance(target, _Arena):
+            if tensor.device.type != "cuda" or tensor.numel() == 0:
+                return tensor
+        elif not source.holds(tensor):
+            return tensor
+        # Weights loaded under inference mode must stay inference tensors, and
+        # tensors written in place outside it (adapter gates) must not become one.
+        with torch.inference_mode(tensor.is_inference()):
+            if isinstance(target, _Arena):
+                span = _span(tensor)
+                result = (
+                    target.buffer[offset:offset + span]
+                    .view(tensor.dtype)
+                    .as_strided(tensor.size(), tensor.stride())
+                )
+                offset += span
+                result.copy_(tensor, non_blocking=True)
+            else:
+                result = tensor.to(target, non_blocking=True)
+        moved[id(tensor)] = (tensor, result)
+        return result
+
+    for module in modules:
+        module._apply(move)
+    torch.cuda.synchronize()
+    return moved
+
+
+def _remap(value: Any, moved: dict[int, tuple[torch.Tensor, torch.Tensor]]) -> Any:
+    """``value`` with tensors that moved alongside the modules replaced."""
+    if isinstance(value, torch.Tensor):
+        return moved[id(value)][1] if id(value) in moved else value
+    if isinstance(value, dict):
+        return {key: _remap(item, moved) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return tuple(_remap(item, moved) for item in value)
+    return value
+
+
 RESIDENCY = ResidencyManager()
+HOST_TIER = HostTier()

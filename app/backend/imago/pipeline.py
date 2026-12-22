@@ -18,6 +18,7 @@ from .models import vae as vae_module
 from .models.dit import SingleStreamDiT
 from .models.vae import WanVAE
 from .prompting import EXPANSION_SYSTEM_PROMPT
+from .residency import HOST_TIER
 
 logger = logging.getLogger(__name__)
 
@@ -95,8 +96,20 @@ class RuntimeAdapterWindow:
     end_step: int
 
 
+def _host_key(kind: str, key: tuple) -> tuple:
+    return ("krea2", kind, key)
+
+
+def _park(kind: str, key: tuple, model: object) -> None:
+    if isinstance(model, torch.nn.Module):
+        HOST_TIER.park(_host_key(kind, key), model, (model,))
+
+
 class SharedModels:
-    """Keep at most one Qwen and one VAE, independently of DiT/LoRA identity."""
+    """Keep at most one Qwen and one VAE, independently of DiT/LoRA identity.
+
+    Models leaving the GPU are parked in host memory when they fit.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
@@ -109,6 +122,8 @@ class SharedModels:
                 return entry[1]
             self._models.pop(kind, None)
             replacing = entry is not None
+            if replacing:
+                _park(kind, *entry)
             del entry
             if replacing:
                 gc.collect()
@@ -121,13 +136,17 @@ class SharedModels:
             entry = self._models.get(kind)
             if entry is not None and entry[0] == key:
                 del self._models[kind]
+                _park(kind, *entry)
                 return True
             return False
 
     def discard_kind(self, kind: str) -> bool:
         with self._lock:
-            if self._models.pop(kind, None) is None:
+            entry = self._models.pop(kind, None)
+            if entry is None:
                 return False
+            _park(kind, *entry)
+            del entry
             gc.collect()
             return True
 
@@ -177,6 +196,10 @@ class Krea2Pipeline:
             return self._dit
         with self._dit_lock:
             if self._dit is not None:
+                return self._dit
+            parked = HOST_TIER.take(_host_key("dit", self.config.dit_key), self.device)
+            if parked is not None:
+                self._dit, self._runtime_adapter_gates = parked
                 return self._dit
             self._runtime_adapter_gates.clear()
             with performance.PERFORMANCE.measure("model_load", "krea2:dit", model=self.config.dit_model_name):
@@ -257,6 +280,9 @@ class Krea2Pipeline:
         if self._vae is not None:
             return self._vae
         def load():
+            parked = HOST_TIER.take(_host_key("vae", self.config.vae_key), self.device)
+            if parked is not None:
+                return parked
             with performance.PERFORMANCE.measure("model_load", "krea2:vae", model=self.config.vae_name):
                 return loaders.load_vae(
                     self.config.vae_name, self.device, self.dtype, self.config.model_root
@@ -276,6 +302,9 @@ class Krea2Pipeline:
             return self._decode_vae
 
         def load():
+            parked = HOST_TIER.take(_host_key("decode_vae", self.config.decode_vae_key), self.device)
+            if parked is not None:
+                return parked
             with performance.PERFORMANCE.measure("model_load", "krea2:decode_vae", model=self.config.decode_vae_name):
                 return loaders.load_vae(
                     self.config.decode_vae_name,
@@ -298,6 +327,9 @@ class Krea2Pipeline:
         if self._text_encoder is not None:
             return self._text_encoder
         def load():
+            parked = HOST_TIER.take(_host_key("text_encoder", self.config.text_encoder_key), self.device)
+            if parked is not None:
+                return parked
             with performance.PERFORMANCE.measure("model_load", "krea2:text_encoder", model=self.config.text_encoder_model_name):
                 return loaders.load_text_encoder(
                     self.config.text_encoder_model_name,
@@ -313,6 +345,17 @@ class Krea2Pipeline:
             )
         self._text_encoder = load()
         return self._text_encoder
+
+    def park_dit(self) -> None:
+        """Release the DiT, keeping it and its adapter gates in host memory if
+        they fit."""
+        with self._dit_lock:
+            if self._dit is not None:
+                HOST_TIER.park(
+                    _host_key("dit", self.config.dit_key),
+                    (self._dit, self._runtime_adapter_gates), (self._dit,),
+                )
+        self.release_dit()
 
     def release_dit(self) -> None:
         """Release the previous DiT before loading a different model/adapter set."""

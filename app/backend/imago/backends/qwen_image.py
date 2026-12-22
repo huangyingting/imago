@@ -27,7 +27,7 @@ from ..models.qwen_image21 import (
 )
 from ..models.text_encoder import QWEN3VL_8B_CONFIG, Qwen3VLTextEncoder
 from ..models.vae import decode_tiled, decode_within_memory, suppress_vae_nyquist_grid
-from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
+from ..residency import HOST_TIER, RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from ..workflow import WorkflowConfig
 
 BACKEND_ID = "qwen_image"
+COMPONENT_ROLES = ("dit", "text_encoder", "vae")
 QWEN_IMAGE21_SHIFT = 0.69
 _ALPHA_PROMPT_RE = re.compile(
     r"transparent|alpha\s+channel|\brgba\b|output\s+a\s+png|透明|去背景|无背景",
@@ -247,6 +248,7 @@ class QwenImageRuntime:
 
     @property
     def dit(self) -> QwenImage21Transformer2DModel:
+        self._unpark("dit")
         if self._dit is None:
             from safetensors.torch import load_file
 
@@ -288,6 +290,7 @@ class QwenImageRuntime:
 
     @property
     def text_encoder(self) -> Qwen3VLTextEncoder:
+        self._unpark("text_encoder")
         if self._text_encoder is None:
             with performance.PERFORMANCE.measure(
                 "model_load", "qwen_image:text_encoder", model=self.models.text_encoder.name
@@ -303,6 +306,7 @@ class QwenImageRuntime:
 
     @property
     def vae(self):
+        self._unpark("vae")
         if self._vae is None:
             from diffusers import AutoencoderKLQwenImage21
             from safetensors.torch import load_file
@@ -624,11 +628,27 @@ class QwenImageRuntime:
         self._prompt_cache.clear()
 
     def release_component(self, role: str) -> None:
-        if role not in {"dit", "text_encoder", "vae"}:
+        if role not in COMPONENT_ROLES:
             raise ValueError(f"unknown Qwen-Image-2.1 component: {role}")
         setattr(self, f"_{role}", None)
         if role == "text_encoder":
             self._prompt_cache.clear()
+
+    def park_component(self, role: str) -> None:
+        """Release ``role`` from the GPU, keeping it in host memory if it fits."""
+        module = getattr(self, f"_{role}")
+        if module is not None:
+            HOST_TIER.park((BACKEND_ID, role, self.models), module, (module,))
+        self.release_component(role)
+
+    def park(self) -> None:
+        for role in COMPONENT_ROLES:
+            self.park_component(role)
+        self.release()
+
+    def _unpark(self, role: str) -> None:
+        if getattr(self, f"_{role}") is None:
+            setattr(self, f"_{role}", HOST_TIER.take((BACKEND_ID, role, self.models), self.models.device))
 
 
 @dataclass
@@ -695,7 +715,7 @@ class QwenImageBackend:
         ):
             def release_role(rt=runtime, name=role):
                 with self._lock:
-                    rt.release_component(name)
+                    rt.park_component(name)
                     self.residency.forget_owner(BACKEND_ID, (name,))
 
             self.residency.register(
@@ -784,7 +804,7 @@ class QwenImageBackend:
             runtime = self._runtimes.get(models)
             if runtime is None:
                 for previous in self._runtimes.values():
-                    previous.release()
+                    previous.park()
                 self._runtimes.clear()
                 self.residency.forget_owner(BACKEND_ID)
                 gc.collect()
