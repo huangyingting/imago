@@ -123,6 +123,13 @@ def assemble_effective_prompt(
     return effective
 
 
+def _default_component(role: str) -> str:
+    from .bundles import default_bundle
+
+    bundle = default_bundle()
+    return bundle.model if role == "dit" else bundle.component(role).name
+
+
 @dataclass
 class WorkflowConfig:
     """Configuration for every standalone pipeline stage."""
@@ -151,9 +158,10 @@ class WorkflowConfig:
 
     # --- models ---
     model_root: str = loaders.DEFAULT_MODEL_ROOT
-    dit_model_name: str = "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
-    text_encoder_model_name: str = "qwen3-vl-4b__bf16.safetensors"
-    vae_name: str = "qwen-image-16ch__bf16.safetensors"
+    # The declared default bundle (infra/models.yml) supplies every default model.
+    dit_model_name: str = field(default_factory=lambda: _default_component("dit"))
+    text_encoder_model_name: str = field(default_factory=lambda: _default_component("text_encoder"))
+    vae_name: str = field(default_factory=lambda: _default_component("vae"))
     decode_vae_name: str | None = None
     vae_degrid: bool = True
     magic_prompt: bool = False

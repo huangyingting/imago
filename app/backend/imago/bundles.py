@@ -117,6 +117,7 @@ class ModelBundle:
     components: tuple[BundleComponent, ...]
     requirements: dict[str, Any] = field(default_factory=dict)
     declared: bool = True
+    default: bool = False
 
     def component(self, role: str) -> BundleComponent:
         for component in self.components:
@@ -191,6 +192,7 @@ def _bundle_from_json(value: dict[str, Any]) -> ModelBundle:
         license=_license(value.get("license")),
         components=components,
         requirements=dict(value.get("requirements") or {}),
+        default=bool(value.get("default", False)),
     )
     return bundle
 
@@ -504,6 +506,15 @@ def declared_bundle(bundle_id: str) -> ModelBundle | None:
     return None
 
 
+def default_bundle() -> ModelBundle:
+    """The declared bundle marked ``default``: what a configuration renders
+    with until a recipe or request chooses another model."""
+    defaults = [bundle for bundle in declared_bundles() if bundle.default]
+    if len(defaults) != 1:
+        raise ValueError("exactly one declared model bundle must be the default")
+    return defaults[0]
+
+
 def template_bundle(backend_id: str) -> ModelBundle | None:
     """First declared bundle of ``backend_id``: components for its finetunes."""
     for bundle in declared_bundles():
@@ -609,6 +620,7 @@ def generate(manifest_text: str) -> dict[str, Any]:
             },
             "requirements": dict(entry.get("requirements") or {}),
             "components": components,
+            **({"default": True} if entry.get("default") else {}),
         })
     return {"schema_version": BUNDLE_SCHEMA_VERSION, "bundles": bundles}
 

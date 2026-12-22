@@ -24,13 +24,23 @@ from .components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 logger = logging.getLogger(__name__)
 
 
+def _bundled(role: str) -> str:
+    from .bundles import template_bundle
+
+    bundle = template_bundle("krea2")
+    if bundle is None:
+        raise ValueError("Krea 2 requires a declared model bundle")
+    return bundle.model if role == "dit" else bundle.component(role).name
+
+
 @dataclass(frozen=True)
 class Krea2Models:
     model_root: str = loaders.DEFAULT_MODEL_ROOT
-    dit_model_name: str = "krea2/krea2-moody-mix__v7.0-bf16.safetensors"
-    text_encoder_model_name: str = "qwen3-vl-4b__bf16.safetensors"
-    vae_name: str = "qwen-image-16ch__bf16.safetensors"
-    decode_vae_name: str = "qwen-image-16ch__bf16.safetensors"
+    # Krea 2's declared bundle supplies the defaults.
+    dit_model_name: str = field(default_factory=lambda: _bundled("dit"))
+    text_encoder_model_name: str = field(default_factory=lambda: _bundled("text_encoder"))
+    vae_name: str = field(default_factory=lambda: _bundled("vae"))
+    decode_vae_name: str = field(default_factory=lambda: _bundled("vae"))
     loras: tuple[tuple[str, float], ...] = field(default_factory=tuple)
     runtime_loras: tuple[tuple[str, str, float], ...] = field(
         default_factory=tuple

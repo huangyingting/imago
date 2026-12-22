@@ -5,8 +5,8 @@ Loads supported checkpoints directly from a configurable model directory:
 * ``diffusion_models/<family>/*.safetensors`` -> family-scoped DiT checkpoints
 * ``loras/<family>/<collection>/*.safetensors`` -> family-scoped LoRA collections
 * ``controlnet/<family>/*.safetensors`` -> family-scoped ControlNet adapters
-* ``vae/qwen-image-16ch__bf16.safetensors`` -> :class:`WanVAE`
-* ``text_encoders/qwen3-vl-4b__bf16.safetensors`` -> :class:`Qwen3VLTextEncoder`
+* ``vae/<name>`` -> :class:`WanVAE`
+* ``text_encoders/<name>`` -> :class:`Qwen3VLTextEncoder`
 * ``upscale_models/*.pth`` -> a Spandrel image upscaler
 * ``restoration_models/*.pth`` -> a Spandrel same-resolution RGB model
 """
@@ -1229,7 +1229,7 @@ def finalize_dit_quantization(model: torch.nn.Module, *, label: str = "Krea2") -
     )
 
 
-def load_vae(name: str = "qwen-image-16ch__bf16.safetensors", device="cuda",
+def load_vae(name: str, device="cuda",
              dtype=torch.bfloat16, model_root: str = DEFAULT_MODEL_ROOT) -> WanVAE:
     path = require_model("vae", name, model_root, "image VAE")
     logger.info("loading vae %s", path)
@@ -1247,7 +1247,7 @@ def load_vae(name: str = "qwen-image-16ch__bf16.safetensors", device="cuda",
 
 
 def load_text_encoder(
-    name: str = "qwen3-vl-4b__bf16.safetensors",
+    name: str,
     device="cuda",
     dtype=torch.bfloat16,
     model_root: str = DEFAULT_MODEL_ROOT,
