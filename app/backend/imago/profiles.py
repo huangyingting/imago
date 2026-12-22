@@ -9,6 +9,7 @@ from .backends.registry import descriptor_for
 from .backends.base import EDIT_GROUNDING_PX, BackendDescriptor
 from .bundles import declared_bundles, default_bundle, default_loras
 from .defaults import PIPELINE_DEFAULTS
+from .seedvr2 import SeedVR2Config
 
 CONFIG_SCHEMA = 5
 DEFAULT_BASE_PROFILE = "default"
@@ -29,6 +30,8 @@ _DEFAULT_BUNDLE = default_bundle()
 _DEFAULT_REFINE = descriptor_for(_DEFAULT_BUNDLE.backend).refine_defaults
 #: The default model's first declared visual relay mode.
 _DEFAULT_VISUAL_RELAY_MODE = next(iter(descriptor_for(_DEFAULT_BUNDLE.backend).visual_relay_modes))
+#: SeedVR2's own defaults.
+_SEEDVR2 = SeedVR2Config()
 #: Profile keys whose ``WorkflowConfig`` field is not the key spelled with
 #: underscores; tests check every key against the CLI option table.
 _FIELD_FOR_KEY = {
@@ -155,11 +158,11 @@ _ENHANCEMENT_VALUES = {
     ),
     # Off here, unlike WorkflowConfig: each preset enables its own stages.
     "run-seedvr2": False,
-    "seedvr2-resolution": 4096,
-    "seedvr2-max-resolution": 4096,
-    "seedvr2-model": "seedvr2_ema_7b_fp16.safetensors",
-    "seedvr2-fp8-backend": "auto",
-    "seedvr2-color-correction": "lab",
+    "seedvr2-resolution": _SEEDVR2.resolution,
+    "seedvr2-max-resolution": _SEEDVR2.max_resolution,
+    "seedvr2-model": _SEEDVR2.dit_model,
+    "seedvr2-fp8-backend": _SEEDVR2.fp8_backend,
+    "seedvr2-color-correction": _SEEDVR2.color_correction,
     "run-blend": False,
     **_defaults(
         "blend-upscale-model",

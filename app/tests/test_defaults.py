@@ -10,6 +10,7 @@ from imago.profiles import (
     resolve_enhancement_preset,
     resolve_profile,
 )
+from imago.seedvr2 import SeedVR2Config
 from imago.workflow import WorkflowConfig
 
 
@@ -42,6 +43,18 @@ def test_profiles_set_every_generic_default_under_its_config_key():
         covered.add(field)
 
     assert covered == set(PIPELINE_DEFAULTS)
+
+
+def test_profiles_take_seedvr2_defaults_from_its_config():
+    values = _default_profile_values()
+    seedvr2 = SeedVR2Config()
+
+    assert values["seedvr2-model"] == seedvr2.dit_model
+    assert values["seedvr2-resolution"] == seedvr2.resolution
+    assert values["seedvr2-max-resolution"] == seedvr2.max_resolution
+    assert values["seedvr2-fp8-backend"] == seedvr2.fp8_backend
+    assert values["seedvr2-color-correction"] == seedvr2.color_correction
+    assert dataclasses.asdict(WorkflowConfig().seedvr2) == dataclasses.asdict(seedvr2)
 
 
 def test_workflow_config_runs_the_default_enhancement_presets_stages():
