@@ -476,12 +476,10 @@ describe("Composer model selection", () => {
   };
 
   it("keeps the workbench focused without a processing-flow panel or automatic preview", async () => {
-    const preview = vi.spyOn(api, "previewProgram");
-    const harness = await mount({ ...DEFAULTS, options: { ...OPTIONS, program_preview: true } });
+    const harness = await mount();
     await harness.act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
     expect(harness.container.querySelector(".program-panel")).toBeNull();
     expect(harness.container.querySelector(".pipeline-graph")).toBeNull();
-    expect(preview).not.toHaveBeenCalled();
     harness.unmount();
   });
 

@@ -479,17 +479,6 @@ export const api = {
     return requestJson("/v1/capabilities", { signal });
   },
 
-  previewGeneration(payload: JobSubmission, signal?: AbortSignal): Promise<{ valid: boolean; plan: import("../types/api").GenerationPlanPreview }> {
-    return requestJson("/v1/generation/validate", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: serializeJobSubmission(payload), signal,
-    });
-  },
-
-  previewProgram(payload: JobSubmission, signal?: AbortSignal): Promise<{ valid: boolean; plan: import("../types/api").GenerationPlanPreview }> {
-    return requestJson("/v1/program/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: serializeJobSubmission(payload), signal });
-  },
-
   submitJob(
     payload: JobSubmission,
     signal?: AbortSignal,
