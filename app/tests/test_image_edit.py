@@ -11,6 +11,7 @@ from imago.identity_references import IdentityReferenceStore
 from imago.jobs import InvalidJobRequest, SubmittedJobQueue
 from imago.backends.base import CapabilityContract, ImageRole, ReferenceMode
 from imago.workflow import WorkflowConfig
+from model_fixtures import TEST_RENDER_COMPILER
 
 
 def png(mode="RGB", size=(12, 9), color=255):
@@ -51,7 +52,7 @@ def test_a_new_models_declared_mode_is_validated_durable_and_protected(tmp_path,
     )
     descriptor = BackendDescriptor("fake", "fake", "Fake", frozenset({"text_to_image", "edit"}),
                                    ("none",), 4, 8, samplers=("er_sde",), schedulers=("simple",),
-                                   reference_modes=(inpaint,),
+                                   reference_modes=(inpaint,), render_compiler=TEST_RENDER_COMPILER,
                                    capabilities=(CapabilityContract("conditioning.text", 1, "conditioning", "text"),
                                                  CapabilityContract("conditioning.edit", 1, "conditioning", "edit"),
                                                  CapabilityContract("denoise.standard", 1, "denoise", "denoise"),

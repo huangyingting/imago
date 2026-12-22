@@ -557,7 +557,8 @@ class BackendDescriptor:
     #: that can describe images and expand prompts for the service.
     vision_language: bool = False
     #: ``"module:function"`` compiling a ``WorkflowConfig`` into a ``CompiledRender``.
-    render_compiler: str = "imago.backends.render_planning:compile_standard_render"
+    #: Required: every backend owns how its requests compile.
+    render_compiler: str = ""
     #: Key layout identifying this family's single-file checkpoints.
     checkpoint_signature: CheckpointSignature | None = field(default=None, compare=False)
     #: Diffusers ``_class_name`` values identifying this family's checkpoint folders.
@@ -594,6 +595,8 @@ class BackendDescriptor:
             raise ValueError(f"unknown backend toggles: {sorted(unknown_toggles)}")
         if not self.backend_id or not self.family:
             raise ValueError("backend_id and family are required")
+        if not self.render_compiler:
+            raise ValueError(f"backend {self.backend_id!r} must declare its render compiler")
         if self.local_finetune_assets not in {"configured", "template"}:
             raise ValueError("local_finetune_assets must be 'configured' or 'template'")
         if self.capabilities:

@@ -23,6 +23,7 @@ from imago.backends.krea2 import DESCRIPTOR as KREA2, Krea2Backend
 from imago.components import Component, ComponentCache
 from imago.residency import HostTier, ResidencyManager
 from imago.sampling import SAMPLERS, SCHEDULERS
+from model_fixtures import TEST_RENDER_COMPILER
 
 SRC = Path(__file__).resolve().parents[1] / "backend" / "imago"
 BUILTIN_IDS = ("ideogram46", "krea2", "moss_image", "moss_image_dmd", "qwen_image", "z_image")
@@ -46,6 +47,7 @@ def _descriptor(backend_id="fake", **overrides):
         latent_downsample=8,
         samplers=tuple(SAMPLERS), schedulers=tuple(SCHEDULERS),
         capabilities=FAKE_CAPABILITIES,
+        render_compiler=TEST_RENDER_COMPILER,
     )
     values.update(overrides)
     return BackendDescriptor(**values)
