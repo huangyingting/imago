@@ -75,8 +75,6 @@ class Krea2RenderSession:
             return self.runtime.vae_decode(latent, degrid=False)
         return self.runtime.vae_decode(latent)
 
-    def sample(self, seed: int) -> Tensor:
-        return self.decode(self.sample_latent(seed))
 
     def sample_latent(self, seed: int) -> Tensor:
         pipe = self.runtime

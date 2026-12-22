@@ -721,3 +721,19 @@ def test_strategy_auxiliary_models_have_owners(backend_id: str):
     descriptor = get_backend(backend_id).descriptor
     for kinds in descriptor.strategy_auxiliary_models.values():
         assert set(kinds) <= set(AUXILIARY_OWNERS)
+
+
+@pytest.mark.parametrize("backend_id", registered_backends())
+def test_render_sessions_implement_the_declared_stages(backend_id: str):
+    import sys
+
+    backend = get_backend(backend_id)
+    annotation = inspect.signature(type(backend).prepare_render).return_annotation
+    module = sys.modules[type(backend).__module__]
+    session_cls = getattr(module, annotation) if isinstance(annotation, str) else annotation
+    stages = set(backend.descriptor.render_stages)
+    if {"sampling", "decode"} <= stages:
+        assert all(callable(getattr(session_cls, name, None)) for name in ("sample_latent", "decode"))
+        assert not hasattr(session_cls, "sample")
+    else:
+        assert "sample" in stages and callable(getattr(session_cls, "sample", None))

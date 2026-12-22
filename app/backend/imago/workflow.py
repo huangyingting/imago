@@ -1716,13 +1716,13 @@ def _run_workflow(config: WorkflowConfig | None = None,
     rendered_prompt = session.rendered_prompt
     render_stages = {node.stage_id for node in plan.program_graph.nodes if node.node_id.startswith("render:")}
     def _sample_base(seed: int) -> Tensor:
-        if {"sampling", "decode"} <= render_stages and isinstance(session, RenderStages):
+        if {"sampling", "decode"} <= render_stages:
+            if not isinstance(session, RenderStages):
+                raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement declared render stages")
             with _stage(timings, "sampling", cfg, width, height):
                 latent = session.sample_latent(seed)
             with _stage(timings, "decode", cfg, width, height):
                 return session.decode(latent)
-        if {"sampling", "decode"} <= render_stages:
-            raise ValueError(f"backend {backend.descriptor.backend_id!r} does not implement declared render stages")
         return session.sample(seed)
 
     seed = cfg.seed
