@@ -19,7 +19,7 @@ import torch
 from torch import Tensor
 from PIL import Image, ImageOps
 
-from .lru import LruCache
+from .lru import LruCache, tensor_version
 from . import (
     accel,
     blend,
@@ -1042,13 +1042,6 @@ def describe_image(
     )
 
 
-def _tensor_version(tensor: Tensor) -> int | None:
-    try:
-        return tensor._version
-    except RuntimeError:
-        return None
-
-
 def _input_snapshot(path: Path) -> tuple:
     stat = path.stat()
     return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
@@ -1061,7 +1054,7 @@ def _load_input(path: str, mode: str) -> LoadedInput:
     entry = _INPUT_CACHE.get(key)
     if (
         entry is not None and entry[0] is not None
-        and entry[0] == _tensor_version(entry[1].tensor)
+        and entry[0] == tensor_version(entry[1].tensor)
     ):
         return entry[1]
     data = source.read_bytes()
@@ -1082,7 +1075,7 @@ def _load_input(path: str, mode: str) -> LoadedInput:
         for old_key in list(_INPUT_CACHE):
             if old_key[:2] == key[:2]:
                 _INPUT_CACHE.pop(old_key)
-        _INPUT_CACHE.put(key, (_tensor_version(tensor), loaded))
+        _INPUT_CACHE.put(key, (tensor_version(tensor), loaded))
     return loaded
 
 
