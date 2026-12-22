@@ -28,6 +28,7 @@ from scipy.ndimage import distance_transform_edt
 from scipy.special import expit, ndtri
 
 from .. import accel
+from ..bundles import checkpoint_weight_files, checkpoint_weights_dir
 from ..loaders import attach_checkpoint_metadata
 from ..quantization import FLOAT8_DTYPES, parse_quantized_checkpoint
 
@@ -590,45 +591,12 @@ class Ideogram46Transformer(nn.Module):
 # Checkpoint resolution & diffusers -> fused weight normalization
 # ---------------------------------------------------------------------------
 
-def resolve_dit_dir(path: Path) -> Path:
-    """Resolve either a transformer directory or a full HF repo directory."""
-    if path.is_dir() and (path / "transformer").is_dir():
-        return path / "transformer"
-    return path
-
-
 def resolve_dit_files(path: Path) -> tuple[Path, ...]:
     """Return ordered ``.safetensors`` file(s) for a single-file or sharded DiT."""
-    if path.is_file():
-        return (path,)
-    base = resolve_dit_dir(path)
-    if not base.is_dir():
-        raise FileNotFoundError(f"Ideogram 4.6 checkpoint not found: {path}")
-    for index_name in (
-        "diffusion_pytorch_model.safetensors.index.json",
-        "model.safetensors.index.json",
-    ):
-        index_path = base / index_name
-        if index_path.is_file():
-            payload = json.loads(index_path.read_text(encoding="utf-8"))
-            weight_map = payload.get("weight_map")
-            if isinstance(weight_map, dict) and weight_map:
-                shards: list[Path] = []
-                seen: set[str] = set()
-                for rel in weight_map.values():
-                    if isinstance(rel, str) and rel not in seen:
-                        seen.add(rel)
-                        shards.append(base / rel)
-                if shards:
-                    return tuple(shards)
-    for single_name in ("diffusion_pytorch_model.safetensors", "model.safetensors"):
-        single = base / single_name
-        if single.is_file():
-            return (single,)
-    found = sorted(base.glob("*.safetensors"))
-    if found:
-        return tuple(found)
-    raise FileNotFoundError(f"No .safetensors weights found in {base}")
+    files = checkpoint_weight_files(path) if path.exists() else ()
+    if not files or not all(file.is_file() for file in files):
+        raise FileNotFoundError(f"Ideogram 4.6 checkpoint weights not found: {path}")
+    return files
 
 
 def _strip_prefix(key: str) -> str:
@@ -749,7 +717,7 @@ def load_ideogram46_transformer(
     target_device = torch.device(device)
     config_json: dict[str, Any] | None = None
     if p.is_dir():
-        cfg_file = resolve_dit_dir(p) / "config.json"
+        cfg_file = checkpoint_weights_dir(p) / "config.json"
         if cfg_file.is_file():
             try:
                 config_json = json.loads(cfg_file.read_text(encoding="utf-8"))

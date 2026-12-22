@@ -97,8 +97,12 @@ DESCRIPTOR = BackendDescriptor(
         color_match=True,
     ),
     # 32 px latent patches, linear ramp, tiles capped at the raw side.
-    # Measured working memory beyond the weights (issue #220).
-    memory=MemoryProfile(decode_per_pixel=6912, base_bytes=1 << 30, extra_per_pixel=128, min_bytes=4 << 30, reference_bytes=0),
+    # Measured working memory beyond the weights (issue #220). Turbo
+    # quantizes the DiT linears to ConvRot INT8 before they reach the GPU.
+    memory=MemoryProfile(
+        decode_per_pixel=6912, base_bytes=1 << 30, extra_per_pixel=128, min_bytes=4 << 30,
+        reference_bytes=0, turbo_dit_weight_fraction=0.52,
+    ),
     refine_tiling=RefineTiling(
         multiple=32, align_side=False, min_step=32, feather="linear", seed_modulus=1 << 63,
     ),

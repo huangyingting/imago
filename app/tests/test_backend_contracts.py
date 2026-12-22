@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import inspect
+import math
 from dataclasses import replace
-import types
 from pathlib import Path
 import pytest
 
 from imago import planning
 from imago.backends.base import (
-    MemoryPlanningBackend,
     ModelBackend,
     ModelRuntime,
     RefineRuntime,
@@ -31,7 +30,6 @@ def test_registered_backend_satisfies_uniform_protocols(backend_id: str):
     backend = get_backend(backend_id)
 
     assert isinstance(backend, ModelBackend)
-    assert isinstance(backend, MemoryPlanningBackend)
     assert backend.descriptor.backend_id == backend_id
 
     # The descriptor is the single contract: its capabilities plan, its
@@ -48,13 +46,32 @@ def test_registered_backend_satisfies_uniform_protocols(backend_id: str):
 
 @pytest.mark.parametrize("backend_id", registered_backends())
 def test_backend_validate_lora_rejects_unsupported_families(backend_id: str, tmp_path):
-    backend = get_backend(backend_id)
-    if backend.descriptor.lora_formats:
+    from imago.backends.registry import validate_lora
+
+    descriptor = get_backend(backend_id).descriptor
+    # One declaration of LoRA support: the feature and its formats agree.
+    assert descriptor.implements("loras") == bool(descriptor.lora_formats)
+    if descriptor.implements("loras"):
         with pytest.raises(FileNotFoundError):
-            backend.validate_lora("nonexistent.safetensors", str(tmp_path))
+            validate_lora(backend_id, "nonexistent.safetensors", str(tmp_path))
     else:
         with pytest.raises(ValueError, match="does not support LoRAs"):
-            backend.validate_lora("any.safetensors", str(tmp_path))
+            validate_lora(backend_id, "any.safetensors", str(tmp_path))
+
+
+@pytest.mark.parametrize("backend_id", registered_backends())
+def test_optional_backend_hooks_follow_the_descriptor(backend_id: str):
+    """A backend implements an optional hook when its descriptor declares
+    what the hook serves (variants sharing a class may decline it)."""
+    from imago.backends.base import LoraBackend, SourceCanvasBackend, VisionLanguageBackend
+
+    backend = get_backend(backend_id)
+    descriptor = backend.descriptor
+    assert isinstance(backend, LoraBackend) or not descriptor.implements("loras")
+    assert isinstance(backend, VisionLanguageBackend) == descriptor.vision_language
+    assert isinstance(backend, SourceCanvasBackend) == any(
+        mode.source_canvas for mode in descriptor.reference_modes
+    )
 
 
 @pytest.mark.parametrize(
@@ -91,41 +108,77 @@ def test_redraw_request_defaults_keep_non_krea2_backends_clean():
     assert req.upscale_degrid is True
 
 
-def test_krea2_memory_reservation_matches_geometry_aware_render_reservation(tmp_path, monkeypatch):
+def test_every_model_reserves_its_runtime_components(tmp_path, monkeypatch):
+    """One reservation for every model: the files its runtime's components
+    load (directory checkpoints by shard), at the planned dtype, plus the
+    declared working memory; other models stay resident until room is needed."""
     import torch
     from safetensors.torch import save_file
     from imago import memory_admission
     from imago.backends.configuration import RuntimeEnvironment
+    from imago.bundles import declared_bundles
+    from imago.jobs import JobParameters
     from imago.workflow import WorkflowConfig
 
     # Reservations are only planned for CUDA; the arithmetic needs no GPU.
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    stored = {"w": torch.zeros(4, 4, dtype=torch.bfloat16)}
+    for bundle in declared_bundles():
+        for component in bundle.components:
+            for path in component.paths(str(tmp_path)):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if path.suffix == ".safetensors":
+                    save_file(stored, str(path))
+                elif not path.exists():
+                    path.write_bytes(b"{}")
+    for bundle in declared_bundles():
+        base = WorkflowConfig(model_root=str(tmp_path), width=1024, height=1024, device="cuda")
+        cfg = JobParameters(model=bundle.model).apply_recipe(base, "a poster")
+        plan = planning.resolve_execution_plan(cfg)
+        backend = get_backend(plan.render.foundation.backend_id)
+        runtime = backend.isolated_runtime(cfg, plan)
+        components = tuple(runtime.components.values())
+        env = RuntimeEnvironment.from_config(cfg)
+        res = memory_admission.render_reservation(env, cfg, plan, components)
+        assert res is not None and res.keep_foreign, bundle.bundle_id
+        assert res.components == frozenset(component.key for component in components)
+        assert {role for role, _name in res.assets} >= {"dit", "text_encoder", "vae"}, bundle.bundle_id
+        assert res.activation_bytes == backend.descriptor.memory.activation_bytes(1024, 1024, 1)
 
-    for rel in (
-        "diffusion_models/krea2/krea2-moody-mix__v7.0-bf16.safetensors",
-        "text_encoders/qwen3-vl-4b__bf16.safetensors",
-        "vae/qwen-image-16ch__bf16.safetensors",
-        "loras/krea2/styles/krea2-atmospheric-photography__v1.0.0.safetensors",
-    ):
-        p = tmp_path / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        save_file({"w": torch.zeros(4, 4, dtype=torch.bfloat16)}, str(p))
 
-    cfg = WorkflowConfig(
-        model_root=str(tmp_path),
-        width=2048,
-        height=2048,
-        batch_size=2,
-        device="cuda",
+def test_turbo_discounts_only_declared_dit_weights(tmp_path, monkeypatch):
+    import torch
+    from safetensors.torch import save_file
+    from imago import memory_admission
+    from imago.backends.configuration import RuntimeEnvironment
+    from imago.components import Component
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    for name in ("dit", "te"):
+        save_file({"w": torch.zeros(1024, 1024, dtype=torch.bfloat16)}, str(tmp_path / f"{name}.safetensors"))
+    components = (
+        Component("qwen_image", "dit", (tmp_path / "dit.safetensors",), (), "cuda"),
+        Component("qwen_image", "text_encoder", (tmp_path / "te.safetensors",), (), "cuda"),
     )
-    plan = planning.resolve_execution_plan(cfg)
-    env = RuntimeEnvironment.from_config(cfg)
-    backend = get_backend("krea2")
+    env = RuntimeEnvironment(model_root=str(tmp_path), device="cuda")
+    weights = {}
+    for mode in ("standard", "turbo"):
+        cfg = WorkflowConfig_for("qwen-image-21", mode)
+        plan = planning.resolve_execution_plan(cfg)
+        weights[mode] = memory_admission.render_reservation(env, cfg, plan, components).weights_bytes
+    full = 1024 * 1024 * 2
+    assert weights["standard"] == math.ceil(2 * full * 1.12)
+    assert weights["turbo"] == math.ceil((full * 0.52 + full) * 1.12)
 
-    res = backend.memory_reservation(env, cfg, plan)
-    expected = memory_admission.render_reservation(env, cfg, plan)
-    assert res == expected
-    assert res is not None and res.keep_foreign is True
+
+def WorkflowConfig_for(bundle_id: str, acceleration_mode: str):
+    from imago.bundles import declared_bundle
+    from imago.jobs import JobParameters
+    from imago.workflow import WorkflowConfig
+
+    bundle = declared_bundle(bundle_id)
+    cfg = JobParameters(model=bundle.model).apply_recipe(WorkflowConfig(width=1024, height=1024), "a poster")
+    return replace(cfg, acceleration_mode=acceleration_mode)
 
 
 def test_moss_backend_prepare_render_works_with_encode_prompt_only_runtime():
@@ -269,7 +322,7 @@ def _parameter_names(fn) -> list[str]:
 
 
 @pytest.mark.parametrize("backend_id", registered_backends())
-@pytest.mark.parametrize("protocol", [ModelBackend, MemoryPlanningBackend])
+@pytest.mark.parametrize("protocol", [ModelBackend])
 def test_backend_method_signatures_match_protocol(backend_id: str, protocol):
     backend_cls = type(get_backend(backend_id))
     for name in _protocol_methods(protocol):
@@ -289,20 +342,6 @@ def test_runtime_method_signatures_match_protocol(runtime_cls):
             assert _parameter_names(getattr(runtime_cls, name)) == _parameter_names(
                 getattr(protocol, name)
             ), f"{runtime_cls.__name__}.{name} drifts from {protocol.__name__}.{name}"
-
-
-def test_moss_conditioning_runtime_follows_shared_contract(monkeypatch):
-    from imago.workflow import WorkflowConfig
-
-    backend = get_backend("moss_image")
-    sentinel = object()
-    seen = []
-    monkeypatch.setattr(
-        backend, "runtime", lambda cfg, plan=None: seen.append((cfg, plan)) or sentinel,
-    )
-    cfg = WorkflowConfig(dit_model_name="moss_image_sft", loras=())
-    assert backend.conditioning_runtime(cfg) is sentinel
-    assert seen == [(cfg, None)]
 
 
 def test_moss_runtime_requires_plan_for_environment():
@@ -435,8 +474,6 @@ def test_family_rules_live_in_backend_contracts():
     family_ids = "krea2|moss_image|moss_image_dmd|qwen_image|z_image|ideogram46"
     pattern = re.compile(rf'[!=]=\s*"({family_ids})"|"({family_ids})"\s*[!=]=')
     allowed = {
-        # Krea 2's own checkpoint discovery, reached via Krea2Backend.installed_models.
-        ("loaders.py", 'if parts[0] != "krea2":'),
         # Human-readable family label in an error message.
         ("asset_checks.py", 'family_label = "Krea2" if required_family == "krea2" else required_family'),
     }
@@ -652,3 +689,20 @@ def test_adapters_a_model_plans_itself_are_builtin_when_it_takes_no_loras(backen
         foundation = planning.resolve_execution_plan(cfg).render.foundation
         for adapter in (*foundation.static_adapters, *foundation.runtime_adapters):
             assert adapter.role in descriptor.builtin_adapter_roles, (cfg.workflow, adapter)
+
+
+def test_every_model_records_its_own_components():
+    from imago.bundles import declared_bundles
+    from imago.jobs import JobParameters
+    from imago.metadata import build_generation_manifest
+    from imago.workflow import WorkflowConfig
+
+    for bundle in declared_bundles():
+        cfg = JobParameters(model=bundle.model).apply_recipe(WorkflowConfig(device="cpu"), "a poster")
+        manifest = build_generation_manifest(
+            cfg, "a poster", 1024, 1024, execution_plan=planning.resolve_execution_plan(cfg),
+        )
+        components = {component.role: component.name for component in bundle.components}
+        assert manifest["models"]["diffusion"] == bundle.model
+        assert manifest["models"]["text_encoder"] == components["text_encoder"], bundle.bundle_id
+        assert manifest["models"]["vae"] == components["vae"], bundle.bundle_id

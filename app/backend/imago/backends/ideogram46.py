@@ -22,7 +22,6 @@ from .. import image_ops, loaders, sampling
 from ..bundles import resolve_bundle
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
 from ..loaders import normalize_model_root
-from ..memory_admission import weights_reservation
 from ..models.ideogram46 import (
     DEFAULT_ALPHA,
     DEFAULT_MU,
@@ -34,7 +33,6 @@ from ..models.ideogram46 import (
     load_ideogram46_transformer,
     normalize_and_pack_reference_latent,
     patch_and_normalize_latent,
-    resolve_dit_files,
     unpatch_and_denormalize_latent,
 )
 from ..models.ideogram46_magic_prompt import (
@@ -50,7 +48,6 @@ from ..planning import (
     ExecutionPlan,
     GuidancePlan,
 )
-from ..residency import MemoryReservation
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .ideogram46_contract import DESCRIPTOR
@@ -562,27 +559,6 @@ class Ideogram46Backend:
         self.components = components
         self.runtimes = RuntimeCache(lambda models: Ideogram46Runtime(models, components))
 
-    def validate_assets(self, model_root: str, bundle) -> None:
-        missing = bundle.missing(model_root)
-        if missing:
-            detail = ", ".join(f"{c.role} ({c.asset})" for c in missing)
-            raise FileNotFoundError(
-                f"Ideogram 4.6 bundle {bundle.bundle_id!r} is incomplete: missing {detail}"
-            )
-
-    def validate_lora(
-        self,
-        name: str,
-        model_root: str,
-        *,
-        model_path: str | Path | None = None,
-    ) -> Path:
-        del name, model_root, model_path
-        raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
-
-    def installed_models(self, model_root: str) -> list[str]:
-        return loaders.installed_bundle_models(self, model_root)
-
     @staticmethod
     def edit_canvas_dimensions(
         width: int,
@@ -591,53 +567,12 @@ class Ideogram46Backend:
     ) -> tuple[int, int]:
         return edit_canvas_dimensions(width, height, resolution)
 
-    def memory_reservation(
-        self,
-        environment: RuntimeEnvironment,
-        cfg: Any,
-        plan: ExecutionPlan,
-    ) -> MemoryReservation | None:
-        models = model_config(environment, plan)
-        width, height = cfg.resolve_size()
-        ref_res = int(cfg.reference_resolution or 1024)
-        activations = DESCRIPTOR.memory.activation_bytes(
-            width, height, cfg.batch_size,
-            references=len(plan.render.conditioning.reference_roles),
-            reference_pixels=min(_MAX_PIXELS, ref_res * ref_res),
-        )
-        dit_files = resolve_dit_files(models.dit)
-        assets = tuple(("dit", shard) for shard in dit_files) + (
-            ("text_encoder", models.text_encoder),
-            ("vae", models.vae),
-        )
-        return weights_reservation(
-            BACKEND_ID,
-            environment,
-            assets,
-            element_bytes=2,
-            activation_bytes=activations,
-            signature=(
-                models.dit.name,
-                models.text_encoder.name,
-                models.vae.name,
-                str(models.dtype),
-                models.acceleration_mode,
-                width,
-                height,
-                cfg.batch_size,
-                len(plan.render.conditioning.reference_roles),
-            ),
-        )
-
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> Ideogram46Runtime:
         from ..planning import resolve_execution_plan
 
         environment = RuntimeEnvironment.from_config(cfg)
         resolved = plan or resolve_execution_plan(cfg)
         return self.runtimes.get(model_config(environment, resolved))
-
-    def conditioning_runtime(self, cfg: Any) -> Ideogram46Runtime:
-        return self.runtime(cfg)
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> Ideogram46Runtime:
         models = model_config(RuntimeEnvironment.from_config(cfg), plan)

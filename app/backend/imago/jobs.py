@@ -1585,16 +1585,15 @@ class JobParameters:
             try:
                 active = [entry for entry in self.loras if entry.strength]
                 if active:
-                    from .backends.registry import get_backend
+                    from .backends.registry import validate_lora
 
-                    backend = get_backend(selected_backend)
                     if model_path is None:
                         model_path = loaders.require_generation_model(
                             cfg.dit_model_name, cfg.model_root
                         )
                     for entry in active:
-                        backend.validate_lora(
-                            entry.name, cfg.model_root, model_path=model_path,
+                        validate_lora(
+                            selected_backend, entry.name, cfg.model_root, model_path=model_path,
                         )
             except (OSError, ValueError) as exc:
                 raise InvalidJobRequest(str(exc)) from exc
@@ -1806,11 +1805,11 @@ class JobReferences:
             if mode.source_canvas and self.use_source_size:
                 with Image.open(cfg.reference_paths(mode.roles[0].role)[0]) as source:
                     width, height = ImageOps.exif_transpose(source).size
-                canvas = get_backend(
+                # Modes that keep the source canvas belong to backends that
+                # size it (a contract test holds them to it).
+                updates["width"], updates["height"] = get_backend(
                     backend_for_model(cfg.model_root, cfg.dit_model_name)
                 ).edit_canvas_dimensions(width, height, self.resolution)
-                if canvas is not None:
-                    updates["width"], updates["height"] = canvas
             if mode.alpha_output:
                 updates["extension"] = "png"
             cfg = replace(cfg, **updates)

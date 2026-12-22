@@ -13,13 +13,11 @@ import torch
 from PIL import Image
 from torch import Tensor
 
-from .. import accel, loaders, performance, sampling
+from .. import accel, performance, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
-from ..memory_admission import weights_reservation
 from ..models.vae import decode_items, diffusers_tiling_suspended
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
-from ..residency import MemoryReservation
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .z_image_contract import DESCRIPTOR
@@ -548,70 +546,12 @@ class ZImageBackend:
         self.components = components
         self.runtimes = RuntimeCache(lambda models: ZImageRuntime(models, components))
 
-    def validate_assets(self, model_root: str, bundle) -> None:
-        missing = bundle.missing(model_root)
-        if missing:
-            detail = ", ".join(f"{c.role} ({c.asset})" for c in missing)
-            raise FileNotFoundError(
-                f"Z-Image bundle {bundle.bundle_id!r} is incomplete: missing {detail}"
-            )
-
-    def validate_lora(
-        self,
-        name: str,
-        model_root: str,
-        *,
-        model_path: str | Path | None = None,
-    ) -> Path:
-        del name, model_root, model_path
-        raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
-
-    def installed_models(self, model_root: str) -> list[str]:
-        return loaders.installed_bundle_models(self, model_root)
-
-    @staticmethod
-    def edit_canvas_dimensions(width: int, height: int, resolution: int | None) -> None:
-        del width, height, resolution
-        return None
-
-    def memory_reservation(
-        self,
-        environment: RuntimeEnvironment,
-        cfg: Any,
-        plan: ExecutionPlan,
-    ) -> MemoryReservation | None:
-        models = model_config(environment, plan)
-        width, height = cfg.resolve_size()
-        return weights_reservation(
-            BACKEND_ID,
-            environment,
-            (
-                ("dit", models.dit),
-                ("text_encoder", models.text_encoder),
-                ("vae", models.vae),
-            ),
-            element_bytes=2,
-            activation_bytes=DESCRIPTOR.memory.activation_bytes(width, height, cfg.batch_size),
-            signature=(
-                models.dit.name,
-                models.text_encoder.name,
-                models.vae.name,
-                str(models.dtype),
-                width,
-                height,
-                cfg.batch_size,
-            ),
-        )
-
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> ZImageRuntime:
         from ..planning import resolve_execution_plan
 
         environment = RuntimeEnvironment.from_config(cfg)
         resolved = plan or resolve_execution_plan(cfg)
         return self.runtimes.get(model_config(environment, resolved))
-
-    def conditioning_runtime(self, cfg: Any) -> ZImageRuntime:
-        return self.runtime(cfg)
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> ZImageRuntime:
         models = model_config(RuntimeEnvironment.from_config(cfg), plan)

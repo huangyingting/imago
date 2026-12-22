@@ -145,7 +145,7 @@ def test_catalog_filters_models_and_loras_and_compare_uses_the_same_rules(tmp_pa
     write_krea2_checkpoint(root / "diffusion_models/krea2/valid.safetensors")
     write_weight_shapes(root / "diffusion_models/krea2/foreign.safetensors", {"foreign": (1,)})
     _mixed_collection(root)
-    assert krea2_loading.available_krea2_models(str(root)) == ["krea2/valid.safetensors"]
+    assert loaders.installed_bundle_models("krea2", str(root)) == ["krea2/valid.safetensors"]
     collections = loaders.available_supported_lora_collections(str(root))
     assert collections == []
 

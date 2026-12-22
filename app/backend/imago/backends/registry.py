@@ -6,7 +6,9 @@ import importlib
 import threading
 from typing import TYPE_CHECKING, Callable
 
-from .base import BackendDescriptor, ModelBackend
+from pathlib import Path
+
+from .base import AssetCheckingBackend, BackendDescriptor, LoraBackend, ModelBackend
 from .descriptors import BUILTIN_DESCRIPTORS
 
 if TYPE_CHECKING:
@@ -112,6 +114,34 @@ def get_backend(backend_id: str) -> ModelBackend:
 def resolve_backend(plan: ExecutionPlan) -> ModelBackend:
     """Return the backend that must execute ``plan``."""
     return get_backend(plan.render.foundation.backend_id)
+
+
+def validate_bundle(model_root: str, bundle) -> None:
+    """Every required file of ``bundle`` is installed and loadable by its
+    backend. A backend whose text encoder and VAE follow the service
+    configuration needs only its own parts here; preflight checks the rest."""
+    backend = get_backend(bundle.backend)
+    descriptor = backend.descriptor
+    configured = {"text_encoder", "vae"} if descriptor.local_finetune_assets == "configured" else set()
+    missing = [component for component in bundle.missing(model_root) if component.role not in configured]
+    if missing:
+        detail = ", ".join(f"{component.role} ({component.asset})" for component in missing)
+        raise FileNotFoundError(
+            f"{descriptor.display_name} bundle {bundle.bundle_id!r} is incomplete: missing {detail}"
+        )
+    if isinstance(backend, AssetCheckingBackend):
+        backend.validate_assets(model_root, bundle)
+
+
+def validate_lora(
+    backend_id: str, name: str, model_root: str, *, model_path: str | Path | None = None,
+) -> Path:
+    """``name`` as a LoRA of ``backend_id``'s model; models whose descriptor
+    does not implement ``loras`` take none."""
+    backend = get_backend(backend_id)
+    if not backend.descriptor.implements("loras") or not isinstance(backend, LoraBackend):
+        raise ValueError(f"{backend.descriptor.display_name} does not support LoRAs")
+    return backend.validate_lora(name, model_root, model_path=model_path)
 
 
 def _runtime_factory(descriptor: BackendDescriptor) -> Callable[[], ModelBackend]:

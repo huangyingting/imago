@@ -769,7 +769,7 @@ def _admit_runtime(
     environment = RuntimeEnvironment.from_config(cfg)
     previous = RESIDENCY.status()["active_backend"]
     started = time.perf_counter()
-    components = tuple(c.key for c in getattr(runtime, "components", {}).values())
+    components = tuple(runtime.components.values())
     try:
         admit_render(RESIDENCY, backend, environment, cfg, plan, components=components)
     except MemoryAdmissionError as exc:

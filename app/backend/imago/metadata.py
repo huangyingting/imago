@@ -27,7 +27,7 @@ PNG_KEY = "imago"
 @runtime_checkable
 class _BackendMetadata(Protocol):
     def generation_metadata(
-        self, cfg: WorkflowConfig, plan: ExecutionPlan | None = None,
+        self, cfg: WorkflowConfig, plan: ExecutionPlan,
     ) -> dict[str, Any]: ...
 
 
@@ -35,6 +35,21 @@ def _model_id(name: str) -> str:
     """Keep relative model identifiers but do not expose machine-local absolute paths."""
     expanded = Path(name).expanduser()
     return expanded.name if expanded.is_absolute() else name
+
+
+def _portable(value: Any) -> Any:
+    """``value`` with machine-local absolute paths, bare or after an ID
+    prefix such as ``local:``, reduced to their file names."""
+    if isinstance(value, dict):
+        return {key: _portable(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_portable(item) for item in value]
+    if isinstance(value, str):
+        prefix, separator, rest = value.partition(":")
+        if separator and rest.startswith(("/", "~")):
+            return f"{prefix}:{_model_id(rest)}"
+        return _model_id(value) if value.startswith(("/", "~")) else value
+    return value
 
 
 def input_id(name: str, data: bytes | None = None) -> dict[str, str]:
@@ -59,7 +74,7 @@ def build_generation_manifest(
     width: int,
     height: int,
     *,
-    execution_plan: ExecutionPlan | None = None,
+    execution_plan: ExecutionPlan,
     reference_ids: Mapping[str, Mapping[str, str]] | None = None,
     rendered_prompt: str | None = None,
 ) -> dict[str, Any]:
@@ -84,7 +99,7 @@ def build_generation_manifest(
             "device": cfg.device,
         },
         "prompt": _prompt_metadata(cfg, prompt, rendered_prompt),
-        "models": _model_metadata(cfg),
+        "models": _model_metadata(cfg, execution_plan),
         "base": _base_metadata(
             cfg,
             prompt,
@@ -134,15 +149,16 @@ def _prompt_metadata(
     return prompt_metadata
 
 
-def _model_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
+def _model_metadata(cfg: WorkflowConfig, plan: ExecutionPlan) -> dict[str, Any]:
+    """The models that render the image: the planned foundation (the
+    selected model's own text encoder and VAEs) and the finish models."""
     seedvr2 = cfg.seedvr2
+    foundation = plan.render.foundation
     return {
-        "diffusion": _model_id(cfg.dit_model_name),
-        "text_encoder": _model_id(cfg.text_encoder_model_name),
-        "vae": _model_id(cfg.vae_name),
-        "decode_vae": _model_id(
-            cfg.decode_vae_name or cfg.vae_name
-        ),
+        "diffusion": _model_id(foundation.model),
+        "text_encoder": _model_id(foundation.text_encoder),
+        "vae": _model_id(foundation.vae),
+        "decode_vae": _model_id(foundation.decode_vae),
         "loras": [
             {
                 "name": _model_id(name),
@@ -400,35 +416,31 @@ def _stage_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
 def _attach_backend_metadata(
     manifest: dict[str, Any],
     cfg: WorkflowConfig,
-    execution_plan: ExecutionPlan | None,
+    execution_plan: ExecutionPlan,
 ) -> None:
     """Record the rendering backend, its model bundle, backend-specific model
     and base settings, and the resolved execution plan."""
     from .backends.registry import get_backend
-    from .bundles import backend_for_model, bundle_id_for_model, declared_bundle, resolve_bundle
+    from .bundles import bundle_id_for_model, declared_bundle, resolve_bundle
 
-    backend_id = (
-        execution_plan.render.foundation.backend_id
-        if execution_plan is not None
-        else backend_for_model(cfg.model_root, cfg.dit_model_name)
-    )
+    foundation = execution_plan.render.foundation
+    backend_id = foundation.backend_id
     backend = get_backend(backend_id)
     manifest["backend"] = {
         "id": backend_id,
         "family": backend.descriptor.family,
         "version": backend.descriptor.version,
     }
-    bundle = declared_bundle(bundle_id_for_model(cfg.dit_model_name))
+    bundle = declared_bundle(bundle_id_for_model(foundation.model))
     if bundle is None and backend.descriptor.local_finetune_assets == "template":
-        bundle = resolve_bundle(cfg, _model_id(cfg.dit_model_name), backend_id)
+        bundle = resolve_bundle(cfg, _model_id(foundation.model), backend_id)
     if bundle is not None:
         manifest["model_bundle"] = bundle.as_json()
     if isinstance(backend, _BackendMetadata):
         metadata = backend.generation_metadata(cfg, execution_plan)
         manifest["models"].update(metadata["models"])
         manifest["base"].update(metadata["base"])
-    if execution_plan is not None:
-        manifest["execution_plan"] = execution_plan.as_json()
+    manifest["execution_plan"] = _portable(execution_plan.as_json())
 
 
 def manifest_for_image(

@@ -13,10 +13,9 @@ from typing import TYPE_CHECKING, Any, Sequence
 import torch
 from torch import Tensor
 
-from .. import accel, image_ops, loaders, performance, sampling
+from .. import accel, image_ops, performance, sampling
 from ..bundles import resolve_bundle
 from ..loaders import normalize_model_root
-from ..memory_admission import GIB, weights_reservation
 from ..models.qwen_image21 import (
     QwenImage21Transformer2DModel,
     prefix_kv_cache,
@@ -26,7 +25,6 @@ from ..models.qwen_image21 import (
 from ..models.text_encoder import QWEN3VL_8B_LOADER, Qwen3VLTextEncoder, load_qwen3vl_8b
 from ..models.vae import decode_items, suppress_vae_nyquist_grid
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime, RuntimeCache
-from ..residency import MemoryReservation
 from .base import RefineSettings, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
 from .qwen_image_contract import DESCRIPTOR, REMOVE_BACKGROUND_PROMPT
@@ -548,69 +546,11 @@ class QwenImageBackend:
         self.components = components
         self.runtimes = RuntimeCache(lambda models: QwenImageRuntime(models, components))
 
-    def validate_assets(self, model_root: str, bundle) -> None:
-        missing = bundle.missing(model_root)
-        if missing:
-            detail = ", ".join(f"{c.role} ({c.asset})" for c in missing)
-            raise FileNotFoundError(
-                f"Qwen Image 2.1 bundle {bundle.bundle_id!r} is incomplete: missing {detail}"
-            )
-
-    def validate_lora(
-        self,
-        name: str,
-        model_root: str,
-        *,
-        model_path: str | Path | None = None,
-    ) -> Path:
-        del name, model_root, model_path
-        raise ValueError(f"{self.descriptor.display_name} does not support LoRAs")
-
-    def installed_models(self, model_root: str) -> list[str]:
-        return loaders.installed_bundle_models(self, model_root)
-
     @staticmethod
     def edit_canvas_dimensions(
         width: int, height: int, resolution: int | None,
     ) -> tuple[int, int]:
         return edit_canvas_dimensions(width, height, resolution)
-
-    def memory_reservation(
-        self,
-        environment: RuntimeEnvironment,
-        cfg: Any,
-        plan: ExecutionPlan,
-    ) -> MemoryReservation | None:
-        models = model_config(environment, plan)
-        width, height = cfg.resolve_size()
-        activations = DESCRIPTOR.memory.activation_bytes(width, height, cfg.batch_size)
-        res = weights_reservation(
-            BACKEND_ID,
-            environment,
-            (
-                ("dit", models.dit),
-                ("text_encoder", models.text_encoder),
-                ("vae", models.vae),
-            ),
-            element_bytes=2,
-            activation_bytes=activations,
-            signature=(
-                models.dit.name,
-                models.text_encoder.name,
-                models.vae.name,
-                str(models.dtype),
-                models.acceleration_mode,
-                width,
-                height,
-                cfg.batch_size,
-            ),
-        )
-        if res is not None and models.acceleration_mode == "turbo" and models.dit.is_file():
-            from dataclasses import replace
-            # ConvRot INT8 halves the 14.2 GB BF16 DiT linear weights on GPU.
-            saved = int(models.dit.stat().st_size * 0.48)
-            res = replace(res, weights_bytes=max(GIB, res.weights_bytes - saved))
-        return res
 
     def runtime(self, cfg: Any, plan: ExecutionPlan | None = None) -> QwenImageRuntime:
         from ..planning import resolve_execution_plan
@@ -618,9 +558,6 @@ class QwenImageBackend:
         environment = RuntimeEnvironment.from_config(cfg)
         resolved = plan or resolve_execution_plan(cfg)
         return self.runtimes.get(model_config(environment, resolved))
-
-    def conditioning_runtime(self, cfg: Any) -> QwenImageRuntime:
-        return self.runtime(cfg)
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> QwenImageRuntime:
         models = model_config(RuntimeEnvironment.from_config(cfg), plan)

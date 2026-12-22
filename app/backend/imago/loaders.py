@@ -206,21 +206,16 @@ def available_models(
     )
 
 
-def installed_bundle_models(backend: Any, model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
-    """Models of ``backend`` whose declared or local bundles are complete."""
+def installed_bundle_models(backend_id: str, model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
+    """Models of ``backend_id`` whose declared or local bundles are complete."""
+    from .backends.registry import validate_bundle
     from .bundles import installed_bundles
     from .workflow import WorkflowConfig
 
     models = []
-    for bundle in installed_bundles(
-        WorkflowConfig(model_root=model_root), backend.descriptor.backend_id,
-    ):
+    for bundle in installed_bundles(WorkflowConfig(model_root=model_root), backend_id):
         try:
-            if missing := bundle.missing(model_root):
-                raise ValueError(
-                    "missing " + ", ".join(component.asset for component in missing)
-                )
-            backend.validate_assets(model_root, bundle)
+            validate_bundle(model_root, bundle)
         except (OSError, ValueError) as exc:
             logger.warning("excluding incomplete model bundle %s: %s", bundle.bundle_id, exc)
         else:
@@ -229,23 +224,22 @@ def installed_bundle_models(backend: Any, model_root: str = DEFAULT_MODEL_ROOT) 
 
 
 def available_generation_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[str]:
-    from .backends.registry import get_backend, registered_backends
+    from .backends.registry import registered_backends
 
     models: list[str] = []
     for backend_id in registered_backends():
-        models.extend(get_backend(backend_id).installed_models(model_root))
+        models.extend(installed_bundle_models(backend_id, model_root))
     return sorted(models, key=str.casefold)
 
 
 def require_generation_model(name: str, model_root: str = DEFAULT_MODEL_ROOT) -> str:
-    from .backends.registry import get_backend
+    from .backends.registry import validate_bundle
     from .bundles import backend_for_model, resolve_bundle
     from .workflow import WorkflowConfig
 
     backend_id = backend_for_model(model_root, name)
-    backend = get_backend(backend_id)
     bundle = resolve_bundle(WorkflowConfig(model_root=model_root), name, backend_id)
-    backend.validate_assets(model_root, bundle)
+    validate_bundle(model_root, bundle)
     return resolve_model("diffusion_models", bundle.component("dit").name, model_root)
 
 
@@ -792,7 +786,7 @@ def available_supported_lora_collections(
 ) -> list[dict[str, Any]]:
     """Return LoRA collections whose items a registered backend of each
     declared family validates."""
-    from .backends.registry import get_backend, registered_descriptors
+    from .backends.registry import registered_descriptors, validate_lora
 
     lora_backends: dict[str, str] = {}
     for descriptor in registered_descriptors():
@@ -808,7 +802,7 @@ def available_supported_lora_collections(
                 if not supported:
                     raise ValueError(f"unsupported LoRA families: {families}")
                 for family in supported:
-                    get_backend(lora_backends[family]).validate_lora(item["path"], model_root)
+                    validate_lora(lora_backends[family], item["path"], model_root)
             except (OSError, ValueError) as exc:
                 logger.warning("excluding incompatible LoRA %s: %s", item["path"], exc)
             else:

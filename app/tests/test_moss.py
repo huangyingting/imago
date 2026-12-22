@@ -78,7 +78,7 @@ def test_moss_bundle_catalog_and_preflight_do_not_require_krea_weights(shared_bu
     validate_models(cfg)
     (shared_bundle.parents[2] / "vae/flux2-vae__f32.safetensors").unlink()
     assert loaders.available_generation_models(root) == []
-    with pytest.raises(FileNotFoundError, match="MOSS model bundle is incomplete"):
+    with pytest.raises(FileNotFoundError, match="bundle 'moss-image-sft' is incomplete"):
         validate_models(cfg)
 
 
@@ -246,7 +246,7 @@ def test_moss_metadata_records_actual_components_and_sampling_protocol():
     effective = cfg.resolve_effective_prompt()
     assert effective.startswith("Cinematic period film still: a photorealistic frame shot on ARRI Alexa 65")
     assert effective.endswith("a poster")
-    manifest = build_generation_manifest(cfg, effective, 1024, 1024)
+    manifest = build_generation_manifest(cfg, effective, 1024, 1024, execution_plan=resolve_execution_plan(cfg))
     assert manifest["prompt"]["style"] == "period-cinema"
     assert manifest["models"]["text_encoder"] == "qwen3.5-9b__bf16"
     assert manifest["models"]["decode_vae"] == "flux2-vae__f32.safetensors"
