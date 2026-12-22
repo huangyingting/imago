@@ -10,7 +10,7 @@ from pathlib import Path
 import torch
 
 from .. import accel
-from ..asset_checks import Shapes, weight_shapes
+from ..asset_checks import Shapes, lora_tensor_pairs, weight_shapes
 from ..loaders import (
     DEFAULT_MODEL_ROOT,
     FP8LoadPlan,
@@ -285,27 +285,17 @@ def validate_krea2_lora(path: str | Path, targets: Shapes | None = None) -> None
         name.removesuffix(".weight")
         for name in targets if name.endswith(".weight")
     }
-    pairs: dict[str, dict[str, tuple[int, ...]]] = {}
-    for key, shape in weight_shapes(path).items():
+    def parse(key: str) -> tuple[str, str] | None:
         for suffix, slot in ADAPTER_SUFFIXES:
             if key.endswith(suffix):
                 source = key[:-len(suffix)]
-                target = kohya.get(source, _normalize_target(source, "diffusion_model."))
-                pair = pairs.setdefault(target, {})
-                if slot in pair:
-                    raise ValueError(f"duplicate Krea2 LoRA tensor: {key}")
-                pair[slot] = shape
-                break
-        else:
-            raise ValueError(f"unsupported Krea2 LoRA tensor: {key}")
-    if not pairs:
-        raise ValueError(f"no Krea2 LoRA tensor pairs: {path}")
-    for target, pair in pairs.items():
+                return kohya.get(source, _normalize_target(source, "diffusion_model.")), slot
+        return None
+
+    for target, pair in lora_tensor_pairs(path, parse, "Krea2").items():
         expected = targets.get(target + ".weight")
         if expected is None:
             raise ValueError(f"LoRA target is not compatible with Krea2: {target}")
-        if "alpha" in pair and prod(pair["alpha"]) != 1:
-            raise ValueError(f"LoRA alpha must be scalar: {target}")
         if {"A", "B"} <= pair.keys() and not {"W1", "W2"} & pair.keys():
             a, b = pair["A"], pair["B"]
             if len(a) < 2 or len(b) < 2 or a[0] <= 0 or a[0] != prod(b[1:]):
