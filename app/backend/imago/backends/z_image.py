@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -480,8 +479,3 @@ class ZImageBackend(ComponentBackend):
             steps=request.plan.render.denoise.steps,
             batch_size=request.plan.intent.batch_size,
         )
-
-    def release(self) -> None:
-        self.runtimes.clear()
-        self.components.drop(BACKEND_ID)
-        gc.collect()

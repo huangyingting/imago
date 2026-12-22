@@ -392,7 +392,7 @@ def test_dlss_placement_runs_once_at_actual_resolution(
         def sample(self, *_args, **_kwargs):
             return torch.zeros(1)
 
-        def vae_decode(self, _samples):
+        def vae_decode(self, _samples, *, degrid=True):
             return base
 
     def resize(image):

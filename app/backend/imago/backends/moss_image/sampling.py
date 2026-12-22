@@ -12,10 +12,3 @@ class MossFlowSampling(FlowModelSampling):
 
     def sigma(self, timestep):
         return self.shift * timestep / (1 + (self.shift - 1) * timestep)
-
-    def percent_to_sigma(self, percent: float) -> float:
-        if percent <= 0:
-            return 1.0
-        if percent >= 1:
-            return 0.0
-        return self.sigma(1 - percent)

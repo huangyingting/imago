@@ -520,13 +520,7 @@ class Ideogram46Backend(ComponentBackend):
     model_config = staticmethod(model_config)
     runtime_class = Ideogram46Runtime
 
-    @staticmethod
-    def edit_canvas_dimensions(
-        width: int,
-        height: int,
-        resolution: int | None = None,
-    ) -> tuple[int, int]:
-        return edit_canvas_dimensions(width, height, resolution)
+    edit_canvas_dimensions = staticmethod(edit_canvas_dimensions)
 
     def prepare_render(
         self,

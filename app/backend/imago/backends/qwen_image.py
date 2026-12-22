@@ -79,22 +79,22 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> QwenIm
 
 
 def edit_canvas_dimensions(
-    source_width: int,
-    source_height: int,
+    width: int,
+    height: int,
     resolution: int | None = 1024,
 ) -> tuple[int, int]:
     """Compute 32-aligned edit dimensions matching the Qwen-Image-2.1 reference spec."""
-    if source_width <= 0 or source_height <= 0:
+    if width <= 0 or height <= 0:
         raise ValueError("source image dimensions must be positive")
     budget = 1024 if resolution is None else int(resolution)
     if budget > 0:
-        ratio = source_width / source_height
-        width = round(math.sqrt(budget * budget * ratio) / 32.0) * 32
-        height = round(math.sqrt(budget * budget / ratio) / 32.0) * 32
+        ratio = width / height
+        out_width = round(math.sqrt(budget * budget * ratio) / 32.0) * 32
+        out_height = round(math.sqrt(budget * budget / ratio) / 32.0) * 32
     else:
-        width = round(source_width / 32.0) * 32
-        height = round(source_height / 32.0) * 32
-    return max(32, min(4096, width)), max(32, min(4096, height))
+        out_width = round(width / 32.0) * 32
+        out_height = round(height / 32.0) * 32
+    return max(32, min(4096, out_width)), max(32, min(4096, out_height))
 
 
 def prepare_reference_image(
@@ -479,11 +479,7 @@ class QwenImageBackend(ComponentBackend):
     model_config = staticmethod(model_config)
     runtime_class = QwenImageRuntime
 
-    @staticmethod
-    def edit_canvas_dimensions(
-        width: int, height: int, resolution: int | None,
-    ) -> tuple[int, int]:
-        return edit_canvas_dimensions(width, height, resolution)
+    edit_canvas_dimensions = staticmethod(edit_canvas_dimensions)
 
     def prepare_render(
         self,

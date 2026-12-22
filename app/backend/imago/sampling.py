@@ -41,7 +41,7 @@ class FlowModelSampling:
             return 1.0
         if percent >= 1.0:
             return 0.0
-        return flux_time_shift(self.shift, 1.0, 1.0 - percent)
+        return self.sigma(1.0 - percent)
 
     @staticmethod
     def calculate_denoised(sigma, model_output, model_input):
