@@ -286,10 +286,7 @@ async def test_mcp_lists_tools_and_delegates_generation(monkeypatch):
                 "final_cleanup": False,
                 "tonal_balance": False,
             },
-            "enhancement": {
-                "preset": "base-only",
-                "revision": 1,
-            },
+            "enhancement": {"preset": "base-only"},
         }
     ]
 

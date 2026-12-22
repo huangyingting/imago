@@ -1764,7 +1764,7 @@ def _plan_comparison_cases(
                         "model": spec["model"],
                         "loras": request_loras,
                     },
-                    "enhancement": {"preset": "base-only", "revision": 1},
+                    "enhancement": {"preset": "base-only"},
                     "output": {"subdir": subdir, "format": "webp"},
                     **(
                         {
