@@ -516,7 +516,7 @@ def test_style_reference_policy_normalizes_inherited_generation_settings():
         loras=[("creative.safetensors", 0.8)],
         performance_mode="fast",
         variation_mode="stable",
-        dit_model_name="moodyKrea2Mix_v50BF16.safetensors",
+        dit_model_name="krea2/moodyKrea2Mix_v50BF16.safetensors",
         sampler_name="er_sde",
         scheduler="beta",
         run_tiled_redraw=True,
@@ -529,7 +529,7 @@ def test_style_reference_policy_normalizes_inherited_generation_settings():
     assert cfg.loras == []
     assert cfg.performance_mode == "standard"
     assert cfg.variation_mode == "stable"
-    assert cfg.dit_model_name == "moodyKrea2Mix_v50BF16.safetensors"
+    assert cfg.dit_model_name == "krea2/moodyKrea2Mix_v50BF16.safetensors"
     assert cfg.sampler_name == "er_sde"
     assert cfg.scheduler == "beta"
     assert cfg.steps == 8

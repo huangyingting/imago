@@ -36,6 +36,7 @@ export {
   INITIAL_GENERATION_FORM,
   INITIAL_OPTIONAL_STAGES,
   generationFormFromEnhancement,
+  refinePresetFields,
   type GenerationFormValues,
   type GenerationField,
   type VisualGuidanceSource,

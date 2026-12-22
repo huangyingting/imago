@@ -613,10 +613,10 @@ def _add_sampling_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None
         help="semantic variation intent: stable or explore",
     )
     g.add_argument("--steps", type=int, default=d.steps,
-                   help="base diffusion steps (Krea 2: 8; MOSS-Image-SFT: 50)")
-    g.add_argument("--moss-workflow", default=d.moss_workflow,
-                   choices=("standard", "fast"),
-                   help="MOSS SFT workflow: universal 25-step standard or 12-step semi-distilled fast")
+                   help="base diffusion steps (each model publishes its default)")
+    g.add_argument("--workflow", default=d.workflow,
+                   help="model workflow ID the selected model offers (standard for all; "
+                        "see /v1/defaults model_backends workflows)")
     g.add_argument("--prompt-style", default=d.prompt_style,
                    help="optional style prefix preset (off, custom, or a curated preset id)")
     g.add_argument("--prompt-prefix", default=d.prompt_prefix,
@@ -1318,7 +1318,7 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
         performance_mode=args.performance_mode,
         acceleration_mode=args.acceleration_mode,
         variation_mode=args.variation_mode,
-        moss_workflow=args.moss_workflow,
+        workflow=args.workflow,
         steps=args.steps,
         cfg=args.cfg,
         sampler_name=sampler_name,

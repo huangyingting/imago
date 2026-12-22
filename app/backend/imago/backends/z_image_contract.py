@@ -1,0 +1,83 @@
+"""Z-Image Turbo model contract: descriptor and capabilities.
+
+Pure data only; the runtime lives in :mod:`imago.backends.z_image`.
+"""
+
+from __future__ import annotations
+
+from .base import (
+    GUIDANCE_NONE,
+    REFINE_CAPABILITIES,
+    BackendDescriptor,
+    CapabilityContract,
+    CheckpointSignature,
+    ComposerPolicy,
+    LicensePolicy,
+    RefineDefaults,
+    ResolutionPolicy,
+    guidance_contracts,
+)
+
+CAPABILITIES = (
+    CapabilityContract("conditioning.text", 1, "conditioning", "Qwen3 4B text conditioning"),
+    CapabilityContract(
+        "denoise.z-image-turbo", 1, "denoise",
+        "Z-Image Turbo FlowMatch Euler sampling with no CFG",
+        allowed_conditioning=("text",),
+        exact_sampler="euler", exact_scheduler="simple",
+        allows_creative_adapters=False,
+    ),
+    *guidance_contracts(GUIDANCE_NONE),
+    *REFINE_CAPABILITIES,
+)
+
+DESCRIPTOR = BackendDescriptor(
+    backend_id="z_image",
+    family="z_image",
+    family_label="Z-Image Turbo",
+    display_name="Z-Image Turbo",
+    variant="turbo",
+    tasks=frozenset({"text_to_image", "refine"}),
+    guidance_modes=("none",),
+    latent_channels=16,
+    latent_downsample=8,
+    latent_arch="flux1_16ch",
+    resolution=ResolutionPolicy(multiple=16),
+    backend_params=("model", "steps", "seed", "cfg"),
+    samplers=("euler",),
+    schedulers=("simple",),
+    default_sampler="euler",
+    default_scheduler="simple",
+    default_steps=9,
+    default_cfg=1,
+    minimum_cfg=1,
+    composer=ComposerPolicy(
+        steps_min=4,
+        steps_max=16,
+        steps_hint="Z-Image Turbo: 9 steps, Euler, no CFG (CFG 1).",
+    ),
+    refine_defaults=RefineDefaults(
+        steps=9,
+        denoise=0.35,
+        sampler="euler",
+        scheduler="simple",
+        upscale_by=1.5,
+        large_canvas_upscale_by=1.0,
+        large_canvas_threshold=1536,
+        color_match=True,
+    ),
+    required_roles=("dit", "text_encoder", "tokenizer", "vae"),
+    render_stages=("conditioning", "sample"),
+    builtin_adapter_roles=("protocol", "distillation"),
+    runtime="imago.backends.z_image:ZImageBackend",
+    capabilities=CAPABILITIES,
+    render_compiler="imago.backends.z_image:compile_render",
+    checkpoint_signature=CheckpointSignature(any_key=r"^cap_embedder\."),
+    checkpoint_prefixes=("z-image-", "z_image_"),
+    vae_prefixes=("flux1-ae",),
+    license=LicensePolicy(
+        license_id="apache-2.0",
+        commercial_use=True,
+        url="https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
+    ),
+)

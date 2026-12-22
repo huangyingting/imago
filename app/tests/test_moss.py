@@ -108,7 +108,7 @@ def test_moss_rejects_undeclared_shards(shared_bundle, shard):
         ({"variation_mode": "explore"}, "Explore variation"),
         ({"anatomy_review": True}, "anatomy review"),
         ({"negative_guidance_strength": 0.5}, "negative-conditioning guidance"),
-        ({"decode_vae_name": "qwen.safetensors"}, "separate decode VAE"),
+        ({"decode_vae_name": "qwen-image-16ch__bf16.safetensors"}, "separate decode VAE"),
         ({"sampler_name": "heun"}, "sampler must be one of"),
         ({"scheduler": "normal"}, "scheduler must be one of"),
         ({"width": 1016}, "multiples of 16"),
@@ -137,10 +137,10 @@ def test_moss_plan_and_job_defaults_are_model_specific():
         JobParameters(model=MODEL_NAME, sampler="heun").apply_recipe(
             workflow.WorkflowConfig(), "a poster",
         )
-    krea = JobParameters(model="base.safetensors").apply_recipe(cfg, "portrait")
+    krea = JobParameters(model="krea2/base.safetensors").apply_recipe(cfg, "portrait")
     assert (krea.steps, krea.cfg, krea.scheduler) == (8, 1, "simple")
     assert krea.negative_prompt == ""
-    from imago.moss_profiles import DEFAULT_MOSS_NEGATIVE_PROMPT
+    from imago.backends.moss_image_contract import DEFAULT_MOSS_NEGATIVE_PROMPT
     assert cfg.negative_prompt == DEFAULT_MOSS_NEGATIVE_PROMPT
 
 
@@ -189,7 +189,7 @@ def test_dmd_family_switch_defaults_and_metadata():
 @pytest.mark.parametrize("updates", [{"steps": 50}, {"cfg": 3}, {"negative_prompt": "blur"}])
 def test_dmd_rejects_non_distilled_program(updates):
     cfg = moss_config(dit_model_name=DMD_NAME, steps=8, cfg=1)
-    with pytest.raises(ValueError, match="MOSS DMD"):
+    with pytest.raises(ValueError, match="MOSS DMD|requires steps=8|requires CFG 1"):
         validate_settings(replace(cfg, **updates))
 
 
@@ -253,18 +253,19 @@ def test_moss_metadata_records_actual_components_and_sampling_protocol():
 
 
 @pytest.mark.parametrize(
-    ("profile", "model", "steps", "cfg_value"),
-    [("moss-image-sft", MODEL_NAME, 50, 3), ("moss-image-sft-dmd", DMD_NAME, 8, 1)],
+    ("profile", "model", "steps", "cfg_value", "scheduler"),
+    [("moss-image-sft", MODEL_NAME, 25, 3, "beta"), ("moss-image-sft-dmd", DMD_NAME, 8, 1, "moss")],
 )
-def test_moss_cli_profile_round_trip(tmp_path, profile, model, steps, cfg_value):
+def test_moss_cli_profile_round_trip(tmp_path, profile, model, steps, cfg_value, scheduler):
     from imago.cli import config_from_args, main, parse_args
 
     path = str(tmp_path / "moss.toml")
     assert main(["--generate-config", path]) == 0
     assert main(["--config", path, "--apply-profile", profile]) == 0
     cfg = config_from_args(parse_args(["--config", path]))
+    # Profiles take sampling from the model's own preset.
     assert (cfg.dit_model_name, cfg.steps, cfg.cfg, cfg.scheduler) == (
-        model, steps, cfg_value, "moss",
+        model, steps, cfg_value, scheduler,
     )
     validate_settings(cfg)
 
@@ -290,7 +291,7 @@ def test_moss_recipes_preserve_steps_and_bundled_vae(tmp_path):
     assert store.path.stat().st_mtime_ns == modified
     for params, error in (
         ({"steps": 101}, "between 1 and 100"),
-        ({"decode_vae": "qwen.safetensors"}, "separate decode VAE"),
+        ({"decode_vae": "qwen-image-16ch__bf16.safetensors"}, "separate decode VAE"),
         ({"performance_mode": "fast"}, "Fast performance"),
     ):
         with pytest.raises(InvalidRecipeRequest, match=error):

@@ -178,7 +178,7 @@ function multiTriggerDefaults(): GenerationDefaults {
           max_strength: 1.5,
           step: 0.05,
           sensitive: false,
-          compatibility: { base_models: ["krea2"] },
+          compatibility: { base_models: ["krea2"] }, families: ["krea2"],
           trigger_policy: "required_one",
           trigger_words: [DOWNBLOUSE_TRIGGER, WINDOWSPY_TRIGGER],
         }],

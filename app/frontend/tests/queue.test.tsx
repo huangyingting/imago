@@ -283,7 +283,7 @@ describe("QueuePanel", () => {
       tiled_redraw: {
         enabled: false, model: null, upscale_model: "nomos.pth", upscale_by: 2,
         steps: 2, sampler: "euler", scheduler: "simple",
-        denoise: 0.1, traversal: "checkerboard", seed: 0,
+        denoise: 0.1, cfg: 1, traversal: "checkerboard", seed: 0,
       },
       color_match: { enabled: false, method: "hm-mkl-hm", strength: 0.22 },
       seedvr2: {

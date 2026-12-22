@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import struct
 import os
 import threading
 import tomllib
@@ -1094,7 +1095,7 @@ def test_effective_config_uses_semantic_model_names(tmp_path, capsys):
     file = tmp_path / "imago.toml"
     _write_config(
         file,
-        'dit-model = "dit.safetensors"\n'
+        'dit-model = "krea2/dit.safetensors"\n'
         'text-encoder-model = "qwen.safetensors"\n'
         'model-root = "/models"\n'
         'sources = ["/data/prompts"]\n'
@@ -1103,7 +1104,7 @@ def test_effective_config_uses_semantic_model_names(tmp_path, capsys):
     assert main(["--config", str(file), "--show-effective-config"]) == 0
 
     rendered = capsys.readouterr().out
-    assert 'dit-model = "dit.safetensors"' in rendered
+    assert 'dit-model = "krea2/dit.safetensors"' in rendered
     assert 'text-encoder-model = "qwen.safetensors"' in rendered
     assert "\nunet = " not in rendered
     assert "\nclip = " not in rendered
@@ -2044,11 +2045,16 @@ def test_original_recipe_bootstrap_rejects_absolute_model_without_pruning(
 ):
     file = tmp_path / "imago.toml"
     state = tmp_path / "state"
+    # A Krea2-shaped checkpoint outside the model root.
+    model = tmp_path / "custom" / "model.safetensors"
+    model.parent.mkdir()
+    header = json.dumps({"blocks.0.attn.qknorm.weight": {"dtype": "F32", "shape": [1], "data_offsets": [0, 4]}}).encode()
+    model.write_bytes(struct.pack("<Q", len(header)) + header + bytes(4))
     _write_config(
         file,
         f'state-dir = "{state}"\n'
         f'media-dir = "{tmp_path / "media"}"\n'
-        'dit-model = "/models/custom/model.safetensors"\n',
+        f'dit-model = "{model}"\n',
     )
     original = file.read_bytes()
     monkeypatch.setattr(

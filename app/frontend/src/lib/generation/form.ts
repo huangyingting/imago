@@ -15,7 +15,6 @@ import type {
   Sampler,
   Scheduler,
   ModelBackend,
-  MossWorkflow,
 } from "../../types/api";
 import {
   DEFAULT_COMPOSER_STEPS,
@@ -28,8 +27,8 @@ export interface GenerationFormValues {
   performanceMode: PerformanceMode;
   accelerationMode: AccelerationMode;
   variationMode: VariationMode;
-  mossWorkflow: MossWorkflow;
-  workflow?: string;
+  /** The selected model's workflow; every model offers "standard". */
+  workflow: string;
   editSource?: string;
   editReferences?: string[];
   editMask?: string;
@@ -80,6 +79,7 @@ export interface GenerationFormValues {
   tiledRedrawSampler: string;
   tiledRedrawScheduler: string;
   tiledRedrawDenoise: string;
+  tiledRedrawCfg: string;
   tiledRedrawTraversal: string;
   tiledRedrawSeed: string;
   colorMatchEnabled: boolean;
@@ -295,7 +295,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   performanceMode: "standard",
   accelerationMode: "standard",
   variationMode: "stable",
-  mossWorkflow: "standard",
+  workflow: "standard",
   width: "",
   height: "",
   steps: String(DEFAULT_COMPOSER_STEPS),
@@ -339,6 +339,7 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   tiledRedrawSampler: "euler",
   tiledRedrawScheduler: "simple",
   tiledRedrawDenoise: "0.1",
+  tiledRedrawCfg: "1",
   tiledRedrawTraversal: "checkerboard",
   tiledRedrawSeed: "82616517812345",
   colorMatchEnabled: false,
@@ -399,6 +400,7 @@ export function generationFormFromEnhancement(
   | "tiledRedrawSampler"
   | "tiledRedrawScheduler"
   | "tiledRedrawDenoise"
+  | "tiledRedrawCfg"
   | "tiledRedrawTraversal"
   | "tiledRedrawSeed"
   | "colorMatchEnabled"
@@ -448,6 +450,7 @@ export function generationFormFromEnhancement(
     tiledRedrawSampler: enhancement.tiled_redraw.sampler,
     tiledRedrawScheduler: enhancement.tiled_redraw.scheduler,
     tiledRedrawDenoise: String(enhancement.tiled_redraw.denoise),
+    tiledRedrawCfg: String(enhancement.tiled_redraw.cfg),
     tiledRedrawTraversal: enhancement.tiled_redraw.traversal,
     tiledRedrawSeed: String(enhancement.tiled_redraw.seed),
     colorMatchEnabled: enhancement.color_match.enabled,
@@ -477,5 +480,30 @@ export function generationFormFromEnhancement(
     dlss5Skin: String(enhancement.dlss5.skin),
     dlss5AutoMask: enhancement.dlss5.auto_mask,
     dlss5Seed: String(enhancement.dlss5.seed),
+  };
+}
+
+/** Refine form fields from ``backend``'s published refine preset for a
+ * ``width`` x ``height`` base. The service applies the same preset when a
+ * request leaves these settings out. */
+export function refinePresetFields(
+  backend: ModelBackend | undefined,
+  width: string,
+  height: string,
+): Partial<GenerationFormValues> {
+  const preset = backend?.refine_defaults;
+  if (!preset) return {};
+  const longestSide = Math.max(Number(width) || 0, Number(height) || 0);
+  const upscaleBy = longestSide >= preset.large_canvas_threshold
+    ? preset.large_canvas_upscale_by
+    : preset.upscale_by;
+  return {
+    tiledRedrawSteps: String(preset.steps),
+    tiledRedrawDenoise: String(preset.denoise),
+    tiledRedrawCfg: String(preset.cfg),
+    tiledRedrawSampler: preset.sampler,
+    tiledRedrawScheduler: preset.scheduler,
+    tiledRedrawUpscaleBy: String(upscaleBy),
+    colorMatchEnabled: preset.color_match,
   };
 }

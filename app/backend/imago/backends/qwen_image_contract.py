@@ -1,0 +1,100 @@
+"""Qwen Image 2.1 model contract: descriptor and capabilities.
+
+Pure data only; the runtime lives in :mod:`imago.backends.qwen_image`.
+"""
+
+from __future__ import annotations
+
+from .base import (
+    GUIDANCE_CFG,
+    GUIDANCE_NONE,
+    REFINE_CAPABILITIES,
+    BackendDescriptor,
+    CapabilityContract,
+    CheckpointSignature,
+    ComposerPolicy,
+    LicensePolicy,
+    RefineDefaults,
+    ResolutionPolicy,
+    guidance_contracts,
+)
+
+REMOVE_BACKGROUND_PROMPT = "Remove the background, and output a PNG image"
+
+CAPABILITIES = (
+    CapabilityContract(
+        "conditioning.text", 1, "conditioning",
+        "Qwen3-VL 8B text conditioning for Qwen Image 2.1",
+    ),
+    CapabilityContract(
+        "conditioning.edit", 1, "conditioning",
+        "Qwen3-VL 8B multi-image instruction editing with reference VAE latents",
+    ),
+    CapabilityContract(
+        "denoise.qwen-image-2.1", 1, "denoise",
+        "Qwen Image 2.1 FlowMatch sampling with Prefix KV Cache",
+        allowed_conditioning=("text", "edit"),
+        allows_creative_adapters=False,
+    ),
+    *guidance_contracts(GUIDANCE_NONE, GUIDANCE_CFG),
+    *REFINE_CAPABILITIES,
+)
+
+DESCRIPTOR = BackendDescriptor(
+    backend_id="qwen_image",
+    family="qwen_image",
+    family_label="Qwen Image 2.1",
+    display_name="Qwen Image 2.1",
+    variant="base",
+    tasks=frozenset({"text_to_image", "edit", "refine"}),
+    guidance_modes=("none", "cfg"),
+    latent_channels=64,
+    latent_downsample=16,
+    latent_arch="qwen_image_64ch_rgba",
+    max_references={"edit": 10},
+    edit_modes=("instruction", "remove_background"),
+    edit_prompts={"remove_background": REMOVE_BACKGROUND_PROMPT},
+    output_alpha=True,
+    resolution=ResolutionPolicy(
+        multiple=32,
+        max_dimension=4_096,
+        max_pixels=16_777_216,
+    ),
+    backend_params=("model", "vae_degrid", "steps", "seed", "cfg", "sampler", "scheduler"),
+    samplers=("euler", "er_sde", "res_multistep"),
+    schedulers=("simple", "beta", "normal"),
+    default_sampler="euler",
+    default_scheduler="simple",
+    default_steps=25,
+    default_cfg=1,
+    minimum_cfg=1,
+    composer=ComposerPolicy(
+        steps_min=4,
+        steps_max=50,
+        steps_hint="Qwen Image 2.1: 25 steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt).",
+    ),
+    refine_defaults=RefineDefaults(
+        steps=12,
+        denoise=0.35,
+        sampler="euler",
+        scheduler="simple",
+        upscale_by=1.5,
+        large_canvas_upscale_by=1.0,
+        large_canvas_threshold=1536,
+        color_match=True,
+    ),
+    required_roles=("dit", "text_encoder", "vae"),
+    render_stages=("conditioning", "sampling", "decode"),
+    builtin_adapter_roles=("protocol", "distillation"),
+    runtime="imago.backends.qwen_image:QwenImageBackend",
+    capabilities=CAPABILITIES,
+    render_compiler="imago.backends.qwen_image:compile_render",
+    checkpoint_signature=CheckpointSignature(any_key=r"^txt_in\.text_norm\."),
+    checkpoint_prefixes=("qwen-image-", "qwen_image_"),
+    vae_prefixes=("qwen-image-64ch",),
+    license=LicensePolicy(
+        license_id="apache-2.0",
+        commercial_use=True,
+        url="https://huggingface.co/Comfy-Org/Qwen-Image-2.1",
+    ),
+)

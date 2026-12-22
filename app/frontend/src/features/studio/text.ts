@@ -418,9 +418,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "本机可用 {count} 个基础模型。",
   "Choose a base model": "请选择基础模型",
   "Decode VAE": "解码 VAE",
-  "Qwen Image VAE (recommended)": "Qwen Image VAE（推荐）",
-  "Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.":
-    "仅控制最终像素解码；图像与参考图编码仍固定使用 Qwen Image VAE。",
+  "Controls final pixel decoding only. The model's own VAE still encodes images and references.":
+    "仅控制最终像素解码；图像与参考图编码仍使用该模型自己的 VAE。",
   "Loading decode VAEs…": "正在加载解码 VAE…",
   "Filename or model ID only; paths are not accepted.":
     "只能使用文件名或模型 ID，不接受路径。",
@@ -445,7 +444,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "No negative prompt": "无负向提示词",
   "Built-in anatomy filter": "内置人体负向词",
   "Built-in filter on": "已启用内置负向词",
-  "Applies tested anti-distortion negative terms automatically on MOSS CFG runs (zero extra render time).": "MOSS 使用 CFG 时自动启用内置负向词，不增加生成时间。",
+  "Applies the model's tested anti-distortion negative terms automatically on CFG runs (zero extra render time).": "使用 CFG 时自动启用该模型的内置负向词，不增加生成时间。",
   "Style look": "风格前置词",
   "Off (use prompt as-is)": "关闭（按原提示词）",
   "Custom prefix": "自定义前置词",
@@ -594,8 +593,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Check anatomy and retry": "自动检查人体畸形并重试",
   "Artifact cleanup": "背景杂纹清理",
   "VAE degrid": "VAE 去网格",
-  "Removes the faint 2px Nyquist lattice produced by Qwen/Wan VAEs before upscaling without softening real detail.":
-    "在放大前消除 Qwen/Wan VAE 解码产生的 2px 细微网格，不软化真实细节。",
+  "Removes the faint 2px Nyquist lattice some VAE decoders leave before upscaling, without softening real detail.":
+    "在放大前消除部分 VAE 解码留下的 2px 细微网格，不软化真实细节。",
   "SeedVR2 degrid": "SeedVR2 去网格",
   "Suppresses the subtle 2px micro-grid on 4K SeedVR2 and spatial upscaler outputs.":
     "消除 4K SeedVR2 与超分放大输出中的 2px 细微网格。",

@@ -24,6 +24,7 @@ import {
   MOSS_DMD_MODEL,
   MOSS_MODEL,
   backendLike,
+  withPublishedWorkflows,
 } from "./backendFixtures";
 import { render, type RenderHarness } from "./harness";
 
@@ -39,7 +40,7 @@ const ENHANCEMENT: EnhancementSettings = {
     steps: 2,
     sampler: "euler",
     scheduler: "simple",
-    denoise: 0.1,
+    denoise: 0.1, cfg: 1,
     traversal: "checkerboard",
     seed: "82616517812345",
   },
@@ -98,7 +99,7 @@ const OPTIONS: ComposerOptions = {
       step: 0.05,
       default_visible: true,
       sensitive: false,
-      compatibility: {},
+      compatibility: {}, families: ["krea2"],
     })),
   }],
   visual_relay_modes: [
@@ -342,7 +343,7 @@ async function mount(
     onDraftChange?: (draft: GenerationDraft) => void;
   } = {},
 ) {
-  vi.spyOn(api, "defaults").mockResolvedValue(defaults);
+  vi.spyOn(api, "defaults").mockResolvedValue(withPublishedWorkflows(defaults));
   if (!vi.isMockFunction(api.identityReferences)) {
     vi.spyOn(api, "identityReferences").mockResolvedValue({ references: [] });
   }
@@ -449,7 +450,7 @@ describe("Composer model selection", () => {
   });
   const mossBackend: ModelBackend = {
     id: "moss_image", family: "moss_image", variant: "sft",
-    display_name: "MOSS-Image SFT", tasks: ["text_to_image"],
+    display_name: "MOSS-Image SFT", tasks: ["text_to_image"], features: [], workflows: ["standard"],
     capabilities: ["conditioning.text", "denoise.moss-image"],
     guidance_modes: ["none", "cfg"], backend_params: ["model", "steps", "cfg"],
     samplers: ["euler"], schedulers: ["moss"],
@@ -476,22 +477,6 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector("#program-model-catalog")).toBeNull();
     expect([...harness.container.querySelectorAll("button")].some((button) => button.textContent === "Model library")).toBe(false);
     expect(models).not.toHaveBeenCalled();
-    harness.unmount();
-  });
-
-  it("shows generic editing only for a backend that declares edit modes", async () => {
-    const model = "future-model";
-    const harness = await mount({ ...DEFAULTS, options: { ...OPTIONS, models: [...OPTIONS.models, model], model_backends: {
-      [model]: { ...mossBackend, id: "future", family: "future", display_name: "Future", edit_modes: ["instruction", "inpaint"], edit_mask: true },
-    } } });
-    expect(harness.container.querySelector("#edit-mode")).toBeNull();
-    await openMenu(harness, "model");
-    await chooseOption(harness, model);
-    expect(harness.container.querySelector("#edit-mode")).not.toBeNull();
-    await openMenu(harness, "edit-mode");
-    await chooseOption(harness, "inpaint");
-    expect(harness.container.querySelector("#edit-source")).not.toBeNull();
-    expect(harness.container.querySelector("#edit-mask")).not.toBeNull();
     harness.unmount();
   });
 
@@ -673,9 +658,9 @@ describe("Composer model selection", () => {
       cfg: 3,
       sampler: "euler",
       scheduler: "beta",
-      moss_workflow: "standard",
+      workflow: "standard",
     });
-    await openMenu(harness, "moss-workflow");
+    await openMenu(harness, "model-workflow");
     await chooseOption(harness, "Standard");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     harness.unmount();
@@ -687,7 +672,7 @@ describe("Composer model selection", () => {
     const params: GenerationDefaults["params"] = {
       ...DEFAULTS.params, model, steps: 25, cfg: 3,
       width: 1440, height: 2176,
-      sampler: "euler", scheduler: "beta", moss_workflow: "standard",
+      sampler: "euler", scheduler: "beta", workflow: "standard",
       decode_vae: "qwen_image_vae.safetensors", loras: [],
     };
     const recipe: Recipe = {
@@ -778,7 +763,7 @@ describe("Composer model selection", () => {
       cfg: 2.5,
       sampler: "er_sde",
       scheduler: "simple",
-      moss_workflow: "standard",
+      workflow: "standard",
     });
     harness.unmount();
   });
@@ -840,21 +825,21 @@ describe("Composer model selection", () => {
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
-    await openMenu(harness, "moss-workflow");
+    await openMenu(harness, "model-workflow");
     await chooseOption(harness, "Fast · 12-step DMD");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("12");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(false);
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.disabled).toBe(false);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      moss_workflow: "fast", steps: 12, sampler: "er_sde", scheduler: "simple",
+      workflow: "fast", steps: 12, sampler: "er_sde", scheduler: "simple",
     });
-    await openMenu(harness, "moss-workflow");
+    await openMenu(harness, "model-workflow");
     await chooseOption(harness, "Standard (25 steps)");
     expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
     await openMenu(harness, "model");
     await chooseOption(harness, "moss_image_sft_dmd");
-    expect(harness.container.querySelector("#moss-workflow")).toBeNull();
+    expect(harness.container.querySelector("#model-workflow")).toBeNull();
     harness.unmount();
   });
 
@@ -872,32 +857,32 @@ describe("Composer model selection", () => {
         },
       },
     }, false, locale);
-    expect(harness.container.querySelector("#moss-workflow")).toBeNull();
+    expect(harness.container.querySelector("#model-workflow")).toBeNull();
     await openMenu(harness, "model");
     await chooseOption(harness, model.replace(/\.safetensors$/, ""));
     const modelField = harness.container.querySelector("#model")?.closest(".field");
-    const workflowField = harness.container.querySelector("#moss-workflow")?.closest(".field");
+    const workflowField = harness.container.querySelector("#model-workflow")?.closest(".field");
     const framingField = harness.container.querySelector("#size-preset")?.closest(".field");
     expect(workflowField).toBeInstanceOf(HTMLElement);
     expect(modelField?.nextElementSibling).toBe(framingField);
     expect(framingField?.nextElementSibling).toBe(workflowField);
-    expect(harness.container.querySelector('label[for="moss-workflow"]')?.textContent).toContain(workflowLabel);
-    await openMenu(harness, "moss-workflow");
+    expect(harness.container.querySelector('label[for="model-workflow"]')?.textContent).toContain(workflowLabel);
+    await openMenu(harness, "model-workflow");
     await chooseOption(harness, fastLabel);
     await harness.act(() => {
       harness.container.querySelector<HTMLButtonElement>("#settings-generation .settings-section__toggle")?.click();
     });
-    expect(harness.container.querySelector("#moss-workflow")).toBeNull();
+    expect(harness.container.querySelector("#model-workflow")).toBeNull();
     expect(harness.container.querySelector("#settings-generation-heading")?.textContent).toContain(fastLabel);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      model, moss_workflow: "fast", steps: 12, cfg: 3, sampler: "er_sde", scheduler: "simple",
+      model, workflow: "fast", steps: 12, cfg: 3, sampler: "er_sde", scheduler: "simple",
     });
     await harness.act(() => {
       harness.container.querySelector<HTMLButtonElement>("#settings-generation .settings-section__toggle")?.click();
     });
-    expect(harness.container.querySelector("#moss-workflow")?.textContent).toContain(fastLabel);
-    await openMenu(harness, "moss-workflow");
+    expect(harness.container.querySelector("#model-workflow")?.textContent).toContain(fastLabel);
+    await openMenu(harness, "model-workflow");
     await chooseOption(harness, locale === "zh-CN" ? "标准（25 步推荐）" : "Standard (25 steps)");
     expect(harness.container.querySelector("#settings-generation-heading")?.textContent).not.toContain(fastLabel);
     harness.unmount();
@@ -923,7 +908,7 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
     expect(harness.container.querySelector<HTMLButtonElement>("#scheduler")?.textContent).toContain("beta");
     // The decoder list is the service's compatible set for this model.
-    expect(harness.container.querySelector("#decode-vae")?.textContent).toContain("flux2-vae__bf16");
+    expect(harness.container.querySelector("#decode-vae")?.textContent).toContain("Flux2 VAE · BF16");
     // MOSS-Image SFT publishes LoRA formats, so its own adapters are offered.
     expect(harness.container.querySelector("#style-stack")).not.toBeNull();
     expect(harness.container.querySelector("#settings-checks")).toBeNull();
@@ -1185,7 +1170,7 @@ describe("Composer LoRA stack", () => {
               },
             },
             sensitive: false,
-            compatibility: { base_models: ["krea2"] },
+            compatibility: { base_models: ["krea2"] }, families: ["krea2"],
           }],
         }],
       },
@@ -1265,7 +1250,7 @@ describe("Composer LoRA stack", () => {
       compatibility: {
         base_models: ["krea2"],
         style_reference: true,
-      },
+      }, families: ["krea2"],
     });
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
@@ -1353,7 +1338,7 @@ describe("Composer LoRA stack", () => {
                   "styles/unapproved__v1.0.0.safetensors",
                   0.5,
                 ),
-                compatibility: { base_models: ["krea2"] },
+                compatibility: { base_models: ["krea2"] }, families: ["krea2"],
               },
             ],
           },
@@ -1510,7 +1495,7 @@ describe("Composer LoRA stack", () => {
       guidance:
         "Negative values: Less; positive values: More; 0: off.",
       sensitive,
-      compatibility: { base_models: ["krea2"] },
+      compatibility: { base_models: ["krea2"] }, families: ["krea2"],
     });
     const style = (
       id: string,
@@ -1529,7 +1514,7 @@ describe("Composer LoRA stack", () => {
       step: 0.05,
       guidance: "Use strength 1.0.",
       sensitive,
-      compatibility: { base_models: ["krea2"] },
+      compatibility: { base_models: ["krea2"] }, families: ["krea2"],
     });
     const defaults: GenerationDefaults = {
       ...DEFAULTS,
@@ -1703,7 +1688,7 @@ describe("Composer LoRA stack", () => {
                 max_strength: 1.5,
                 step: 0.05,
                 sensitive: true,
-                compatibility: { base_models: ["krea2"] },
+                compatibility: { base_models: ["krea2"] }, families: ["krea2"],
                 trigger_policy: "required_one",
                 trigger_words: [downblouse, windowspy],
               },
@@ -1793,7 +1778,7 @@ describe("Composer LoRA stack", () => {
                 max_strength: 1.5,
                 step: 0.05,
                 sensitive: false,
-                compatibility: { base_models: ["krea2"] },
+                compatibility: { base_models: ["krea2"] }, families: ["krea2"],
                 trigger_policy: "required_one",
                 trigger_words: ["Leejieun"],
               },
@@ -1873,7 +1858,7 @@ describe("Composer LoRA stack", () => {
             max_strength: 1.5,
             step: 0.05,
             sensitive: false,
-            compatibility: { base_models: ["krea2"] },
+            compatibility: { base_models: ["krea2"] }, families: ["krea2"],
             trigger_policy: "optional",
             trigger_words: ["filmgrain"],
           }],
@@ -2907,6 +2892,7 @@ describe("Configuration sections", () => {
             variant: "turbo",
             display_name: "Alt Refiner",
             tasks: ["text_to_image", "refine"],
+            features: [], workflows: ["standard"],
             capabilities: [
               "conditioning.text",
               "denoise.alt",
@@ -2934,6 +2920,8 @@ describe("Configuration sections", () => {
               upscale_by: 1.5,
               large_canvas_upscale_by: 1.0,
               large_canvas_threshold: 1536,
+              cfg: 1,
+              guidance: false,
               color_match: true,
             },
           },

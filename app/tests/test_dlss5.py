@@ -12,7 +12,7 @@ from imago.dlss5nr import DLSS5NR, geometry_from_valid
 from imago.dlss5nr.preprocess import make_features
 from imago.gpu_memory import CudaMemorySnapshot
 from imago.jobs import InvalidJobRequest, JobEnhancement
-from imago.planning import CAPABILITIES, resolve_execution_plan
+from imago.planning import capabilities_for, resolve_execution_plan
 from imago.profiles import enhancement_preset_options, resolve_profile
 from imago.recipes import RecipeStore
 from imago.validation import validate_enhancement_models, validate_settings
@@ -331,8 +331,8 @@ def test_dlss_is_last_after_upscale_cleanup_and_tonal_balance(monkeypatch):
     assert [stage.stage_id for stage in plan.finish] == [
         "model-upscale", "cleanup", "tonal-balance", "dlss5",
     ]
-    assert "finish.model-upscale" in CAPABILITIES
-    assert "finish.dlss5" in CAPABILITIES
+    assert "finish.model-upscale" in capabilities_for("krea2")
+    assert "finish.dlss5" in capabilities_for("krea2")
     calls = []
     monkeypatch.setattr(workflow, "_cached_upscale_model", lambda *_args: object())
 

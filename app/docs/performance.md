@@ -160,7 +160,7 @@ baselines.
   `2.0 MP` (`1184 × 1760` or `1440 × 1440`), no layer skipping, default-on
   anatomy negative prompt (~11–13 s base on H100, ~21.5 s total 4K with
   `SeedVR2 + Blend`).
-- **Fast 12-step DMD (`moss_workflow="fast"`):** Auto-attaches the internal
+- **Fast 12-step DMD (`workflow="fast"`):** Auto-attaches the internal
   8-step DMD LoRA at `0.50` strength (`12 steps`, `er_sde`, `simple`, `CFG 3.0`,
   skip layer 22 in `0..0.5`), cutting base sampling roughly in half (~4.5 s)
   while preserving user LoRA compatibility and prompt responsiveness.

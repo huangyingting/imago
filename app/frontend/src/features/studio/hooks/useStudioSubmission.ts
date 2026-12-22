@@ -89,23 +89,6 @@ export function useStudioSubmission({
   values,
   visualGuidanceSource,
 }: UseStudioSubmissionInputs) {
-  const handleEditModeChange = (mode: string) => {
-    const nextPatch: Partial<GenerationFormValues> = { editMode: mode };
-    if (mode === "remove_background" && selectedBackend?.output_alpha) {
-      nextPatch.outputFormat = "png";
-    }
-    if (mode && (maxEditRefs > 1 || selectedBackend?.output_alpha)) {
-      if (values.editUseSourceSize === undefined) {
-        nextPatch.editUseSourceSize = true;
-      }
-      if (!values.editResolution) {
-        nextPatch.editResolution = "1024";
-      }
-    }
-    dispatchForm({ type: "patch-fields", values: nextPatch });
-    setSubmitError(null);
-  };
-
   const insertEditTag = (tag: string) => {
     const current = latestValuesRef.current.prompt;
     const trimmed = current.trimEnd();
@@ -357,7 +340,6 @@ export function useStudioSubmission({
   };
 
   return {
-    handleEditModeChange,
     handleSubmit,
     insertEditTag,
     removeEditRef,

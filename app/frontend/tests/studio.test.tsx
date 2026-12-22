@@ -12,6 +12,7 @@ import type {
   Recipe,
   ServiceStatus,
 } from "../src/types/api";
+import { studioWorkflows } from "./backendFixtures";
 import { overlay, render } from "./harness";
 
 const STATUS: ServiceStatus = {
@@ -100,6 +101,7 @@ const DEFAULTS: GenerationDefaults = {
       orientation: "square",
     }],
     models: ["base.safetensors"],
+    workflows: studioWorkflows(["base.safetensors"], ["base.safetensors"]),
     lora_collections: [],
     visual_relay_modes: [
       {

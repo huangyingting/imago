@@ -23,7 +23,7 @@ from ..planning import resolve_execution_plan
 from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from .base import RedrawRequest, RenderRequest, StageTimer, prefetch
 from .configuration import RuntimeEnvironment
-from .descriptors import KREA2_DESCRIPTOR
+from .krea2_contract import DESCRIPTOR
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -32,8 +32,6 @@ BACKEND_ID = "krea2"
 
 # The Krea 2 pipeline is this backend's ModelRuntime.
 Krea2Runtime = Krea2Pipeline
-
-DESCRIPTOR = KREA2_DESCRIPTOR
 
 
 def model_config(cfg: Any, plan: ExecutionPlan | None = None) -> Krea2Models:
@@ -155,18 +153,6 @@ class Krea2Backend:
         self.residency = residency
         self._runtimes: weakref.WeakSet[Krea2Pipeline] = weakref.WeakSet()
         self._lock = threading.RLock()
-
-    @staticmethod
-    def capabilities() -> dict[str, Any]:
-        from ..planning import KREA2_CAPABILITIES
-
-        return dict(KREA2_CAPABILITIES)
-
-    @staticmethod
-    def compile_render(cfg: Any) -> Any:
-        from .render_planning import compile_krea2_render
-
-        return compile_krea2_render(cfg)
 
     @staticmethod
     def validate_assets(model_root: str, bundle: Any) -> None:

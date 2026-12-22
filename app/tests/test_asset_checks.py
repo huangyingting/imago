@@ -90,8 +90,8 @@ def test_recognizes_supported_full_matrix_lokr(tmp_path):
     {"targets": ["dit"], "compatibility": {"targets": ["text_encoder"]}},
 ])
 def test_explicit_incompatible_or_malformed_metadata_is_rejected(declaration):
-    with pytest.raises(ValueError, match="Krea2|krea2"):
-        asset_checks.validate_lora_metadata(declaration)
+    with pytest.raises(ValueError, match="Krea 2|krea2"):
+        asset_checks.validate_lora_metadata(declaration, required_family="krea2")
 
 
 @pytest.mark.parametrize("shapes", [
@@ -145,7 +145,7 @@ def test_catalog_filters_models_and_loras_and_compare_uses_the_same_rules(tmp_pa
     write_weight_shapes(root / "diffusion_models/krea2/foreign.safetensors", {"foreign": (1,)})
     _mixed_collection(root)
     assert loaders.available_krea2_models(str(root)) == ["krea2/valid.safetensors"]
-    collections = loaders.available_krea2_lora_collections(str(root))
+    collections = loaders.available_supported_lora_collections(str(root))
     assert collections == []
 
     # Now build a clean krea2 collection with valid + invalid tensor file (valid metadata)
@@ -163,7 +163,7 @@ def test_catalog_filters_models_and_loras_and_compare_uses_the_same_rules(tmp_pa
              "compatibility": {"families": ["krea2"]}},
         ],
     }))
-    collections = loaders.available_krea2_lora_collections(str(root))
+    collections = loaders.available_supported_lora_collections(str(root))
     assert [item["id"] for item in collections[0]["items"]] == ["good"]
     options = comparison_options(WorkflowConfig(model_root=str(root)))
     assert options["models"] == ["krea2/valid.safetensors"]
@@ -194,7 +194,7 @@ def test_manual_api_model_selection_rejects_unknown_architecture(tmp_path):
     root = tmp_path / "models"
     write_weight_shapes(root / "diffusion_models/krea2.safetensors", {"unknown": (1,)})
     with SubmittedJobQueue(tmp_path / "state") as queue:
-        with pytest.raises(InvalidJobRequest, match="not a recognized Krea2"):
+        with pytest.raises(InvalidJobRequest, match="not a diffusion checkpoint any registered backend recognizes"):
             queue.submit({
                 "prompt": "landscape", "params": {"model": "krea2.safetensors"},
             }, WorkflowConfig(model_root=str(root)))
@@ -213,12 +213,11 @@ def test_default_recipe_rejects_incompatible_selection_without_mutation(tmp_path
     store = RecipeStore(tmp_path / "state")
     store.initialize(config, "default")
     original = store.get_default()
-    candidate = store.create({
-        "name": "Foreign",
-        "params": {**original.settings["params"], "model": "foreign.safetensors"},
-        "enhancement": original.settings["enhancement"],
-        "output": original.settings["output"],
-    })
-    with pytest.raises(InvalidRecipeRequest, match="not a recognized Krea2"):
-        store.select_default(candidate.recipe_id, config)
+    with pytest.raises(InvalidRecipeRequest, match="not a diffusion checkpoint any registered backend recognizes"):
+        store.create({
+            "name": "Foreign",
+            "params": {**original.settings["params"], "model": "foreign.safetensors"},
+            "enhancement": original.settings["enhancement"],
+            "output": original.settings["output"],
+        })
     assert store.get_default().recipe_id == original.recipe_id

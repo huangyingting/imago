@@ -46,12 +46,9 @@ export function GenerationControls({
   // Every per-model preset (workflows, steps, samplers, schedulers) is
   // published by the server.
   const workflowOptions = policy?.workflows ?? [];
-  const activeWorkflowId =
-    values.workflow && workflowOptions.some((item) => item.id === values.workflow)
-      ? values.workflow
-      : values.mossWorkflow && workflowOptions.some((item) => item.id === values.mossWorkflow)
-        ? values.mossWorkflow
-        : (workflowOptions[0]?.id ?? "standard");
+  const activeWorkflowId = workflowOptions.some((item) => item.id === values.workflow)
+    ? values.workflow
+    : (workflowOptions[0]?.id ?? "standard");
   const workflow = workflowOptions.find((item) => item.id === activeWorkflowId);
   const protocolSteps = policy ? policy.fixed_steps : backend?.fixed_steps;
   const fixedSteps = workflow?.fixed_steps ? workflow.steps : protocolSteps;
@@ -62,7 +59,7 @@ export function GenerationControls({
   const decodeVaeAvailable = caps.supportsDecodeVae;
   const vaeDegridAvailable = caps.supportsVaeDegrid;
   const samplers = workflow?.fixed_steps && workflow.sampler ? [workflow.sampler] : backend?.samplers ?? SAMPLERS;
-  const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? SCHEDULERS.filter((scheduler) => scheduler !== "moss");
+  const schedulers = workflow?.fixed_steps && workflow.scheduler ? [workflow.scheduler] : backend?.schedulers ?? SCHEDULERS;
   const effectiveSampler = samplers.includes(values.sampler) ? values.sampler : (samplers[0] ?? values.sampler);
   const effectiveScheduler = schedulers.includes(values.scheduler) ? values.scheduler : (schedulers[0] ?? values.scheduler);
   const fixedMode = values.performanceMode === "fast" ? "Fast"
@@ -240,16 +237,16 @@ export function GenerationControls({
         </Field>
       )}
       {workflowOptions.length > 0 && <Field
-        id="moss-workflow" label={c(policy?.workflow_label ?? "MOSS workflow")} inline
-        error={errorFor("mossWorkflow")}
-        hint={c(policy?.workflow_hint ?? "Standard is unchanged. Two-pass is experimental and does not replace existing recipes.")}
+        id="model-workflow" label={c(policy?.workflow_label ?? "Workflow")} inline
+        error={errorFor("workflow")}
+        hint={policy?.workflow_hint ? c(policy.workflow_hint) : undefined}
       >
         <Select
-          id="moss-workflow" compact value={activeWorkflowId}
-          invalid={Boolean(errorFor("mossWorkflow"))}
-          describedBy={description("moss-workflow", errorFor("mossWorkflow"),
-            c(policy?.workflow_hint ?? "Standard is unchanged. Two-pass is experimental and does not replace existing recipes."))}
-          onChange={(value) => onFieldChange(policy?.workflow_param === "workflow" ? "workflow" : "mossWorkflow", value)}
+          id="model-workflow" compact value={activeWorkflowId}
+          invalid={Boolean(errorFor("workflow"))}
+          describedBy={description("model-workflow", errorFor("workflow"),
+            policy?.workflow_hint ? c(policy.workflow_hint) : "")}
+          onChange={(value) => onFieldChange("workflow", value)}
           options={workflowOptions.map((option) => ({ value: option.id, label: c(option.label) }))}
         />
       </Field>}
@@ -357,25 +354,19 @@ export function GenerationControls({
         </Field>
         {decodeVaeAvailable && <Field
           id="decode-vae" label={c("Decode VAE")} inline error={errorFor("decodeVae")}
-          hint={c("Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding.")}
+          hint={c("Controls final pixel decoding only. The model's own VAE still encodes images and references.")}
         >
           {options ? (
             <Select
               id="decode-vae" compact
               invalid={Boolean(errorFor("decodeVae"))}
               describedBy={description("decode-vae", errorFor("decodeVae"),
-                c("Controls final pixel decoding only. Qwen Image VAE remains responsible for image and reference encoding."))}
+                c("Controls final pixel decoding only. The model's own VAE still encodes images and references."))}
               value={effectiveDecodeVae}
               onChange={(value) => onFieldChange("decodeVae", value)}
               options={decodeVaeChoices.map((name) => ({
                 value: name,
-                label: name === "qwen-image-16ch__bf16.safetensors"
-                  ? c("Qwen Image VAE (recommended)")
-                  : name === "flux2-vae__f32.safetensors"
-                    ? "FLUX.2 VAE (Full)"
-                    : name === "flux2-vae__moss-slim-f32.safetensors"
-                      ? "FLUX.2 VAE (MOSS Slim)"
-                      : name.replace(/\.[^.]+$/, ""),
+                label: backend?.decode_vae_labels?.[name] ?? name.replace(/\.[^.]+$/, ""),
                 hint: /\.[^.]+$/.exec(name)?.[0],
               }))}
             />
@@ -386,7 +377,7 @@ export function GenerationControls({
           label={c("VAE degrid")}
           inline
           error={errorFor("vaeDegrid")}
-          hint={c("Removes the faint 2px Nyquist lattice produced by Qwen/Wan VAEs before upscaling without softening real detail.")}
+          hint={c("Removes the faint 2px Nyquist lattice some VAE decoders leave before upscaling, without softening real detail.")}
         >
           <label className="field__switch" htmlFor="vae-degrid">
             <input

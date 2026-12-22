@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 
 import { Select } from "../../../components/Select";
-import { expectedOutputSize, type GenerationField, type GenerationFormValues } from "../../../lib/generation";
+import { expectedOutputSize, refinePresetFields, type GenerationField, type GenerationFormValues } from "../../../lib/generation";
 import type { ComposerOptions } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { StudioDisclosure } from "./StudioDisclosure";
@@ -48,26 +48,12 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   ];
   const refineModelId = values.tiledRedrawModel || values.model;
   const refineBackend = options?.model_backends?.[refineModelId];
-  const refineSupportsLoras = Boolean(refineBackend && refineBackend.lora_formats.length > 0);
+  const refineSupportsLoras = Boolean(refineBackend?.features.includes("loras"));
   const refineLoraCandidates = refineSupportsLoras
     ? (options?.lora_collections ?? []).flatMap((collection) => {
         const families = refineBackend?.lora_families ?? [];
         return collection.items
-          .filter((item) => {
-            if (families.length === 0) return true;
-            const compat = item.compatibility ?? {};
-            const declared: string[] = [];
-            for (const key of ["families", "base_models", "backends"] as const) {
-              const val = compat[key];
-              if (Array.isArray(val)) {
-                for (const entry of val) {
-                  if (typeof entry === "string") declared.push(entry);
-                }
-              }
-            }
-            const targets = declared.length > 0 ? declared : ["krea2"];
-            return targets.some((f) => families.includes(f));
-          })
+          .filter((item) => families.length === 0 || item.families.some((family) => families.includes(family)))
           .map((item) => ({
             value: item.path,
             label: item.label,
@@ -111,27 +97,10 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
     const nextFamily = nextBackend?.family;
     const resetLoras =
       !nextBackend?.lora_formats.length || (prevFamily && nextFamily && prevFamily !== nextFamily);
-    const rd = nextBackend?.refine_defaults;
-    if (!rd) {
-      onFields({
-        tiledRedrawModel: modelName,
-        ...(resetLoras ? { tiledRedrawLoras: [] } : {}),
-      });
-      return;
-    }
-    const longestSide = Math.max(Number(values.width) || 0, Number(values.height) || 0);
-    const upscaleBy = longestSide >= rd.large_canvas_threshold
-      ? rd.large_canvas_upscale_by
-      : rd.upscale_by;
     onFields({
       tiledRedrawModel: modelName,
       ...(resetLoras ? { tiledRedrawLoras: [] } : {}),
-      tiledRedrawSteps: String(rd.steps),
-      tiledRedrawDenoise: String(rd.denoise),
-      tiledRedrawSampler: rd.sampler,
-      tiledRedrawScheduler: rd.scheduler,
-      tiledRedrawUpscaleBy: String(upscaleBy),
-      colorMatchEnabled: rd.color_match,
+      ...refinePresetFields(nextBackend, values.width, values.height),
     });
   };
   const choices = (items: string[] | undefined, current: string, none = false) => [

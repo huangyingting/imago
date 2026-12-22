@@ -24,7 +24,7 @@ from ..models.vae import decode_tiled, decode_within_memory, diffusers_tiling_su
 from ..residency import RESIDENCY, ComponentKey, MemoryReservation, tensor_bytes
 from .base import RedrawRequest, RenderRequest, StageTimer
 from .configuration import RuntimeEnvironment, model_dtype
-from .descriptors import Z_IMAGE_DESCRIPTOR
+from .z_image_contract import DESCRIPTOR
 from .render_planning import CompiledRender
 
 logger = logging.getLogger(__name__)
@@ -87,37 +87,9 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> ZImage
     )
 
 
-def validate_settings(cfg: WorkflowConfig) -> None:
-    unsupported = {
-        "LoRAs": any(strength for _, strength in cfg.loras),
-        "Identity Edit": cfg.edit_enabled,
-        "Style Reference": cfg.style_reference_enabled,
-        "structure control": cfg.structure_control_enabled,
-        "visual relay": cfg.visual_relay_mode != "off",
-        "Fast performance": cfg.performance_mode != "standard",
-        "Explore variation": cfg.variation_mode != "stable",
-        "anatomy review": cfg.anatomy_review,
-        "seed variance": bool(cfg.seed_variance_strength),
-        "prompt adherence": bool(cfg.prompt_adherence_strength) or cfg.prompt_adherence_text_scale != 1,
-        "negative-conditioning guidance": bool(cfg.negative_guidance_strength),
-        "separate decode VAE": cfg.decode_vae_name is not None,
-    }
-    for feature, enabled in unsupported.items():
-        if enabled:
-            raise ValueError(f"Z-Image Turbo does not support {feature}")
-    if cfg.cfg != 1:
-        raise ValueError("Z-Image Turbo requires CFG 1 (no CFG)")
-    if cfg.sampler_name != "euler" or cfg.scheduler != "simple":
-        raise ValueError("Z-Image Turbo requires sampler=euler and scheduler=simple")
-    width, height = cfg.resolve_size()
-    if width % 16 or height % 16:
-        raise ValueError("Z-Image Turbo dimensions must be multiples of 16")
-
-
 def compile_render(cfg: WorkflowConfig) -> CompiledRender:
     from ..planning import DenoisePhase, DenoiseProgram, GuidancePlan
 
-    validate_settings(cfg)
     return CompiledRender(
         strategy="single-pass",
         conditioning="text",
@@ -718,7 +690,7 @@ class ZImageRenderSession:
 
 
 class ZImageBackend:
-    descriptor = Z_IMAGE_DESCRIPTOR
+    descriptor = DESCRIPTOR
 
     def __init__(self, residency=RESIDENCY):
         self._lock = threading.RLock()
@@ -743,16 +715,6 @@ class ZImageBackend:
                 lambda rt=runtime, name=role: rt.component_bytes(name),
             )
         return runtime
-
-    @staticmethod
-    def capabilities() -> dict[str, Any]:
-        from ..planning import Z_IMAGE_CAPABILITIES
-
-        return dict(Z_IMAGE_CAPABILITIES)
-
-    @staticmethod
-    def compile_render(cfg: Any) -> CompiledRender:
-        return compile_render(cfg)
 
     def validate_assets(self, model_root: str, bundle) -> None:
         missing = bundle.missing(model_root)

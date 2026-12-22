@@ -268,6 +268,12 @@ function validateEnhancement(
     0,
     1,
   );
+  const tiledCfg = number(
+    "tiledRedrawCfg",
+    "Tiled redraw CFG",
+    1,
+    30,
+  );
   const tiledTraversal = requiredText(
     "tiledRedrawTraversal",
     "Tiled redraw traversal",
@@ -373,6 +379,7 @@ function validateEnhancement(
     tiledSampler === null ||
     tiledScheduler === null ||
     tiledDenoise === null ||
+    tiledCfg === null ||
     tiledTraversal === null ||
     tiledSeed === null ||
     colorMethod === null ||
@@ -432,6 +439,7 @@ function validateEnhancement(
       sampler: tiledSampler,
       scheduler: tiledScheduler,
       denoise: tiledDenoise,
+      cfg: tiledCfg,
       traversal: tiledTraversal,
       seed: tiledSeed,
     },
@@ -481,15 +489,13 @@ export function validateGenerationForm(
   params.performance_mode = values.performanceMode;
   params.acceleration_mode = values.accelerationMode;
   params.variation_mode = values.variationMode;
+  const workflow = values.workflow || "standard";
   const policy = backend?.composer;
-  const workflowOption = composerWorkflow(backend, values.workflow ?? values.mossWorkflow);
-  const acceptsMossWorkflow = policy?.workflow_param === "moss_workflow";
-  if (policy?.workflow_param === "workflow" && values.workflow) params.workflow = values.workflow;
-  else if (acceptsMossWorkflow) params.moss_workflow = values.mossWorkflow;
-  if (values.mossWorkflow === "fast" && !acceptsMossWorkflow) {
-    errors.mossWorkflow = "MOSS Fast requires a MOSS SFT model.";
+  const workflowOption = composerWorkflow(backend, workflow);
+  if (backend && !backend.workflows.includes(workflow)) {
+    errors.workflow = "Choose a workflow the selected model offers.";
   }
-  if (policy?.workflow_param === "workflow" && values.workflow && !workflowOption) errors.mossWorkflow = "Choose a supported workflow.";
+  if (workflow !== "standard" || (backend?.workflows.length ?? 0) > 1) params.workflow = workflow;
   if (
     values.performanceMode === "fast" &&
     values.variationMode === "explore"
@@ -1027,10 +1033,10 @@ export function validateGenerationForm(
     // A fixed workflow pins its own sampler and scheduler.
     const samplers = workflowOption?.fixed_steps && workflowOption.sampler ? [workflowOption.sampler] : b.samplers;
     const schedulers = workflowOption?.fixed_steps && workflowOption.scheduler ? [workflowOption.scheduler] : b.schedulers;
-    if (values.performanceMode !== "standard" && !b.capabilities.includes("denoise.fast-4")) {
+    if (values.performanceMode !== "standard" && !b.features.includes("fast_performance")) {
       errors.performanceMode = unsupported;
     }
-    if (values.variationMode !== "stable" && !b.capabilities.includes("denoise.explore-8")) {
+    if (values.variationMode !== "stable" && !b.features.includes("explore_variation")) {
       errors.variationMode = unsupported;
     }
     if (samplers.length > 0 && !samplers.includes(values.sampler)) {
@@ -1051,7 +1057,7 @@ export function validateGenerationForm(
     if (values.anatomyReview && !b.capabilities.includes("review.anatomy")) {
       errors.anatomyReview = unsupported;
     }
-    if (Number(values.negativeGuidanceStrength) !== 0 && !b.guidance_modes.includes("krea2_negative")) {
+    if (Number(values.negativeGuidanceStrength) !== 0 && !b.features.includes("negative_guidance")) {
       errors.negativeGuidanceStrength = unsupported;
     }
     if (values.visualRelayMode !== "off" && !b.tasks.includes("visual_relay")) {
@@ -1198,10 +1204,7 @@ export function validateGenerationSettings(
         performance_mode: values.performanceMode,
         acceleration_mode: values.accelerationMode,
         variation_mode: values.variationMode,
-        ...(params.moss_workflow ? { moss_workflow: params.moss_workflow } : {}),
-        ...(params.workflow && params.workflow !== "standard"
-          ? { workflow: params.workflow }
-          : {}),
+        ...(params.workflow ? { workflow: params.workflow } : {}),
         width: params.width ?? Number(values.width),
         height: params.height ?? Number(values.height),
         steps: params.steps ?? Number(values.steps),

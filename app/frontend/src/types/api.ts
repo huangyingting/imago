@@ -93,6 +93,8 @@ export interface LoraCollectionItem {
   };
   sensitive: boolean;
   compatibility: Record<string, unknown>;
+  /** Model families a registered backend validated this LoRA for. */
+  families: string[];
 }
 
 export interface LoraCollectionItemTranslation {
@@ -134,6 +136,7 @@ export interface TiledRedrawSettings {
   sampler: string;
   scheduler: string;
   denoise: number;
+  cfg: number;
   traversal: string;
   seed: number | string;
 }
@@ -190,7 +193,6 @@ export interface EnhancementSettings {
 export type PerformanceMode = "standard" | "fast";
 export type AccelerationMode = "standard" | "turbo";
 export type VariationMode = "stable" | "explore";
-export type MossWorkflow = string;
 export type RestorationMode =
   | "off"
   | "smart-sharpen"
@@ -203,7 +205,6 @@ export interface JobSubmitParams {
   performance_mode?: PerformanceMode;
   acceleration_mode?: AccelerationMode;
   variation_mode?: VariationMode;
-  moss_workflow?: MossWorkflow;
   workflow?: string;
   width?: number;
   height?: number;
@@ -304,7 +305,7 @@ export interface EffectiveJob {
     performance_mode?: PerformanceMode;
     acceleration_mode?: AccelerationMode;
     variation_mode?: VariationMode;
-    moss_workflow?: MossWorkflow;
+    workflow?: string;
     width: number;
     height: number;
     steps: number;
@@ -432,6 +433,9 @@ export interface RefineDefaults {
   large_canvas_upscale_by: number;
   large_canvas_threshold: number;
   color_match: boolean;
+  cfg: number;
+  /** Whether this model's refine honours a CFG other than 1. */
+  guidance: boolean;
 }
 
 export interface ModelBackend {
@@ -442,9 +446,15 @@ export interface ModelBackend {
   model_badge?: string;
   latent_arch?: string;
   decode_vaes?: string[];
+  /** Display labels the server publishes for ``decode_vaes``. */
+  decode_vae_labels?: Record<string, string>;
   variant: string;
   display_name: string;
   tasks: string[];
+  /** Optional generation features the backend implements (loras, decode_vae, ...). */
+  features: string[];
+  /** Model workflows a request may select; always includes "standard". */
+  workflows: string[];
   capabilities: string[];
   guidance_modes: string[];
   backend_params: string[];
@@ -515,6 +525,8 @@ export interface ComposerOptions {
   prompt_styles?: PromptStyleOption[];
   program_preview?: boolean;
   decode_vaes?: string[];
+  /** Display labels the server publishes for ``decode_vaes``. */
+  decode_vae_labels?: Record<string, string>;
   lora_collections: LoraCollection[];
   visual_relay_modes: ComposerChoiceOption<VisualRelayMode>[];
   visual_relay_presets?: {
@@ -609,7 +621,6 @@ export interface GenerationDefaults {
     performance_mode?: PerformanceMode;
     acceleration_mode?: AccelerationMode;
     variation_mode?: VariationMode;
-    moss_workflow?: MossWorkflow;
     workflow?: string;
     width: number;
     height: number;
@@ -651,7 +662,6 @@ export interface RecipeSettings {
     performance_mode?: PerformanceMode;
     acceleration_mode?: AccelerationMode;
     variation_mode?: VariationMode;
-    moss_workflow?: MossWorkflow;
     workflow?: string;
     width: number;
     height: number;

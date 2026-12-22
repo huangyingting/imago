@@ -176,3 +176,41 @@ def observe_memory(manager: ResidencyManager, environment: RuntimeEnvironment):
     else:
         if track:
             manager.observe_peak(torch.cuda.max_memory_allocated(environment.device))
+
+
+#: Finishing working sets measured on H100 at a 2048x2048 base and 4096x4096
+#: output, rounded up. SeedVR2 adapts its VAE tile batch to free memory, so it
+#: is given room for two 1088 px tiles (its measured 11.7-14.7 GiB working set)
+#: and keeps its speed; DLSS 5 scales with the pixels it enhances (7.1 GiB at
+#: 2048x2048, 28.3 GiB at 4096x4096); model upscalers and restoration are tiled
+#: and stay near 2 GiB and 0.6 GiB at any size.
+SEEDVR2_WORKING_BYTES = 16 * GIB
+SEEDVR2_REFERENCE_TILE_PIXELS = 1088 * 1088
+DLSS5_BYTES_PER_PIXEL = 1856
+UPSCALER_WORKING_BYTES = int(2.5 * GIB)
+RESTORATION_WORKING_BYTES = 1 * GIB
+
+
+def finishing_reservation(
+    stage: str,
+    environment: RuntimeEnvironment,
+    *,
+    assets: tuple[tuple[str, Path], ...],
+    loaded: bool,
+    activation_bytes: int,
+    signature: tuple[object, ...],
+    protected_owners: tuple[str, ...] = (),
+) -> MemoryReservation | None:
+    """Room a finishing stage needs: its weights unless already resident, plus
+    its working set. Resident components are evicted only as far as needed."""
+    return weights_reservation(
+        f"finish:{stage}", environment, () if loaded else assets,
+        element_bytes=2, activation_bytes=activation_bytes, signature=signature,
+        keep_foreign=True, protected_owners=protected_owners,
+    )
+
+
+def admit_finishing(manager: ResidencyManager, reservation: MemoryReservation | None) -> None:
+    """Make room for a finishing stage without changing the active backend."""
+    if reservation is not None:
+        manager.activate(reservation.owner, reservation, make_active=False)

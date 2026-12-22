@@ -58,7 +58,7 @@ const EXPECTED_ENHANCEMENT = {
     steps: 2,
     sampler: "euler",
     scheduler: "simple",
-    denoise: 0.1,
+    denoise: 0.1, cfg: 1,
     traversal: "checkerboard",
     seed: "82616517812345",
   },
@@ -1392,7 +1392,7 @@ describe("generationRemixFromMetadata", () => {
       source: "editorial/result.jpg",
       values: {
         prompt: "a quiet observatory at dusk",
-        mossWorkflow: "standard",
+        workflow: "standard",
         modelUpscaleEnabled: false,
         dlss5Enabled: false,
         dlss5Position: "final",
@@ -1454,7 +1454,7 @@ describe("generationRemixFromMetadata", () => {
 
     expect(remix?.values).toEqual({
       prompt: "safe prompt",
-      mossWorkflow: "standard",
+      workflow: "standard",
       modelUpscaleEnabled: false,
       dlss5Enabled: false,
       dlss5Position: "final",

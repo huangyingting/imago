@@ -3,10 +3,8 @@ from dataclasses import replace
 import pytest
 
 from imago.loaders import LoraCatalogEntry
+from imago.backends.krea2_contract import DISTILL_ADAPTER, SDA_ADAPTER, STYLE_REFERENCE_ADAPTER
 from imago.planning import (
-    DISTILL_ADAPTER,
-    SDA_ADAPTER,
-    STYLE_REFERENCE_ADAPTER,
     DenoisePhase,
     ExecutionPlan,
     resolve_execution_plan,
@@ -82,7 +80,7 @@ def test_explore_plan_uses_one_schedule_and_a_two_step_runtime_adapter():
 
 def test_style_reference_plan_preserves_model_and_sampling_kernel():
     cfg = WorkflowConfig(
-        dit_model_name="moodyKrea2Mix_v50BF16.safetensors",
+        dit_model_name="krea2/moodyKrea2Mix_v50BF16.safetensors",
         sampler_name="er_sde",
         scheduler="beta",
         loras=[],

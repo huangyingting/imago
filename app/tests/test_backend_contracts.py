@@ -30,11 +30,16 @@ def test_registered_backend_satisfies_uniform_protocols(backend_id: str):
     assert isinstance(backend, MemoryPlanningBackend)
     assert backend.descriptor.backend_id == backend_id
 
-    caps = backend.capabilities()
-    assert isinstance(caps, dict) and caps
+    # The descriptor is the single contract: its capabilities plan, its
+    # compiler compiles, and its runtime factory built this backend.
+    caps = backend.descriptor.capabilities
+    assert caps
     planned_caps = planning.capabilities_for(backend_id)
-    for cap_id in caps:
-        assert cap_id in planned_caps
+    for contract in caps:
+        assert planned_caps[contract.capability_id] is contract
+    assert callable(backend.descriptor.compiler())
+    assert not hasattr(backend, "capabilities")
+    assert not hasattr(backend, "compile_render")
 
     redraw_sig = inspect.signature(backend.redraw)
     params = list(redraw_sig.parameters.values())
@@ -190,7 +195,6 @@ def test_krea2_runtime_release_clears_all_caches():
 def test_capability_revision_resolves_for_backend_fallback(monkeypatch):
     from imago.backends.base import BackendDescriptor
     from imago.backends.registry import register_backend, unregister_backend
-    from imago.backends.render_planning import compile_standard_render
 
     contract = planning.CapabilityContract(
         "conditioning.text", 7, "conditioning", "Fallback text contract"
@@ -205,15 +209,11 @@ def test_capability_revision_resolves_for_backend_fallback(monkeypatch):
             guidance_modes=("none",),
             latent_channels=16,
             latent_downsample=8,
+            capabilities=(
+                contract,
+                planning.CapabilityContract("guidance.none", 1, "guidance", "No CFG"),
+            ),
         )
-
-        @staticmethod
-        def capabilities():
-            return {"conditioning.text": contract}
-
-        @staticmethod
-        def compile_render(cfg):
-            return compile_standard_render(cfg)
 
     register_backend(
         "fallback_test",
@@ -459,8 +459,11 @@ def test_family_rules_live_in_backend_contracts():
 
 
 def test_moss_descriptor_owns_profiles_and_negative_prompt():
-    from imago.backends.descriptors import MOSS_IMAGE_DESCRIPTOR, MOSS_IMAGE_DMD_DESCRIPTOR
-    from imago.moss_profiles import DEFAULT_MOSS_NEGATIVE_PROMPT
+    from imago.backends.moss_image_contract import (
+        DEFAULT_MOSS_NEGATIVE_PROMPT,
+        DESCRIPTOR as MOSS_IMAGE_DESCRIPTOR,
+        DMD_DESCRIPTOR as MOSS_IMAGE_DMD_DESCRIPTOR,
+    )
 
     assert MOSS_IMAGE_DESCRIPTOR.default_negative_prompt == DEFAULT_MOSS_NEGATIVE_PROMPT
     programs = {
@@ -475,7 +478,7 @@ def test_moss_descriptor_owns_profiles_and_negative_prompt():
 
 
 def test_named_refine_model_fills_its_published_refine_presets():
-    from imago.backends.descriptors import Z_IMAGE_DESCRIPTOR
+    from imago.backends.z_image_contract import DESCRIPTOR as Z_IMAGE_DESCRIPTOR
     from imago.jobs import JobEnhancement
     from imago.workflow import WorkflowConfig
 

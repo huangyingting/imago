@@ -411,8 +411,12 @@ def test_save_image_rejects_a_subdirectory_outside_output_root(tmp_path):
 
 @pytest.mark.parametrize("extension", ["png", "jpg", "webp"])
 def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extension):
+    from model_fixtures import write_krea2_checkpoint
+
     from imago.workflow import WorkflowConfig
 
+    private_model = tmp_path / "private" / "models" / "krea2.safetensors"
+    write_krea2_checkpoint(private_model)
     cfg = WorkflowConfig(
         config_schema=3,
         pipeline_profile="balanced",
@@ -422,7 +426,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         prompt_index=7,
         prompt_seed=108,
         theme_system_prompt="Use a compact cinematic style.",
-        dit_model_name="/private/models/krea2.safetensors",
+        dit_model_name=str(private_model),
         loras=[("style-a.safetensors", 0.4), ("style-b.safetensors", 0.7)],
         batch_size=2,
         seed=101,
@@ -433,7 +437,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         extension=extension,
     )
     manifest = metadata.build_generation_manifest(cfg, cfg.prompt, 640, 384)
-    assert "/private/models" not in metadata.encode_manifest(manifest)
+    assert str(private_model.parent) not in metadata.encode_manifest(manifest)
     assert "model_root" not in metadata.encode_manifest(manifest)
     parameters = image_output.build_a1111_parameters(
         cfg.prompt, "", cfg.steps, cfg.sampler_name, cfg.cfg, cfg.seed,

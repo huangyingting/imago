@@ -244,7 +244,7 @@ def test_catalog_model_ids_are_required_unique_and_independent_of_checkpoint_pat
         }],
         "model_bundles": [{
             "id": f"variant-{index}", "name": model, "model": model,
-            "backend": "custom", "family": "custom",
+            "backend": "custom", "family": "custom", "required_roles": ["dit"],
             "components": [{"role": "dit", "asset": "diffusion_models/shared.safetensors"}],
         } for index, model in enumerate(("base", "adapted"))],
     }
@@ -297,7 +297,7 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
     img = torch.full((1, 64, 64, 3), 0.5)
     pos = neg = torch.zeros(1, 3, 16)
     params = TiledRedrawParams(
-        upscale_by=1.5, seed=7, steps=25, cfg=1.0,
+        upscale_by=1.5, seed=7, steps=25, cfg=2.5,
         sampler_name="er_sde", scheduler="beta", denoise=0.2,
     )
     from imago.backends.base import RedrawRequest
@@ -313,7 +313,7 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
         ),
     )
     assert out.shape == (1, 96, 96, 3)
-    # 5 active denoising steps x 2 (CFG auto-lifted from 1.0 to 2.5 for non-DMD MOSS)
+    # 5 active denoising steps x 2 (the MOSS refine preset's CFG 2.5)
     assert len(dit_calls) == 10
     assert all(shape == (1, 128, 6, 6) for shape in dit_calls)
 

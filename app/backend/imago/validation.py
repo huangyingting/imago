@@ -35,11 +35,8 @@ from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .backends.registry import descriptor_for
 from .bundles import backend_for_model
-from .planning import (
-    ACCELERATION_MODES,
-    STYLE_REFERENCE_ADAPTER,
-    resolve_execution_plan,
-)
+from .backends.krea2_contract import STYLE_REFERENCE_ADAPTER
+from .planning import ACCELERATION_MODES, resolve_execution_plan
 from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
 
@@ -328,15 +325,11 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
 def _validate_backend_inputs(cfg: WorkflowConfig, descriptor: BackendDescriptor) -> None:
     """Inputs the selected backend must declare support for."""
     if cfg.edit_source_image:
-        if cfg.edit_mode not in descriptor.edit_modes:
-            raise ValueError(f"model does not support edit mode {cfg.edit_mode!r}")
-        if cfg.edit_mask_image and not descriptor.edit_mask:
-            raise ValueError("model does not support edit masks")
         if cfg.edit_mode == "inpaint" and not cfg.edit_mask_image:
             raise ValueError("inpaint requires an edit mask")
         if not 0 <= cfg.edit_strength <= 1:
             raise ValueError("edit strength must be between 0 and 1")
-    if "krea2_negative" in descriptor.guidance_modes:
+    if descriptor.implements("negative_guidance"):
         validate_negative_prompt(cfg.negative_prompt)
 
 
@@ -726,14 +719,25 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
         _number(cfg.tiled_redraw_cfg, "tiled redraw cfg")
         _positive(cfg.tiled_redraw_steps, "tiled-redraw-steps")
         _positive(cfg.tiled_redraw_upscale_by, "tiled-redraw-upscale-by")
-        if cfg.tiled_redraw_sampler_name not in sampling.SAMPLERS:
+        refine = descriptor_for(backend_for_model(
+            cfg.model_root, cfg.tiled_redraw_model_name or cfg.dit_model_name,
+        ))
+        if not refine.supports("refine") or refine.refine_defaults is None:
+            raise ValueError(f"{refine.display_name} does not support refinement")
+        if cfg.tiled_redraw_sampler_name not in refine.samplers:
             raise ValueError(
-                f"unsupported tiled redraw sampler {cfg.tiled_redraw_sampler_name!r}"
+                f"{refine.display_name} refine does not support sampler "
+                f"{cfg.tiled_redraw_sampler_name!r}; choose one of: {', '.join(refine.samplers)}"
             )
-        if cfg.tiled_redraw_scheduler not in sampling.SCHEDULERS:
+        if cfg.tiled_redraw_scheduler not in refine.schedulers:
             raise ValueError(
-                f"unsupported tiled redraw scheduler {cfg.tiled_redraw_scheduler!r}"
+                f"{refine.display_name} refine does not support scheduler "
+                f"{cfg.tiled_redraw_scheduler!r}; choose one of: {', '.join(refine.schedulers)}"
             )
+        if cfg.tiled_redraw_cfg != 1.0 and not refine.refine_defaults.guidance:
+            raise ValueError(f"{refine.display_name} refine requires CFG 1")
+        if cfg.tiled_redraw_cfg < 1.0:
+            raise ValueError("tiled redraw cfg must be at least 1")
         if cfg.tiled_redraw_traversal not in {
             "checkerboard",
             "linear",
@@ -745,10 +749,6 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
             )
         if not 0 <= cfg.tiled_redraw_denoise <= 1:
             raise ValueError("tiled-redraw-denoise must be between 0 and 1")
-        if cfg.tiled_redraw_cfg != 1.0:
-            raise ValueError(
-                "tiled redraw cfg must be 1.0; non-unit CFG is not implemented"
-            )
         if not 0 <= cfg.tiled_redraw_seed <= (1 << 64) - 1:
             raise ValueError("tiled-redraw-seed must be an unsigned 64-bit integer")
         if cfg.tiled_redraw_mask_blur < 0:

@@ -269,10 +269,13 @@ class ResidencyManager:
 
     def activate(
         self, owner: str, reservation: MemoryReservation | None = None,
+        *, make_active: bool = True,
     ) -> list[ComponentKey]:
         """Make ``owner`` the active backend and evict what it cannot share.
 
-        Returns the evicted keys in release order.
+        ``make_active=False`` only makes room for ``reservation`` (a finishing
+        stage), leaving the active backend unchanged. Returns the evicted keys
+        in release order.
         """
         with self._lock:
             if reservation is not None and reservation.owner != owner:
@@ -334,7 +337,8 @@ class ResidencyManager:
                     break
                 victims.append(resident)
                 remaining -= sizes[resident.key]
-            self._active_owner = owner
+            if make_active:
+                self._active_owner = owner
         released = self._release(victims)
         while reservation is not None:
             with self._lock:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib
+import re
 import threading
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -28,7 +30,103 @@ TASKS = frozenset({
     "structure_control",
     "refine",
 })
-GUIDANCE_MODES = frozenset({"none", "cfg", "true_cfg", "krea2_negative"})
+#: Optional generation features a backend may implement. Requests that use a
+#: feature the selected backend does not declare are rejected generically.
+FEATURES = frozenset({
+    "loras",
+    "decode_vae",
+    "anatomy_review",
+    "seed_variance",
+    "prompt_adherence",
+    "negative_guidance",
+    "fast_performance",
+    "explore_variation",
+})
+FEATURE_LABELS = {
+    "loras": "LoRAs",
+    "decode_vae": "a separate decode VAE",
+    "anatomy_review": "anatomy review",
+    "seed_variance": "seed variance",
+    "prompt_adherence": "prompt adherence",
+    "negative_guidance": "negative-conditioning guidance",
+    "fast_performance": "Fast performance",
+    "explore_variation": "Explore variation",
+}
+CAPABILITY_SLOTS = frozenset({
+    "conditioning", "denoise", "render", "guidance", "finish", "review",
+})
+
+
+@dataclass(frozen=True)
+class CapabilityContract:
+    """One explicitly registered capability and its composition slot."""
+
+    capability_id: str
+    revision: int
+    slot: str
+    description: str
+    allowed_conditioning: tuple[str, ...] = ()
+    exact_sampler: str | None = None
+    exact_scheduler: str | None = None
+    exact_steps: int | None = None
+    allows_creative_adapters: bool = True
+    required_assets: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.slot not in CAPABILITY_SLOTS:
+            raise ValueError(f"unknown capability slot {self.slot!r}")
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.capability_id,
+            "revision": self.revision,
+            "slot": self.slot,
+            "description": self.description,
+            "allowed_conditioning": list(self.allowed_conditioning),
+            "exact_sampler": self.exact_sampler,
+            "exact_scheduler": self.exact_scheduler,
+            "exact_steps": self.exact_steps,
+            "allows_creative_adapters": self.allows_creative_adapters,
+            "required_assets": list(self.required_assets),
+        }
+
+
+def guidance_contracts(*modes: tuple[str, str]) -> tuple[CapabilityContract, ...]:
+    """``guidance.<mode>`` contracts for ``(mode, description)`` pairs."""
+    return tuple(
+        CapabilityContract(f"guidance.{mode.replace('_', '-')}", 1, "guidance", description)
+        for mode, description in modes
+    )
+
+
+GUIDANCE_NONE = ("none", "Positive prediction only")
+GUIDANCE_CFG = ("cfg", "Classifier-free guidance")
+REFINE_CAPABILITIES = (
+    CapabilityContract("finish.tiled-redraw", 1, "finish", "Tiled latent redraw"),
+    CapabilityContract("finish.color-match", 1, "finish", "Base-to-redraw color matching"),
+)
+
+
+@dataclass(frozen=True)
+class CheckpointSignature:
+    """Safetensors key layout that identifies one family's diffusion checkpoints.
+
+    ``any_key`` is a regular expression one key must match; ``all_keys`` must
+    all be present and, when given, at least one of ``any_of``.
+    """
+
+    any_key: str | None = None
+    all_keys: frozenset[str] = frozenset()
+    any_of: frozenset[str] = frozenset()
+
+    def matches(self, keys: frozenset[str]) -> bool:
+        if self.any_key is not None:
+            pattern = re.compile(self.any_key)
+            if not any(pattern.match(key) for key in keys):
+                return False
+        if not self.all_keys <= keys:
+            return False
+        return not self.any_of or bool(self.any_of & keys)
 
 
 @dataclass(frozen=True)
@@ -111,32 +209,39 @@ class ComposerPolicy:
 
 @dataclass(frozen=True)
 class RefineDefaults:
-    """Recommended second-stage refinement parameters for one model backend."""
+    """The refine preset a backend publishes for redrawing as the second stage."""
 
     steps: int
     denoise: float
     sampler: str
     scheduler: str
+    cfg: float = 1.0
     upscale_by: float = 2.0
     large_canvas_upscale_by: float = 1.0
     large_canvas_threshold: int = 1536
     color_match: bool = True
-    default_cfg: float | None = None
+    #: Whether the backend's redraw honours a refine CFG other than 1.
+    guidance: bool = False
+
+    def upscale_for(self, width: int, height: int) -> float:
+        """Redraw scale for a ``width`` x ``height`` base."""
+        if max(width, height) >= self.large_canvas_threshold:
+            return self.large_canvas_upscale_by
+        return self.upscale_by
 
     def as_json(self) -> dict[str, Any]:
-        payload = {
+        return {
             "steps": self.steps,
             "denoise": self.denoise,
             "sampler": self.sampler,
             "scheduler": self.scheduler,
+            "cfg": self.cfg,
             "upscale_by": self.upscale_by,
             "large_canvas_upscale_by": self.large_canvas_upscale_by,
             "large_canvas_threshold": self.large_canvas_threshold,
             "color_match": self.color_match,
+            "guidance": self.guidance,
         }
-        if self.default_cfg is not None:
-            payload["default_cfg"] = self.default_cfg
-        return payload
 
 
 @dataclass(frozen=True)
@@ -199,33 +304,95 @@ class BackendDescriptor:
     #: Whether undeclared local checkpoints of this family may resolve here.
     #: Variants that need a specific adapter (e.g. 8-step DMD) opt out.
     local_finetunes: bool = True
+    #: Human name of the model family (shared by its variants).
+    family_label: str = ""
+    #: Optional generation features from :data:`FEATURES` this backend implements.
+    features: frozenset[str] = frozenset()
+    #: Capability contracts this backend owns; shared finishing contracts are
+    #: added by the planner.
+    capabilities: tuple[CapabilityContract, ...] = ()
+    #: ``"module:Class"`` constructing the backend runtime (a ``ModelBackend``).
+    runtime: str = ""
+    #: Whether the backend's conditioning runtime is a vision-language model
+    #: that can describe images and expand prompts for the service.
+    vision_language: bool = False
+    #: ``"module:function"`` compiling a ``WorkflowConfig`` into a ``CompiledRender``.
+    render_compiler: str = "imago.backends.render_planning:compile_standard_render"
+    #: Key layout identifying this family's single-file checkpoints.
+    checkpoint_signature: CheckpointSignature | None = field(default=None, compare=False)
+    #: Diffusers ``_class_name`` values identifying this family's checkpoint folders.
+    checkpoint_class_names: tuple[str, ...] = ()
+    #: Checkpoint file-name prefixes trimmed when labelling models.
+    checkpoint_prefixes: tuple[str, ...] = ()
+    #: VAE file-name prefixes whose latents this backend decodes.
+    vae_prefixes: tuple[str, ...] = ()
+    #: Prompt used for an edit mode when the request leaves the prompt empty.
+    edit_prompts: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         unknown_tasks = set(self.tasks) - TASKS
         if unknown_tasks:
             raise ValueError(f"unknown backend tasks: {sorted(unknown_tasks)}")
-        unknown_guidance = set(self.guidance_modes) - GUIDANCE_MODES
-        if unknown_guidance:
-            raise ValueError(
-                f"unknown guidance modes: {sorted(unknown_guidance)}"
-            )
+        unknown_features = set(self.features) - FEATURES
+        if unknown_features:
+            raise ValueError(f"unknown backend features: {sorted(unknown_features)}")
         if not self.backend_id or not self.family:
             raise ValueError("backend_id and family are required")
         if self.local_finetune_assets not in {"configured", "template"}:
             raise ValueError("local_finetune_assets must be 'configured' or 'template'")
+        if self.capabilities:
+            declared = {contract.capability_id for contract in self.capabilities}
+            if len(declared) != len(self.capabilities):
+                raise ValueError(f"backend {self.backend_id!r} declares a capability twice")
+            missing = {
+                f"guidance.{mode.replace('_', '-')}" for mode in self.guidance_modes
+            } - declared
+            if missing:
+                raise ValueError(
+                    f"backend {self.backend_id!r} declares guidance without contracts: {sorted(missing)}"
+                )
+            if self.supports("refine") != ("finish.tiled-redraw" in declared):
+                raise ValueError(
+                    f"backend {self.backend_id!r}: the refine task and the "
+                    "finish.tiled-redraw capability must be declared together"
+                )
+        if self.supports("refine") and self.refine_defaults is None:
+            raise ValueError(f"backend {self.backend_id!r} refines without a refine preset")
 
     def supports(self, task: str) -> bool:
         return task in self.tasks
+
+    def implements(self, feature: str) -> bool:
+        return feature in self.features
+
+    def compiler(self) -> Callable[[Any], Any]:
+        """The backend's render compiler, imported on first use."""
+        module, _, name = self.render_compiler.partition(":")
+        return getattr(importlib.import_module(module), name)
+
+    def decodes_vae(self, name: str | None) -> bool:
+        """Whether VAE asset ``name`` decodes this backend's latents."""
+        if not name:
+            return False
+        leaf = name.replace("\\", "/").rsplit("/", 1)[-1].casefold()
+        return leaf.startswith(self.vae_prefixes) if self.vae_prefixes else False
+
+    def workflow_ids(self) -> tuple[str, ...]:
+        """Model workflows a request may select (always including ``standard``)."""
+        return tuple(dict.fromkeys(("standard", *self.sampling_workflows,
+                                    *(option.id for option in self.composer.workflows))))
 
     def as_json(self) -> dict[str, Any]:
         return {
             "id": self.backend_id,
             "family": self.family,
+            "family_label": self.family_label or self.display_name,
             "display_name": self.display_name,
             "variant": self.variant,
             "version": self.version,
             "schema_version": self.schema_version,
             "tasks": sorted(self.tasks),
+            "features": sorted(self.features),
             "guidance_modes": list(self.guidance_modes),
             "latent": {
                 "channels": self.latent_channels,
@@ -259,6 +426,7 @@ class BackendDescriptor:
                 else None
             ),
             "default_negative_prompt": self.default_negative_prompt,
+            "workflows": list(self.workflow_ids()),
         }
 
 
@@ -298,8 +466,6 @@ class RenderInputs:
     def from_config(cls, cfg: WorkflowConfig) -> RenderInputs:
         values = {name: getattr(cfg, name) for name in cls.__dataclass_fields__
                   if name != "conditioning" and hasattr(cfg, name)}
-        if values.get("workflow", "standard") == "standard" and cfg.moss_workflow != "standard":
-            values["workflow"] = cfg.moss_workflow
         for target, source in (("guidance_scale", "cfg"), ("sampler", "sampler_name")):
             if hasattr(cfg, source):
                 values[target] = getattr(cfg, source)
@@ -372,12 +538,6 @@ class ModelBackend(Protocol):
     """One model family's unified runtime and planning adapter."""
 
     descriptor: BackendDescriptor
-
-    def capabilities(self) -> dict[str, Any]:
-        """Return capability contracts owned by this backend."""
-
-    def compile_render(self, cfg: Any) -> Any:
-        """Compile ``cfg`` into a backend-owned ``CompiledRender``."""
 
     def validate_assets(self, model_root: str, bundle: Any) -> None:
         """Verify that every required file for ``bundle`` is installed."""

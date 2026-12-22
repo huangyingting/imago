@@ -45,11 +45,11 @@ export function restoreVisualRelayPresetSelections(
 }
 
 function resolveHydratedDecodeVae(
-  params: { model: string; scheduler?: string; moss_workflow?: string; decode_vae?: string },
+  params: { model: string; scheduler?: string; decode_vae?: string },
   backend: ModelBackend | undefined,
   fallback: string | undefined,
 ): string {
-  if (backend && !backend.backend_params.includes("decode_vae")) {
+  if (backend && !backend.features.includes("decode_vae")) {
     return "";
   }
   const allowed = backend?.decode_vaes ?? [];
@@ -83,14 +83,13 @@ export function formFromDefaults(
     performanceMode: params.performance_mode ?? "standard",
     accelerationMode: params.acceleration_mode ?? "standard",
     variationMode: params.variation_mode ?? "stable",
-    mossWorkflow: params.moss_workflow ?? "standard",
-    workflow: params.workflow && params.workflow !== "standard" ? params.workflow : undefined,
+    workflow: params.workflow ?? "standard",
     width: String(params.width),
     height: String(params.height),
     seed: String(params.seed),
     steps: String(
       params.performance_mode === "fast" ? 4 : clampSteps(
-        params.steps, backend, params.moss_workflow,
+        params.steps, backend, params.workflow,
       ),
     ),
     model: params.model,
@@ -158,12 +157,11 @@ export function formFromRecipe(
     performanceMode: params.performance_mode ?? "standard",
     accelerationMode: params.acceleration_mode ?? "standard",
     variationMode: params.variation_mode ?? "stable",
-    mossWorkflow: params.moss_workflow ?? "standard",
-    workflow: params.workflow && params.workflow !== "standard" ? params.workflow : undefined,
+    workflow: params.workflow ?? "standard",
     width: String(params.width),
     height: String(params.height),
     steps: String(
-      params.performance_mode === "fast" ? 4 : clampSteps(params.steps, backend, params.moss_workflow),
+      params.performance_mode === "fast" ? 4 : clampSteps(params.steps, backend, params.workflow),
     ),
     seed: String(params.seed),
     model: params.model,

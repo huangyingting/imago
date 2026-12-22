@@ -138,11 +138,11 @@ def normalize_settings(
     try:
         parsed = JobParameters.from_json(checked)
         backend = descriptor_for(backend_for_model(inherited.model_root, parsed.model))
-    except (InvalidJobRequest, BundleError) as exc:
+    except (InvalidJobRequest, BundleError, FileNotFoundError) as exc:
         raise InvalidRecipeRequest(str(exc)) from exc
     supports_decode_vae = "decode_vae" in backend.backend_params
-    if backend.composer.workflow_param == "moss_workflow" and parsed.moss_workflow is None:
-        parsed = replace(parsed, moss_workflow="standard")
+    if backend.workflow_ids() != ("standard",) and parsed.workflow is None:
+        parsed = replace(parsed, workflow="standard")
     if not allow_runtime_steps:
         if (
             parsed.performance_mode == "fast"
@@ -717,14 +717,16 @@ class RecipeStore:
         validate_resources: bool = False,
     ) -> WorkflowConfig:
         params = JobParameters.from_json(recipe.settings["params"])
-        enhancement = JobEnhancement.from_json(
-            recipe.settings.get("enhancement"),
-            base,
-        )
         resolved = params.apply_recipe(
             base,
             base.prompt if prompt is None else prompt,
             validate_model=validate_resources,
+        )
+        enhancement = JobEnhancement.from_json(
+            recipe.settings.get("enhancement"),
+            replace(base, dit_model_name=resolved.dit_model_name),
+            source_model=base.dit_model_name,
+            canvas=resolved.resolve_size(),
         )
         resolved = enhancement.apply(
             resolved,
