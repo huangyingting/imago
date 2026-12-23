@@ -568,8 +568,8 @@ export function RedrawEditorModal({
     if (!hasPixels && detectedRegions.length > 0 && selectedRegionIds.size > 0) {
       setCustomMaskDirty(false);
     }
-    renderCanvas();
-  }, [detectedRegions.length, renderCanvas, selectedRegionIds.size]);
+    setMaskVersion((v) => v + 1);
+  }, [detectedRegions.length, selectedRegionIds.size]);
 
   // Keyboard shortcuts: Escape closes modal (without closing parent drawer); Cmd/Ctrl+Z undoes mask edit
   useEffect(() => {
@@ -610,8 +610,8 @@ export function RedrawEditorModal({
     setSelectedRegionIds(new Set());
     setSmartPoints([]);
     samBaseRef.current = null;
-    renderCanvas();
-  }, [customMaskDirty, hasCustomMask, pushUndoSnapshot, renderCanvas]);
+    setMaskVersion((v) => v + 1);
+  }, [customMaskDirty, hasCustomMask, pushUndoSnapshot]);
 
   const handleInvertMask = useCallback(() => {
     const maskCanvas = maskCanvasRef.current;
@@ -637,12 +637,11 @@ export function RedrawEditorModal({
     setHasCustomMask(canvasHasPaintedPixels(maskCanvas));
     setSmartPoints([]);
     samBaseRef.current = null;
-    renderCanvas();
+    setMaskVersion((v) => v + 1);
   }, [
     customMaskDirty,
     materializeDetectedRegionsIntoMaskCanvas,
     pushUndoSnapshot,
-    renderCanvas,
   ]);
 
   // Auto-Detect (D-FINE + SAM 2.1)
@@ -799,7 +798,7 @@ export function RedrawEditorModal({
         mctx.drawImage(samMaskImg, 0, 0, maskCanvas.width, maskCanvas.height);
         mctx.restore();
         setHasCustomMask(canvasHasPaintedPixels(maskCanvas));
-        renderCanvas();
+        setMaskVersion((v) => v + 1);
       } catch (error) {
         setSmartPoints(smartPoints);
         onNotify({
@@ -819,7 +818,6 @@ export function RedrawEditorModal({
       materializeDetectedRegionsIntoMaskCanvas,
       onNotify,
       pushUndoSnapshot,
-      renderCanvas,
       segmenting,
       smartPoints,
       t,
@@ -1120,7 +1118,7 @@ export function RedrawEditorModal({
 
   const modal = (
     <div
-      className="modal-backdrop redraw-editor__backdrop"
+      className="modal-layer redraw-editor__backdrop"
       role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
@@ -1617,7 +1615,9 @@ export function RedrawEditorModal({
               >
                 {modelsForMode.map((item) => (
                   <option key={item.model} value={item.model}>
-                    {item.display_name || shortModelName(item.model)}
+                    {item.family_label
+                      ? `${item.family_label} · ${shortModelName(item.model)}`
+                      : shortModelName(item.model)}
                   </option>
                 ))}
               </select>
