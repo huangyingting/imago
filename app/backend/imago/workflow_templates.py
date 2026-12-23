@@ -28,7 +28,6 @@ from .backends.registry import descriptor_for
 from .bundles import BundleError, backend_for_model
 from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_FORMATS
 from .jobs import (
-    SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     InvalidJobRequest,
     JobNotCancellableError,
     JobNotFoundError,
@@ -40,6 +39,7 @@ from .loaders import available_generation_models
 from .output_paths import WORKFLOW_OUTPUT_DIRECTORY
 from . import restoration
 from .fields import text_field
+from .run_store import RUN_ID_PATTERN, RunStore
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
@@ -89,7 +89,6 @@ _TAG_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 _LOCALE_PATTERN = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")
 _RESERVED_TOKEN_PATTERN = re.compile(r"^(?:source|ref[0-9]+)$")
 _WORKFLOW_CATALOG_DIR = Path(__file__).resolve().parent / "workflow_catalog"
-_RUN_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 _REFERENCE_ID_PATTERN = re.compile(ID_PATTERN)
 _CONDITIONAL_BLOCK_RE = re.compile(
     r"\{\{#([a-z][a-z0-9_]{0,31})\}\}(.*?)\{\{/\1\}\}",
@@ -2121,54 +2120,15 @@ def summarize_workflow_run(
     return payload
 
 
-class WorkflowRunStore:
+class WorkflowRunStore(RunStore):
     """Workflow runs stored transactionally alongside submitted jobs."""
 
-    def __init__(
-        self,
-        state_dir: str | os.PathLike,
-        *,
-        database_path: str | os.PathLike | None = None,
-    ):
-        state = Path(state_dir).expanduser().resolve()
-        state.mkdir(parents=True, exist_ok=True)
-        self.path = (
-            Path(database_path).expanduser().resolve()
-            if database_path is not None
-            else state / SUBMITTED_JOB_QUEUE_DATABASE_NAME
-        )
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
-        with self._connect() as connection:
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS workflow_runs (
-                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-                    run_id TEXT NOT NULL UNIQUE,
-                    created_at TEXT NOT NULL,
-                    run_json TEXT NOT NULL
-                )
-                """
-            )
-
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=30.0)
-        connection.row_factory = sqlite3.Row
-        return connection
-
-    @staticmethod
-    def _decode(raw: str) -> dict[str, Any]:
-        try:
-            run = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise OSError("invalid workflow run record") from exc
-        if (
-            not isinstance(run, dict)
-            or run.get("schema") != WORKFLOW_RUN_STORE_VERSION
-            or not isinstance(run.get("id"), str)
-        ):
-            raise OSError("unsupported workflow run record schema")
-        return run
+    table = "workflow_runs"
+    schema = WORKFLOW_RUN_STORE_VERSION
+    label = "workflow run"
+    not_found = WorkflowRunNotFoundError
+    invalid = InvalidWorkflowRunRequest
+    max_listed = MAX_WORKFLOW_RUNS
 
     def create(
         self,
@@ -2176,24 +2136,7 @@ class WorkflowRunStore:
         *,
         connection: sqlite3.Connection | None = None,
     ) -> dict[str, Any]:
-        if (
-            not isinstance(plan, dict)
-            or plan.get("schema") != WORKFLOW_RUN_STORE_VERSION
-            or not isinstance(plan.get("id"), str)
-            or not _RUN_ID_PATTERN.fullmatch(plan["id"])
-        ):
-            raise InvalidWorkflowRunRequest("invalid workflow run plan")
-        encoded = json.dumps(plan, allow_nan=False, separators=(",", ":"))
-        sql = (
-            "INSERT INTO workflow_runs(run_id, created_at, run_json) "
-            "VALUES (?, ?, ?)"
-        )
-        params = (plan["id"], plan["created_at"], encoded)
-        if connection is not None:
-            connection.execute(sql, params)
-            return plan
-        with self._lock, self._connect() as owned:
-            owned.execute(sql, params)
+        self._insert(plan, connection)
         return plan
 
     def update(
@@ -2202,7 +2145,7 @@ class WorkflowRunStore:
         *,
         connection: sqlite3.Connection | None = None,
     ) -> dict[str, Any]:
-        encoded = json.dumps(plan, allow_nan=False, separators=(",", ":"))
+        encoded = self._encode(plan)
         sql = "UPDATE workflow_runs SET run_json = ? WHERE run_id = ?"
         params = (encoded, plan["id"])
         if connection is not None:
@@ -2215,30 +2158,6 @@ class WorkflowRunStore:
             if cursor.rowcount == 0:
                 raise WorkflowRunNotFoundError(f"workflow run not found: {plan['id']}")
         return plan
-
-    def get(self, run_id: str) -> dict[str, Any]:
-        if not isinstance(run_id, str) or not _RUN_ID_PATTERN.fullmatch(run_id):
-            raise WorkflowRunNotFoundError("workflow run not found")
-        with self._lock, self._connect() as connection:
-            row = connection.execute(
-                "SELECT run_json FROM workflow_runs WHERE run_id = ?",
-                (run_id,),
-            ).fetchone()
-        if row is None:
-            raise WorkflowRunNotFoundError(f"workflow run not found: {run_id}")
-        return self._decode(row["run_json"])
-
-    def list_recent(self, limit: int = 20) -> list[dict[str, Any]]:
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_WORKFLOW_RUNS:
-            raise InvalidWorkflowRunRequest(
-                f"limit must be between 1 and {MAX_WORKFLOW_RUNS}"
-            )
-        with self._lock, self._connect() as connection:
-            rows = connection.execute(
-                "SELECT run_json FROM workflow_runs ORDER BY sequence DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-        return [self._decode(row["run_json"]) for row in rows]
 
     def delete(self, run_id: str) -> dict[str, Any]:
         existing = self.get(run_id)

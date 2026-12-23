@@ -6,7 +6,6 @@ import functools
 import hashlib
 import json
 import math
-import os
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -33,13 +32,13 @@ from .evaluations import (
 )
 from .limits import BASE_ONLY_PRESET, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .jobs import (
-    SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     InvalidJobRequest,
     JobParameters,
 )
 from .loaders import available_generation_models, available_supported_lora_collections
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 from .fields import text_field
+from .run_store import RunStore
 
 if TYPE_CHECKING:
     from .workflow import WorkflowConfig
@@ -2464,67 +2463,32 @@ def _validated_review(
     }
 
 
-class ComparisonStore:
-    """Comparison plans stored transactionally beside submitted jobs."""
+class ComparisonStore(RunStore):
+    """Comparison plans stored transactionally beside submitted jobs, with
+    the review of each."""
 
-    def __init__(
-        self,
-        state_dir: str | os.PathLike,
-        *,
-        database_path: str | os.PathLike | None = None,
-    ):
-        state = Path(state_dir).expanduser().resolve()
-        state.mkdir(parents=True, exist_ok=True)
-        self.path = (
-            Path(database_path).expanduser().resolve()
-            if database_path is not None
-            else state / SUBMITTED_JOB_QUEUE_DATABASE_NAME
+    table = "comparison_runs"
+    schema = COMPARISON_STORE_VERSION
+    label = "comparison run"
+    not_found = ComparisonNotFoundError
+    invalid = InvalidComparisonRequest
+    max_listed = 100
+
+    def _create_tables(self, connection: sqlite3.Connection) -> None:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS comparison_reviews (
+                run_id TEXT PRIMARY KEY,
+                revision INTEGER NOT NULL,
+                updated_at TEXT NOT NULL,
+                review_json TEXT NOT NULL
+            )
+            """
         )
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS comparison_runs (
-                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-                    run_id TEXT NOT NULL UNIQUE,
-                    created_at TEXT NOT NULL,
-                    run_json TEXT NOT NULL
-                )
-                """
-            )
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS comparison_reviews (
-                    run_id TEXT PRIMARY KEY,
-                    revision INTEGER NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    review_json TEXT NOT NULL
-                )
-                """
-            )
-
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path, timeout=30)
-        connection.execute("PRAGMA busy_timeout=30000")
-        return connection
 
     @staticmethod
     def _copy(run: dict[str, Any]) -> dict[str, Any]:
         return json.loads(json.dumps(run))
-
-    @staticmethod
-    def _decode(payload: str) -> dict[str, Any]:
-        try:
-            run = json.loads(payload)
-        except (TypeError, ValueError) as exc:
-            raise OSError("invalid comparison run") from exc
-        if (
-            not isinstance(run, dict)
-            or run.get("schema") != COMPARISON_STORE_VERSION
-            or not isinstance(run.get("id"), str)
-        ):
-            raise OSError("invalid comparison run")
-        return run
 
     @staticmethod
     def _decode_review(payload: str) -> dict[str, Any]:
@@ -2547,67 +2511,9 @@ class ComparisonStore:
         *,
         connection: sqlite3.Connection | None = None,
     ) -> dict[str, Any]:
-        if (
-            not isinstance(plan, dict)
-            or plan.get("schema") != COMPARISON_STORE_VERSION
-            or not isinstance(plan.get("id"), str)
-            or not isinstance(plan.get("created_at"), str)
-        ):
-            raise InvalidComparisonRequest("invalid comparison plan")
-        run = self._copy(plan)
-        run_json = json.dumps(
-            run,
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
-        owns_connection = connection is None
-        target = connection or self._connect()
-        if not owns_connection:
-            database = target.execute("PRAGMA database_list").fetchone()[2]
-            if Path(database).resolve() != self.path:
-                raise ValueError(
-                    "comparison plan and submitted jobs must share a database"
-                )
-        try:
-            target.execute(
-                """
-                INSERT INTO comparison_runs(run_id, created_at, run_json)
-                VALUES (?, ?, ?)
-                """,
-                (run["id"], run["created_at"], run_json),
-            )
-            if owns_connection:
-                target.commit()
-        except sqlite3.IntegrityError as exc:
-            if owns_connection:
-                target.rollback()
-            raise InvalidComparisonRequest(
-                "comparison run already exists"
-            ) from exc
-        except BaseException:
-            if owns_connection:
-                target.rollback()
-            raise
-        finally:
-            if owns_connection:
-                target.close()
+        run = self._copy(plan) if isinstance(plan, dict) else plan
+        self._insert(run, connection)
         return self._copy(run)
-
-    def get(self, run_id: str) -> dict[str, Any]:
-        if (
-            not isinstance(run_id, str)
-            or len(run_id) != 32
-            or any(char not in "0123456789abcdef" for char in run_id)
-        ):
-            raise ComparisonNotFoundError("comparison run not found")
-        with self._connect() as connection:
-            row = connection.execute(
-                "SELECT run_json FROM comparison_runs WHERE run_id = ?",
-                (run_id,),
-            ).fetchone()
-        if row is None:
-            raise ComparisonNotFoundError("comparison run not found")
-        return self._decode(row[0])
 
     def get_review_for_run(
         self,
@@ -2762,20 +2668,13 @@ class ComparisonStore:
 
         if limit < 1:
             raise ValueError("comparison retention limit must be positive")
-        with self._connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT run_json
-                FROM comparison_runs
-                ORDER BY sequence DESC
-                """
-            ).fetchall()
-        excess = max(0, len(rows) - limit)
+        records = self._records_newest_first()
+        excess = max(0, len(records) - limit)
         candidates: list[str] = []
-        for row in reversed(rows):
+        for record in reversed(records):
             if len(candidates) >= excess:
                 break
-            run = self._decode(row[0])
+            run = self._decode(record)
             run_job_ids = {
                 variant["job_id"]
                 for case in run.get("cases", [])
@@ -2788,21 +2687,6 @@ class ComparisonStore:
                 continue
             candidates.append(run["id"])
         return candidates
-
-    def list_recent(self, limit: int = 20) -> list[dict[str, Any]]:
-        if not 1 <= limit <= 100:
-            raise InvalidComparisonRequest("limit must be between 1 and 100")
-        with self._connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT run_json
-                FROM comparison_runs
-                ORDER BY sequence DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-        return [self._decode(row[0]) for row in rows]
 
 
 def comparison_summary(run: dict[str, Any]) -> dict[str, Any]:
