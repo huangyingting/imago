@@ -2452,7 +2452,7 @@ library, thumbnail cache, or release environments.
 | `GET /v1/workflow-templates` | List built-in and user-created guided workflow templates along with dynamically resolved `eligible_models`, `recommended_model`, size presets, and backend descriptors |
 | `POST /v1/workflow-templates` | Save a custom guided workflow template (`fanout`, `per_image`, or `prompt_file`) |
 | `PUT /v1/workflow-templates/{id}` | Update a user-created workflow template; built-in templates are immutable |
-| `DELETE /v1/workflow-templates/{id}` | Delete a user-created workflow template; built-in templates return HTTP 403 |
+| `DELETE /v1/workflow-templates/{id}` | Delete a user-created workflow template; built-in templates return HTTP 409 |
 | `POST /v1/workflow-runs/preview` | Compile a template submission into resolved per-item prompts, seeds, and references without enqueueing jobs |
 | `POST /v1/workflow-runs` | Atomically create a workflow run and submit all compiled items to `SubmittedJobQueue` under `workflows/<run_id>/` while protecting bound references from eviction |
 | `GET /v1/workflow-runs?limit=20` | List newest workflow runs with live reconciled status counts; `limit` accepts 1–100 |
