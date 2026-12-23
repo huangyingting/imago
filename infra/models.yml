@@ -491,6 +491,7 @@ model_assets:
     destination: diffusion_models/ideogram46/ideogram_4.6_bf16.safetensors
     size_bytes: 18563372656
     sha256: 33efa1039530cd9e1545fd8d169e11c2d68dcac6988f447b2f4be53cf7b30d29
+    authentication: huggingface
 
   - name: Ideogram 4.6 dev INT8 ConvRot
     source: huggingface
@@ -499,6 +500,7 @@ model_assets:
     destination: diffusion_models/ideogram46/ideogram_4.6_int8_convrot.safetensors
     size_bytes: 9588217306
     sha256: 065b12b2ccd96cf7a79a89d8bb8bd932e7fd756b24ed249c980d1a712042d5af
+    authentication: huggingface
 
   - name: Qwen3-VL 8B INT8 ConvRot text encoder (Ideogram 4.6)
     source: huggingface
@@ -507,6 +509,7 @@ model_assets:
     destination: text_encoders/qwen3-vl-8b__int8_convrot.safetensors
     size_bytes: 9350798360
     sha256: 8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f
+    authentication: huggingface
 
   - name: Ideogram 4.6 Magic Prompt Qwen3-VL adapter
     source: huggingface
@@ -515,6 +518,7 @@ model_assets:
     destination: loras/_internal/ideogram46/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors
     size_bytes: 840052936
     sha256: 6619532aa6cd3ee869a5efeb7f808b35fbdf48c0e96e52bcba24fdcedf2670c0
+    authentication: huggingface
 
 lora_assets:
   - name: Atmospheric Photography Krea 2 LoRA
