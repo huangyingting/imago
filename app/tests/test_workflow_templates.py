@@ -1024,3 +1024,20 @@ def test_builtin_catalog_has_complete_i18n_tags_and_preview_dimensions(tmp_path:
 
 
 
+
+
+def test_workflow_run_history_keeps_runs_with_active_jobs(tmp_path):
+    from imago.workflow_templates import WORKFLOW_RUN_STORE_VERSION, WorkflowRunStore
+
+    store = WorkflowRunStore(tmp_path)
+    for index in range(4):
+        store.create({
+            "schema": WORKFLOW_RUN_STORE_VERSION,
+            "id": f"{index:032x}",
+            "created_at": f"2026-12-23T00:00:0{index}Z",
+            "items": [{"job_id": f"job-{index}"}],
+        })
+    # Two runs exceed a limit of two; the oldest still has a job queued, so
+    # the next two go instead.
+    assert store.retention_candidates({"job-0"}, limit=2) == [f"{1:032x}", f"{2:032x}"]
+    assert store.job_ids(store.get(f"{3:032x}")) == {"job-3"}

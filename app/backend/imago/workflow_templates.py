@@ -2129,6 +2129,15 @@ class WorkflowRunStore(RunStore):
     not_found = WorkflowRunNotFoundError
     invalid = InvalidWorkflowRunRequest
     max_listed = MAX_WORKFLOW_RUNS
+    retained = MAX_WORKFLOW_RUNS
+
+    @staticmethod
+    def job_ids(run: dict[str, Any]) -> set[str]:
+        return {
+            item["job_id"]
+            for item in run.get("items") or ()
+            if isinstance(item, dict) and isinstance(item.get("job_id"), str)
+        }
 
     def create(
         self,
@@ -2164,24 +2173,6 @@ class WorkflowRunStore(RunStore):
         with self._lock, self._connect() as connection:
             connection.execute("DELETE FROM workflow_runs WHERE run_id = ?", (run_id,))
         return existing
-
-    def prune_excess(self, keep: int = MAX_WORKFLOW_RUNS) -> list[str]:
-        with self._lock, self._connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT run_id FROM workflow_runs
-                ORDER BY sequence DESC
-                LIMIT -1 OFFSET ?
-                """,
-                (keep,),
-            ).fetchall()
-            removed = [row["run_id"] for row in rows]
-            if removed:
-                connection.executemany(
-                    "DELETE FROM workflow_runs WHERE run_id = ?",
-                    [(run_id,) for run_id in removed],
-                )
-        return removed
 
     def protected_reference_ids(self) -> set[str]:
         """Return all uploaded reference IDs pinned by stored workflow runs."""

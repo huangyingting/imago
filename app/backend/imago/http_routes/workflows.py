@@ -329,6 +329,7 @@ class WorkflowRoutes:
             return
         if run is None:
             raise RuntimeError("workflow run was not persisted")
+        self.api._prune_workflow_runs()
         self._json(
             HTTPStatus.ACCEPTED,
             {"run": self.api._workflow_run_payload(run, include_items=True)},
