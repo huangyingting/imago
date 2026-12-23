@@ -98,7 +98,7 @@ describe("MOSS generation settings", () => {
   });
 
   it("keeps only a decode VAE the selected model lists", () => {
-    const listed = moss.decode_vaes![0];
+    const listed = moss.decode_vaes[0];
     expect(compatibleDecodeVae(moss, "other.safetensors", listed)).toBe(listed);
     expect(compatibleDecodeVae(moss, "other.safetensors")).toBe("");
     expect(compatibleDecodeVae(backendFor(QWEN_MODEL), listed)).toBe("");
@@ -2101,7 +2101,7 @@ describe("validateGenerationSettings", () => {
     const sft = validateGenerationSettings({
       ...COMPLETE_FORM,
       model: "moss_image/moss-moody-mix__v7.2-fp8.safetensors",
-      decodeVae: backendFor(MOSS_MODEL).decode_vaes![0],
+      decodeVae: backendFor(MOSS_MODEL).decode_vaes[0],
       steps: "25",
       cfg: "3",
       sampler: "euler",

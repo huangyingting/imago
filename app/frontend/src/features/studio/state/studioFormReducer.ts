@@ -17,8 +17,8 @@ export type StudioFormEvent =
   | {
       type: "hydrate-defaults";
       values: GenerationFormValues;
-      visualRelayPresets?: ComposerOptions["visual_relay_presets"];
-    modelBackends?: ComposerOptions["model_backends"];
+      visualRelayPresets: ComposerOptions["visual_relay_presets"];
+      modelBackends: ComposerOptions["model_backends"];
     }
   | {
       type: "patch-fields";
@@ -56,7 +56,7 @@ export function studioFormReducer(
         event.visualRelayPresets,
       );
       const merged = { ...event.values, ...overrides };
-      const backend = event.modelBackends?.[merged.model];
+      const backend = event.modelBackends[merged.model];
       if (backend) {
         // A remix or draft that picked another model starts from that
         // model's published presets for any sampling field it did not set.

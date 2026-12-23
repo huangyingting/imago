@@ -26,6 +26,7 @@ describe("studioFormReducer", () => {
     const state = studioFormReducer(initial, {
       type: "hydrate-defaults",
       values: defaults,
+      modelBackends: {},
       visualRelayPresets: {
         source: [{
           id: "known",
@@ -92,7 +93,7 @@ describe("hydration applies the service's per-model presets", () => {
     // A remix that only names Qwen gets Qwen's published sampling presets.
     const qwenState = studioFormReducer(
       initialStudioFormState({ model: QWEN_MODEL }),
-      { type: "hydrate-defaults", values: defaults, modelBackends },
+      { type: "hydrate-defaults", values: defaults, modelBackends, visualRelayPresets: { source: [], target: [] } },
     );
     expect(qwenState.values).toMatchObject({
       model: QWEN_MODEL,
@@ -104,8 +105,8 @@ describe("hydration applies the service's per-model presets", () => {
 
     // Recorded steps are clamped to the model's range; incompatible decoders drop.
     const kreaState = studioFormReducer(
-      initialStudioFormState({ model: KREA2_MODEL, steps: "50", decodeVae: backendFor(MOSS_MODEL).decode_vaes![0] }),
-      { type: "hydrate-defaults", values: defaults, modelBackends },
+      initialStudioFormState({ model: KREA2_MODEL, steps: "50", decodeVae: backendFor(MOSS_MODEL).decode_vaes[0] }),
+      { type: "hydrate-defaults", values: defaults, modelBackends, visualRelayPresets: { source: [], target: [] } },
     );
     expect(kreaState.values.steps).toBe("12");
     expect(kreaState.values.decodeVae).toBe("");
@@ -113,14 +114,14 @@ describe("hydration applies the service's per-model presets", () => {
     // Explicit remixed values win over presets.
     const mossState = studioFormReducer(
       initialStudioFormState({ model: MOSS_MODEL, steps: "50", sampler: "euler" }),
-      { type: "hydrate-defaults", values: defaults, modelBackends },
+      { type: "hydrate-defaults", values: defaults, modelBackends, visualRelayPresets: { source: [], target: [] } },
     );
     expect(mossState.values).toMatchObject({ steps: "50", sampler: "euler", scheduler: moss.default_scheduler });
 
     // Recorded sampling names the model does not declare fall back to its defaults.
     const staleState = studioFormReducer(
       initialStudioFormState({ model: QWEN_MODEL, sampler: "removed_sampler", scheduler: "removed_scheduler" }),
-      { type: "hydrate-defaults", values: defaults, modelBackends },
+      { type: "hydrate-defaults", values: defaults, modelBackends, visualRelayPresets: { source: [], target: [] } },
     );
     expect(staleState.values).toMatchObject({ sampler: qwen.default_sampler, scheduler: qwen.default_scheduler });
   });
