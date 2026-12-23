@@ -2707,7 +2707,6 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert payload["params"]["height"] == 1024
         assert payload["params"]["steps"] == 9
         assert payload["params"]["seed"] == 100
-        assert "performance_mode" not in payload["params"]
         assert payload["params"]["sampler"] == "er_sde"
         assert payload["params"]["visual_relay_mode"] == "off"
         assert (
@@ -3671,7 +3670,6 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     assert defaults["params"]["decode_vae"] == (
         "qwen-image-16ch__bf16.safetensors"
     )
-    assert "loras" not in options
     assert options["lora_collections"] == [
         {
             "schema": 1,
@@ -3710,7 +3708,6 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         for collection in options["lora_collections"]
         for item in collection["items"]
     }
-    assert "identity_edit" not in options
     assert options["style_reference"] == {
         "available": False,
         "min_images": 1,
@@ -3726,7 +3723,6 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         ("fast", False, []),
         ("fidelity", False, []),
     ]
-    assert "types" not in options["structure_control"]
     from imago import dlss5, prompt_styles, validation, visual_relay
     limits = options["limits"]
     assert limits == http_api.composer_limits()

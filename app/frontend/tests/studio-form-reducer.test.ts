@@ -104,7 +104,7 @@ describe("hydration applies the service's per-model presets", () => {
 
     // Recorded steps are clamped to the model's range; incompatible decoders drop.
     const kreaState = studioFormReducer(
-      initialStudioFormState({ model: KREA2_MODEL, steps: "50", decodeVae: "flux2-vae__bf16.safetensors" }),
+      initialStudioFormState({ model: KREA2_MODEL, steps: "50", decodeVae: backendFor(MOSS_MODEL).decode_vaes![0] }),
       { type: "hydrate-defaults", values: defaults, modelBackends },
     );
     expect(kreaState.values.steps).toBe("12");

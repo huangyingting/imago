@@ -171,8 +171,8 @@ def test_source_skips_inflight_save_and_marks_only_after_disk(monkeypatch, tmp_p
         assert cli._render_pending(cfg, queue, runtime=runtime, max_prompts=1) == 1
         assert saving.wait(10)
         assert queue.counts() == (2, 0, 2)
-        assert writer.pending_source is not None
-        assert queue.next_pending(exclude=writer.pending_source).text == "second"
+        assert writer.pending_sources
+        assert queue.next_pending(exclude=writer.pending_sources).text == "second"
         release.set()
         writer.wait()
         assert cli._render_pending(cfg, queue, runtime=runtime, max_prompts=1) == 1

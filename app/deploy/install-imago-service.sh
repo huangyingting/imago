@@ -148,15 +148,6 @@ rollback_deployment() {
     else
         rm -f -- "${UNIT_PATH}" || rollback_failed=1
     fi
-    if [[ -f "${DEPLOY_BACKUP}/had-retry-unit" ]]; then
-        cp -a \
-            "${DEPLOY_BACKUP}/retry-unit" \
-            "/etc/systemd/system/${SERVICE_NAME}-retry.service" \
-            || rollback_failed=1
-    else
-        rm -f -- "/etc/systemd/system/${SERVICE_NAME}-retry.service" \
-            || rollback_failed=1
-    fi
 
     if [[ "${QUEUE_BACKUP_READY}" -eq 1 \
         || -f "${DEPLOY_BACKUP}/queue-ready" ]] \
@@ -177,12 +168,6 @@ rollback_deployment() {
     fi
     if [[ -f "${DEPLOY_BACKUP}/service-was-active" ]]; then
         systemctl start "${SERVICE_NAME}.service" || rollback_failed=1
-    fi
-    if [[ -f "${DEPLOY_BACKUP}/retry-was-enabled" ]]; then
-        systemctl enable "${SERVICE_NAME}-retry.service" || rollback_failed=1
-    fi
-    if [[ -f "${DEPLOY_BACKUP}/retry-was-active" ]]; then
-        systemctl start "${SERVICE_NAME}-retry.service" || rollback_failed=1
     fi
 
     if [[ "${rollback_failed}" -ne 0 ]]; then
@@ -325,17 +310,13 @@ clear_fixed_tree() {
 resolve_runtime_home() {
     local resolved
 
-    if [[ -e "${CURRENT_LINK}" || -L "${CURRENT_LINK}" ]]; then
-        [[ -L "${CURRENT_LINK}" ]] || fail \
-            "${CURRENT_LINK} exists but is not a symbolic link."
-        resolved="$(readlink -f -- "${CURRENT_LINK}")" || fail \
-            "Could not resolve ${CURRENT_LINK}."
-        [[ -d "${resolved}" ]] || fail \
-            "Current release is unavailable: ${resolved}"
-        printf '%s\n' "${resolved}"
-    else
-        printf '%s\n' "${APP_HOME}"
-    fi
+    [[ -L "${CURRENT_LINK}" ]] || fail \
+        "${CURRENT_LINK} is not a symbolic link to an installed release."
+    resolved="$(readlink -f -- "${CURRENT_LINK}")" || fail \
+        "Could not resolve ${CURRENT_LINK}."
+    [[ -d "${resolved}" ]] || fail \
+        "Current release is unavailable: ${resolved}"
+    printf '%s\n' "${resolved}"
 }
 
 require_approved_runtime_path() {
@@ -841,23 +822,11 @@ snapshot_existing_installation() {
         : >"${DEPLOY_BACKUP}/had-service-unit"
         cp -a "${UNIT_PATH}" "${DEPLOY_BACKUP}/service-unit"
     fi
-    if [[ -f "/etc/systemd/system/${SERVICE_NAME}-retry.service" ]]; then
-        : >"${DEPLOY_BACKUP}/had-retry-unit"
-        cp -a \
-            "/etc/systemd/system/${SERVICE_NAME}-retry.service" \
-            "${DEPLOY_BACKUP}/retry-unit"
-    fi
     if systemctl is-active --quiet "${SERVICE_NAME}.service"; then
         : >"${DEPLOY_BACKUP}/service-was-active"
     fi
     if systemctl is-enabled --quiet "${SERVICE_NAME}.service"; then
         : >"${DEPLOY_BACKUP}/service-was-enabled"
-    fi
-    if systemctl is-active --quiet "${SERVICE_NAME}-retry.service"; then
-        : >"${DEPLOY_BACKUP}/retry-was-active"
-    fi
-    if systemctl is-enabled --quiet "${SERVICE_NAME}-retry.service"; then
-        : >"${DEPLOY_BACKUP}/retry-was-enabled"
     fi
 
     : >"${DEPLOY_BACKUP}/snapshot-ready"
@@ -1139,7 +1108,9 @@ else
 fi
 runuser -u "${SERVICE_USER}" -- "${BIN_DIR}/uv" --version
 
-PREVIOUS_RUNTIME="$(resolve_runtime_home)"
+if [[ -e "${CURRENT_LINK}" || -L "${CURRENT_LINK}" ]]; then
+    PREVIOUS_RUNTIME="$(resolve_runtime_home)"
+fi
 choose_inactive_release
 clear_fixed_tree "${STAGED_RELEASE}"
 install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
@@ -1207,8 +1178,6 @@ install -d -m 0755 /usr/local/libexec
 install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"
 install -m 0644 <(render_unit) "${UNIT_PATH}"
 systemctl daemon-reload
-systemctl disable --now "${SERVICE_NAME}-retry.service" >/dev/null 2>&1 || true
-rm -f "/etc/systemd/system/${SERVICE_NAME}-retry.service"
 
 sync -f "${STAGED_RELEASE}"
 sync -f "${DEPLOY_BACKUP}"

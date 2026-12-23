@@ -922,14 +922,16 @@ describe("Composer model selection", () => {
     expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("3");
     expect(harness.container.querySelector<HTMLButtonElement>("#scheduler")?.textContent).toContain("beta");
     // The decoder list is the service's compatible set for this model.
-    expect(harness.container.querySelector("#decode-vae")?.textContent).toContain("Flux2 VAE · BF16");
+    expect(harness.container.querySelector("#decode-vae")?.textContent).toContain(
+      backendFor(MOSS_MODEL).decode_vae_labels![backendFor(MOSS_MODEL).decode_vaes![0]],
+    );
     // MOSS-Image SFT publishes LoRA formats, so its own adapters are offered.
     expect(harness.container.querySelector("#style-stack")).not.toBeNull();
     expect(harness.container.querySelector<HTMLButtonElement>("#sampler")?.disabled).toBe(false);
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
       model: "moss_image_sft", steps: 25, cfg: 3, sampler: "er_sde", scheduler: "beta",
-      loras: [], decode_vae: "flux2-vae__bf16.safetensors",
+      loras: [], decode_vae: backendFor(MOSS_MODEL).decode_vaes![0],
     });
     await openMenu(harness, "model");
     await chooseOption(harness, "krea2-flux");

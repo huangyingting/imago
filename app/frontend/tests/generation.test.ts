@@ -2101,7 +2101,7 @@ describe("validateGenerationSettings", () => {
     const sft = validateGenerationSettings({
       ...COMPLETE_FORM,
       model: "moss_image/moss-moody-mix__v7.2-fp8.safetensors",
-      decodeVae: "flux2-vae__bf16.safetensors",
+      decodeVae: backendFor(MOSS_MODEL).decode_vaes![0],
       steps: "25",
       cfg: "3",
       sampler: "euler",
