@@ -23,11 +23,7 @@ from pathlib import Path
 
 import torch
 
-from . import (
-    batch,
-    jobs,
-    performance,
-)
+from . import batch, job_requests, jobs, performance
 from .backends.base import import_model_libraries
 from .config import (
     DEFAULT_SOURCE_RECONCILE_INTERVAL,
@@ -2172,7 +2168,7 @@ def main(argv: list[str] | None = None) -> int:
         batch.AlreadyRunningError,
         batch.SourceWatchError,
         batch.ThemeProgressError,
-        jobs.SubmittedJobSchemaError,
+        job_requests.SubmittedJobSchemaError,
         DeviceConfigurationError,
         OSError,
         sqlite3.DatabaseError,

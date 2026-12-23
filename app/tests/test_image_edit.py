@@ -8,7 +8,8 @@ from imago import bundles, validation
 from imago.backends import registry
 from imago.backends.base import BackendDescriptor
 from imago.identity_references import IdentityReferenceStore
-from imago.jobs import InvalidJobRequest, SubmittedJobQueue
+from imago.jobs import SubmittedJobQueue
+from imago.job_requests import InvalidJobRequest
 from imago.backends.base import CapabilityContract, ImageRole, ReferenceMode
 from imago.workflow import WorkflowConfig
 from model_fixtures import TEST_RENDER_COMPILER

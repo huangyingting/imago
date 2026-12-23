@@ -180,7 +180,7 @@ def test_every_model_reserves_its_runtime_components(tmp_path, monkeypatch):
     from imago import memory_admission
     from imago.backends.configuration import RuntimeEnvironment
     from imago.bundles import declared_bundles
-    from imago.jobs import JobParameters
+    from imago.job_requests import JobParameters
     from imago.workflow import WorkflowConfig
 
     # Reservations are only planned for CUDA; the arithmetic needs no GPU.
@@ -236,7 +236,7 @@ def test_turbo_discounts_only_declared_dit_weights(tmp_path, monkeypatch):
 
 def WorkflowConfig_for(bundle_id: str, acceleration_mode: str):
     from imago.bundles import declared_bundle
-    from imago.jobs import JobParameters
+    from imago.job_requests import JobParameters
     from imago.workflow import WorkflowConfig
 
     bundle = declared_bundle(bundle_id)
@@ -648,7 +648,7 @@ def test_moss_descriptor_owns_workflows_and_negative_prompt():
 
 def test_named_refine_model_fills_its_published_refine_presets():
     from imago.backends.z_image_contract import DESCRIPTOR as Z_IMAGE_DESCRIPTOR
-    from imago.jobs import JobEnhancement
+    from imago.job_requests import JobEnhancement
     from imago.workflow import WorkflowConfig
 
     defaults = Z_IMAGE_DESCRIPTOR.refine_defaults
@@ -822,7 +822,7 @@ def test_adapters_a_model_plans_itself_are_builtin_when_it_takes_no_loras(backen
 
 def test_every_model_records_its_own_components():
     from imago.bundles import declared_bundles
-    from imago.jobs import JobParameters
+    from imago.job_requests import JobParameters
     from imago.metadata import build_generation_manifest
     from imago.workflow import WorkflowConfig
 

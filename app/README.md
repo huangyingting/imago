@@ -2919,6 +2919,8 @@ backend/imago/
   cli.py           `imago` command line entry point and the service's render lanes
   cli_options.py   command-line options, the TOML layer under them, and the WorkflowConfig they resolve to
   batch.py         prompt file/folder queue and persistent resume ledger
+  jobs.py          the durable submitted-job and idle-job queues
+  job_requests.py  submitted job requests: parameters, enhancement, references and output, validated
   http_api.py      loopback HTTP server: routing, error mapping, responses
   http_routes/     the API's route handlers, one module per resource
   image_catalog.py gallery image records, thumbnails, manifests and archives

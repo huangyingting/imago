@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .loaders import resolve_model, upscale_model_scale
-from .jobs import (
+from .job_requests import (
     InvalidJobRequest,
     JobEnhancement,
     JobParameters,

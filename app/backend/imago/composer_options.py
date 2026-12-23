@@ -17,7 +17,12 @@ from .image_description import MAX_UPLOAD_BYTES as MAX_IMAGE_DESCRIPTION_BYTES, 
 from .backends.base import BACKEND_TOGGLES
 from .defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS
 from .limits import DEFAULT_REFERENCE_RESOLUTION, ID_PATTERN, MAX_MODEL_ID_LENGTH, MAX_MULTILINE_PROMPT_BYTES, MAX_SEED, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS, MAX_THUMBNAIL_SIDE, THUMBNAIL_SIDES, NEGATIVE_GUIDANCE_CFG, REFERENCE_RESOLUTION_CHOICES
-from .jobs import MAX_JOB_LORA_STRENGTH, MAX_JOB_LORAS, MAX_JOB_SUBDIR_CHARS, JobEnhancement
+from .job_requests import (
+    MAX_JOB_LORA_STRENGTH,
+    MAX_JOB_LORAS,
+    MAX_JOB_SUBDIR_CHARS,
+    JobEnhancement,
+)
 from .evaluations import EVALUATION_SIDECAR
 from .model_layout import SEEDVR2_DIR
 from .loaders import LORA_COLLECTION_MANIFEST, LORA_COLLECTION_METADATA, MODEL_SUFFIXES, available_supported_lora_collections, available_generation_models, available_models, upscale_model_scale, upscale_model_scale_hint

@@ -21,7 +21,8 @@ from ..comparisons import (
 )
 from ..image_catalog import InvalidImageRequest
 from ..runtime_status import logger
-from ..jobs import InvalidJobRequest, JobNotFoundError, SubmittedJobSchemaError
+from ..jobs import JobNotFoundError
+from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
 
 
 class ComparisonRoutes:

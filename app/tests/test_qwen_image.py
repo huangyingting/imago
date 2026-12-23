@@ -18,7 +18,8 @@ from imago.backends.registry import descriptor_for
 from imago.bundles import declared_bundle
 from imago.image_ops import pil_to_tensor
 from imago.image_output import save_image_batch
-from imago.jobs import InvalidJobRequest, SubmittedJobQueue
+from imago.jobs import SubmittedJobQueue
+from imago.job_requests import InvalidJobRequest
 from imago.models.qwen_image21 import (
     PrefixKVCache,
     QwenImage21Transformer2DModel,

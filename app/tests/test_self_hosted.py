@@ -11,7 +11,7 @@ import torch
 from PIL import Image
 from model_fixtures import write_model_root
 
-from imago import backup, cli, http_api, image_catalog, jobs, loaders, recipes, runtime_status, validation, workflow
+from imago import backup, cli, http_api, image_catalog, job_requests, jobs, loaders, recipes, runtime_status, validation, workflow
 from imago.identity_references import IdentityReferenceStore
 
 
@@ -55,7 +55,7 @@ def test_draft_jobs_are_lossless_and_promotion_preserves_seed(tmp_path):
         assert promoted.config_snapshot["promote_image"] == str(path)
         assert promoted.config_snapshot["seed"] == 123
         assert promoted.config_snapshot["draft"] is False
-        with pytest.raises(jobs.InvalidJobRequest, match="original seed"):
+        with pytest.raises(job_requests.InvalidJobRequest, match="original seed"):
             queue.submit({"prompt":"same", "promote":draft.job_id, "params":{"seed":124}}, cfg)
 
 
@@ -339,7 +339,7 @@ def test_draft_promotion_strips_default_tiled_redraw_and_uses_default_format(tmp
         assert promoted.config_snapshot["run_tiled_redraw"] is False
         assert promoted.config_snapshot["run_color_match"] is False
         assert promoted.config_snapshot["extension"] == "webp"
-        with pytest.raises(jobs.InvalidJobRequest, match="tiled redraw"):
+        with pytest.raises(job_requests.InvalidJobRequest, match="tiled redraw"):
             queue.submit(
                 {
                     "prompt": "same",
