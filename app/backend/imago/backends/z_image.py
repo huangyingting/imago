@@ -349,17 +349,6 @@ class ZImageRuntime(ComponentRuntime):
             transformer=self.dit,
         )
 
-    def _img2img_pipeline(self):
-        from diffusers import ZImageImg2ImgPipeline
-
-        return ZImageImg2ImgPipeline(
-            scheduler=self.scheduler,
-            vae=self.vae,
-            text_encoder=self.text_encoder,
-            tokenizer=self.tokenizer,
-            transformer=self.dit,
-        )
-
     @torch.inference_mode()
     def encode_prompt(self, prompt: str) -> list[Tensor]:
         def encode() -> list[Tensor]:
@@ -382,9 +371,13 @@ class ZImageRuntime(ComponentRuntime):
         steps: int,
         seed: int,
         batch_size: int,
+        init_latent: Tensor | None = None,
+        denoise: float = 1.0,
     ) -> Tensor:
         """Turbo's Euler sampling, without guidance, of the whole batch in one
-        DiT call per step (the transformer takes a list of images)."""
+        DiT call per step (the transformer takes a list of images); from
+        ``init_latent`` it runs the partial denoise every backend's redraw
+        runs (:func:`imago.sampling.executed_sigmas`)."""
         dit = self.dit
         device = self.models.device
         scale = DESCRIPTOR.latent_downsample * 2
@@ -393,8 +386,12 @@ class ZImageRuntime(ComponentRuntime):
         noise = sampling.seeded_noise(
             (batch_size, dit.in_channels, 2 * (height // scale), 2 * (width // scale)), seed,
         ).to(device)
+        latent_image = (
+            init_latent.to(device=device, dtype=torch.float32) if init_latent is not None
+            else torch.zeros_like(noise)
+        )
         conditioning = [embeds for embeds in prompt_embeds for _ in range(batch_size)]
-        sigmas = turbo_sigmas(steps).to(device)
+        sigmas = sampling.executed_sigmas(turbo_sigmas, steps, denoise).to(device)
 
         def velocity(x: Tensor, sigma: Tensor) -> Tensor:
             timestep = (1000 - sigma * 1000) / 1000
@@ -405,7 +402,7 @@ class ZImageRuntime(ComponentRuntime):
             return -torch.stack([item.float() for item in output]).squeeze(2)
 
         return sampling.sample(
-            velocity, noise, torch.zeros_like(noise), sigmas, SAMPLER,
+            velocity, noise, latent_image, sigmas, SAMPLER,
             self._model_sampling, seed=seed, disable_pbar=True,
         )
 
@@ -426,36 +423,27 @@ class ZImageRuntime(ComponentRuntime):
             )
 
     @torch.inference_mode()
+    @torch.inference_mode()
+    def encode_latents(self, frame: Tensor) -> Tensor:
+        """BHWC ``[0, 1]`` pixels to the sampling latent space: the VAE
+        posterior mean, as every backend encodes a redraw's frame."""
+        vae = self.vae
+        pixels = frame[..., :3].detach().to(self.models.device, vae.dtype).movedim(-1, 1) * 2 - 1
+        latent = vae.encode(pixels).latent_dist.mode().float()
+        return (latent - vae.config.shift_factor) * vae.config.scaling_factor
+
     def refine_frame(
         self, frame: Tensor, conditioning: list[Tensor], negative: Any, seed: int, settings: RefineSettings,
     ) -> Tensor:
         """Partially denoise one BHWC ``[0, 1]`` frame (RefineRuntime); the
-        model takes no negative conditioning.
-
-        Redraws keep the reference image-to-image pipeline, unlike every
-        other sampling path: it draws the frame's VAE posterior sample and
-        then the noise from one seeded CPU generator, and it starts at step
-        ``int(n - n * strength)`` of an ``n``-step schedule, which can run one
-        step more than ``steps`` (the default 3 steps at 0.35 run 4 of 9).
-        :func:`imago.sampling.executed_sigmas` with seeded noise would change
-        every Turbo redraw."""
+        model takes no negative conditioning."""
         del negative
-        strength = max(0.0, min(1.0, float(settings.denoise)))
-        # The smallest schedule whose int(n * strength) covers ``steps``.
-        inference_steps = max(settings.steps, round(settings.steps / strength))
-        while int(inference_steps * strength) < settings.steps:
-            inference_steps += 1
-        out = self._img2img_pipeline()(
-            prompt_embeds=conditioning,
-            image=frame.detach().float().clamp(0.0, 1.0).movedim(-1, 1),
-            strength=strength,
-            num_inference_steps=inference_steps,
-            guidance_scale=0.0,
-            # Seeded on the CPU, like every backend's noise.
-            generator=torch.Generator(device="cpu").manual_seed(seed),
-            output_type="latent",
-        ).images
-        return self.decode_latents(out)
+        batch, height, width, _ = frame.shape
+        samples = self.sample_latent(
+            conditioning, width=width, height=height, steps=settings.steps, seed=seed,
+            batch_size=batch, init_latent=self.encode_latents(frame), denoise=settings.denoise,
+        )
+        return self.decode_latents(samples)
 
 @dataclass
 class ZImageRenderSession:
