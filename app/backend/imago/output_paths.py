@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import re
 
+from .limits import ID_PATTERN
+
 COMPARISON_OUTPUT_DIRECTORY = "comparisons"
 WORKFLOW_OUTPUT_DIRECTORY = "workflows"
 IDLE_OUTPUT_DIRECTORY = "idle"
-COMPARISON_RUN_ID_PATTERN = re.compile(r"[0-9a-f]{32}")
+COMPARISON_RUN_ID_PATTERN = re.compile(ID_PATTERN)
 
 
 def comparison_run_id_from_subdir(subdir: str) -> str | None:

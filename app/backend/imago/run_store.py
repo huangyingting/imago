@@ -15,8 +15,9 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from .jobs import SUBMITTED_JOB_QUEUE_DATABASE_NAME
+from .limits import ID_PATTERN
 
-RUN_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+RUN_ID_PATTERN = re.compile(ID_PATTERN)
 
 
 class RunStore:

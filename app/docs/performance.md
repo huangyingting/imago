@@ -104,7 +104,7 @@ baselines.
 
 ---
 
-## 3. Quantization & projection fusion (`int8.py`, `native_fp8.py`, `dit.py`)
+## 3. Quantization & projection fusion (`int8.py`, `native_fp8.py`, the DiTs in `models/`)
 
 ### 3.1 Quantize first, fuse second
 - In `optimize_for_inference(int8_turbo=True)` (Krea 2 `SingleStreamDiT`,
