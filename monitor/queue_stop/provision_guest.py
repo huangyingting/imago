@@ -38,7 +38,12 @@ def validate_key(value: str) -> str:
 
 
 def install(
-    key: str, proof: bytes, expected_host: str, *, trusted_uid: int = 0
+    key: str,
+    proof: bytes,
+    expected_host: str,
+    user: str,
+    *,
+    trusted_uid: int = 0,
 ) -> None:
     if os.geteuid() != trusted_uid:
         raise RuntimeError("Installer must run as root")
@@ -48,7 +53,9 @@ def install(
     if not proof or len(proof) > 20000:
         raise ValueError("Invalid proof program")
     host_key = validate_key(HOST_KEY.read_text(encoding="ascii"))
-    account = pwd.getpwnam("azureuser")
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user):
+        raise ValueError("Invalid SSH account name")
+    account = pwd.getpwnam(user)
     directory = Path(account.pw_dir) / ".ssh"
     if directory.is_symlink():
         raise RuntimeError("Refusing symlinked SSH directory")
@@ -177,4 +184,5 @@ if __name__ == "__main__":
         base64.b64decode(os.environ["IMAGO_QUEUE_PUBLIC_KEY"]).decode("ascii"),
         base64.b64decode(os.environ["IMAGO_QUEUE_PROOF"]),
         os.environ["IMAGO_QUEUE_EXPECTED_HOST"],
+        os.environ["IMAGO_QUEUE_SSH_USER"],
     )

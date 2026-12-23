@@ -41,10 +41,23 @@ FUNCTION_URL = "https://<function-app>.azurewebsites.net/api/v1/vms"
 FUNCTION_AUTH_SCOPE = os.environ.get("IMAGO_QUEUE_STOP_ENTRA_SCOPE")
 REASON = "Automatic shutdown after confirmed empty imago queue"
 MIN_EMPTY_SECONDS = 300
-SSH_KEY = Path(os.environ.get("IMAGO_QUEUE_STOP_SSH_KEY", "/home/azureuser/.ssh/imago-queue-stop"))
-SSH_KNOWN_HOSTS = Path(os.environ.get(
-    "IMAGO_QUEUE_STOP_KNOWN_HOSTS", "/home/azureuser/.ssh/imago-queue-stop-known-hosts"
-))
+# Local operator account that owns the Azure CLI sign-in and the probe SSH key.
+OPERATOR = os.environ.get("IMAGO_QUEUE_STOP_ACCOUNT", "")
+# Guests are reached as <ssh-user>@<vm-name lowercased>.<ssh-domain>:<ssh-port>.
+SSH_USER = os.environ.get("IMAGO_QUEUE_STOP_SSH_USER", "") or OPERATOR
+SSH_DOMAIN = os.environ.get("IMAGO_QUEUE_STOP_SSH_DOMAIN", "")
+SSH_PORT = os.environ.get("IMAGO_QUEUE_STOP_SSH_PORT", "22")
+# Default to <operator home>/.ssh/imago-queue-stop{,-known-hosts}.
+SSH_KEY = (
+    Path(os.environ["IMAGO_QUEUE_STOP_SSH_KEY"])
+    if os.environ.get("IMAGO_QUEUE_STOP_SSH_KEY")
+    else None
+)
+SSH_KNOWN_HOSTS = (
+    Path(os.environ["IMAGO_QUEUE_STOP_KNOWN_HOSTS"])
+    if os.environ.get("IMAGO_QUEUE_STOP_KNOWN_HOSTS")
+    else None
+)
 
 # A status response can lag behind files just copied to the source directory.
 # For a prospective shutdown, require the live source index and all current
@@ -83,10 +96,34 @@ if s2.get('instance_id')!=s.get('instance_id') or not valid(s2,j2):raise ValueEr
 print(json.dumps({'empty':True,'instance_id':s2['instance_id']}))"""
 
 
-def run(command: list[str], *, timeout: int = 60, as_azureuser: bool = False) -> str:
+def operator_account() -> pwd.struct_passwd:
+    if not OPERATOR:
+        raise RuntimeError("IMAGO_QUEUE_STOP_ACCOUNT is not set")
+    return pwd.getpwnam(OPERATOR)
+
+
+def ssh_files() -> tuple[Path, Path]:
+    if SSH_KEY is not None and SSH_KNOWN_HOSTS is not None:
+        return SSH_KEY, SSH_KNOWN_HOSTS
+    home = Path(operator_account().pw_dir) / ".ssh"
+    return (
+        SSH_KEY or home / "imago-queue-stop",
+        SSH_KNOWN_HOSTS or home / "imago-queue-stop-known-hosts",
+    )
+
+
+def ssh_destination(name: str) -> str:
+    if not SSH_USER or not SSH_DOMAIN:
+        raise RuntimeError(
+            "IMAGO_QUEUE_STOP_SSH_DOMAIN and an SSH user or account are required"
+        )
+    return f"{SSH_USER}@{name.lower()}.{SSH_DOMAIN}"
+
+
+def run(command: list[str], *, timeout: int = 60, as_operator: bool = False) -> str:
     options: dict[str, Any] = {}
-    if as_azureuser:
-        account = pwd.getpwnam("azureuser")
+    if as_operator:
+        account = operator_account()
         env = os.environ.copy()
         env.update(HOME=account.pw_dir, USER=account.pw_name, LOGNAME=account.pw_name)
         env.pop("AZURE_CONFIG_DIR", None)
@@ -108,12 +145,18 @@ def run(command: list[str], *, timeout: int = 60, as_azureuser: bool = False) ->
 
 def probe(name: str) -> dict[str, Any] | None:
     validate_name(name)
+    try:
+        key_file, known_hosts = ssh_files()
+        destination = ssh_destination(name)
+    except (KeyError, RuntimeError) as exc:
+        LOG.warning("[%s] queue check unavailable: %s", name, exc)
+        return None
     command = [
         "ssh",
         "-i",
-        str(SSH_KEY),
+        str(key_file),
         "-p",
-        "2222",
+        str(SSH_PORT),
         "-o",
         "BatchMode=yes",
         "-o",
@@ -123,14 +166,14 @@ def probe(name: str) -> dict[str, Any] | None:
         "-o",
         "StrictHostKeyChecking=yes",
         "-o",
-        f"UserKnownHostsFile={SSH_KNOWN_HOSTS}",
+        f"UserKnownHostsFile={known_hosts}",
         "-o",
         "ConnectTimeout=12",
-        f"azureuser@{name.lower()}.example.com",
+        destination,
         "/usr/bin/python3 /usr/local/libexec/imago-queue-stop-proof-v1",
     ]
     try:
-        value = json.loads(run(command, timeout=40, as_azureuser=True))
+        value = json.loads(run(command, timeout=40, as_operator=True))
         if not isinstance(value, dict) or type(value.get("empty")) is not bool:
             raise ValueError("invalid probe result")
         if not isinstance(value.get("instance_id"), str) or not value["instance_id"]:
@@ -147,7 +190,7 @@ def function_request(
     data = None if body is None else json.dumps(body).encode()
     if FUNCTION_AUTH_SCOPE:
         token = run(["az", "account", "get-access-token", "--scope", FUNCTION_AUTH_SCOPE,
-                     "--query", "accessToken", "-o", "tsv"], timeout=30, as_azureuser=True)
+                     "--query", "accessToken", "-o", "tsv"], timeout=30, as_operator=True)
         if not token:
             raise RuntimeError("Function Entra token is empty")
         headers = {"Authorization": "Bearer " + token}
@@ -336,7 +379,7 @@ def power_state(record: dict[str, Any]) -> str | None:
         "tsv",
     ]
     try:
-        value = run(cmd, timeout=45, as_azureuser=True)
+        value = run(cmd, timeout=45, as_operator=True)
         return value if value.startswith("PowerState/") else None
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         LOG.warning("[%s] Azure power check unavailable: %s", record["name"], exc)
@@ -356,7 +399,7 @@ def deallocate(record: dict[str, Any]) -> None:
         record["vm_name"],
         "--no-wait",
     ]
-    run(cmd, timeout=60, as_azureuser=True)
+    run(cmd, timeout=60, as_operator=True)
 
 
 def save(state: dict[str, Any]) -> None:
@@ -630,6 +673,8 @@ def main() -> int:
     key = args.credential.read_text(encoding="utf-8").strip() if args.credential else ""
     if not key and not FUNCTION_AUTH_SCOPE:
         raise ValueError("Function credential or Entra scope is required")
+    operator_account()
+    ssh_destination("probe")
     try:
         with shared_lock(blocking=False):
             cycle(key)

@@ -9,3 +9,4 @@ deploy.local.ps1
 local.settings.json
 state.json
 *.env
+function.config.production.json

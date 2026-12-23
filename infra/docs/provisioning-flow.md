@@ -14,7 +14,7 @@ flowchart TD
     Exists -->|Yes| UpdateFlags[Omit create-only properties]
     CreateFlags --> ARM[Deploy Bicep]
     UpdateFlags --> ARM
-    ARM --> Outputs[Read public IP and SSH port <ssh-port>]
+    ARM --> Outputs[Read public IP and SSH port]
     Outputs --> Stage[Stage ephemeral key, certificate, token, and inventory]
     Stage --> Play[Run ansible/worker.yml]
     Play --> Verify[Verify services and listeners]
@@ -31,7 +31,7 @@ not run a partial guest play without RAID.
 - subscription GUID, resource group, region, VM name, and VM size;
 - Spot or Regular priority;
 - disk size and allowed storage SKU;
-- the fixed `azureuser` account contract;
+- an administrator account name and an SSH port of 1024 or higher;
 - OpenSSH or RFC4716 Ed25519/RSA public key;
 - an IPv4 CIDR for SSH exposure;
 - matching private key when guest configuration is enabled;
@@ -62,7 +62,7 @@ in a `finally` block.
 The Bicep deployment creates or reconciles network, public IP, four disks, NIC,
 and VM. It outputs the public IP, admin username, VM identity principal ID,
 priority, disk settings, LUN list, and SSH port. The wrapper refuses an output
-port other than <ssh-port>.
+port other than the requested `SshPort`.
 
 ## First boot
 
@@ -71,7 +71,7 @@ Cloud-init changes SSH before Ansible connects. Ansible then:
 1. waits up to ten minutes for connection;
 2. gathers facts;
 3. waits for cloud-init to report completion;
-4. requires Linux, Debian-family packaging, and `azureuser`; and
+4. requires Linux and Debian-family packaging; and
 5. records the administrator home and primary group.
 
 ## Temporary controller boundary
@@ -150,7 +150,7 @@ UUID/type.
 ### 4. Developer tools
 
 Requires x86-64, installs exact Go from a size- and SHA-256-verified archive,
-exposes `go` and `gofmt` system-wide, installs NVM for `azureuser`, resolves the
+exposes `go` and `gofmt` system-wide, installs NVM for the administrator, resolves the
 current Node.js 24 release, and installs GitHub Copilot CLI if absent.
 
 No GitHub authentication token is installed. Operators authenticate `gh` and
@@ -194,7 +194,7 @@ conflicts.
 ### 9. Models
 
 Skipped only when `model_downloads_enabled` is false. The task validates the
-VM02-derived manifest schema, rejects duplicate destinations, and checks paths,
+reference-worker manifest schema, rejects duplicate destinations, and checks paths,
 sizes, hashes, authentication values, and the protected controller token file.
 Each asset is revalidated, resumed through `.part`, checked, and atomically
 published. Versioned LoRA collection sidecars are copied only after every
@@ -213,8 +213,9 @@ active state.
 
 ### 11. Imago handoff
 
-Requires `azureuser` and `/data`, updates the persistent monorepo checkout without
-force reset, verifies `HEAD == origin/HEAD`, invokes the application installer,
+Requires `/data`, updates the persistent monorepo checkout without
+force reset, verifies `HEAD == origin/HEAD`, invokes the application installer
+with `IMAGO_SERVICE_USER` set to the administrator account,
 and requires `imago.service` to be enabled and active.
 
 This is the final imported task by contract.
@@ -259,7 +260,7 @@ converged worker after reviewing task prerequisites.
 A successful full run means:
 
 - Azure resources exist with expected network and disk policy;
-- SSH is reachable on <ssh-port> and not 22;
+- SSH is reachable on the configured port and not 22;
 - NVIDIA driver/toolkit is active;
 - `/data` is the verified four-member RAID 0 mount;
 - requested tools and shell configuration are installed;

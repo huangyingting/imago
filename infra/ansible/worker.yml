@@ -89,10 +89,8 @@
         that:
           - ansible_facts.system == "Linux"
           - ansible_facts.os_family == "Debian"
-          - ansible_user == "azureuser"
         fail_msg: >-
-          Worker provisioning currently supports Debian-family Linux guests
-          using the azureuser account required by the imago installer.
+          Worker provisioning currently supports Debian-family Linux guests.
       tags:
         - always
 

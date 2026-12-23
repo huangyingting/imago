@@ -66,7 +66,7 @@ Before a live deployment, review changes to:
 ## Generic deployment
 
 Use `infra/deploy.ps1` with explicit subscription, resource group, location,
-VM name/size, SSH key, and source CIDR. Supply the Civitai token as a
+VM name/size, administrator account, SSH port, SSH key, and source CIDR. Supply the Civitai token as a
 `SecureString` for a complete production worker.
 
 Important switches:
@@ -86,45 +86,29 @@ Important switches:
 `SkipRaidConfiguration` remains an alias for `SkipGuestConfiguration`; do not
 interpret it as “configure everything except storage.”
 
-## VM01 deployment profile
+## Deployment profiles
 
-`infra/deploy-vm01.ps1` supplies fixed VM01 values and delegates to the generic
-wrapper. It prompts securely for Civitai token unless guest or model setup is
-skipped.
+Per-worker values live in git-ignored PowerShell data files under
+`infra/azure/hosts/<vm-name>.psd1`, copied from the committed placeholder
+`infra/azure/host.example.psd1`, and are splatted into the generic wrapper:
 
-Before use, review every fixed value, especially:
+```powershell
+$p = Import-PowerShellDataFile infra\azure\hosts\<vm-name>.psd1
+.\infra\azure\deploy.ps1 @p -SshSourceAddressPrefix '<trusted-ipv4>/32'
+```
 
-- target subscription and region;
-- H100 Spot capacity/quota;
-- `C:\path\to\worker-key.pub` and `.pem` ownership;
-- the required trusted SSH source CIDR; and
-- cost/security exception tags.
+`deploy.ps1` prompts securely for the Civitai and Hugging Face tokens unless
+guest or model setup is skipped. Before each use, review every fixed value,
+especially:
 
-Narrow SSH to a trusted CIDR whenever practical. Treat the profile as a named
-exception, not a template for new workers.
+- the target subscription, tenant, and region;
+- Spot quota and live capacity for the VM size (ARM validation does not
+  reserve capacity, so a validated deployment may still fail at allocation);
+- ownership of the configured key files;
+- the trusted SSH source CIDR, and any pinned `0.0.0.0/0` exception; and
+- cost or security exception tags.
 
-## VM02 deployment profile
-
-`infra/deploy-vm02.ps1` supplies fixed VM02 values for a regional, non-zonal
-`Standard_NC40ads_H100_v5` Spot worker in Malaysia West and delegates to the
-generic wrapper. It prompts securely for a Civitai token unless guest or model
-setup is skipped.
-
-Before use, review current H100 Spot quota and capacity, ownership of
-`C:\path\to\worker-key.pub` and `.pem`, and the Internet-wide SSH exception
-(`0.0.0.0/0`). No availability zone or set is selected. ARM validation does not
-reserve capacity, so a validated deployment may still fail at allocation time.
-
-## VM06 deployment profile
-
-`infra/deploy-vm06.ps1` uses the same regional, non-zonal Malaysia West H100
-Spot worker contract as VM02, but targets subscription
-`***REMOVED-SUBSCRIPTION***` and names both the resource group and VM
-`VM06`. It delegates deployment and guest provisioning to `infra/deploy.ps1`.
-
-Before use, confirm the CLI is authenticated to the intended tenant, verify
-H100 Spot quota and live capacity, confirm ownership of `C:\path\to\worker-key.pub` and
-`.pem`, and review the explicit `0.0.0.0/0` SSH exception.
+Narrow SSH to a trusted CIDR whenever practical.
 
 ## Post-deployment verification
 
@@ -139,7 +123,7 @@ Confirm:
 - system-assigned identity exists with only intended roles;
 - four data disks at LUNs 0-3 with expected SKU/size and detach policy;
 - OS disk delete policy;
-- subnet and NIC NSGs both allow only intended <ssh-port>/80/443 rules;
+- subnet and NIC NSGs both allow only the intended SSH-port/80/443 rules;
 - no inbound 22 or 8080 rule;
 - public IP and SSH source CIDR are correct; and
 - no VM extensions were created.
@@ -152,7 +136,7 @@ nvidia-smi
 cloud-init status --long
 ```
 
-SSH should listen on <ssh-port> and not 22. `nvidia-smi` must report the expected
+SSH should listen on the configured port and not 22. `nvidia-smi` must report the expected
 GPU and active driver.
 
 ### RAID and mount
@@ -267,7 +251,7 @@ verify on a disposable worker, and recalculate storage requirements.
 | Failure | Interpretation | Safe response |
 | --- | --- | --- |
 | Azure SKU/Spot allocation unavailable | Capacity, not guest failure | Retry later, select available SKU/region, or use Regular priority |
-| SSH timeout after deployment | Cloud-init, NSG/CIDR, key, or VM boot issue | Check boot diagnostics, effective NSGs, source IP, and port <ssh-port> |
+| SSH timeout after deployment | Cloud-init, NSG/CIDR, key, or VM boot issue | Check boot diagnostics, effective NSGs, source IP, and the configured SSH port |
 | CUDA installed with reboot disabled | Intentional pause | Restart VM externally and rerun full playbook |
 | `nvidia-smi` fails after reboot | Driver/GPU/kernel issue | Inspect kernel modules and package logs; do not continue to app tasks |
 | RAID refuses a member | Existing/mixed/unknown data detected | Inspect disks; never add force/wipe flags to bypass the guard |
@@ -321,7 +305,7 @@ sudo journalctl -u imago.service --since today
 sudo journalctl -u caddy.service --since today
 ```
 
-For ComfyUI, run imports as `azureuser` inside `.venv`. For Imago, use its
+For ComfyUI, run imports as the administrator account inside `.venv`. For Imago, use its
 application-owned installer/preflight and engineering docs. For monitor-driven
 recovery lockout, use the monitor operations runbook rather than modifying the
 guest unit to hide failure.

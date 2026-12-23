@@ -20,21 +20,9 @@ jobs:
   install:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { vm: VM08, subscription: ***REMOVED-SUBSCRIPTION*** }
-          - { vm: VM09, subscription: ***REMOVED-SUBSCRIPTION*** }
-          - { vm: VM07, subscription: ***REMOVED-SUBSCRIPTION*** }
-          - { vm: VM04, subscription: ***REMOVED-SUBSCRIPTION*** }
-          - { vm: VM10, subscription: ***REMOVED-SUBSCRIPTION*** }
-          - { vm: VM11, subscription: ***REMOVED-SUBSCRIPTION*** }
+    timeout-minutes: 60
     env:
       PROBE_PUBLIC_KEY: ${{ inputs.public_key }}
-      TARGET_VM: ${{ matrix.vm }}
-      TARGET_SUBSCRIPTION: ${{ matrix.subscription }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,23 +34,63 @@ jobs:
           cache-dependency-path: monitor/requirements.txt
       - name: Install dependencies
         run: python -m pip install -r monitor/requirements.txt
-      - name: Prepare the fixed read-only guest installer
+      - name: Read and mask the probe targets
+        # IMAGO_QUEUE_PROBE_TARGETS is a JSON list of
+        # {"vm": ..., "subscription": ..., "resource_group": ... (default vm)}.
         shell: bash
+        env:
+          PROBE_TARGETS: ${{ secrets.IMAGO_QUEUE_PROBE_TARGETS }}
+          PROBE_USER: ${{ secrets.IMAGO_QUEUE_PROBE_USER }}
         run: |
           set -euo pipefail
-          python monitor/infra/build_queue_probe_install.py --public-key "$PROBE_PUBLIC_KEY" --vm "$TARGET_VM" --output "$RUNNER_TEMP/imago-probe-install.sh"
+          if [ -z "$PROBE_TARGETS" ] || [ -z "$PROBE_USER" ]; then
+            echo "::error::Set the IMAGO_QUEUE_PROBE_TARGETS and IMAGO_QUEUE_PROBE_USER secrets."
+            exit 1
+          fi
+          echo "::add-mask::$PROBE_USER"
+          umask 077
+          printf '%s\n' "$PROBE_USER" > "$RUNNER_TEMP/probe-user"
+          python - "$RUNNER_TEMP/probe-targets.tsv" <<'PY'
+          import json, os, sys
+          targets = json.loads(os.environ["PROBE_TARGETS"])
+          with open(sys.argv[1], "w", encoding="utf-8") as out:
+              for target in targets:
+                  row = (
+                      target["vm"],
+                      target["subscription"],
+                      target.get("resource_group") or target["vm"],
+                  )
+                  for value in row:
+                      print(f"::add-mask::{value}")
+                  out.write("\t".join(row) + "\n")
+          PY
       - name: Sign in with workload identity
         uses: azure/login@v3
         with:
-          client-id: ***REMOVED-CLIENT-ID***
-          tenant-id: ***REMOVED-TENANT***
-          subscription-id: ${{ env.TARGET_SUBSCRIPTION }}
-      - name: Install restricted probe and return the public host key
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Install restricted probes and return the public host keys
         shell: bash
         run: |
-          set -euo pipefail
-          az vm run-command invoke --subscription "$TARGET_SUBSCRIPTION" --resource-group "$TARGET_VM" --name "$TARGET_VM" --command-id RunShellScript --scripts @"$RUNNER_TEMP/imago-probe-install.sh" -o json > "$RUNNER_TEMP/result.json"
-          python monitor/infra/read_queue_probe_result.py --vm "$TARGET_VM" --input "$RUNNER_TEMP/result.json"
+          set -uo pipefail
+          user="$(cat "$RUNNER_TEMP/probe-user")"
+          failed=0
+          index=0
+          while IFS=$'\t' read -r vm subscription group <&3; do
+            index=$((index + 1))
+            echo "::group::Target $index"
+            if python monitor/infra/build_queue_probe_install.py --public-key "$PROBE_PUBLIC_KEY" --vm "$vm" --user "$user" --output "$RUNNER_TEMP/imago-probe-install.sh" \
+              && az vm run-command invoke --subscription "$subscription" --resource-group "$group" --name "$vm" --command-id RunShellScript --scripts @"$RUNNER_TEMP/imago-probe-install.sh" -o json > "$RUNNER_TEMP/result.json" \
+              && python monitor/infra/read_queue_probe_result.py --vm "$vm" --input "$RUNNER_TEMP/result.json"; then
+              echo "Target $index installed."
+            else
+              echo "::error::Target $index failed."
+              failed=1
+            fi
+            echo "::endgroup::"
+          done 3< "$RUNNER_TEMP/probe-targets.tsv"
+          exit "$failed"
       - name: Sign out
         if: always()
         run: az logout || true

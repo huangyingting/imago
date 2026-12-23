@@ -115,7 +115,7 @@ Pinned components use a different policy:
 
 The generic infrastructure opens only:
 
-- SSH TCP <ssh-port> from an operator-supplied IPv4 CIDR;
+- SSH on the configured TCP port from an operator-supplied IPv4 CIDR;
 - HTTP TCP 80 from the Internet; and
 - HTTPS TCP 443 from the Internet.
 
@@ -160,7 +160,7 @@ as a bit-for-bit image rebuild.
 ### Why Bicep does not install the guest
 
 Azure custom data is create-only and first-boot focused. Bicep uses it only to
-move SSH from port 22 to <ssh-port> and verify the listener. Normal package and
+move SSH from port 22 to the configured port and verify the listener. Normal package and
 application configuration belongs in Ansible where it can be rerun, tested,
 and ordered against storage and reboots.
 
@@ -213,7 +213,7 @@ recovery behavior.
 12. Imago's application-owned installer is the final imported task.
 13. A newly installed NVIDIA driver is verified only after reboot; a deferred
     reboot ends the play before storage/application work continues.
-14. SSH port 22 is disabled and port <ssh-port> is verified during first boot.
+14. SSH port 22 is disabled and the configured port is verified during first boot.
 15. Data disks detach rather than delete when the VM is removed.
 
 ## Non-goals
@@ -228,8 +228,7 @@ Worker provisioning does not:
   Python dependency to immutable revisions;
 - preserve arbitrary local Git changes while also guaranteeing an update;
 - expose ComfyUI directly to the Internet;
-- support Windows, non-Debian guests, non-`azureuser` application installation,
-  or non-x86-64 pinned toolchains; or
+- support Windows, non-Debian guests, or non-x86-64 pinned toolchains; or
 - perform an automatic destructive rollback of disks or data.
 
 ## Change policy

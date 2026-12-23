@@ -11,5 +11,6 @@ __pycache__/
 infra/ansible/inventory.yml
 infra/ansible/known_hosts
 infra/azure/parameters.local.json
+infra/azure/hosts/
 infra/**/*.retry
 infra/**/*.part

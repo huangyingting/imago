@@ -84,6 +84,9 @@ var storagePrivateLinkServices = [
 
 // Identity-backed host storage needs data-plane access to its Blob, Queue,
 // and Table services. Blob Owner also covers deployment and monitor state.
+// These are the public Azure built-in role definition IDs (Storage Blob Data
+// Owner, Storage Queue Data Contributor, Storage Table Data Contributor, and
+// Communication and Email Service Owner); they are the same in every tenant.
 var storageBlobDataOwnerRoleId = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
 var storageQueueDataContributorRoleId = '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
 var storageTableDataContributorRoleId = '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3'
