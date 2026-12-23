@@ -705,6 +705,64 @@ def test_z_image_decodes_pipeline_latents_per_image_without_vae_retiling():
     assert vae.use_tiling is True
 
 
+def test_z_image_redraw_runs_the_shared_partial_denoise():
+    """A Z-Image redraw samples like every backend's: from the frame's encoded
+    latent over exactly ``steps`` of the shared stretched schedule."""
+    from types import SimpleNamespace
+
+    import torch
+
+    from imago import sampling
+    from imago.backends.base import RefineSettings
+    from imago.backends.z_image import ZImageModels, ZImageRuntime, turbo_sigmas
+
+    class VAE:
+        config = SimpleNamespace(scaling_factor=1.0, shift_factor=0.0)
+        dtype = torch.float32
+
+        def encode(self, pixels):
+            latent = pixels[:, :1].repeat(1, 16, 1, 1)[..., ::8, ::8]
+            return SimpleNamespace(latent_dist=SimpleNamespace(mode=lambda: latent))
+
+        def decode(self, latent, return_dict):
+            return (latent[:, :3].repeat_interleave(8, dim=-2).repeat_interleave(8, dim=-1).clamp(-1, 1),)
+
+        def disable_tiling(self):
+            pass
+
+        def enable_tiling(self):
+            pass
+
+    class DiT:
+        in_channels = 16
+        dtype = torch.float32
+
+        def __init__(self):
+            self.timesteps = []
+
+        def __call__(self, images, timestep, conditioning, return_dict):
+            self.timesteps.append(float(timestep.reshape(-1)[0]))
+            return ([torch.zeros_like(image) for image in images],)
+
+    runtime = ZImageRuntime(ZImageModels(
+        dit=Path("dit"), text_encoder=Path("te"), tokenizer=Path("tok"), vae=Path("vae"),
+        device="cpu", dtype=torch.float32,
+    ))
+    runtime.install("vae", VAE())
+    runtime.install("dit", dit := DiT())
+    frame = torch.full((1, 32, 48, 3), 0.25)
+    settings = RefineSettings(steps=3, denoise=0.35, cfg=1.0, sampler="euler", scheduler="simple")
+
+    out = runtime.refine_frame(frame, [torch.zeros(1, 4)], None, 7, settings)
+
+    assert out.shape == (1, 32, 48, 3)
+    expected = sampling.executed_sigmas(turbo_sigmas, 3, 0.35)
+    assert len(dit.timesteps) == 3
+    torch.testing.assert_close(
+        torch.tensor(dit.timesteps), 1 - expected[:-1].to(torch.float32), atol=1e-6, rtol=0,
+    )
+
+
 @pytest.mark.parametrize("backend_id", sorted(registered_backends()))
 def test_adapters_a_model_plans_itself_are_builtin_when_it_takes_no_loras(backend_id: str):
     """Preflight validates planned adapters outside the built-in roles as user
