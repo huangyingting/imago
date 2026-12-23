@@ -33,7 +33,7 @@ Confirm before deployment:
 ### Storage sizing
 
 The default four 128 GiB disks provide about 512 GiB raw RAID 0 capacity. The
-pinned model manifest requires about 123.6 GiB before applications,
+pinned model manifest requires about 207.8 GiB before applications,
 virtual environments, caches, partial downloads, and generated output.
 
 Four 16 GiB smoke-test disks cannot hold the production model bundle. Pair that

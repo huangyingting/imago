@@ -112,11 +112,9 @@ Every asset requires:
 `source`, Civitai model-version ID, and Civitai file ID are descriptive and
 review aids; integrity enforcement depends on URL, size, and SHA-256.
 
-The pinned inventory contains 18 model assets and 145 LoRAs. Together they
-require 137,927,671,376 bytes (about 128.5 GiB), excluding `.part` files, Git
-checkouts, virtual environments, caches, and application output. This includes
-all non-placeholder model and LoRA binaries observed on VM02 plus KreaKult V2
-and V0id, which are published into the styles collection.
+The pinned inventory contains 46 model assets and 184 LoRAs. Together they
+require 223,171,340,107 bytes (about 207.8 GiB), excluding `.part` files, Git
+checkouts, virtual environments, caches, and application output.
 
 LoRA catalog files are small, versioned deployment assets. Their source and
 destination must remain relative, traversal-free paths under `lora-catalog/`
