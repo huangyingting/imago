@@ -80,19 +80,23 @@ def test_recognizes_supported_full_matrix_lokr(tmp_path):
 
 
 @pytest.mark.parametrize("declaration", [
-    {"compatibility": {"families": ["z_image"]}},
+    {"compatibility": {"base_models": ["z_image"]}},
     {"compatibility": {"base_models": []}},
-    {"compatibility": {"backends": "krea2"}},
-    {"format": "dora"},
-    {"format": []},
-    {"targets": ["text_encoder"]},
-    {"targets": ["dit", "text_encoder"]},
-    {"format": "lokr", "compatibility": {"format": "dora"}},
-    {"targets": ["dit"], "compatibility": {"targets": ["text_encoder"]}},
+    {"compatibility": {"base_models": "krea2"}},
+    {"compatibility": {"format": "dora"}},
+    {"compatibility": {"format": []}},
+    {"compatibility": {"targets": ["text_encoder"]}},
+    {"compatibility": {"targets": ["dit", "text_encoder"]}},
 ])
 def test_explicit_incompatible_or_malformed_metadata_is_rejected(declaration):
     with pytest.raises(ValueError, match="Krea 2|krea2"):
         asset_checks.validate_lora_metadata(declaration, required_family="krea2")
+
+
+@pytest.mark.parametrize("field", ["families", "backends"])
+def test_compatibility_declares_families_only_as_base_models(field):
+    with pytest.raises(ValueError, match=f"unknown LoRA compatibility field: {field}"):
+        asset_checks.lora_declared_families({"compatibility": {field: ["krea2"]}})
 
 
 @pytest.mark.parametrize("shapes", [
@@ -120,9 +124,9 @@ def _mixed_collection(root):
     items = []
     for name, metadata in (
         ("compatible", {}),
-        ("foreign", {"families": ["qwen_image"]}),
-        ("wrong-backend", {"backends": ["z_image"]}),
-        ("unknown", {"families": ["krea2"]}),
+        ("foreign", {"base_models": ["qwen_image"]}),
+        ("wrong-backend", {"base_models": ["z_image"]}),
+        ("unknown", {"base_models": ["krea2"]}),
     ):
         filename = name + "__v1.0.0.safetensors"
         write_krea2_lora(directory / filename)
@@ -158,10 +162,10 @@ def test_catalog_filters_models_and_loras_and_compare_uses_the_same_rules(tmp_pa
         "selection": "multiple", "description": "Clean", "items": [
             {"id": "good", "label": "good", "path": "good__v1.0.0.safetensors", "version": "1.0.0",
              "description": "good", "default_strength": 1, "min_strength": 0, "max_strength": 2, "step": 0.05,
-             "compatibility": {"families": ["krea2"]}},
+             "compatibility": {"base_models": ["krea2"]}},
             {"id": "bad", "label": "bad", "path": "bad__v1.0.0.safetensors", "version": "1.0.0",
              "description": "bad", "default_strength": 1, "min_strength": 0, "max_strength": 2, "step": 0.05,
-             "compatibility": {"families": ["krea2"]}},
+             "compatibility": {"base_models": ["krea2"]}},
         ],
     }))
     collections = loaders.available_supported_lora_collections(str(root))
