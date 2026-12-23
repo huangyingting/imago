@@ -32,7 +32,7 @@ from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 from .fields import text_field, utc_now
 
 if TYPE_CHECKING:
-    from .workflow import WorkflowConfig
+    from .workflow_config import WorkflowConfig
 
 COMPARISON_STORE_VERSION = 3
 COMPARISON_REVIEW_VERSION = 1

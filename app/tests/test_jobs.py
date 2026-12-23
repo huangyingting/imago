@@ -34,11 +34,8 @@ from imago.job_requests import (
     JobReferences,
 )
 from imago.bundles import default_bundle
-from imago.workflow import (
-    LoraTriggerBucket,
-    PipelineOutOfMemoryError,
-    WorkflowConfig,
-)
+from imago.workflow import PipelineOutOfMemoryError
+from imago.workflow_config import LoraTriggerBucket, WorkflowConfig
 
 
 def test_submitted_job_queue_claims_fifo_and_records_results(tmp_path):

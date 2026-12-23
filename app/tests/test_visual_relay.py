@@ -11,7 +11,7 @@ import torch
 from imago import depth_estimation, metadata, visual_relay, workflow
 from imago.backends import krea2_relay
 from imago.backends.krea2_contract import bundled_asset
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 from imago.planning import resolve_execution_plan
 
 

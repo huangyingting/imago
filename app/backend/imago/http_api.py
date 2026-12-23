@@ -69,7 +69,7 @@ from .recipes import (
 )
 
 if TYPE_CHECKING:
-    from .workflow import WorkflowConfig
+    from .workflow_config import WorkflowConfig
 
 from .image_catalog import (
     ArchiveTooLargeError,

@@ -19,7 +19,7 @@ from imago.backends.krea2_contract import bundled_asset
 from imago.profiles import CONFIG_SCHEMA
 from imago.cli import _configure_logging
 from imago.loaders import LoraCatalogEntry
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 
 
 def _minimal_model_root(tmp_path):

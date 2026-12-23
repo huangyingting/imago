@@ -19,7 +19,7 @@ from imago.job_requests import (
     reference_mode_prompt,
 )
 from imago.validation import validate_settings
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 from imago.workflows import available_studio_workflows
 from model_fixtures import TEST_RENDER_COMPILER
 

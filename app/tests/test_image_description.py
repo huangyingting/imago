@@ -6,7 +6,7 @@ import time
 import pytest
 from PIL import Image
 
-from imago import image_description, workflow
+from imago import image_description, workflow, workflow_config
 
 
 def _png(size: tuple[int, int] = (24, 16)) -> bytes:
@@ -28,7 +28,7 @@ def test_describe_image_uses_qwen_as_a_prompt_writer(monkeypatch):
         "_conditioning_pipeline",
         lambda _cfg, _plan=None: Pipeline(),
     )
-    cfg = workflow.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(
         text_encoder_model_name="qwen3vl_4b_bf16.safetensors"
     )
 
@@ -68,7 +68,7 @@ def test_describe_image_rejects_invalid_uploads(
         image_description.InvalidImageDescription,
         match=message,
     ):
-        workflow.describe_image(workflow.WorkflowConfig(), data, content_type)
+        workflow.describe_image(workflow_config.WorkflowConfig(), data, content_type)
 
 
 def test_describe_image_rejects_excessive_pixel_count(monkeypatch):
@@ -79,7 +79,7 @@ def test_describe_image_rejects_excessive_pixel_count(monkeypatch):
         match="at most 100 pixels",
     ):
         workflow.describe_image(
-            workflow.WorkflowConfig(),
+            workflow_config.WorkflowConfig(),
             _png((11, 10)),
             "image/png",
         )
@@ -107,7 +107,7 @@ def test_qwen_descriptions_are_serialized(monkeypatch):
         "_conditioning_pipeline",
         lambda _cfg: pipeline,
     )
-    cfg = workflow.WorkflowConfig()
+    cfg = workflow_config.WorkflowConfig()
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         results = list(

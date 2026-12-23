@@ -41,7 +41,7 @@ from .seedvr2.color_fix import COLOR_CORRECTIONS
 if TYPE_CHECKING:
     from .backends.base import BackendDescriptor
     from .planning import ExecutionPlan
-    from .workflow import WorkflowConfig
+    from .workflow_config import WorkflowConfig
 
 
 # Request bounds this module enforces. composer_options.composer_limits() publishes

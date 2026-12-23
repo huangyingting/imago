@@ -17,7 +17,7 @@ from ..moss_image_contract import (
 from ..render_planning import CompiledRender, single_pass
 
 if TYPE_CHECKING:
-    from ...workflow import WorkflowConfig
+    from ...workflow_config import WorkflowConfig
 
 
 def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:

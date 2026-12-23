@@ -268,7 +268,7 @@ def test_seedvr2_3b_config_instantiates_on_meta():
 
 
 def test_workflow_device_and_dtype_override_seedvr2_defaults():
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     cfg = WorkflowConfig(
         model_root="/models",

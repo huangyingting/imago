@@ -14,7 +14,7 @@ from ..validation import _required_model
 from .krea2_contract import bundled_asset
 
 if TYPE_CHECKING:
-    from ..workflow import WorkflowConfig
+    from ..workflow_config import WorkflowConfig
 
 
 @functools.lru_cache(maxsize=128)

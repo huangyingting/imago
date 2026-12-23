@@ -6,7 +6,7 @@ import pytest
 import torch
 from safetensors.torch import save_file
 
-from imago import dlss5, job_requests, jobs, metadata, resolution, upscale, workflow
+from imago import dlss5, job_requests, jobs, metadata, resolution, upscale, workflow, workflow_config
 from imago.dlss5nr import DLSS5NR, geometry_from_valid
 from imago.dlss5nr.preprocess import make_features
 from imago.gpu_memory import CudaMemorySnapshot
@@ -18,7 +18,7 @@ from imago.validation import validate_enhancement_models, validate_settings
 
 
 def config(**updates):
-    return workflow.WorkflowConfig(
+    return workflow_config.WorkflowConfig(
         device="cpu", width=64, height=96, loras=[],
         run_seedvr2=False, run_blend=False, **updates,
     )

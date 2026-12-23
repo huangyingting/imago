@@ -23,11 +23,7 @@ from .backends.base import BACKEND_TOGGLES
 from .backends.registry import descriptor_for
 from .bundles import BundleError, backend_for_model
 from .state import atomic_write_text
-from .workflow import (
-    LoraTriggerBucket,
-    WorkflowConfig,
-    assemble_effective_prompt,
-)
+from .workflow_config import LoraTriggerBucket, WorkflowConfig, assemble_effective_prompt
 from .fields import text_field, utc_now
 
 MAX_RECIPES = 100

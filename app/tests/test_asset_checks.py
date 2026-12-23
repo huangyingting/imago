@@ -15,7 +15,7 @@ from imago.backends import krea2_loading
 from imago.comparisons import comparison_options
 from imago.jobs import SubmittedJobQueue
 from imago.job_requests import InvalidJobRequest
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 
 
 @pytest.mark.parametrize("prefix", ["", "model.diffusion_model."])

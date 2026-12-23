@@ -2,13 +2,13 @@ import pytest
 import torch
 from PIL import Image
 
-from imago import workflow
+from imago import limits, workflow, workflow_config
 from imago.backends.base import EDIT_GROUNDING_PX
 from imago.backends.krea2_contract import IDENTITY_EDIT_PROMPT_PREFIX
 
 
 def _identity(**changes):
-    return workflow.WorkflowConfig(**changes).with_references(
+    return workflow_config.WorkflowConfig(**changes).with_references(
         "identity", (("subject", "reference.png", ""),),
     )
 
@@ -21,15 +21,15 @@ def test_edit_prompt_prefix_is_applied_once_and_only_in_modes_that_take_it():
     original = "Three people walking through a rainy city."
     # The reference mode declares the prefix; the configuration may replace it.
     prefix = IDENTITY_EDIT_PROMPT_PREFIX
-    assert workflow.WorkflowConfig().edit_prompt_prefix is None
+    assert workflow_config.WorkflowConfig().edit_prompt_prefix is None
 
-    assert _prefixed(workflow.WorkflowConfig(prompt=original)) == original
+    assert _prefixed(workflow_config.WorkflowConfig(prompt=original)) == original
     assert _prefixed(_identity(prompt=original)) == f"{prefix}. {original}"
     assert _prefixed(_identity(prompt=f"{prefix}. {original}")) == f"{prefix}. {original}"
     assert _prefixed(_identity(prompt=original, edit_prompt_prefix="")) == original
     assert _prefixed(_identity(prompt=original, edit_prompt_prefix="Keep her.")) == f"Keep her. {original}"
     # Style Reference does not declare a prompt prefix.
-    style = workflow.WorkflowConfig(prompt=original).with_references(
+    style = workflow_config.WorkflowConfig(prompt=original).with_references(
         "style", (("style", "style.png", ""),),
     )
     assert _prefixed(style) == original
@@ -37,11 +37,11 @@ def test_edit_prompt_prefix_is_applied_once_and_only_in_modes_that_take_it():
 
 def test_effective_prompt_preserves_bucket_order_and_user_text():
     buckets = (
-        workflow.LoraTriggerBucket("first.safetensors", ("alpha", "shared")),
-        workflow.LoraTriggerBucket("second.safetensors", ("shared", "beta")),
+        workflow_config.LoraTriggerBucket("first.safetensors", ("alpha", "shared")),
+        workflow_config.LoraTriggerBucket("second.safetensors", ("shared", "beta")),
     )
 
-    assert workflow.assemble_effective_prompt(
+    assert workflow_config.assemble_effective_prompt(
         "  shared, user-authored alpha  ",
         buckets,
     ) == "alpha, shared, beta, shared, user-authored alpha"
@@ -49,15 +49,15 @@ def test_effective_prompt_preserves_bucket_order_and_user_text():
 
 def test_effective_prompt_limit_includes_trigger_separators():
     bucket = (
-        workflow.LoraTriggerBucket("style.safetensors", ("a",)),
+        workflow_config.LoraTriggerBucket("style.safetensors", ("a",)),
     )
-    at_limit = "x" * (workflow.MAX_PROMPT_LENGTH - len("a, "))
+    at_limit = "x" * (limits.MAX_PROMPT_LENGTH - len("a, "))
 
-    assert len(workflow.assemble_effective_prompt(at_limit, bucket)) == (
-        workflow.MAX_PROMPT_LENGTH
+    assert len(workflow_config.assemble_effective_prompt(at_limit, bucket)) == (
+        limits.MAX_PROMPT_LENGTH
     )
     with pytest.raises(ValueError, match="effective prompt must be at most"):
-        workflow.assemble_effective_prompt(f"{at_limit}x", bucket)
+        workflow_config.assemble_effective_prompt(f"{at_limit}x", bucket)
 
 
 def test_workflow_encodes_and_reports_the_effective_prompt(monkeypatch):
@@ -90,7 +90,7 @@ def test_workflow_encodes_and_reports_the_effective_prompt(monkeypatch):
         "_cached_pipeline",
         lambda _cfg, _plan=None: Pipeline(),
     )
-    cfg = workflow.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(
         prompt="  a shared phrase in the user prompt  ",
         width=32,
         height=32,
@@ -99,11 +99,11 @@ def test_workflow_encodes_and_reports_the_effective_prompt(monkeypatch):
             ("second.safetensors", 0.7),
         ],
         lora_trigger_buckets=(
-            workflow.LoraTriggerBucket(
+            workflow_config.LoraTriggerBucket(
                 "first.safetensors",
                 ("alpha", "shared"),
             ),
-            workflow.LoraTriggerBucket(
+            workflow_config.LoraTriggerBucket(
                 "second.safetensors",
                 ("shared", "beta"),
             ),
@@ -193,7 +193,7 @@ def test_workflow_routes_style_references_through_the_ostris_protocol(
         "_cached_pipeline",
         lambda _cfg, _plan=None: Pipeline(),
     )
-    cfg = workflow.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(
         prompt="editorial color and texture",
         width=32,
         height=32,
@@ -269,11 +269,11 @@ def test_style_reference_policy_keeps_only_catalogued_character_state(
             style: workflow.loaders.LoraCatalogEntry("style", False),
         },
     )
-    cfg = workflow.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(
         loras=[(character, 0.8), (style, 0.5)],
         lora_trigger_buckets=(
-            workflow.LoraTriggerBucket(character, ("portrait",)),
-            workflow.LoraTriggerBucket(style, ("grain",)),
+            workflow_config.LoraTriggerBucket(character, ("portrait",)),
+            workflow_config.LoraTriggerBucket(style, ("grain",)),
         ),
     )
 
@@ -281,7 +281,7 @@ def test_style_reference_policy_keeps_only_catalogued_character_state(
 
     assert result.loras == [(character, 0.8)]
     assert result.lora_trigger_buckets == (
-        workflow.LoraTriggerBucket(character, ("portrait",)),
+        workflow_config.LoraTriggerBucket(character, ("portrait",)),
     )
 
 
@@ -298,11 +298,11 @@ def test_style_reference_policy_keeps_explicitly_compatible_loras(
             style: workflow.loaders.LoraCatalogEntry("style", True),
         },
     )
-    cfg = workflow.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(
         loras=[(control, 1.5), (style, 3.0)],
         lora_trigger_buckets=(
-            workflow.LoraTriggerBucket(control),
-            workflow.LoraTriggerBucket(style),
+            workflow_config.LoraTriggerBucket(control),
+            workflow_config.LoraTriggerBucket(style),
         ),
     )
 
@@ -356,7 +356,7 @@ def test_workflow_runs_cleanup_then_restoration_then_tonal_balance(monkeypatch):
     monkeypatch.setattr(workflow.final_cleanup, "finish", cleanup)
     monkeypatch.setattr(workflow.restoration, "apply", restore)
     monkeypatch.setattr(workflow.tonal_balance, "finish", balance)
-    cfg = workflow.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(
         prompt="clean portrait",
         width=32,
         height=32,
@@ -462,7 +462,7 @@ def test_workflow_does_not_sample_after_prefetch_failure(monkeypatch):
         "_cached_pipeline",
         lambda _cfg, _plan=None: pipe,
     )
-    cfg = workflow.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(
         width=32,
         height=32,
         device="cpu",
@@ -542,7 +542,7 @@ def test_workflow_routes_grounded_references_through_edit_sampler(
         "_cached_pipeline",
         lambda _cfg, _plan=None: EditPipeline(),
     )
-    cfg = workflow.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(
         prompt="Change her coat to red.",
         edit_subject_boost=4.0,
         width=32,
@@ -641,7 +641,7 @@ def test_workflow_metadata_uses_exact_loaded_edit_input_bytes(
         "save_image_batch",
         save_image_batch,
     )
-    cfg = workflow.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(
         prompt="Change her coat to red.",
         width=32,
         height=32,

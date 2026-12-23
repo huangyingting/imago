@@ -18,7 +18,7 @@ from imago.quantization import LowRankAdapter
 from imago.residency import device_budget
 from imago.seedvr2.color_fix import lab_color_transfer
 from imago.seedvr2.vae.tiling import tiled_decode, tiled_encode
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 
 
 def test_gpu_budget_fraction_uses_90_percent_on_large_gpus(monkeypatch):

@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 
 from imago.backends.render_planning import single_pass
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 
 
 def compile_text_render(cfg):

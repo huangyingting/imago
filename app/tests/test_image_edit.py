@@ -11,7 +11,7 @@ from imago.identity_references import IdentityReferenceStore
 from imago.jobs import SubmittedJobQueue
 from imago.job_requests import InvalidJobRequest
 from imago.backends.base import CapabilityContract, ImageRole, ReferenceMode
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 from model_fixtures import TEST_RENDER_COMPILER
 
 

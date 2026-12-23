@@ -27,7 +27,7 @@ from imago.models.qwen_image21 import (
     process_latent_out,
 )
 from imago.planning import resolve_execution_plan
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 
 
 def _write_png(path: Path, size: tuple[int, int] = (640, 480), *, rgba: bool = False) -> Path:

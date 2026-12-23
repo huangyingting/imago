@@ -4,7 +4,7 @@ import pytest
 
 from imago.planning import FinishStagePlan, resolve_execution_plan
 from imago.stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS, StageGraph, StageNode, StageRef
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 
 
 def config(**kwargs):

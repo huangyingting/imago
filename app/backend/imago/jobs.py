@@ -34,9 +34,7 @@ from .state import resolve_sqlite_state
 from .validation import (
     expected_output_size,
 )
-from .workflow import (
-    WorkflowConfig,
-)
+from .workflow_config import WorkflowConfig
 
 from .job_requests import (
     InvalidJobRequest,

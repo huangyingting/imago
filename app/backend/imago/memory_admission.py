@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from .backends.base import ModelBackend
     from .components import Component
     from .planning import ExecutionPlan
-    from .workflow import WorkflowConfig
+    from .workflow_config import WorkflowConfig
 
 GIB = 1024**3
 

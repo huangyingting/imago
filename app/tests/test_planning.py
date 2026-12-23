@@ -15,7 +15,7 @@ from imago.planning import (
     validate_execution_plan,
 )
 from imago.bundles import default_bundle
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 
 
 def test_default_plan_preserves_configured_generation_and_finish_order():

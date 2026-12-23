@@ -181,7 +181,7 @@ def test_every_model_reserves_its_runtime_components(tmp_path, monkeypatch):
     from imago.backends.configuration import RuntimeEnvironment
     from imago.bundles import declared_bundles
     from imago.job_requests import JobParameters
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     # Reservations are only planned for CUDA; the arithmetic needs no GPU.
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
@@ -237,7 +237,7 @@ def test_turbo_discounts_only_declared_dit_weights(tmp_path, monkeypatch):
 def WorkflowConfig_for(bundle_id: str, acceleration_mode: str):
     from imago.bundles import declared_bundle
     from imago.job_requests import JobParameters
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     bundle = declared_bundle(bundle_id)
     cfg = JobParameters(model=bundle.model).apply_recipe(WorkflowConfig(width=1024, height=1024), "a poster")
@@ -248,7 +248,7 @@ def test_moss_backend_prepare_render_works_with_encode_prompt_only_runtime():
     import contextlib
     import torch
     from imago.backends.base import RenderInputs, RenderRequest
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     class ProtocolOnlyRuntime:
         def __init__(self):
@@ -343,7 +343,7 @@ def test_capability_revision_resolves_for_backend_fallback(monkeypatch):
 def test_validate_models_accepts_complete_moss_dmd_bundle(tmp_path, monkeypatch):
     from imago import validation
     from imago.bundles import resolve_bundle
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     cfg = WorkflowConfig(
         model_root=str(tmp_path),
@@ -485,7 +485,7 @@ def test_lora_collection_cache_tracks_manifest_and_file_changes(tmp_path):
 
 def test_finished_job_json_is_cached_per_row(tmp_path, monkeypatch):
     from imago.jobs import SubmittedJobQueue
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     with SubmittedJobQueue(tmp_path / "state") as queue:
         queue.submit({"prompt": "a lighthouse"}, WorkflowConfig())
@@ -513,7 +513,7 @@ def test_finished_job_json_is_cached_per_row(tmp_path, monkeypatch):
 
 def test_recover_running_fails_jobs_that_keep_interrupting(tmp_path):
     from imago.jobs import MAX_JOB_ATTEMPTS, SubmittedJobQueue
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     with SubmittedJobQueue(tmp_path / "state") as queue:
         job = queue.submit({"prompt": "a lighthouse"}, WorkflowConfig())
@@ -595,7 +595,7 @@ def test_default_loras_belong_to_their_bundle_model_only(tmp_path):
     from imago.backends.registry import descriptor_for
     from imago.bundles import declared_bundles, default_bundle, default_loras
     from imago.cli_options import config_from_args, parse_args
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     def model_bundle(model):
         return next(bundle for bundle in declared_bundles() if bundle.model == model)
@@ -649,7 +649,7 @@ def test_moss_descriptor_owns_workflows_and_negative_prompt():
 def test_named_refine_model_fills_its_published_refine_presets():
     from imago.backends.z_image_contract import DESCRIPTOR as Z_IMAGE_DESCRIPTOR
     from imago.job_requests import JobEnhancement
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     defaults = Z_IMAGE_DESCRIPTOR.refine_defaults
     enhancement = JobEnhancement.from_json(
@@ -798,7 +798,7 @@ def test_adapters_a_model_plans_itself_are_builtin_when_it_takes_no_loras(backen
     from dataclasses import replace
 
     from imago.bundles import template_bundle
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     descriptor = get_backend(backend_id).descriptor
     bundle = template_bundle(backend_id)
@@ -824,7 +824,7 @@ def test_every_model_records_its_own_components():
     from imago.bundles import declared_bundles
     from imago.job_requests import JobParameters
     from imago.metadata import build_generation_manifest
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     for bundle in declared_bundles():
         cfg = JobParameters(model=bundle.model).apply_recipe(WorkflowConfig(device="cpu"), "a poster")
@@ -860,7 +860,7 @@ def test_render_sessions_implement_the_render_stages(backend_id: str):
 def test_backends_validate_the_service_settings_they_own():
     from dataclasses import replace as replace_config
     from imago.validation import validate_settings
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     for registered in registered_backends():
         descriptor = get_backend(registered).descriptor
@@ -942,7 +942,7 @@ def test_expansion_prompt_is_declared_by_the_vision_language_backend():
 def test_expanded_prompts_record_the_declared_source():
     from imago import metadata
     from imago.backends.registry import expansion_prompt
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     declared = expansion_prompt()
     cfg = WorkflowConfig(prompt_theme="harbor", prompt_index=0, prompt_seed=1)
@@ -956,7 +956,7 @@ def test_expanded_prompts_record_the_declared_source():
 def test_theme_expansion_is_rejected_when_the_provider_declares_no_prompt(monkeypatch):
     from imago import validation
     from imago.backends import registry
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     provider = registry.vision_language_descriptor()
     cfg = WorkflowConfig(prompt_theme="harbor", prompt_index=0, prompt_seed=1)

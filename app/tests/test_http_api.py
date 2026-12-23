@@ -56,7 +56,7 @@ from imago.identity_references import IdentityReferenceStore
 from imago.jobs import SubmittedJobQueue
 from imago.job_requests import JobEnhancement
 from imago.recipes import RECIPE_STORE_VERSION, RecipeStore
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 
 
 @pytest.fixture(autouse=True)
