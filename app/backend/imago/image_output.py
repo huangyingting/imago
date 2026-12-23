@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import os
 import socket
-import tempfile
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from datetime import datetime
@@ -16,6 +15,7 @@ from torch import Tensor
 
 from . import metadata as image_metadata
 from .image_ops import tensor_to_pil
+from .state import atomic_file
 
 logger = logging.getLogger(__name__)
 
@@ -271,13 +271,7 @@ def save_image_batch(
             manifest_text = image_metadata.encode_manifest(
                 image_manifest
             )
-        descriptor, temporary = tempfile.mkstemp(
-            prefix=f".{basename}-",
-            suffix=f".{effective_extension}",
-            dir=target_dir,
-        )
-        os.close(descriptor)
-        try:
+        with atomic_file(Path(path)) as temporary:
             if effective_extension == "png":
                 from PIL.PngImagePlugin import PngInfo
 
@@ -317,20 +311,6 @@ def save_image_batch(
                     format=image_format,
                     **save_options,
                 )
-            with open(temporary, "rb") as handle:
-                os.fsync(handle.fileno())
-            os.replace(temporary, path)
-            directory_descriptor = os.open(target_dir, os.O_RDONLY)
-            try:
-                os.fsync(directory_descriptor)
-            finally:
-                os.close(directory_descriptor)
-        except Exception:
-            try:
-                os.unlink(temporary)
-            except FileNotFoundError:
-                pass
-            raise
         paths.append(path)
         logger.info("saved %s", path)
     return paths

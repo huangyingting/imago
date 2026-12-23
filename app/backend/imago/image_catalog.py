@@ -30,6 +30,7 @@ from .output_paths import comparison_run_id_from_subdir
 from .image_catalog_index import GalleryIndex
 from .limits import ID_PATTERN, MAX_THUMBNAIL_SIDE, THUMBNAIL_SIDES
 from .metadata import manifest_from_image, read_generation_manifest
+from .state import atomic_file
 
 logger = logging.getLogger(__name__)
 
@@ -1233,28 +1234,14 @@ class ImageCatalog:
             )
             if image.mode not in {"RGB", "RGBA"}:
                 image = image.convert("RGB")
-            fd, temporary = tempfile.mkstemp(
-                prefix=f".{target.stem}-",
-                suffix=".webp",
-                dir=self.thumbnail_root,
-            )
-            os.close(fd)
-            try:
+            # Thumbnails rebuild from their image, so the rename need not be durable.
+            with atomic_file(Path(target), sync_directory=False) as temporary:
                 image.save(
                     temporary,
                     format="WEBP",
                     quality=THUMBNAIL_WEBP_QUALITY,
                     method=THUMBNAIL_WEBP_METHOD,
                 )
-                with open(temporary, "rb") as fh:
-                    os.fsync(fh.fileno())
-                os.replace(temporary, target)
-            except BaseException:
-                try:
-                    os.unlink(temporary)
-                except FileNotFoundError:
-                    pass
-                raise
 
     def delete(
         self, image_id: str, *, _reconcile: bool = True, _cleanup: bool = True,
