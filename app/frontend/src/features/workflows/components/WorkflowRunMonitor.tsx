@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   Ban,
   ExternalLink,
   Pencil,
@@ -7,7 +8,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useI18n } from "../../../i18n";
 import { formatDate } from "../../../lib/format";
@@ -16,8 +17,10 @@ import type {
   WorkflowRun,
   WorkflowRunItem,
   WorkflowRunStatus,
+  WorkflowTemplate,
 } from "../../../types/api";
 import {
+  chainTargetTemplates,
   modelDisplayName,
   referenceThumbnailUrl,
   runCompletedCount,
@@ -25,6 +28,7 @@ import {
 
 interface WorkflowRunMonitorProps {
   runs: WorkflowRun[];
+  templates: WorkflowTemplate[];
   selectedRunId: string | null;
   activeRun: WorkflowRun | null;
   loadingRuns: boolean;
@@ -36,6 +40,7 @@ interface WorkflowRunMonitorProps {
   onCancelRun: (runId: string) => Promise<void>;
   onDeleteRun: (runId: string) => Promise<void>;
   onReuseRun: (run: WorkflowRun) => void;
+  onChainRun: (run: WorkflowRun, targetTemplate: WorkflowTemplate) => Promise<void>;
   onOpenGallery: (outputPath: string) => void;
 }
 
@@ -79,6 +84,7 @@ function statusTone(status: string): string {
 
 export function WorkflowRunMonitor({
   runs,
+  templates,
   selectedRunId,
   activeRun,
   loadingRuns,
@@ -90,6 +96,7 @@ export function WorkflowRunMonitor({
   onCancelRun,
   onDeleteRun,
   onReuseRun,
+  onChainRun,
   onOpenGallery,
 }: WorkflowRunMonitorProps) {
   const { locale, t } = useI18n();
@@ -99,6 +106,34 @@ export function WorkflowRunMonitor({
   const [editingPrompt, setEditingPrompt] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [lightboxItem, setLightboxItem] = useState<WorkflowRunItem | null>(null);
+  const [chainTargetId, setChainTargetId] = useState("");
+
+  const chainTargets = useMemo(
+    () => (activeRun ? chainTargetTemplates(activeRun, templates) : []),
+    [templates, activeRun],
+  );
+
+  useEffect(() => {
+    if (chainTargets.length === 0) {
+      setChainTargetId("");
+      return;
+    }
+    setChainTargetId((current) =>
+      chainTargets.some((tpl) => tpl.id === current) ? current : chainTargets[0].id,
+    );
+  }, [chainTargets]);
+
+  const handleChain = async () => {
+    if (!activeRun || !chainTargetId) return;
+    const target = chainTargets.find((tpl) => tpl.id === chainTargetId);
+    if (!target) return;
+    setBusyKey("chain");
+    try {
+      await onChainRun(activeRun, target);
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   const filteredRuns = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -245,6 +280,18 @@ export function WorkflowRunMonitor({
                   {modelDisplayName(activeRun.model, modelBackends)} ·{" "}
                   {formatDate(activeRun.created_at, {}, locale)}
                 </p>
+                {activeRun.variables &&
+                  Object.values(activeRun.variables).some((v) => v.trim()) && (
+                    <div className="workflow-run-head__vars">
+                      {Object.entries(activeRun.variables)
+                        .filter(([, value]) => value.trim())
+                        .map(([key, value]) => (
+                          <span key={key} className="workflow-var-chip">
+                            {key}: {value}
+                          </span>
+                        ))}
+                    </div>
+                  )}
               </div>
 
               <div className="workflow-run-head__actions">
@@ -327,6 +374,45 @@ export function WorkflowRunMonitor({
                 )}
               </div>
             </div>
+
+            {activeRun.counts.succeeded > 0 && chainTargets.length > 0 && (
+              <div className="workflow-chain-bar">
+                <div className="workflow-chain-bar__label">
+                  <ArrowRight size={14} aria-hidden="true" />
+                  <span>
+                    {t("Chain {count} output(s) to next template", {
+                      count: activeRun.counts.succeeded,
+                    })}
+                  </span>
+                </div>
+                <div className="workflow-chain-bar__controls">
+                  <select
+                    aria-label={t("Next workflow template")}
+                    value={chainTargetId}
+                    onChange={(event) => setChainTargetId(event.target.value)}
+                    disabled={busyKey === "chain"}
+                  >
+                    {chainTargets.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="button button--primary button--sm"
+                    disabled={busyKey === "chain" || !chainTargetId}
+                    onClick={handleChain}
+                  >
+                    <span>
+                      {busyKey === "chain"
+                        ? t("Preparing…")
+                        : t("Chain outputs")}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="workflow-output-grid">
               {(activeRun.items ?? []).map((item) => {

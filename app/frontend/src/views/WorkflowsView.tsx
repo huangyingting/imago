@@ -10,6 +10,7 @@ import {
 import {
   isActiveRunStatus,
   readStoredWorkflowRunId,
+  uploadKindForSlot,
   writeStoredWorkflowRunId,
 } from "../features/workflows/domain";
 import { useI18n } from "../i18n";
@@ -313,10 +314,73 @@ export function WorkflowsView({
       name: run.name,
       model: run.model,
       slots: run.slots,
+      ...(run.variables ? { variables: run.variables } : {}),
       settings: run.settings,
       token: Date.now(),
     });
     setTab("wizard");
+  };
+
+  const handleChainRun = async (
+    run: WorkflowRun,
+    targetTemplate: WorkflowTemplate,
+  ) => {
+    const primarySlot =
+      targetTemplate.slots.find((slot) => slot.multiple && slot.required) ??
+      targetTemplate.slots.find((slot) => slot.required) ??
+      targetTemplate.slots[0];
+    if (!primarySlot) return;
+    const uploadKind = uploadKindForSlot(
+      primarySlot,
+      targetTemplate.required_reference_mode,
+    );
+    const kind = uploadKind === "identity" ? "identity" : "source";
+    try {
+      const exported = await api.exportWorkflowRunReferences(run.id, { kind });
+      if (exported.references.length === 0) {
+        notifyToast(
+          "error",
+          t("Could not chain outputs"),
+          t("No completed outputs available to chain."),
+        );
+        return;
+      }
+      setRecentReferences((prev) => {
+        const merged = new Map<string, IdentityReference>();
+        for (const item of exported.references) {
+          merged.set(item.id, item);
+        }
+        for (const existing of prev) {
+          if (!merged.has(existing.id)) merged.set(existing.id, existing);
+        }
+        return Array.from(merged.values());
+      });
+      const exportedIds = exported.references.map((item) => item.id);
+      const boundIds = primarySlot.multiple
+        ? exportedIds.slice(0, primarySlot.max_items)
+        : exportedIds.slice(0, 1);
+      setReusePayload({
+        templateId: targetTemplate.id,
+        name: `${run.name} → ${targetTemplate.name}`.slice(0, 80),
+        slots: { [primarySlot.key]: boundIds },
+        token: Date.now(),
+      });
+      setTab("wizard");
+      notifyToast(
+        "success",
+        t("Outputs chained"),
+        t("Loaded {count} image(s) into {template}.", {
+          count: boundIds.length,
+          template: targetTemplate.name,
+        }),
+      );
+    } catch (error) {
+      notifyToast(
+        "error",
+        t("Could not chain outputs"),
+        error instanceof Error ? error.message : String(error),
+      );
+    }
   };
 
   const activeRunCount = runs.filter((run) =>
@@ -417,6 +481,7 @@ export function WorkflowsView({
       ) : (
         <WorkflowRunMonitor
           runs={runs}
+          templates={templates}
           selectedRunId={selectedRunId}
           activeRun={activeRun}
           loadingRuns={runsLoading}
@@ -431,6 +496,7 @@ export function WorkflowsView({
           onCancelRun={handleCancelRun}
           onDeleteRun={handleDeleteRun}
           onReuseRun={handleReuseRun}
+          onChainRun={handleChainRun}
           onOpenGallery={onOpenGallery}
         />
       )}

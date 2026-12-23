@@ -9,6 +9,7 @@ import type {
   WorkflowTemplate,
   WorkflowTemplateCategory,
   WorkflowTemplateDraft,
+  WorkflowVariableKind,
 } from "../../../types/api";
 import { availableReferenceModes, WORKFLOW_CATEGORIES } from "../domain";
 
@@ -23,6 +24,17 @@ interface SlotDraft {
   mask: boolean;
   fallback_text: string;
   description: string;
+}
+
+interface VariableDraft {
+  key: string;
+  label: string;
+  kind: WorkflowVariableKind;
+  default: string;
+  optionsText: string;
+  placeholder: string;
+  description: string;
+  required: boolean;
 }
 
 interface ShotDraft {
@@ -123,11 +135,14 @@ export function TemplateEditorModal({
     discoveredModes[0]?.id ?? "instruction",
   );
   const [slots, setSlots] = useState<SlotDraft[]>([]);
+  const [variables, setVariables] = useState<VariableDraft[]>([]);
   const [shots, setShots] = useState<ShotDraft[]>([]);
   const [defaultPrompt, setDefaultPrompt] = useState("");
   const [useSourceSize, setUseSourceSize] = useState(false);
   const [width, setWidth] = useState("1024");
   const [height, setHeight] = useState("1536");
+  const [referenceVariant, setReferenceVariant] = useState("");
+  const [referenceStrength, setReferenceStrength] = useState("");
   const [seedStrategy, setSeedStrategy] =
     useState<WorkflowSeedStrategy>("incremental");
   const [localError, setLocalError] = useState<string | null>(null);
@@ -165,6 +180,18 @@ export function TemplateEditorModal({
           description: slot.description,
         })),
       );
+      setVariables(
+        (initialTemplate.variables ?? []).map((variable) => ({
+          key: variable.key,
+          label: variable.label,
+          kind: variable.kind,
+          default: variable.default ?? "",
+          optionsText: (variable.options ?? []).join(", "),
+          placeholder: variable.placeholder ?? "",
+          description: variable.description ?? "",
+          required: Boolean(variable.required),
+        })),
+      );
       setShots(
         initialTemplate.shots.map((shot) => ({
           id: shot.id,
@@ -177,6 +204,12 @@ export function TemplateEditorModal({
       setUseSourceSize(Boolean(initialTemplate.defaults.use_source_size));
       setWidth(String(initialTemplate.defaults.width ?? 1024));
       setHeight(String(initialTemplate.defaults.height ?? 1536));
+      setReferenceVariant(initialTemplate.defaults.reference_variant ?? "");
+      setReferenceStrength(
+        initialTemplate.defaults.reference_strength != null
+          ? String(initialTemplate.defaults.reference_strength)
+          : "",
+      );
       setSeedStrategy(initialTemplate.defaults.seed_strategy ?? "incremental");
     } else {
       const initialRefMode = discoveredModes[0];
@@ -192,6 +225,7 @@ export function TemplateEditorModal({
           initialRefMode?.roles ?? [],
         ),
       );
+      setVariables([]);
       setShots([
         {
           id: "shot-1",
@@ -205,6 +239,8 @@ export function TemplateEditorModal({
       setUseSourceSize(false);
       setWidth("1024");
       setHeight("1536");
+      setReferenceVariant("");
+      setReferenceStrength("");
       setSeedStrategy("incremental");
     }
   }, [open, initialTemplate, mode, discoveredModes]);
@@ -289,8 +325,58 @@ export function TemplateEditorModal({
       };
     });
 
+    const cleanVariables = variables.map((variable, index) => {
+      const normalizedKey = variable.key
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, "_");
+      const options =
+        variable.kind === "select"
+          ? variable.optionsText
+              .split(",")
+              .map((item) => item.trim())
+              .filter(Boolean)
+          : [];
+      const cleanDefault = variable.default.trim();
+      if (variable.kind === "select" && options.length === 0 && cleanDefault) {
+        options.push(cleanDefault);
+      }
+      return {
+        key: /^[a-z]/.test(normalizedKey)
+          ? normalizedKey
+          : `var_${index + 1}`,
+        label: variable.label.trim() || `Variable ${index + 1}`,
+        kind: variable.kind,
+        default:
+          variable.kind === "select"
+            ? cleanDefault && options.includes(cleanDefault)
+              ? cleanDefault
+              : options[0] ?? ""
+            : cleanDefault,
+        options,
+        placeholder: variable.placeholder.trim(),
+        description: variable.description.trim(),
+        required: variable.required,
+      };
+    });
+    const invalidSelect = cleanVariables.find(
+      (v) => v.kind === "select" && v.options.length === 0,
+    );
+    if (invalidSelect) {
+      setLocalError(
+        t('Select variable "{label}" needs at least one option.', {
+          label: invalidSelect.label,
+        }),
+      );
+      return;
+    }
+
     const parsedWidth = Number.parseInt(width, 10);
     const parsedHeight = Number.parseInt(height, 10);
+    const parsedStrength =
+      referenceStrength.trim() !== ""
+        ? Number.parseFloat(referenceStrength.trim())
+        : null;
     const draft: WorkflowTemplateDraft = {
       name: trimmedName,
       description: description.trim(),
@@ -298,6 +384,7 @@ export function TemplateEditorModal({
       execution_mode: executionMode,
       required_reference_mode: referenceMode || null,
       slots: cleanSlots,
+      ...(cleanVariables.length > 0 ? { variables: cleanVariables } : {}),
       ...(executionMode === "fanout"
         ? {
             shots: shots
@@ -324,6 +411,12 @@ export function TemplateEditorModal({
         Number.isFinite(parsedHeight) &&
         parsedHeight >= 64
           ? { height: parsedHeight }
+          : {}),
+        ...(referenceVariant.trim()
+          ? { reference_variant: referenceVariant.trim() }
+          : {}),
+        ...(parsedStrength !== null && Number.isFinite(parsedStrength)
+          ? { reference_strength: parsedStrength }
           : {}),
         seed_strategy: seedStrategy,
       },
@@ -616,6 +709,192 @@ export function TemplateEditorModal({
             </div>
           </section>
 
+          <section className="workflow-editor__section">
+            <div className="workflow-editor__section-head">
+              <h3>{t("Template variables")}</h3>
+              <button
+                type="button"
+                className="button button--ghost button--sm"
+                onClick={() =>
+                  setVariables((prev) => [
+                    ...prev,
+                    {
+                      key: `option_${prev.length + 1}`,
+                      label: `Option ${prev.length + 1}`,
+                      kind: "text",
+                      default: "",
+                      optionsText: "",
+                      placeholder: "",
+                      description: "",
+                      required: false,
+                    },
+                  ])
+                }
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>{t("Add variable")}</span>
+              </button>
+            </div>
+
+            {variables.length > 0 && (
+              <div className="workflow-editor__list">
+                {variables.map((variable, index) => (
+                  <div
+                    className="workflow-editor__row"
+                    key={`${variable.key}-${index}`}
+                  >
+                    <div className="workflow-editor__slot-fields">
+                      <label className="workflow-field">
+                        <span>{t("Variable key")}</span>
+                        <input
+                          type="text"
+                          value={variable.key}
+                          onChange={(event) =>
+                            setVariables((prev) =>
+                              prev.map((item, i) =>
+                                i === index
+                                  ? { ...item, key: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="workflow-field">
+                        <span>{t("Variable label")}</span>
+                        <input
+                          type="text"
+                          value={variable.label}
+                          onChange={(event) =>
+                            setVariables((prev) =>
+                              prev.map((item, i) =>
+                                i === index
+                                  ? { ...item, label: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="workflow-field">
+                        <span>{t("Input type")}</span>
+                        <select
+                          value={variable.kind}
+                          onChange={(event) =>
+                            setVariables((prev) =>
+                              prev.map((item, i) =>
+                                i === index
+                                  ? {
+                                      ...item,
+                                      kind: event.target
+                                        .value as WorkflowVariableKind,
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        >
+                          <option value="text">{t("Text")}</option>
+                          <option value="select">{t("Choice list")}</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div className="workflow-editor__grid">
+                      <label className="workflow-field">
+                        <span>{t("Default value")}</span>
+                        <input
+                          type="text"
+                          value={variable.default}
+                          onChange={(event) =>
+                            setVariables((prev) =>
+                              prev.map((item, i) =>
+                                i === index
+                                  ? { ...item, default: event.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                      {variable.kind === "select" ? (
+                        <label className="workflow-field">
+                          <span>{t("Choices (comma-separated)")}</span>
+                          <input
+                            type="text"
+                            value={variable.optionsText}
+                            placeholder={t("e.g. Studio white, Warm wood, Linen")}
+                            onChange={(event) =>
+                              setVariables((prev) =>
+                                prev.map((item, i) =>
+                                  i === index
+                                    ? {
+                                        ...item,
+                                        optionsText: event.target.value,
+                                      }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                        </label>
+                      ) : (
+                        <label className="workflow-field">
+                          <span>{t("Placeholder")}</span>
+                          <input
+                            type="text"
+                            value={variable.placeholder}
+                            onChange={(event) =>
+                              setVariables((prev) =>
+                                prev.map((item, i) =>
+                                  i === index
+                                    ? {
+                                        ...item,
+                                        placeholder: event.target.value,
+                                      }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                        </label>
+                      )}
+                    </div>
+                    <div className="workflow-editor__slot-flags">
+                      <label className="workflow-check">
+                        <input
+                          type="checkbox"
+                          checked={variable.required}
+                          onChange={(event) =>
+                            setVariables((prev) =>
+                              prev.map((item, i) =>
+                                i === index
+                                  ? { ...item, required: event.target.checked }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                        <span>{t("Required")}</span>
+                      </label>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label={t("Remove variable")}
+                        onClick={() =>
+                          setVariables((prev) =>
+                            prev.filter((_, i) => i !== index),
+                          )
+                        }
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
           {executionMode === "fanout" && (
             <section className="workflow-editor__section">
               <div className="workflow-editor__section-head">
@@ -738,6 +1017,48 @@ export function TemplateEditorModal({
               </>
             )}
           </div>
+
+          {activeModeSpec &&
+            ((activeModeSpec.variants?.length ?? 0) > 0 ||
+              activeModeSpec.strength != null) && (
+              <div className="workflow-editor__grid">
+                {(activeModeSpec.variants?.length ?? 0) > 0 && (
+                  <label className="workflow-field">
+                    <span>{t("Default reference variant")}</span>
+                    <select
+                      value={referenceVariant}
+                      onChange={(event) =>
+                        setReferenceVariant(event.target.value)
+                      }
+                    >
+                      <option value="">{t("Model default")}</option>
+                      {activeModeSpec.variants.map((variant) => (
+                        <option key={variant} value={variant}>
+                          {activeModeSpec.variant_text?.[variant]?.label ??
+                            variant}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {activeModeSpec.strength != null && (
+                  <label className="workflow-field">
+                    <span>{t("Default reference strength")}</span>
+                    <input
+                      type="number"
+                      min={activeModeSpec.strength[0]}
+                      max={activeModeSpec.strength[1]}
+                      step={0.05}
+                      value={referenceStrength}
+                      placeholder="1.0"
+                      onChange={(event) =>
+                        setReferenceStrength(event.target.value)
+                      }
+                    />
+                  </label>
+                )}
+              </div>
+            )}
 
           <label className="workflow-field">
             <span>{t("Default seed strategy")}</span>

@@ -26,6 +26,8 @@ import type {
   JobSubmission,
   ServiceStatus,
   WorkflowRunCancelResponse,
+  WorkflowRunExportReferencesRequest,
+  WorkflowRunExportReferencesResponse,
   WorkflowRunPreviewResponse,
   WorkflowRunResponse,
   WorkflowRunRetryRequest,
@@ -786,6 +788,22 @@ export const api = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",
+        signal,
+      },
+    );
+  },
+
+  exportWorkflowRunReferences(
+    runId: string,
+    payload: WorkflowRunExportReferencesRequest = {},
+    signal?: AbortSignal,
+  ): Promise<WorkflowRunExportReferencesResponse> {
+    return requestJson(
+      `/v1/workflow-runs/${encodeURIComponent(runId)}/export-references`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: serializeExactJson(payload),
         signal,
       },
     );

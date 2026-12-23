@@ -1337,13 +1337,28 @@ export type ComparisonSubmission = ComparisonSubmissionBase & (
 
 export type WorkflowTemplateCategory =
   | "portrait-set"
+  | "ecommerce"
   | "restoration"
   | "cutout"
+  | "style-structure"
+  | "creative"
   | "batch-edit"
   | "custom";
 
 export type WorkflowExecutionMode = "fanout" | "per_image" | "prompt_file";
 export type WorkflowSeedStrategy = "incremental" | "random" | "fixed";
+export type WorkflowVariableKind = "text" | "select";
+
+export interface WorkflowTemplateVariable {
+  key: string;
+  label: string;
+  kind: WorkflowVariableKind;
+  default: string;
+  required: boolean;
+  placeholder: string;
+  description: string;
+  options?: string[];
+}
 
 export interface WorkflowTemplateSlot {
   key: string;
@@ -1375,6 +1390,8 @@ export interface WorkflowTemplateDefaults {
   height?: number;
   steps?: number;
   reference_resolution?: number;
+  reference_variant?: string;
+  reference_strength?: number;
   seed_strategy?: WorkflowSeedStrategy;
   output_format?: OutputFormat;
   toggles?: Record<string, boolean>;
@@ -1392,6 +1409,7 @@ export interface WorkflowTemplate {
   execution_mode: WorkflowExecutionMode;
   required_reference_mode: string | null;
   slots: WorkflowTemplateSlot[];
+  variables?: WorkflowTemplateVariable[];
   shots: WorkflowTemplateShot[];
   default_prompt: string;
   defaults: WorkflowTemplateDefaults;
@@ -1420,6 +1438,16 @@ export interface WorkflowTemplateDraft {
     mask?: boolean;
     fallback_text?: string;
     description?: string;
+  }>;
+  variables?: Array<{
+    key: string;
+    label: string;
+    kind?: WorkflowVariableKind;
+    default?: string;
+    required?: boolean;
+    placeholder?: string;
+    description?: string;
+    options?: string[];
   }>;
   shots?: Array<{
     id?: string;
@@ -1453,6 +1481,8 @@ export interface WorkflowRunSettings {
   height?: number;
   steps?: number;
   reference_resolution?: number;
+  reference_variant?: string;
+  reference_strength?: number;
   seed?: number | bigint;
   seed_strategy?: WorkflowSeedStrategy;
   output_format?: OutputFormat;
@@ -1468,6 +1498,7 @@ export interface WorkflowRunSubmission {
   name?: string;
   model?: string;
   slots: Record<string, string[]>;
+  variables?: Record<string, string>;
   shots?: Array<{
     id?: string;
     label: string;
@@ -1499,6 +1530,7 @@ export interface WorkflowRunPreview {
   template_name: string;
   execution_mode: WorkflowExecutionMode;
   model: string;
+  variables?: Record<string, string>;
   settings: WorkflowRunSettings;
   item_count: number;
   reference_count: number;
@@ -1570,6 +1602,7 @@ export interface WorkflowRun {
   output_subdir: string;
   created_at: string;
   slots: Record<string, string[]>;
+  variables?: Record<string, string>;
   reference_ids: string[];
   settings: WorkflowRunSettings;
   status: WorkflowRunStatus;
@@ -1588,6 +1621,23 @@ export interface WorkflowRunResponse {
 export interface WorkflowRunCancelResponse {
   run: WorkflowRun;
   cancelled_job_ids: string[];
+}
+
+export interface WorkflowRunExportedReference extends IdentityReference {
+  source_item_index: number;
+  source_label: string;
+}
+
+export interface WorkflowRunExportReferencesRequest {
+  kind?: "source" | "identity";
+  item_indices?: number[];
+}
+
+export interface WorkflowRunExportReferencesResponse {
+  run_id: string;
+  kind: "source" | "identity";
+  references: WorkflowRunExportedReference[];
+  skipped_indices: number[];
 }
 
 export interface WorkflowRunRetryRequest {

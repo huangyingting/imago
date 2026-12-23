@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  chainTargetTemplates,
+  defaultVariableValues,
   parsePromptFileLines,
   slotValidationIssues,
   uploadKindForSlot,
@@ -20,6 +22,7 @@ import {
   backendFor,
   DEFAULT_FORM,
   IDEOGRAM_MODEL,
+  KREA2_MODEL,
   MODEL_BACKENDS,
   QWEN_MODEL,
 } from "./backendFixtures";
@@ -215,10 +218,48 @@ describe("workflows domain & snapback capability", () => {
     ).toEqual(["Shot one {{ref1}}", "Shot two"]);
   });
 
-  it("validates missing slots and prompt lines", () => {
+  it("validates missing slots, required variables, and prompt lines", () => {
     expect(slotValidationIssues(FANOUT_TEMPLATE, {}, "", "")).toEqual([
       "Subject portrait",
     ]);
+    const withRequiredVar: WorkflowTemplate = {
+      ...FANOUT_TEMPLATE,
+      variables: [
+        {
+          key: "target_language",
+          label: "Target language",
+          kind: "text",
+          default: "",
+          required: true,
+          placeholder: "Japanese",
+          description: "",
+          options: [],
+        },
+        {
+          key: "bg_color",
+          label: "Backdrop",
+          kind: "select",
+          default: "White",
+          required: false,
+          placeholder: "",
+          description: "",
+          options: ["White", "Blue"],
+        },
+      ],
+    };
+    expect(defaultVariableValues(withRequiredVar)).toEqual({
+      target_language: "",
+      bg_color: "White",
+    });
+    expect(
+      slotValidationIssues(
+        withRequiredVar,
+        { subject: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] },
+        "",
+        "",
+        { target_language: "  ", bg_color: "White" },
+      ),
+    ).toEqual(["Target language"]);
     expect(
       slotValidationIssues(
         PROMPT_FILE_TEMPLATE,
@@ -227,6 +268,25 @@ describe("workflows domain & snapback capability", () => {
         "",
       ),
     ).toEqual(["Prompt lines"]);
+  });
+
+  it("prioritizes logical next-stage templates when chaining outputs", () => {
+    const cutoutRun: WorkflowRun = {
+      ...SAMPLE_RUN,
+      template_id: "batch-remove-background",
+      category: "cutout",
+    };
+    const ecommerceTpl: WorkflowTemplate = {
+      ...FANOUT_TEMPLATE,
+      id: "ecommerce-product-scenes",
+      name: "E-commerce Product Scene Pack",
+      category: "ecommerce",
+    };
+    const ordered = chainTargetTemplates(cutoutRun, [
+      FANOUT_TEMPLATE,
+      ecommerceTpl,
+    ]);
+    expect(ordered[0].id).toBe("ecommerce-product-scenes");
   });
 
   it("emits params.snapback only for models that declare the snapback toggle", () => {
@@ -523,6 +583,268 @@ describe("WorkflowsView end-to-end UI flow", () => {
     ) as HTMLTextAreaElement;
     expect(textarea.value).toContain("{{ref1}}");
     expect(harness.container.textContent).toContain("1 prompt lines ready");
+
+    harness.unmount();
+  });
+
+  it("renders template variables, descriptor-driven variant/strength controls, and one-click output chaining", async () => {
+    const STRUCTURE_TEMPLATE: WorkflowTemplate = {
+      id: "structure-restyling-set",
+      name: "Structure-Locked Restyling Set",
+      description: "Lock pose and layout while exploring visual styles.",
+      category: "style-structure",
+      execution_mode: "fanout",
+      required_reference_mode: "structure",
+      slots: [
+        {
+          key: "structure",
+          label: "Composition guide",
+          role: "structure",
+          required: true,
+          multiple: false,
+          max_items: 1,
+          mask: false,
+          fallback_text: "the scene",
+          description: "Upload one layout guide.",
+        },
+      ],
+      variables: [
+        {
+          key: "subject_desc",
+          label: "Subject note",
+          kind: "text",
+          default: "",
+          required: true,
+          placeholder: "e.g. a modernist villa",
+          description: "Applied to each restyled shot.",
+          options: [],
+        },
+        {
+          key: "mood",
+          label: "Lighting mood",
+          kind: "select",
+          default: "Golden hour",
+          required: false,
+          placeholder: "",
+          description: "",
+          options: ["Golden hour", "Blue hour"],
+        },
+      ],
+      shots: [
+        {
+          id: "oil",
+          label: "Oil painting",
+          prompt: "Oil painting of {{subject_desc}}, {{mood}}.",
+          enabled: true,
+        },
+      ],
+      default_prompt: "",
+      defaults: {
+        width: 1024,
+        height: 1024,
+        use_source_size: false,
+        reference_variant: "fast",
+        reference_strength: 0.9,
+        seed_strategy: "incremental",
+      },
+      builtin: true,
+      created_at: "2026-05-01T00:00:00Z",
+      updated_at: "2026-05-01T00:00:00Z",
+      eligible_models: [KREA2_MODEL],
+      recommended_model: KREA2_MODEL,
+    };
+
+    const COMPLETED_RUN: WorkflowRun = {
+      ...SAMPLE_RUN,
+      id: "22222222222222222222222222222222",
+      name: "Background Removal Batch",
+      template_id: "batch-remove-background",
+      template_name: "Batch Background Removal",
+      category: "cutout",
+      status: "completed",
+      variables: { mood: "Golden hour" },
+      counts: {
+        total: 1,
+        queued: 0,
+        running: 0,
+        succeeded: 1,
+        failed: 0,
+        cancelled: 0,
+        missing: 0,
+      },
+      items: [
+        {
+          ...SAMPLE_RUN.items![0],
+          state: "succeeded",
+          outputs: [{ path: "/tmp/cutout.png" }],
+        },
+      ],
+    };
+
+    vi.spyOn(api, "workflowTemplates").mockResolvedValue({
+      version: 2,
+      templates: [STRUCTURE_TEMPLATE, FANOUT_TEMPLATE],
+      installed_models: [KREA2_MODEL, IDEOGRAM_MODEL],
+      model_backends: {
+        [KREA2_MODEL]: MODEL_BACKENDS[KREA2_MODEL],
+        [IDEOGRAM_MODEL]: MODEL_BACKENDS[IDEOGRAM_MODEL],
+      },
+      sizes: [],
+      enhancement_presets: [],
+    });
+    vi.spyOn(api, "identityReferences").mockResolvedValue({
+      references: [
+        {
+          id: "cccccccccccccccccccccccccccccccc",
+          url: "/v1/identity-references/cccccccccccccccccccccccccccccccc",
+        },
+      ],
+    });
+    vi.spyOn(api, "workflowRuns").mockResolvedValue({ runs: [COMPLETED_RUN] });
+    vi.spyOn(api, "workflowRun").mockResolvedValue({ run: COMPLETED_RUN });
+    const previewSpy = vi.spyOn(api, "previewWorkflowRun").mockResolvedValue({
+      preview: {
+        name: "Structure-Locked Restyling Set",
+        template_id: "structure-restyling-set",
+        template_name: "Structure-Locked Restyling Set",
+        execution_mode: "fanout",
+        model: KREA2_MODEL,
+        variables: { subject_desc: "a glass pavilion", mood: "Blue hour" },
+        settings: {
+          width: 1024,
+          height: 1024,
+          reference_variant: "fidelity",
+          reference_strength: 0.75,
+        },
+        item_count: 1,
+        reference_count: 1,
+        items: [
+          {
+            index: 0,
+            shot_id: "oil",
+            label: "Oil painting",
+            prompt: "Oil painting of a glass pavilion, Blue hour.",
+            seed: 42,
+            references: { structure: ["cccccccccccccccccccccccccccccccc"] },
+          },
+        ],
+      },
+    });
+    const exportSpy = vi
+      .spyOn(api, "exportWorkflowRunReferences")
+      .mockResolvedValue({
+        run_id: COMPLETED_RUN.id,
+        kind: "identity",
+        references: [
+          {
+            id: "dddddddddddddddddddddddddddddddd",
+            url: "/v1/identity-references/dddddddddddddddddddddddddddddddd",
+            source_item_index: 0,
+            source_label: "Chapel portrait",
+          },
+        ],
+        skipped_indices: [],
+      });
+
+    const harness = render(
+      <WorkflowsView
+        jobsVersion={0}
+        focus={null}
+        onFocusHandled={() => {}}
+        onOpenGallery={() => {}}
+        onNotify={() => {}}
+      />,
+    );
+
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    // Pick Structure-Locked Restyling Set
+    await harness.act(() => {
+      findButton(harness.container, "Use template").click();
+    });
+
+    // Bind slot from recent references
+    await harness.act(() => {
+      findButton(harness.container, "Pick recent").click();
+    });
+    await harness.act(() => {
+      const recentBtn = harness.container.querySelector(
+        ".workflow-recent-picker__item",
+      ) as HTMLButtonElement;
+      recentBtn.click();
+    });
+
+    // Required text variable blocks advancing until filled
+    const reviewBtn = findButton(harness.container, "Review & configure");
+    expect(reviewBtn.disabled).toBe(true);
+    expect(harness.container.textContent).toContain("Subject note");
+
+    const varTextInput = harness.container.querySelector(
+      '.workflow-variables-panel input[type="text"]',
+    ) as HTMLInputElement;
+    const varSelect = harness.container.querySelector(
+      ".workflow-variables-panel select",
+    ) as HTMLSelectElement;
+    await harness.act(() => {
+      setInputValue(varTextInput, "a glass pavilion");
+      varSelect.value = "Blue hour";
+      varSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(reviewBtn.disabled).toBe(false);
+
+    // Advance to Step 3 and verify descriptor-driven Reference variant & Reference strength controls
+    await harness.act(() => {
+      reviewBtn.click();
+    });
+    expect(harness.container.textContent).toContain("Reference variant");
+    expect(harness.container.textContent).toContain("Reference strength");
+
+    const settingsSelects = [
+      ...harness.container.querySelectorAll(".workflow-review__rail select"),
+    ] as HTMLSelectElement[];
+    const variantSelect = settingsSelects.find((sel) =>
+      [...sel.options].some((o) => o.value === "fidelity"),
+    );
+    expect(variantSelect).toBeDefined();
+    await harness.act(() => {
+      variantSelect!.value = "fidelity";
+      variantSelect!.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await harness.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    expect(previewSpy).toHaveBeenCalled();
+    const lastSubmission =
+      previewSpy.mock.calls[previewSpy.mock.calls.length - 1][0];
+    expect(lastSubmission.variables).toEqual({
+      subject_desc: "a glass pavilion",
+      mood: "Blue hour",
+    });
+    expect(lastSubmission.settings?.reference_variant).toBe("fidelity");
+    expect(lastSubmission.settings?.reference_strength).toBe(0.9);
+
+    // Switch to Batch runs tab and chain completed run outputs into next template
+    await harness.act(async () => {
+      findButton(harness.container, "Batch runs").click();
+      await Promise.resolve();
+    });
+    expect(harness.container.textContent).toContain(
+      "Chain 1 output(s) to next template",
+    );
+    await harness.act(async () => {
+      findButton(harness.container, "Chain outputs").click();
+      await Promise.resolve();
+    });
+    expect(exportSpy).toHaveBeenCalledTimes(1);
+    // Automatically jumped back to Wizard Step 2 with chained image bound!
+    expect(harness.container.textContent).toContain("Change template");
+    const chainedThumb = harness.container.querySelector(
+      ".workflow-thumb img",
+    ) as HTMLImageElement | null;
+    expect(chainedThumb).not.toBeNull();
+    expect(chainedThumb?.src).toContain("dddddddddddddddddddddddddddddddd");
 
     harness.unmount();
   });

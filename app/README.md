@@ -2449,14 +2449,15 @@ library, thumbnail cache, or release environments.
 | `GET /v1/comparisons/{id}` | Reconcile a stored comparison plan with its durable jobs and resolve completed outputs into normal catalog image records |
 | `PUT /v1/comparisons/{id}` | Rename only the retained run's mutable display name |
 | `DELETE /v1/comparisons/{id}` | Delete one terminal run and its exact comparison output tree; active runs return HTTP 409 |
-| `GET /v1/workflow-templates` | List built-in and user-created guided workflow templates along with dynamically resolved `eligible_models`, `recommended_model`, size presets, and backend descriptors |
-| `POST /v1/workflow-templates` | Save a custom guided workflow template (`fanout`, `per_image`, or `prompt_file`) |
+| `GET /v1/workflow-templates` | List built-in and user-created guided workflow templates along with dynamically resolved `eligible_models`, capability-ranked `recommended_model`, size presets, and backend descriptors |
+| `POST /v1/workflow-templates` | Save a custom guided workflow template (`fanout`, `per_image`, or `prompt_file`) with optional `variables` (`text`/`select`) and default `reference_variant` / `reference_strength` |
 | `PUT /v1/workflow-templates/{id}` | Update a user-created workflow template; built-in templates are immutable |
 | `DELETE /v1/workflow-templates/{id}` | Delete a user-created workflow template; built-in templates return HTTP 409 |
-| `POST /v1/workflow-runs/preview` | Compile a template submission into resolved per-item prompts, seeds, and references without enqueueing jobs |
+| `POST /v1/workflow-runs/preview` | Compile a template submission (including `variables`, `reference_variant`, and `reference_strength`) into resolved per-item prompts, seeds, and references without enqueueing jobs |
 | `POST /v1/workflow-runs` | Atomically create a workflow run and submit all compiled items to `SubmittedJobQueue` under `workflows/<run_id>/` while protecting bound references from eviction |
 | `GET /v1/workflow-runs?limit=20` | List newest workflow runs with live reconciled status counts; `limit` accepts 1–100 |
-| `GET /v1/workflow-runs/{id}` | Return a single workflow run with per-item live states, compiled prompts, seeds, and resolved output catalog image records |
+| `GET /v1/workflow-runs/{id}` | Return a single workflow run with per-item live states, compiled prompts, seeds, bound variables, and resolved output catalog image records |
+| `POST /v1/workflow-runs/{id}/export-references` | Promote completed workflow run outputs (confined to catalog output roots) into `IdentityReferenceStore` as `source` (preserving RGBA alpha) or `identity` references for chaining into a second workflow stage |
 | `POST /v1/workflow-runs/{id}/items/{index}/retry` | Enqueue a replacement job for one item (optionally overriding `prompt` or `seed`), reusing the run's protected references |
 | `POST /v1/workflow-runs/{id}/cancel` | Cancel all still-queued jobs belonging to a workflow run |
 | `DELETE /v1/workflow-runs/{id}` | Delete one non-active workflow run record and release its reference protection; active runs return HTTP 409 |

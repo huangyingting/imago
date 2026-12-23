@@ -34,6 +34,7 @@ import type {
 } from "../../../types/api";
 import {
   categoryLabelKey,
+  defaultVariableValues,
   estimateItemCount,
   modelDisplayName,
   parsePromptFileLines,
@@ -47,9 +48,10 @@ import {
 export interface WizardReusePayload {
   templateId: string;
   name: string;
-  model: string;
+  model?: string;
   slots: Record<string, string[]>;
-  settings: WorkflowRunSettings;
+  variables?: Record<string, string>;
+  settings?: WorkflowRunSettings;
   token: number;
 }
 
@@ -117,6 +119,9 @@ export function WorkflowWizard({
   const [slotBindings, setSlotBindings] = useState<Record<string, string[]>>(
     {},
   );
+  const [variableValues, setVariableValues] = useState<Record<string, string>>(
+    {},
+  );
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [pickerSlot, setPickerSlot] = useState<string | null>(null);
@@ -128,6 +133,8 @@ export function WorkflowWizard({
   const [useSourceSize, setUseSourceSize] = useState(false);
   const [width, setWidth] = useState("1024");
   const [height, setHeight] = useState("1536");
+  const [referenceVariant, setReferenceVariant] = useState("");
+  const [referenceStrength, setReferenceStrength] = useState("");
   const [seedStrategy, setSeedStrategy] =
     useState<WorkflowSeedStrategy>("incremental");
   const [baseSeed, setBaseSeed] = useState("");
@@ -160,6 +167,7 @@ export function WorkflowWizard({
         name?: string;
         model?: string;
         slots?: Record<string, string[]>;
+        variables?: Record<string, string>;
         settings?: WorkflowRunSettings;
       },
     ) => {
@@ -176,6 +184,7 @@ export function WorkflowWizard({
             )
           : {},
       );
+      setVariableValues(defaultVariableValues(template, overrides?.variables));
       setPromptText("");
       setPerImagePrompt(template.default_prompt ?? "");
       setShots(template.shots.map((shot) => ({ ...shot })));
@@ -187,6 +196,14 @@ export function WorkflowWizard({
       );
       setWidth(String(settings.width ?? defaults.width ?? 1024));
       setHeight(String(settings.height ?? defaults.height ?? 1536));
+      setReferenceVariant(
+        String(settings.reference_variant ?? defaults.reference_variant ?? ""),
+      );
+      const initialStrength =
+        settings.reference_strength ?? defaults.reference_strength;
+      setReferenceStrength(
+        initialStrength != null ? String(initialStrength) : "",
+      );
       setSeedStrategy(
         settings.seed_strategy ?? defaults.seed_strategy ?? "incremental",
       );
@@ -218,6 +235,7 @@ export function WorkflowWizard({
         name: reusePayload.name,
         model: reusePayload.model,
         slots: reusePayload.slots,
+        variables: reusePayload.variables,
         settings: reusePayload.settings,
       });
       setStep(2);
@@ -252,8 +270,9 @@ export function WorkflowWizard({
       slotBindings,
       promptText,
       perImagePrompt,
+      variableValues,
     );
-  }, [selectedTemplate, slotBindings, promptText, perImagePrompt]);
+  }, [selectedTemplate, slotBindings, promptText, perImagePrompt, variableValues]);
 
   const buildSubmission = useCallback((): WorkflowRunSubmission | null => {
     if (!selectedTemplate) return null;
@@ -261,6 +280,10 @@ export function WorkflowWizard({
     const parsedHeight = Number.parseInt(height, 10);
     const parsedSeed =
       baseSeed.trim() !== "" ? Number.parseInt(baseSeed.trim(), 10) : null;
+    const parsedStrength =
+      referenceStrength.trim() !== ""
+        ? Number.parseFloat(referenceStrength.trim())
+        : null;
     const backendToggleIds = selectedBackend?.backend_params ?? [];
     const activeToggles: Record<string, boolean> = {};
     for (const key of backendToggleIds) {
@@ -268,6 +291,12 @@ export function WorkflowWizard({
         activeToggles[key] = toggles[key];
       }
     }
+    const effectiveVariant =
+      activeRefMode?.variants && activeRefMode.variants.length > 0
+        ? (activeRefMode.variants.includes(referenceVariant)
+            ? referenceVariant
+            : activeRefMode.variants[0])
+        : undefined;
     const settings: WorkflowRunSettings = {
       use_source_size: useSourceSize && Boolean(activeRefMode?.source_canvas),
       ...(!useSourceSize || !activeRefMode?.source_canvas
@@ -279,6 +308,12 @@ export function WorkflowWizard({
               ? { height: parsedHeight }
               : {}),
           }
+        : {}),
+      ...(effectiveVariant ? { reference_variant: effectiveVariant } : {}),
+      ...(activeRefMode?.strength &&
+      parsedStrength !== null &&
+      Number.isFinite(parsedStrength)
+        ? { reference_strength: parsedStrength }
         : {}),
       seed_strategy: seedStrategy,
       ...(parsedSeed !== null && Number.isFinite(parsedSeed) && parsedSeed >= 0
@@ -294,6 +329,9 @@ export function WorkflowWizard({
       name: runName.trim() || selectedTemplate.name,
       ...(selectedModel ? { model: selectedModel } : {}),
       slots: slotBindings,
+      ...((selectedTemplate.variables?.length ?? 0) > 0
+        ? { variables: variableValues }
+        : {}),
       settings,
     };
     if (selectedTemplate.execution_mode === "fanout") {
@@ -309,6 +347,8 @@ export function WorkflowWizard({
     width,
     height,
     baseSeed,
+    referenceVariant,
+    referenceStrength,
     selectedBackend,
     toggles,
     useSourceSize,
@@ -319,6 +359,7 @@ export function WorkflowWizard({
     runName,
     selectedModel,
     slotBindings,
+    variableValues,
     shots,
     perImagePrompt,
     promptText,
@@ -858,6 +899,77 @@ export function WorkflowWizard({
             })}
           </div>
 
+          {(selectedTemplate.variables?.length ?? 0) > 0 && (
+            <div className="workflow-prompt-panel workflow-variables-panel">
+              <div className="workflow-prompt-panel__head">
+                <div>
+                  <h3>{t("Template options")}</h3>
+                  <p>
+                    {t(
+                      "Customize the prompt variables applied across every generated shot.",
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="workflow-variables-grid">
+                {(selectedTemplate.variables ?? []).map((variable) => {
+                  const currentValue =
+                    variableValues[variable.key] ?? variable.default ?? "";
+                  return (
+                    <label
+                      key={variable.key}
+                      className="workflow-field workflow-variable-field"
+                    >
+                      <span className="workflow-variable-field__label">
+                        <span>{variable.label}</span>
+                        <span
+                          className={`workflow-slot-req ${variable.required ? "is-required" : ""}`}
+                        >
+                          {variable.required ? t("Required") : t("Optional")}
+                        </span>
+                      </span>
+                      {variable.kind === "select" &&
+                      (variable.options?.length ?? 0) > 0 ? (
+                        <select
+                          value={currentValue}
+                          onChange={(event) =>
+                            setVariableValues((prev) => ({
+                              ...prev,
+                              [variable.key]: event.target.value,
+                            }))
+                          }
+                        >
+                          {(variable.options ?? []).map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={currentValue}
+                          placeholder={variable.placeholder || ""}
+                          onChange={(event) =>
+                            setVariableValues((prev) => ({
+                              ...prev,
+                              [variable.key]: event.target.value,
+                            }))
+                          }
+                        />
+                      )}
+                      {variable.description && (
+                        <small className="workflow-variable-field__desc">
+                          {variable.description} (<code>{`{{${variable.key}}}`}</code>)
+                        </small>
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {selectedTemplate.execution_mode === "prompt_file" && (
             <div className="workflow-prompt-panel">
               <div className="workflow-prompt-panel__head">
@@ -886,13 +998,27 @@ export function WorkflowWizard({
                 </label>
               </div>
 
-              {totalUploadedRefs > 0 && (
+              {(totalUploadedRefs > 0 ||
+                (selectedTemplate.variables?.length ?? 0) > 0) && (
                 <div className="workflow-token-bar">
                   <span className="workflow-token-bar__label">
-                    {t("Insert reference:")}
+                    {t("Insert token:")}
                   </span>
                   {Array.from({ length: totalUploadedRefs }, (_, idx) => {
                     const token = `{{ref${idx + 1}}}`;
+                    return (
+                      <button
+                        key={token}
+                        type="button"
+                        className="workflow-token-chip"
+                        onClick={() => insertTokenIntoPrompt(token)}
+                      >
+                        {token}
+                      </button>
+                    );
+                  })}
+                  {(selectedTemplate.variables ?? []).map((variable) => {
+                    const token = `{{${variable.key}}}`;
                     return (
                       <button
                         key={token}
@@ -1128,6 +1254,50 @@ export function WorkflowWizard({
                 ))}
               </select>
             </label>
+
+            {activeRefMode &&
+              ((activeRefMode.variants?.length ?? 0) > 0 ||
+                activeRefMode.strength != null) && (
+                <div className="workflow-editor__grid">
+                  {(activeRefMode.variants?.length ?? 0) > 0 && (
+                    <label className="workflow-field">
+                      <span>{t("Reference variant")}</span>
+                      <select
+                        value={
+                          activeRefMode.variants.includes(referenceVariant)
+                            ? referenceVariant
+                            : activeRefMode.variants[0]
+                        }
+                        onChange={(event) =>
+                          setReferenceVariant(event.target.value)
+                        }
+                      >
+                        {activeRefMode.variants.map((variant) => (
+                          <option key={variant} value={variant}>
+                            {activeRefMode.variant_text?.[variant]?.label ??
+                              variant}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {activeRefMode.strength != null && (
+                    <label className="workflow-field">
+                      <span>{t("Reference strength")}</span>
+                      <input
+                        type="number"
+                        min={activeRefMode.strength[0]}
+                        max={activeRefMode.strength[1]}
+                        step={0.05}
+                        value={referenceStrength || "1.0"}
+                        onChange={(event) =>
+                          setReferenceStrength(event.target.value)
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
 
             {activeRefMode?.source_canvas && (
               <label className="workflow-check">
