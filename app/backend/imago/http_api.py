@@ -12,6 +12,7 @@ import secrets
 import shutil
 import socket
 import sqlite3
+import sys
 import tempfile
 import threading
 import time
@@ -372,7 +373,30 @@ _SIGNATURE_SIDECARS = frozenset({
 })
 
 
+#: How long a model-library signature answers for its directories. Each
+#: ``stat`` gives up the GIL, which a render holds while it launches
+#: kernels, so walking ~400 files per request cost >100 ms mid-render.
+_SIGNATURE_TTL_SECONDS = 2.0
+_SIGNATURES: dict[tuple[str, str | None], tuple[float, tuple]] = {}
+_SIGNATURES_LOCK = threading.Lock()
+
+
 def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple:
+    """The model library's signature, walked again at most every
+    :data:`_SIGNATURE_TTL_SECONDS`."""
+    key = (model_root, seedvr2_dir)
+    now = time.monotonic()
+    with _SIGNATURES_LOCK:
+        cached = _SIGNATURES.get(key)
+    if cached is not None and now - cached[0] < _SIGNATURE_TTL_SECONDS:
+        return cached[1]
+    signature = _walk_model_signature(model_root, seedvr2_dir)
+    with _SIGNATURES_LOCK:
+        _SIGNATURES[key] = (now, signature)
+    return signature
+
+
+def _walk_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple:
     """Track published model inputs without revalidating every tensor per request."""
     root = Path(model_root)
     categories = (
@@ -3673,6 +3697,11 @@ class HttpApiServer:
         return str(host), int(port)
 
     def __enter__(self) -> HttpApiServer:
+        # A render holds the GIL while it launches kernels; a request thread
+        # waits a whole switch interval for it after every I/O call, so a
+        # 1 ms interval answers requests mid-render ~5x sooner.
+        self._switch_interval = sys.getswitchinterval()
+        sys.setswitchinterval(min(self._switch_interval, 0.001))
         address = ipaddress.ip_address(self.host)
         if not address.is_loopback:
             raise ValueError("api-host must be a loopback IP address")
@@ -3725,6 +3754,7 @@ class HttpApiServer:
                 self._thread.join(timeout=5)
             self._server = None
             self._thread = None
+            sys.setswitchinterval(self._switch_interval)
             raise
         host, port = self.address
         display_host = f"[{host}]" if ":" in host else host
@@ -4150,6 +4180,7 @@ class HttpApiServer:
             self._thread.join(timeout=5)
         self._server = None
         self._thread = None
+        sys.setswitchinterval(self._switch_interval)
 
     def _handler_type(self) -> type[BaseHTTPRequestHandler]:
         return type("Handler", (ApiRequestHandler,), {"api": self})

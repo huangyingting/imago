@@ -68,6 +68,15 @@ from imago.recipes import RECIPE_STORE_VERSION, RecipeStore
 from imago.workflow import WorkflowConfig
 
 
+@pytest.fixture(autouse=True)
+def _fresh_model_signatures(monkeypatch):
+    """Tests change model files and read them back at once; the service
+    may answer from a signature up to two seconds old."""
+    from imago import http_api
+
+    monkeypatch.setattr(http_api, "_SIGNATURE_TTL_SECONDS", 0.0)
+
+
 def _original_recipe(store):
     return next(recipe for recipe in store.list() if recipe.recipe_id == store.original_recipe_id)
 
