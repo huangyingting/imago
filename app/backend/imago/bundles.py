@@ -38,6 +38,7 @@ from typing import Any, Iterable
 
 from .backends.base import LicensePolicy
 from .loaders import available_models, normalize_model_root
+from .quantization import strip_checkpoint_prefix
 
 BUNDLES_PATH = Path(__file__).with_name("model_bundles.json")
 PROVISIONING_MANIFEST = (
@@ -47,7 +48,6 @@ BUNDLE_SCHEMA_VERSION = 2
 LOCAL_BUNDLE_PREFIX = "local:"
 
 _HEADER_LIMIT = 64 * 1024 * 1024
-_STRIPPED_PREFIXES = ("model.diffusion_model.", "diffusion_model.", "transformer.")
 
 
 @dataclass(frozen=True)
@@ -224,14 +224,7 @@ def _header_keys(path: str, size: int, mtime_ns: int) -> frozenset[str]:
             header = json.loads(handle.read(length))
     except (OSError, ValueError, struct.error):
         return frozenset()
-    keys = set()
-    for key in header:
-        for prefix in _STRIPPED_PREFIXES:
-            if key.startswith(prefix):
-                key = key[len(prefix):]
-                break
-        keys.add(key)
-    return frozenset(keys)
+    return frozenset(strip_checkpoint_prefix(key) for key in header)
 
 
 def _sniff_family(paths: Iterable[Path]) -> str | None:

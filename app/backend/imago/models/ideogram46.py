@@ -30,7 +30,7 @@ from scipy.special import expit, ndtri
 from .. import accel
 from ..bundles import checkpoint_weight_files, checkpoint_weights_dir
 from ..loaders import attach_checkpoint_metadata
-from ..quantization import parse_quantized_checkpoint
+from ..quantization import parse_quantized_checkpoint, strip_checkpoint_prefix
 
 OUTPUT_IMAGE_INDICATOR = 2
 LLM_TOKEN_INDICATOR = 3
@@ -594,13 +594,6 @@ def resolve_dit_files(path: Path) -> tuple[Path, ...]:
     return files
 
 
-def _strip_prefix(key: str) -> str:
-    for prefix in ("model.diffusion_model.", "diffusion_model.", "transformer."):
-        if key.startswith(prefix):
-            return key[len(prefix):]
-    return key
-
-
 def fuse_diffusers_attention_keys(
     state_dict: dict[str, torch.Tensor],
 ) -> dict[str, torch.Tensor]:
@@ -611,7 +604,7 @@ def fuse_diffusers_attention_keys(
     v_parts: dict[str, torch.Tensor] = {}
 
     for raw_key, tensor in state_dict.items():
-        key = _strip_prefix(raw_key)
+        key = strip_checkpoint_prefix(raw_key)
         if key.endswith(".attention.to_q.weight"):
             q_parts[key[: -len(".to_q.weight")]] = tensor
         elif key.endswith(".attention.to_k.weight"):
@@ -704,7 +697,7 @@ def load_ideogram46_transformer(
     for shard in shards:
         with safe_open(shard, framework="pt", device="cpu") as handle:
             for key in handle.keys():
-                stripped = _strip_prefix(key)
+                stripped = strip_checkpoint_prefix(key)
                 if stripped.endswith(".comfy_attention.config"):
                     raw_cfg = handle.get_tensor(key)
                     try:

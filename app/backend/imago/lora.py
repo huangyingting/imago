@@ -290,21 +290,20 @@ def apply_lora(
         from .quantization import (
             FLOAT8_DTYPES,
             KroneckerAdapter,
-            LowRankAdapter,
             add_kronecker_adapter,
+            attach_low_rank_adapter,
             add_low_rank_adapter,
         )
 
         if runtime_gate is not None and is_lokr:
             raise RuntimeError("runtime-gated LoKR adapters are not supported")
         if quant_module is not None:
-            expected = (quant_module.out_features, quant_module.in_features)
-            ref = next(iter(quant_module.buffers()), None)
-            if ref is None:
-                ref = next(iter(quant_module.parameters()))
-            device = ref.device
-            dtype = quant_module.input_dtype
             if is_lokr:
+                expected = (quant_module.out_features, quant_module.in_features)
+                ref = next(iter(quant_module.buffers()), None)
+                if ref is None:
+                    ref = next(iter(quant_module.parameters()))
+                device, dtype = ref.device, quant_module.input_dtype
                 w1, w2 = pair.a, pair.b
                 actual = (
                     (w1.shape[0] * w2.shape[0], w1.shape[1] * w2.shape[1])
@@ -319,21 +318,8 @@ def apply_lora(
                     KroneckerAdapter(w1, w2, scale, dtype, device)
                 )
             else:
-                actual = (pair.b.shape[0], pair.a.shape[1])
-                if actual != expected:
-                    raise ValueError(
-                        f"LoRA target {base!r} produced shape {actual} for weight {expected}"
-                    )
-                quant_module.add_adapter(
-                    LowRankAdapter(
-                        pair.a,
-                        pair.b,
-                        scale,
-                        dtype,
-                        device,
-                        adapter_id=adapter_id,
-                        gate=runtime_gate,
-                    )
+                attach_low_rank_adapter(
+                    model, base, pair.a, pair.b, scale, adapter_id=adapter_id, gate=runtime_gate,
                 )
             patched += 1
             continue

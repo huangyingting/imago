@@ -16,10 +16,9 @@ from ...int8 import (
     ConvRotSpec,
 )
 from ...models.moss_image import MOSSImageTransformer
-from ...quantization import QuantizedCheckpoint, parse_quantized_checkpoint
+from ...quantization import QuantizedCheckpoint, parse_quantized_checkpoint, strip_checkpoint_prefix
 
 logger = logging.getLogger(__name__)
-_PREFIXES = ("model.diffusion_model.", "diffusion_model.")
 _DTYPES = {
     "F64": torch.float64, "F32": torch.float32, "F16": torch.float16,
     "BF16": torch.bfloat16, "I8": torch.int8, "U8": torch.uint8,
@@ -46,11 +45,7 @@ def _read(path: Path, *, header_only: bool = False) -> QuantizedCheckpoint:
     try:
         with safe_open(path, framework="pt", device="cpu") as handle:
             for raw_key in handle.keys():
-                key = raw_key
-                for prefix in _PREFIXES:
-                    if key.startswith(prefix):
-                        key = key[len(prefix):]
-                        break
+                key = strip_checkpoint_prefix(raw_key)
                 if key in state:
                     raise ValueError(f"Duplicate MOSS checkpoint key: {key}")
                 item = handle.get_slice(raw_key)

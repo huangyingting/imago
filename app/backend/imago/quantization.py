@@ -30,6 +30,17 @@ _ADAPTERS_NAME = "_quant_lora_adapters"
 _AUTO_MEMORY_LOCK = threading.RLock()
 _AUTO_MEMORY_RESERVATIONS: dict[str, int] = {}
 QuantizationKind = Literal["compute", "fp8", "int8", "mixed"]
+#: What checkpoints put before a diffusion model's own module names: single
+#: file exports, bare ``diffusion_model`` and diffusers ``transformer``.
+CHECKPOINT_KEY_PREFIXES = ("model.diffusion_model.", "diffusion_model.", "transformer.")
+
+
+def strip_checkpoint_prefix(key: str) -> str:
+    """``key`` without its :data:`CHECKPOINT_KEY_PREFIXES` prefix."""
+    for prefix in CHECKPOINT_KEY_PREFIXES:
+        if key.startswith(prefix):
+            return key[len(prefix):]
+    return key
 
 
 def state_uses_float8(state: Mapping[str, Tensor]) -> bool:
@@ -399,6 +410,72 @@ def add_low_rank_adapter(
             adapter_id=adapter_id,
             gate=gate,
         )
+    )
+
+
+class AdaptedLinear(nn.Module):
+    """A compute-dtype ``nn.Linear`` carrying unmerged low-rank adapters the
+    way the packed FP8/INT8 linears carry theirs: no forward hook, so
+    ``torch.compile`` traces it, and the base weight is never rewritten. The
+    base output and every adapter add up in ``input_dtype``."""
+
+    def __init__(self, linear: nn.Linear, input_dtype: torch.dtype):
+        super().__init__()
+        self.linear = linear
+        self.in_features = linear.in_features
+        self.out_features = linear.out_features
+        self.input_dtype = input_dtype
+        self.adapters = nn.ModuleList()
+
+    @property
+    def weight(self) -> Tensor:
+        return self.linear.weight
+
+    @property
+    def bias(self) -> Tensor | None:
+        return self.linear.bias
+
+    def add_adapter(self, adapter: nn.Module) -> None:
+        self.adapters.append(adapter)
+
+    def forward(self, inputs: Tensor) -> Tensor:
+        result = self.linear(inputs).to(self.input_dtype)
+        x = inputs.to(self.input_dtype)
+        for adapter in self.adapters:
+            result = result + adapter(x)
+        return result.to(inputs.dtype)
+
+
+def attach_low_rank_adapter(
+    model: nn.Module,
+    path: str,
+    down: Tensor,
+    up: Tensor,
+    scale: float,
+    dtype: torch.dtype | None = None,
+    *,
+    adapter_id: str | None = None,
+    gate: Tensor | None = None,
+) -> None:
+    """Run ``scale * up @ down`` beside the linear layer at ``path`` without
+    rewriting its weight. A packed FP8/INT8 linear runs it in its own input
+    dtype; a plain ``nn.Linear`` is wrapped once in :class:`AdaptedLinear`,
+    running its adapters in ``dtype`` (by default its weight's)."""
+    module = model.get_submodule(path)
+    if not hasattr(module, "add_adapter"):
+        if not isinstance(module, nn.Linear):
+            raise TypeError(f"adapter target {path!r} is not a linear layer")
+        module = AdaptedLinear(module, dtype or module.weight.dtype)
+        parent, _, name = path.rpartition(".")
+        setattr(model.get_submodule(parent) if parent else model, name, module)
+    expected = (module.out_features, module.in_features)
+    if (up.shape[0], down.shape[1]) != expected:
+        raise ValueError(
+            f"adapter target {path!r} produced shape {(up.shape[0], down.shape[1])} for weight {expected}"
+        )
+    device = next(tensor.device for tensor in (*module.parameters(), *module.buffers()))
+    module.add_adapter(
+        LowRankAdapter(down, up, scale, module.input_dtype, device, adapter_id=adapter_id, gate=gate)
     )
 
 

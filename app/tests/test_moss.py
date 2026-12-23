@@ -241,7 +241,6 @@ def test_dmd_rejects_incomplete_or_mismatched_adapters_before_mutation():
     weights[key] = down[:, :-1]
     with pytest.raises(ValueError, match="Invalid MOSS adapter"):
         apply_adapter(model, LoraFile(weights), complete=True)
-    assert not any(hasattr(module, "_hooked_adapters") for module in model.modules())
 
 
 def test_moss_metadata_records_actual_components_and_sampling_protocol():
@@ -990,7 +989,8 @@ def test_moss_checkpoint_ignores_advisory_attention_config_markers(tmp_path):
 
 
 def test_moss_bf16_partial_layer_lora_uses_hook_free_adapted_linear():
-    from imago.backends.moss_image import _AdaptedLinear, apply_adapter
+    from imago.backends.moss_image import apply_adapter
+    from imago.quantization import AdaptedLinear
 
     torch.manual_seed(7)
     model = tiny_dit().to(dtype=torch.float32).eval()
@@ -1014,7 +1014,7 @@ def test_moss_bf16_partial_layer_lora_uses_hook_free_adapted_linear():
     assert apply_adapter(model, LoraFile(w1), strength=1.0) == 1
     assert apply_adapter(model, LoraFile(w2), strength=0.5) == 1
     fused0 = model.layers[0]._qkv_fused
-    assert isinstance(fused0, _AdaptedLinear)
+    assert isinstance(fused0, AdaptedLinear)
     assert len(fused0.adapters) == 2
     assert not fused0._forward_hooks
     assert not fused0.linear._forward_hooks

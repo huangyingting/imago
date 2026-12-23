@@ -15,7 +15,7 @@ from .krea2_pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
 from .base import MultipassRender, RenderRequest, StageTimer, prefetch, progress_label
 from .component_backend import ComponentBackend
-from .configuration import RuntimeEnvironment, model_dtype
+from .configuration import RuntimeEnvironment, runtime_settings
 from .krea2_contract import DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset
 
 if TYPE_CHECKING:
@@ -40,11 +40,7 @@ def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> Krea2M
             (adapter.adapter_id, adapter.model, adapter.strength)
             for adapter in foundation.runtime_adapters
         ),
-        device=environment.device,
-        dtype=model_dtype(plan),
-        fp8_backend=foundation.fp8_backend,
-        int8_backend=foundation.int8_backend,
-        acceleration_mode=foundation.acceleration_mode,
+        **runtime_settings(environment, plan),
     )
 
 
