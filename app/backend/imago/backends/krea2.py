@@ -202,21 +202,7 @@ class Krea2Backend(ComponentBackend):
         """Krea 2's depth-controlled strategies: visual relay translates a
         generated source; structure control follows an uploaded image."""
         relay = request.plan.render.strategy == "visual-relay"
-        label = "visual relay" if relay else "structure"
-        control_path = loaders.require_model(
-            "controlnet", bundled_asset("depth_control"), cfg.model_root,
-            f"{label} depth ControlNet-LoRA",
-        )
         depth_path = depth_estimation.validate_depth_model(cfg.model_root, bundled_asset("depth_estimator"))
-        fidelity = (cfg.visual_relay_mode if relay else cfg.reference_variant) == "fidelity"
-        identity_path = (
-            loaders.require_model(
-                "loras", bundled_asset("identity"), cfg.model_root,
-                f"{label} Identity Edit adapter",
-            )
-            if fidelity
-            else None
-        )
         shared = dict(
             prompt=request.prompt,
             width=request.width,
@@ -228,8 +214,6 @@ class Krea2Backend(ComponentBackend):
             grounding_px=cfg.visual_relay_grounding_px,
             grounding_system_prompt=cfg.visual_relay_grounding_system_prompt,
             depth_model=depth_path,
-            control_model=control_path,
-            identity_lora=identity_path,
             clean_reference_boost=cfg.visual_relay_clean_reference_boost,
             progress=say,
             degrid=cfg.vae_degrid,
@@ -242,7 +226,6 @@ class Krea2Backend(ComponentBackend):
                     source_prefix=cfg.visual_relay_source_prefix,
                     target_prefix=cfg.visual_relay_target_prefix,
                     source_longest_side=cfg.visual_relay_source_longest_side,
-                    depth_strength=cfg.visual_relay_depth_strength,
                     **shared,
                 )
                 return MultipassRender(
@@ -254,7 +237,6 @@ class Krea2Backend(ComponentBackend):
                 runtime,
                 source=request.references[0],
                 mode=cfg.reference_variant,
-                depth_strength=cfg.reference_strength,
                 clean_reference_longest_side=cfg.visual_relay_source_longest_side,
                 **shared,
             )
@@ -303,9 +285,26 @@ class Krea2Backend(ComponentBackend):
         return self.new_runtime(models)
 
     def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> Krea2Pipeline:
-        """An uncompiled multi-pass pipeline; it shares everything but the DiT."""
-        models = replace(self.models_for(cfg, plan), compile_blocks=False, optimize_dit=False)
-        return self.new_runtime(models)
+        """An uncompiled multi-pass pipeline whose DiT carries the depth
+        control, and for fidelity the identity adapter, of the depth-controlled
+        strategy behind gates only the controlled pass opens; everything else
+        is shared, and a kept DiT serves only renders with the same ones."""
+        relay = plan.render.strategy == "visual-relay"
+        label = "visual relay" if relay else "structure"
+        models = self.models_for(cfg, plan)
+        control_path = loaders.require_model(
+            "controlnet", bundled_asset("depth_control"), cfg.model_root,
+            f"{label} depth ControlNet-LoRA",
+        )
+        strength = cfg.visual_relay_depth_strength if relay else cfg.reference_strength
+        runtime_loras = models.runtime_loras
+        if (cfg.visual_relay_mode if relay else cfg.reference_variant) == "fidelity":
+            loaders.require_model("loras", bundled_asset("identity"), cfg.model_root, f"{label} Identity Edit adapter")
+            runtime_loras = (*runtime_loras, (krea2_relay.IDENTITY_ADAPTER, bundled_asset("identity"), 1.0))
+        return self.new_runtime(replace(
+            models, compile_blocks=False, optimize_dit=False, runtime_loras=runtime_loras,
+            depth_control=(str(control_path), float(strength)),
+        ))
 
     # --- rendering ----------------------------------------------------------
     def prepare_render(

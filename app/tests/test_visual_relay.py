@@ -10,7 +10,6 @@ import torch
 
 from imago import depth_estimation, metadata, visual_relay, workflow
 from imago.backends import krea2_relay
-from imago.backends import krea2 as krea2_backend
 from imago.backends.krea2_contract import bundled_asset
 from imago.workflow import WorkflowConfig
 from imago.planning import resolve_execution_plan
@@ -86,7 +85,7 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
 
     def fake_run(_pipe, **kwargs):
         inspect.signature(real_run).bind(_pipe, **kwargs)
-        observed.update(kwargs)
+        observed.update(kwargs, models=_pipe.models)
         return krea2_relay.RelayResult(
             image=image,
             source=source,
@@ -131,7 +130,9 @@ def test_workflow_routes_visual_relay_through_normal_finish(monkeypatch, dlss_up
 
     assert observed["prompt"] == "one prompt"
     assert observed["mode"] == "fast"
-    assert observed["identity_lora"] is None
+    # The isolated DiT declares its depth control; fast relay adds no identity adapter.
+    assert observed["models"].depth_control == ("/models/controlnet.safetensors", cfg.visual_relay_depth_strength)
+    assert observed["models"].runtime_loras == ()
     assert output.rendered_prompt == "target prefix, one prompt"
     assert output.result.stages["relay_source"] is source
     assert output.result.stages["relay_depth"] is depth
@@ -196,25 +197,15 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     observed = {}
     real_run_from_image = krea2_relay.run_from_image
 
-    class FakePipeline:
-        components = {}
-
-        def __init__(self, config, **_kwargs):
-            self.config = config
-
-        def release_dit(self):
-            pass
-
     def fake_run_from_image(_pipe, **kwargs):
         inspect.signature(real_run_from_image).bind(_pipe, **kwargs)
-        observed.update(kwargs)
+        observed.update(kwargs, models=_pipe.models)
         return krea2_relay.StructureControlResult(
             image=image,
             source=kwargs["source"],
             control=depth,
         )
 
-    monkeypatch.setattr(krea2_backend, "Krea2Pipeline", FakePipeline)
     monkeypatch.setattr(krea2_relay, "run_from_image", fake_run_from_image)
     monkeypatch.setattr(
         depth_estimation,
@@ -252,8 +243,10 @@ def test_workflow_uses_uploaded_image_directly_for_structure_control(
     assert observed["source"] is source
     assert observed["prompt"] == cfg.prompt
     assert observed["mode"] == "fidelity"
-    assert observed["depth_strength"] == 0.8
-    assert observed["identity_lora"] == "/models/loras.safetensors"
+    assert observed["models"].depth_control == ("/models/controlnet.safetensors", 0.8)
+    assert observed["models"].runtime_loras == (
+        (krea2_relay.IDENTITY_ADAPTER, bundled_asset("identity"), 1.0),
+    )
     assert observed["clean_reference_boost"] == 0.5
     assert observed["clean_reference_longest_side"] == 1024
     assert output.rendered_prompt == cfg.prompt
@@ -302,17 +295,10 @@ def test_manifest_records_structure_input_and_pinned_depth_models(tmp_path):
     assert control["clean_reference_boost"] == 0.5
 
 
-@pytest.mark.parametrize(
-    ("mode", "expected_identity", "expected_boost"),
-    [
-        ("fast", None, 0.0),
-        ("fidelity", "/models/identity.safetensors", 0.5),
-    ],
-)
+@pytest.mark.parametrize(("mode", "expected_boost"), [("fast", 0.0), ("fidelity", 0.5)])
 def test_uploaded_structure_mode_selects_fidelity_layers(
     monkeypatch,
     mode,
-    expected_identity,
     expected_boost,
 ):
     source = torch.full((1, 32, 48, 3), 0.25)
@@ -341,17 +327,33 @@ def test_uploaded_structure_mode_selects_fidelity_layers(
         grounding_px=1024,
         grounding_system_prompt="preserve geometry",
         depth_model=Path("/models/depth"),
-        control_model="/models/control.safetensors",
         mode=mode,
-        depth_strength=1.0,
-        identity_lora="/models/identity.safetensors",
         clean_reference_boost=0.5,
         clean_reference_longest_side=1024,
         progress=lambda _message: None,
     )
 
-    assert observed["identity_lora"] == expected_identity
     assert observed["clean_reference_boost"] == expected_boost
+
+
+def test_depth_controlled_dit_is_its_own_component(tmp_path):
+    """The DiT the depth-controlled strategies install their control on is a
+    different component per control setting, never the plain DiT."""
+    from imago.backends.krea2_pipeline import Krea2Models, _components
+
+    control = tmp_path / "controlnet" / "control.safetensors"
+    control.parent.mkdir()
+    control.write_bytes(b"control")
+    plain = _components(Krea2Models(model_root=str(tmp_path), compile_blocks=False, optimize_dit=False))["dit"]
+    controlled = [
+        _components(Krea2Models(
+            model_root=str(tmp_path), compile_blocks=False, optimize_dit=False,
+            depth_control=(str(control), strength),
+        ))["dit"]
+        for strength in (0.8, 1.0)
+    ]
+    assert plain != controlled[0] != controlled[1]
+    assert control in controlled[0].assets
 
 
 def test_install_depth_control_and_apply_lora_support_quantized_linears(tmp_path):
@@ -419,3 +421,45 @@ def test_install_depth_control_and_apply_lora_support_quantized_linears(tmp_path
     assert out.shape == (1, 3, 8)
     assert out.dtype == torch.bfloat16
     assert torch.isfinite(out).all() and out.abs().sum() > 0
+
+
+def test_gated_depth_control_leaves_a_closed_pass_untouched(tmp_path):
+    """The relay's source pass runs the DiT with the depth control installed
+    but its gate closed; that must equal the plain DiT exactly."""
+    from safetensors.torch import save_file
+    from torch import nn
+
+    class Block(nn.Module):
+        def __init__(self, dim: int):
+            super().__init__()
+            self.attn, self.mlp = nn.Module(), nn.Module()
+            for name in ("wq", "wk", "wv", "wo", "gate"):
+                setattr(self.attn, name, nn.Linear(dim, dim, bias=False))
+            for name in ("gate", "up", "down"):
+                setattr(self.mlp, name, nn.Linear(dim, dim, bias=False))
+
+    class DiT(nn.Module):
+        def __init__(self, dim: int = 8):
+            super().__init__()
+            self.first = nn.Linear(4, dim)
+            self.blocks = nn.ModuleList([Block(dim)])
+
+    torch.manual_seed(3)
+    model = DiT()
+    x = torch.randn(2, 8)
+    plain = {suffix: model.get_submodule(f"blocks.0.{suffix}")(x) for suffix in krea2_relay.CONTROL_TARGETS}
+    tensors = {"first.weight": torch.randn(8, 8)}
+    for suffix in krea2_relay.CONTROL_TARGETS:
+        tensors[f"blocks.0.{suffix}.A"] = torch.randn(2, 8)
+        tensors[f"blocks.0.{suffix}.B"] = torch.randn(8, 2)
+    path = tmp_path / "control.safetensors"
+    save_file(tensors, path)
+    gate = torch.zeros(())
+    krea2_relay.install_depth_control(model, str(path), 0.5, gate)
+    for suffix in krea2_relay.CONTROL_TARGETS:
+        layer = model.get_submodule(f"blocks.0.{suffix}")
+        assert torch.equal(layer(x), plain[suffix])
+        gate.fill_(1.0)
+        update = 0.5 * (x @ tensors[f"blocks.0.{suffix}.A"].T @ tensors[f"blocks.0.{suffix}.B"].T)
+        torch.testing.assert_close(layer(x), plain[suffix] + update)
+        gate.zero_()

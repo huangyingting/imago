@@ -121,6 +121,10 @@ class Krea2Models:
     compile_blocks: bool = True
     optimize_dit: bool = True
     acceleration_mode: str = "standard"
+    #: The depth ControlNet-LoRA file and strength the DiT carries, gated
+    #: like a runtime LoRA, for the depth-controlled strategies; part of its
+    #: identity, like ``loras``.
+    depth_control: tuple[str, float] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "model_root", loaders.normalize_model_root(self.model_root))
@@ -163,9 +167,13 @@ def _components(config: Krea2Models) -> dict[str, Component]:
     return {
         # Runtime adapter gates are buffers, which a kept copy always refreshes.
         "dit": Component(
-            OWNER, "dit", (path("diffusion_models", config.dit_model_name), *adapters),
+            OWNER, "dit",
+            (
+                path("diffusion_models", config.dit_model_name), *adapters,
+                *((Path(config.depth_control[0]),) if config.depth_control else ()),
+            ),
             (dtype, config.fp8_backend, config.int8_backend, config.loras, config.runtime_loras,
-             config.compile_blocks, config.optimize_dit, config.acceleration_mode),
+             config.compile_blocks, config.optimize_dit, config.acceleration_mode, config.depth_control),
             config.device, immutable=True,
         ),
         "text_encoder": Component(
@@ -274,6 +282,17 @@ class Krea2Pipeline(ComponentRuntime):
                 )
             runtime_adapter_gates[adapter_id] = gate
         loaders.finalize_dit_quantization(dit, label="Krea2")
+        if self.models.depth_control is not None:
+            from .krea2_relay import DEPTH_CONTROL_ADAPTER, install_depth_control
+
+            control_path, control_strength = self.models.depth_control
+            gate = torch.zeros((), device=self.device, dtype=self.dtype)
+            dit.register_buffer(
+                "depth_control_projection",
+                install_depth_control(dit, control_path, control_strength, gate),
+                persistent=False,
+            )
+            runtime_adapter_gates[DEPTH_CONTROL_ADAPTER] = gate
         if self.models.optimize_dit:
             with performance.PERFORMANCE.measure(
                 "model_load", "krea2:optimize", model=self.models.dit_model_name

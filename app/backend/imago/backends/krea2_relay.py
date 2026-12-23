@@ -16,16 +16,19 @@ from torch import Tensor, nn
 
 from .krea2_contract import DESCRIPTOR
 from ..depth_estimation import estimate_depth
-from ..lora import apply_lora, load_lora_file
 from ..models import krea2_vae
 from ..models.krea2_dit import SingleStreamDiT, timestep_embedding
 from ..quantization import attach_low_rank_adapter
 from . import krea2_edit as edit
-from .krea2_loading import lora_target
-from .krea2_pipeline import Krea2Pipeline
+from .krea2_pipeline import Krea2Pipeline, RuntimeAdapterWindow
 
 logger = logging.getLogger(__name__)
 
+
+#: Runtime adapter IDs of the depth control and the identity adapter the
+#: isolated DiT carries; only the controlled pass opens their gates.
+DEPTH_CONTROL_ADAPTER = "strategy.depth-control"
+IDENTITY_ADAPTER = "strategy.identity"
 
 CONTROL_TARGETS = (
     "attn.wq",
@@ -110,8 +113,10 @@ def install_depth_control(
     model: SingleStreamDiT,
     checkpoint_path: str,
     strength: float,
+    gate: Tensor | None = None,
 ) -> Tensor:
-    """Install the Krea 2 ControlNet-LoRA and return its depth projection."""
+    """Install the Krea 2 ControlNet-LoRA, behind ``gate`` when given, and
+    return its depth projection."""
     if not hasattr(model.first, "in_features"):
         raise TypeError("visual relay requires a Krea 2 first projection")
     first_device, first_dtype = _linear_device_dtype(model.first)
@@ -147,6 +152,7 @@ def install_depth_control(
                     raise KeyError(f"depth-control adapter is missing target {path!r}")
                 attach_low_rank_adapter(
                     model, path, checkpoint.get_tensor(down_name), checkpoint.get_tensor(up_name), float(strength),
+                    adapter_id=DEPTH_CONTROL_ADAPTER, gate=gate,
                 )
                 installed += 1
         if installed != expected_adapters:
@@ -250,9 +256,6 @@ def _run_controlled_target(
     grounding_px: int,
     grounding_system_prompt: str,
     depth_model: Path,
-    control_model: str,
-    depth_strength: float,
-    identity_lora: str | None,
     clean_reference_boost: float,
     clean_reference_longest_side: int,
     progress: Callable[[str], None],
@@ -270,20 +273,9 @@ def _run_controlled_target(
         grounding_system_prompt,
     )
 
+    # The isolated runtime's DiT carries the strategy's depth control.
     model = pipe.dit
-    if identity_lora is not None:
-        apply_lora(
-            model,
-            load_lora_file(identity_lora),
-            1.0,
-            lora_target,
-            lora_name=identity_lora,
-        )
-    control_projection = install_depth_control(
-        model,
-        control_model,
-        depth_strength,
-    )
+    control_projection = model.depth_control_projection
 
     target_latent = pipe.empty_latent(width, height)
     fitted_depth = edit.fit_reference_pixels(
@@ -332,9 +324,16 @@ def _run_controlled_target(
 
         return denoise
 
+    # The depth control and identity adapters act on every controlled step.
+    windows = tuple(
+        RuntimeAdapterWindow(adapter_id, 0, steps)
+        for adapter_id in (DEPTH_CONTROL_ADAPTER, IDENTITY_ADAPTER)
+        if adapter_id in pipe._runtime_adapter_gates
+    )
     samples = pipe._run_sample(
         make_denoiser, target_latent, seed=seed, steps=steps, sampler_name=sampler,
         scheduler=scheduler, denoise=1.0, disable_pbar=False, latent_is_empty=True,
+        runtime_adapter_windows=windows,
     )
     return pipe.vae_decode(samples, degrid=degrid), depth
 
@@ -357,9 +356,6 @@ def run(
     grounding_px: int,
     grounding_system_prompt: str,
     depth_model: Path,
-    control_model: str,
-    depth_strength: float,
-    identity_lora: str | None,
     clean_reference_boost: float,
     progress: Callable[[str], None],
     degrid: bool = True,
@@ -405,9 +401,6 @@ def run(
         grounding_px=grounding_px,
         grounding_system_prompt=grounding_system_prompt,
         depth_model=depth_model,
-        control_model=control_model,
-        depth_strength=depth_strength,
-        identity_lora=identity_lora,
         clean_reference_boost=(
             clean_reference_boost if mode == "fidelity" else 0.0
         ),
@@ -441,10 +434,7 @@ def run_from_image(
     grounding_px: int,
     grounding_system_prompt: str,
     depth_model: Path,
-    control_model: str,
     mode: str,
-    depth_strength: float,
-    identity_lora: str | None,
     clean_reference_boost: float,
     clean_reference_longest_side: int,
     progress: Callable[[str], None],
@@ -468,9 +458,6 @@ def run_from_image(
         grounding_px=grounding_px,
         grounding_system_prompt=grounding_system_prompt,
         depth_model=depth_model,
-        control_model=control_model,
-        depth_strength=depth_strength,
-        identity_lora=identity_lora if mode == "fidelity" else None,
         clean_reference_boost=(
             clean_reference_boost if mode == "fidelity" else 0.0
         ),
