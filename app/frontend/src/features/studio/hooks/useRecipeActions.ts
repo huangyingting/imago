@@ -22,10 +22,13 @@ import type {
 import { canonicalRecipeFingerprint, imageInputs } from "../domain/recipeFingerprint";
 import { formFromDefaults, formFromRecipe } from "../domain/hydration";
 import type { RecipeConfirmation } from "../recipes/RecipeDialogs";
+import type { RecipeDialogs } from "./useRecipeDialogs";
 import type { StudioFormEvent } from "../state/studioFormReducer";
 import type { ComposerTextParams } from "../text";
 
 export interface UseRecipeActionsInputs {
+  /** The recipe dialogs' shared state (``useRecipeDialogs``). */
+  dialogs: RecipeDialogs;
   activeWorkflow: StudioWorkflowDefinition | null;
   c: (key: string, params?: ComposerTextParams) => string;
   defaultRecipeId: string;
@@ -42,42 +45,26 @@ export interface UseRecipeActionsInputs {
   onNotify: (input: NotificationInput) => void;
   options: ComposerOptions | null;
   originalRecipeId: string;
-  pendingRecipeId: string | null;
-  recipeBusy: boolean;
   recipeDataReady: boolean;
-  recipeDescription: string;
   recipeDirty: boolean;
   recipeDisplayName: (recipe: Recipe) => string;
-  recipeEditorReturnTargetRef: RefObject<"save" | "more">;
   recipeMenuButtonRef: RefObject<HTMLButtonElement | null>;
-  recipeName: string;
   recipeSelectionEstablishedRef: RefObject<boolean>;
-  recipeSwitchCancelRef: RefObject<HTMLButtonElement | null>;
   recipes: Recipe[];
-  restoreRecipeFocusRef: RefObject<boolean>;
   restoredSeedRef: RefObject<string | null>;
   revealSettingsErrors: () => void;
   selectedRecipe: Recipe | null;
   selectedRecipeId: string;
   setAttempted: Dispatch<SetStateAction<boolean>>;
-  setConfirmingRecipeAction: Dispatch<SetStateAction<RecipeConfirmation>>;
   setDefaultRecipeId: Dispatch<SetStateAction<string>>;
   setDefaults: Dispatch<SetStateAction<GenerationDefaults | null>>;
   setOptions: Dispatch<SetStateAction<ComposerOptions | null>>;
   setOriginalRecipeId: Dispatch<SetStateAction<string>>;
-  setPendingRecipeId: Dispatch<SetStateAction<string | null>>;
-  setRecipeBusy: Dispatch<SetStateAction<boolean>>;
-  setRecipeDescription: Dispatch<SetStateAction<string>>;
-  setRecipeEditorOpen: Dispatch<SetStateAction<boolean>>;
-  setRecipeError: Dispatch<SetStateAction<string | null>>;
-  setRecipeMenuOpen: Dispatch<SetStateAction<boolean>>;
-  setRecipeName: Dispatch<SetStateAction<string>>;
   setRecipes: Dispatch<SetStateAction<Recipe[]>>;
   setSelectedRecipeId: Dispatch<SetStateAction<string>>;
   setStructureReference: Dispatch<SetStateAction<IdentityReference | null>>;
   setStyleReferenceEnabled: Dispatch<SetStateAction<boolean>>;
   setSubmitError: Dispatch<SetStateAction<string | null>>;
-  setSwitchCopyEditorOpen: Dispatch<SetStateAction<boolean>>;
   setTouched: Dispatch<SetStateAction<Set<GenerationField>>>;
   setVisualGuidanceSource: Dispatch<SetStateAction<VisualGuidanceSource>>;
   settingsValidation: GenerationSettingsValidation;
@@ -88,6 +75,7 @@ export interface UseRecipeActionsInputs {
 
 /** Recipe selection, editing, saving, switching, deletion, and default selection for the Studio. */
 export function useRecipeActions({
+  dialogs,
   activeWorkflow,
   c,
   defaultRecipeId,
@@ -104,42 +92,26 @@ export function useRecipeActions({
   onNotify,
   options,
   originalRecipeId,
-  pendingRecipeId,
-  recipeBusy,
   recipeDataReady,
-  recipeDescription,
   recipeDirty,
   recipeDisplayName,
-  recipeEditorReturnTargetRef,
   recipeMenuButtonRef,
-  recipeName,
   recipeSelectionEstablishedRef,
-  recipeSwitchCancelRef,
   recipes,
-  restoreRecipeFocusRef,
   restoredSeedRef,
   revealSettingsErrors,
   selectedRecipe,
   selectedRecipeId,
   setAttempted,
-  setConfirmingRecipeAction,
   setDefaultRecipeId,
   setDefaults,
   setOptions,
   setOriginalRecipeId,
-  setPendingRecipeId,
-  setRecipeBusy,
-  setRecipeDescription,
-  setRecipeEditorOpen,
-  setRecipeError,
-  setRecipeMenuOpen,
-  setRecipeName,
   setRecipes,
   setSelectedRecipeId,
   setStructureReference,
   setStyleReferenceEnabled,
   setSubmitError,
-  setSwitchCopyEditorOpen,
   setTouched,
   setVisualGuidanceSource,
   settingsValidation,
@@ -147,6 +119,24 @@ export function useRecipeActions({
   values,
   visualRelayPresets,
 }: UseRecipeActionsInputs) {
+  const {
+    pendingRecipeId,
+    recipeBusy,
+    recipeDescription,
+    recipeEditorReturnTargetRef,
+    recipeName,
+    recipeSwitchCancelRef,
+    restoreRecipeFocusRef,
+    setConfirmingRecipeAction,
+    setPendingRecipeId,
+    setRecipeBusy,
+    setRecipeDescription,
+    setRecipeEditorOpen,
+    setRecipeError,
+    setRecipeMenuOpen,
+    setRecipeName,
+    setSwitchCopyEditorOpen,
+  } = dialogs;
   const recipeDraft = (
     name: string,
     description: string,
