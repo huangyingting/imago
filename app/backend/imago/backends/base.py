@@ -829,12 +829,10 @@ class RenderInputs:
     seed: int
     negative_prompt: str
     workflow: str
-    #: The plan's conditioning protocol.
+    #: The plan's conditioning protocol. Steps, sampler, scheduler and CFG
+    #: are the plan's denoise program's, never the request's: a fixed
+    #: workflow replaces them.
     conditioning: str
-    steps: int
-    guidance_scale: float
-    sampler: str
-    scheduler: str
     negative_guidance_strength: float
     negative_guidance_steps: int
     prompt_adherence_strength: float
@@ -859,10 +857,8 @@ class RenderInputs:
     @classmethod
     def from_config(cls, cfg: WorkflowConfig, conditioning: str) -> RenderInputs:
         """``cfg``'s settings, rendered with the plan's ``conditioning``."""
-        renamed = {"guidance_scale": "cfg", "sampler": "sampler_name"}
         return cls(conditioning=conditioning, **{
-            name: getattr(cfg, renamed.get(name, name))
-            for name in cls.__dataclass_fields__ if name != "conditioning"
+            name: getattr(cfg, name) for name in cls.__dataclass_fields__ if name != "conditioning"
         })
 
 

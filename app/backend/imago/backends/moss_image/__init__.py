@@ -376,7 +376,7 @@ class MossRuntime(ComponentRuntime):
     @torch.inference_mode()
     def sample_latent(
         self, positive: Tensor, negative: Tensor | None, *, width: int, height: int,
-        steps: int, cfg: float, seed: int, batch_size: int, sampler: str, scheduler: str,
+        steps: int, cfg: float, seed: int, batch_size: int, sampler_name: str, scheduler: str,
         uncond_skip_layers: tuple[int, ...], uncond_skip_percent: tuple[float, float],
         init_latent: Tensor | None = None,
         denoise: float = 1.0,
@@ -445,7 +445,7 @@ class MossRuntime(ComponentRuntime):
             return sampling.sample(
                 velocity, noise,
                 init_latent[index : index + 1] if init_latent is not None else torch.zeros_like(noise),
-                sigmas, sampler, model_sampling, seed=item_seed,
+                sigmas, sampler_name, model_sampling, seed=item_seed,
             )
 
         # One image per DiT call: the compiled DiT specializes batch 1 and a
@@ -502,7 +502,7 @@ class MossRuntime(ComponentRuntime):
         refined = self.sample_latent(
             conditioning, negative if settings.cfg != 1.0 else None,
             width=width, height=height, steps=settings.steps, cfg=settings.cfg, seed=seed,
-            batch_size=batch, sampler=settings.sampler, scheduler=settings.scheduler,
+            batch_size=batch, sampler_name=settings.sampler, scheduler=settings.scheduler,
             uncond_skip_layers=(), uncond_skip_percent=(0.0, 0.0),
             init_latent=self.encode_image(frame), denoise=settings.denoise,
         )
@@ -520,7 +520,7 @@ class MossRenderSession:
     steps: int
     cfg: float
     batch_size: int
-    sampler: str
+    sampler_name: str
     scheduler: str
     uncond_skip_layers: tuple[int, ...]
     uncond_skip_percent: tuple[float, float]
@@ -533,7 +533,7 @@ class MossRenderSession:
             self.conditioning, self.negative_conditioning, width=self.width,
             height=self.height, steps=self.steps, cfg=self.cfg, seed=seed,
             batch_size=self.batch_size,
-            sampler=self.sampler,
+            sampler_name=self.sampler_name,
             scheduler=self.scheduler,
             uncond_skip_layers=self.uncond_skip_layers,
             uncond_skip_percent=self.uncond_skip_percent,
@@ -635,8 +635,8 @@ class MossBackend(ComponentBackend):
             height=request.height,
             steps=denoise.steps,
             cfg=denoise.cfg,
-            batch_size=request.inputs.batch_size,
-            sampler=denoise.sampler,
+            batch_size=request.plan.intent.batch_size,
+            sampler_name=denoise.sampler,
             scheduler=denoise.scheduler,
             uncond_skip_layers=workflow.uncond_skip_layers,
             uncond_skip_percent=workflow.uncond_skip_percent,

@@ -74,6 +74,9 @@ class Krea2RenderSession:
         pipe = self.runtime
         request = self.request
         cfg = request.inputs
+        # The plan's program decides the sampling: a fixed workflow replaces
+        # whatever the request asked for.
+        denoise = request.plan.render.denoise
         width, height = request.width, request.height
         latent = pipe.empty_latent(width, height, cfg.batch_size)
         if cfg.conditioning == "style-reference":
@@ -82,9 +85,9 @@ class Krea2RenderSession:
                 self.source_latents,
                 latent,
                 seed,
-                cfg.steps,
-                cfg.sampler,
-                cfg.scheduler,
+                denoise.steps,
+                denoise.sampler,
+                denoise.scheduler,
                 source_cache_key=request.reference_keys,
             )
         elif cfg.conditioning == "identity":
@@ -93,10 +96,10 @@ class Krea2RenderSession:
                 self.source_latents,
                 latent,
                 seed,
-                cfg.steps,
-                cfg.guidance_scale,
-                cfg.sampler,
-                cfg.scheduler,
+                denoise.steps,
+                denoise.cfg,
+                denoise.sampler,
+                denoise.scheduler,
                 negative_cond=self.negative_conditioning,
                 subject_boost=cfg.edit_subject_boost,
                 scene_boost=cfg.edit_scene_boost,
@@ -109,8 +112,8 @@ class Krea2RenderSession:
             )
         else:
             samples = pipe.sample(
-                self.conditioning, latent, seed, cfg.steps, cfg.guidance_scale,
-                cfg.sampler, cfg.scheduler,
+                self.conditioning, latent, seed, denoise.steps, denoise.cfg,
+                denoise.sampler, denoise.scheduler,
                 latent_is_empty=True,
                 prompt_adherence_strength=cfg.prompt_adherence_strength,
                 prompt_adherence_text_scale=cfg.prompt_adherence_text_scale,
@@ -208,9 +211,9 @@ class Krea2Backend(ComponentBackend):
             width=request.width,
             height=request.height,
             seed=cfg.seed,
-            steps=cfg.steps,
-            sampler=cfg.sampler_name,
-            scheduler=cfg.scheduler,
+            steps=request.plan.render.denoise.steps,
+            sampler=request.plan.render.denoise.sampler,
+            scheduler=request.plan.render.denoise.scheduler,
             grounding_px=cfg.visual_relay_grounding_px,
             grounding_system_prompt=cfg.visual_relay_grounding_system_prompt,
             depth_model=depth_path,
@@ -333,7 +336,7 @@ class Krea2Backend(ComponentBackend):
         try:
             say(progress_label(1, "encoding prompt"))
             with stage("text_encode"):
-                negative_required = bool(cfg.guidance_scale != 1.0 or cfg.negative_guidance_strength)
+                negative_required = bool(request.plan.render.denoise.cfg != 1.0 or cfg.negative_guidance_strength)
                 if cfg.conditioning == "style-reference":
                     cond = pipe.encode_style_references(
                         prompt, references, reference_keys=keys,
@@ -369,7 +372,7 @@ class Krea2Backend(ComponentBackend):
                 say(
                     "negative-conditioning guidance: "
                     f"{cfg.negative_guidance_strength:g} for the first "
-                    f"{min(cfg.negative_guidance_steps, cfg.steps)} steps"
+                    f"{min(cfg.negative_guidance_steps, request.plan.render.denoise.steps)} steps"
                 )
 
             session = Krea2RenderSession(
