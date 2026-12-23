@@ -17,17 +17,13 @@ import json
 import logging
 import os
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from .fields import utc_now
 from .state import atomic_write_text
 
 logger = logging.getLogger(__name__)
-
-
-def _now() -> str:
-    return datetime.now(tz=timezone.utc).isoformat()
 
 
 class FavoriteStore:
@@ -131,7 +127,7 @@ class FavoriteStore:
             candidate[image_id] = {
                 "id": image_id,
                 "path": relative_path,
-                "favorited_at": _now(),
+                "favorited_at": utc_now(),
             }
             self._publish(candidate)
             return True

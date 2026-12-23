@@ -1,9 +1,11 @@
 """The fields requests and settings accept: text trimmed, bounded and valid
-Unicode; numbers finite and within their range."""
+Unicode; numbers finite and within their range; booleans; and the UTC
+timestamps stored records carry."""
 
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 from numbers import Real
 
 
@@ -50,3 +52,32 @@ def number_field(
     ):
         raise error(f"{field} must be between {low:g} and {high:g}")
     return float(value)
+
+
+def bool_field(
+    value: object, field: str, *, default: bool = False, error: type[Exception] = ValueError,
+) -> bool:
+    """``value`` as a boolean, ``default`` when absent; ``error`` names
+    ``field`` when it is anything else."""
+    if value is None:
+        return default
+    if not isinstance(value, bool):
+        raise error(f"{field} must be a boolean")
+    return value
+
+
+def int_field(
+    value: object, field: str, *, minimum: int = 1, maximum: int = 10_000, error: type[Exception] = ValueError,
+) -> int:
+    """``value`` as an integer within ``minimum``..``maximum``; ``error``
+    names ``field`` otherwise."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise error(f"{field} must be an integer")
+    if not minimum <= value <= maximum:
+        raise error(f"{field} must be between {minimum} and {maximum}")
+    return value
+
+
+def utc_now() -> str:
+    """The current time as an ISO 8601 UTC timestamp, as stored records keep it."""
+    return datetime.now(tz=timezone.utc).isoformat()

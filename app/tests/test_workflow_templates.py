@@ -29,11 +29,10 @@ from imago.workflow_templates import (
     ProtectedWorkflowTemplateError,
     WorkflowTemplateNotFoundError,
     WorkflowTemplateStore,
-    compile_workflow_run,
     parse_prompt_file_lines,
-    preview_workflow_run,
     recommend_model_for_template,
 )
+from imago.workflow_runs import compile_workflow_run, preview_workflow_run
 
 QWEN_MODEL = "qwen_image/qwen-image-2.1__bf16.safetensors"
 IDEOGRAM_MODEL = "ideogram46/ideogram_4.6_bf16.safetensors"
@@ -1029,7 +1028,7 @@ def test_builtin_catalog_has_complete_i18n_tags_and_preview_dimensions(tmp_path:
 
 
 def test_workflow_run_history_keeps_runs_with_active_jobs(tmp_path):
-    from imago.workflow_templates import WORKFLOW_RUN_STORE_VERSION, WorkflowRunStore
+    from imago.workflow_runs import WORKFLOW_RUN_STORE_VERSION, WorkflowRunStore
 
     store = WorkflowRunStore(tmp_path)
     for index in range(4):
