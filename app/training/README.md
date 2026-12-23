@@ -8,8 +8,9 @@ BF16, `NEG_SQUARE`, Automagic3, constant `3e-4` LR, 1024 buckets, batch 1, and
 31 epochs.
 
 Fizgig remains pinned and installed for image preparation and Qwen3-VL
-captioning. It is also available as a training backend. Configurations without
-`training.backend` use `fizgig`; `pipeline.py init` defaults to `onetrainer`.
+captioning. It is also available as a training backend. Every configuration
+names its `training.backend`; `pipeline.py init` writes `onetrainer` unless
+given `--backend fizgig`.
 
 Pinned revisions:
 
@@ -143,6 +144,11 @@ The queue preserves this symlink path so later evaluations follow the active
 inference release after a deployment, without restarting the training queue.
 For an existing config pinned to a release slot, update
 `evaluation.imago_executable` to this path.
+
+Evaluation renders with the diffusion model, text encoder and VAE of the
+declared Krea 2 bundle named by `evaluation.bundle`, from the model library
+that `evaluation.imago_config` (the Imago service configuration) sets as
+`model-root`. Sampling settings come from that model's preset in the release.
 
 Inspect the queue without changing it:
 

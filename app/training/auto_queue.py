@@ -102,6 +102,7 @@ def load_config(path: Path) -> QueueConfig:
     )
     if backups < 2:
         raise pipeline.PipelineError("queue.rolling_backup_count must be at least 2")
+    bundle = pipeline.krea2_bundle(text(evaluation.get("bundle"), "evaluation.bundle"))
     return QueueConfig(
         path=path,
         inbox=absolute(queue.get("inbox"), "queue.inbox", base=base),
@@ -142,23 +143,29 @@ def load_config(path: Path) -> QueueConfig:
             base=base,
             resolve_symlinks=False,
         ),
-        model_root=absolute(
-            evaluation.get("model_root"),
-            "evaluation.model_root",
-            base=base,
+        model_root=imago_model_root(
+            absolute(evaluation.get("imago_config"), "evaluation.imago_config", base=base)
         ),
-        diffusion_model=text(
-            evaluation.get("diffusion_model"),
-            "evaluation.diffusion_model",
-        ),
-        text_encoder=text(
-            evaluation.get("text_encoder"),
-            "evaluation.text_encoder",
-        ),
-        vae=text(evaluation.get("vae"), "evaluation.vae"),
+        diffusion_model=bundle["model"],
+        text_encoder=component_name(bundle, "text_encoder"),
+        vae=component_name(bundle, "vae"),
         evaluation_strength=float(strength),
         evaluation_seed=seed,
     )
+
+
+def imago_model_root(path: Path) -> Path:
+    """The model library root the Imago service configuration at ``path`` uses."""
+    try:
+        value = tomllib.loads(path.read_text(encoding="utf-8")).get("model-root")
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise pipeline.PipelineError(f"cannot read Imago configuration {path}: {exc}") from exc
+    return absolute(value, f"{path}: model-root", base=path.parent)
+
+
+def component_name(bundle: dict[str, Any], role: str) -> str:
+    """``bundle``'s ``role`` component, relative to its model category folder."""
+    return pipeline.bundle_component(bundle, role).split("/", 1)[1]
 
 
 def image_paths(folder: Path) -> list[Path]:
@@ -812,10 +819,10 @@ pipeline_python = "/usr/bin/python3.12"
 
 [evaluation]
 imago_executable = "/data/imago/runtime/current/.venv/bin/imago"
-model_root = "/data/ComfyUI/models"
-diffusion_model = "moodyKrea2Mix_v50BF16.safetensors"
-text_encoder = "qwen3vl_4b_bf16.safetensors"
-vae = "qwen_image_vae.safetensors"
+# The Imago service configuration whose model-root evaluation renders from.
+imago_config = "/data/imago/imago.toml"
+# The declared Krea 2 model bundle checkpoints are evaluated with.
+bundle = {pipeline.toml_string(pipeline.krea2_bundle()["id"])}
 strength = 1.2
 seed = 424242
 """

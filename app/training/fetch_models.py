@@ -4,39 +4,18 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 from pathlib import Path
 from typing import Any
 
-from pipeline import MODEL_SPECS, atomic_json, now, sha256
-
-
-REPOSITORY = "Comfy-Org/Krea-2"
-
-
-def identity(path: Path) -> dict[str, Any]:
-    stat = path.stat()
-    return {
-        "path": str(path.resolve()),
-        "size": stat.st_size,
-        "mtime_ns": stat.st_mtime_ns,
-    }
-
-
-def validate_file(path: Path, key: str) -> str:
-    spec = MODEL_SPECS[key]
-    size = path.stat().st_size
-    if size != spec["size"]:
-        raise RuntimeError(
-            f"{key}: expected {spec['size']} bytes, found {size} at {path}"
-        )
-    digest = sha256(path)
-    if digest != spec["sha256"]:
-        raise RuntimeError(
-            f"{key}: expected SHA-256 {spec['sha256']}, found {digest} at {path}"
-        )
-    return digest
+from pipeline import (
+    MODEL_SPECS,
+    PipelineError,
+    atomic_json,
+    check_model_file,
+    model_record,
+    now,
+)
 
 
 def fetch(
@@ -59,7 +38,7 @@ def fetch(
         destination = models_dir / spec["filename"]
         if dry_run:
             print(
-                f"[plan] {REPOSITORY}@{spec['revision']}:{spec['remote_path']} "
+                f"[plan] {spec['repository']}@{spec['revision']}:{spec['remote_path']} "
                 f"-> {destination}"
             )
             continue
@@ -67,8 +46,8 @@ def fetch(
         if destination.is_file():
             print(f"[check] {destination}")
             try:
-                digest = validate_file(destination, key)
-            except RuntimeError:
+                digest = check_model_file(destination, key)
+            except PipelineError:
                 digest = None
             else:
                 print(f"[skip] {destination.name} (verified)")
@@ -79,21 +58,15 @@ def fetch(
             staging = models_dir / ".downloads" / key
             downloaded = Path(
                 hf_hub_download(
-                    repo_id=REPOSITORY,
+                    repo_id=spec["repository"],
                     filename=spec["remote_path"],
                     revision=spec["revision"],
                     local_dir=staging,
                 )
             )
-            digest = validate_file(downloaded, key)
+            digest = check_model_file(downloaded, key)
             os.replace(downloaded, destination)
-        verified[key] = {
-            "identity": identity(destination),
-            "sha256": digest,
-            "repository": REPOSITORY,
-            "remote_path": spec["remote_path"],
-            "revision": spec["revision"],
-        }
+        verified[key] = model_record(destination, key, digest)
 
     if not dry_run:
         atomic_json(

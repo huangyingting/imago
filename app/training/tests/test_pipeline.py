@@ -32,6 +32,18 @@ fetch_models = importlib.util.module_from_spec(FETCH_SPEC)
 FETCH_SPEC.loader.exec_module(fetch_models)
 
 
+def model_spec(path: Path) -> dict:
+    """A pinned model spec that the file at ``path`` matches."""
+    return {
+        "filename": path.name,
+        "repository": "example/models",
+        "remote_path": path.name,
+        "revision": "a" * 40,
+        "size": path.stat().st_size,
+        "sha256": pipeline.sha256(path),
+    }
+
+
 def write_safetensors(path: Path, tensors: dict[str, tuple[str, list[int], bytes]], metadata=None):
     offset = 0
     header = {"__metadata__": metadata or {}}
@@ -58,6 +70,7 @@ class PipelineTests(unittest.TestCase):
             "ohwx_alice",
             self.workspace,
             False,
+            backend="fizgig",
         )
         self.config = pipeline.load_config(self.config_path)
 
@@ -805,12 +818,7 @@ class PipelineTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             write_safetensors(path, {})
         specs = {
-            key: {
-                "filename": path.name,
-                "size": path.stat().st_size,
-                "sha256": pipeline.sha256(path),
-            }
-            for key, path in self.config.models.items()
+            key: model_spec(path) for key, path in self.config.models.items()
         }
         with mock.patch.dict(pipeline.MODEL_SPECS, specs, clear=True):
             self.assertEqual(pipeline.verify_models(self.config), [])
@@ -829,15 +837,7 @@ class PipelineTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         write_safetensors(path, {"payload": ("F32", [1], struct.pack("<f", 1.0))})
         stat = path.stat()
-        spec = {
-            "raw_dit": {
-                "filename": path.name,
-                "remote_path": "model.safetensors",
-                "revision": "a" * 40,
-                "size": stat.st_size,
-                "sha256": pipeline.sha256(path),
-            }
-        }
+        spec = {"raw_dit": model_spec(path)}
         with mock.patch.dict(pipeline.MODEL_SPECS, spec, clear=True):
             self.assertEqual(pipeline.verify_models(self.config, ("raw_dit",)), [])
             payload = bytearray(path.read_bytes())
@@ -853,15 +853,7 @@ class PipelineTests(unittest.TestCase):
         destination = models / "model.safetensors"
         destination.write_bytes(b"good")
         stat = destination.stat()
-        spec = {
-            "raw_dit": {
-                "filename": destination.name,
-                "remote_path": destination.name,
-                "revision": "a" * 40,
-                "size": 4,
-                "sha256": pipeline.sha256(destination),
-            }
-        }
+        spec = {"raw_dit": model_spec(destination)}
         destination.write_bytes(b"evil")
         os.utime(destination, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         downloader = mock.Mock(side_effect=RuntimeError("redownload required"))
@@ -882,13 +874,7 @@ class PipelineTests(unittest.TestCase):
         path = self.config.models["text_encoder"]
         path.parent.mkdir(parents=True, exist_ok=True)
         write_safetensors(path, {})
-        spec = {
-            "text_encoder": {
-                "filename": path.name,
-                "size": path.stat().st_size,
-                "sha256": pipeline.sha256(path),
-            }
-        }
+        spec = {"text_encoder": model_spec(path)}
         with mock.patch.dict(pipeline.MODEL_SPECS, spec, clear=True):
             self.assertEqual(
                 pipeline.verify_models(self.config, ("text_encoder",)),
