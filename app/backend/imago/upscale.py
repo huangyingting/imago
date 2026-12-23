@@ -9,7 +9,7 @@ from torch import Tensor
 from tqdm.auto import tqdm
 
 from .image_ops import count_upscale_tiles, resize_lanczos_bchw, tiled_upscale
-from .models.vae import DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT, suppress_vae_nyquist_grid
+from .degrid import DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT, suppress_vae_nyquist_grid
 from .resolution import longest_side_dimensions
 
 logger = logging.getLogger(__name__)

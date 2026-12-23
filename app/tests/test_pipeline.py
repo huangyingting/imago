@@ -945,7 +945,7 @@ def test_style_reference_sampling_cache_reuses_projected_sources(monkeypatch):
 
 
 def test_suppress_vae_nyquist_grid_eliminates_2px_lattice_and_preserves_edges():
-    from imago.models.vae import suppress_vae_nyquist_grid
+    from imago.degrid import suppress_vae_nyquist_grid
 
     h, w = 32, 32
     y = torch.arange(h).view(1, 1, h, 1)
@@ -977,7 +977,7 @@ def test_suppress_vae_nyquist_grid_eliminates_2px_lattice_and_preserves_edges():
 
 
 def test_suppress_vae_nyquist_grid_passes_clean_images_through_untouched():
-    from imago.models.vae import suppress_vae_nyquist_grid
+    from imago.degrid import suppress_vae_nyquist_grid
 
     generator = torch.Generator().manual_seed(0)
     # Fine texture with energy in the notch band but no phase-locked lattice.
@@ -988,7 +988,7 @@ def test_suppress_vae_nyquist_grid_passes_clean_images_through_untouched():
 
 
 def test_suppress_vae_nyquist_grid_removes_a_lattice_over_texture_with_auto_limit():
-    from imago.models.vae import (
+    from imago.degrid import (
         NYQUIST_GRID_FLOOR,
         _lattice_amplitude,
         suppress_vae_nyquist_grid,
