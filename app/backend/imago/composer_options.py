@@ -32,7 +32,7 @@ from .resolution import aspect_ratio_presets, megapixel_aspect_ratio_presets, re
 from .recipes import RecipeStore
 
 if TYPE_CHECKING:
-    from .workflow import WorkflowConfig
+    from .workflow_config import WorkflowConfig
 
 logger = logging.getLogger(__name__)
 

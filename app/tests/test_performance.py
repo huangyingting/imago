@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from imago import batch, cli, http_api, image_catalog, jobs, performance, runtime_status, workflow
+from imago import batch, cli, http_api, image_catalog, jobs, performance, runtime_status, workflow, workflow_config
 from imago.backends.krea2 import Krea2Backend
 from imago.backends.krea2_pipeline import Krea2Models, _components
 from imago.components import ComponentCache
@@ -73,7 +73,7 @@ def test_stage_failure_keeps_original_exception_and_reports_wall_time(monkeypatc
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     timings = performance.StageTimings()
     with pytest.raises(ValueError, match="original"):
-        with workflow._stage(timings, "sampling", workflow.WorkflowConfig(device="cpu"), 32, 32):
+        with workflow._stage(timings, "sampling", workflow_config.WorkflowConfig(device="cpu"), 32, 32):
             raise ValueError("original")
     assert timings["sampling"] >= 0
 
@@ -109,7 +109,7 @@ def test_krea_model_switch_records_reuse_and_lora_changes(monkeypatch):
     recorder = performance.PerformanceRecorder()
     monkeypatch.setattr(performance, "PERFORMANCE", recorder)
     backend = Krea2Backend(components=ComponentCache(ResidencyManager(), HostTier(budget_bytes=0)))
-    cfg = workflow.WorkflowConfig(device="cpu", dtype=torch.float32, loras=[], save=False)
+    cfg = workflow_config.WorkflowConfig(device="cpu", dtype=torch.float32, loras=[], save=False)
     first = backend.runtime(cfg)
     first.install("dit", (torch.nn.Linear(1, 1), {}))
     second = backend.runtime(replace(cfg, loras=[("style.safetensors", 0.5)]))
@@ -134,7 +134,7 @@ def test_source_queue_records_dispatch_age_for_new_rows(tmp_path, monkeypatch):
         assert queue.next_pending().queued_at is not None
         with queue._db:
             queue._db.execute("UPDATE source_prompts SET queued_at=?", (int(time.time()) - 10,))
-        assert cli._render_pending(workflow.WorkflowConfig(), queue, max_prompts=1) == 1
+        assert cli._render_pending(workflow_config.WorkflowConfig(), queue, max_prompts=1) == 1
     event = recorder.snapshot()["recent"][-1]
     assert event["kind"] == "queue_wait" and event["name"] == "source"
     assert event["seconds"] >= 9
@@ -148,7 +148,7 @@ def test_submitted_queue_records_time_between_creation_and_claim(tmp_path, monke
         monkeypatch.setattr(queue, "_now", lambda: 1000)
         queue.submit("first")
         monkeypatch.setattr(queue, "_now", lambda: 3500)
-        assert cli._render_next_submitted(workflow.WorkflowConfig(), queue)
+        assert cli._render_next_submitted(workflow_config.WorkflowConfig(), queue)
     assert recorder.snapshot()["recent"] == [{"kind": "queue_wait", "name": "submitted", "seconds": 2.5}]
 
 
@@ -191,6 +191,6 @@ def test_a_submitted_job_tells_residency_what_the_queued_next_job_needs(tmp_path
         queue.submit("first")
         queue.submit("second")
         assert queue.peek_next().prompt == "first"
-        assert cli._render_next_submitted(workflow.WorkflowConfig(), queue)
-        assert cli._render_next_submitted(workflow.WorkflowConfig(), queue)
+        assert cli._render_next_submitted(workflow_config.WorkflowConfig(), queue)
+        assert cli._render_next_submitted(workflow_config.WorkflowConfig(), queue)
     assert planned == [frozenset({"owner-of:second"}), None]

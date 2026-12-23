@@ -7,7 +7,7 @@ import torch
 from safetensors.torch import save_file
 
 from model_fixtures import FakeDit
-from imago import loaders, workflow
+from imago import loaders, workflow, workflow_config
 from imago.backends.configuration import RuntimeEnvironment
 from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
 from imago.lora import LoraFile
@@ -63,7 +63,7 @@ def shared_dmd_bundle(shared_bundle):
 
 def moss_config(**updates):
     return replace(
-        workflow.WorkflowConfig(
+        workflow_config.WorkflowConfig(
             dit_model_name=MODEL_NAME, loras=[], steps=50, cfg=3,
             sampler_name="euler", scheduler="moss", width=1024, height=1024,
             run_seedvr2=False, run_blend=False, device="cpu", dtype=torch.float32,
@@ -127,7 +127,7 @@ def test_moss_plan_rejects_krea_features(updates, feature):
 
 def test_moss_plan_and_job_defaults_are_model_specific():
     cfg = JobParameters(model=MODEL_NAME).apply_recipe(
-        workflow.WorkflowConfig(), '{"summary":{"caption":"A poster"}}',
+        workflow_config.WorkflowConfig(), '{"summary":{"caption":"A poster"}}',
     )
     validate_settings(cfg)
     plan = resolve_execution_plan(cfg)
@@ -141,7 +141,7 @@ def test_moss_plan_and_job_defaults_are_model_specific():
     assert "decode_vae" not in JobParameters.effective_json(cfg)
     with pytest.raises(InvalidJobRequest, match="sampler must be one of"):
         JobParameters(model=MODEL_NAME, sampler="heun").apply_recipe(
-            workflow.WorkflowConfig(), "a poster",
+            workflow_config.WorkflowConfig(), "a poster",
         )
     krea = JobParameters(model="krea2/base.safetensors").apply_recipe(cfg, "portrait")
     assert (krea.steps, krea.cfg, krea.scheduler) == (8, 1, "simple")

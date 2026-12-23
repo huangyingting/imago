@@ -67,13 +67,13 @@ from .workflow import (
     OutputWriter,
     GPU_MEMORY_ERRORS,
     PipelineOutOfMemoryError,
-    WorkflowConfig,
     WorkflowCancelled,
     describe_image,
     expand_theme,
     job_owners,
     run_workflow,
 )
+from .workflow_config import WorkflowConfig
 
 DEFAULT_THEME_PROMPT_COUNT = 0
 SERVICE_READINESS_RETRY_SECONDS = 5.0

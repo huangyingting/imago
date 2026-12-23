@@ -283,7 +283,7 @@ def test_save_image_jpeg_truncates_oversized_prompt_metadata(tmp_path, caplog):
     import piexif
     import piexif.helper
 
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     prompt = "highly detailed subject " * 1_000
     cfg = WorkflowConfig(prompt=prompt)
@@ -326,7 +326,7 @@ def test_save_image_jpeg_truncates_oversized_prompt_metadata(tmp_path, caplog):
 
 def test_save_image_png_keeps_oversized_prompt_metadata(tmp_path):
     from PIL import Image
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     prompt = "highly detailed subject " * 1_000
     cfg = WorkflowConfig(prompt=prompt)
@@ -413,7 +413,7 @@ def test_save_image_rejects_a_subdirectory_outside_output_root(tmp_path):
 def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extension):
     from model_fixtures import write_krea2_checkpoint
 
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     private_model = tmp_path / "private" / "models" / "krea2.safetensors"
     write_krea2_checkpoint(private_model)
@@ -523,7 +523,7 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
 
 
 def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path):
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     source = tmp_path / "private" / "reference.png"
     source.parent.mkdir()
@@ -567,7 +567,7 @@ def test_generation_manifest_identifies_edit_inputs_without_local_paths(tmp_path
 
 
 def test_generation_manifest_records_style_reference_provenance(tmp_path):
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     first = tmp_path / "first.png"
     second = tmp_path / "second.png"
@@ -621,11 +621,7 @@ def test_generation_manifest_records_style_reference_provenance(tmp_path):
 
 
 def test_generation_manifest_records_raw_and_effective_lora_prompts():
-    from imago.workflow import (
-        LoraTriggerBucket,
-        WorkflowConfig,
-        assemble_effective_prompt,
-    )
+    from imago.workflow_config import LoraTriggerBucket, WorkflowConfig, assemble_effective_prompt
 
     cfg = WorkflowConfig(
         prompt="  an untouched user phrase, alpha  ",
@@ -665,7 +661,7 @@ def test_generation_manifest_records_raw_and_effective_lora_prompts():
 
 def test_png_keeps_a1111_parameters_alongside_generation_manifest(tmp_path):
     from PIL import Image
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     cfg = WorkflowConfig(prompt="a prompt")
     (path,) = image_output.save_image_batch(
@@ -710,7 +706,7 @@ def test_a1111_parameters_format():
 # --- workflow-level wiring ----------------------------------------------------------
 
 def test_workflow_defaults_match_the_json():
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     cfg = WorkflowConfig()
     assert cfg.resolve_size() == (2048, 2048)

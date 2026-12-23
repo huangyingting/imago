@@ -18,7 +18,7 @@ from imago.http_api import HttpApiServer
 from imago.image_catalog import ImageCatalog
 from imago.runtime_status import RuntimeStatus
 from imago.jobs import SubmittedJobQueue
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 from imago.workflow_templates import (
     BUILTIN_TEMPLATES,
     InvalidWorkflowRunRequest,

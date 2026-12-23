@@ -91,7 +91,7 @@ def render_options() -> str:
     no models installed: what the service publishes whatever its library."""
     sys.path.insert(0, str(APP / "backend"))
     from imago.composer_options import build_composer_options
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     with tempfile.TemporaryDirectory() as model_root:
         options = build_composer_options(WorkflowConfig(model_root=model_root))
@@ -112,7 +112,7 @@ def render_defaults() -> str:
     sys.path.insert(0, str(APP / "backend"))
     from imago.composer_options import generation_defaults
     from imago.recipes import RecipeStore
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     config = WorkflowConfig(job_output_dir=OUTPUT_ROOT)
     with tempfile.TemporaryDirectory() as state:

@@ -10,7 +10,7 @@ import torch
 from imago import composer_options, http_api
 from imago.job_requests import InvalidJobRequest, JobEnhancement, JobLora
 from imago.recipes import InvalidRecipeRequest, RecipeStore
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 from imago.workflows import (
     DEFAULT_WORKFLOW_ID,
     WORKFLOW_IDS,

@@ -17,7 +17,7 @@ from imago.planning import (
     resolve_execution_plan,
     validate_execution_plan,
 )
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 from model_fixtures import TEST_RENDER_COMPILER, compile_text_render
 
 

@@ -44,7 +44,7 @@ from imago.region_redraw import (
     redraw_capabilities,
     redraw_regions,
 )
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 
 
 def _make_circle_mask(width: int, height: int, cx: int, cy: int, radius: int) -> np.ndarray:

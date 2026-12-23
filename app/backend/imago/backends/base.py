@@ -17,7 +17,7 @@ from .training import TrainingProfile
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
-    from ..workflow import WorkflowConfig
+    from ..workflow_config import WorkflowConfig
     from ..tiled_redraw import TiledRedrawParams
 
 #: ``stage(name)`` returns a context manager that records one timed stage.

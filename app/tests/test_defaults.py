@@ -11,7 +11,7 @@ from imago.profiles import (
     resolve_profile,
 )
 from imago.seedvr2 import SeedVR2Config
-from imago.workflow import WorkflowConfig
+from imago.workflow_config import WorkflowConfig
 
 
 def _default_profile_values():

@@ -359,8 +359,9 @@ in [Loraholic controls](docs/loraholic-controls.md).
 | Tensor conversion, resizing, and tiled scaling | `image_ops.py`, `upscale.py`, `tiled_redraw.py`, `backends/refine_tiling.py` |
 | SeedVR2 diffusion upscaling | `seedvr2/` |
 
-`workflow.py` orchestrates these independent stages. `WorkflowConfig` contains
-their defaults and exposes every setting through Python and TOML. The CLI
+`workflow.py` orchestrates these independent stages. `WorkflowConfig`
+(`workflow_config.py`) contains their defaults and exposes every setting
+through Python and TOML. The CLI
 deliberately does not duplicate generation settings.
 
 Quantization format parsing and packed linear implementations stay outside the
@@ -2913,7 +2914,8 @@ with status 130 without marking the active prompt complete.
 
 ```
 backend/imago/
-  workflow.py      stage orchestration (WorkflowConfig / run_workflow)
+  workflow.py      stage orchestration (run_workflow)
+  workflow_config.py  WorkflowConfig: every render, enhancement and service setting with its defaults
   color_match.py   optional standalone color-transfer stage
   blend.py         optional model-upscale / Lanczos / blend stage
   cli.py           `imago` command line entry point and the service's render lanes

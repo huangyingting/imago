@@ -324,7 +324,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert "mcp-public-base-url" not in file.read_text()
     assert "Source service mode requires a positive reconcile-interval" in documented
     assert "# increase VRAM usage" in file.read_text()
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     assert generated["model-root"] == WorkflowConfig().model_root
     assert generated["state-dir"] == "state"
@@ -1116,7 +1116,7 @@ def test_seedvr2_rejects_a_seed_above_the_numpy_limit(tmp_path):
 def test_batch_prompt_offsets_keep_seedvr2_seed_in_32_bit_range(tmp_path, monkeypatch):
     from imago import batch
     from imago.seedvr2 import SeedVR2Config
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     source = tmp_path / "prompts.txt"
     source.write_text("one prompt\n")
@@ -1151,7 +1151,8 @@ def test_source_worker_rejects_oversized_prompt_and_continues(
     caplog,
 ):
     from imago import batch
-    from imago.workflow import MAX_PROMPT_LENGTH, WorkflowConfig
+    from imago.limits import MAX_PROMPT_LENGTH
+    from imago.workflow_config import WorkflowConfig
 
     source = tmp_path / "prompts.txt"
     source.write_text(f"{'x' * (MAX_PROMPT_LENGTH + 1)}\nvalid prompt\n")
@@ -1182,7 +1183,7 @@ def test_source_worker_finishes_current_prompt_before_shutdown(
     monkeypatch,
 ):
     from imago import batch
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     source = tmp_path / "prompts.txt"
     source.write_text("first prompt\nsecond prompt\n")
@@ -1465,7 +1466,7 @@ def test_source_prompt_replaces_default_recipe_prompt_and_keeps_operations(
     monkeypatch,
 ):
     from imago import batch
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     source = tmp_path / "prompts.txt"
     source.write_text("source-owned prompt\n")
@@ -1518,7 +1519,7 @@ def test_source_file_profile_replaces_recipe_pipeline_and_keeps_operations(
 ):
     from imago import batch
     from imago.seedvr2 import SeedVR2Config
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     source = tmp_path / "prompts.txt"
     source.write_text(
@@ -1587,7 +1588,7 @@ def test_source_file_profile_replaces_recipe_pipeline_and_keeps_operations(
 
 def test_source_files_route_to_independent_service_profiles(tmp_path, monkeypatch):
     from imago import batch
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     source = tmp_path / "prompts"
     source.mkdir()
@@ -1626,7 +1627,7 @@ def test_source_files_route_to_independent_service_profiles(tmp_path, monkeypatc
 def test_source_render_updates_http_runtime_status(tmp_path, monkeypatch):
     from imago import batch
     from imago.runtime_status import RuntimeStatus
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     source = tmp_path / "prompts.txt"
     source.write_text("one prompt\n")
@@ -1669,7 +1670,7 @@ def test_source_render_updates_http_runtime_status(tmp_path, monkeypatch):
 
 def test_theme_mode_resumes_with_saved_seeds(tmp_path, monkeypatch):
     from imago.seedvr2 import SeedVR2Config
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     expanded = []
     rendered = []
@@ -1720,7 +1721,7 @@ def test_theme_mode_resumes_with_saved_seeds(tmp_path, monkeypatch):
 
 
 def test_theme_prompt_replaces_default_recipe_prompt(tmp_path, monkeypatch):
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     bootstrap = WorkflowConfig(
         prompt="saved default prompt",
@@ -2350,7 +2351,7 @@ def test_source_waits_out_a_busy_gpu_without_spending_its_prompt(tmp_path, monke
 
     from imago import batch, runtime_status
     from imago.residency import MemoryAdmissionError
-    from imago.workflow import WorkflowConfig
+    from imago.workflow_config import WorkflowConfig
 
     source = tmp_path / "prompts.txt"
     source.write_text("one prompt\n")

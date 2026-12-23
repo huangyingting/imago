@@ -27,11 +27,7 @@ from imago.evaluation_catalog import PROFILES, SCENARIOS, InvalidEvaluationPlan
 from imago.evaluation_catalog import ADULT_SCENARIOS, EVALUATION_CATALOG_VERSION
 from imago.jobs import SubmittedJobQueue
 from imago.limits import MAX_SAMPLING_STEPS
-from imago.workflow import (
-    LoraTriggerBucket,
-    WorkflowConfig,
-    assemble_effective_prompt,
-)
+from imago.workflow_config import LoraTriggerBucket, WorkflowConfig, assemble_effective_prompt
 
 
 _PAIR_FIELDS = ("base_model", "base_loras", "target_model", "target_loras")

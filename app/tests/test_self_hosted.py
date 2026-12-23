@@ -11,13 +11,13 @@ import torch
 from PIL import Image
 from model_fixtures import write_model_root
 
-from imago import backup, cli, http_api, image_catalog, job_requests, jobs, loaders, recipes, runtime_status, validation, workflow
+from imago import backup, cli, http_api, image_catalog, job_requests, jobs, loaders, recipes, runtime_status, validation, workflow, workflow_config
 from imago.identity_references import IdentityReferenceStore
 
 
 def config(tmp_path):
     root = write_model_root(tmp_path / "models")
-    return workflow.WorkflowConfig(model_root=root, loras=[], width=32, height=32, device="cpu", dtype=torch.float32, save=False, run_seedvr2=False, run_blend=False, output_dir=str(tmp_path / "source"), job_output_dir=str(tmp_path / "jobs"))
+    return workflow_config.WorkflowConfig(model_root=root, loras=[], width=32, height=32, device="cpu", dtype=torch.float32, save=False, run_seedvr2=False, run_blend=False, output_dir=str(tmp_path / "source"), job_output_dir=str(tmp_path / "jobs"))
 
 
 def test_draft_promotion_reuses_base_without_sampling(monkeypatch, tmp_path):

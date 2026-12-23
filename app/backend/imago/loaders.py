@@ -210,7 +210,7 @@ def installed_bundle_models(backend_id: str, model_root: str = DEFAULT_MODEL_ROO
     """Models of ``backend_id`` whose declared or local bundles are complete."""
     from .backends.registry import validate_bundle
     from .bundles import installed_bundles
-    from .workflow import WorkflowConfig
+    from .workflow_config import WorkflowConfig
 
     models = []
     for bundle in installed_bundles(WorkflowConfig(model_root=model_root), backend_id):
@@ -235,7 +235,7 @@ def available_generation_models(model_root: str = DEFAULT_MODEL_ROOT) -> list[st
 def require_generation_model(name: str, model_root: str = DEFAULT_MODEL_ROOT) -> str:
     from .backends.registry import validate_bundle
     from .bundles import backend_for_model, resolve_bundle
-    from .workflow import WorkflowConfig
+    from .workflow_config import WorkflowConfig
 
     backend_id = backend_for_model(model_root, name)
     bundle = resolve_bundle(WorkflowConfig(model_root=model_root), name, backend_id)

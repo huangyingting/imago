@@ -7,7 +7,7 @@ import torch
 from PIL import Image
 
 from model_fixtures import FakeDit
-from imago import restoration, workflow
+from imago import restoration, workflow, workflow_config
 from imago.backends import registry
 from imago.backends.configuration import RuntimeEnvironment
 from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
@@ -19,7 +19,7 @@ from imago.planning import resolve_execution_plan
 
 def config(**updates):
     return replace(
-        workflow.WorkflowConfig(
+        workflow_config.WorkflowConfig(
             dit_model_name="moss_image_sft", loras=[], steps=50, cfg=3,
             sampler_name="euler", scheduler="moss", width=32, height=32,
             run_seedvr2=False, run_blend=False, device="cpu", dtype=torch.float32,

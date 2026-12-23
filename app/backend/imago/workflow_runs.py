@@ -44,7 +44,7 @@ from .workflow_templates import (
 )
 
 if TYPE_CHECKING:
-    from .workflow import WorkflowConfig
+    from .workflow_config import WorkflowConfig
 
 
 _text = functools.partial(text_field, error=InvalidWorkflowRunRequest)

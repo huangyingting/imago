@@ -29,7 +29,7 @@ from .image_output import OUTPUT_EXTENSIONS, QUALITY_RANGE
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED
 from .model_layout import SEEDVR2_DIR
 from .tiled_redraw import TRAVERSALS
-from .workflow import LoraTriggerBucket, WorkflowConfig
+from .workflow_config import LoraTriggerBucket, WorkflowConfig
 
 
 DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}

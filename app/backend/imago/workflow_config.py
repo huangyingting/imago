@@ -1,0 +1,459 @@
+"""The workflow configuration: every setting a render, its enhancements and
+the service read, with the defaults the profiles and presets resolve to."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, Literal, Optional, Sequence
+
+import torch
+
+from .limits import MAX_PROMPT_LENGTH
+from .model_layout import SEEDVR2_DIR
+from . import dlss5, final_cleanup, loaders, resolution, restoration, sampling, tonal_balance
+from .backends.base import EDIT_GROUNDING_PX
+from .defaults import PIPELINE_DEFAULTS
+from .profiles import CONFIG_SCHEMA, DEFAULT_ENHANCEMENT_PRESET, DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION
+from .seedvr2 import SeedVR2Config
+
+if TYPE_CHECKING:
+    from .backends.base import ReferenceMode
+
+
+#: Prompt used when no direct prompt or batch source is given.
+DEFAULT_PROMPT = (
+    "A moody cinematic portrait of a red fox in a misty pine forest at dawn, "
+    "volumetric god rays, shallow depth of field, 85mm lens, rich film grain"
+)
+
+
+@dataclass(frozen=True)
+class LoraTriggerBucket:
+    """Ordered automatic prompt triggers owned by one LoRA."""
+
+    name: str
+    triggers: tuple[str, ...] = ()
+
+
+def assemble_effective_prompt(
+    user_prompt: str,
+    buckets: tuple[LoraTriggerBucket, ...],
+) -> str:
+    """Prepend stable-deduplicated automatic triggers to the user prompt."""
+
+    prompt = user_prompt.strip()
+    seen: set[str] = set()
+    triggers: list[str] = []
+    for bucket in buckets:
+        for trigger in bucket.triggers:
+            if trigger not in seen:
+                seen.add(trigger)
+                triggers.append(trigger)
+    parts = [*triggers]
+    if prompt:
+        parts.append(prompt)
+    effective = ", ".join(parts)
+    if len(effective) > MAX_PROMPT_LENGTH:
+        raise ValueError(
+            f"effective prompt must be at most {MAX_PROMPT_LENGTH} characters"
+        )
+    return effective
+
+
+def _default_component(role: str) -> str:
+    from .bundles import default_bundle
+
+    bundle = default_bundle()
+    return bundle.model if role == "dit" else bundle.component(role).name
+
+
+def _default_expansion_instructions() -> str:
+    """The expanding model's declared instructions ("" when none can expand)."""
+    from .backends.registry import expansion_prompt
+
+    declared = expansion_prompt()
+    return declared.text if declared is not None else ""
+
+
+def _default_sampling(key: str) -> Any:
+    """The default bundle's own sampling preset value for ``key``."""
+    from .backends.registry import descriptor_for
+    from .bundles import default_bundle
+
+    bundle = default_bundle()
+    return descriptor_for(bundle.backend).sampling_preset()[key]
+
+
+def _default_refine(key: str) -> Any:
+    """The default bundle's refine preset value for ``key``."""
+    from .backends.registry import descriptor_for
+    from .bundles import default_bundle
+
+    return getattr(descriptor_for(default_bundle().backend).refine_defaults, key)
+
+
+@dataclass
+class WorkflowConfig:
+    """Configuration for every standalone pipeline stage."""
+
+    # --- profile provenance ---
+    config_schema: int = CONFIG_SCHEMA
+    pipeline_profile: str = DEFAULT_PROFILE
+    profile_revision: int = DEFAULT_PROFILE_REVISION
+    enhancement_preset: str = DEFAULT_ENHANCEMENT_PRESET
+    enhancement_revision: int = 1
+    default_recipe_id: str = "default"
+
+    # --- prompt ---
+    prompt: Optional[str] = None
+    draft: bool = False
+    promote_job_id: str | None = None
+    promote_image: str | None = None
+    job_id: str | None = None
+    negative_prompt: str = ""
+    prompt_style: str = PIPELINE_DEFAULTS["prompt_style"]
+    prompt_prefix: str = PIPELINE_DEFAULTS["prompt_prefix"]
+    prompt_theme: Optional[str] = None
+    prompt_index: Optional[int] = None
+    prompt_seed: Optional[int] = None
+    # The vision-language model's declared expansion instructions.
+    theme_system_prompt: str = field(default_factory=_default_expansion_instructions)
+
+    # --- models ---
+    model_root: str = loaders.DEFAULT_MODEL_ROOT
+    # The declared default bundle (infra/models.yml) supplies every default model.
+    dit_model_name: str = field(default_factory=lambda: _default_component("dit"))
+    text_encoder_model_name: str = field(default_factory=lambda: _default_component("text_encoder"))
+    vae_name: str = field(default_factory=lambda: _default_component("vae"))
+    decode_vae_name: str | None = None
+    vae_degrid: bool = True
+    magic_prompt: bool = False
+    snapback: bool = True
+    # A model's default LoRAs are its bundle's (bundles.default_loras), applied
+    # by the profile or config that selects it, never to another model.
+    loras: list[tuple[str, float]] = field(default_factory=list)
+    lora_trigger_buckets: tuple[LoraTriggerBucket, ...] = ()
+    upscale_model_name: str = PIPELINE_DEFAULTS["upscale_model_name"]
+    blend_upscale_model_name: str = PIPELINE_DEFAULTS["blend_upscale_model_name"]
+    blend_refiner_model_name: str | None = PIPELINE_DEFAULTS["blend_refiner_model_name"]
+    model_upscale_name: str = PIPELINE_DEFAULTS["model_upscale_name"]
+    model_upscale_resolution: int = PIPELINE_DEFAULTS["model_upscale_resolution"]
+    run_model_upscale: bool = PIPELINE_DEFAULTS["run_model_upscale"]
+    run_dlss5: bool = PIPELINE_DEFAULTS["run_dlss5"]
+    dlss5_position: str = PIPELINE_DEFAULTS["dlss5_position"]
+    dlss5_intensity: float = PIPELINE_DEFAULTS["dlss5_intensity"]
+    dlss5_style: int = PIPELINE_DEFAULTS["dlss5_style"]
+    dlss5_tone: float = PIPELINE_DEFAULTS["dlss5_tone"]
+    dlss5_structure: float = PIPELINE_DEFAULTS["dlss5_structure"]
+    dlss5_skin: float = PIPELINE_DEFAULTS["dlss5_skin"]
+    dlss5_auto_mask: bool = PIPELINE_DEFAULTS["dlss5_auto_mask"]
+    dlss5_seed: int | Literal["generation"] = PIPELINE_DEFAULTS["dlss5_seed"]
+
+    # --- visual relay ---
+    visual_relay_mode: str = PIPELINE_DEFAULTS["visual_relay_mode"]
+    visual_relay_source_prefix: str = PIPELINE_DEFAULTS["visual_relay_source_prefix"]
+    visual_relay_target_prefix: str = PIPELINE_DEFAULTS["visual_relay_target_prefix"]
+    visual_relay_source_longest_side: int = PIPELINE_DEFAULTS["visual_relay_source_longest_side"]
+    visual_relay_grounding_px: int = PIPELINE_DEFAULTS["visual_relay_grounding_px"]
+    visual_relay_grounding_system_prompt: str = PIPELINE_DEFAULTS["visual_relay_grounding_system_prompt"]
+    visual_relay_depth_strength: float = PIPELINE_DEFAULTS["visual_relay_depth_strength"]
+    visual_relay_clean_reference_boost: float = PIPELINE_DEFAULTS["visual_relay_clean_reference_boost"]
+
+    # --- reference images ---
+    #: One of the selected model's reference modes, or ``None``.
+    reference_mode: str | None = None
+    #: ``(role, path, id)`` per image, in order within each role.
+    references: tuple[tuple[str, str, str], ...] = ()
+    reference_strength: float = 1.0
+    reference_variant: str = ""
+    #: Resolution references are encoded at (source-canvas modes).
+    reference_resolution: int | None = None
+    #: Render at the source image's size (source-canvas modes).
+    reference_source_size: bool = False
+
+    # --- resolution ---
+    aspect_ratio: str = PIPELINE_DEFAULTS["aspect_ratio"]
+    megapixels: float = PIPELINE_DEFAULTS["megapixels"]
+    multiple_of: int = PIPELINE_DEFAULTS["multiple_of"]
+    batch_size: int = 1
+    width: Optional[int] = None
+    height: Optional[int] = None
+
+    # --- base sampling ---
+    seed: int = 1099257494857840
+    acceleration_mode: str = PIPELINE_DEFAULTS["acceleration_mode"]
+    workflow: str = PIPELINE_DEFAULTS["workflow"]
+    # Sampling and refine defaults are the default model's own presets.
+    steps: int = field(default_factory=lambda: _default_sampling("steps"))
+    cfg: float = field(default_factory=lambda: _default_sampling("cfg"))
+    sampler_name: str = field(default_factory=lambda: _default_sampling("sampler"))
+    scheduler: str = field(default_factory=lambda: _default_sampling("scheduler"))
+
+    # --- conditioning enhancers ---
+    seed_variance_strength: float = PIPELINE_DEFAULTS["seed_variance_strength"]
+    seed_variance_percent: float = PIPELINE_DEFAULTS["seed_variance_percent"]
+    seed_variance_distribution: str = PIPELINE_DEFAULTS["seed_variance_distribution"]
+    seed_variance_granularity: str = PIPELINE_DEFAULTS["seed_variance_granularity"]
+    seed_variance_mask_percent: float = PIPELINE_DEFAULTS["seed_variance_mask_percent"]
+    seed_variance_mask_starts_at: str = PIPELINE_DEFAULTS["seed_variance_mask_starts_at"]
+    prompt_adherence_strength: float = PIPELINE_DEFAULTS["prompt_adherence_strength"]
+    prompt_adherence_text_scale: float = PIPELINE_DEFAULTS["prompt_adherence_text_scale"]
+    negative_guidance_strength: float = PIPELINE_DEFAULTS["negative_guidance_strength"]
+    negative_guidance_steps: int = PIPELINE_DEFAULTS["negative_guidance_steps"]
+
+    # --- grounded edit ---
+    edit_subject_boost: float = PIPELINE_DEFAULTS["edit_subject_boost"]
+    edit_scene_boost: float = PIPELINE_DEFAULTS["edit_scene_boost"]
+    edit_grounding_px: int = EDIT_GROUNDING_PX
+    edit_system_prompt: str = PIPELINE_DEFAULTS["edit_system_prompt"]
+    # None prepends the reference mode's own prefix; "" prepends none.
+    edit_prompt_prefix: str | None = None
+
+    # --- tiled diffusion upscale ---
+    tiled_redraw_model_name: str | None = None
+    tiled_redraw_loras: tuple[tuple[str, float], ...] = ()
+    tiled_redraw_seed: int = 82616517812345
+    tiled_redraw_steps: int = field(default_factory=lambda: _default_refine("steps"))
+    tiled_redraw_cfg: float = field(default_factory=lambda: _default_refine("cfg"))
+    tiled_redraw_sampler_name: str = field(default_factory=lambda: _default_refine("sampler"))
+    tiled_redraw_scheduler: str = field(default_factory=lambda: _default_refine("scheduler"))
+    tiled_redraw_denoise: float = field(default_factory=lambda: _default_refine("denoise"))
+    tiled_redraw_upscale_by: float = field(default_factory=lambda: _default_refine("upscale_by"))
+    tiled_redraw_traversal: str = PIPELINE_DEFAULTS["tiled_redraw_traversal"]
+
+    # --- color match ---
+    color_match_method: str = PIPELINE_DEFAULTS["color_match_method"]
+    color_match_strength: float = PIPELINE_DEFAULTS["color_match_strength"]
+    run_color_match: bool = PIPELINE_DEFAULTS["run_color_match"]
+
+    # --- SeedVR2 ---
+    seedvr2: SeedVR2Config = field(default_factory=SeedVR2Config)
+
+    # --- final blend ---
+    blend_factor: float = PIPELINE_DEFAULTS["blend_factor"]
+    blend_mode: str = PIPELINE_DEFAULTS["blend_mode"]
+
+    # --- edge-aware final cleanup ---
+    run_final_cleanup: bool = False
+    final_cleanup_strength: float = final_cleanup.DEFAULT_STRENGTH
+
+    # --- selectable final restoration ---
+    restoration_mode: str = restoration.DEFAULT_MODE
+    restoration_strength: float = restoration.DEFAULT_STRENGTH
+
+    # --- final tonal balance ---
+    run_tonal_balance: bool = False
+    tonal_balance_black_percentile: float = (
+        tonal_balance.DEFAULT_BLACK_PERCENTILE
+    )
+    tonal_balance_white_percentile: float = (
+        tonal_balance.DEFAULT_WHITE_PERCENTILE
+    )
+    tonal_balance_neutral_strength: float = (
+        tonal_balance.DEFAULT_NEUTRAL_STRENGTH
+    )
+
+    # --- image output ---
+    state_dir: str = "state"
+    output_dir: str = "media/source"
+    job_output_dir: str = "media/jobs"
+    filename: str = "%time"
+    subdir: str = "%hostname"
+    extension: str = "jpg"
+    quality: int = 100
+    time_format: str = "%Y-%m-%d-%H%M%S"
+    save_intermediates: bool = False
+
+    # --- local HTTP service ---
+    service_mode: bool = False
+    api_host: str = "127.0.0.1"
+    api_port: int = 8787
+    mcp_enabled: bool = True
+    mcp_host: str = "127.0.0.1"
+    mcp_port: int = 8790
+
+    # --- stage toggles / runtime ---
+    run_tiled_redraw: bool = PIPELINE_DEFAULTS["run_tiled_redraw"]
+    # On, as in the default enhancement preset; the profiles' shared
+    # enhancement values leave them off for each preset to enable.
+    run_seedvr2: bool = True
+    run_blend: bool = True
+    save: bool = True
+    device: str = "cuda"
+    dtype: torch.dtype = torch.bfloat16
+    fp8_backend: str = PIPELINE_DEFAULTS["fp8_backend"]
+    int8_backend: str = PIPELINE_DEFAULTS["int8_backend"]
+
+    def resolve_user_prompt(self) -> str:
+        return (
+            self.prompt if self.prompt is not None else DEFAULT_PROMPT
+        ).strip()
+
+    def resolve_edit_prompt_prefix(self) -> str:
+        """The prefix the selected reference mode prepends ("" for none)."""
+        mode = self.reference_spec()
+        if mode is None or not mode.prompt_prefix:
+            return ""
+        prefix = mode.prompt_prefix if self.edit_prompt_prefix is None else self.edit_prompt_prefix
+        return prefix.strip()
+
+    def apply_edit_prompt_prefix(self, prompt: str) -> str:
+        prefix = self.resolve_edit_prompt_prefix()
+        if (
+            not prefix
+            or prompt.lstrip().casefold().startswith(prefix.casefold())
+        ):
+            return prompt
+        separator = "" if prefix.endswith((".", "!", "?", ":", ";")) else "."
+        return f"{prefix}{separator} {prompt.lstrip()}".rstrip()
+
+    def resolve_effective_prompt(self) -> str:
+        from .prompt_styles import apply_prompt_prefix
+
+        effective = assemble_effective_prompt(
+            self.resolve_user_prompt(),
+            self.resolve_lora_trigger_buckets(),
+        )
+        mode = self.reference_spec()
+        # A mode that supplies its own prompt is an operation, not a style.
+        if mode is None or not mode.default_prompt:
+            effective = apply_prompt_prefix(
+                effective,
+                self.prompt_style,
+                self.prompt_prefix,
+            )
+        effective = self.apply_edit_prompt_prefix(effective)
+        if len(effective) > MAX_PROMPT_LENGTH:
+            raise ValueError(
+                f"effective prompt must be at most "
+                f"{MAX_PROMPT_LENGTH} characters"
+            )
+        return effective
+
+    def resolve_size(self) -> tuple[int, int]:
+        if self.width and self.height:
+            return self.width, self.height
+        return resolution.resolve_dimensions(
+            self.aspect_ratio,
+            self.megapixels,
+            self.multiple_of,
+        )
+
+    def resolve_loras(self) -> list[tuple[str, float]]:
+        return [
+            (name, strength)
+            for name, strength in self.loras
+            if strength
+        ]
+
+    def resolve_lora_catalog(self) -> dict[str, loaders.LoraCatalogEntry]:
+        """Return trusted catalog contracts for configured LoRAs."""
+
+        selected = {name for name, _strength in self.resolve_loras()}
+        return loaders.lora_catalog_entries(selected, self.model_root)
+
+    def resolve_lora_trigger_buckets(self) -> tuple[LoraTriggerBucket, ...]:
+        by_name = {
+            bucket.name: bucket
+            for bucket in self.lora_trigger_buckets
+        }
+        return tuple(
+            by_name.get(name, LoraTriggerBucket(name))
+            for name, _strength in self.resolve_loras()
+        )
+
+    def resolve_lora_entries(
+        self,
+    ) -> list[tuple[str, float, tuple[str, ...]]]:
+        buckets = {
+            bucket.name: bucket.triggers
+            for bucket in self.resolve_lora_trigger_buckets()
+        }
+        return [
+            (name, strength, buckets.get(name, ()))
+            for name, strength in self.resolve_loras()
+        ]
+
+    def reference_spec(self) -> ReferenceMode | None:
+        """The selected model's declaration of ``reference_mode``."""
+        if self.reference_mode is None:
+            return None
+        from .backends.registry import descriptor_for
+        from .bundles import backend_for_model
+
+        mode = descriptor_for(
+            backend_for_model(self.model_root, self.dit_model_name)
+        ).reference_mode(self.reference_mode)
+        if mode is None:
+            raise ValueError(
+                f"model {self.dit_model_name!r} does not offer the "
+                f"{self.reference_mode!r} reference mode"
+            )
+        return mode
+
+    def reference_paths(self, role: str) -> tuple[str, ...]:
+        return tuple(path for name, path, _id in self.references if name == role)
+
+    def with_references(
+        self,
+        mode_id: str,
+        references: Sequence[tuple[str, str | os.PathLike, str]],
+        *,
+        strength: float | None = None,
+        variant: str | None = None,
+        resolution: int | None = None,
+        source_size: bool = False,
+    ) -> WorkflowConfig:
+        """Apply one of the model's reference modes to a render snapshot:
+        the images by role and the settings and LoRAs the mode fixes."""
+        selected = replace(self, reference_mode=mode_id)
+        mode = selected.reference_spec()
+        changes: dict[str, Any] = dict(mode.settings)
+        if mode.keeps_lora is not None:
+            catalog = self.resolve_lora_catalog()
+            kept = {name for name, _strength in self.loras if mode.keeps_lora(catalog.get(name))}
+            changes["loras"] = [(name, strength) for name, strength in self.loras if name in kept]
+            changes["lora_trigger_buckets"] = tuple(
+                bucket for bucket in self.lora_trigger_buckets if bucket.name in kept
+            )
+        return replace(
+            selected,
+            **changes,
+            references=tuple(
+                (role, os.fspath(path), reference_id)
+                for role, path, reference_id in references
+            ),
+            reference_strength=1.0 if strength is None else float(strength),
+            reference_variant=variant or (mode.variants[0] if mode.variants else ""),
+            reference_resolution=resolution,
+            reference_source_size=source_size,
+        )
+
+    def without_references(self) -> WorkflowConfig:
+        """The configuration without per-job uploaded images."""
+        return replace(
+            self,
+            reference_mode=None,
+            references=(),
+            reference_strength=1.0,
+            reference_variant="",
+            reference_resolution=None,
+            reference_source_size=False,
+        )
+
+    def resolve_seedvr2(self) -> SeedVR2Config:
+        model_dir = self.seedvr2.model_dir or os.path.join(
+            self.model_root, SEEDVR2_DIR
+        )
+        return replace(
+            self.seedvr2,
+            model_dir=model_dir,
+            device=self.device,
+            dtype=str(self.dtype).removeprefix("torch."),
+            acceleration_mode=self.acceleration_mode,
+        )
+
+    def resolve_dlss5_seed(self) -> int:
+        seed = dlss5.parse_seed(self.dlss5_seed)
+        return self.seed if seed == "generation" else seed

@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 from safetensors.torch import save_file
 
-from imago import bundles, memory_admission, planning, sampling, validation, workflow
+from imago import bundles, memory_admission, planning, sampling, validation, workflow, workflow_config
 from imago.backends import registry
 from imago.backends.base import RedrawRequest, RenderInputs, RenderRequest
 from imago.backends.refine_tiling import redraw
@@ -56,7 +56,7 @@ DEFAULT_IDEOGRAM46_VAE = _BUNDLE.component("vae").name
 DEFAULT_IDEOGRAM46_MAGIC_PROMPT_LORA = _BUNDLE.component("magic_prompt_lora").name
 
 
-def validate_settings(cfg: workflow.WorkflowConfig) -> None:
+def validate_settings(cfg: workflow_config.WorkflowConfig) -> None:
     """Every backend's requests are checked from its descriptor by planning."""
     planning.resolve_execution_plan(cfg)
 
@@ -65,7 +65,7 @@ def _render_inputs(**updates) -> RenderInputs:
     """A default configuration's render inputs, seed 0, with ``updates``."""
     from dataclasses import replace
 
-    return replace(RenderInputs.from_config(workflow.WorkflowConfig(), "text"), **{"seed": 0, **updates})
+    return replace(RenderInputs.from_config(workflow_config.WorkflowConfig(), "text"), **{"seed": 0, **updates})
 
 
 def _tiny_config() -> Ideogram46Config:
@@ -505,7 +505,7 @@ def test_bundle_discovery_for_sharded_dir_and_single_file(tmp_path: Path):
             str(single),
         )
 
-    cfg = workflow.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         loras=[],
@@ -559,7 +559,7 @@ def test_declared_int8_bundle_uses_its_own_text_encoder(tmp_path: Path):
         else:
             path.write_bytes(b"asset")
 
-    cfg = workflow.WorkflowConfig(
+    cfg = workflow_config.WorkflowConfig(
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram_4.6_int8_convrot.safetensors",
         loras=[],
@@ -580,7 +580,7 @@ def test_declared_int8_bundle_uses_its_own_text_encoder(tmp_path: Path):
     assert plan.render.foundation.backend_id == "ideogram46"
     assert plan.render.denoise.program_id == "ideogram-4.6"
 
-    edit_cfg = workflow.WorkflowConfig(
+    edit_cfg = workflow_config.WorkflowConfig(
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram_4.6_int8_convrot.safetensors",
         loras=[],
@@ -593,7 +593,7 @@ def test_declared_int8_bundle_uses_its_own_text_encoder(tmp_path: Path):
     assert edit_plan.render.conditioning.protocol == "edit"
     assert edit_plan.render.conditioning.reference_roles == ("source", "reference-1")
 
-    refine_cfg = workflow.WorkflowConfig(
+    refine_cfg = workflow_config.WorkflowConfig(
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram_4.6_int8_convrot.safetensors",
         loras=[],
@@ -622,23 +622,23 @@ def test_validation_rejects_unsupported_settings():
         sampler_name="euler",
         scheduler="logit_normal",
     )
-    validate_settings(workflow.WorkflowConfig(**base))
+    validate_settings(workflow_config.WorkflowConfig(**base))
 
     with pytest.raises(ValueError, match="requires CFG 1"):
-        validate_settings(workflow.WorkflowConfig(**{**base, "cfg": 2.0}))
+        validate_settings(workflow_config.WorkflowConfig(**{**base, "cfg": 2.0}))
     with pytest.raises(ValueError, match="sampler must be one of"):
-        validate_settings(workflow.WorkflowConfig(**{**base, "sampler_name": "bogus_sampler"}))
+        validate_settings(workflow_config.WorkflowConfig(**{**base, "sampler_name": "bogus_sampler"}))
     with pytest.raises(ValueError, match="logit_normal"):
-        validate_settings(workflow.WorkflowConfig(**{**base, "scheduler": "simple"}))
+        validate_settings(workflow_config.WorkflowConfig(**{**base, "scheduler": "simple"}))
     with pytest.raises(ValueError, match="multiples of 16"):
-        validate_settings(workflow.WorkflowConfig(**{**base, "width": 1000, "height": 1000}))
+        validate_settings(workflow_config.WorkflowConfig(**{**base, "width": 1000, "height": 1000}))
     with pytest.raises(ValueError, match="at least 256px"):
-        validate_settings(workflow.WorkflowConfig(**{**base, "width": 128, "height": 256}))
+        validate_settings(workflow_config.WorkflowConfig(**{**base, "width": 128, "height": 256}))
     with pytest.raises(ValueError, match="aspect ratio"):
-        validate_settings(workflow.WorkflowConfig(**{**base, "width": 2048, "height": 256}))
+        validate_settings(workflow_config.WorkflowConfig(**{**base, "width": 2048, "height": 256}))
     with pytest.raises(ValueError, match="does not support LoRAs"):
-        validate_settings(workflow.WorkflowConfig(**{**base, "loras": (("a.safetensors", 1.0),)}))
-    edit = workflow.WorkflowConfig(**base)
+        validate_settings(workflow_config.WorkflowConfig(**{**base, "loras": (("a.safetensors", 1.0),)}))
+    edit = workflow_config.WorkflowConfig(**base)
     with pytest.raises(ValueError, match="does not take 'mask' images"):
         validate_settings(edit.with_references(
             "instruction", (("source", "s.png", ""), ("mask", "m.png", "")),
@@ -687,7 +687,7 @@ def test_backend_prepare_render_sample_and_redraw_with_mocks(tmp_path: Path):
 
     backend = Ideogram46Backend()
     _create_shared_pool(tmp_path)
-    wf_cfg = workflow.WorkflowConfig(
+    wf_cfg = workflow_config.WorkflowConfig(
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram-4.6-dev",
         width=64,
@@ -1101,7 +1101,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
     (tmp_path / "diffusion_models" / "ideogram46" / "ideogram_4.6_bf16.safetensors").write_bytes(b"dit")
 
     # Optional component does not make bundle incomplete when absent
-    base_cfg = workflow.WorkflowConfig(
+    base_cfg = workflow_config.WorkflowConfig(
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram_4.6_bf16.safetensors",
         loras=[],
@@ -1116,7 +1116,7 @@ def test_magic_prompt_bundle_discovery_validation_and_prepare_render(tmp_path: P
 
     # Job validation rejects magic_prompt on non-Ideogram backends and when LoRA is absent
     with pytest.raises(ValueError, match="Magic Prompt"):
-        validation.validate_settings(workflow.WorkflowConfig(magic_prompt=True))
+        validation.validate_settings(workflow_config.WorkflowConfig(magic_prompt=True))
     with pytest.raises(job_requests.InvalidJobRequest, match="magic_prompt_lora"):
         job_requests.JobParameters.from_json(
             {"model": "ideogram46/ideogram_4.6_bf16.safetensors", "magic_prompt": True}
@@ -1236,7 +1236,7 @@ def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
         scheduler="logit_normal",
     )
     for name in IDEOGRAM46_DESCRIPTOR.samplers:
-        wf = workflow.WorkflowConfig(**{**base, "sampler_name": name})
+        wf = workflow_config.WorkflowConfig(**{**base, "sampler_name": name})
         validate_settings(wf)
         compiled = compile_render(wf)
         assert compiled.denoise.sampler == name
@@ -1363,7 +1363,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
 
     # 2. Planning resolves Ideogram's real Qwen3-VL-8B & Flux2 VAE (not Krea defaults)
     #    and model_config propagates fp8_backend / int8_backend
-    wf_cfg = workflow.WorkflowConfig(
+    wf_cfg = workflow_config.WorkflowConfig(
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram-4.6-dev",
         loras=[],
@@ -1398,7 +1398,7 @@ def test_rubber_duck_fixes_prepare_render_redraw_validation_and_planning(tmp_pat
     assert [name for role, name in res_std.assets if role == "dit"] == [
         "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors",
     ]
-    turbo_cfg = workflow.WorkflowConfig(
+    turbo_cfg = workflow_config.WorkflowConfig(
         model_root=str(tmp_path),
         dit_model_name="ideogram46/ideogram-4.6-dev",
         loras=[],

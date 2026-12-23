@@ -27,7 +27,7 @@ from . import restoration
 from .fields import bool_field, int_field, text_field, utc_now
 
 if TYPE_CHECKING:
-    from .workflow import WorkflowConfig
+    from .workflow_config import WorkflowConfig
 
 TEMPLATE_STORE_VERSION = 2
 

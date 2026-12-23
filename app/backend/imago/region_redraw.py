@@ -41,7 +41,8 @@ from .bundles import backend_for_model
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED
 from .planning import resolve_execution_plan
 from .region_detection import InvalidRegionRequest, decode_mask_data_url
-from .workflow import WorkflowConfig, _INFERENCE_COORDINATOR, _cached_pipeline, redraw_settings
+from .workflow import _INFERENCE_COORDINATOR, _cached_pipeline, redraw_settings
+from .workflow_config import WorkflowConfig
 
 logger = logging.getLogger(__name__)
 

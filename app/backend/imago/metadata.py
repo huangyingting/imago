@@ -16,7 +16,7 @@ from . import __version__, enhancers, restoration, visual_relay
 
 if TYPE_CHECKING:
     from .planning import ExecutionPlan
-    from .workflow import WorkflowConfig
+    from .workflow_config import WorkflowConfig
 
 SCHEMA = "imago.generation"
 SCHEMA_VERSION = 20

@@ -38,7 +38,7 @@ from .render_planning import CompiledRender, single_pass
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
-    from ..workflow import WorkflowConfig
+    from ..workflow_config import WorkflowConfig
 
 BACKEND_ID = "qwen_image"
 QWEN_IMAGE21_SHIFT = 0.69

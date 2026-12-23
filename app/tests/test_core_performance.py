@@ -7,7 +7,7 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 
-from imago import native_fp8, workflow
+from imago import native_fp8, workflow, workflow_config
 from imago.lru import LruCache
 from imago.backends import krea2_edit as edit
 from imago.models.krea2_dit import (
@@ -35,7 +35,7 @@ def fresh_krea2_backend(monkeypatch):
 
 
 def cpu_config(**kwargs):
-    return workflow.WorkflowConfig(
+    return workflow_config.WorkflowConfig(
         device="cpu", dtype=torch.float32, width=32, height=32,
         loras=[], run_tiled_redraw=False, run_seedvr2=False, run_blend=False,
         **kwargs,

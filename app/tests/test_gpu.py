@@ -31,7 +31,8 @@ REPO = Path(__file__).resolve().parent.parent
 @pytest.fixture(scope="module")
 def pipeline(model_root):
     """The same process-wide pipeline ``run_workflow`` uses, so only one copy is resident."""
-    from imago.workflow import WorkflowConfig, _cached_pipeline
+    from imago.workflow import _cached_pipeline
+    from imago.workflow_config import WorkflowConfig
 
     return _cached_pipeline(WorkflowConfig())
 
@@ -728,7 +729,8 @@ def test_seedvr2_tiling_is_enabled_by_default():
 # --- whole workflow ----------------------------------------------------------------
 
 def test_workflow_without_seedvr2(tmp_path, model_root):
-    from imago.workflow import WorkflowConfig, run_workflow
+    from imago.workflow import run_workflow
+    from imago.workflow_config import WorkflowConfig
 
     result = run_workflow(WorkflowConfig(
         prompt=PROMPT, width=512, height=512, steps=4,
@@ -748,7 +750,8 @@ def test_workflow_without_seedvr2(tmp_path, model_root):
 @pytest.mark.slow
 def test_workflow_all_stages(tmp_path, model_root):
     from imago.seedvr2 import SeedVR2Config
-    from imago.workflow import WorkflowConfig, run_workflow
+    from imago.workflow import run_workflow
+    from imago.workflow_config import WorkflowConfig
 
     result = run_workflow(WorkflowConfig(
         prompt=PROMPT, width=512, height=512, steps=4, tiled_redraw_upscale_by=1.5,

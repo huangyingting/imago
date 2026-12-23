@@ -4,7 +4,7 @@ import pytest
 import torch
 from transformers import Qwen2Tokenizer
 
-from imago import metadata, workflow
+from imago import metadata, workflow, workflow_config
 from imago.cli_options import build_config_parser, config_from_args
 from imago.backends import krea2_conditioning
 from imago.backends.krea2_contract import PROMPT_TEMPLATE
@@ -35,7 +35,7 @@ def minimal_workflow_config(**changes):
         "dtype": torch.float32,
     }
     values.update(changes)
-    return workflow.WorkflowConfig(**values)
+    return workflow_config.WorkflowConfig(**values)
 
 
 def prepare_workflow(monkeypatch, pipeline):

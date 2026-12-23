@@ -25,7 +25,7 @@ from .profiles import enhancement_preset_names, get_enhancement_preset, resolve_
 from .limits import MAX_DECODE_VAE_ID_PARTS, MAX_LORA_ID_PARTS, MAX_MODEL_ID_LENGTH, MAX_MODEL_ID_PARTS, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS, MAX_SEED, MAX_SEEDVR2_SEED
 from .seedvr2 import SeedVR2Config
 from .validation import validate_enhancement_models, validate_reference_models, validate_settings
-from .workflow import LoraTriggerBucket, WorkflowConfig
+from .workflow_config import LoraTriggerBucket, WorkflowConfig
 from .fields import text_field
 
 
