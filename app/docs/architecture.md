@@ -750,6 +750,25 @@ the raw base artifact intact, and retains its enhancement-cache-only OOM retry.
 Tiled redraw and ColorMatch run for every model whose descriptor declares
 them, through the shared redraw.
 
+A session samples, guides and reports with the plan's denoise program
+(`plan.render.denoise`: steps, sampler, scheduler, CFG), never the request's
+values: a fixed workflow such as Krea 2 Fast replaces whatever the request
+asked for, and image metadata records the program and the base render's
+actual size. `RenderInputs` therefore carries no sampling fields.
+
+Diff snapback (`snapback.py`) is a shared post-process: a backend that
+declares the `snapback` toggle names the source its session restores with
+`snapback.snapback_source` and applies `snapback.diff_snapback` to what it
+decodes. Only Ideogram 4.6 declares it. Turning it on for another model
+changes that model's edit outputs, and it can undo global restyles, so a
+model adopts it only after a visual review of its edit modes.
+
+Unmerged low-rank adapters ride on `quantization.AdapterHost`, shared by the
+FP8, INT8 and compute-dtype adapted linears. INT8 merges its static adapters
+into one GEMM pair; FP8 and adapted linears keep them separate so renders
+with several LoRAs stay bit-identical to earlier releases (see
+`docs/performance.md`).
+
 ### Layer ownership
 
 | Layer | Owns | Must not own |
