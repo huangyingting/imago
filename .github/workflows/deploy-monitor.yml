@@ -132,10 +132,15 @@ jobs:
           # Listing VMs loads the state blob, so a 200 proves the new code
           # reads (and, on the first release with a new state format,
           # upgrades) the production state.
-          host="$(az functionapp show --name "$FUNCTION_APP_NAME" \
-            --resource-group "$AZURE_RESOURCE_GROUP" --query defaultHostName --output tsv)"
-          key="$(az functionapp keys list --name "$FUNCTION_APP_NAME" \
-            --resource-group "$AZURE_RESOURCE_GROUP" --query functionKeys.default --output tsv)"
+          site="https://management.azure.com/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$AZURE_RESOURCE_GROUP/providers/Microsoft.Web/sites/$FUNCTION_APP_NAME"
+          host="$(az rest --method get --url "$site?api-version=2023-12-01" \
+            --query properties.defaultHostName --output tsv)"
+          key="$(az rest --method post --url "$site/host/default/listkeys?api-version=2023-12-01" \
+            --query functionKeys.default --output tsv)"
+          if [ -z "$host" ] || [ -z "$key" ]; then
+            echo "::error::Cannot read the Function app's host name or key."
+            exit 1
+          fi
           echo "::add-mask::$host"
           echo "::add-mask::$key"
           for attempt in $(seq 1 20); do
