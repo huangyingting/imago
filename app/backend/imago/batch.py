@@ -27,6 +27,7 @@ from watchfiles import watch
 from .limits import MAX_SEED, MAX_SEEDVR2_SEED
 from .profiles import get_profile
 from .state import atomic_write_text, resolve_sqlite_state
+from .backends.registry import require_expansion_prompt
 
 #: Text extensions considered prompt files when a folder is given.
 PROMPT_SUFFIXES = (".txt", ".text", ".prompt", ".prompts")
@@ -1739,7 +1740,6 @@ class ThemeProgress:
                  seeds: dict[str, int],
                  system_prompt: str | None = None,
                  *, generation_revision: str | None = None):
-        from .backends.registry import require_expansion_prompt
 
         # None expands with the declared instructions.
         if system_prompt is None:

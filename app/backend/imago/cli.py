@@ -93,6 +93,8 @@ from .cli_options import (
     config_from_args,
     parse_args,
 )
+from .backends.registry import require_expansion_prompt
+from .planning import resolve_execution_plan
 
 logger = logging.getLogger(__name__)
 
@@ -416,7 +418,6 @@ def _render(
     )
     if runtime is not None and writer is not None:
         width, height = cfg.resolve_size()
-        from .planning import resolve_execution_plan
         model = resolve_execution_plan(cfg).render.foundation.model
         runtime.set_eta(performance.PERFORMANCE.estimate(model, width, height, cfg.batch_size, draft=cfg.draft, finishing_only=bool(cfg.promote_image)))
         result = run_workflow(cfg, progress=report, output_writer=writer,
@@ -1453,7 +1454,6 @@ def _resolve_input_mode(args: argparse.Namespace) -> str:
             raise SystemExit("prompt-count must be an integer")
         if args.prompt_count < 0:
             raise SystemExit("prompt-count must be zero or greater")
-        from .backends.registry import require_expansion_prompt
 
         try:
             require_expansion_prompt()

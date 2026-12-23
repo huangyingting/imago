@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from imago import bundles, validation
+from imago import bundles, job_requests, validation, workflow_config
 from imago.backends import registry
 from imago.backends.base import BackendDescriptor
 from imago.identity_references import IdentityReferenceStore
@@ -65,6 +65,8 @@ def test_a_new_models_declared_mode_is_validated_durable_and_protected(tmp_path,
     registry.register_backend("fake", lambda: SimpleNamespace(descriptor=descriptor), descriptor=descriptor)
     monkeypatch.setattr(bundles, "backend_for_model", lambda *_: "fake")
     monkeypatch.setattr(validation, "backend_for_model", lambda *_: "fake")
+    monkeypatch.setattr(job_requests, "backend_for_model", lambda *_: "fake")
+    monkeypatch.setattr(workflow_config, "backend_for_model", lambda *_: "fake")
     store = IdentityReferenceStore(tmp_path)
     source = store.put_edit(png(), "image/png", "source")
     mask = store.put_edit(png("L"), "image/png", "mask")

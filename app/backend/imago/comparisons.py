@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import asset_checks
-from .backends.registry import known_samplers, known_schedulers
+from .backends.registry import descriptor_for, known_samplers, known_schedulers
 from .evaluations import (
     evaluation_json,
     load_evaluation_contracts,
@@ -23,13 +23,20 @@ from .evaluations import (
     select_scenarios,
     stable_seed,
 )
-from .evaluation_catalog import PROFILES, SCENARIOS, InvalidEvaluationPlan, ScenarioSpec
-from .evaluation_catalog import COMPARISON_TEMPLATE_PROFILE_IDS, EVALUATION_CATALOG_VERSION
+from .evaluation_catalog import (
+    COMPARISON_TEMPLATE_PROFILE_IDS,
+    EVALUATION_CATALOG_VERSION,
+    InvalidEvaluationPlan,
+    PROFILES,
+    SCENARIOS,
+    ScenarioSpec,
+)
 from .limits import BASE_ONLY_PRESET, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .job_requests import InvalidJobRequest, JobParameters
 from .loaders import available_generation_models, available_supported_lora_collections
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY
 from .fields import text_field, utc_now
+from .bundles import backend_for_model
 
 if TYPE_CHECKING:
     from .workflow_config import WorkflowConfig
@@ -320,8 +327,6 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
 
 
 def _robustness_pairs(model_root: str, model: str) -> tuple[tuple[str, str], ...]:
-    from .backends.registry import descriptor_for
-    from .bundles import backend_for_model
 
     descriptor = descriptor_for(backend_for_model(model_root, model))
     if not descriptor.robustness_pairs:
@@ -332,8 +337,6 @@ def _robustness_pairs(model_root: str, model: str) -> tuple[tuple[str, str], ...
 
 
 def _model_sampling_options(model_root: str, model: str) -> dict[str, Any]:
-    from .backends.registry import descriptor_for
-    from .bundles import backend_for_model
 
     descriptor = descriptor_for(backend_for_model(model_root, model))
     preset = descriptor.sampling_preset()
@@ -361,8 +364,6 @@ def _require_family_compatible(
     """Every LoRA in ``stack`` must belong to ``model``'s family."""
     if not stack:
         return
-    from .backends.registry import descriptor_for
-    from .bundles import backend_for_model
 
     descriptor = descriptor_for(backend_for_model(model_root, model))
     for target in stack:
@@ -1512,8 +1513,6 @@ def _model_sampling(
 ) -> dict[str, Any]:
     """``model``'s own preset, with the comparison's sampler and scheduler
     override (and any fixed steps) where its backend takes them."""
-    from .backends.registry import descriptor_for
-    from .bundles import backend_for_model
 
     descriptor = descriptor_for(backend_for_model(model_root, model))
     preset = descriptor.sampling_preset()

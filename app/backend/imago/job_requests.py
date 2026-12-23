@@ -27,6 +27,10 @@ from .seedvr2 import SeedVR2Config
 from .validation import validate_enhancement_models, validate_reference_models, validate_settings
 from .workflow_config import LoraTriggerBucket, WorkflowConfig
 from .fields import text_field
+from .backends.registry import descriptor_for, get_backend, validate_lora
+from .model_layout import vae_latent_arch
+from .bundles import BundleError, backend_for_model
+from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH, PROMPT_STYLE_CHOICES
 
 
 #: Images one job may render together from one prompt (seeds seed .. seed + n - 1).
@@ -430,8 +434,6 @@ def reference_mode_prompt(
     params: object, mode: str, base_config: WorkflowConfig | None,
 ) -> str | None:
     """Prompt the job's model publishes for ``mode`` when the request has none."""
-    from .backends.registry import descriptor_for
-    from .bundles import BundleError, backend_for_model
 
     if base_config is None:
         return None
@@ -453,8 +455,6 @@ def reference_mode_prompt(
 
 def _refine_defaults(model_root: str, model: object) -> Any:
     """``RefineDefaults`` published by ``model``'s backend, if any."""
-    from .backends.registry import descriptor_for
-    from .bundles import backend_for_model
 
     if not isinstance(model, str):
         return None
@@ -466,7 +466,6 @@ def _refine_defaults(model_root: str, model: object) -> Any:
 
 def _refine_backend(model_root: str, model: object) -> str | None:
     """Backend ID of refine ``model``, or None when it cannot be resolved."""
-    from .bundles import backend_for_model
 
     if not isinstance(model, str) or not model:
         return None
@@ -1218,7 +1217,6 @@ class JobParameters:
             if name in value:
                 normalized[name] = _boolean(value[name], f"params.{name}")
         if "prompt_style" in value:
-            from .prompt_styles import PROMPT_STYLE_CHOICES
 
             style_id = _text(value["prompt_style"], "params.prompt_style")
             if style_id not in PROMPT_STYLE_CHOICES:
@@ -1228,7 +1226,6 @@ class JobParameters:
                 )
             normalized["prompt_style"] = style_id
         if "prompt_prefix" in value:
-            from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH
 
             prefix = _text(
                 value["prompt_prefix"],
@@ -1291,8 +1288,6 @@ class JobParameters:
             "prompt_index": None,
             "prompt_seed": None,
         }
-        from .backends.registry import descriptor_for
-        from .bundles import BundleError, backend_for_model
 
         selected_model = self.model or base.dit_model_name
         try:
@@ -1341,7 +1336,6 @@ class JobParameters:
                 updates["width"] = max(multiple, round(base.width / multiple) * multiple)
                 updates["height"] = max(multiple, round(base.height / multiple) * multiple)
         selected_descriptor = descriptor_for(selected_backend)
-        from .model_layout import vae_latent_arch
         if self.decode_vae is None and (
             not selected_descriptor.implements("decode_vae")
             or (
@@ -1442,7 +1436,6 @@ class JobParameters:
             try:
                 active = [entry for entry in self.loras if entry.strength]
                 if active:
-                    from .backends.registry import validate_lora
 
                     if model_path is None:
                         model_path = loaders.require_generation_model(
@@ -1502,7 +1495,6 @@ class JobParameters:
 
     @staticmethod
     def effective_json(cfg: WorkflowConfig) -> dict[str, Any]:
-        from .backends.registry import descriptor_for
 
         width, height = cfg.resolve_size()
         plan = resolve_execution_plan(cfg)
@@ -1641,8 +1633,6 @@ class JobReferences:
     ) -> WorkflowConfig:
         from PIL import Image, ImageOps
 
-        from .backends.registry import get_backend
-        from .bundles import backend_for_model
 
         try:
             references = tuple(

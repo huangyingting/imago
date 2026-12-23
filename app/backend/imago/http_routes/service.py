@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 from http import HTTPStatus
 from typing import Any
 
 from .. import performance
 from ..events import Event, encode as encode_event
-from ..http_api import EVENT_HEARTBEAT_SECONDS, EVENT_RETRY_MS
 from ..image_catalog import InvalidImageRequest
-from ..runtime_status import logger
+from ..bundles import backend_for_model, declared_bundles, resolve_bundle
+from ..loaders import available_generation_models
+from ..backends.registry import descriptor_for
 
+
+logger = logging.getLogger(__name__)
+
+EVENT_HEARTBEAT_SECONDS = 15.0
+EVENT_RETRY_MS = 3_000
 
 class ServiceRoutes:
     """Health, status, configuration, and the event stream."""
@@ -91,13 +98,9 @@ class ServiceRoutes:
         if target.query or self.job_config is None:
             self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND, "invalid_request" if target.query else "not_found", "model catalog unavailable")
             return
-        from ..backends.registry import descriptor_for
-        from ..bundles import declared_bundles, resolve_bundle
-        from ..loaders import available_generation_models
         installed = set(available_generation_models(self.job_config.model_root))
         bundles = {bundle.model: bundle for bundle in declared_bundles()}
         for model in installed - bundles.keys():
-            from ..bundles import backend_for_model
             backend = backend_for_model(self.job_config.model_root, model)
             bundles[model] = resolve_bundle(self.job_config, model, backend)
         models = []

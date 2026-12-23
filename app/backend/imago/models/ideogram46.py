@@ -28,7 +28,7 @@ from scipy.special import expit, ndtri
 
 from .. import accel
 from ..bundles import checkpoint_weight_files, checkpoint_weights_dir
-from ..loaders import attach_checkpoint_metadata
+from ..loaders import attach_checkpoint_metadata, build_quantized_dit
 from ..quantization import parse_quantized_checkpoint, strip_checkpoint_prefix
 
 OUTPUT_IMAGE_INDICATOR = 2
@@ -717,7 +717,6 @@ def load_ideogram46_transformer(
         if metadata_path is not None
         else sd
     )
-    from ..loaders import build_quantized_dit
 
     model = build_quantized_dit(
         parse_quantized_checkpoint(state_with_meta, label="Ideogram 4.6"),

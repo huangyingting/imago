@@ -16,6 +16,9 @@ from .backends.base import EDIT_GROUNDING_PX
 from .defaults import PIPELINE_DEFAULTS
 from .profiles import CONFIG_SCHEMA, DEFAULT_ENHANCEMENT_PRESET, DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION
 from .seedvr2 import SeedVR2Config
+from .bundles import backend_for_model, default_bundle
+from .backends.registry import descriptor_for, expansion_prompt
+from .prompt_styles import apply_prompt_prefix
 
 if TYPE_CHECKING:
     from .backends.base import ReferenceMode
@@ -62,7 +65,6 @@ def assemble_effective_prompt(
 
 
 def _default_component(role: str) -> str:
-    from .bundles import default_bundle
 
     bundle = default_bundle()
     return bundle.model if role == "dit" else bundle.component(role).name
@@ -70,7 +72,6 @@ def _default_component(role: str) -> str:
 
 def _default_expansion_instructions() -> str:
     """The expanding model's declared instructions ("" when none can expand)."""
-    from .backends.registry import expansion_prompt
 
     declared = expansion_prompt()
     return declared.text if declared is not None else ""
@@ -78,8 +79,6 @@ def _default_expansion_instructions() -> str:
 
 def _default_sampling(key: str) -> Any:
     """The default bundle's own sampling preset value for ``key``."""
-    from .backends.registry import descriptor_for
-    from .bundles import default_bundle
 
     bundle = default_bundle()
     return descriptor_for(bundle.backend).sampling_preset()[key]
@@ -87,8 +86,6 @@ def _default_sampling(key: str) -> Any:
 
 def _default_refine(key: str) -> Any:
     """The default bundle's refine preset value for ``key``."""
-    from .backends.registry import descriptor_for
-    from .bundles import default_bundle
 
     return getattr(descriptor_for(default_bundle().backend).refine_defaults, key)
 
@@ -309,7 +306,6 @@ class WorkflowConfig:
         return f"{prefix}{separator} {prompt.lstrip()}".rstrip()
 
     def resolve_effective_prompt(self) -> str:
-        from .prompt_styles import apply_prompt_prefix
 
         effective = assemble_effective_prompt(
             self.resolve_user_prompt(),
@@ -379,8 +375,6 @@ class WorkflowConfig:
         """The selected model's declaration of ``reference_mode``."""
         if self.reference_mode is None:
             return None
-        from .backends.registry import descriptor_for
-        from .bundles import backend_for_model
 
         mode = descriptor_for(
             backend_for_model(self.model_root, self.dit_model_name)

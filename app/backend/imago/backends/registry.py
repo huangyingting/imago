@@ -11,6 +11,7 @@ from pathlib import Path
 from ..lru import LruCache
 from .base import AssetCheckingBackend, BackendDescriptor, ExpansionPrompt, LoraBackend, ModelBackend
 from .descriptors import BUILTIN_DESCRIPTORS
+from ..loaders import LORA_COLLECTION_MANIFEST, resolve_model
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -192,7 +193,6 @@ def validate_lora(
     """``name`` as a LoRA of ``backend_id``'s model; models whose descriptor
     does not implement ``loras`` take none. An accepted LoRA is remembered
     until its file, its collection manifest or the model file changes."""
-    from ..loaders import LORA_COLLECTION_MANIFEST, resolve_model
 
     backend = get_backend(backend_id)
     if not backend.descriptor.implements("loras") or not isinstance(backend, LoraBackend):

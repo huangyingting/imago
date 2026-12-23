@@ -18,6 +18,8 @@ from functools import lru_cache
 from typing import Iterable
 
 from .loaders import MODEL_SUFFIXES
+from .backends.registry import registered_descriptors
+from .bundles import declared_bundles
 
 _MODEL_SUFFIX = re.compile(
     "(?:" + "|".join(re.escape(suffix) for suffix in MODEL_SUFFIXES) + ")$", re.IGNORECASE,
@@ -49,7 +51,6 @@ _FORMAT_TOKENS: dict[str, str] = {
 def _declared_spellings() -> dict[str, str]:
     """Acronyms and mixed-case words as the declared bundle names spell them
     (``SFT``, ``DMD``, ``MOSS``), keyed by their lower-case form."""
-    from .bundles import declared_bundles
 
     spellings: dict[str, str] = {}
     for bundle in declared_bundles():
@@ -66,7 +67,6 @@ def _token_spelling(token: str) -> str | None:
 
 def family_descriptor(family: str | None):
     """The first registered backend descriptor of ``family``."""
-    from .backends.registry import registered_descriptors
 
     return next(
         (descriptor for descriptor in registered_descriptors() if descriptor.family == family),
@@ -84,7 +84,6 @@ def family_from_model_path(name: str | None) -> str | None:
 
 def vae_latent_arch(name: str | None) -> str | None:
     """The latent architecture of the backend whose VAEs ``name`` belongs to."""
-    from .backends.registry import registered_descriptors
 
     return next(
         (descriptor.latent_arch for descriptor in registered_descriptors()

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from .. import performance
 from ..components import COMPONENTS, ComponentCache, ComponentRuntime, RuntimeCache
 from .configuration import RuntimeEnvironment
+from ..planning import resolve_execution_plan
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -34,7 +35,6 @@ class ComponentBackend:
         return self.runtime_class(models, self.components)
 
     def models_for(self, cfg: Any, plan: ExecutionPlan | None = None) -> Hashable:
-        from ..planning import resolve_execution_plan
 
         return self.model_config(RuntimeEnvironment.from_config(cfg), plan or resolve_execution_plan(cfg))
 

@@ -17,6 +17,8 @@ from safetensors import safe_open
 from .backends.configuration import RuntimeEnvironment, model_dtype
 from .limits import DEFAULT_REFERENCE_RESOLUTION
 from .residency import ComponentKey, MemoryReservation, ResidencyManager
+from .backends.registry import descriptor_for
+from .bundles import checkpoint_weight_files
 
 if TYPE_CHECKING:
     from .backends.base import ModelBackend
@@ -63,7 +65,6 @@ def weights_reservation(
     weights of roles that load smaller than they are stored."""
     if not uses_cuda(environment):
         return None
-    from .bundles import checkpoint_weight_files
 
     weights = 0.0
     files = []
@@ -99,7 +100,6 @@ def render_reservation(
     at the planned dtype, plus the model's declared working memory."""
     if not uses_cuda(environment):
         return None
-    from .backends.registry import descriptor_for
 
     components = tuple(components)
     foundation = plan.render.foundation

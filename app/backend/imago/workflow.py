@@ -23,21 +23,22 @@ from . import (
     accel,
     blend,
     color_match,
+    depth_estimation,
     dlss5,
     enhancers,
-    depth_estimation,
     final_cleanup,
     image_description,
     image_ops,
     image_output,
     loaders,
+    memory_admission,
     metadata,
     performance,
     resolution,
     restoration,
     sampling,
-    tonal_balance,
     tiled_redraw,
+    tonal_balance,
     upscale,
 )
 from .image_ops import image_dimensions
@@ -52,7 +53,6 @@ from .backends.base import (
     redraw_features_off,
 )
 from .backends.configuration import RuntimeEnvironment
-from . import memory_admission
 from .memory_admission import admit_render
 from .planning import (
     ExecutionPlan,
@@ -63,6 +63,13 @@ from .residency import HOST_TIER, RESIDENCY, MemoryAdmissionError, device_budget
 from .validation import preflight
 from .workflow_config import (
     WorkflowConfig,
+)
+from .bundles import backend_for_model
+from .backends.registry import (
+    descriptor_for,
+    get_backend,
+    require_expansion_prompt,
+    vision_language_descriptor,
 )
 
 logger = logging.getLogger(__name__)
@@ -363,7 +370,6 @@ def _admit_runtime(
 def _conditioning_pipeline(cfg: WorkflowConfig):
     """The vision-language runtime for descriptions and prompt expansion; it
     must not evict the active diffusion model."""
-    from .backends.registry import get_backend, vision_language_descriptor
 
     provider = vision_language_descriptor()
     if provider is None:
@@ -414,7 +420,6 @@ AUXILIARY_OWNERS = {"depth": depth_estimation.DEPTH_OWNER}
 
 def _job_stages(plan: ExecutionPlan) -> list[tuple[str, frozenset[str]]]:
     """``(stage, owners)`` in execution order, the render first."""
-    from .backends.registry import descriptor_for
     from .seedvr2 import OWNER as SEEDVR2_OWNER
 
     foundation = plan.render.foundation.backend_id
@@ -522,7 +527,6 @@ def _release_finished_enhancement_models() -> None:
 
 def expand_theme(config: WorkflowConfig, theme: str, seed: int) -> str:
     """Expand one theme with the resident vision-language conditioning model."""
-    from .backends.registry import require_expansion_prompt
 
     require_expansion_prompt()
     preflight(config)
@@ -1074,8 +1078,6 @@ def _redraw(
     ``(backend, runtime)``, reused when the refine model and LoRAs are its own;
     otherwise the refine model gets its own runtime."""
     from .backends.refine_tiling import redraw
-    from .backends.registry import descriptor_for
-    from .bundles import backend_for_model
 
     refine_model = cfg.tiled_redraw_model_name or cfg.dit_model_name
     refine_loras = [(name, strength) for name, strength in cfg.tiled_redraw_loras if strength]
@@ -1138,8 +1140,6 @@ def _load_references(cfg: WorkflowConfig) -> _WorkflowInputs:
     mode = cfg.reference_spec()
     if mode is None:
         return ()
-    from .backends.registry import descriptor_for
-    from .bundles import backend_for_model
 
     keep_alpha = descriptor_for(backend_for_model(cfg.model_root, cfg.dit_model_name)).output_alpha
     return tuple(

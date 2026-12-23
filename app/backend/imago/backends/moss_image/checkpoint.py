@@ -17,6 +17,7 @@ from ...int8 import (
 )
 from ...models.moss_image import MOSSImageTransformer
 from ...quantization import QuantizedCheckpoint, parse_quantized_checkpoint, strip_checkpoint_prefix
+from ...loaders import finalize_dit_quantization, load_quantized_into
 
 logger = logging.getLogger(__name__)
 _DTYPES = {
@@ -150,7 +151,6 @@ def load_checkpoint(
     path: Path, *, device: str, dtype: torch.dtype, int8_backend: str = "auto",
     fp8_backend: str = "auto",
 ) -> MOSSImageTransformer:
-    from ...loaders import finalize_dit_quantization, load_quantized_into
 
     logger.info("loading single-file MOSS diffusion model %s", path)
     checkpoint = _read(path)

@@ -43,6 +43,7 @@ from transformers.models.qwen2.tokenization_qwen2 import Qwen2Tokenizer
 from ..components import Component
 from ..lru import LruCache
 from .qwen_chat import IMAGE_PAD, chat_conversation, chat_template
+from ..loaders import attach_checkpoint_metadata
 
 TOKENIZER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qwen_tokenizer")
 
@@ -624,7 +625,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 Qwen3VLVisionModel,
             )
 
-            from ..loaders import attach_checkpoint_metadata
             from ..quantization import parse_quantized_checkpoint
 
             with torch.device("meta"):
@@ -709,7 +709,6 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             if self.lm_head is not None:
                 return self.lm_head
             from ..int8 import dequantize_int8_convrot
-            from ..loaders import attach_checkpoint_metadata
             from ..marlin import dequantize_fp8_weight
             from ..quantization import FLOAT8_DTYPES, parse_quantized_checkpoint
 

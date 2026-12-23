@@ -25,9 +25,15 @@ from urllib.parse import parse_qs, urlsplit
 
 
 from .config import prune_recipe_generation_settings
-from .comparisons import ComparisonNotFoundError, comparison_options
+from .comparisons import comparison_options, ComparisonNotFoundError, ComparisonReviewConflictError
 from .comparison_runs import ComparisonStore, comparison_review_summary, comparison_summary
-from .workflow_templates import WorkflowTemplateStore
+from .workflow_templates import (
+    InvalidWorkflowTemplateRequest,
+    ProtectedWorkflowTemplateError,
+    WorkflowRunNotFoundError,
+    WorkflowTemplateNotFoundError,
+    WorkflowTemplateStore,
+)
 from .workflow_runs import WorkflowRunStore, summarize_workflow_run
 from .deployment import (
     DEPLOYMENT_JOURNAL_ENV,
@@ -37,25 +43,25 @@ from .output_paths import (
     COMPARISON_OUTPUT_DIRECTORY,
     comparison_run_id_from_subdir,
 )
-from .events import (
-    DEFAULT_MAX_SUBSCRIBERS,
-    EventHub,
-)
+from .events import DEFAULT_MAX_SUBSCRIBERS, EventHub, SubscriberLimitError
 from .favorites import FavoriteStore
 from .image_description import (
+    ImageDescription,
+    InvalidImageDescription,
     MAX_UPLOAD_BYTES as MAX_IMAGE_DESCRIPTION_BYTES,
     SUPPORTED_CONTENT_TYPES as IMAGE_DESCRIPTION_CONTENT_TYPES,
-    ImageDescription,
 )
 from .identity_references import (
     IdentityReferenceStore,
 )
-from .jobs import JobNotFoundError, SubmittedJobQueue
-from .job_requests import SubmittedJobSchemaError
+from .jobs import JobNotCancellableError, JobNotFoundError, SubmittedJobQueue
+from .job_requests import InvalidJobRequest, SubmittedJobSchemaError
 from .recipes import (
-    Recipe,
-    RecipeStore,
     InvalidRecipeRequest,
+    ProtectedRecipeError,
+    Recipe,
+    RecipeNotFoundError,
+    RecipeStore,
 )
 
 if TYPE_CHECKING:
@@ -79,31 +85,31 @@ from .composer_options import (
 from .runtime_status import (
     RuntimeStatus,
 )
+from .http_routes.comparisons import ComparisonRoutes
+from .http_routes.images import ImageRoutes
+from .http_routes.jobs import JobRoutes
+from .http_routes.recipes import RecipeRoutes
+from .http_routes.references import ReferenceRoutes
+from .http_routes.regions import RedrawPreviewStore, RegionRoutes
+from .http_routes.service import ServiceRoutes
+from .http_routes.workflows import WorkflowRoutes
+from .residency import MemoryAdmissionError
 
 logger = logging.getLogger(__name__)
 
 # Smaller JSON bodies fit a TCP window; compressing them only adds latency.
 JSON_GZIP_MIN_BYTES = 1_024
-DEFAULT_THUMBNAIL_SIDE = 512
 # The kernel accept queue. The stdlib default of 5 is far below what a gallery
 # page opens at once, and the overflow is dropped rather than refused, costing
 # the client a full SYN-retransmission timeout.
 LISTEN_BACKLOG = 128
-# Versioned original URLs may be reused briefly without a round trip.
-IMAGE_CACHE_CONTROL = "private, max-age=300"
-THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
 MAX_JOB_REQUEST_BYTES = 64 * 1024
 #: Region detection, segmentation and redraw requests carry images inline.
 MAX_REGION_REQUEST_BYTES = 40 * 1024 * 1024
 # A 32-case review can contain 68,000 Unicode characters of valid notes.
 MAX_COMPARISON_REVIEW_REQUEST_BYTES = 512 * 1024
-# Bulk gallery actions are interactive, so they are bounded to what a reader
-# can plausibly curate in one pass rather than to the whole catalog.
-MAX_BULK_IMAGE_IDS = 500
 MAX_EVENT_STREAMS = DEFAULT_MAX_SUBSCRIBERS
-EVENT_HEARTBEAT_SECONDS = 15.0
 HTTP_SOCKET_TIMEOUT_SECONDS = 120.0
-EVENT_RETRY_MS = 3_000
 
 
 UI_ROOT = Path(__file__).with_name("web").resolve()
@@ -1788,30 +1794,6 @@ class HttpApiServer:
 
     def _handler_type(self) -> type[BaseHTTPRequestHandler]:
         return type("Handler", (ApiRequestHandler,), {"api": self})
-
-
-# Route modules import names defined above, so they load after them.
-from .http_routes.comparisons import ComparisonRoutes  # noqa: E402
-from .http_routes.images import ImageRoutes  # noqa: E402
-from .http_routes.jobs import JobRoutes  # noqa: E402
-from .http_routes.recipes import RecipeRoutes  # noqa: E402
-from .http_routes.references import ReferenceRoutes  # noqa: E402
-from .http_routes.regions import RedrawPreviewStore, RegionRoutes  # noqa: E402
-from .http_routes.service import ServiceRoutes  # noqa: E402
-from .http_routes.workflows import WorkflowRoutes  # noqa: E402
-from .comparisons import ComparisonReviewConflictError  # noqa: E402
-from .events import SubscriberLimitError  # noqa: E402
-from .image_description import InvalidImageDescription  # noqa: E402
-from .jobs import JobNotCancellableError
-from .job_requests import InvalidJobRequest
-from .recipes import InvalidRecipeRequest, ProtectedRecipeError, RecipeNotFoundError  # noqa: E402
-from .residency import MemoryAdmissionError  # noqa: E402
-from .workflow_templates import (  # noqa: E402
-    InvalidWorkflowTemplateRequest,
-    ProtectedWorkflowTemplateError,
-    WorkflowRunNotFoundError,
-    WorkflowTemplateNotFoundError,
-)
 
 
 def _lookup_key(exc: Exception) -> str:

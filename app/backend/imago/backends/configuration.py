@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import torch
+from ..loaders import normalize_model_root
+from ..bundles import resolve_bundle
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -52,8 +54,6 @@ def settings_options(models: Any) -> tuple[str, str, str, str]:
 
 def bundle_assets(environment: RuntimeEnvironment, plan: ExecutionPlan, *roles: str) -> dict[str, Path]:
     """The files of the plan's bundle that fill ``roles``, under the model root."""
-    from ..bundles import resolve_bundle
-    from ..loaders import normalize_model_root
 
     foundation = plan.render.foundation
     bundle = resolve_bundle(environment, foundation.model, foundation.backend_id)

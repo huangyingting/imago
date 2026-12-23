@@ -7,7 +7,6 @@ from http import HTTPStatus
 from typing import Any
 from urllib.parse import quote
 
-from ..http_api import DEFAULT_THUMBNAIL_SIDE, IMAGE_CACHE_CONTROL, MAX_BULK_IMAGE_IDS, THUMBNAIL_CACHE_CONTROL
 from ..image_catalog import DEFAULT_PAGE_SIZE, IMAGE_ID_PATTERN, ImageNotFoundError, InvalidImageRequest, _build_image_archive, _deployment_active
 from ..image_description import (
     CONTENT_TYPES_BY_FORMAT as IMAGE_DESCRIPTION_FORMATS,
@@ -15,6 +14,14 @@ from ..image_description import (
     MAX_UPLOAD_BYTES as MAX_IMAGE_DESCRIPTION_BYTES,
 )
 
+
+DEFAULT_THUMBNAIL_SIDE = 512
+# Versioned original URLs may be reused briefly without a round trip.
+IMAGE_CACHE_CONTROL = "private, max-age=300"
+THUMBNAIL_CACHE_CONTROL = "private, max-age=31536000, immutable"
+# Bulk gallery actions are interactive, so they are bounded to what a reader
+# can plausibly curate in one pass rather than to the whole catalog.
+MAX_BULK_IMAGE_IDS = 500
 
 class ImageRoutes:
     """The image catalog: browsing, files, descriptions, deletion, archives, favorites."""
