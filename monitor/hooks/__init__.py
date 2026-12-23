@@ -14,8 +14,9 @@ depend on how imago and its job queue actually work in your environment:
                      doing the work ... shutdown the vm and never start it
                      anymore".
 
-Each hook type is executed *on the VM* via Azure RunCommand unless noted
-otherwise (http/file checks run from the monitor host itself).
+job_check runs on the monitor host (file or HTTP check), so it also works
+while the VM is stopped. work_check command and log_activity checks run on
+the VM via Azure RunCommand.
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ from azure_client import VmController
 log = logging.getLogger("imagomonitor.hooks")
 
 
-def has_pending_job(vm_ctrl: VmController, cfg: Dict[str, Any]) -> bool:
+def has_pending_job(cfg: Dict[str, Any] | None) -> bool:
     """Return True if the VM should be allowed to start (has work to do)."""
     check_type = (cfg or {}).get("type", "always")
 
@@ -58,15 +59,6 @@ def has_pending_job(vm_ctrl: VmController, cfg: Dict[str, Any]) -> bool:
             log.error("job_check http request failed (%s); assuming no job", exc)
             return False
 
-    if check_type == "command":
-        command = cfg.get("command")
-        if not command:
-            log.error("job_check type=command but no 'command' configured; assuming no job")
-            return False
-        ok, output = vm_ctrl.run_command([command])
-        log.debug("job_check command output: %s", output)
-        return ok
-
     log.error("Unknown job_check type %r; assuming no job", check_type)
     return False
 
@@ -74,7 +66,6 @@ def has_pending_job(vm_ctrl: VmController, cfg: Dict[str, Any]) -> bool:
 def is_imago_working(
     vm_ctrl: VmController,
     cfg: Dict[str, Any],
-    service_name: str,
     systemd_state: str,
 ) -> Optional[bool]:
     """Return True if imago is genuinely doing work (not just 'active').

@@ -90,6 +90,13 @@ jobs:
                       print(f"::add-mask::{vm[key]}")
           PY
 
+      - name: Require the Function App name secret
+        run: |
+          if [ -z "$FUNCTION_APP_NAME" ]; then
+            echo "::error::The MONITOR_FUNCTION_APP_NAME secret is not set."
+            exit 1
+          fi
+
       - name: Sign in to Azure with GitHub OIDC
         uses: azure/login@v3
         with:

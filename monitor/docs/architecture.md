@@ -281,7 +281,9 @@ case and suppresses VM shutdown in the second.
 Validation occurs before Azure clients are used. It rejects invalid numeric
 intervals, maximum retry below initial retry, malformed hooks, duplicate VM
 display names or Azure resource targets, unknown credential references, unsafe
-systemd unit names, and invalid observation/reset values.
+systemd unit names, and invalid observation/reset values. It also rejects
+unknown `global` settings and credentials without an `auth_type`, and fills
+every omitted `global` setting from one table of defaults.
 
 Function configuration is stored in an app setting and should contain resource
 identifiers and non-secret hook definitions only. Client secrets belong in

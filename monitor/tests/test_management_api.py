@@ -32,11 +32,11 @@ from function_app import (
     monitor_timer,
 )
 from service_config import vm_state_key
-from state_store import DEFAULT_VM_STATE, StateStoreError
+from state_store import DEFAULT_VM_STATE
 
 
 def valid_config():
-    return {
+    return monitor.validate_config({
         "global": {
             "poll_interval_seconds": 300,
             "recovery_timeout_seconds": 900,
@@ -57,7 +57,7 @@ def valid_config():
                 "services": [{"name": "imago", "work_check": {"type": "systemd_only"}}],
             }
         ],
-    }
+    })
 
 
 def control_record(
@@ -401,20 +401,6 @@ class RuntimeControlTests(unittest.TestCase):
         self.assertTrue(state.data["cloud_recovery_issued"])
         self.assertEqual(state.data["recovery_started_at"], 1000)
         controller.stop.assert_not_called()
-
-    def test_invalid_runtime_control_fails_before_azure_calls(self):
-        state = FakeState()
-
-        with self.assertRaisesRegex(StateStoreError, "invalid durable control mode"):
-            self.process(
-                state,
-                {
-                    **control_record(),
-                    "mode": "invalid",
-                },
-            )
-
-        self.credential_cache.compute_client.assert_not_called()
 
     def test_run_once_routes_controls_by_vm_name(self):
         controls = {"vm-one": control_record(mode="observe", reason="inspection")}

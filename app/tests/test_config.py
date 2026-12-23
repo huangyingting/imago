@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import struct
 import os
@@ -986,6 +987,62 @@ def test_effective_config_uses_semantic_model_names(tmp_path, capsys):
     assert 'text-encoder-model = "qwen.safetensors"' in rendered
     assert "\nunet = " not in rendered
     assert "\nclip = " not in rendered
+
+
+def test_check_source_drained_combines_the_service_and_its_index(
+    tmp_path, monkeypatch, capsys,
+):
+    from imago import batch
+
+    source = tmp_path / "prompts"
+    source.mkdir()
+    (source / "a.txt").write_text("alpha\n")
+    state = tmp_path / "state"
+    pattern = f"{source}/**/*.txt"
+    file = tmp_path / "imago.toml"
+    _write_config(
+        file,
+        f'sources = ["{pattern}"]\n'
+        f'state-dir = "{state}"\n'
+        f'media-dir = "{tmp_path / "media"}"\n',
+    )
+    with batch.SourceQueue([pattern], state) as queue:
+        queue.reconcile()
+        queue.mark(queue.next_pending())
+
+    status = {
+        "mode": "source", "ready": True, "instance_id": "one",
+        "queue": {"pending": 0}, "current": None,
+    }
+    counts = {"queued": 0, "running": 0}
+    requested = []
+
+    def urlopen(url, timeout):
+        requested.append(url)
+        payload = status if url.endswith("/v1/status") else {"counts": counts}
+        return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", urlopen)
+
+    def check() -> dict:
+        assert main(["--config", str(file), "--check-source-drained"]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    assert check() == {"empty": True, "instance_id": "one"}
+    assert requested[0] == "http://127.0.0.1:8787/v1/status"
+    assert len(requested) == 4
+
+    (source / "b.txt").write_text("bravo\n")
+    assert check() == {"empty": False, "instance_id": "one"}
+    (source / "b.txt").unlink()
+
+    counts["running"] = 1
+    assert check() == {"empty": False, "instance_id": "one"}
+    counts["running"] = 0
+
+    status["ready"] = False
+    with pytest.raises(SystemExit, match="source drain check failed"):
+        main(["--config", str(file), "--check-source-drained"])
 
 
 def test_toml_accepts_unified_source_patterns(tmp_path):

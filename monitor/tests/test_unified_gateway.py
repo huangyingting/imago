@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import http.client
+import io
 import json
+import os
 import socket
 import sys
 import tempfile
@@ -13,11 +16,11 @@ from unittest.mock import patch
 
 import yaml
 
-from control_store import ControlStoreError
+from control_store import ControlStoreError, default_vm_control
 from file_control_store import FileControlStore
 from monitor import load_local_controls
 from service_config import vm_state_key
-from unified_gateway import DEFAULT_FUNCTION_URL, GatewayError, UnifiedMonitor, UnixServer, argument_parser
+from unified_gateway import GatewayError, UnifiedMonitor, UnixServer, argument_parser
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "queue_stop"))
 import watch
@@ -79,15 +82,20 @@ class UnifiedGatewayTests(unittest.TestCase):
             str(self.root / "queue-state.json"),
         )
 
-    def test_cli_defaults_to_current_function_and_accepts_explicit_override(self):
+    def test_cli_reads_function_url_from_environment_and_accepts_override(self):
         args = ["--config", "config.yaml", "--function-key-file", "key",
                 "--coordination-lock", "lock", "--queue-state", "queue.json",
                 "--socket", "socket"]
-        self.assertEqual(argument_parser().parse_args(args).function_url, DEFAULT_FUNCTION_URL)
-        self.assertEqual(DEFAULT_FUNCTION_URL, "https://<function-app>.azurewebsites.net/api")
-        self.assertEqual(argument_parser().parse_args(
-            [*args, "--function-url", "https://override.example/api"]
-        ).function_url, "https://override.example/api")
+        url = "https://function-app.example/api"
+        with patch.dict(os.environ, {"IMAGO_GATEWAY_FUNCTION_URL": url}):
+            self.assertEqual(argument_parser().parse_args(args).function_url, url)
+            self.assertEqual(argument_parser().parse_args(
+                [*args, "--function-url", "https://override.example/api"]
+            ).function_url, "https://override.example/api")
+        with (patch.dict(os.environ, {}, clear=True),
+              contextlib.redirect_stderr(io.StringIO()),
+              self.assertRaises(SystemExit)):
+            argument_parser().parse_args(args)
 
     def test_list_combines_two_owners_without_exposing_credentials(self):
         with patch.object(self.gateway, "_remote", return_value={"vms": [remote_vm()]}):
@@ -257,8 +265,10 @@ class UnifiedGatewayTests(unittest.TestCase):
     def test_function_queue_shutdown_excludes_power_only_vm(self):
         response = {
             "vms": [
-                {"name": "A", "services": ["imago"], "monitor_service": False},
-                {"name": "B", "services": ["imago"], "monitor_service": True},
+                {"name": "A", "services": ["imago"], "monitor_service": False,
+                 "control": default_vm_control()},
+                {"name": "B", "services": ["imago"], "monitor_service": True,
+                 "control": default_vm_control()},
             ]
         }
         with patch.object(watch, "function_request", return_value=response):

@@ -608,7 +608,7 @@ service_run() {
         "Runtime executable is unavailable in ${runtime_home}."
     cd "${APP_HOME}"
     exec "${runtime_home}/.venv/bin/imago" \
-        --config "${CONFIG_PATH}"
+        --config "${CONFIG_PATH}" "$@"
 }
 
 sync_gpu_cache_arch() {
@@ -936,6 +936,12 @@ case "${1:-}" in
         [[ "$#" -eq 1 ]] || fail "--service-run does not accept arguments."
         require_service_user
         service_run
+        exit
+        ;;
+    --check-source-drained)
+        # The queue-stop probe's one supported check; it runs as the caller.
+        [[ "$#" -eq 1 ]] || fail "--check-source-drained does not accept arguments."
+        service_run --check-source-drained
         exit
         ;;
     --print-unit)

@@ -14,11 +14,12 @@ User=imagomonitor
 Group=imagomonitor
 SupplementaryGroups=imagomonitor
 WorkingDirectory=/opt/imago-monitor
-EnvironmentFile=-/etc/imago-monitor/gateway.env
+# gateway.env sets IMAGO_GATEWAY_FUNCTION_URL (see gateway.env.example).
+EnvironmentFile=/etc/imago-monitor/gateway.env
 RuntimeDirectory=unified-monitor-gateway
 RuntimeDirectoryMode=0750
 LoadCredentialEncrypted=monitor-api-key:/etc/imago-monitor/queue-stop-function-key.cred
-ExecStart=/opt/imago-monitor/venv/bin/python /opt/imago-monitor/unified_gateway.py --config /etc/imago-monitor/config.yaml --function-url https://<function-app>.azurewebsites.net/api --function-key-file ${CREDENTIALS_DIRECTORY}/monitor-api-key --coordination-lock /var/lib/imago-queue-stop/coordination.lock --queue-state /var/lib/imago-queue-stop/state.json --socket /run/unified-monitor-gateway/control.sock
+ExecStart=/opt/imago-monitor/venv/bin/python /opt/imago-monitor/unified_gateway.py --config /etc/imago-monitor/config.yaml --function-key-file ${CREDENTIALS_DIRECTORY}/monitor-api-key --coordination-lock /var/lib/imago-queue-stop/coordination.lock --queue-state /var/lib/imago-queue-stop/state.json --socket /run/unified-monitor-gateway/control.sock
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=true

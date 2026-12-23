@@ -239,7 +239,7 @@ class ManagementService:
         except ValueError as exc:
             raise ManagementError(400, str(exc)) from exc
         requested = datetime.now(timezone.utc)
-        expires = requested + timedelta(seconds=int(self.config.get("global", {}).get("command_ttl_seconds", 3600)))
+        expires = requested + timedelta(seconds=self.config["global"]["command_ttl_seconds"])
         record = self.commands.submit(
             vm["name"], action, vm_resource_id=azure_vm_resource_id(vm),
             service_name=service, reason=body.get("reason"),

@@ -14,6 +14,7 @@ import sqlite3
 import sys
 import threading
 import time
+import urllib.request
 from collections.abc import Callable, Collection
 from contextlib import ExitStack, nullcontext
 from dataclasses import replace
@@ -1122,6 +1123,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--show-effective-config",
         action="store_true",
         help="print the fully merged configuration and exit",
+    )
+    action.add_argument(
+        "--check-source-drained",
+        action="store_true",
+        help="print whether the running source service has no queued, running, "
+             "or unindexed work as JSON {\"empty\": bool, \"instance_id\": str} and exit",
     )
     action.add_argument(
         "--apply-profile",
@@ -2858,6 +2865,58 @@ def _log_startup(cfg: WorkflowConfig) -> None:
     )
 
 
+def _source_service_idle(base_url: str) -> tuple[str, bool]:
+    """Return the running source service's instance ID and whether its source
+    queue, submitted jobs, and current render are all idle."""
+    def get(path: str) -> dict:
+        with urllib.request.urlopen(base_url + path, timeout=8) as response:
+            value = json.load(response)
+        if not isinstance(value, dict):
+            raise ValueError(f"{path} did not return an object")
+        return value
+
+    status = get("/v1/status")
+    counts = get("/v1/jobs?limit=1").get("counts")
+    if status.get("mode") != "source" or status.get("ready") is not True:
+        raise ValueError("the source service is not ready")
+    instance_id = status.get("instance_id")
+    if not isinstance(instance_id, str) or not instance_id:
+        raise ValueError("the service reported no instance ID")
+    queue = status.get("queue")
+    if not isinstance(queue, dict) or not isinstance(counts, dict):
+        raise ValueError("the service reported no queue counts")
+    values = (queue.get("pending"), counts.get("queued"), counts.get("running"))
+    if any(type(value) is not int or value < 0 for value in values):
+        raise ValueError("the service reported an invalid queue count")
+    current = status.get("current") or {}
+    return instance_id, not any(values) and current.get("source") not in ("file", "submitted")
+
+
+def _check_source_drained(args: argparse.Namespace) -> int:
+    """Report whether the running source service is drained.
+
+    The service status and job counts are read before and after a read-only
+    check of the source index, so work that arrives meanwhile is not missed."""
+    if _resolve_input_mode(args) != "source":
+        raise SystemExit("--check-source-drained requires prompt-mode 'source'")
+    try:
+        base_url = loopback_http_url(args.api_host, args.api_port)
+        instance_id, empty = _source_service_idle(base_url)
+        if empty:
+            with batch.SourceQueue(
+                _source_spec(args), args.state_dir, read_only=True
+            ) as queue:
+                empty = queue.drained()
+        if empty:
+            after, empty = _source_service_idle(base_url)
+            if after != instance_id:
+                raise ValueError("the service restarted during the check")
+    except (OSError, ValueError, sqlite3.DatabaseError, batch.SourceQueueSchemaError) as exc:
+        raise SystemExit(f"source drain check failed: {exc}") from exc
+    print(json.dumps({"empty": empty, "instance_id": instance_id}))
+    return 0
+
+
 def _show_effective_config(args: argparse.Namespace) -> int:
     """Print the merged configuration after the checks a run would apply."""
     cfg = config_from_args(args)
@@ -2915,6 +2974,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.show_effective_config:
         return _show_effective_config(args)
+    if args.check_source_drained:
+        return _check_source_drained(args)
     _configure_logging(args.log_level, args.verbose, args.log_file)
     mode = _resolve_input_mode(args)
     source_spec = _source_spec(args) if mode == "source" else None

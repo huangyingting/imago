@@ -29,6 +29,7 @@ import threading
 from contextlib import contextmanager
 from typing import Any, Callable, Dict
 
+from control_store import CONTROL_MODES
 from durability import fsync_directory
 
 try:
@@ -230,8 +231,7 @@ def _validate_vm_state(state: Dict[str, Any], source: str) -> None:
     )
     if (
         "control_mode_applied" in state
-        and state["control_mode_applied"]
-        not in {"managed", "observe", "suspended"}
+        and state["control_mode_applied"] not in CONTROL_MODES
     ):
         raise StateStoreError(
             f"{source}.control_mode_applied must be managed, observe, or suspended"

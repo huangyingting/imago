@@ -35,6 +35,21 @@ def test_service_installer_has_valid_bash_syntax():
     assert "set -Eeuo pipefail" in INSTALLER.read_text()
 
 
+def test_service_driver_exposes_the_source_drain_check_to_any_caller():
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"IMAGO_SERVICE_USER", "SUDO_USER"}
+    }
+    result = subprocess.run(
+        [str(INSTALLER), "--check-source-drained", "extra"],
+        capture_output=True, text=True, env=env,
+    )
+    assert result.returncode != 0
+    assert "--check-source-drained does not accept arguments" in result.stderr
+    assert 'service_run --check-source-drained' in INSTALLER.read_text()
+
+
 def test_service_user_comes_from_the_environment_or_sudo():
     env = {
         key: value
