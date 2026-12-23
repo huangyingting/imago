@@ -3723,7 +3723,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         ("fast", False, []),
         ("fidelity", False, []),
     ]
-    from imago import dlss5, prompt_styles, validation, visual_relay
+    from imago import dlss5, image_description, prompt_styles, validation, visual_relay
     limits = options["limits"]
     assert limits == http_api.composer_limits()
     assert {key: value for key, value in limits.items() if key.startswith("max_")} == {
@@ -3740,7 +3740,11 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         "max_model_id_parts": limits_module.MAX_MODEL_ID_PARTS,
         "max_lora_id_parts": limits_module.MAX_LORA_ID_PARTS,
         "max_decode_vae_id_parts": limits_module.MAX_DECODE_VAE_ID_PARTS,
+        "max_image_upload_bytes": image_description.MAX_UPLOAD_BYTES,
+        "max_thumbnail_side": limits_module.MAX_THUMBNAIL_SIDE,
     }
+    # Uploaded images are the types the reference and description stores take.
+    assert limits["image_upload_types"] == list(image_description.SUPPORTED_CONTENT_TYPES)
     # Choices are the ones validation accepts.
     from imago import image_output, restoration, tiled_redraw
     assert limits["output_formats"] == list(image_output.OUTPUT_FORMATS)

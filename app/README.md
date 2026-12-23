@@ -2721,7 +2721,8 @@ Generation creation returns a compact durable job ID rather than waiting for
 GPU work. Poll `imago_get_generation` until `image_ready` is true, then pass
 the same job ID to `imago_get_generation_image`; callers never need an image
 catalog ID. `preview` defaults to a 1024 px WebP thumbnail and accepts
-`max_side` from 128 to 2048; `full` returns the original PNG, JPEG, or WebP.
+`max_side` from 1 to 1024, the thumbnail endpoint's range; `full` returns
+the original PNG, JPEG, or WebP.
 Raw preview and full-image responses are capped at 8 MiB and 32 MiB
 respectively. The retrieval tools reject jobs that do not match the restricted
 MCP base profile. Status/configuration discovery, queue mutation, catalog

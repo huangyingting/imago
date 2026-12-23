@@ -310,8 +310,8 @@ function CreateViewComponent({
     [],
   );
   const latestValuesRef = useRef(values);
-  const selectedBackend = options?.model_backends?.[values.model];
-  const redrawBackend = options?.model_backends?.[values.tiledRedrawModel || values.model];
+  const selectedBackend = options?.model_backends[values.model];
+  const redrawBackend = options?.model_backends[values.tiledRedrawModel || values.model];
   const limits = options?.limits;
   const backendCaps = resolveBackendCapabilities(selectedBackend);
   // A non-standard workflow is summarized by its published preset label.
@@ -460,8 +460,8 @@ function CreateViewComponent({
     [options, values.model, visualRelayModes],
   );
   const visualRelayPresets = options?.visual_relay_presets;
-  const selectedEnhancementPreset = matchingEnhancementType(options?.enhancement?.presets ?? [], values);
-  const carriedPresetSizes = options?.enhancement?.presets
+  const selectedEnhancementPreset = matchingEnhancementType(options?.enhancement.presets ?? [], values);
+  const carriedPresetSizes = options?.enhancement.presets
     .map((preset) => preset.sizes)
     .find(
       (presetSizes) =>
@@ -679,17 +679,17 @@ function CreateViewComponent({
       field: K,
       value: GenerationFormValues[K],
     ) => {
-      const nextBackend = typeof value === "string" ? options?.model_backends?.[value] : undefined;
+      const nextBackend = typeof value === "string" ? options?.model_backends[value] : undefined;
       // Unknown models (list not loaded yet) keep their current settings.
-      const backendId = (model: string) => options?.model_backends?.[model]?.id ?? "";
+      const backendId = (model: string) => options?.model_backends[model]?.id ?? "";
       const samplingProfile = (model: string) =>
-        options?.model_backends?.[model]?.sampling_profile ?? "";
+        options?.model_backends[model]?.sampling_profile ?? "";
       const backendChanged = typeof value === "string"
         && backendId(value) !== backendId(latestValuesRef.current.model);
       const samplingProfileChanged = typeof value === "string"
         && samplingProfile(value) !== samplingProfile(latestValuesRef.current.model);
       if (field === "model" && typeof value === "string" && (backendChanged || samplingProfileChanged)) {
-        const prevBackend = options?.model_backends?.[latestValuesRef.current.model];
+        const prevBackend = options?.model_backends[latestValuesRef.current.model];
         const withoutCfg = nextBackend ? !nextBackend.guidance_modes.includes("cfg") : false;
         const nextSizes = nextBackend?.sizes ?? deploymentSizes;
         const remapped = remapFraming(latestValuesRef.current, sizes, nextSizes);
@@ -704,7 +704,7 @@ function CreateViewComponent({
         // it, else take the model's first.
         const nextDecodeVae = compatibleDecodeVae(
           nextBackend, latestValuesRef.current.decodeVae, defaults?.params.decode_vae,
-        ) || (nextBackend?.decode_vaes?.[0] ?? "");
+        ) || (nextBackend?.decode_vaes[0] ?? "");
         dispatchForm({
           type: "patch-fields",
           values: {
@@ -745,7 +745,7 @@ function CreateViewComponent({
               && !offersFinishStage(nextBackend, "tiled-redraw")
               ? {
                   tiledRedrawEnabled: false, colorMatchEnabled: false,
-                  ...enhancementTypeFields(options?.enhancement?.presets ?? [], {
+                  ...enhancementTypeFields(options?.enhancement.presets ?? [], {
                     ...latestValuesRef.current, tiledRedrawEnabled: false, colorMatchEnabled: false,
                   }),
                 }
@@ -798,7 +798,7 @@ function CreateViewComponent({
       c,
       defaults?.params.decode_vae,
       deploymentSizes,
-      options?.enhancement?.presets,
+      options?.enhancement.presets,
       options?.model_backends,
       selectedBackend,
       sizes,
@@ -1010,6 +1010,7 @@ function CreateViewComponent({
     descriptionDialog,
     descriptionRequestRef,
     formRef,
+    limits: options?.limits,
     setDescriptionDialog,
     setField,
     t,
@@ -1130,7 +1131,7 @@ function CreateViewComponent({
       recipe,
       visualRelayPresets,
       undefined,
-      options?.model_backends?.[recipe.params.model],
+      options?.model_backends[recipe.params.model],
     ),
     ...(recipe.id === originalRecipeId && restoredSeedRef.current !== null
       ? { seed: restoredSeedRef.current }
@@ -1919,7 +1920,7 @@ function CreateViewComponent({
                   errorFor={displayedError}
                   text={c}
                   limits={limits}
-                  brightNatural={options?.enhancement?.dlss5_bright_natural}
+                  brightNatural={options?.enhancement.dlss5_bright_natural}
                 />
               </SettingsSection>
               )}

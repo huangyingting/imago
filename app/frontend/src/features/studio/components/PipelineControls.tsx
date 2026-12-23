@@ -33,7 +33,7 @@ interface Props {
 export function PipelineControls({ values, options, onChange, onFields, onStage, onBlur, errorFor, text: c }: Props) {
   const enhancement = options?.enhancement;
   const bounds = options?.limits.enhancement;
-  const backend = options?.model_backends?.[values.model];
+  const backend = options?.model_backends[values.model];
   const available = (stage: string) => offersFinishStage(backend, stage);
   const refinementModels = enhancement?.refinement_models ?? [];
   const tiledRedrawNative = available("tiled-redraw");
@@ -47,18 +47,18 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         }]
       : []),
     ...Array.from(new Set([...refinementModels, ...(values.tiledRedrawModel ? [values.tiledRedrawModel] : [])])).map((value) => {
-      const meta = options?.model_backends?.[value];
+      const meta = options?.model_backends[value];
       const fallbackLabel = value.split("/").pop() ?? value;
       return {
         value,
-        label: meta?.model_label || fallbackLabel,
+        label: meta?.model_label ?? fallbackLabel,
         hint: meta?.model_badge || meta?.display_name,
         group: meta?.family_label,
       };
     }),
   ];
   const refineModelId = values.tiledRedrawModel || values.model;
-  const refineBackend = options?.model_backends?.[refineModelId];
+  const refineBackend = options?.model_backends[refineModelId];
   const refineSupportsLoras = Boolean(refineBackend && supportsLoras(refineBackend));
   const refineLoraCandidates = refineSupportsLoras
     ? (options?.lora_collections ?? []).flatMap((collection) => {
@@ -103,7 +103,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   };
   const selectRefineModel = (modelName: string) => {
     const targetModel = modelName || values.model;
-    const nextBackend = options?.model_backends?.[targetModel];
+    const nextBackend = options?.model_backends[targetModel];
     const resetLoras = !lorasCarryOver(refineBackend, nextBackend);
     onFields({
       tiledRedrawModel: modelName,
@@ -118,7 +118,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
   const upscalers = (current: string, none = false) => [
     ...(none ? [{ value: "", label: c("None") }] : []),
     ...(enhancement?.upscale_model_options ?? []).map((item) => ({ value: item.id, label: c(item.label), hint: item.description ? c(item.description) : undefined })),
-    ...Array.from(new Set([...(enhancement?.upscale_models ?? []), ...(current ? [current] : [])])).filter((value) => !enhancement?.upscale_model_options?.some((item) => item.id === value)).map((value) => ({ value, label: value })),
+    ...Array.from(new Set([...(enhancement?.upscale_models ?? []), ...(current ? [current] : [])])).filter((value) => !enhancement?.upscale_model_options.some((item) => item.id === value)).map((value) => ({ value, label: value })),
   ];
   const refiners = (current: string) => {
     const names = enhancement?.refiner_models ?? [];

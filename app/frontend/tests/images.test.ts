@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   GRID_THUMBNAIL_SIDES,
@@ -10,6 +10,12 @@ import {
   thumbnailUrl,
 } from "../src/lib/images";
 import type { ImageRecord } from "../src/types/api";
+import { api } from "../src/lib/api";
+import { COMPOSER_LIMITS, GENERATION_DEFAULTS, composerOptions } from "./backendFixtures";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
   return {
@@ -41,6 +47,11 @@ describe("thumbnailUrl", () => {
   });
 
   it("clamps to the server limit and keeps existing query parameters", () => {
+    // The service publishes its thumbnail limit with the defaults.
+    vi.spyOn(api, "cachedDefaults").mockReturnValue({
+      ...GENERATION_DEFAULTS,
+      options: composerOptions(),
+    });
     const image = makeImage({
       urls: {
         image: "/v1/images/abc123/file",
@@ -49,7 +60,7 @@ describe("thumbnailUrl", () => {
       },
     });
     expect(thumbnailUrl(image, 4096)).toBe(
-      `/v1/images/abc123/thumbnail?v=2&max_side=1024&rev=${REV}`,
+      `/v1/images/abc123/thumbnail?v=2&max_side=${COMPOSER_LIMITS.max_thumbnail_side}&rev=${REV}`,
     );
     expect(thumbnailUrl(image, 0)).toBe(
       `/v1/images/abc123/thumbnail?v=2&max_side=1&rev=${REV}`,

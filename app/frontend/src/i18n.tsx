@@ -43,20 +43,6 @@ const EN_US = {
   "Choose a prompt template": "Choose a prompt template",
   "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.":
     "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.",
-  "People, clothing, mechanical objects, motion, and complex-scene retention.":
-    "People, clothing, mechanical objects, motion, and complex-scene retention.",
-  "Faces, age, hair, full bodies, and multi-person consistency.":
-    "Faces, age, hair, full bodies, and multi-person consistency.",
-  "The same face across 32 observable expressions, from subtle social cues to intense emotion.":
-    "The same face across 32 observable expressions, from subtle social cues to intense emotion.",
-  "One clearly adult face across 32 stages of flirtation, desire, arousal, pleasure, climax, and afterglow.":
-    "One clearly adult face across 32 stages of flirtation, desire, arousal, pleasure, climax, and afterglow.",
-  "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.":
-    "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.",
-  "Adult nudity, anatomy, partnered and group interaction, and bondage coverage.":
-    "Adult nudity, anatomy, partnered and group interaction, and bondage coverage.",
-  "Reusable built-in prompt coverage.":
-    "Reusable built-in prompt coverage.",
   "prompts": "prompts",
   "Build configurations": "Build configurations",
   "{count} / {max} renders": "{count} / {max} renders",
@@ -320,8 +306,6 @@ const EN_US = {
   "Make final": "Make final",
   "Refinish pipeline": "Refinish pipeline",
   "Default 4K": "Default 4K",
-  "Standard 4K": "Standard 4K",
-  "Direct upscale 4K": "Direct upscale 4K",
   "Refine with {model} + 4K": "Refine with {model} + 4K",
   "Base": "Base",
   "Refine": "Refine",
@@ -603,8 +587,8 @@ const EN_US = {
   "Choose a PNG, JPEG, or WebP image.":
     "Choose a PNG, JPEG, or WebP image.",
   "The selected image is empty.": "The selected image is empty.",
-  "Choose an image no larger than 20 MB.":
-    "Choose an image no larger than 20 MB.",
+  "Choose an image no larger than {size}.":
+    "Choose an image no larger than {size}.",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;
@@ -645,19 +629,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Choose a prompt template": "选择一组测试内容",
   "A template is a reusable set of built-in prompts. All configurations receive the same prompt and seed.":
     "系统会用这组内置提示词生成图片；所有配置使用相同的提示词和随机种子。",
-  "People, clothing, mechanical objects, motion, and complex-scene retention.":
-    "用人物、服装、机械物体、动作和复杂场景，检查画面效果以及原内容是否被改坏。",
-  "Faces, age, hair, full bodies, and multi-person consistency.":
-    "检查面部、年龄、发型、全身、双人和多人场景中的人物是否稳定。",
-  "The same face across 32 observable expressions, from subtle social cues to intense emotion.":
-    "用同一张脸测试 32 种可观察表情，覆盖细微社交信号到强烈情绪，并检查身份与面部结构是否稳定。",
-  "One clearly adult face across 32 stages of flirtation, desire, arousal, pleasure, climax, and afterglow.":
-    "用同一张明确成年人的脸测试 32 种亲密表情，覆盖调情、欲望、性兴奋、快感、高潮和余韵。",
-  "One adult Chinese woman across 32 intimate poses, including body and contact accuracy.":
-    "用同一名成年中国女性测试 32 种成人姿势中的人数、肢体和接触位置。",
-  "Adult nudity, anatomy, partnered and group interaction, and bondage coverage.":
-    "检查裸体、男女身体细节、双人及多人互动和束缚场景。",
-  "Reusable built-in prompt coverage.": "可复用的内置提示词评测集。",
   "prompts": "条提示词",
   "Build configurations": "设置要批量运行的配置",
   "{count} / {max} renders": "将生成 {count} 张图片，上限 {max} 张",
@@ -918,8 +889,6 @@ const ZH_CN: Record<MessageKey, string> = {
   "Make final": "生成成品",
   "Refinish pipeline": "成品精修方案",
   "Default 4K": "默认 4K",
-  "Standard 4K": "标准 4K",
-  "Direct upscale 4K": "极速放大 4K",
   "Refine with {model} + 4K": "用 {model} 精修 + 4K",
   "Base": "底图",
   "Refine": "精修",
@@ -1177,7 +1146,7 @@ const ZH_CN: Record<MessageKey, string> = {
   "Something went wrong. Please try again.": "出现问题，请重试。",
   "Choose a PNG, JPEG, or WebP image.": "请选择 PNG、JPEG 或 WebP 图像。",
   "The selected image is empty.": "所选图像为空。",
-  "Choose an image no larger than 20 MB.": "请选择不超过 20 MB 的图像。",
+  "Choose an image no larger than {size}.": "请选择不超过 {size} 的图像。",
 };
 
 const MESSAGES: Record<Locale, Record<MessageKey, string>> = {

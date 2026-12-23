@@ -21,6 +21,7 @@ FIXTURES = APP / "frontend" / "tests" / "fixtures"
 FIXTURE = FIXTURES / "model-backends.json"
 LIMITS_FIXTURE = FIXTURES / "composer-limits.json"
 DEFAULTS_FIXTURE = FIXTURES / "generation-defaults.json"
+OPTIONS_FIXTURE = FIXTURES / "composer-options.json"
 #: Where the exported service writes images; ``/v1/defaults`` reports it.
 OUTPUT_ROOT = "/data/imago/output"
 #: File name of the undeclared checkpoint exported for each backend that
@@ -84,6 +85,19 @@ def render_limits() -> str:
     return _dump(composer_limits())
 
 
+def render_options() -> str:
+    """``/v1/defaults`` options, without their limits, for a deployment with
+    no models installed: what the service publishes whatever its library."""
+    sys.path.insert(0, str(APP / "backend"))
+    from imago.http_api import _composer_options
+    from imago.workflow import WorkflowConfig
+
+    with tempfile.TemporaryDirectory() as model_root:
+        options = _composer_options(WorkflowConfig(model_root=model_root))
+    options.pop("limits")
+    return _dump(options)
+
+
 def render_defaults() -> str:
     """``/v1/defaults`` without its options, for a service on the default
     configuration whose seed is random."""
@@ -105,6 +119,7 @@ if __name__ == "__main__":
         (FIXTURE, render()),
         (LIMITS_FIXTURE, render_limits()),
         (DEFAULTS_FIXTURE, render_defaults()),
+        (OPTIONS_FIXTURE, render_options()),
     ):
         path.write_text(text, encoding="utf-8")
         print(f"wrote {path.relative_to(APP)}")

@@ -29,10 +29,10 @@ export function useEnhancementActions({
     modelName: string,
     width: string,
     height: string,
-  ): Partial<GenerationFormValues> => refinePresetFields(options?.model_backends?.[modelName], width, height);
+  ): Partial<GenerationFormValues> => refinePresetFields(options?.model_backends[modelName], width, height);
 
   const selectEnhancementPreset = (presetId: string) => {
-    const preset = options?.enhancement?.presets.find(
+    const preset = options?.enhancement.presets.find(
       (entry) => entry.id === presetId,
     );
     if (!preset) return;
@@ -49,7 +49,7 @@ export function useEnhancementActions({
     );
     if (next.tiledRedrawEnabled) {
       const nativeRedraw = offersFinishStage(selectedBackend, "tiled-redraw");
-      const refinementModels = options?.enhancement?.refinement_models ?? [];
+      const refinementModels = options?.enhancement.refinement_models ?? [];
       if (!nativeRedraw && !next.tiledRedrawModel && refinementModels.length > 0) {
         const picked = refinementModels[0];
         next = {
@@ -76,7 +76,7 @@ export function useEnhancementActions({
     const next = { ...values, ...updates };
     dispatchForm({ type: "patch-fields", values: {
       ...updates,
-      ...enhancementTypeFields(options?.enhancement?.presets ?? [], next),
+      ...enhancementTypeFields(options?.enhancement.presets ?? [], next),
     } });
     setSubmitError(null);
   };
@@ -98,7 +98,7 @@ export function useEnhancementActions({
     }
     if (stage === "tiledRedrawEnabled" && enabled && !values.tiledRedrawModel) {
       const nativeRedraw = offersFinishStage(selectedBackend, "tiled-redraw");
-      const refinementModels = options?.enhancement?.refinement_models ?? [];
+      const refinementModels = options?.enhancement.refinement_models ?? [];
       if (!nativeRedraw && refinementModels.length > 0) {
         const picked = refinementModels[0];
         Object.assign(updates, {

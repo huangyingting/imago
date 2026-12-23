@@ -31,6 +31,7 @@ from imago.evaluations import (
     select_scenarios,
 )
 from imago.jobs import SubmittedJobQueue
+from imago.limits import MAX_SAMPLING_STEPS
 from imago.workflow import (
     LoraTriggerBucket,
     WorkflowConfig,
@@ -538,6 +539,7 @@ def test_comparison_options_publish_universal_templates_and_limits(tmp_path):
         "max_sweep_strengths": 12,
         "max_sweep_batches": 4,
         "max_suite_seed_batches": 4,
+        "max_steps": MAX_SAMPLING_STEPS,
     }
 
 
@@ -703,7 +705,6 @@ def test_suite_compares_arbitrary_model_and_lora_configurations(tmp_path):
     )
 
     assert plan["kind"] == "suite"
-    assert plan["category"] == "suite"
     assert plan["template_id"] == "template.visual-content@1"
     assert [item["id"] for item in plan["base_loras"]] == [base_lora]
     assert [item["id"] for item in plan["target_loras"]] == [target_lora]

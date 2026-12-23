@@ -12,31 +12,11 @@ import {
   localizedPurpose,
   orderedVariants,
   promptLabel,
-  reviewSummaryValues,
+  reviewedCaseCount,
   reviewVariantLabel,
   variantDisplayLabel,
   variantRoleLabel,
 } from "../domain";
-
-const REVIEW_DEFECTS = [
-  "anatomy",
-  "identity",
-  "prompt-adherence",
-  "artifacts",
-  "style",
-] as const;
-export const REVIEW_HARD_FAILURE_DEFECTS: readonly string[] = [
-  "anatomy",
-  "artifacts",
-  "content-loss",
-  "identity",
-  "prompt-adherence",
-  "trigger-leakage",
-];
-const REVIEW_DECISIONS = ["a", "b", "same"] as const;
-const REVIEW_OVERALL = ["candidate", "hold", "reject"] as const;
-const DEFAULT_MAX_CASE_NOTE = 2_000;
-const DEFAULT_MAX_REVIEW_NOTE = 4_000;
 
 function defectTagLabel(
   defect: string,
@@ -70,7 +50,7 @@ export function ReviewPanel({
 }: {
   run: ComparisonRun;
   review: ComparisonReview;
-  reviewOptions?: ComparisonOptions["review"];
+  reviewOptions: ComparisonOptions["review"];
   dirty: boolean;
   saving: boolean;
   error: string | null;
@@ -78,28 +58,15 @@ export function ReviewPanel({
   onSave: () => void;
 }) {
   const { locale, t } = useI18n();
-  const defectTags = reviewOptions?.defect_tags.length
-    ? reviewOptions.defect_tags
-    : REVIEW_DEFECTS;
-  const hardFailureTags = new Set(
-    reviewOptions?.hard_failure_defect_tags ?? [],
-  );
-  const decisions = reviewOptions?.decisions.length
-    ? reviewOptions.decisions
-    : REVIEW_DECISIONS;
-  const overallOptions = reviewOptions?.overall.length
-    ? reviewOptions.overall
-    : REVIEW_OVERALL;
-  const maxCaseNote =
-    reviewOptions?.max_case_note ?? DEFAULT_MAX_CASE_NOTE;
-  const maxReviewNote =
-    reviewOptions?.max_note ?? DEFAULT_MAX_REVIEW_NOTE;
+  const {
+    defect_tags: defectTags,
+    decisions,
+    overall: overallOptions,
+    max_case_note: maxCaseNote,
+    max_note: maxReviewNote,
+  } = reviewOptions;
+  const hardFailureTags = new Set(reviewOptions.hard_failure_defect_tags);
   const pairwiseReview = run.cases.every((item) => Boolean(item.review_pair));
-  const reviewProgress = reviewSummaryValues(
-    undefined,
-    review,
-    run.cases.length,
-  );
   const updateCase = (
     caseId: string,
     update: (current: ComparisonCaseReview) => ComparisonCaseReview,
@@ -144,8 +111,8 @@ export function ReviewPanel({
           <h2 id="comparison-review-title">{t("Review")}</h2>
           <small>
             {t("{reviewed}/{total} reviewed", {
-              reviewed: reviewProgress.reviewed,
-              total: reviewProgress.total,
+              reviewed: reviewedCaseCount(review),
+              total: run.cases.length,
             })}
           </small>
         </div>

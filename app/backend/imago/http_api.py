@@ -75,6 +75,7 @@ from .limits import (
     MAX_SEED,
     MAX_PROMPT_LENGTH,
     MAX_SAMPLING_STEPS,
+    MAX_THUMBNAIL_SIDE,
     NEGATIVE_GUIDANCE_CFG,
 )
 from .jobs import (
@@ -122,7 +123,6 @@ MAX_PAGE_SIZE = 200
 # Smaller JSON bodies fit a TCP window; compressing them only adds latency.
 JSON_GZIP_MIN_BYTES = 1_024
 DEFAULT_THUMBNAIL_SIDE = 512
-MAX_THUMBNAIL_SIDE = 1024
 # The kernel accept queue. The stdlib default of 5 is far below what a gallery
 # page opens at once, and the overflow is dropped rather than refused, costing
 # the client a full SYN-retransmission timeout.
@@ -454,6 +454,12 @@ def composer_limits() -> dict[str, Any]:
         # A string: JSON numbers lose precision past 2**53.
         "max_seed": str(MAX_SEED),
         "max_multiline_prompt_bytes": MAX_MULTILINE_PROMPT_BYTES,
+        # The size and media types of an uploaded image: one to describe,
+        # a style or structure reference.
+        "max_image_upload_bytes": MAX_IMAGE_DESCRIPTION_BYTES,
+        "image_upload_types": list(IMAGE_DESCRIPTION_CONTENT_TYPES),
+        # The longest side GET /v1/images/{id}/thumbnail renders.
+        "max_thumbnail_side": MAX_THUMBNAIL_SIDE,
         "reference_id_pattern": ID_PATTERN,
         "alpha_output_format": ALPHA_OUTPUT_FORMAT,
         "negative_guidance_cfg": NEGATIVE_GUIDANCE_CFG,

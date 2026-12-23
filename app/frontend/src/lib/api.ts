@@ -15,7 +15,6 @@ import type {
   RecipeDraft,
   RecipeResponse,
   RecipesResponse,
-  HealthResponse,
   ImageFilters,
   ImageDescriptionResponse,
   ImagesResponse,
@@ -297,10 +296,6 @@ function paginatedPath(
 }
 
 export const api = {
-  health(signal?: AbortSignal): Promise<HealthResponse> {
-    return requestJson("/health", { signal });
-  },
-
   status(signal?: AbortSignal): Promise<ServiceStatus> {
     return requestJson("/v1/status", { signal });
   },
@@ -413,7 +408,7 @@ export const api = {
   /** Unchanged responses keep the previously returned object identity. */
   async defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
     const response = await readStudioConfiguration<GenerationDefaults>("/v1/defaults", signal);
-    for (const backend of Object.values(response.options.model_backends ?? {})) {
+    for (const backend of Object.values(response.options.model_backends)) {
       registerServiceTranslations(backend.translations);
     }
     cachedDefaults = remember(cachedDefaults, response);
@@ -478,10 +473,6 @@ export const api = {
     ));
   },
 
-  capabilities(signal?: AbortSignal): Promise<{ schema: number; models: Record<string, import("../types/api").ModelBackend>; stages: Record<string, unknown> }> {
-    return requestJson("/v1/capabilities", { signal });
-  },
-
   submitJob(
     payload: JobSubmission,
     signal?: AbortSignal,
@@ -498,31 +489,8 @@ export const api = {
     return requestJson(`/v1/edit-references?kind=${kind}`, { method: "POST", headers: { "Content-Type": image.type }, body: image, signal });
   },
 
-  uploadIdentityReference(
-    image: Blob,
-    signal?: AbortSignal,
-  ): Promise<IdentityReferenceResponse> {
-    return requestJson("/v1/identity-references", {
-      method: "POST",
-      headers: { "Content-Type": image.type },
-      body: image,
-      signal,
-    });
-  },
-
-  uploadStructureReference(
-    image: Blob,
-    signal?: AbortSignal,
-  ): Promise<IdentityReferenceResponse> {
-    return requestJson("/v1/identity-references", {
-      method: "POST",
-      headers: { "Content-Type": image.type },
-      body: image,
-      signal,
-    });
-  },
-
-  uploadStyleReference(
+  /** Uploads a style or structure reference into the reference store. */
+  uploadReferenceImage(
     image: Blob,
     signal?: AbortSignal,
   ): Promise<IdentityReferenceResponse> {

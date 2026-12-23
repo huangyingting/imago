@@ -368,12 +368,8 @@ export function useComparisonRunActions({
     }
   };
 
-  const supportedProtocols = kind === "suite"
-    ? (
-      selectedTemplate?.protocols
-      ?? (["quick", "standard", "deep"] as ComparisonSuite[])
-    )
-    : (["quick"] as ComparisonSuite[]);
+  // A template publishes the protocols it supports; a sweep runs one.
+  const supportedProtocols = selectedTemplate?.protocols ?? [];
   useEffect(() => {
     if (
       kind === "suite"
@@ -496,7 +492,11 @@ export function useComparisonRunActions({
     && withinRenderBudget
     && (
       !overrideSampling
-      || (Number.isInteger(steps) && steps >= 1 && steps <= 100)
+      || (
+        Number.isInteger(steps)
+        && steps >= 1
+        && steps <= (options?.limits.max_steps ?? 0)
+      )
     ),
   );
   const displayedRun = run?.id === selectedRunId ? run : null;

@@ -6,7 +6,7 @@ import { IdleLane, SourceLane } from "../src/components/SourceLane";
 import { QueuePanel } from "../src/components/QueuePanel";
 import { api } from "../src/lib/api";
 import type { Job, ServiceStatus } from "../src/types/api";
-import { DEFAULT_ENHANCEMENT, KREA2_MODEL, backendFor } from "./backendFixtures";
+import { KREA2_MODEL, backendFor } from "./backendFixtures";
 import { render } from "./harness";
 
 function status(overrides: Partial<ServiceStatus> = {}): ServiceStatus {
@@ -57,6 +57,13 @@ function job(overrides: Partial<Job> = {}): Job {
         width: 4096,
         height: 4096,
       },
+    },
+    program: {
+      version: 1,
+      fingerprint: "fingerprint",
+      backend: "base",
+      bundle: "base",
+      stages: ["conditioning", "sampling", "decode", "delivery"],
     },
     attempts: 1,
     created_at: "2026-01-01T00:00:00Z",
@@ -278,27 +285,12 @@ describe("QueuePanel", () => {
     const item = job();
     // The service computes the output size: model upscale to 3072, DLSS keeps it.
     item.effective!.output = { subdir: "", format: "jpg", width: 3072, height: 3072 };
-    item.effective!.enhancement = {
-      preset: "model-upscale",
-      revision: 1,
-      tiled_redraw: {
-        enabled: false, model: null, upscale_model: "nomos.pth", upscale_by: 2,
-        steps: 2, sampler: "euler", scheduler: "simple",
-        denoise: 0.1, cfg: 1, traversal: "checkerboard", seed: 0,
-      },
-      color_match: { enabled: false, method: "hm-mkl-hm", strength: 0.22 },
-      seedvr2: {
-        enabled: false, model: "seedvr2.safetensors",
-        resolution: 4096, max_resolution: 4096, color_correction: "lab", seed: 0,
-        degrid: true,
-      },
-      blend: {
-        enabled: false, upscale_model: "nomos.pth", refiner_model: null,
-        factor: 0.4, mode: "normal",
-      },
-      model_upscale: { enabled: true, model: "nomos.pth", resolution: 3072 },
-      dlss5: { ...DEFAULT_ENHANCEMENT.dlss5, enabled: true, intensity: 1, position },
-    };
+    // The service's program lists the finishing stages in the order they run.
+    item.program!.stages = [
+      "conditioning", "sampling", "decode",
+      ...(position === "before-upscale" ? ["dlss5", "model-upscale"] : ["model-upscale", "dlss5"]),
+      "delivery",
+    ];
     const harness = render(
       <QueuePanel
         acceptedJobs={[item]}

@@ -76,7 +76,13 @@
     "min": 0.0,
     "recommended": 0.4
   },
+  "image_upload_types": [
+    "image/jpeg",
+    "image/png",
+    "image/webp"
+  ],
   "max_decode_vae_id_parts": 1,
+  "max_image_upload_bytes": 20971520,
   "max_lora_id_parts": 3,
   "max_lora_strength": 10.0,
   "max_loras": 16,
@@ -88,6 +94,7 @@
   "max_prompt_prefix_length": 2048,
   "max_seed": "18446744073709551615",
   "max_steps": 100,
+  "max_thumbnail_side": 1024,
   "max_visual_relay_prefix_length": 4096,
   "min_dlss5_input_side": 33,
   "negative_guidance_cfg": 1.0,

@@ -196,7 +196,7 @@ export function useRecipeActions({
         recipe,
         visualRelayPresets,
         defaultDecodeVae,
-        options?.model_backends?.[recipe.params.model],
+        options?.model_backends[recipe.params.model],
       ),
       ...(recipe.id === originalRecipeId &&
       restoredSeedRef.current !== null
@@ -211,7 +211,7 @@ export function useRecipeActions({
     } else if (!structureReference) {
       setVisualGuidanceSource("off");
     }
-    const recipeWorkflow = options?.workflows?.find((item) => item.id === recipe.workflow);
+    const recipeWorkflow = options?.workflows.find((item) => item.id === recipe.workflow);
     if (recipeWorkflow?.edit_mode) {
       setStyleReferenceEnabled(false);
       recipeValues.editMode = recipeWorkflow.edit_mode;

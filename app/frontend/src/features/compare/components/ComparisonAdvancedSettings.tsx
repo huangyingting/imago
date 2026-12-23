@@ -216,7 +216,7 @@ export function ComparisonAdvancedSettings({
                 id="comparison-steps"
                 type="number"
                 min={1}
-                max={100}
+                max={options?.limits.max_steps}
                 value={steps}
                 onChange={(event) => setSteps(Number(event.target.value))}
               />

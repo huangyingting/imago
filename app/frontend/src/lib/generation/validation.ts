@@ -695,7 +695,7 @@ export function validateGenerationForm(
       errors.decodeVae = "Use a checkpoint ID or filename, not a path.";
     } else if (
       // The service lists the decode VAEs compatible with this model.
-      backend?.decode_vaes &&
+      backend &&
       !backend.decode_vaes.includes(decodeVae)
     ) {
       errors.decodeVae = `${backend.display_name} does not support this decode VAE.`;

@@ -264,17 +264,25 @@ export function ImageDetailDrawer({
   // "refine:<model>" refines the draft with that installed refinement model.
   const [promoteMode, setPromoteMode] = useState<string>("default");
   const [refineModels, setRefineModels] = useState<Array<{ id: string; label: string }>>([]);
+  // The service's enhancement presets that upscale without a redraw; redraws
+  // are offered per refinement model.
+  const [finishPresets, setFinishPresets] = useState<Array<{ id: string; label: string }>>([]);
   useEffect(() => {
     if (metadata?.draft !== true) return undefined;
     let live = true;
     void (async () => {
       const defaults = api.cachedDefaults() ?? (await api.defaults());
       if (!live) return;
-      const backends = defaults.options.model_backends ?? {};
-      setRefineModels((defaults.options.enhancement?.refinement_models ?? []).map((id) => ({
+      const backends = defaults.options.model_backends;
+      setRefineModels(defaults.options.enhancement.refinement_models.map((id) => ({
         id,
-        label: backends[id]?.model_label || backends[id]?.display_name || id,
+        label: backends[id].model_label,
       })));
+      setFinishPresets(defaults.options.enhancement.presets
+        .filter(({ settings }) =>
+          !settings.tiled_redraw.enabled &&
+          (settings.seedvr2.enabled || settings.model_upscale.enabled))
+        .map(({ id, label }) => ({ id, label })));
     })().catch(() => undefined);
     return () => { live = false; };
   }, [metadata?.draft]);
@@ -286,7 +294,7 @@ export function ImageDetailDrawer({
       // The Studio workflow names the edit mode; its model comes from the
       // installed workflows, which differ per node.
       const defaults = api.cachedDefaults() ?? (await api.defaults());
-      const workflow = defaults.options.workflows?.find((item) => item.id === workflowId);
+      const workflow = defaults.options.workflows.find((item) => item.id === workflowId);
       const model = workflow?.models[0];
       const mode = workflow?.edit_mode;
       if (!model || !mode) {
@@ -329,7 +337,7 @@ export function ImageDetailDrawer({
           outputFormat: defaults.options.limits.alpha_output_format,
           ...stages,
           ...enhancementTypeFields(
-            defaults.options.enhancement?.presets ?? [],
+            defaults.options.enhancement.presets,
             { ...INITIAL_GENERATION_FORM, ...stages },
           ),
           negativePrompt: "",
@@ -836,8 +844,11 @@ export function ImageDetailDrawer({
                     className="image-detail__promote-select"
                   >
                     <option value="default">{t("Default 4K")}</option>
-                    <option value="seedvr2-blend">{t("Standard 4K")}</option>
-                    <option value="model-upscale">{t("Direct upscale 4K")}</option>
+                    {finishPresets.map((preset) => (
+                      <option key={preset.id} value={`preset:${preset.id}`}>
+                        {serviceLabel(preset.label, locale, t)}
+                      </option>
+                    ))}
                     {refineModels.map((model) => (
                       <option key={model.id} value={`refine:${model.id}`}>
                         {t("Refine with {model} + 4K", { model: model.label })}
@@ -855,8 +866,8 @@ export function ImageDetailDrawer({
                         const enhancement =
                           promoteMode === "default"
                             ? undefined
-                            : promoteMode === "seedvr2-blend" || promoteMode === "model-upscale"
-                              ? { preset: promoteMode }
+                            : promoteMode.startsWith("preset:")
+                              ? { preset: promoteMode.slice("preset:".length) }
                               : {
                                     preset: "custom",
                                     model_upscale: { enabled: false },

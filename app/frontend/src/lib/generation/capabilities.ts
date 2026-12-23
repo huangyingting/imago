@@ -60,7 +60,7 @@ export function compatibleDecodeVae(
   const wanted = candidates.filter((name): name is string => Boolean(name));
   if (!backend) return wanted[0] ?? "";
   if (!backend.features.includes("decode_vae")) return "";
-  const allowed = backend.decode_vaes ?? [];
+  const allowed = backend.decode_vaes;
   return wanted.find((name) => allowed.includes(name)) ?? "";
 }
 

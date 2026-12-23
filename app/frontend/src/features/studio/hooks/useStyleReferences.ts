@@ -103,7 +103,7 @@ export function useStyleReferences({
               styleReferenceCompatiblePaths.has(name)
             ),
             ...(values.tiledRedrawEnabled
-              ? enhancementTypeFields(options?.enhancement?.presets ?? [], {
+              ? enhancementTypeFields(options?.enhancement.presets ?? [], {
                   ...values, tiledRedrawEnabled: false, colorMatchEnabled: false,
                 })
               : {}),
@@ -133,7 +133,7 @@ export function useStyleReferences({
     },
     [
       c,
-      options?.enhancement?.presets,
+      options?.enhancement.presets,
       styleReferenceAvailable,
       styleReferenceCompatiblePaths,
       values,
@@ -154,7 +154,7 @@ export function useStyleReferences({
       );
       return;
     }
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    if (!options?.limits.image_upload_types.includes(file.type)) {
       setStyleReferenceUploadError(
         c("Choose a PNG, JPEG, or WebP image."),
       );
@@ -177,7 +177,7 @@ export function useStyleReferences({
     setStyleReferenceUploadBusy(true);
     setStyleReferenceUploadError(null);
     try {
-      const response = await api.uploadStyleReference(file);
+      const response = await api.uploadReferenceImage(file);
       const duplicate = latestStyleReferencesRef.current.some(
         (reference, index) =>
           index !== replaceIndex &&

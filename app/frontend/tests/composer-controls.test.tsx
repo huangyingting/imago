@@ -23,8 +23,12 @@ import {
   MOSS_DMD_MODEL,
   MOSS_MODEL,
   QWEN_MODEL,
+  MOSS_FINETUNE_MODEL,
+  Z_IMAGE_MODEL,
   backendFor,
   backendLike,
+  checkpointBackends,
+  composerOptions,
   withPublishedWorkflows,
 } from "./backendFixtures";
 import { render, type RenderHarness } from "./harness";
@@ -70,7 +74,21 @@ const ENHANCEMENT: EnhancementSettings = {
   },
 };
 
-const OPTIONS: ComposerOptions = {
+/** This deployment's decode VAEs as the service lists and labels them. */
+const DECODE_VAES = ["qwen_image_vae.safetensors", "Wan2.1_VAE.pth"];
+const DECODE_VAE_LABELS = {
+  "qwen_image_vae.safetensors": "qwen_image_vae",
+  "Wan2.1_VAE.pth": "Wan2.1_VAE",
+};
+
+/** Krea 2 as the service publishes it, with this deployment's decode VAEs. */
+const KREA_BACKEND = {
+  ...backendLike(KREA2_MODEL),
+  decode_vaes: DECODE_VAES,
+  decode_vae_labels: DECODE_VAE_LABELS,
+};
+
+const OPTIONS: ComposerOptions = composerOptions({
   limits: COMPOSER_LIMITS,
   sizes: [
     {
@@ -82,10 +100,12 @@ const OPTIONS: ComposerOptions = {
     },
   ],
   models: ["krea2-flux.safetensors", "turbo.safetensors"],
-  decode_vaes: [
-    "qwen_image_vae.safetensors",
-    "Wan2.1_VAE.pth",
-  ],
+  // The service describes every model it lists.
+  model_backends: checkpointBackends({
+    "krea2-flux.safetensors": KREA_BACKEND,
+    "turbo.safetensors": KREA_BACKEND,
+  }),
+  decode_vaes: DECODE_VAES,
   lora_collections: [{
     schema: 1,
     id: "styles",
@@ -226,6 +246,8 @@ const OPTIONS: ComposerOptions = {
       "1xSkinContrast-SuperUltraCompact.pth",
     ],
     refiner_models: ["1xSkinContrast-SuperUltraCompact.pth"],
+    // The listed models that redraw.
+    refinement_models: ["krea2-flux.safetensors", "turbo.safetensors"],
     blend_presets: [
       {
         id: "fast-natural-skin",
@@ -279,7 +301,7 @@ const OPTIONS: ComposerOptions = {
     blend_modes: ["normal"],
     dlss5_bright_natural: DLSS5_BRIGHT_NATURAL,
   },
-};
+});
 
 const DEFAULTS: GenerationDefaults = {
   default_recipe_id: "default",
@@ -318,12 +340,7 @@ const DEFAULTS: GenerationDefaults = {
 /** The defaults with the model described as the service publishes Krea 2. */
 const KREA_DEFAULTS: GenerationDefaults = {
   ...DEFAULTS,
-  options: {
-    ...OPTIONS,
-    model_backends: {
-      "krea2-flux.safetensors": { ...backendLike(KREA2_MODEL), decode_vaes: OPTIONS.decode_vaes },
-    },
-  },
+  options: OPTIONS,
 };
 
 function mockDefaultRecipeCatalog() {
@@ -467,24 +484,6 @@ describe("Composer model selection", () => {
     expect(submit.mock.calls[0][0].enhancement).toBeUndefined();
     harness.unmount();
   });
-  const mossBackend: ModelBackend = {
-    id: "moss_image", family: "moss_image", variant: "sft",
-    display_name: "MOSS-Image SFT", tasks: ["text_to_image"], features: [], workflows: ["standard"],
-    visual_relay_modes: [],
-    capabilities: ["conditioning.text", "denoise.moss-image"],
-    guidance_modes: ["none", "cfg"], backend_params: ["model", "steps", "cfg"],
-    samplers: ["euler"], schedulers: ["moss"],
-    default_sampler: "euler", default_scheduler: "moss",
-    default_steps: 37, default_cfg: 2.5,
-    composer: { ...backendFor(MOSS_MODEL).composer, workflows: [] },
-    lora_families: [],
-    lora_formats: [],
-    resolution: backendFor(MOSS_MODEL).resolution,
-    redraw_multiple: backendFor(MOSS_MODEL).redraw_multiple,
-    cfg_free_tasks: [],
-    translations: {},
-  };
-
   it("keeps the workbench focused without a processing-flow panel or automatic preview", async () => {
     const harness = await mount();
     await harness.act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
@@ -556,14 +555,8 @@ describe("Composer model selection", () => {
           },
         ],
         model_backends: {
-          [model]: {
-            ...mossBackend,
-            id: "qwen_image",
-            family: "qwen_image",
-            display_name: "Qwen Image 2.1",
-            reference_modes: backendFor(QWEN_MODEL).reference_modes,
-            output_alpha: true,
-          },
+          ...OPTIONS.model_backends,
+          [model]: backendLike(QWEN_MODEL),
         },
       },
     });
@@ -594,104 +587,86 @@ describe("Composer model selection", () => {
   it("uses backend metadata for shared-library IDs rather than filename rules", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
     const model = "shared_poster_model";
+    // A model without LoRAs, decode VAEs or prompt checks, under an ID
+    // whose name says nothing about its family.
+    const backend = backendLike(QWEN_MODEL);
     const harness = await mount({
       ...DEFAULTS,
       options: {
         ...OPTIONS, models: [...OPTIONS.models, model],
-        model_backends: { [model]: mossBackend },
+        model_backends: { ...OPTIONS.model_backends, [model]: backend },
       },
     });
     await openMenu(harness, "model");
-    await chooseOption(harness, model);
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("37");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.max).toBe("100");
-    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe("2.5");
+    await chooseOption(harness, backend.model_label);
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe(String(backend.default_steps));
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.max).toBe(String(backend.composer.steps_max));
+    expect(harness.container.querySelector<HTMLInputElement>("#cfg")?.value).toBe(String(backend.default_cfg));
     expect(harness.container.querySelector("#style-stack")).toBeNull();
     expect(harness.container.querySelector("#decode-vae")).toBeNull();
     expect(harness.container.querySelector("#settings-checks")).toBeNull();
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
-      model, steps: 37, cfg: 2.5, sampler: "euler", scheduler: "moss", loras: [],
+      model,
+      steps: backend.default_steps,
+      cfg: backend.default_cfg,
+      sampler: backend.default_sampler,
+      scheduler: backend.default_scheduler,
+      loras: [],
     });
     harness.unmount();
   });
 
-  it("applies the Moody V2 sampling and 3 MP framing profile", async () => {
+  it("applies a checkpoint's published sampling profile and framing", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
-    const model = "Moody-Moss-Mix-V4.1_00001__clean-fp8.safetensors";
+    const model = MOSS_FINETUNE_MODEL;
+    const backend = backendFor(model);
+    // The service frames the checkpoint with its profile's own sizes.
+    const square = backend.sizes!.find((size) => size.ratio === "1:1")!;
     const harness = await mount({
       ...DEFAULTS,
       options: {
         ...OPTIONS,
         models: [...OPTIONS.models, model],
-        model_backends: {
-          [model]: {
-            ...backendLike(MOSS_MODEL),
-            // As the service publishes a fixed-step checkpoint profile.
-            composer: { ...backendLike(MOSS_MODEL).composer!, fixed_steps: 25 },
-            sampling_profile: "moody-v2",
-            default_steps: 25,
-            default_cfg: 3,
-            default_sampler: "euler",
-            default_scheduler: "beta",
-            schedulers: ["beta"],
-            resolution: {
-              ...backendLike(MOSS_MODEL).resolution,
-              multiple: 32,
-            },
-            sizes: [
-              {
-                ratio: "3:2",
-                label: "Photo",
-                width: 2176,
-                height: 1440,
-                orientation: "landscape",
-              },
-              {
-                ratio: "9:16",
-                label: "Portrait Widescreen",
-                width: 1344,
-                height: 2368,
-                orientation: "portrait",
-              },
-            ],
-          },
-        },
+        model_backends: { ...OPTIONS.model_backends, [model]: backend },
       },
     });
     await openMenu(harness, "model");
-    await chooseOption(harness, model.replace(/\.safetensors$/, ""));
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.disabled).toBe(true);
-    expect(harness.container.querySelector("#size-preset")?.textContent).toContain("3:2");
+    await chooseOption(harness, backend.model_label);
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe(String(backend.default_steps));
+    expect(harness.container.querySelector("#size-preset")?.textContent).toContain("1:1");
     await promptAndSubmit(harness);
     expect(submit.mock.calls[0]?.[0]?.params).toMatchObject({
       model,
-      width: 2176,
-      height: 1440,
-      steps: 25,
-      cfg: 3,
-      sampler: "euler",
-      scheduler: "beta",
+      width: square.width,
+      height: square.height,
+      steps: backend.default_steps,
+      cfg: backend.default_cfg,
+      sampler: backend.default_sampler,
+      scheduler: backend.default_scheduler,
       workflow: "standard",
     });
     await openMenu(harness, "model-workflow");
     await chooseOption(harness, "Standard");
-    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe("25");
+    expect(harness.container.querySelector<HTMLInputElement>("#steps")?.value).toBe(String(backend.default_steps));
     harness.unmount();
   });
 
-  it("submits Moody defaults and recipes without inheriting a hidden Krea decoder", async () => {
+  it("submits defaults and recipes without inheriting a hidden Krea decoder", async () => {
     const submit = vi.spyOn(api, "submitJob").mockResolvedValue({ job: {} } as never);
-    const model = "Moody-Moss-Mix-V4.1_00001__clean-fp8.safetensors";
+    // A model that takes no separate decode VAE.
+    const model = QWEN_MODEL;
+    const backend = backendFor(model);
     const params: GenerationDefaults["params"] = {
-      ...DEFAULTS.params, model, steps: 25, cfg: 3,
+      ...DEFAULTS.params, model,
+      steps: backend.default_steps, cfg: backend.default_cfg,
       width: 1440, height: 2176,
-      sampler: "euler", scheduler: "beta", workflow: "standard",
+      sampler: backend.default_sampler, scheduler: backend.default_scheduler,
+      workflow: "standard",
       decode_vae: "qwen_image_vae.safetensors", loras: [],
     };
     const recipe: Recipe = {
-      id: "moody", name: "Moody", description: "", params, enhancement: ENHANCEMENT,
+      id: "qwen", name: "Qwen", description: "", params, enhancement: ENHANCEMENT,
       output: { subdir: "", format: "jpg" }, created_at: "", updated_at: "",
     };
     vi.spyOn(api, "recipes").mockResolvedValue({
@@ -702,13 +677,7 @@ describe("Composer model selection", () => {
       ...DEFAULTS, params, default_recipe_id: recipe.id,
       options: {
         ...OPTIONS, models: [...OPTIONS.models, model],
-        model_backends: {
-          [model]: {
-            ...mossBackend, default_steps: 25,
-            default_cfg: 3, default_scheduler: "beta", schedulers: ["beta"],
-            resolution: { ...mossBackend.resolution, multiple: 32 },
-          },
-        },
+        model_backends: { ...OPTIONS.model_backends, [model]: backend },
       },
     });
     expect(harness.container.querySelector("#decode-vae")).toBeNull();
@@ -725,7 +694,11 @@ describe("Composer model selection", () => {
     await promptAndSubmit(harness);
     expect(submit).toHaveBeenCalledTimes(2);
     expect(submit.mock.calls[1]?.[0]?.params).toMatchObject({
-      model, steps: 25, cfg: 3, sampler: "euler", scheduler: "beta",
+      model,
+      steps: backend.default_steps,
+      cfg: backend.default_cfg,
+      sampler: backend.default_sampler,
+      scheduler: backend.default_scheduler,
     });
     expect(submit.mock.calls[1]?.[0]?.params).not.toHaveProperty("decode_vae");
     harness.unmount();
@@ -739,7 +712,8 @@ describe("Composer model selection", () => {
       options: {
         ...OPTIONS,
         models: [...OPTIONS.models, model],
-        model_backends: {
+        model_backends: checkpointBackends({
+          ...OPTIONS.model_backends,
           [model]: {
             ...backendLike(MOSS_MODEL),
             composer: { ...backendLike(MOSS_MODEL).composer!, fixed_steps: 25 },
@@ -760,7 +734,7 @@ describe("Composer model selection", () => {
               },
             ],
           },
-        },
+        }),
       },
     });
     await openMenu(harness, "model");
@@ -788,12 +762,13 @@ describe("Composer model selection", () => {
       ...DEFAULTS,
       options: {
         ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"],
-        model_backends: {
+        model_backends: checkpointBackends({
+          ...OPTIONS.model_backends,
           "krea2-flux": backendLike(KREA2_MODEL),
           "krea2-flux.safetensors": backendLike(KREA2_MODEL),
           moss_image_sft: backendLike(MOSS_MODEL),
           moss_image_sft_dmd: backendLike(MOSS_DMD_MODEL),
-        },
+        }),
       },
     });
     await openMenu(harness, "model");
@@ -828,12 +803,13 @@ describe("Composer model selection", () => {
       ...DEFAULTS,
       options: {
         ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft", "moss_image_sft_dmd"],
-        model_backends: {
+        model_backends: checkpointBackends({
+          ...OPTIONS.model_backends,
           "krea2-flux": backendLike(KREA2_MODEL),
           "krea2-flux.safetensors": backendLike(KREA2_MODEL),
           moss_image_sft: backendLike(MOSS_MODEL),
           moss_image_sft_dmd: backendLike(MOSS_DMD_MODEL),
-        },
+        }),
       },
     });
     await openMenu(harness, "model");
@@ -866,12 +842,14 @@ describe("Composer model selection", () => {
       ...DEFAULTS,
       options: {
         ...OPTIONS, models: [...OPTIONS.models, model],
-        model_backends: {
+        model_backends: checkpointBackends({
+          ...OPTIONS.model_backends,
           [model]: backendLike(MOSS_MODEL),
-        },
+        }),
       },
     }, false, locale);
-    expect(harness.container.querySelector("#model-workflow")).toBeNull();
+    // The default Krea checkpoint offers its own workflows, not MOSS's.
+    expect(harness.container.querySelector('label[for="model-workflow"]')?.textContent).not.toContain(workflowLabel);
     await openMenu(harness, "model");
     await chooseOption(harness, model.replace(/\.safetensors$/, ""));
     const modelField = harness.container.querySelector("#model")?.closest(".field");
@@ -879,7 +857,10 @@ describe("Composer model selection", () => {
     const framingField = harness.container.querySelector("#size-preset")?.closest(".field");
     expect(workflowField).toBeInstanceOf(HTMLElement);
     expect(modelField?.nextElementSibling).toBe(framingField);
-    expect(framingField?.nextElementSibling).toBe(workflowField);
+    // The workflow follows the framing (after the style look the service offers).
+    expect(
+      framingField!.compareDocumentPosition(workflowField!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(harness.container.querySelector('label[for="model-workflow"]')?.textContent).toContain(workflowLabel);
     await openMenu(harness, "model-workflow");
     await chooseOption(harness, fastLabel);
@@ -908,11 +889,12 @@ describe("Composer model selection", () => {
       ...DEFAULTS,
       options: {
         ...OPTIONS, models: [...OPTIONS.models, "moss_image_sft"],
-        model_backends: {
+        model_backends: checkpointBackends({
+          ...OPTIONS.model_backends,
           "krea2-flux": backendLike(KREA2_MODEL),
           "krea2-flux.safetensors": backendLike(KREA2_MODEL),
           moss_image_sft: backendLike(MOSS_MODEL),
-        },
+        }),
       },
     });
     await openMenu(harness, "model");
@@ -2866,6 +2848,8 @@ describe("Configuration sections", () => {
   it("exposes top-level refine model and strength controls driven by backend refine_defaults", async () => {
     const submit = vi.spyOn(api, "submitJob")
       .mockResolvedValue({ job: {} } as never);
+    const refiner = backendLike(Z_IMAGE_MODEL);
+    const refineDefaults = refiner.refine_defaults!;
     const customDefaults = {
       ...DEFAULTS,
       options: {
@@ -2876,55 +2860,13 @@ describe("Configuration sections", () => {
         ],
         model_backends: {
           ...DEFAULTS.options.model_backends,
-          "alt_refiner_v1.safetensors": {
-            id: "alt_refiner",
-            family: "alt_refiner",
-            variant: "turbo",
-            display_name: "Alt Refiner",
-            tasks: ["text_to_image", "refine"],
-            features: [], workflows: ["standard"], visual_relay_modes: [],
-            capabilities: [
-              "conditioning.text",
-              "denoise.alt",
-              "guidance.none",
-              "finish.tiled-redraw",
-              "finish.color-match",
-              "finish.seedvr2",
-              "finish.blend",
-            ],
-            guidance_modes: ["none"],
-            backend_params: ["model", "steps", "seed", "cfg"],
-            samplers: ["euler" as const],
-            schedulers: ["simple" as const],
-            default_sampler: "euler" as const,
-            default_scheduler: "simple" as const,
-            lora_families: [],
-            lora_formats: [],
-            redraw_multiple: backendFor(MOSS_MODEL).redraw_multiple,
-            cfg_free_tasks: [],
-            translations: {},
-            composer: { ...backendFor(MOSS_MODEL).composer, workflows: [] },
-            default_steps: 9,
-            default_cfg: 1,
-            resolution: backendFor(MOSS_MODEL).resolution,
-            refine_defaults: {
-              steps: 9,
-              denoise: 0.35,
-              sampler: "euler",
-              scheduler: "simple",
-              upscale_by: 1.5,
-              large_canvas_upscale_by: 1.0,
-              large_canvas_threshold: 1536,
-              cfg: 1,
-              guidance: false,
-              color_match: true,
-            },
-          },
+          // A refinement model of another family, as the service publishes it.
+          "alt_refiner_v1.safetensors": refiner,
         },
         enhancement: {
-          ...DEFAULTS.options.enhancement!,
+          ...DEFAULTS.options.enhancement,
           refinement_models: [
-            "moodyKrea2Mix_v50BF16.safetensors",
+            ...DEFAULTS.options.enhancement.refinement_models,
             "alt_refiner_v1.safetensors",
           ],
         },
@@ -2943,14 +2885,14 @@ describe("Configuration sections", () => {
     ).toBe(true);
 
     await openMenu(harness, "tiled-redraw-refine-model");
-    await chooseOption(harness, "alt_refiner_v1.safetensors");
+    await chooseOption(harness, refiner.model_label);
     await promptAndSubmit(harness);
 
     expect(submit.mock.calls[0]?.[0]?.enhancement?.tiled_redraw).toMatchObject({
       enabled: true,
       model: "alt_refiner_v1.safetensors",
-      steps: 9,
-      denoise: 0.35,
+      steps: refineDefaults.steps,
+      denoise: refineDefaults.denoise,
       upscale_by: 1,
     });
     expect(submit.mock.calls[0]?.[0]?.enhancement?.color_match.enabled).toBe(true);
@@ -2960,8 +2902,8 @@ describe("Configuration sections", () => {
     const flowText = harness.container.querySelector("#pipeline-flow-summary")?.textContent ?? "";
     expect(flowText).toContain("Base");
     expect(flowText).toContain("Refine");
-    expect(flowText).toContain("Alt Refiner");
-    expect(flowText).toContain("35%");
+    expect(flowText).toContain(refiner.display_name);
+    expect(flowText).toContain(`${Math.round(refineDefaults.denoise * 100)}%`);
     expect(flowText).toContain("ColorMatch");
     expect(flowText).toContain("SeedVR2");
     expect(flowText).toContain("Blend");

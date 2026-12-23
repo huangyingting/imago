@@ -24,7 +24,7 @@ export function matchingVisualRelayPreset(
 
 export function restoreVisualRelayPresetSelections(
   values: Partial<GenerationFormValues>,
-  presets: ComposerOptions["visual_relay_presets"],
+  presets: ComposerOptions["visual_relay_presets"] | undefined,
 ): Partial<GenerationFormValues> {
   const restored = { ...values };
   if (typeof values.visualRelaySourcePrefix === "string") {
@@ -51,7 +51,8 @@ function formFromSettings(
   enhancement: EnhancementSettings,
   backend: ModelBackend | undefined,
   decodeVae: string | undefined,
-  presets: ComposerOptions["visual_relay_presets"],
+  /** Absent until the composer options load. */
+  presets: ComposerOptions["visual_relay_presets"] | undefined,
 ): GenerationFormValues {
   const sourcePrefix =
     params.visual_relay_source_prefix ?? current.visualRelaySourcePrefix;
@@ -115,17 +116,13 @@ export function formFromDefaults(
       },
       defaults.params,
       defaults.enhancement,
-      options.model_backends?.[defaults.params.model],
+      options.model_backends[defaults.params.model],
       current.decodeVae,
       options.visual_relay_presets,
     ),
     prompt: defaults.prompt,
-    ...(options.structure_control
-      ? {
-          structureControlMode: options.structure_control.default_mode ?? "",
-          structureControlStrength: String(options.structure_control.default_strength),
-        }
-      : {}),
+    structureControlMode: options.structure_control.default_mode ?? "",
+    structureControlStrength: String(options.structure_control.default_strength),
     outputSubdir: defaults.output.subdir,
     outputFormat: defaults.output.format,
   };

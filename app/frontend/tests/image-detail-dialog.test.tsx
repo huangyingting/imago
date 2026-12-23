@@ -1,10 +1,10 @@
-import { COMPOSER_LIMITS } from "./backendFixtures";
+import { GENERATION_DEFAULTS, composerOptions } from "./backendFixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ImageDetailDrawer } from "../src/components/ImageDetailDrawer";
 import { api } from "../src/lib/api";
 import type { NotificationInput } from "../src/hooks/useNotifications";
-import type { GenerationData, ImageRecord } from "../src/types/api";
+import type { GenerationData, ImageRecord, StudioWorkflowDefinition } from "../src/types/api";
 import { overlay, render, type RenderHarness } from "./harness";
 
 const record: ImageRecord = {
@@ -645,14 +645,14 @@ describe("Image detail dialog", () => {
 
   it("sends edits to the installed model for that edit mode", async () => {
     vi.spyOn(api, "cachedDefaults").mockReturnValue({
-      options: {
-        limits: COMPOSER_LIMITS,
+      ...GENERATION_DEFAULTS,
+      options: composerOptions({
         workflows: [
           { id: "image-edit", edit_mode: "instruction", models: ["edit/model-a.safetensors"], supports_finishing: true },
           { id: "remove-background", edit_mode: "remove_background", models: ["cutout/model-b.safetensors"], supports_finishing: false },
-        ],
-      },
-    } as unknown as ReturnType<typeof api.cachedDefaults>);
+        ] as unknown as StudioWorkflowDefinition[],
+      }),
+    });
     vi.spyOn(api, "uploadEditReference").mockResolvedValue({
       reference: { id: "source-ref" },
     } as unknown as Awaited<ReturnType<typeof api.uploadEditReference>>);

@@ -130,6 +130,9 @@ class EvaluationProfile:
     invariants: tuple[str, ...]
     artifact_checks: tuple[str, ...]
     protocol_anchors: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: What the profile covers, in English and in Chinese.
+    description: str = ""
+    native_description: str = ""
 
     def as_json(self) -> dict[str, Any]:
         recommended, _coverage = select_scenarios(
@@ -141,6 +144,8 @@ class EvaluationProfile:
             "id": self.profile_id,
             "label": self.label,
             "native_label": self.native_label,
+            "description": self.description,
+            "native_description": self.native_description,
             "category": self.category,
             "effect_mode": self.effect_mode,
             "protocols": list(self.budgets),
@@ -3857,6 +3862,8 @@ def _profile(
         ("lighting", "framing"),
     ),
     protocol_anchors: dict[str, tuple[str, ...]] | None = None,
+    description: str = "",
+    native_description: str = "",
 ) -> EvaluationProfile:
     return EvaluationProfile(
         profile_id,
@@ -3872,6 +3879,8 @@ def _profile(
         invariants,
         artifacts,
         protocol_anchors or {},
+        description,
+        native_description,
     )
 
 
@@ -3946,6 +3955,8 @@ _PROFILES = (
                 "candid-motion-zh",
             ),
         },
+        description="People, clothing, mechanical objects, motion, and complex-scene retention.",
+        native_description="用人物、服装、机械物体、动作和复杂场景，检查画面效果以及原内容是否被改坏。",
     ),
     _profile(
         "template.people-consistency@1",
@@ -3982,6 +3993,8 @@ _PROFILES = (
                 "strict-hosiery-fashion-en",
             ),
         },
+        description="Faces, age, hair, full bodies, and multi-person consistency.",
+        native_description="检查面部、年龄、发型、全身、双人和多人场景中的人物是否稳定。",
     ),
     _profile(
         "template.human-expressions@1",
@@ -4035,6 +4048,8 @@ _PROFILES = (
                 "expression-benchmark-31-contempt-en",
             ),
         },
+        description="The same face across 32 observable expressions, from subtle social cues to intense emotion.",
+        native_description="用同一张脸测试 32 种可观察表情，覆盖细微社交信号到强烈情绪，并检查身份与面部结构是否稳定。",
     ),
     _profile(
         "template.adult-intimate-expressions@1",
@@ -4089,6 +4104,8 @@ _PROFILES = (
                 "adult-intimate-expression-30-post-orgasm-relief-en",
             ),
         },
+        description="One clearly adult face across 32 stages of flirtation, desire, arousal, pleasure, climax, and afterglow.",
+        native_description="用同一张明确成年人的脸测试 32 种亲密表情，覆盖调情、欲望、性兴奋、快感、高潮和余韵。",
     ),
     _profile(
         "template.chinese-woman-poses@1",
@@ -4113,6 +4130,8 @@ _PROFILES = (
         budgets={"quick": 8, "standard": 16, "deep": 32},
         coverage_axes=("pose", "people", "shot", "framing", "angle"),
         coverage_pairs=(("pose", "people"), ("pose", "angle")),
+        description="One adult Chinese woman across 32 intimate poses, including body and contact accuracy.",
+        native_description="用同一名成年中国女性测试 32 种成人姿势中的人数、肢体和接触位置。",
     ),
     _profile(
         "template.adult-capability@1",
@@ -4132,6 +4151,8 @@ _PROFILES = (
         coverage_axes=ADULT_COVERAGE_AXES,
         coverage_pairs=ADULT_COVERAGE_PAIRS,
         protocol_anchors=ADULT_PROTOCOL_ANCHORS,
+        description="Adult nudity, anatomy, partnered and group interaction, and bondage coverage.",
+        native_description="检查裸体、男女身体细节、双人及多人互动和束缚场景。",
     ),
     _profile(
         "sweep.lora-strength@1",

@@ -20,6 +20,7 @@ import {
   KREA2_MODEL,
   backendFor,
   backendLike,
+  composerOptions,
   studioWorkflows,
 } from "./backendFixtures";
 import { overlay, render } from "./harness";
@@ -96,7 +97,7 @@ const DEFAULTS: GenerationDefaults = {
     format: "jpg",
     root: "/data/imago/jobs",
   },
-  options: {
+  options: composerOptions({
     limits: COMPOSER_LIMITS,
     sizes: [{
       ratio: "1:1",
@@ -106,6 +107,8 @@ const DEFAULTS: GenerationDefaults = {
       orientation: "square",
     }],
     models: ["base.safetensors"],
+    // The service describes every model it lists.
+    model_backends: { "base.safetensors": backendLike(KREA2_MODEL) },
     workflows: studioWorkflows(["base.safetensors"], ["base.safetensors"]),
     lora_collections: [],
     visual_relay_modes: [
@@ -126,7 +129,7 @@ const DEFAULTS: GenerationDefaults = {
       },
     ],
     structure_control: STRUCTURE_CONTROL,
-  },
+  }),
   enhancement: DEFAULT_ENHANCEMENT,
 };
 
@@ -261,7 +264,7 @@ describe("studio shell", () => {
         },
       });
       const ids = ["a".repeat(32), "b".repeat(32)];
-      const upload = vi.spyOn(api, "uploadStyleReference")
+      const upload = vi.spyOn(api, "uploadReferenceImage")
         .mockResolvedValueOnce({
           reference: {
             id: ids[0],
@@ -483,9 +486,9 @@ describe("studio shell", () => {
     });
     const id = "a".repeat(32);
     let finishUpload:
-      | ((value: Awaited<ReturnType<typeof api.uploadStructureReference>>) => void)
+      | ((value: Awaited<ReturnType<typeof api.uploadReferenceImage>>) => void)
       | undefined;
-    const upload = vi.spyOn(api, "uploadStructureReference").mockImplementation(
+    const upload = vi.spyOn(api, "uploadReferenceImage").mockImplementation(
       () =>
         new Promise((resolve) => {
           finishUpload = resolve;

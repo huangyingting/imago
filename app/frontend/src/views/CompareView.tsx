@@ -262,7 +262,7 @@ function CompareViewComponent({
 
   useEffect(() => {
     if (!run || reviewDirty) return;
-    const next = run.review ?? emptyReview(run.id);
+    const next = run.review;
     reviewRef.current = next;
     reviewDirtyRef.current = false;
     setReview(next);
@@ -752,7 +752,7 @@ function CompareViewComponent({
                 </span>
               )}
               <span>
-                {protocolLabel(displayedRun.protocol ?? displayedRun.suite, t)}
+                {protocolLabel(displayedRun.protocol, options?.protocols ?? [], locale, t)}
               </span>
               <span>
                 {displayedRun.cases.length} {t("scenarios")}
@@ -768,8 +768,6 @@ function CompareViewComponent({
               </span>
               <ReviewSummaryLine
                 summary={displayedRun.review_summary}
-                review={review}
-                totalCases={displayedRun.cases.length}
                 compact
               />
             </div>
@@ -1122,6 +1120,7 @@ function CompareViewComponent({
             )}
 
             <ComparisonPreviewPanel
+              protocols={options?.protocols ?? []}
               additionalConfigurationTargets={additionalConfigurationTargets}
               additionalConfigurations={additionalConfigurations}
               baseLoras={baseLoras}
@@ -1191,6 +1190,7 @@ function CompareViewComponent({
           filteredRuns={filteredRuns}
           historyQuery={historyQuery}
           locale={locale}
+          protocols={options?.protocols ?? []}
           refreshIndex={refreshIndex}
           refreshing={refreshing}
           runs={runs}
@@ -1307,12 +1307,12 @@ function CompareViewComponent({
                 review={review ?? emptyReview(displayedRun.id)}
                 onOpen={openResult}
               />
-              {reviewOpen && (
+              {reviewOpen && options && (
                 <ReviewPanel
                   key={displayedRun.id}
                   run={displayedRun}
                   review={review ?? emptyReview(displayedRun.id)}
-                  reviewOptions={options?.review}
+                  reviewOptions={options.review}
                   dirty={reviewDirty}
                   saving={reviewSaving}
                   error={reviewError}

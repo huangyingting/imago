@@ -29,7 +29,7 @@ import { IdleLane, SourceLane } from "./SourceLane";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
-import { type MessageKey, serviceLabel, useI18n, workflowLabel } from "../i18n";
+import { type MessageKey, serviceLabel, type Translate, useI18n, workflowLabel } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { mergeRecentJobs } from "../lib/jobs";
 import {
@@ -74,6 +74,15 @@ const EMPTY_COUNTS: JobCounts = {
   running: 0,
   succeeded: 0,
   failed: 0,
+};
+
+/** Display names of the finishing stages a job's program lists. */
+const FINISH_STAGE_LABELS: Record<string, (t: Translate) => string> = {
+  dlss5: () => "DLSS 5",
+  "tiled-redraw": (t) => t("Tiled redraw"),
+  "model-upscale": (t) => t("Model upscale"),
+  seedvr2: () => "SeedVR2",
+  blend: (t) => t("Blend"),
 };
 
 const FILTERS: Array<{ id: Filter; label: MessageKey }> = [
@@ -157,8 +166,6 @@ const JobRow = memo(function JobRow({
   const effective = job.effective?.params;
   const baseWidth = effective?.width;
   const baseHeight = effective?.height;
-  const enhancement =
-    job.effective?.enhancement ?? job.request.enhancement;
   // The service computes the output size of every job it describes.
   const outputWidth = job.effective?.output.width;
   const outputHeight = job.effective?.output.height;
@@ -195,17 +202,12 @@ const JobRow = memo(function JobRow({
     : null;
   const seed = effective?.seed;
   const model = effective?.model;
-  const pipeline = enhancement
-    ? [
-        enhancement.dlss5.enabled && enhancement.dlss5.position === "before-upscale"
-          ? "DLSS 5" : null,
-        enhancement.tiled_redraw.enabled ? t("Tiled redraw") : null,
-        enhancement.model_upscale.enabled ? t("Model upscale") : null,
-        enhancement.seedvr2.enabled ? "SeedVR2" : null,
-        enhancement.blend.enabled ? t("Blend") : null,
-        enhancement.dlss5.enabled && enhancement.dlss5.position !== "before-upscale"
-          ? "DLSS 5" : null,
-      ].filter(Boolean).join(" → ") || t("Base only")
+  // The finishing stages the job's program runs, in the service's order.
+  const pipeline = job.program
+    ? job.program.stages
+      .filter((stage) => stage in FINISH_STAGE_LABELS)
+      .map((stage) => FINISH_STAGE_LABELS[stage](t))
+      .join(" → ") || t("Base only")
     : null;
   const subdir = job.effective?.output.subdir ?? "";
   const outputs = job.result?.paths ?? [];

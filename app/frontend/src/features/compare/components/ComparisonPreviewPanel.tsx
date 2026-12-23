@@ -1,6 +1,6 @@
 import type { Locale, Translate } from "../../../i18n";
 import { CircleAlert, LoaderCircle } from "lucide-react";
-import type { ComparisonLoraTarget, ComparisonPlan } from "../../../types/api";
+import type { ComparisonLoraTarget, ComparisonOptions, ComparisonPlan } from "../../../types/api";
 import { type AdditionalConfigurationDraft, type ComparisonLoraDraft, type ComparisonPlannerMode, comparisonWarningMessage, configurationBadge, coverageAxisLabel, differenceVariableLabel, formatStrength, localizedPurpose, promptLabel, protocolLabel, targetLabel, visibleComparisonWarnings } from "../domain";
 
 interface ComparisonPreviewPanelProps {
@@ -10,6 +10,8 @@ interface ComparisonPreviewPanelProps {
   includeTargetConfiguration: boolean;
   kind: ComparisonPlannerMode;
   locale: Locale;
+  /** The evaluation protocols the service publishes. */
+  protocols: ComparisonOptions["protocols"];
   preview: ComparisonPlan | null;
   previewError: string | null;
   previewing: boolean;
@@ -30,6 +32,7 @@ export function ComparisonPreviewPanel({
   includeTargetConfiguration,
   kind,
   locale,
+  protocols,
   preview,
   previewError,
   previewing,
@@ -147,10 +150,7 @@ export function ComparisonPreviewPanel({
                   <div>
                     <dt>{t("Profile")}</dt>
                     <dd>
-                      {protocolLabel(
-                        preview.protocol ?? preview.suite,
-                        t,
-                      )}
+                      {protocolLabel(preview.protocol, protocols, locale, t)}
                     </dd>
                   </div>
                   {(

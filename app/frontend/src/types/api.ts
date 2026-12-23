@@ -29,11 +29,6 @@ export interface ServiceStatus {
   storage?: Array<{path:string; total:number; free:number; used:number; level:string}>;
 }
 
-export interface HealthResponse {
-  status: string;
-  ready: boolean;
-}
-
 export type Sampler = string;
 export type Scheduler = string;
 /** An image format the service writes (``options.limits.output_formats``). */
@@ -418,13 +413,13 @@ export interface ModelBackend {
   visual_relay_modes: string[];
   id: string;
   family: string;
-  family_label?: string;
-  model_label?: string;
-  model_badge?: string;
-  latent_arch?: string;
-  decode_vaes?: string[];
+  family_label: string;
+  model_label: string;
+  model_badge: string;
+  latent_arch: string;
+  decode_vaes: string[];
   /** Display labels the server publishes for ``decode_vaes``. */
-  decode_vae_labels?: Record<string, string>;
+  decode_vae_labels: Record<string, string>;
   variant: string;
   display_name: string;
   tasks: string[];
@@ -439,8 +434,8 @@ export interface ModelBackend {
   schedulers: Scheduler[];
   default_steps: number;
   default_cfg: number;
-  default_negative_prompt?: string | null;
-  refine_defaults?: RefineDefaults | null;
+  default_negative_prompt: string;
+  refine_defaults: RefineDefaults | null;
   /** A redraw on this model scales to multiples of this. */
   redraw_multiple: number;
   /** Tasks (visual_relay or a reference mode's task) the model renders
@@ -530,6 +525,12 @@ export interface ComposerLimits {
   max_seed: string;
   /** Prompt text one multiline paste may queue, in UTF-8 bytes. */
   max_multiline_prompt_bytes: number;
+  /** The size and media types of an uploaded image: one to describe, or a
+   * style or structure reference. */
+  max_image_upload_bytes: number;
+  image_upload_types: string[];
+  /** The longest side ``GET /v1/images/{id}/thumbnail`` renders. */
+  max_thumbnail_side: number;
   /** Regular expression an uploaded reference's ID matches. */
   reference_id_pattern: string;
   /** The CFG negative guidance runs at. */
@@ -564,25 +565,23 @@ export interface ComposerOptions {
   limits: ComposerLimits;
   sizes: SizePresetOption[];
   models: string[];
-  model_backends?: Record<string, ModelBackend>;
-  workflows?: StudioWorkflowDefinition[];
-  prompt_styles?: PromptStyleOption[];
-  decode_vaes?: string[];
-  /** Display labels the server publishes for ``decode_vaes``. */
-  decode_vae_labels?: Record<string, string>;
+  model_backends: Record<string, ModelBackend>;
+  workflows: StudioWorkflowDefinition[];
+  prompt_styles: PromptStyleOption[];
+  decode_vaes: string[];
   lora_collections: LoraCollection[];
   visual_relay_modes: ComposerChoiceOption<VisualRelayMode>[];
-  visual_relay_presets?: {
+  visual_relay_presets: {
     source: VisualRelayPresetOption[];
     target: VisualRelayPresetOption[];
   };
-  style_reference?: {
+  style_reference: {
     available: boolean;
     min_images: number;
     max_images: number;
     max_upload_bytes: number;
   };
-  structure_control?: {
+  structure_control: {
     available: boolean;
     compatible_models: string[];
     modes: Array<
@@ -596,7 +595,7 @@ export interface ComposerOptions {
     max_strength: number;
     max_upload_bytes: number;
   };
-  enhancement?: {
+  enhancement: {
     presets: Array<{
       id: string;
       revision: number;
@@ -605,7 +604,7 @@ export interface ComposerOptions {
       sizes?: SizePresetOption[];
       settings: EnhancementSettings;
     }>;
-    refinement_models?: string[];
+    refinement_models: string[];
     upscale_models: string[];
     refiner_models: string[];
     blend_presets: Array<{
@@ -616,7 +615,7 @@ export interface ComposerOptions {
       refiner_model: string | null;
       mode: string;
     }>;
-    upscale_model_options?: Array<{
+    upscale_model_options: Array<{
       id: string;
       label: string;
       description: string;
@@ -902,6 +901,9 @@ export interface ComparisonEvaluationProfile {
   id: string;
   label: string;
   native_label: string;
+  /** What the profile covers; empty for profiles without a description. */
+  description: string;
+  native_description: string;
   category: string;
   effect_mode: string;
   protocols: ComparisonSuite[];
@@ -1024,9 +1026,7 @@ export interface ComparisonRunSummary {
   id: string;
   name: string;
   kind: ComparisonKind;
-  category: ComparisonCategory;
-  suite: ComparisonSuite;
-  protocol?: ComparisonSuite;
+  protocol: ComparisonSuite;
   catalog_version?: string;
   profile?: ComparisonEvaluationProfile;
   effect_mode?: string;
@@ -1078,7 +1078,7 @@ export interface ComparisonRunSummary {
   difference?: ComparisonDifference;
   differences?: ComparisonConfigurationDifference[];
   warnings?: ComparisonWarning[];
-  review_summary?: ComparisonReviewSummary;
+  review_summary: ComparisonReviewSummary;
   created_at: string;
   case_count: number;
   job_count: number;
@@ -1087,9 +1087,9 @@ export interface ComparisonRunSummary {
 
 export interface ComparisonRun
   extends Omit<ComparisonRunSummary, "case_count" | "job_count"> {
-  schema: 1 | 2;
+  schema: 3;
   cases: ComparisonCase[];
-  review?: ComparisonReview;
+  review: ComparisonReview;
 }
 
 export interface ComparisonPlanVariant
@@ -1101,7 +1101,7 @@ export interface ComparisonPlanCase
 }
 
 export interface ComparisonPlan
-  extends Omit<ComparisonRun, "progress" | "cases" | "review"> {
+  extends Omit<ComparisonRun, "progress" | "cases" | "review" | "review_summary"> {
   fingerprint: string;
   cases: ComparisonPlanCase[];
 }
@@ -1145,6 +1145,8 @@ export interface ComparisonOptions {
     max_sweep_strengths: number;
     max_sweep_batches: number;
     max_suite_seed_batches: number;
+    /** The most sampling steps a comparison may override. */
+    max_steps: number;
   };
   protocols: Array<{
     id: ComparisonSuite;
@@ -1160,7 +1162,7 @@ export interface ComparisonOptions {
     description: string;
   }>;
   model_sampling: Record<string, ComparisonModelSampling>;
-  review?: {
+  review: {
     schema: 1;
     decisions: Array<Exclude<ComparisonReviewDecision, null>>;
     overall: Array<Exclude<ComparisonOverallDecision, null>>;

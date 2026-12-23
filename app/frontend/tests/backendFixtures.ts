@@ -10,6 +10,7 @@ import type {
   StudioWorkflowDefinition,
 } from "../src/types/api";
 import limits from "./fixtures/composer-limits.json";
+import options from "./fixtures/composer-options.json";
 import generationDefaults from "./fixtures/generation-defaults.json";
 import fixtures from "./fixtures/model-backends.json";
 
@@ -28,6 +29,8 @@ export const IDEOGRAM_MODEL = "ideogram46/ideogram_4.6_bf16.safetensors";
 export const KREA2_MODEL = "krea2/krea2-moody-mix__v7.0-bf16.safetensors";
 export const MOSS_MODEL = "moss_image_sft";
 export const MOSS_DMD_MODEL = "moss_image_sft_dmd";
+/** A local MOSS finetune, framed and sampled by its own profile. */
+export const MOSS_FINETUNE_MODEL = "moss_image/moss-local-finetune__bf16.safetensors";
 export const QWEN_MODEL = "qwen_image/qwen-image-2.1__bf16.safetensors";
 export const Z_IMAGE_MODEL = "z_image/z-image-turbo__bf16.safetensors";
 
@@ -38,11 +41,30 @@ export function backendFor(model: string): ModelBackend {
 }
 
 /** The published description of a family's representative model, re-keyed
- * for another checkpoint of the same backend (e.g. a local finetune). The
- * per-checkpoint display label is dropped so the UI shows the model ID. */
+ * for another checkpoint of the same backend (e.g. a local finetune). */
 export function backendLike(model: string): ModelBackend {
-  const { model_label: _label, model_badge: _badge, ...presets } = structuredClone(backendFor(model));
-  return presets;
+  return structuredClone(backendFor(model));
+}
+
+/** ``backends`` keyed by checkpoint, each labelled with its checkpoint ID so
+ * a test picks a checkpoint by the ID it installs. */
+export function checkpointBackends(backends: Record<string, ModelBackend>): Record<string, ModelBackend> {
+  return Object.fromEntries(
+    Object.entries(backends).map(([checkpoint, backend]) => [
+      checkpoint,
+      { ...backend, model_label: checkpoint, model_badge: "" },
+    ]),
+  );
+}
+
+/** ``/v1/defaults`` options for a deployment with no models installed, with
+ * ``overrides`` for what a test installs. */
+export function composerOptions(overrides: Partial<ComposerOptions> = {}): ComposerOptions {
+  return {
+    ...(structuredClone(options) as unknown as Omit<ComposerOptions, "limits">),
+    limits: COMPOSER_LIMITS,
+    ...overrides,
+  };
 }
 
 /** ``/v1/defaults`` without its options, for a service on the default
@@ -74,8 +96,7 @@ export const DLSS5_BRIGHT_NATURAL: Dlss5Preset = (
 /** The Studio form once ``GENERATION_DEFAULTS`` load. */
 export const DEFAULT_FORM: GenerationFormValues = formFromDefaults(INITIAL_GENERATION_FORM, {
   ...GENERATION_DEFAULTS,
-  // Hydration reads no option the service publishes for every model.
-  options: { limits: COMPOSER_LIMITS } as ComposerOptions,
+  options: composerOptions(),
 });
 
 /** Studio workflows as ``/v1/defaults`` publishes them for a deployment whose
@@ -104,16 +125,16 @@ export function studioWorkflows(models: string[], guidanceModels: string[] = [])
  * options, unless the test states them. */
 export function withPublishedWorkflows<T extends { options: ComposerOptions }>(defaults: T): T {
   const options = defaults.options;
-  if (options.workflows) return defaults;
-  const models = options.models ?? [];
+  if (options.workflows.length > 0) return defaults;
+  const models = options.models;
   const guidanceAvailable = Boolean(
-    options.style_reference?.available
-    || options.structure_control?.available
-    || (options.visual_relay_modes ?? []).some((mode) => mode.id !== "off"),
+    options.style_reference.available
+    || options.structure_control.available
+    || options.visual_relay_modes.some((mode) => mode.id !== "off"),
   );
   const compatible = Array.from(new Set([
-    ...(options.structure_control?.compatible_models ?? []),
-    ...(options.visual_relay_modes ?? []).flatMap((mode) => mode.compatible_models ?? []),
+    ...options.structure_control.compatible_models,
+    ...options.visual_relay_modes.flatMap((mode) => mode.compatible_models ?? []),
   ]));
   const guidanceModels = guidanceAvailable ? (compatible.length > 0 ? compatible : models) : [];
   return { ...defaults, options: { ...options, workflows: studioWorkflows(models, guidanceModels) } };
