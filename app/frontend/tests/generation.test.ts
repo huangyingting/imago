@@ -1991,7 +1991,7 @@ describe("validateGenerationSettings", () => {
     });
   });
 
-  it("submits independent vae_degrid and seedvr2.degrid toggles for every model that declares them", () => {
+  it("submits vae_degrid only for models whose VAE declares it, and seedvr2.degrid for every model", () => {
     const kreaResult = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "A quiet studio portrait",
@@ -2018,8 +2018,8 @@ describe("validateGenerationSettings", () => {
       seedvr2Degrid: false,
     }, "en-US", { backend: backendFor(MOSS_MODEL) });
     expect(mossResult.errors).toEqual({});
-    // MOSS decodes with the same FLUX.2 VAE as Ideogram and declares the toggle.
-    expect(mossResult.payload?.params?.vae_degrid).toBe(false);
+    // The FLUX.2 VAE leaves no lattice, so MOSS does not declare the toggle.
+    expect(mossResult.payload?.params?.vae_degrid).toBeUndefined();
     expect(mossResult.payload?.enhancement?.seedvr2.degrid).toBe(false);
   });
 

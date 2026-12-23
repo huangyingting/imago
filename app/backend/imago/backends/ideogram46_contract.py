@@ -92,7 +92,7 @@ DESCRIPTOR = BackendDescriptor(
         max_pixels=16_777_216,
         max_aspect=6.0,
     ),
-    backend_params=("vae_degrid", "magic_prompt"),
+    backend_params=("magic_prompt",),
     samplers=("euler", "res_multistep", "er_sde", "sa_solver_pece"),
     schedulers=("logit_normal",),
     default_sampler="euler",

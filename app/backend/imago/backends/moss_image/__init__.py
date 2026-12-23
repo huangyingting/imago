@@ -635,7 +635,7 @@ class MossRuntime(ComponentRuntime):
         return (z - bn.running_mean.view(1, -1, 1, 1)) / (bn.running_var + eps).sqrt().view(1, -1, 1, 1)
 
     @torch.inference_mode()
-    def decode(self, noise: Tensor, *, degrid: bool = True) -> Tensor:
+    def decode(self, noise: Tensor) -> Tensor:
         vae = self._ensure_vae()
         bn, eps = vae.bn, vae.config.batch_norm_eps
         z = noise * (bn.running_var + eps).sqrt().view(1, -1, 1, 1) + bn.running_mean.view(1, -1, 1, 1)
@@ -643,7 +643,7 @@ class MossRuntime(ComponentRuntime):
         z = z.reshape(b, c // 4, 2, 2, h, w).permute(0, 1, 4, 2, 5, 3).reshape(b, c // 4, 2 * h, 2 * w)
         return decode_flux2(
             vae, z, device=self.models.device, label="MOSS",
-            bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel, degrid=degrid,
+            bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,
         )
 
     @torch.inference_mode()
@@ -659,7 +659,7 @@ class MossRuntime(ComponentRuntime):
             batch_size=batch, sampler=settings.sampler, scheduler=settings.scheduler,
             uncond_skip_layers=(), init_latent=self.encode_image(frame), denoise=settings.denoise,
         )
-        return self.decode(refined, degrid=settings.degrid)
+        return self.decode(refined)
 
 
 @dataclass
@@ -678,11 +678,10 @@ class MossRenderSession:
     uncond_skip_layers: tuple[int, ...] = (22,)
     uncond_skip_start_percent: float = 0.0
     uncond_skip_end_percent: float = 1.0
-    vae_degrid: bool = True
 
 
     def decode(self, latent: Tensor) -> Tensor:
-        return self.runtime.decode(latent, degrid=self.vae_degrid)
+        return self.runtime.decode(latent)
 
     def sample_latent(self, seed: int) -> Tensor:
         return self.runtime.sample_latent(
@@ -799,7 +798,6 @@ class MossBackend(ComponentBackend):
             steps=denoise.steps,
             cfg=denoise.cfg,
             batch_size=request.inputs.batch_size,
-            vae_degrid=request.inputs.vae_degrid,
             sampler=denoise.sampler,
             scheduler=denoise.scheduler,
             uncond_skip_layers=profile.uncond_skip_layers,

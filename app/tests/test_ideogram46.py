@@ -1212,7 +1212,7 @@ def test_ideogram46_supported_samplers_and_const_duality(tmp_path: Path):
         compile_render,
     )
 
-    assert IDEOGRAM46_DESCRIPTOR.backend_params == ("vae_degrid", "magic_prompt")
+    assert IDEOGRAM46_DESCRIPTOR.backend_params == ("magic_prompt",)
     assert IDEOGRAM46_DESCRIPTOR.default_sampler == "euler"
     assert IDEOGRAM46_DESCRIPTOR.samplers == (
         "euler",
