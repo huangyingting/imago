@@ -48,6 +48,9 @@ from .profiles import (
 from . import final_cleanup, restoration, tonal_balance
 from .image_output import QUALITY_RANGE
 from .state import atomic_write_text, fsync_directory
+from .loaders import DEFAULT_MODEL_ROOT
+from .bundles import BundleError, backend_for_model, default_loras
+from .backends.registry import descriptor_for
 
 __all__ = [
     "AppliedProfile",
@@ -428,9 +431,6 @@ def _read(path: Path) -> dict[str, Any]:
 def _model_preset(model: str, model_root: object) -> dict[str, Any]:
     """Profile values that belong to the profile's model, for ``model``: its
     own sampling preset and default LoRAs."""
-    from .backends.registry import descriptor_for
-    from .bundles import BundleError, backend_for_model, default_loras
-    from .loaders import DEFAULT_MODEL_ROOT
 
     values: dict[str, Any] = {
         "loras": [{"name": name, "strength": strength} for name, strength in default_loras(model)],

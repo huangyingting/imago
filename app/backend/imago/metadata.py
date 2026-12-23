@@ -13,6 +13,8 @@ import torch
 from PIL import Image
 
 from . import __version__, enhancers, restoration, visual_relay
+from .bundles import bundle_id_for_model, declared_bundle, resolve_bundle
+from .backends.registry import descriptor_for, expansion_prompt, get_backend
 
 if TYPE_CHECKING:
     from .planning import ExecutionPlan
@@ -128,7 +130,6 @@ def _prompt_metadata(
     if rendered_prompt is not None and rendered_prompt != prompt:
         prompt_metadata["rendered_positive"] = rendered_prompt
     if cfg.prompt_theme is not None:
-        from .backends.registry import expansion_prompt
 
         declared = expansion_prompt()
         prompt_metadata["expansion"] = {
@@ -269,7 +270,6 @@ def _references_metadata(
 
 
 def _visual_relay_metadata(cfg: WorkflowConfig, plan: ExecutionPlan, prompt: str) -> dict[str, Any]:
-    from .backends.registry import descriptor_for
 
     declared = descriptor_for(plan.render.foundation.backend_id).visual_relay_modes.get(cfg.visual_relay_mode)
     clean_latent = declared is not None and declared.clean_latent
@@ -420,8 +420,6 @@ def _attach_backend_metadata(
     """Record the rendering backend, its model bundle, backend-specific model
     and base settings, and the resolved execution plan."""
     from .backends.base import MetadataBackend
-    from .backends.registry import get_backend
-    from .bundles import bundle_id_for_model, declared_bundle, resolve_bundle
 
     foundation = execution_plan.render.foundation
     backend_id = foundation.backend_id

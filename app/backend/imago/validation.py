@@ -31,12 +31,20 @@ from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED, NEGATIVE_GUID
 from .model_layout import SEEDVR2_DIR
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
-from .backends.registry import descriptor_for, require_expansion_prompt
-from .bundles import backend_for_model
+from .backends.registry import (
+    descriptor_for,
+    registered_descriptors,
+    require_expansion_prompt,
+    resolve_backend,
+    validate_bundle,
+    validate_lora,
+)
+from .bundles import backend_for_model, resolve_bundle
 from .planning import ACCELERATION_MODES, reject_unread_negative_weights, resolve_execution_plan
 from .profiles import CONFIG_SCHEMA
 from .seedvr2 import FP8_BACKENDS
 from .seedvr2.color_fix import COLOR_CORRECTIONS
+from .prompt_styles import validate_prompt_style
 
 if TYPE_CHECKING:
     from .backends.base import BackendDescriptor
@@ -100,7 +108,6 @@ def _paths_overlap(first: Path, second: Path) -> bool:
 
 def _validate_names_and_text(cfg: WorkflowConfig) -> None:
     """Model names, free text, references, and prompt expansion fields."""
-    from .prompt_styles import validate_prompt_style
 
     if cfg.config_schema != CONFIG_SCHEMA:
         raise ValueError(f"config-schema must be {CONFIG_SCHEMA}")
@@ -454,7 +461,6 @@ def _validate_sampling_and_edit(cfg: WorkflowConfig) -> None:
     )
     # Settings a backend owns (such as its reference modes' tuning) are
     # checked by that backend.
-    from .backends.registry import registered_descriptors
 
     for registered in registered_descriptors():
         registered.validate_config(cfg)
@@ -686,8 +692,6 @@ def _required_input_file(name: str, label: str) -> Path:
 
 def validate_models(cfg: WorkflowConfig) -> None:
     """Ensure every checkpoint needed by enabled stages exists and is readable."""
-    from .backends.registry import resolve_backend, validate_bundle, validate_lora
-    from .bundles import resolve_bundle
 
     plan = resolve_execution_plan(cfg)
     backend = resolve_backend(plan)
@@ -754,7 +758,6 @@ def validate_reference_models(
     """Deployment assets the planned conditioning needs beyond the model
     bundle and its adapters, as the rendering backend declares them."""
     from .backends.base import PlanAssetBackend
-    from .backends.registry import resolve_backend
 
     plan = plan or resolve_execution_plan(cfg)
     if not plan.render.conditioning.reference_roles:

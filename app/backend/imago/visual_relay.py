@@ -4,11 +4,11 @@ modes, source/target prompt prefixes and their presets."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from .backends.registry import registered_descriptors
 
 
 def modes() -> tuple[str, ...]:
     """``off`` and every visual relay mode a registered backend declares."""
-    from .backends.registry import registered_descriptors
 
     return ("off", *dict.fromkeys(
         mode for descriptor in registered_descriptors() for mode in descriptor.visual_relay_modes

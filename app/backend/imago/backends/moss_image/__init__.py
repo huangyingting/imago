@@ -12,7 +12,7 @@ import torch
 from torch import Tensor, nn
 
 from ... import accel, performance, sampling
-from ...bundles import resolve_bundle
+from ...bundles import resolve_bundle, template_bundle
 from ...loaders import normalize_model_root
 from ...lora import LoraFile, load_lora_file, lora_pairs, lora_scale
 from ...models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
@@ -590,7 +590,6 @@ class MossBackend(ComponentBackend):
             ),
         }
         if self.descriptor.variant == "dmd" or cfg.workflow == "fast":
-            from ...bundles import template_bundle
 
             dmd_bundle = bundle if self.descriptor.variant == "dmd" else template_bundle(DMD_DESCRIPTOR.backend_id)
             if dmd_bundle is not None:

@@ -40,6 +40,7 @@ from imago import limits as limits_module
 
 from imago.backends.krea2_contract import bundled_asset
 from imago import favorites as favorites_module
+from imago.http_routes import images as http_images
 from imago import composer_options, depth_estimation, http_api, image_catalog, job_requests, jobs as jobs_module, metadata
 from imago.cli_options import build_config_parser
 from imago.comparisons import COMPARISON_STORE_VERSION
@@ -4704,7 +4705,7 @@ def test_http_api_marks_filters_and_prunes_favorites(tmp_path):
         assert code == HTTPStatus.OK
         listing = json.loads(body)
         assert listing["favorites"] == 0
-        assert listing["max_bulk_ids"] == http_api.MAX_BULK_IMAGE_IDS
+        assert listing["max_bulk_ids"] == http_images.MAX_BULK_IMAGE_IDS
         assert all(image["favorite"] is False for image in listing["images"])
 
         code, _content_type, body = _request(

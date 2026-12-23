@@ -16,7 +16,23 @@ from . import blend, color_match, performance, planning, visual_relay
 from .image_description import MAX_UPLOAD_BYTES as MAX_IMAGE_DESCRIPTION_BYTES, SUPPORTED_CONTENT_TYPES as IMAGE_DESCRIPTION_CONTENT_TYPES
 from .backends.base import BACKEND_TOGGLES
 from .defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS
-from .limits import DEFAULT_REFERENCE_RESOLUTION, ID_PATTERN, MAX_MODEL_ID_LENGTH, MAX_MULTILINE_PROMPT_BYTES, MAX_SEED, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS, MAX_THUMBNAIL_SIDE, THUMBNAIL_SIDES, NEGATIVE_GUIDANCE_CFG, REFERENCE_RESOLUTION_CHOICES
+from .limits import (
+    DEFAULT_REFERENCE_RESOLUTION,
+    ID_PATTERN,
+    MAX_DECODE_VAE_ID_PARTS,
+    MAX_LORA_ID_PARTS,
+    MAX_MODEL_ID_LENGTH,
+    MAX_MODEL_ID_PARTS,
+    MAX_MULTILINE_PROMPT_BYTES,
+    MAX_PROMPT_LENGTH,
+    MAX_SAMPLING_STEPS,
+    MAX_SEED,
+    MAX_SEEDVR2_SEED,
+    MAX_THUMBNAIL_SIDE,
+    NEGATIVE_GUIDANCE_CFG,
+    REFERENCE_RESOLUTION_CHOICES,
+    THUMBNAIL_SIDES,
+)
 from .job_requests import (
     MAX_JOB_LORA_STRENGTH,
     MAX_JOB_LORAS,
@@ -24,12 +40,22 @@ from .job_requests import (
     JobEnhancement,
 )
 from .evaluation_catalog import EVALUATION_SIDECAR
-from .model_layout import SEEDVR2_DIR
+from .model_layout import filter_decode_vaes, parse_checkpoint_display, SEEDVR2_DIR
 from .loaders import LORA_COLLECTION_MANIFEST, LORA_COLLECTION_METADATA, MODEL_SUFFIXES, available_supported_lora_collections, available_generation_models, available_models, upscale_model_scale, upscale_model_scale_hint
 from .seedvr2.color_fix import COLOR_CORRECTIONS
 from .profiles import enhancement_preset_options, get_base_profile
-from .resolution import aspect_ratio_presets, megapixel_aspect_ratio_presets, resolve_dimensions
+from .resolution import (
+    aspect_ratio_presets,
+    megapixel_aspect_ratio_presets,
+    resolve_dimensions,
+    SEEDVR2_MULTIPLE,
+)
 from .recipes import RecipeStore
+from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH, prompt_style_options
+from .validation import conditioning_available
+from .bundles import backend_for_model, declared_bundles
+from .backends.registry import descriptor_for, registered_descriptors
+from .planning import capabilities_for
 
 if TYPE_CHECKING:
     from .workflow_config import WorkflowConfig
@@ -320,14 +346,6 @@ def composer_limits() -> dict[str, Any]:
     restating them."""
     from . import dlss5, final_cleanup, restoration, tiled_redraw, validation
     from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_FORMATS
-    from .limits import (
-        MAX_DECODE_VAE_ID_PARTS,
-        MAX_LORA_ID_PARTS,
-        MAX_MODEL_ID_PARTS,
-        MAX_SEEDVR2_SEED,
-    )
-    from .prompt_styles import MAX_PROMPT_PREFIX_LENGTH
-    from .resolution import SEEDVR2_MULTIPLE
 
     return {
         "max_prompt_length": MAX_PROMPT_LENGTH,
@@ -442,9 +460,6 @@ def model_backend_payload(
     """Everything the Studio knows about one checkpoint: its backend
     descriptor with its presets (steps, samplers, schedulers, workflows,
     sizes). The UI never restates these."""
-    from .backends.registry import descriptor_for
-    from .model_layout import filter_decode_vaes, parse_checkpoint_display
-    from .planning import capabilities_for
 
     descriptor = descriptor_for(backend_id)
     contracts = capabilities_for(backend_id)
@@ -536,9 +551,6 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
     except OSError:
         seedvr2_models = []
     diffusion_models = available_generation_models(cfg.model_root)
-    from .backends.registry import descriptor_for, registered_descriptors
-    from .bundles import backend_for_model, declared_bundles
-    from .validation import conditioning_available
 
     family_order = {
         family: index
@@ -647,7 +659,6 @@ def build_composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         or style_ref_available
         or any(visual_relay_models_by_mode.values())
     )
-    from .prompt_styles import prompt_style_options
     from .workflows import available_studio_workflows
     studio_workflows = available_studio_workflows(
         diffusion_models,

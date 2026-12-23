@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING, Any, Callable
 from torch import Tensor
 
 from .. import depth_estimation, loaders
-from . import krea2_relay
-from . import krea2_loading
+from . import krea2_loading, krea2_relay
 from .krea2_pipeline import Krea2Models, Krea2Pipeline, RuntimeAdapterWindow
 from ..planning import resolve_execution_plan
 from .base import MultipassRender, RenderRequest, StageTimer, prefetch, progress_label
 from .component_backend import ComponentBackend
 from .configuration import RuntimeEnvironment, runtime_settings
 from .krea2_contract import DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset
+from ..metadata import _model_id
 
 if TYPE_CHECKING:
     from ..planning import ExecutionPlan
@@ -149,7 +149,6 @@ class Krea2Backend(ComponentBackend):
     def generation_metadata(cfg: Any, plan: ExecutionPlan) -> dict[str, Any]:
         """Krea 2's details of the selected reference mode: grounding,
         boosts, depth control and the adapters it adds."""
-        from ..metadata import _model_id
 
         details: dict[str, Any] = {}
         if cfg.visual_relay_mode != "off":

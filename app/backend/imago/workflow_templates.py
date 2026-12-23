@@ -25,6 +25,7 @@ from .image_output import OUTPUT_FORMATS
 from .limits import MAX_PROMPT_LENGTH
 from . import restoration
 from .fields import bool_field, int_field, text_field, utc_now
+from .validation import conditioning_available
 
 if TYPE_CHECKING:
     from .workflow_config import WorkflowConfig
@@ -315,7 +316,6 @@ def eligible_models_for_template(
 ) -> list[str]:
     """Return installed models whose declared descriptor satisfies ``template``."""
     from dataclasses import replace as dc_replace
-    from .validation import conditioning_available
 
     required_mode = template.required_reference_mode
     eligible: list[str] = []

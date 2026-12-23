@@ -15,6 +15,7 @@ from ..moss_image_contract import (
     PROTOCOLS,
 )
 from ..render_planning import CompiledRender, single_pass
+from ...planning import AdapterPlan
 
 if TYPE_CHECKING:
     from ...workflow_config import WorkflowConfig
@@ -29,7 +30,6 @@ def validate_settings(cfg: WorkflowConfig, *, dmd: bool) -> None:
 
 
 def _compile(cfg: WorkflowConfig, *, dmd: bool) -> CompiledRender:
-    from ...planning import AdapterPlan
 
     validate_settings(cfg, dmd=dmd)
     adapters: list[AdapterPlan] = []

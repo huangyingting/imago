@@ -11,6 +11,7 @@ from ..image_catalog import DEFAULT_PAGE_SIZE, InvalidImageRequest
 from ..jobs import JobNotFoundError
 from ..job_requests import InvalidJobRequest, SubmittedJobSchemaError
 from ..output_paths import comparison_run_id_from_subdir
+from ..planning import resolve_execution_plan
 
 
 class JobRoutes:
@@ -57,7 +58,6 @@ class JobRoutes:
         if target.query or self.submitted_jobs is None or self.job_config is None:
             self._error(HTTPStatus.BAD_REQUEST if target.query else HTTPStatus.NOT_FOUND, "invalid_request" if target.query else "not_found", "job program unavailable")
             return
-        from ..planning import resolve_execution_plan
         job = self.submitted_jobs.get(parts[2])
         if job.config_snapshot is None:
             self._error(HTTPStatus.NOT_FOUND, "not_found", "job program unavailable")

@@ -49,6 +49,7 @@ from .configuration import RuntimeEnvironment, bundle_assets, runtime_settings, 
 from .ideogram46_contract import DENOISE_PROGRAM_ID, DESCRIPTOR
 
 from .render_planning import CompiledRender, single_pass
+from ..bundles import required_template_bundle
 
 
 BACKEND_ID = "ideogram46"
@@ -134,7 +135,6 @@ def compile_render(cfg: Any) -> CompiledRender:
 def _magic_prompt_adapter() -> AdapterPlan:
     """Magic Prompt hooks the bundle's adapter onto the text encoder while it
     rewrites the prompt; the DiT is untouched."""
-    from ..bundles import required_template_bundle
 
     return AdapterPlan(
         "prompt.magic", required_template_bundle(BACKEND_ID).component("magic_prompt_lora").name, 1.0, "prompt", "text-encoder-hook",
