@@ -523,6 +523,12 @@ export interface ComposerLimits {
   max_decode_vae_id_parts: number;
   output_formats: OutputFormat[];
   restoration_modes: RestorationMode[];
+  /** The English name of each restoration mode. */
+  restoration_mode_labels: Record<string, string>;
+  /** The finishing stages a job's program lists, with their English names. */
+  finish_stages: Record<string, string>;
+  /** The stages a job's timing summary shows, with their English names. */
+  timing_stages: Record<string, string>;
   /** Sizes reference images are prepared at; 0 keeps the source size, and
    * ``choices`` are the sizes the Studio offers. */
   reference_resolution: Required<NumericRange> & { multiple: number; default: number; choices: number[] };
@@ -556,6 +562,8 @@ export interface ComposerLimits {
     model_upscale: { resolution: Required<NumericRange> };
     dlss5: {
       positions: string[];
+      /** The English name of each position. */
+      position_labels: Record<string, string>;
       intensity: Required<NumericRange>;
       style: Required<NumericRange>;
       tone: Required<NumericRange>;

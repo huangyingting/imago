@@ -2181,6 +2181,25 @@ describe("Configuration sections", () => {
     harness.unmount();
   });
 
+  it("names restoration modes and DLSS positions as the service publishes them", async () => {
+    const limits = {
+      ...COMPOSER_LIMITS,
+      restoration_mode_labels: { ...COMPOSER_LIMITS.restoration_mode_labels, off: "Published off" },
+      enhancement: {
+        ...COMPOSER_LIMITS.enhancement,
+        dlss5: {
+          ...COMPOSER_LIMITS.enhancement.dlss5,
+          position_labels: { final: "Published final", "before-upscale": "Published early" },
+        },
+      },
+    };
+    const harness = await mount({ ...DEFAULTS, options: { ...DEFAULTS.options, limits } });
+    expect(harness.container.querySelector("#restoration-mode")?.textContent).toContain("Published off");
+    await harness.act(() => harness.container.querySelector<HTMLInputElement>("#dlss5-enabled")?.click());
+    expect(harness.container.querySelector("#dlss5-position")?.textContent).toContain("Published final");
+    harness.unmount();
+  });
+
   it("reveals advanced DLSS errors instead of hiding invalid controls", async () => {
     const submit = vi.spyOn(api, "submitJob");
     const harness = await mount(DEFAULTS, false, "en-US", false, {

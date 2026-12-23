@@ -29,7 +29,7 @@ import { IdleLane, SourceLane } from "./SourceLane";
 import { Tooltip } from "./Tooltip";
 import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
-import { type MessageKey, serviceLabel, type Translate, useI18n, workflowLabel } from "../i18n";
+import { type MessageKey, serviceLabel, useI18n, workflowLabel } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { mergeRecentJobs } from "../lib/jobs";
 import {
@@ -74,15 +74,6 @@ const EMPTY_COUNTS: JobCounts = {
   running: 0,
   succeeded: 0,
   failed: 0,
-};
-
-/** Display names of the finishing stages a job's program lists. */
-const FINISH_STAGE_LABELS: Record<string, (t: Translate) => string> = {
-  dlss5: () => "DLSS 5",
-  "tiled-redraw": (t) => t("Tiled redraw"),
-  "model-upscale": (t) => t("Model upscale"),
-  seedvr2: () => "SeedVR2",
-  blend: (t) => t("Blend"),
 };
 
 const FILTERS: Array<{ id: Filter; label: MessageKey }> = [
@@ -202,11 +193,13 @@ const JobRow = memo(function JobRow({
     : null;
   const seed = effective?.seed;
   const model = effective?.model;
-  // The finishing stages the job's program runs, in the service's order.
-  const pipeline = job.program
+  // The finishing stages the job's program runs, in the service's order,
+  // named as the service publishes them.
+  const finishStages = api.cachedDefaults()?.options.limits.finish_stages;
+  const pipeline = job.program && finishStages
     ? job.program.stages
-      .filter((stage) => stage in FINISH_STAGE_LABELS)
-      .map((stage) => FINISH_STAGE_LABELS[stage](t))
+      .filter((stage) => stage in finishStages)
+      .map((stage) => serviceLabel(finishStages[stage], locale, t))
       .join(" → ") || t("Base only")
     : null;
   const subdir = job.effective?.output.subdir ?? "";
@@ -396,26 +389,14 @@ const JobRow = memo(function JobRow({
             </div>
             {job.program && <div><dt>{t("Plan details")}</dt><dd><code>{job.program.fingerprint.slice(0, 12)}</code> · {job.program.backend} · v{job.program.version}</dd></div>}
             {job.result?.timings && Object.keys(job.result.timings).length > 0 && (() => {
-              const stageLabels: Record<string, string> = {
-                text_encode: t("Prompt"),
-                base_sample: t("Base"),
-                tiled_redraw: t("Refine"),
-                color_match: t("ColorMatch"),
-                seedvr2: "SeedVR2",
-                blend: t("Blend"),
-                dlss5: "DLSS 5",
-                save: t("Save"),
-              };
-              const raw = job.result.timings;
-              const filtered = Object.entries(raw).filter(
-                ([stage]) => !stage.endsWith("_cuda") && !stage.endsWith("_exclusive") && stage !== "sampling" && stage !== "decode",
-              );
-              const entries = filtered.length > 0 ? filtered : Object.entries(raw);
+              const stageLabels = api.cachedDefaults()?.options.limits.timing_stages ?? {};
+              const entries = Object.entries(job.result.timings).filter(([stage]) => stage in stageLabels);
+              if (entries.length === 0) return null;
               return (
                 <div>
                   <dt>{t("Stage timings")}</dt>
                   <dd className="job-row__timings">
-                    {entries.map(([stage, seconds]) => `${stageLabels[stage] ?? stage} ${formatDuration(seconds, locale)}`).join(" · ")}
+                    {entries.map(([stage, seconds]) => `${serviceLabel(stageLabels[stage], locale, t)} ${formatDuration(seconds, locale)}`).join(" · ")}
                   </dd>
                 </div>
               );

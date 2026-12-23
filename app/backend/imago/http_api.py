@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .lru import LruCache
-from . import blend, color_match, visual_relay
+from . import blend, color_match, performance, planning, visual_relay
 from .config import prune_recipe_generation_settings
 from .comparisons import (
     ComparisonNotFoundError,
@@ -459,6 +459,11 @@ def composer_limits() -> dict[str, Any]:
         "max_decode_vae_id_parts": MAX_DECODE_VAE_ID_PARTS,
         "output_formats": list(OUTPUT_FORMATS),
         "restoration_modes": list(restoration.MODES),
+        "restoration_mode_labels": dict(restoration.MODE_LABELS),
+        # The finishing stages a job's program lists and the stages its
+        # timing summary shows, with their names.
+        "finish_stages": dict(planning.FINISH_STAGE_LABELS),
+        "timing_stages": dict(performance.STAGE_LABELS),
         # A string: JSON numbers lose precision past 2**53.
         "max_seed": str(MAX_SEED),
         "max_multiline_prompt_bytes": MAX_MULTILINE_PROMPT_BYTES,
@@ -505,6 +510,7 @@ def composer_limits() -> dict[str, Any]:
             },
             "dlss5": {
                 "positions": list(dlss5.POSITIONS),
+                "position_labels": dict(dlss5.POSITION_LABELS),
                 "intensity": _range(dlss5.INTENSITY_RANGE),
                 "style": {"min": min(dlss5.STYLES), "max": max(dlss5.STYLES)},
                 **{name: _range(bounds) for name, bounds in dlss5.CONTROL_RANGES.items()},
