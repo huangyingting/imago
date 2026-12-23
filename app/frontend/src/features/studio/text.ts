@@ -293,8 +293,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   unknown: "未知",
   "Structure reference is unavailable on this worker.":
     "此工作节点暂不支持结构参考图。",
-  "Choose a PNG, JPEG, or WebP image.":
-    "请选择 PNG、JPEG 或 WebP 图片。",
+  "Choose an image in one of these formats: {types}.":
+    "请选择以下格式的图片：{types}。",
   "Image must be at most {size}.": "图片大小不能超过 {size}。",
   Custom: "自定义",
   "{count} base model is available on this machine.":

@@ -1,3 +1,4 @@
+import { imageTypeNames } from "../../../lib/imageDescription";
 import {
   type ActionDispatch,
   type ChangeEvent,
@@ -156,7 +157,9 @@ export function useStyleReferences({
     }
     if (!options?.limits.image_upload_types.includes(file.type)) {
       setStyleReferenceUploadError(
-        c("Choose a PNG, JPEG, or WebP image."),
+        c("Choose an image in one of these formats: {types}.", {
+          types: imageTypeNames(options?.limits.image_upload_types ?? []),
+        }),
       );
       return;
     }

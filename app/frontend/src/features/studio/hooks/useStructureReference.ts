@@ -1,3 +1,4 @@
+import { imageTypeNames } from "../../../lib/imageDescription";
 import type { ChangeEvent, Dispatch, RefObject, SetStateAction } from "react";
 import { api, errorMessage } from "../../../lib/api";
 import { formatBytes } from "../../../lib/format";
@@ -54,7 +55,9 @@ export function useStructureReference({
       return;
     }
     if (!options?.limits.image_upload_types.includes(file.type)) {
-      setStructureUploadError(c("Choose a PNG, JPEG, or WebP image."));
+      setStructureUploadError(c("Choose an image in one of these formats: {types}.", {
+        types: imageTypeNames(options?.limits.image_upload_types ?? []),
+      }));
       return;
     }
     if (file.size > capability.max_upload_bytes) {

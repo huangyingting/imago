@@ -2,6 +2,11 @@ import type { Translate } from "../i18n";
 import type { ComposerLimits } from "../types/api";
 import { formatBytes } from "./format";
 
+/** The published upload media types as format names (``image/png`` -> PNG). */
+export function imageTypeNames(types: readonly string[]): string {
+  return types.map((type) => type.split("/").pop()!.toUpperCase()).join(", ");
+}
+
 /** Why the service would refuse ``file`` as an uploaded image, by the media
  * types and size it publishes in ``limits``. */
 export function imageUploadError(
@@ -10,7 +15,9 @@ export function imageUploadError(
   t: Translate,
 ): string | null {
   if (!limits.image_upload_types.includes(file.type)) {
-    return t("Choose a PNG, JPEG, or WebP image.");
+    return t("Choose an image in one of these formats: {types}.", {
+      types: imageTypeNames(limits.image_upload_types),
+    });
   }
   if (file.size === 0) {
     return t("The selected image is empty.");
