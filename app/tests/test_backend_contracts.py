@@ -142,7 +142,6 @@ def test_redraw_request_defaults_keep_non_krea2_backends_clean():
     assert req.negative_guidance_strength == 0.0
     assert req.negative_guidance_steps == 5
     assert req.vae_degrid is True
-    assert req.upscale_degrid is True
 
 
 def test_every_model_reserves_its_runtime_components(tmp_path, monkeypatch):

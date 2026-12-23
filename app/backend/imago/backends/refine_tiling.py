@@ -151,7 +151,6 @@ def scale_for_redraw(request: RedrawRequest, multiple: int, device: str | torch.
             image,
             device=device,
             output_size=(target_w, target_h),
-            **({} if request.upscale_degrid else {"degrid": False}),
         )
     return image_ops.resize_bhwc(image, "lanczos", target_w, target_h)
 

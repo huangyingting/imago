@@ -1283,7 +1283,6 @@ def _run_nondiffusion_enhancements(
                 lambda: upscale.upscale_to_resolution(
                     _cached_upscale_model(cfg.model_upscale_name, cfg.device, cfg.model_root),
                     value(), cfg.model_upscale_resolution, device=cfg.device,
-                    **({} if cfg.seedvr2.degrid else {"degrid": False}),
                 ),
             )
             stages["model_upscale"] = image
@@ -1536,7 +1535,6 @@ def _redraw(
             negative_guidance_strength=negative_guidance,
             negative_guidance_steps=max(1, cfg.negative_guidance_steps),
             vae_degrid=cfg.vae_degrid,
-            upscale_degrid=cfg.seedvr2.degrid,
         ),
     )
 

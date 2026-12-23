@@ -855,7 +855,6 @@ class RedrawRequest:
     negative_guidance_strength: float = 0.0
     negative_guidance_steps: int = 5
     vae_degrid: bool = True
-    upscale_degrid: bool = True
 
 
 @dataclass(frozen=True)

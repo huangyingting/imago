@@ -62,8 +62,7 @@ def upscale_and_blend(upscale_model, source: Tensor, primary: Tensor,
                       blend_mode: str = "normal",
                       refiner_model=None,
                       *,
-                      device: str = "cuda",
-                      degrid: bool = True) -> Tensor:
+                      device: str = "cuda") -> Tensor:
     """Upscale and resize ``source``, optionally refine it, then blend it."""
     if refiner_model is not None and float(refiner_model.scale) != 1.0:
         raise ValueError("blend refiner model must have a 1x scale")
@@ -74,7 +73,6 @@ def upscale_and_blend(upscale_model, source: Tensor, primary: Tensor,
             source,
             device=device,
             output_size=(target_w, target_h),
-            **({} if degrid else {"degrid": False}),
         )
     else:
         hires = upscale_with_model(upscale_model, source)
