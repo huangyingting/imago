@@ -1,11 +1,56 @@
-"""MOSS-Image LoRA validation from safetensors headers."""
+"""MOSS-Image LoRA keys, targets and header validation."""
 
 from __future__ import annotations
 
+import re
+from functools import lru_cache
 from pathlib import Path
 
-from ...asset_checks import lora_tensor_pairs
 from ...loaders import DEFAULT_MODEL_ROOT, _require_family_lora
+from ...lora import meta_weight_shapes, validate_lora_file
+
+#: The projections a MOSS LoRA patches; ``qkv`` spans the fused q, k and v.
+PROJECTIONS = frozenset({"q", "k", "v", "qkv", "o", "ffn_up_gate", "ffn_down"})
+_KOHYA_KEY = re.compile(
+    r"^lora_unet_layers_(\d+)_(?:proj_)?(ffn_up_gate|ffn_down|qkv|[qkvo])$"
+)
+
+
+def lora_target(stem: str) -> str | None:
+    """The ``layers.<index>.<projection>`` target of a MOSS adapter tensor
+    stem: Kohya ``lora_unet_layers_<index>_[proj_]<projection>`` or a native
+    ``layers.<index>.[proj.]<projection>`` path, optionally under
+    ``diffusion_model.``, ``transformer.`` or ``model.diffusion_model.``."""
+    kohya = _KOHYA_KEY.match(stem)
+    if kohya is not None:
+        return f"layers.{kohya.group(1)}.{kohya.group(2)}"
+    for prefix in ("diffusion_model.", "transformer.", "model.diffusion_model."):
+        if stem.startswith(prefix):
+            stem = stem[len(prefix):]
+            break
+    parts = stem.split(".")
+    if len(parts) == 4 and parts[2] == "proj":
+        parts = [parts[0], parts[1], parts[3]]
+    if len(parts) != 3 or parts[0] != "layers" or not parts[1].isdigit():
+        return None
+    return f"layers.{parts[1]}.{parts[2]}" if parts[2] in PROJECTIONS else None
+
+
+@lru_cache(maxsize=1)
+def lora_targets() -> dict[str, tuple[int, ...]]:
+    """Each LoRA target's weight shape in the standard MOSS DiT, including
+    the fused ``qkv`` projection."""
+    from ...models.moss_image import MOSSImageTransformer
+
+    targets = {}
+    for name, shape in meta_weight_shapes(MOSSImageTransformer).items():
+        parts = name.split(".")
+        if len(parts) == 4 and parts[0] == "layers" and parts[2] == "proj":
+            targets[f"layers.{parts[1]}.{parts[3]}"] = shape
+    for name, (rows, columns) in list(targets.items()):
+        if name.endswith(".q"):
+            targets[name.removesuffix(".q") + ".qkv"] = (3 * rows, columns)
+    return targets
 
 
 def require_moss_lora(
@@ -17,36 +62,6 @@ def require_moss_lora(
     return path
 
 
-_MOSS_PROJ_SHAPES: dict[str, tuple[int, int]] = {
-    "q": (3072, 3072),
-    "k": (3072, 3072),
-    "v": (3072, 3072),
-    "qkv": (9216, 3072),
-    "o": (3072, 3072),
-    "ffn_up_gate": (16384, 3072),
-    "ffn_down": (3072, 8192),
-}
-
-
 def validate_moss_lora(path: str | Path) -> None:
     """Validate a MOSS-Image-SFT LoRA (down/up or A/B, with or without ``.proj.``, including fused ``qkv``)."""
-    from . import _normalize_moss_adapter_key
-
-    for target, pair in lora_tensor_pairs(path, _normalize_moss_adapter_key, "MOSS").items():
-        parts = target.split(".")
-        layer_idx = int(parts[1])
-        proj = parts[2]
-        if not 0 <= layer_idx < 42 or proj not in _MOSS_PROJ_SHAPES:
-            raise ValueError(f"LoRA target is not compatible with MOSS: {target}")
-        if "down" not in pair or "up" not in pair:
-            raise ValueError(f"incomplete MOSS LoRA tensor pair: {target}")
-        down, up = pair["down"], pair["up"]
-        if len(down) != 2 or len(up) != 2 or down[0] <= 0 or up[1] != down[0]:
-            raise ValueError(f"invalid MOSS LoRA rank: {target}")
-        expected = _MOSS_PROJ_SHAPES[proj]
-        actual = (up[0], down[1])
-        if actual != expected:
-            raise ValueError(
-                f"LoRA target {target} has shape {actual}, "
-                f"but MOSS requires {expected}"
-            )
+    validate_lora_file(path, lora_target, lora_targets(), label="MOSS", lokr=False)

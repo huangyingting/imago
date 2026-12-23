@@ -766,6 +766,26 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             self.lm_head = head.eval().requires_grad_(False)
             return self.lm_head
 
+    #: Adapter key prefixes of the vision tower and the language model, in
+    #: match order; their targets are ``visual:<module>`` and ``text:<module>``.
+    _LORA_PREFIXES = (
+        ("text_encoders.transformer.visual.", "visual"),
+        ("model.visual.", "visual"),
+        ("visual.", "visual"),
+        ("text_encoders.transformer.model.", "text"),
+        ("model.language_model.", "text"),
+        ("language_model.", "text"),
+        ("model.", "text"),
+    )
+
+    @classmethod
+    def lora_target(cls, stem: str) -> str | None:
+        """The ``visual:<module>`` or ``text:<module>`` an adapter stem names."""
+        for prefix, root in cls._LORA_PREFIXES:
+            if stem.startswith(prefix) and len(stem) > len(prefix):
+                return f"{root}:{stem[len(prefix):]}"
+        return None
+
     @contextmanager
     def temporary_lora_adapters(
         self,
@@ -777,32 +797,15 @@ class Qwen3VLTextEncoder(torch.nn.Module):
 
         Works uniformly across BF16 ``nn.Linear``, INT8 ConvRot, and FP8 linears
         and always detaches every hook on exit so base encoding stays bit-exact.
+        Targets the model lacks are skipped, as is the vision tower unless
+        ``include_visual``.
         """
-        raw = load_file(str(lora_path))
-        pairs: dict[str, dict[str, torch.Tensor]] = {}
-        for key, tensor in raw.items():
-            if key.endswith(".lora_A.weight"):
-                pairs.setdefault(key[: -len(".lora_A.weight")], {})["a"] = tensor
-            elif key.endswith(".lora_down.weight"):
-                pairs.setdefault(key[: -len(".lora_down.weight")], {})["a"] = tensor
-            elif key.endswith(".lora_B.weight"):
-                pairs.setdefault(key[: -len(".lora_B.weight")], {})["b"] = tensor
-            elif key.endswith(".lora_up.weight"):
-                pairs.setdefault(key[: -len(".lora_up.weight")], {})["b"] = tensor
-            elif key.endswith(".alpha"):
-                pairs.setdefault(key[: -len(".alpha")], {})["alpha"] = tensor
+        from ..lora import load_lora_file, lora_pairs, lora_scale
 
-        text_prefixes = (
-            "text_encoders.transformer.model.",
-            "model.language_model.",
-            "language_model.",
-            "model.",
-        )
-        visual_prefixes = (
-            "text_encoders.transformer.visual.",
-            "model.visual.",
-            "visual.",
-        )
+        adapter = load_lora_file(lora_path)
+        pairs = lora_pairs(adapter.tensors, self.lora_target, label=f"LoRA {Path(lora_path).name}")
+        if any(pair.kind != "lora" for pair in pairs.values()):
+            raise ValueError(f"LoRA {lora_path!s} contains LoKR tensors, which the text encoder does not support")
 
         visual = self._load_visual() if include_visual else None
         self.to_device()
@@ -820,45 +823,19 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         handles: list[torch.utils.hooks.RemovableHandle] = []
         hook_tensors: list[torch.Tensor] = []
         try:
-            for base_key, entry in pairs.items():
-                if "a" not in entry or "b" not in entry:
-                    continue
-                target_root = None
-                subpath = None
-                for prefix in visual_prefixes:
-                    if base_key.startswith(prefix):
-                        if not include_visual or visual is None:
-                            target_root = None
-                            subpath = ""
-                            break
-                        target_root = visual
-                        subpath = base_key[len(prefix) :]
-                        break
-                if subpath is None:
-                    for prefix in text_prefixes:
-                        if base_key.startswith(prefix):
-                            target_root = self.model
-                            subpath = base_key[len(prefix) :]
-                            break
-                if target_root is None or not subpath:
+            for target, pair in pairs.items():
+                root, _, subpath = target.partition(":")
+                target_root = self.model if root == "text" else visual
+                if target_root is None:
                     continue
                 try:
                     module = target_root.get_submodule(subpath)
                 except AttributeError:
                     continue
-                lora_a = entry["a"]
-                lora_b = entry["b"]
-                if lora_a.ndim != 2 or lora_b.ndim != 2 or lora_a.shape[0] != lora_b.shape[1]:
-                    raise ValueError(
-                        f"invalid LoRA shapes for {base_key}: "
-                        f"A={tuple(lora_a.shape)}, B={tuple(lora_b.shape)}"
-                    )
-                rank = float(lora_a.shape[0])
-                alpha = entry.get("alpha")
-                scale = float(alpha.item()) / rank if alpha is not None else 1.0
-                a_dev = lora_a.to(device=self.device, dtype=self.dtype)
-                b_dev = lora_b.to(device=self.device, dtype=self.dtype)
+                a_dev = pair.a.to(device=self.device, dtype=self.dtype)
+                b_dev = pair.b.to(device=self.device, dtype=self.dtype)
                 hook_tensors.extend((a_dev, b_dev))
+                scale = lora_scale(pair, 1.0, adapter.network_alpha)
                 handles.append(module.register_forward_hook(_make_hook(a_dev, b_dev, scale)))
 
             if not handles:
@@ -871,7 +848,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                 handle.remove()
             handles.clear()
             hook_tensors.clear()
-            raw.clear()
+            pairs.clear()
             if self.device.type == "cuda" and torch.cuda.is_available():
                 torch.cuda.empty_cache()
 

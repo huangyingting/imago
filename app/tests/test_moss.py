@@ -10,6 +10,7 @@ from model_fixtures import FakeDit
 from imago import loaders, workflow
 from imago.backends.configuration import RuntimeEnvironment
 from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
+from imago.lora import LoraFile
 from imago.bundles import declared_bundle
 from imago.jobs import InvalidJobRequest, JobParameters
 from imago.metadata import build_generation_manifest
@@ -218,7 +219,7 @@ def test_dmd_preserves_small_fp32_updates_without_merging():
     weights = dmd_weights(model)
     weights["diffusion_model.layers.0.proj.q.lora_down.weight"][0, 0] = 1
     weights["diffusion_model.layers.0.proj.q.lora_up.weight"][:, 0] = 0.0001
-    assert apply_adapter(model, weights, complete=True) == 12
+    assert apply_adapter(model, LoraFile(weights), complete=True) == 12
     adapted = model.layers[0].proj["q"]
     inputs = torch.zeros(1, 32, dtype=torch.bfloat16)
     inputs[0, :2] = torch.tensor([1, -1])
@@ -236,10 +237,10 @@ def test_dmd_rejects_incomplete_or_mismatched_adapters_before_mutation():
     key = "diffusion_model.layers.0.proj.q.lora_down.weight"
     down = weights.pop(key)
     with pytest.raises(ValueError, match="matching native projection"):
-        apply_adapter(model, weights, complete=True)
+        apply_adapter(model, LoraFile(weights), complete=True)
     weights[key] = down[:, :-1]
     with pytest.raises(ValueError, match="Invalid MOSS adapter"):
-        apply_adapter(model, weights, complete=True)
+        apply_adapter(model, LoraFile(weights), complete=True)
     assert not any(hasattr(module, "_hooked_adapters") for module in model.modules())
 
 
@@ -1007,8 +1008,8 @@ def test_moss_bf16_partial_layer_lora_uses_hook_free_adapted_linear():
         "layers.0.proj.qkv.lora_A.weight": torch.randn(2, dim) * 0.15,
         "layers.0.proj.qkv.lora_B.weight": torch.randn(3 * dim, 2) * 0.15,
     }
-    assert apply_adapter(model, w1, strength=1.0) == 1
-    assert apply_adapter(model, w2, strength=0.5) == 1
+    assert apply_adapter(model, LoraFile(w1), strength=1.0) == 1
+    assert apply_adapter(model, LoraFile(w2), strength=0.5) == 1
     fused0 = model.layers[0]._qkv_fused
     assert isinstance(fused0, _AdaptedLinear)
     assert len(fused0.adapters) == 2
@@ -1034,7 +1035,7 @@ def test_moss_overlapping_q_and_qkv_projections_preserve_both_updates():
         "layers.0.proj.qkv.lora_A.weight": torch.ones(1, dim),
         "layers.0.proj.qkv.lora_B.weight": torch.full((3 * dim, 1), 4.0),
     }
-    assert apply_adapter(model, weights, strength=1.0) == 4
+    assert apply_adapter(model, LoraFile(weights), strength=1.0) == 4
     inp = torch.zeros(1, dim)
     inp[0, 0] = 1.0
     with torch.inference_mode():
@@ -1177,7 +1178,7 @@ def test_moss_apply_adapter_supports_int8_qweight_modules_and_add_adapter():
         "lora_unet_layers_0_proj_o.lora_up.weight": torch.ones(8, 2),
         "lora_unet_layers_0_proj_o.alpha": torch.tensor(2.0),
     }
-    assert apply_adapter(model, weights, strength=0.75) == 2
+    assert apply_adapter(model, LoraFile(weights), strength=0.75) == 2
     assert len(model.layers[0].q.adapters) == 1
     assert model.layers[0].q.refreshed == 1
     assert len(model.layers[0].o.adapters) == 1

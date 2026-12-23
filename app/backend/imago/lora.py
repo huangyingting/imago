@@ -1,29 +1,36 @@
-"""LoRA and LoKR loading for compute-dtype, FP8, and INT8 inference weights.
+"""LoRA and LoKR adapters: one parser for every model, plus weight merging.
 
-LoRAs use native keys
-(``diffusion_model.<module>.lora_A/lora_B.weight``), official diffusers module
-names (``transformer.<module>.lora_A/lora_B.weight``), or Kohya
-``lora_unet_<module_with_underscores>`` keys. All layouts are normalized to the
-local DiT before application. Their on-disk floating dtype is retained when
-the target device supports it. Without an ``alpha`` tensor, the update is::
+A model family supplies only a *key mapper* (the module an adapter tensor's
+stem names in its model, or ``None`` when the stem is not one of its tensors)
+and how the adapter attaches. Every adapter file is parsed here:
 
-    W += strength * (B @ A)
+* LoRA: ``<stem>.lora_A.weight`` / ``<stem>.lora_B.weight`` (PEFT and
+  diffusers) or ``<stem>.lora_down.weight`` / ``<stem>.lora_up.weight``
+  (Kohya), each a matrix, with an optional scalar ``<stem>.alpha``.
+* Full-matrix LoKR: ``<stem>.lokr_w1`` / ``<stem>.lokr_w2``, whose update is
+  ``kron(w1, w2)``.
 
-Compute-dtype weights merge the update in place. Packed FP8 and INT8 weights
-retain BF16/FP16 low-rank side adapters so a small LoRA delta is not
-requantized away.
+A LoRA's update is ``W += scale * (B @ A)``; :func:`lora_scale` gives the
+scale. A full-matrix LoKR has no rank, so it ignores ``alpha`` (LyCORIS writes
+one anyway) and its scale is the strength.
 
-Full-matrix LoKR adapters use ``kron(lokr_w1, lokr_w2)``. They are merged into
-compute-dtype weights; packed bases retain the two Kronecker factors as a
-compute-dtype side adapter.
+:func:`apply_lora` merges adapters into a model's compute-dtype weights.
+Packed FP8 and INT8 weights instead retain compute-dtype side adapters, so a
+small update is not requantized away.
 """
 
 from __future__ import annotations
 
 import logging
+import math
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TypeVar
 
 import torch
-from safetensors.torch import load_file
+from safetensors import safe_open
+from torch import Tensor
 
 logger = logging.getLogger(__name__)
 _MATMUL_DTYPES = {
@@ -32,51 +39,191 @@ _MATMUL_DTYPES = {
     torch.float32,
     torch.float64,
 }
-_DIFFUSERS_EXACT_TARGETS = {
-    "transformer.img_in": "first",
-    "transformer.final_layer.linear": "last.linear",
-    "transformer.time_embed.linear_1": "tmlp.0",
-    "transformer.time_embed.linear_2": "tmlp.2",
-    "transformer.time_mod_proj": "tproj.1",
-    "transformer.txt_in.linear_1": "txtmlp.1",
-    "transformer.txt_in.linear_2": "txtmlp.3",
-}
+#: Adapter tensor suffixes and the slot each fills: ``A`` is a LoRA's down
+#: projection, ``B`` its up projection, ``W1``/``W2`` a LoKR's factors.
 ADAPTER_SUFFIXES = (
     (".lora_A.weight", "A"), (".lora_B.weight", "B"),
     (".lora_down.weight", "A"), (".lora_up.weight", "B"),
     (".lokr_w1", "W1"), (".lokr_w2", "W2"),
     (".alpha", "alpha"),
 )
+#: Maps an adapter tensor stem (its key without the suffix) to the module it
+#: targets, or ``None`` when the stem is not one of the model's tensors.
+KeyMapper = Callable[[str], "str | None"]
+Shape = tuple[int, ...]
+_Value = TypeVar("_Value")
 
 
-def load_lora_file(path: str) -> dict[str, torch.Tensor]:
-    return load_file(path, device="cpu")
+@dataclass(frozen=True)
+class LoraFile:
+    """An adapter's tensors and its file's ``ss_network_alpha``, if any."""
+
+    tensors: Mapping[str, Tensor]
+    network_alpha: float | None = None
 
 
-def _normalize_target(base: str, key_prefix: str) -> str:
-    if base.startswith(key_prefix):
-        normalized = base[len(key_prefix):]
-        return normalized.replace(
-            "txtfusion.layerwise.blocks.",
-            "txtfusion.layerwise_blocks.",
-        ).replace(
-            "txtfusion.refiner.blocks.",
-            "txtfusion.refiner_blocks.",
+@dataclass(frozen=True)
+class AdapterPair:
+    """One target's adapter: a LoRA (``a`` down, ``b`` up) or a full-matrix
+    LoKR (``a`` = w1, ``b`` = w2), with its ``.alpha`` tensor's value."""
+
+    kind: str
+    a: Tensor
+    b: Tensor
+    alpha: float | None = None
+
+    @property
+    def rank(self) -> int | None:
+        return self.a.shape[0] if self.kind == "lora" else None
+
+
+def network_alpha(metadata: Mapping[str, str] | None) -> float | None:
+    """The ``ss_network_alpha`` a Kohya-style trainer records in the file
+    header, when it is a positive finite number."""
+    raw = (metadata or {}).get("ss_network_alpha")
+    try:
+        value = float(raw) if raw is not None else math.nan
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def load_lora_file(path: str | Path) -> LoraFile:
+    with safe_open(str(path), framework="pt", device="cpu") as handle:
+        tensors = {key: handle.get_tensor(key) for key in handle.keys()}
+        metadata = handle.metadata()
+    return LoraFile(tensors, network_alpha(metadata))
+
+
+def lora_scale(
+    pair: AdapterPair,
+    strength: float,
+    metadata_alpha: float | None = None,
+) -> float:
+    """The factor on a pair's update.
+
+    A LoRA follows Kohya: its own ``.alpha`` tensor, else the file's
+    ``ss_network_alpha`` (``metadata_alpha``), divided by the rank; with
+    neither, alpha is the rank and the scale is ``strength``. A full-matrix
+    LoKR has no rank, so its scale is ``strength``.
+    """
+    if pair.kind != "lora":
+        return strength
+    alpha = pair.alpha if pair.alpha is not None else metadata_alpha
+    return strength if alpha is None else strength * alpha / pair.rank
+
+
+def with_kohya_names(targets: Iterable[str], normalize_key: KeyMapper) -> KeyMapper:
+    """``normalize_key`` that also accepts Kohya's ``lora_unet_<module>``
+    stems, whose module path has its dots replaced by underscores."""
+    kohya = {f"lora_unet_{target.replace('.', '_')}": target for target in targets}
+    return lambda stem: kohya.get(stem) or normalize_key(stem)
+
+
+def _grouped(
+    entries: Mapping[str, _Value],
+    normalize_key: KeyMapper,
+    label: str,
+) -> dict[str, dict[str, _Value]]:
+    """Entries by target and slot. Rejects unknown and duplicate tensors,
+    empty adapters, and targets without exactly one LoRA or LoKR pair."""
+    grouped: dict[str, dict[str, _Value]] = {}
+    for key, value in entries.items():
+        match = next(
+            ((key[: -len(suffix)], slot) for suffix, slot in ADAPTER_SUFFIXES if key.endswith(suffix)),
+            None,
         )
-    exact = _DIFFUSERS_EXACT_TARGETS.get(base)
-    if exact is not None:
-        return exact
-    if not base.startswith("transformer."):
-        return base
-    normalized = base.removeprefix("transformer.")
-    normalized = normalized.replace("transformer_blocks.", "blocks.")
-    normalized = normalized.replace("text_fusion.", "txtfusion.")
-    normalized = normalized.replace(".attn.to_gate", ".attn.gate")
-    normalized = normalized.replace(".attn.to_k", ".attn.wk")
-    normalized = normalized.replace(".attn.to_out.0", ".attn.wo")
-    normalized = normalized.replace(".attn.to_q", ".attn.wq")
-    normalized = normalized.replace(".attn.to_v", ".attn.wv")
-    return normalized.replace(".ff.", ".mlp.")
+        target = normalize_key(match[0]) if match is not None else None
+        if target is None:
+            raise ValueError(f"unsupported {label} tensor: {key}")
+        slots = grouped.setdefault(target, {})
+        if match[1] in slots:
+            raise ValueError(f"duplicate {label} tensor: {key}")
+        slots[match[1]] = value
+    if not grouped:
+        raise ValueError(f"no {label} tensor pairs")
+    for target, slots in grouped.items():
+        if set(slots) - {"alpha"} not in ({"A", "B"}, {"W1", "W2"}):
+            raise ValueError(f"incomplete {label} tensor pair: {target}")
+    return grouped
+
+
+def _valid_rank(a: Shape, b: Shape) -> bool:
+    return len(a) == 2 and len(b) == 2 and a[0] > 0 and b[1] == a[0]
+
+
+def lora_pairs(
+    state: Mapping[str, Tensor],
+    normalize_key: KeyMapper,
+    *,
+    label: str = "LoRA",
+) -> dict[str, AdapterPair]:
+    """Every target's adapter pair in ``state``, keyed by the module name
+    ``normalize_key`` gives it. ``label`` names the adapter in errors."""
+    pairs: dict[str, AdapterPair] = {}
+    for target, slots in _grouped(state, normalize_key, label).items():
+        alpha = slots.get("alpha")
+        if alpha is not None:
+            if alpha.numel() != 1 or not math.isfinite(value := float(alpha.item())):
+                raise ValueError(f"{label} alpha must be a finite scalar: {target}")
+            alpha = value
+        if "A" in slots:
+            a, b = slots["A"], slots["B"]
+            if not _valid_rank(tuple(a.shape), tuple(b.shape)):
+                raise ValueError(f"invalid {label} rank: {target}")
+            pairs[target] = AdapterPair("lora", a, b, alpha)
+        else:
+            pairs[target] = AdapterPair("lokr", slots["W1"], slots["W2"], alpha)
+    return pairs
+
+
+def validate_lora_file(
+    path: str | Path,
+    normalize_key: KeyMapper,
+    targets: Mapping[str, Shape],
+    *,
+    label: str,
+    lokr: bool = True,
+) -> None:
+    """Check an adapter file's header against ``targets`` (each module's
+    weight shape) without loading it; ``lokr`` allows LoKR pairs."""
+    from .asset_checks import weight_shapes
+
+    for target, slots in _grouped(weight_shapes(path), normalize_key, f"{label} LoRA").items():
+        expected = targets.get(target)
+        if expected is None:
+            raise ValueError(f"LoRA target is not compatible with {label}: {target}")
+        if "alpha" in slots and math.prod(slots["alpha"]) != 1:
+            raise ValueError(f"{label} LoRA alpha must be scalar: {target}")
+        if "A" in slots:
+            a, b = slots["A"], slots["B"]
+            if not _valid_rank(a, b):
+                raise ValueError(f"invalid {label} LoRA rank: {target}")
+            actual = (b[0], a[1])
+        else:
+            w1, w2 = slots["W1"], slots["W2"]
+            if not lokr:
+                raise ValueError(f"{label} does not support LoKR: {target}")
+            if len(w1) != 2 or len(w2) != 2:
+                raise ValueError(f"unsupported {label} LoKR dimensions: {target}")
+            actual = (w1[0] * w2[0], w1[1] * w2[1])
+        if actual != tuple(expected):
+            raise ValueError(
+                f"LoRA target {target} has shape {actual}, "
+                f"but {label} requires {tuple(expected)}"
+            )
+
+
+def meta_weight_shapes(build: Callable[[], torch.nn.Module]) -> dict[str, Shape]:
+    """Each weight's shape, by module name, of the model ``build`` constructs
+    on the meta device: the targets an adapter may patch, without memory."""
+    with torch.device("meta"):
+        model = build()
+    return {
+        name.removesuffix(".weight"): tuple(parameter.shape)
+        for name, parameter in model.named_parameters()
+        if name.endswith(".weight")
+    }
 
 
 def _merge_dtype(
@@ -100,17 +247,19 @@ def _merge_dtype(
 
 def apply_lora(
     model: torch.nn.Module,
-    lora: dict[str, torch.Tensor],
+    adapter: LoraFile,
     strength: float,
-    key_prefix: str = "diffusion_model.",
+    normalize_key: KeyMapper,
     *,
     lora_name: str | None = None,
     runtime_gate: torch.Tensor | None = None,
     adapter_id: str | None = None,
 ) -> int:
-    """Apply a LoRA and return the number of patched weights.
+    """Apply an adapter and return the number of patched weights.
 
-    An enabled LoRA must patch at least one model weight.
+    ``normalize_key`` is the model family's key mapper; Kohya
+    ``lora_unet_<module>`` stems resolve against the model's own modules.
+    An enabled adapter must patch at least one model weight.
     """
     if strength == 0:
         return 0
@@ -121,44 +270,23 @@ def apply_lora(
         for mod_name, mod in model.named_modules()
         if mod_name and hasattr(mod, "add_adapter") and hasattr(mod, "input_dtype")
     }
-    kohya_targets: dict[str, str] = {}
-    for name in params:
-        if name.endswith(".weight"):
-            base = name.removesuffix(".weight")
-            kohya_targets[f"lora_unet_{base.replace('.', '_')}"] = base
-    for base in quantized_modules:
-        kohya_targets[f"lora_unet_{base.replace('.', '_')}"] = base
+    modules = [name.removesuffix(".weight") for name in params if name.endswith(".weight")]
+    pairs = lora_pairs(
+        adapter.tensors,
+        with_kohya_names([*modules, *quantized_modules], normalize_key),
+        label=f"LoRA {lora_name!r}" if lora_name is not None else "LoRA",
+    )
     patched = 0
     unmatched: list[str] = []
 
-    pairs: dict[str, dict[str, torch.Tensor]] = {}
-    for key, value in lora.items():
-        for suffix, slot in ADAPTER_SUFFIXES:
-            if key.endswith(suffix):
-                source = key[: -len(suffix)]
-                base = kohya_targets.get(
-                    source,
-                    _normalize_target(source, key_prefix),
-                )
-                pairs.setdefault(base, {})[slot] = value
-                break
-
-    for base, tensors in pairs.items():
+    for base, pair in pairs.items():
         name = base + ".weight"
-        is_lora = "A" in tensors and "B" in tensors
-        is_lokr = "W1" in tensors and "W2" in tensors
-        if not is_lora and not is_lokr:
-            continue
+        is_lokr = pair.kind == "lokr"
         quant_module = quantized_modules.get(base)
         if name not in params and quant_module is None:
             unmatched.append(name)
             continue
-        alpha = 1.0
-        if is_lora and "alpha" in tensors:
-            alpha = (
-                float(tensors["alpha"].item())
-                / tensors["A"].shape[0]
-            )
+        scale = lora_scale(pair, strength, adapter.network_alpha)
         from .quantization import (
             FLOAT8_DTYPES,
             KroneckerAdapter,
@@ -177,7 +305,7 @@ def apply_lora(
             device = ref.device
             dtype = quant_module.input_dtype
             if is_lokr:
-                w1, w2 = tensors["W1"], tensors["W2"]
+                w1, w2 = pair.a, pair.b
                 actual = (
                     (w1.shape[0] * w2.shape[0], w1.shape[1] * w2.shape[1])
                     if w1.ndim == w2.ndim == 2
@@ -188,20 +316,19 @@ def apply_lora(
                         f"LoKR produced shape {actual} for weight {expected}"
                     )
                 quant_module.add_adapter(
-                    KroneckerAdapter(w1, w2, strength * alpha, dtype, device)
+                    KroneckerAdapter(w1, w2, scale, dtype, device)
                 )
             else:
-                down, up = tensors["A"], tensors["B"]
-                actual = (up.shape[0], down.shape[1])
-                if actual != expected or down.shape[0] != up.shape[1]:
+                actual = (pair.b.shape[0], pair.a.shape[1])
+                if actual != expected:
                     raise ValueError(
                         f"LoRA target {base!r} produced shape {actual} for weight {expected}"
                     )
                 quant_module.add_adapter(
                     LowRankAdapter(
-                        down,
-                        up,
-                        strength * alpha,
+                        pair.a,
+                        pair.b,
+                        scale,
                         dtype,
                         device,
                         adapter_id=adapter_id,
@@ -218,8 +345,8 @@ def apply_lora(
                     f"Runtime LoRA target {base!r} is not a linear layer"
                 )
             expected = (weight.shape[0], weight.shape[1])
-            actual = (tensors["B"].shape[0], tensors["A"].shape[1])
-            if actual != expected or tensors["A"].shape[0] != tensors["B"].shape[1]:
+            actual = (pair.b.shape[0], pair.a.shape[1])
+            if actual != expected:
                 raise ValueError(
                     f"Runtime adapter target {base!r} produced shape "
                     f"{actual} for weight {tuple(weight.shape)}"
@@ -236,85 +363,36 @@ def apply_lora(
             )
             add_low_rank_adapter(
                 module,
-                tensors["A"],
-                tensors["B"],
-                strength * alpha,
+                pair.a,
+                pair.b,
+                scale,
                 dtype,
                 adapter_id=adapter_id,
                 gate=runtime_gate,
             )
-        elif weight.dtype in FLOAT8_DTYPES:
-            plan = getattr(model, "_fp8_load_plan", None)
+        elif weight.dtype in FLOAT8_DTYPES or weight.dtype == torch.int8:
+            float8 = weight.dtype in FLOAT8_DTYPES
+            plan = getattr(model, "_fp8_load_plan" if float8 else "_int8_load_plan", None)
             module = model.get_submodule(base)
-            if plan is None or plan.backend not in {"native", "marlin"}:
+            if float8 and (plan is None or plan.backend not in {"native", "marlin"}):
                 raise RuntimeError(
                     "LoRA on an FP8 base requires the native or Marlin backend"
                 )
-            if not isinstance(module, torch.nn.Linear):
-                raise RuntimeError(
-                    f"FP8 adapter target {base!r} is not a linear layer"
-                )
-            attach = add_kronecker_adapter if is_lokr else add_low_rank_adapter
-            attach(
-                module,
-                tensors["W1" if is_lokr else "A"],
-                tensors["W2" if is_lokr else "B"],
-                strength * alpha,
-                plan.dtype,
-            )
-        elif weight.dtype == torch.int8:
-            plan = getattr(model, "_int8_load_plan", None)
-            module = model.get_submodule(base)
-            if plan is None or plan.backend != "kernel":
+            if not float8 and (plan is None or plan.backend != "kernel"):
                 raise RuntimeError(
                     "LoRA on an INT8 base requires the ConvRot kernel backend"
                 )
             if not isinstance(module, torch.nn.Linear):
                 raise RuntimeError(
-                    f"INT8 adapter target {base!r} is not a linear layer"
+                    f"{'FP8' if float8 else 'INT8'} adapter target {base!r} is not a linear layer"
                 )
             attach = add_kronecker_adapter if is_lokr else add_low_rank_adapter
-            attach(
-                module,
-                tensors["W1" if is_lokr else "A"],
-                tensors["W2" if is_lokr else "B"],
-                strength * alpha,
-                plan.dtype,
-            )
+            attach(module, pair.a, pair.b, scale, plan.dtype)
         else:
-            if is_lokr:
-                merge_dtype = _merge_dtype(
-                    tensors["W1"],
-                    tensors["W2"],
-                    weight.device,
-                )
-                mat_w1 = tensors["W1"].to(
-                    device=weight.device,
-                    dtype=merge_dtype,
-                )
-                mat_w2 = tensors["W2"].to(
-                    device=weight.device,
-                    dtype=merge_dtype,
-                )
-                delta = torch.kron(mat_w1, mat_w2)
-            else:
-                merge_dtype = _merge_dtype(
-                    tensors["A"],
-                    tensors["B"],
-                    weight.device,
-                )
-                mat_a = tensors["A"].to(
-                    device=weight.device,
-                    dtype=merge_dtype,
-                )
-                mat_b = tensors["B"].to(
-                    device=weight.device,
-                    dtype=merge_dtype,
-                )
-                delta = torch.mm(
-                    mat_b.flatten(1),
-                    mat_a.flatten(1),
-                )
+            merge_dtype = _merge_dtype(pair.a, pair.b, weight.device)
+            left = pair.a.to(device=weight.device, dtype=merge_dtype)
+            right = pair.b.to(device=weight.device, dtype=merge_dtype)
+            delta = torch.kron(left, right) if is_lokr else torch.mm(right, left)
             if delta.numel() != weight.numel():
                 raise ValueError(
                     f"Adapter target {base!r} produced shape "
@@ -322,7 +400,7 @@ def apply_lora(
                 )
             delta = delta.reshape(weight.shape)
             with torch.no_grad():
-                weight.add_((strength * alpha * delta).to(weight.dtype))
+                weight.add_((scale * delta).to(weight.dtype))
         patched += 1
 
     if unmatched:

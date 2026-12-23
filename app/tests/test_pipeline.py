@@ -174,10 +174,10 @@ def test_runtime_adapter_window_tracks_one_shared_sigma_schedule(monkeypatch):
 
 
 def lora_update(value):
-    return {
+    return lora.LoraFile({
         "diffusion_model.layer.lora_A.weight": torch.ones(1, 1),
         "diffusion_model.layer.lora_B.weight": torch.tensor([[value]]),
-    }
+    })
 
 
 def test_qwen_vae_preserves_independent_image_batch():
@@ -331,7 +331,7 @@ def test_runtime_adapter_gates_retry_after_partial_dit_load(monkeypatch):
         "require_model",
         lambda _kind, name, _root, _description: name,
     )
-    monkeypatch.setattr(lora, "load_lora_file", lambda _path: {})
+    monkeypatch.setattr(lora, "load_lora_file", lambda _path: lora.LoraFile({}))
     monkeypatch.setattr(lora, "apply_lora", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         pipeline_module.loaders,
@@ -383,10 +383,10 @@ def test_dit_rejects_zero_weight_lora_without_caching(monkeypatch):
     monkeypatch.setattr(
         lora,
         "load_lora_file",
-        lambda _path: {
+        lambda _path: lora.LoraFile({
             "diffusion_model.unknown.lora_A.weight": torch.ones(1, 1),
             "diffusion_model.unknown.lora_B.weight": torch.ones(1, 1),
-        },
+        }),
     )
     pipe = Krea2Pipeline(
         Krea2Models(

@@ -428,6 +428,40 @@ def test_shared_code_does_not_import_model_family_internals(name):
     assert not [runtime for runtime in runtimes if runtime and runtime in source]
 
 
+# Shared adapter and weight code takes a family's key mapper and targets as
+# arguments, so it names no family at all, not even in comments.
+_FAMILY_NEUTRAL = ("lora.py", "asset_checks.py", "quantization.py", "int8.py", "loaders.py")
+
+
+def _family_terms() -> set[str]:
+    terms = set()
+    for descriptor in registry.registered_descriptors():
+        for value in (descriptor.backend_id, descriptor.family, descriptor.family_label):
+            words = re.findall(r"[a-z0-9]+", value.lower())
+            terms.add("".join(words))
+            terms.update(word for word in words if len(word) >= 4 and word not in {"image", "turbo"})
+    return terms
+
+
+@pytest.mark.parametrize("name", _FAMILY_NEUTRAL)
+def test_shared_adapter_and_weight_code_names_no_model_family(name):
+    compact = re.sub(r"[^a-z0-9]", "", (SRC / name).read_text().lower())
+    leaked = sorted(term for term in _family_terms() if term in compact)
+    assert not leaked, f"{name} names model families: {leaked}"
+
+
+def test_shared_adapter_parser_holds_no_module_names():
+    """Adapter key mapping is the family's: the shared parser spells no
+    module path (``transformer.img_in``, ``diffusion_model.``, ...)."""
+    tree = ast.parse((SRC / "lora.py").read_text())
+    paths = sorted(
+        node.value for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        and re.fullmatch(r"[A-Za-z_]\w*\.[\w.]*", node.value)
+    )
+    assert not paths, f"lora.py names module paths: {paths}"
+
+
 def test_z_image_bundle_and_plan_resolution():
     bundle = bundles.declared_bundle("z-image-turbo")
     assert bundle is not None

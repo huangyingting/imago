@@ -455,21 +455,26 @@ def test_samplers_registry():
 
 # --- LoRA ------------------------------------------------------------------------------
 
+def _native_key(stem):
+    return stem.removeprefix("diffusion_model.")
+
+
+def apply_lora(model, tensors, strength, normalize_key=_native_key, **kwargs):
+    return lora.apply_lora(model, lora.LoraFile(tensors), strength, normalize_key, **kwargs)
+
+
 @pytest.mark.parametrize("strength", [-0.6, 0.6])
 def test_apply_lora_merges_b_times_a(strength):
     linear = torch.nn.Linear(4, 6, bias=False)
     before = linear.weight.detach().clone()
     down = torch.randn(2, 4)   # lora_A / lora_down: (rank, in)
     up = torch.randn(6, 2)     # lora_B / lora_up:   (out, rank)
-    patched = lora.apply_lora(
-        torch.nn.Sequential(),  # placeholder replaced below
-        {}, 0.0,
-    )
+    patched = apply_lora(torch.nn.Sequential(), {}, 0.0)
     assert patched == 0        # strength 0 is a no-op
 
     model = torch.nn.Module()
     model.layer = linear
-    patched = lora.apply_lora(
+    patched = apply_lora(
         model,
         {"diffusion_model.layer.lora_down.weight": down,
          "diffusion_model.layer.lora_up.weight": up},
@@ -486,7 +491,7 @@ def test_apply_lora_honours_alpha():
     model.layer = linear
     rank = 2
     down, up = torch.randn(rank, 4), torch.randn(4, rank)
-    lora.apply_lora(model, {
+    apply_lora(model, {
         "diffusion_model.layer.lora_A.weight": down,
         "diffusion_model.layer.lora_B.weight": up,
         "diffusion_model.layer.alpha": torch.tensor(float(rank)),
@@ -524,24 +529,29 @@ def test_apply_lora_honours_alpha():
         ),
     ],
 )
-def test_diffusers_lora_targets_normalize_to_native_modules(source, target):
-    assert lora._normalize_target(source, "diffusion_model.") == target
+def test_krea2_lora_keys_map_to_native_modules(source, target):
+    from imago.backends.krea2_loading import lora_target
+
+    assert lora_target(source) == target
 
 
 def test_apply_lora_accepts_diffusers_transformer_keys():
+    from imago.backends.krea2_loading import lora_target
+
     model = torch.nn.Module()
     model.first = torch.nn.Linear(4, 6, bias=False)
     before = model.first.weight.detach().clone()
     down = torch.randn(2, 4)
     up = torch.randn(6, 2)
 
-    patched = lora.apply_lora(
+    patched = apply_lora(
         model,
         {
             "transformer.img_in.lora_A.weight": down,
             "transformer.img_in.lora_B.weight": up,
         },
         strength=1.0,
+        normalize_key=lora_target,
     )
 
     assert patched == 1
@@ -561,7 +571,7 @@ def test_apply_lora_accepts_legacy_comfy_unet_keys():
     down = torch.randn(2, 4)
     up = torch.randn(6, 2)
 
-    patched = lora.apply_lora(
+    patched = apply_lora(
         model,
         {
             (
@@ -594,7 +604,7 @@ def test_runtime_lora_uses_a_shared_gate_without_mutating_the_weight():
     up = torch.randn(2, 1)
     gate = torch.tensor(0.0)
 
-    patched = lora.apply_lora(
+    patched = apply_lora(
         model,
         {
             "diffusion_model.layer.lora_A.weight": down,
@@ -621,7 +631,7 @@ def test_runtime_lora_rejects_lokr():
     model.layer = torch.nn.Linear(4, 4, bias=False)
 
     with pytest.raises(RuntimeError, match="runtime-gated LoKR"):
-        lora.apply_lora(
+        apply_lora(
             model,
             {
                 "diffusion_model.layer.lokr_w1": torch.ones(2, 2),
@@ -642,7 +652,7 @@ def test_apply_lokr_merges_kronecker_product(strength):
     w1 = torch.randn(2, 3)
     w2 = torch.randn(2, 2)
 
-    patched = lora.apply_lora(model, {
+    patched = apply_lora(model, {
         "diffusion_model.layer.lokr_w1": w1,
         "diffusion_model.layer.lokr_w2": w2,
         "diffusion_model.layer.alpha": torch.tensor(99840.0),
@@ -661,7 +671,7 @@ def test_apply_lokr_rejects_wrong_target_shape():
     model.layer = torch.nn.Linear(4, 4, bias=False)
 
     with pytest.raises(ValueError, match="produced shape"):
-        lora.apply_lora(model, {
+        apply_lora(model, {
             "diffusion_model.layer.lokr_w1": torch.ones(2, 2),
             "diffusion_model.layer.lokr_w2": torch.ones(3, 3),
         }, strength=1.0)
@@ -689,7 +699,7 @@ def test_apply_lokr_retains_packed_base_and_factorized_update(backend, strength)
     before = model.layer.weight.detach().clone()
     w1, w2 = torch.randn(4, 2), torch.randn(2, 3)
 
-    patched = lora.apply_lora(model, {
+    patched = apply_lora(model, {
         "diffusion_model.layer.lokr_w1": w1,
         "diffusion_model.layer.lokr_w2": w2,
         "diffusion_model.layer.alpha": torch.tensor(99840.0),
@@ -725,7 +735,7 @@ def test_packed_lokr_rejects_invalid_factors_without_attaching(w1, w2):
     model._fp8_load_plan = FP8LoadPlan("native", torch.bfloat16, {}, False)
 
     with pytest.raises(ValueError, match="produced shape"):
-        lora.apply_lora(model, {
+        apply_lora(model, {
             "diffusion_model.layer.lokr_w1": w1,
             "diffusion_model.layer.lokr_w2": w2,
         }, strength=1.0)
@@ -744,7 +754,7 @@ def test_packed_lokr_merges_when_fp8_linear_falls_back_to_compute(backend):
     )
     model._fp8_load_plan = FP8LoadPlan(backend, torch.bfloat16, {}, False)
     w1, w2 = torch.randn(4, 2), torch.randn(2, 3)
-    lora.apply_lora(model, {
+    apply_lora(model, {
         "diffusion_model.layer.lokr_w1": w1,
         "diffusion_model.layer.lokr_w2": w2,
     }, strength=0.5)
@@ -791,7 +801,7 @@ def test_apply_lora_rejects_unknown_keys():
     model = torch.nn.Module()
     model.layer = torch.nn.Linear(4, 4, bias=False)
     with pytest.raises(ValueError, match="patched zero model weights"):
-        lora.apply_lora(model, {
+        apply_lora(model, {
             "diffusion_model.nope.lora_A.weight": torch.randn(2, 4),
             "diffusion_model.nope.lora_B.weight": torch.randn(4, 2),
         }, strength=1.0)
@@ -817,7 +827,7 @@ def test_apply_lora_keeps_fp8_base_and_registers_packed_adapter(backend):
     down = torch.randn(4, 128)
     up = torch.randn(128, 4)
 
-    patched = lora.apply_lora(
+    patched = apply_lora(
         model,
         {
             "diffusion_model.layer.lora_A.weight": down,
@@ -849,7 +859,7 @@ def test_apply_lora_reuses_quantized_adapter_for_int8_base():
         {"layer.weight": ConvRotSpec(torch.ones(4), 4)},
     )
 
-    patched = lora.apply_lora(
+    patched = apply_lora(
         model,
         {
             "diffusion_model.layer.lora_A.weight": torch.ones(1, 4),

@@ -11,6 +11,7 @@ from imago import restoration, workflow
 from imago.backends import registry
 from imago.backends.configuration import RuntimeEnvironment
 from imago.backends.moss_image import MossBackend, MossRuntime, apply_adapter, model_config
+from imago.lora import LoraFile
 from imago.bundles import declared_bundle
 from imago.metadata import PNG_KEY, build_generation_manifest
 from imago.planning import resolve_execution_plan
@@ -104,10 +105,10 @@ def test_native_adapter_validates_before_mutation_and_preserves_fp32_updates():
     }
     invalid = {**weights, "unknown.weight": torch.ones(1)}
     with pytest.raises(ValueError, match="matching native projection"):
-        apply_adapter(model, invalid, complete=True)
+        apply_adapter(model, LoraFile(invalid), complete=True)
     assert not hasattr(model.layers[0]["q"], "adapters")
     original = projection.weight.detach().clone()
-    assert apply_adapter(model, weights, complete=True) == 1
+    assert apply_adapter(model, LoraFile(weights), complete=True) == 1
     adapted = model.layers[0]["q"]
     output = adapted(torch.tensor([[1.0, -1.0]], dtype=torch.bfloat16))
     torch.testing.assert_close(output, torch.full_like(output, 0.0001))
@@ -280,7 +281,7 @@ def test_moss_backend_native_redraw_whole_frame_and_tiled():
     assert set(skipped) == {()}
 
 
-def test_moss_apply_adapter_supports_peft_proj_fused_qkv_and_default_alpha():
+def test_moss_apply_adapter_supports_peft_proj_fused_qkv_and_network_alpha():
     from imago.backends.moss_image import apply_adapter
     from imago.models.moss_image import MOSSImageTransformer
 
@@ -307,8 +308,8 @@ def test_moss_apply_adapter_supports_peft_proj_fused_qkv_and_default_alpha():
         "diffusion_model.layers.0.proj.ffn_down.lora_A.weight": torch.randn(rank, ffn_dim) * 0.1,
         "diffusion_model.layers.0.proj.ffn_down.lora_B.weight": torch.randn(dim, rank) * 0.1,
     }
-    assert apply_adapter(unfused, lora, strength=0.8, default_alpha=2.0) == 6
-    assert apply_adapter(fused, lora, strength=0.8, default_alpha=2.0) == 4
+    assert apply_adapter(unfused, LoraFile(lora, 2.0), strength=0.8) == 6
+    assert apply_adapter(fused, LoraFile(lora, 2.0), strength=0.8) == 4
 
     x = torch.randn(1, 8, 2, 2)
     t = torch.tensor([500.0])
