@@ -89,10 +89,17 @@ baselines.
   decoder compiles too: `127 → 76 ms` at `1024²` and `520 → 373 ms` at `2048²`
   (`57 dB` vs eager, `63–64 dB` end to end), with peak memory `54.3 → 48.6 GiB`
   at `2048²`. Channels-last is slower for that VAE (see section 6).
+  A compiled decoder is not bit-reproducible across processes: one latent
+  decodes the same way every time inside a process, but one fresh process in
+  two to six picks another of a few results (mean `0.05/255`, max `5/255` on a
+  `1152²` redraw), with dynamic or static shapes, cuDNN on or off, TF32 on or
+  off, Inductor `deterministic`, no autotuning or a fresh compile cache. Eager
+  decoding repeats exactly but takes `0.257 s` instead of `0.128 s` at
+  `1152²`, so the decoders stay compiled.
 - **Avoid Python forward hooks inside compiled blocks:** TorchDynamo can
   silently drop `nn.Module.register_forward_hook` when adjacent blocks differ
   in hook presence (e.g., partial-layer MOSS LoRAs that skip block 22). Wrap
-  adapted `nn.Linear` layers in an explicit hook-free module (`_AdaptedLinear`)
+  adapted `nn.Linear` layers in an explicit hook-free module (`quantization.AdaptedLinear`)
   or execute `self.adapters` inside `ConvRotInt8Linear` / `NativeFP8Linear`.
 
 ---
@@ -293,7 +300,7 @@ baselines.
 | **FlashAttention-3 for Krea 2 / SeedVR2** | Not installed: attention is `22%` of GPU time and already runs cuDNN's Hopper WGMMA flash kernel | FA3-class kernels are already in use on H100 (best case `~0.4–0.8 s`), and FA3 does not run on A100. |
 | **Parking through PyTorch's pinned allocator (`pin_memory=True` per tensor)** | First park of a 32 GiB Krea 2 runtime `21.7 s` (vs. `3 s` to reload it) | `cudaHostAlloc` pins at ~0.5 s/GiB and rounds blocks up to powers of two. One registered arena per component pins about 5× faster, and its bytes are exactly accounted. |
 | **Pageable (unpinned) host parking** | 8 GiB in `0.43 s` / out `0.39 s`, vs. `0.15 s` pinned | Copies from pageable memory are about 3× slower, which loses most of the gain over a reload for 30 GiB models. |
-| **MOSS `register_forward_hook` LoRAs under `torch.compile`** | Partial-layer LoRA delta dropped from `4.51%` to `0.53%` | TorchDynamo drops Python forward hooks when layers differ in hook presence (e.g., LoRAs skipping layer 22). Always use `_AdaptedLinear` / native `self.adapters`. |
+| **MOSS `register_forward_hook` LoRAs under `torch.compile`** | Partial-layer LoRA delta dropped from `4.51%` to `0.53%` | TorchDynamo drops Python forward hooks when layers differ in hook presence (e.g., LoRAs skipping layer 22). Always use `quantization.AdaptedLinear` / native `self.adapters`. |
 
 ---
 
