@@ -591,7 +591,7 @@ class Ideogram46Backend(ComponentBackend):
                         int(raw_refs[0].shape[1]),
                         resolution,
                     )
-                if len(raw_refs) == 1:
+                if inputs.snapback and len(raw_refs) == 1:
                     if prepared_refs[0].shape[1:3] == (height, width):
                         snapback_source = prepared_refs[0]
                     elif use_source_size:

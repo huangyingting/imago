@@ -1,4 +1,4 @@
-export type ViewId = "studio" | "gallery" | "compare";
+export type ViewId = "studio" | "workflows" | "gallery" | "compare";
 
 export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
@@ -207,6 +207,7 @@ export interface JobSubmitParams {
   decode_vae?: string;
   vae_degrid?: boolean;
   magic_prompt?: boolean;
+  snapback?: boolean;
   negative_prompt?: string;
   negative_guidance_strength?: number;
   negative_guidance_steps?: number;
@@ -258,6 +259,7 @@ export interface ReferenceMode {
   variant_text?: Record<string, { label: string; description: string }>;
   source_canvas: boolean;
   default_prompt: string;
+  prompt_reference_template?: string;
   alpha_output: boolean;
   keeps_loras: boolean;
   /** Configuration selecting the mode fixes (workflow, steps, CFG, ...). */
@@ -307,6 +309,7 @@ export interface EffectiveJob {
     decode_vae?: string;
     vae_degrid?: boolean;
     magic_prompt?: boolean;
+    snapback?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -665,6 +668,7 @@ export interface GenerationDefaults {
     decode_vae?: string;
     vae_degrid?: boolean;
     magic_prompt?: boolean;
+    snapback?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -685,7 +689,7 @@ export interface GenerationDefaults {
   };
   /** Every backend toggle's configured value, which a model taking a toggle
    * the default model does not starts from. */
-  toggles: { vae_degrid: boolean; magic_prompt: boolean };
+  toggles: { vae_degrid: boolean; magic_prompt: boolean; snapback?: boolean };
   enhancement: EnhancementSettings;
   output: {
     subdir: string;
@@ -707,6 +711,7 @@ export interface RecipeSettings {
     decode_vae?: string;
     vae_degrid?: boolean;
     magic_prompt?: boolean;
+    snapback?: boolean;
     negative_prompt: string;
     negative_guidance_strength: number;
     negative_guidance_steps: number;
@@ -1327,3 +1332,266 @@ export type ComparisonSubmission = ComparisonSubmissionBase & (
         }
     )
 );
+
+/* ----------------------------------------------------- workflow templates */
+
+export type WorkflowTemplateCategory =
+  | "portrait-set"
+  | "restoration"
+  | "cutout"
+  | "batch-edit"
+  | "custom";
+
+export type WorkflowExecutionMode = "fanout" | "per_image" | "prompt_file";
+export type WorkflowSeedStrategy = "incremental" | "random" | "fixed";
+
+export interface WorkflowTemplateSlot {
+  key: string;
+  label: string;
+  role: string;
+  required: boolean;
+  multiple: boolean;
+  max_items: number;
+  overflow_role?: string;
+  mask: boolean;
+  fallback_text: string;
+  description: string;
+}
+
+export interface WorkflowTemplateShot {
+  id: string;
+  label: string;
+  prompt: string;
+  width?: number;
+  height?: number;
+  use_source_size?: boolean;
+  enabled: boolean;
+}
+
+export interface WorkflowTemplateDefaults {
+  model?: string;
+  use_source_size?: boolean;
+  width?: number;
+  height?: number;
+  steps?: number;
+  reference_resolution?: number;
+  seed_strategy?: WorkflowSeedStrategy;
+  output_format?: OutputFormat;
+  toggles?: Record<string, boolean>;
+  restoration_mode?: RestorationMode;
+  restoration_strength?: number;
+  tonal_balance?: boolean;
+  seedvr2?: boolean;
+}
+
+export interface WorkflowTemplate {
+  id: string;
+  name: string;
+  description: string;
+  category: WorkflowTemplateCategory;
+  execution_mode: WorkflowExecutionMode;
+  required_reference_mode: string | null;
+  slots: WorkflowTemplateSlot[];
+  shots: WorkflowTemplateShot[];
+  default_prompt: string;
+  defaults: WorkflowTemplateDefaults;
+  builtin: boolean;
+  created_at: string;
+  updated_at: string;
+  eligible_models: string[];
+  recommended_model: string | null;
+}
+
+export interface WorkflowTemplateDraft {
+  id?: string;
+  name: string;
+  description?: string;
+  category: WorkflowTemplateCategory;
+  execution_mode: WorkflowExecutionMode;
+  required_reference_mode: string | null;
+  slots: Array<{
+    key: string;
+    label: string;
+    role: string;
+    required?: boolean;
+    multiple?: boolean;
+    max_items?: number;
+    overflow_role?: string;
+    mask?: boolean;
+    fallback_text?: string;
+    description?: string;
+  }>;
+  shots?: Array<{
+    id?: string;
+    label: string;
+    prompt: string;
+    width?: number;
+    height?: number;
+    use_source_size?: boolean;
+    enabled?: boolean;
+  }>;
+  default_prompt?: string;
+  defaults?: WorkflowTemplateDefaults;
+}
+
+export interface WorkflowTemplatesResponse {
+  version: number;
+  templates: WorkflowTemplate[];
+  installed_models: string[];
+  model_backends: Record<string, ModelBackend>;
+  sizes: SizePresetOption[];
+  enhancement_presets: ComposerOptions["enhancement"]["presets"];
+}
+
+export interface WorkflowTemplateResponse {
+  template: WorkflowTemplate;
+}
+
+export interface WorkflowRunSettings {
+  use_source_size?: boolean;
+  width?: number;
+  height?: number;
+  steps?: number;
+  reference_resolution?: number;
+  seed?: number | bigint;
+  seed_strategy?: WorkflowSeedStrategy;
+  output_format?: OutputFormat;
+  toggles?: Record<string, boolean>;
+  restoration_mode?: RestorationMode;
+  restoration_strength?: number;
+  tonal_balance?: boolean;
+  seedvr2?: boolean;
+}
+
+export interface WorkflowRunSubmission {
+  template_id: string;
+  name?: string;
+  model?: string;
+  slots: Record<string, string[]>;
+  shots?: Array<{
+    id?: string;
+    label: string;
+    prompt: string;
+    width?: number;
+    height?: number;
+    use_source_size?: boolean;
+    enabled?: boolean;
+  }>;
+  prompt?: string;
+  prompt_text?: string;
+  prompts?: string[];
+  settings?: WorkflowRunSettings;
+}
+
+export interface WorkflowRunPreviewItem {
+  index: number;
+  shot_id: string;
+  label: string;
+  prompt: string;
+  seed: number | string;
+  source_reference_id?: string;
+  references: Record<string, string[]>;
+}
+
+export interface WorkflowRunPreview {
+  name: string;
+  template_id: string;
+  template_name: string;
+  execution_mode: WorkflowExecutionMode;
+  model: string;
+  settings: WorkflowRunSettings;
+  item_count: number;
+  reference_count: number;
+  items: WorkflowRunPreviewItem[];
+}
+
+export interface WorkflowRunPreviewResponse {
+  preview: WorkflowRunPreview;
+}
+
+export type WorkflowRunItemState =
+  | "queued"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+  | "missing";
+
+export interface WorkflowRunItemOutput {
+  path: string;
+  image?: ImageRecord;
+}
+
+export interface WorkflowRunItem {
+  index: number;
+  shot_id: string;
+  label: string;
+  prompt: string;
+  template_prompt: string;
+  seed: number | string;
+  source_reference_id?: string;
+  references: Record<string, string[]>;
+  job_id: string | null;
+  attempts: number;
+  state: WorkflowRunItemState;
+  error: string | null;
+  created_at: string | null;
+  finished_at: string | null;
+  outputs: WorkflowRunItemOutput[];
+}
+
+export type WorkflowRunStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "completed_with_errors"
+  | "failed"
+  | "cancelled";
+
+export interface WorkflowRunCounts {
+  total: number;
+  queued: number;
+  running: number;
+  succeeded: number;
+  failed: number;
+  cancelled: number;
+  missing: number;
+}
+
+export interface WorkflowRun {
+  id: string;
+  name: string;
+  template_id: string;
+  template_name: string;
+  category: WorkflowTemplateCategory;
+  execution_mode: WorkflowExecutionMode;
+  required_reference_mode: string | null;
+  model: string;
+  output_subdir: string;
+  created_at: string;
+  slots: Record<string, string[]>;
+  reference_ids: string[];
+  settings: WorkflowRunSettings;
+  status: WorkflowRunStatus;
+  counts: WorkflowRunCounts;
+  items?: WorkflowRunItem[];
+}
+
+export interface WorkflowRunsResponse {
+  runs: WorkflowRun[];
+}
+
+export interface WorkflowRunResponse {
+  run: WorkflowRun;
+}
+
+export interface WorkflowRunCancelResponse {
+  run: WorkflowRun;
+  cancelled_job_ids: string[];
+}
+
+export interface WorkflowRunRetryRequest {
+  prompt?: string;
+  seed?: number | bigint;
+}
+

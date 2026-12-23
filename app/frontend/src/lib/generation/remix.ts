@@ -212,6 +212,9 @@ export function generationRemixFromMetadata(
   if (typeof base?.magic_prompt === "boolean") {
     values.magicPrompt = base.magic_prompt;
   }
+  if (typeof base?.snapback === "boolean") {
+    values.snapback = base.snapback;
+  }
   const loras = compatibleLoras(models?.loras);
   if (loras !== null) {
     values.loras = loras;
@@ -675,6 +678,10 @@ export function generationRemixFromJob(job: Job): GenerationRemix | null {
   const magicPrompt = requested?.magic_prompt ?? effective?.magic_prompt;
   if (typeof magicPrompt === "boolean") {
     values.magicPrompt = magicPrompt;
+  }
+  const snapback = requested?.snapback ?? effective?.snapback;
+  if (typeof snapback === "boolean") {
+    values.snapback = snapback;
   }
   const loras = compatibleLoras(requested?.loras ?? effective?.loras);
   if (loras !== null) {

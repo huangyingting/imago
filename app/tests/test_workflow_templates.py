@@ -1,0 +1,565 @@
+"""Unit and HTTP API tests for guided workflow templates and batch runs."""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from PIL import Image
+import pytest
+
+from model_fixtures import write_krea2_checkpoint, write_weight_shapes
+
+from imago.backends.krea2_contract import bundled_asset
+from imago.http_api import HttpApiServer, ImageCatalog, RuntimeStatus
+from imago.jobs import SubmittedJobQueue
+from imago.workflow import WorkflowConfig
+from imago.workflow_templates import (
+    BUILTIN_TEMPLATES,
+    InvalidWorkflowRunRequest,
+    InvalidWorkflowTemplateRequest,
+    ProtectedWorkflowTemplateError,
+    WorkflowTemplateNotFoundError,
+    WorkflowTemplateStore,
+    compile_workflow_run,
+    parse_prompt_file_lines,
+)
+
+QWEN_MODEL = "qwen_image/qwen-image-2.1__bf16.safetensors"
+IDEOGRAM_MODEL = "ideogram46/ideogram_4.6_bf16.safetensors"
+KREA_MODEL = "krea2/base.safetensors"
+Z_MODEL = "z_image/z-image-turbo__bf16.safetensors"
+
+REF_1 = "a" * 32
+REF_2 = "b" * 32
+REF_3 = "c" * 32
+
+
+def _png_bytes(size: tuple[int, int] = (256, 256), color=(180, 120, 90)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _write_multi_family_models(tmp_path: Path, *, include_krea_identity: bool = False) -> Path:
+    root = tmp_path / "models"
+    write_krea2_checkpoint(root / "diffusion_models" / KREA_MODEL)
+    stub_files = [
+        f"diffusion_models/{QWEN_MODEL}",
+        f"diffusion_models/{IDEOGRAM_MODEL}",
+        f"diffusion_models/{Z_MODEL}",
+        "text_encoders/qwen3-vl-8b__bf16.safetensors",
+        "text_encoders/qwen3-4b__bf16.safetensors",
+        "text_encoders/qwen3-4b.tokenizer.json",
+        "vae/qwen-image-64ch-rgba__f32.safetensors",
+        "vae/flux2-vae__f32.safetensors",
+        "vae/qwen-image-16ch__bf16.safetensors",
+        "vae/flux1-ae__f32.safetensors",
+    ]
+    if include_krea_identity:
+        stub_files.append(f"loras/{bundled_asset('identity')}")
+        write_weight_shapes(
+            root / "text_encoders" / WorkflowConfig().text_encoder_model_name,
+            {"model.visual.patch_embed.weight": (4, 4)},
+        )
+    for rel in stub_files:
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"stub")
+    return root
+
+
+def _base_config(tmp_path: Path, *, include_krea_identity: bool = False) -> WorkflowConfig:
+    root = _write_multi_family_models(tmp_path, include_krea_identity=include_krea_identity)
+    return WorkflowConfig(
+        model_root=str(root),
+        dit_model_name=QWEN_MODEL,
+        output_dir=str(tmp_path / "source-output"),
+        job_output_dir=str(tmp_path / "job-output"),
+        width=1024,
+        height=1024,
+        steps=25,
+        cfg=1.0,
+        sampler_name="euler",
+        scheduler="simple",
+        loras=[],
+        decode_vae_name=None,
+    )
+
+
+def _http_json(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: object | None = None,
+    raw_bytes: bytes | None = None,
+    content_type: str = "application/json",
+) -> tuple[int, dict | None]:
+    headers: dict[str, str] = {}
+    data: bytes | None = None
+    if raw_bytes is not None:
+        data = raw_bytes
+        headers["Content-Type"] = content_type
+    elif payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = Request(url, data=data, headers=headers, method=method)
+    try:
+        with urlopen(req, timeout=10) as resp:
+            body = resp.read()
+            return resp.status, json.loads(body.decode("utf-8")) if body else None
+    except HTTPError as exc:
+        body = exc.read()
+        return exc.code, json.loads(body.decode("utf-8")) if body else None
+
+
+def test_parse_prompt_file_lines_skips_comments_and_blanks():
+    lines = parse_prompt_file_lines(
+        "\n# Wedding shot list\n\n  Shot one in {{ref1}}  \r\n# another comment\nShot two\n"
+    )
+    assert lines == ["Shot one in {{ref1}}", "Shot two"]
+
+
+def test_template_store_lists_builtins_and_manages_custom_crud(tmp_path: Path):
+    store = WorkflowTemplateStore(tmp_path)
+    all_templates = store.list_all()
+    builtin_ids = {t.template_id for t in BUILTIN_TEMPLATES}
+    assert builtin_ids <= {t.template_id for t in all_templates}
+
+    # Built-ins are protected from edit and delete
+    with pytest.raises(ProtectedWorkflowTemplateError):
+        store.update("wedding-portrait-set", {"name": "Hacked"})
+    with pytest.raises(ProtectedWorkflowTemplateError):
+        store.delete("wedding-portrait-set")
+
+    # Create a custom template
+    created = store.create(
+        {
+            "name": "My Studio Bridal Pack",
+            "description": "Custom 2-shot bridal set.",
+            "category": "portrait-set",
+            "execution_mode": "fanout",
+            "required_reference_mode": "instruction",
+            "slots": [
+                {
+                    "key": "bride",
+                    "label": "Bride face",
+                    "role": "source",
+                    "required": True,
+                }
+            ],
+            "shots": [
+                {
+                    "id": "shot-1",
+                    "label": "Garden",
+                    "prompt": "Portrait of {{bride}} in a sunlit garden.",
+                },
+                {
+                    "id": "shot-2",
+                    "label": "Studio",
+                    "prompt": "Editorial studio portrait of {{bride}}.",
+                },
+            ],
+            "defaults": {"width": 1024, "height": 1536, "use_source_size": False},
+        }
+    )
+    assert created.builtin is False
+    assert store.get(created.template_id).name == "My Studio Bridal Pack"
+
+    # Update custom template
+    updated = store.update(
+        created.template_id,
+        {
+            "name": "Updated Bridal Pack",
+            "category": "portrait-set",
+            "execution_mode": "fanout",
+            "required_reference_mode": "instruction",
+            "slots": [{"key": "bride", "label": "Bride face", "role": "source", "required": True}],
+            "shots": [{"id": "s1", "label": "Only Shot", "prompt": "Close-up of {{bride}}."}],
+        },
+    )
+    assert updated.name == "Updated Bridal Pack"
+    assert len(updated.shots) == 1
+
+    # Reload from disk persists custom template
+    reloaded = WorkflowTemplateStore(tmp_path)
+    assert reloaded.get(created.template_id).name == "Updated Bridal Pack"
+
+    # Delete custom template
+    reloaded.delete(created.template_id)
+    with pytest.raises(WorkflowTemplateNotFoundError):
+        reloaded.get(created.template_id)
+
+    # Validation rejects bad execution mode
+    with pytest.raises(InvalidWorkflowTemplateRequest):
+        reloaded.create({"name": "Bad", "execution_mode": "invalid", "slots": []})
+
+
+def test_compile_adapts_reference_tokens_and_toggles_per_backend(tmp_path: Path):
+    cfg = _base_config(tmp_path)
+    store = WorkflowTemplateStore(tmp_path)
+
+    # 1. Qwen Image uses <image1>, <image2> and strips Ideogram-only snapback/magic_prompt toggles
+    plan_qwen, reqs_qwen = compile_workflow_run(
+        {
+            "template_id": "wedding-portrait-set",
+            "model": QWEN_MODEL,
+            "slots": {"subject": [REF_1], "outfit": [REF_2]},
+            "settings": {"seed": 1000, "seed_strategy": "incremental"},
+        },
+        store,
+        cfg,
+    )
+    assert plan_qwen["model"] == QWEN_MODEL
+    assert len(reqs_qwen) == 8
+    first_qwen = reqs_qwen[0]
+    assert "<image1>" in first_qwen["prompt"]
+    assert "<image2>" in first_qwen["prompt"]
+    assert first_qwen["references"]["mode"] == "instruction"
+    assert first_qwen["references"]["images"] == {
+        "source": [REF_1],
+        "reference": [REF_2],
+    }
+    assert first_qwen["params"]["seed"] == 1000
+    assert reqs_qwen[1]["params"]["seed"] == 1001
+    # Unsupported backend toggles are cleanly omitted for Qwen Image
+    assert "snapback" not in first_qwen["params"]
+    assert "magic_prompt" not in first_qwen["params"]
+
+    # 2. Ideogram 4.6 uses `image 1`, omits optional {{#outfit}} block when unbound,
+    #    preserves snapback=False from template defaults, and passes explicit magic_prompt toggle!
+    plan_ideo, reqs_ideo = compile_workflow_run(
+        {
+            "template_id": "wedding-portrait-set",
+            "model": IDEOGRAM_MODEL,
+            "slots": {"subject": [REF_1]},
+            "settings": {"seed": 2000, "toggles": {"magic_prompt": True}},
+        },
+        store,
+        cfg,
+    )
+    first_ideo = reqs_ideo[0]
+    assert "image 1" in first_ideo["prompt"]
+    assert "wearing the wedding gown" not in first_ideo["prompt"]
+    assert "{{#outfit}}" not in first_ideo["prompt"]
+    assert first_ideo["params"]["snapback"] is False
+    assert first_ideo["params"]["magic_prompt"] is True
+
+    # 3. Subtle photo cleanup defaults snapback=True on Ideogram 4.6
+    _, reqs_cleanup = compile_workflow_run(
+        {
+            "template_id": "subtle-photo-cleanup",
+            "model": IDEOGRAM_MODEL,
+            "slots": {"photo": [REF_1, REF_2]},
+        },
+        store,
+        cfg,
+    )
+    assert len(reqs_cleanup) == 2
+    assert reqs_cleanup[0]["params"]["snapback"] is True
+    assert reqs_cleanup[0]["references"]["images"] == {"source": [REF_1]}
+    assert reqs_cleanup[1]["references"]["images"] == {"source": [REF_2]}
+    assert reqs_cleanup[0]["references"]["use_source_size"] is True
+
+    # 4. Batch remove background enforces PNG output and Qwen model
+    _, reqs_bg = compile_workflow_run(
+        {
+            "template_id": "batch-remove-background",
+            "slots": {"photo": [REF_1, REF_2]},
+        },
+        store,
+        cfg,
+    )
+    assert len(reqs_bg) == 2
+    assert reqs_bg[0]["references"]["mode"] == "remove_background"
+    assert reqs_bg[0]["output"]["format"] == "png"
+
+    # 5. Prompt-file + multi-ref batch expands {{ref1}}, {{ref2}} and skips # comments
+    plan_pf, reqs_pf = compile_workflow_run(
+        {
+            "template_id": "prompt-file-reference-batch",
+            "model": QWEN_MODEL,
+            "slots": {"references": [REF_1, REF_2, REF_3]},
+            "prompt_text": "# shot list\nCombine {{ref1}} with {{ref2}}.\n\nStyle {{source}} like {{ref3}}.",
+        },
+        store,
+        cfg,
+    )
+    assert len(reqs_pf) == 2
+    assert reqs_pf[0]["prompt"] == "Combine <image1> with <image2>."
+    assert reqs_pf[1]["prompt"] == "Style <image1> like <image3>."
+    assert reqs_pf[0]["references"]["images"] == {
+        "source": [REF_1],
+        "reference": [REF_2, REF_3],
+    }
+    assert plan_pf["reference_ids"] == [REF_1, REF_2, REF_3]
+
+    # 6. T2I-only model is rejected for instruction templates
+    with pytest.raises(InvalidWorkflowRunRequest, match="does not support"):
+        compile_workflow_run(
+            {
+                "template_id": "wedding-portrait-set",
+                "model": Z_MODEL,
+                "slots": {"subject": [REF_1]},
+            },
+            store,
+            cfg,
+        )
+
+
+def test_http_api_workflow_templates_and_runs_lifecycle(tmp_path: Path):
+    cfg = _base_config(tmp_path, include_krea_identity=True)
+    source_out = Path(cfg.output_dir)
+    job_out = Path(cfg.job_output_dir)
+    state_dir = tmp_path / "state"
+    source_out.mkdir(parents=True)
+    job_out.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+
+    catalog = ImageCatalog(source_out, state_dir, job_out)
+    status = RuntimeStatus("serve")
+    queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        status,
+        submitted_jobs=queue,
+        job_config=cfg,
+        backfill_thumbnails=False,
+    ) as api:
+        host, port = api.address
+        base = f"http://{host}:{port}"
+
+        # 1. GET /v1/workflow-templates returns built-ins with descriptor-resolved eligible models
+        code, body = _http_json(f"{base}/v1/workflow-templates")
+        assert code == 200
+        assert body is not None
+        by_id = {t["id"]: t for t in body["templates"]}
+        assert set(by_id["wedding-portrait-set"]["eligible_models"]) == {QWEN_MODEL, IDEOGRAM_MODEL}
+        assert by_id["batch-remove-background"]["eligible_models"] == [QWEN_MODEL]
+        assert by_id["identity-restaging-set"]["eligible_models"] == [KREA_MODEL]
+        assert Z_MODEL not in by_id["wedding-portrait-set"]["eligible_models"]
+
+        # 2. Custom template CRUD via HTTP
+        code, created_body = _http_json(
+            f"{base}/v1/workflow-templates",
+            method="POST",
+            payload={
+                "name": "API Custom Set",
+                "category": "portrait-set",
+                "execution_mode": "fanout",
+                "required_reference_mode": "instruction",
+                "slots": [{"key": "face", "label": "Face", "role": "source", "required": True}],
+                "shots": [
+                    {"id": "a", "label": "Shot A", "prompt": "Portrait of {{face}} outdoors."},
+                    {"id": "b", "label": "Shot B", "prompt": "Portrait of {{face}} indoors."},
+                ],
+            },
+        )
+        assert code == 201
+        custom_id = created_body["template"]["id"]
+
+        # Built-in edit returns 409
+        code, _ = _http_json(
+            f"{base}/v1/workflow-templates/wedding-portrait-set",
+            method="PUT",
+            payload={"name": "Nope", "execution_mode": "fanout", "slots": []},
+        )
+        assert code == 409
+
+        # Upload a source photo via /v1/edit-references?kind=source
+        code, upload_body = _http_json(
+            f"{base}/v1/edit-references?kind=source",
+            method="POST",
+            raw_bytes=_png_bytes(),
+            content_type="image/png",
+        )
+        assert code == 201
+        ref_id = upload_body["reference"]["id"]
+
+        # 3. Preview run
+        code, preview_body = _http_json(
+            f"{base}/v1/workflow-runs/preview",
+            method="POST",
+            payload={
+                "template_id": custom_id,
+                "model": IDEOGRAM_MODEL,
+                "slots": {"face": [ref_id]},
+                "settings": {"seed": 42, "seed_strategy": "incremental"},
+            },
+        )
+        assert code == 200
+        preview = preview_body["preview"]
+        assert preview["item_count"] == 2
+        assert preview["items"][0]["prompt"] == "Portrait of image 1 outdoors."
+        assert preview["items"][1]["seed"] == 43
+
+        # 4. Submit workflow run
+        code, run_body = _http_json(
+            f"{base}/v1/workflow-runs",
+            method="POST",
+            payload={
+                "name": "Alice Wedding Shoot",
+                "template_id": custom_id,
+                "model": IDEOGRAM_MODEL,
+                "slots": {"face": [ref_id]},
+                "settings": {"seed": 42, "seed_strategy": "incremental"},
+            },
+        )
+        assert code == 202
+        run = run_body["run"]
+        run_id = run["id"]
+        assert run["status"] == "queued"
+        assert run["counts"]["queued"] == 2
+        assert run["output_subdir"] == f"workflows/{run_id}"
+        assert len(run["items"]) == 2
+        assert ref_id in api.workflow_runs.protected_reference_ids()
+
+        # 5. Simulate first job completing with an actual PNG output in job_out/workflows/<run_id>
+        first_job_id = run["items"][0]["job_id"]
+        claimed = queue.claim_next()
+        assert claimed is not None and claimed.job_id == first_job_id
+        out_dir = job_out / "workflows" / run_id
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_file = out_dir / "shot_01.png"
+        out_file.write_bytes(_png_bytes((512, 512), (40, 140, 220)))
+        queue.complete(first_job_id, [str(out_file)])
+
+        # GET /v1/workflow-runs/{id} hydrates the completed output with a catalog image record
+        code, detail_body = _http_json(f"{base}/v1/workflow-runs/{run_id}")
+        assert code == 200
+        detail = detail_body["run"]
+        assert detail["counts"]["succeeded"] == 1
+        assert detail["counts"]["queued"] == 1
+        assert detail["items"][0]["state"] == "succeeded"
+        assert detail["items"][0]["outputs"][0]["image"]["id"]
+        assert detail["items"][1]["state"] == "queued"
+
+        # 6. Cancel remaining queued jobs (item 1) -> item 0 remains succeeded, item 1 becomes cancelled
+        code, cancel_body = _http_json(
+            f"{base}/v1/workflow-runs/{run_id}/cancel",
+            method="POST",
+            payload={},
+        )
+        assert code == 200
+        assert len(cancel_body["cancelled_job_ids"]) == 1
+        assert cancel_body["run"]["items"][0]["state"] == "succeeded"
+        assert cancel_body["run"]["items"][1]["state"] == "cancelled"
+        assert cancel_body["run"]["status"] == "completed"
+
+        # 7. Retry cancelled item 1 with a prompt override and explicit seed -> re-enqueues cleanly!
+        # Reference ID was protected by WorkflowRunStore even after active jobs cleared!
+        code, retry_body = _http_json(
+            f"{base}/v1/workflow-runs/{run_id}/items/1/retry",
+            method="POST",
+            payload={"seed": 999, "prompt": "Retried portrait of image 1 at sunset."},
+        )
+        assert code == 202
+        retried_item = retry_body["run"]["items"][1]
+        assert retried_item["state"] == "queued"
+        assert retried_item["seed"] == 999
+        assert retried_item["prompt"] == "Retried portrait of image 1 at sunset."
+        assert retried_item["attempts"] == 2
+
+        # 8. List runs returns summary without items
+        code, list_body = _http_json(f"{base}/v1/workflow-runs")
+        assert code == 200
+        assert len(list_body["runs"]) == 1
+        assert list_body["runs"][0]["id"] == run_id
+        assert "items" not in list_body["runs"][0]
+
+        # 9. Delete run cancels queued retry job and removes run, keeping output PNG intact
+        code, _ = _http_json(f"{base}/v1/workflow-runs/{run_id}", method="DELETE")
+        assert code == 204
+        assert out_file.is_file()
+        code, _ = _http_json(f"{base}/v1/workflow-runs/{run_id}")
+        assert code == 404
+
+        # 10. Delete custom template
+        code, _ = _http_json(f"{base}/v1/workflow-templates/{custom_id}", method="DELETE")
+        assert code == 204
+
+
+def test_missing_identity_assets_excludes_model_and_run_protects_refs_from_pruning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from imago import identity_references
+
+    cfg = _base_config(tmp_path, include_krea_identity=False)
+    source_out = Path(cfg.output_dir)
+    job_out = Path(cfg.job_output_dir)
+    state_dir = tmp_path / "state"
+    source_out.mkdir(parents=True)
+    job_out.mkdir(parents=True)
+    state_dir.mkdir(parents=True)
+
+    monkeypatch.setattr(identity_references, "MAX_STORED_REFERENCES", 2)
+
+    catalog = ImageCatalog(source_out, state_dir, job_out)
+    status = RuntimeStatus("serve")
+    queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
+
+    with HttpApiServer(
+        "127.0.0.1",
+        0,
+        catalog,
+        status,
+        submitted_jobs=queue,
+        job_config=cfg,
+        backfill_thumbnails=False,
+    ) as api:
+        host, port = api.address
+        base = f"http://{host}:{port}"
+
+        # Without Krea identity adapter assets on disk, identity-restaging-set has no eligible models
+        code, body = _http_json(f"{base}/v1/workflow-templates")
+        assert code == 200
+        by_id = {t["id"]: t for t in body["templates"]}
+        assert by_id["identity-restaging-set"]["eligible_models"] == []
+
+        # Upload a reference and submit a 1-photo cleanup run, then complete its job
+        code, up1 = _http_json(
+            f"{base}/v1/edit-references?kind=source",
+            method="POST",
+            raw_bytes=_png_bytes((256, 256), (10, 20, 30)),
+            content_type="image/png",
+        )
+        assert code == 201
+        protected_id = up1["reference"]["id"]
+
+        code, run_body = _http_json(
+            f"{base}/v1/workflow-runs",
+            method="POST",
+            payload={
+                "template_id": "subtle-photo-cleanup",
+                "model": IDEOGRAM_MODEL,
+                "slots": {"photo": [protected_id]},
+            },
+        )
+        assert code == 202, run_body
+        job_id = run_body["run"]["items"][0]["job_id"]
+        claimed = queue.claim_next()
+        assert claimed is not None and claimed.job_id == job_id
+        out_file = job_out / "workflows" / run_body["run"]["id"] / "clean.png"
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_bytes(_png_bytes((256, 256), (10, 20, 30)))
+        queue.complete(job_id, [str(out_file)])
+
+        # Upload 3 additional distinct images to exceed MAX_STORED_REFERENCES=2
+        for color in ((40, 50, 60), (70, 80, 90), (100, 110, 120)):
+            code, _ = _http_json(
+                f"{base}/v1/edit-references?kind=source",
+                method="POST",
+                raw_bytes=_png_bytes((128, 128), color),
+                content_type="image/png",
+            )
+            assert code == 201
+
+        # Protected workflow-run reference must still resolve cleanly for retries!
+        assert api.identity_references.resolve(protected_id).is_file()
+

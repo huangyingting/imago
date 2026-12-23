@@ -72,6 +72,7 @@ function formFromSettings(
     // keeps the service's value for them.
     vaeDegrid: params.vae_degrid ?? current.vaeDegrid,
     magicPrompt: params.magic_prompt ?? current.magicPrompt,
+    snapback: params.snapback ?? current.snapback,
     negativePrompt: params.negative_prompt,
     cfg: String(params.cfg),
     sampler: params.sampler,
@@ -113,6 +114,7 @@ export function formFromDefaults(
         ...current,
         vaeDegrid: defaults.toggles.vae_degrid,
         magicPrompt: defaults.toggles.magic_prompt,
+        snapback: defaults.toggles.snapback ?? current.snapback,
       },
       defaults.params,
       defaults.enhancement,

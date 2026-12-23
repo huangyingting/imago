@@ -41,6 +41,11 @@ from .comparisons import (
     comparison_review_summary,
     comparison_summary,
 )
+from .workflow_templates import (
+    WorkflowRunStore,
+    WorkflowTemplateStore,
+    summarize_workflow_run,
+)
 from .deployment import (
     DEPLOYMENT_JOURNAL_ENV,
     DEPLOYMENT_MARKER_ENV,
@@ -2576,6 +2581,14 @@ class HandlerCore(BaseHTTPRequestHandler):
         return self.api.comparisons
 
     @property
+    def workflow_templates(self) -> Any:
+        return self.api.workflow_templates
+
+    @property
+    def workflow_runs(self) -> Any:
+        return self.api.workflow_runs
+
+    @property
     def submitted_jobs(self) -> Any:
         return self.api.submitted_jobs
 
@@ -2996,6 +3009,8 @@ class HandlerCore(BaseHTTPRequestHandler):
         "/v1/capabilities": "_get_capabilities",
         "/v1/recipes": "_get_recipes",
         "/v1/comparisons": "_get_comparisons",
+        "/v1/workflow-templates": "_get_workflow_templates",
+        "/v1/workflow-runs": "_get_workflow_runs",
         "/v1/identity-references": "_get_identity_references",
         "/v1/events": "_get_events",
         "/v1/jobs": "_get_jobs",
@@ -3006,6 +3021,7 @@ class HandlerCore(BaseHTTPRequestHandler):
     _GET_PATTERNS = (
         (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and (parts[3] == "export"), "_get_comparison_export"),
         (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"], "_get_comparison"),
+        (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"], "_get_workflow_run"),
         (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "identity-references"] and (parts[3] == "thumbnail"), "_get_identity_reference_thumbnail"),
         (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "identity-references"], "_get_identity_reference"),
         (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "jobs"] and (parts[3] == "program"), "_get_job_program"),
@@ -3182,6 +3198,19 @@ class HandlerCore(BaseHTTPRequestHandler):
             return
         if (
             len(parts) == 3
+            and parts[:2] == ["v1", "workflow-runs"]
+        ):
+            self._delete_workflow_run(parts=parts, target=target)
+            return
+        if (
+            len(parts) == 3
+            and parts[:2] == ["v1", "workflow-templates"]
+            and not target.query
+        ):
+            self._delete_workflow_template(parts=parts)
+            return
+        if (
+            len(parts) == 3
             and parts[:2] == ["v1", "recipes"]
             and not target.query
         ):
@@ -3267,6 +3296,32 @@ class HandlerCore(BaseHTTPRequestHandler):
             and self.submitted_jobs is not None
             and self.job_config is not None
         )
+        is_workflow_templates = target.path == "/v1/workflow-templates"
+        is_workflow_run_preview = (
+            target.path == "/v1/workflow-runs/preview"
+            and self.submitted_jobs is not None
+            and self.job_config is not None
+        )
+        is_workflow_runs = (
+            target.path == "/v1/workflow-runs"
+            and self.submitted_jobs is not None
+            and self.job_config is not None
+        )
+        is_workflow_run_item_retry = (
+            len(parts) == 6
+            and parts[:2] == ["v1", "workflow-runs"]
+            and parts[3] == "items"
+            and parts[5] == "retry"
+            and self.submitted_jobs is not None
+            and self.job_config is not None
+        )
+        is_workflow_run_cancel = (
+            len(parts) == 4
+            and parts[:2] == ["v1", "workflow-runs"]
+            and parts[3] == "cancel"
+            and self.submitted_jobs is not None
+            and self.job_config is not None
+        )
         is_description = (
             target.path == "/v1/images/describe"
             and self.image_describer is not None
@@ -3288,6 +3343,11 @@ class HandlerCore(BaseHTTPRequestHandler):
             or is_recipes
             or is_comparisons
             or is_comparison_preview
+            or is_workflow_templates
+            or is_workflow_run_preview
+            or is_workflow_runs
+            or is_workflow_run_item_retry
+            or is_workflow_run_cancel
         ):
             self._method_not_allowed()
             return
@@ -3415,6 +3475,21 @@ class HandlerCore(BaseHTTPRequestHandler):
         if is_comparisons:
             self._post_comparisons(payload=payload)
             return
+        if is_workflow_templates:
+            self._post_workflow_templates(payload=payload)
+            return
+        if is_workflow_run_preview:
+            self._post_workflow_run_preview(payload=payload)
+            return
+        if is_workflow_runs:
+            self._post_workflow_runs(payload=payload)
+            return
+        if is_workflow_run_item_retry:
+            self._post_workflow_run_item_retry(parts=parts, payload=payload)
+            return
+        if is_workflow_run_cancel:
+            self._post_workflow_run_cancel(parts=parts)
+            return
         self._post_jobs(payload=payload)
 
     def do_PUT(self) -> None:
@@ -3445,6 +3520,10 @@ class HandlerCore(BaseHTTPRequestHandler):
             len(parts) == 3
             and parts[:2] == ["v1", "recipes"]
         )
+        is_workflow_template = (
+            len(parts) == 3
+            and parts[:2] == ["v1", "workflow-templates"]
+        )
         is_comparison = (
             len(parts) == 3
             and parts[:2] == ["v1", "comparisons"]
@@ -3461,6 +3540,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         if not (
             is_defaults
             or is_recipe
+            or is_workflow_template
             or is_comparison
             or is_comparison_review
         ):
@@ -3546,6 +3626,9 @@ class HandlerCore(BaseHTTPRequestHandler):
         if is_comparison:
             self._put_comparison(parts=parts, payload=payload)
             return
+        if is_workflow_template:
+            self._put_workflow_template(parts=parts, payload=payload)
+            return
         self._put_recipe_or_defaults(is_defaults=is_defaults, parts=parts, payload=payload)
 
     def _method_not_allowed(self) -> None:
@@ -3580,6 +3663,8 @@ class HttpApiServer:
         config_valid: dict[str, str] | None = None,
         identity_references: IdentityReferenceStore | None = None,
         comparison_store: ComparisonStore | None = None,
+        workflow_templates: WorkflowTemplateStore | None = None,
+        workflow_run_store: WorkflowRunStore | None = None,
     ):
         self.backfill_thumbnails = backfill_thumbnails
         self.host = host
@@ -3595,13 +3680,33 @@ class HttpApiServer:
         self.image_describer = image_describer
         self.submitted_jobs = submitted_jobs
         self.job_config = job_config
+        self.workflow_templates = workflow_templates or WorkflowTemplateStore(
+            catalog.thumbnail_root.parent
+        )
+        if (
+            workflow_run_store is not None
+            and submitted_jobs is not None
+            and workflow_run_store.path != submitted_jobs.path.resolve()
+        ):
+            raise ValueError(
+                "workflow run store and submitted jobs must share a database"
+            )
+        self.workflow_runs = workflow_run_store or WorkflowRunStore(
+            catalog.thumbnail_root.parent,
+            database_path=(
+                submitted_jobs.path if submitted_jobs is not None else None
+            ),
+        )
         self.identity_references = (
             identity_references
             if identity_references is not None
             else (
                 IdentityReferenceStore(
                     catalog.thumbnail_root.parent,
-                    submitted_jobs.active_reference_ids,
+                    lambda: (
+                        set(submitted_jobs.active_reference_ids())
+                        | self.workflow_runs.protected_reference_ids()
+                    ),
                 )
                 if submitted_jobs is not None and job_config is not None
                 else None
@@ -3874,6 +3979,7 @@ class HttpApiServer:
             "run_tonal_balance",
             "vae_degrid",
             "magic_prompt",
+            "snapback",
             "loras",
             "lora_trigger_buckets",
             "enhancement_preset",
@@ -4042,6 +4148,39 @@ class HttpApiServer:
             "review_summary": review_summary,
         }
 
+    def _workflow_run_payload(
+        self,
+        run: dict[str, Any],
+        *,
+        include_items: bool,
+    ) -> dict[str, Any]:
+        jobs_by_id: dict[str, Any] = {}
+        if self.submitted_jobs is not None:
+            for item in run.get("items") or ():
+                job_id = item.get("job_id")
+                if not isinstance(job_id, str) or job_id in jobs_by_id:
+                    continue
+                try:
+                    jobs_by_id[job_id] = self.submitted_jobs.get(job_id)
+                except JobNotFoundError:
+                    continue
+
+        def image_lookup(output_path: str) -> dict[str, Any] | None:
+            try:
+                record = self.catalog.resolve_output_path(output_path)
+            except (ImageNotFoundError, InvalidImageRequest, OSError):
+                return None
+            return record.as_json(
+                favorite=self.favorites.contains(record.image_id)
+            )
+
+        return summarize_workflow_run(
+            run,
+            jobs_by_id,
+            include_items=include_items,
+            image_lookup=image_lookup if include_items else None,
+        )
+
     def _delete_comparison_output(self, run_id: str) -> bool:
         if self.job_config is None:
             raise OSError("comparison generation is not enabled")
@@ -4146,10 +4285,11 @@ from .http_routes.jobs import JobRoutes  # noqa: E402
 from .http_routes.recipes import RecipeRoutes  # noqa: E402
 from .http_routes.references import ReferenceRoutes  # noqa: E402
 from .http_routes.service import ServiceRoutes  # noqa: E402
+from .http_routes.workflows import WorkflowRoutes  # noqa: E402
 
 
 class ApiRequestHandler(
     ServiceRoutes, RecipeRoutes, JobRoutes, ImageRoutes,
-    ComparisonRoutes, ReferenceRoutes, HandlerCore,
+    ComparisonRoutes, ReferenceRoutes, WorkflowRoutes, HandlerCore,
 ):
     """HTTP handler for one :class:`HttpApiServer`; state lives on ``self.api``."""

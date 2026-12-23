@@ -16,6 +16,7 @@ export interface BackendCapabilities {
   supportsDecodeVae: boolean;
   supportsVaeDegrid: boolean;
   supportsMagicPrompt: boolean;
+  supportsSnapback: boolean;
 }
 
 export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapabilities {
@@ -29,6 +30,7 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
       supportsDecodeVae: true,
       supportsVaeDegrid: true,
       supportsMagicPrompt: false,
+      supportsSnapback: false,
     };
   }
   return {
@@ -40,6 +42,7 @@ export function resolveBackendCapabilities(backend?: ModelBackend): BackendCapab
     supportsDecodeVae: backend.features.includes("decode_vae"),
     supportsVaeDegrid: backend.backend_params.includes("vae_degrid"),
     supportsMagicPrompt: backend.backend_params.includes("magic_prompt"),
+    supportsSnapback: backend.backend_params.includes("snapback"),
   };
 }
 
