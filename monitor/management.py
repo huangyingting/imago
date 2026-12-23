@@ -42,7 +42,7 @@ def public_vm_state(state: dict[str, Any]) -> dict[str, Any]:
         "start_retry_error_code", "control_generation_applied", "control_mode_applied",
         "control_applied_at", "service_states",
     )
-    return {field: state.get(field) for field in fields}
+    return {field: state[field] for field in fields}
 
 
 def configured_vm(config: dict[str, Any], name: str) -> dict[str, Any]:

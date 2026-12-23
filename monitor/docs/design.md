@@ -227,8 +227,9 @@ The monitor does not:
 ## Stored data and change policy
 
 State, control, and command records are read only in their current schema
-(commands are schema 2, controls schema 1). There are no readers for older
-shapes, key migrations, or field back-fills. When a stored format changes,
+(state and controls are schema 1, commands schema 2). Every state record must
+carry every field. There are no readers for older shapes, key migrations, or
+field back-fills. When a stored format changes,
 reset the affected state Blob or file instead, after confirming that no VM is
 locked out or mid-recovery.
 
