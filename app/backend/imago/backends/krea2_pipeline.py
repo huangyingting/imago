@@ -14,15 +14,15 @@ import torch
 from torch import Tensor
 
 from .. import accel, image_ops, loaders, performance, sampling
-from . import krea2_edit as edit, krea2_loading, krea2_style_reference as style_reference
+from . import krea2_conditioning, krea2_edit as edit, krea2_loading, krea2_style_reference as style_reference
 from ..models import vae as vae_module
 from ..models.dit import SingleStreamDiT
 from ..degrid import suppress_vae_nyquist_grid
 from ..models.vae import WanVAE
-from ..prompting import EXPANSION_SYSTEM_PROMPT
+from ..models.qwen_chat import IMAGE_SLOT, chat_template
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .base import RefineSettings
-from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_TEMPLATE, bundled_asset
+from .krea2_contract import DESCRIPTOR, IDENTITY_EDIT_SYSTEM_PROMPT, PROMPT_SYSTEM, bundled_asset
 from ..lru import LruCache, tensor_version
 
 if TYPE_CHECKING:
@@ -35,30 +35,20 @@ STYLE_REFERENCE_VLM_PIXELS = 384 * 384
 
 def edit_template(image_count: int, system_prompt: str = "") -> str:
     """Identity Edit's chat template: the reference images, then the prompt."""
-    from ..models.text_encoder import IMAGE_SLOT
-
     if image_count < 1:
         raise ValueError("grounded edit conditioning requires at least one image")
-    system = system_prompt.strip() or IDENTITY_EDIT_SYSTEM_PROMPT
-    vision = IMAGE_SLOT * image_count
-    return (
-        f"<|im_start|>system\n{system}<|im_end|>\n"
-        f"<|im_start|>user\n{vision}"
-        "{}<|im_end|>\n<|im_start|>assistant\n"
-    )
+    return chat_template(system=system_prompt.strip() or IDENTITY_EDIT_SYSTEM_PROMPT, images=image_count)
 
 
 def style_reference_template(image_count: int) -> str:
     """The Ostris style-reference prompt inside Krea 2's chat template."""
-    from ..models.text_encoder import IMAGE_SLOT
-
     if not 1 <= image_count <= 2:
         raise ValueError("style reference requires one or two images")
     vision = "".join(
         f"Picture {index}: {IMAGE_SLOT}"
         for index in range(1, image_count + 1)
     )
-    return PROMPT_TEMPLATE.format(vision + "{}")
+    return chat_template(system=PROMPT_SYSTEM, user_prefix=vision)
 
 
 def encode_grounded(
@@ -75,18 +65,17 @@ def encode_grounded(
     references (``weighted`` reads ``(concept:weight)`` negatives), or plain
     text conditioning without any."""
     if not references:
-        if weighted:
-            return encoder.encode_weighted(prompt, PROMPT_TEMPLATE)
-        return encoder.encode(prompt, PROMPT_TEMPLATE)
+        return krea2_conditioning.encode(encoder, prompt, weighted=weighted)
     if len(references) > 2:
         raise ValueError("identity edit supports at most two reference images")
-    encode = encoder.encode_grounded_weighted if weighted else encoder.encode_grounded
-    return encode(
+    return krea2_conditioning.encode(
+        encoder,
         prompt,
-        references,
         edit_template(len(references), system_prompt),
-        grounding_px,
+        images=references,
+        grounding_px=grounding_px,
         reference_keys=reference_keys,
+        weighted=weighted,
     )
 
 
@@ -104,11 +93,11 @@ def encode_style_references(
         image_ops.fit_area_pixels(image, STYLE_REFERENCE_VLM_PIXELS)
         for image in references
     ]
-    return encoder.encode_grounded(
+    return krea2_conditioning.encode(
+        encoder,
         prompt,
-        fitted,
         style_reference_template(len(fitted)),
-        0,
+        images=fitted,
         reference_keys=reference_keys,
     )
 
@@ -353,7 +342,7 @@ class Krea2Pipeline(ComponentRuntime):
                 if version is not None and tensor_version(conditioning) == version:
                     return conditioning
                 self._cache("prompts").pop(prompt)
-        conditioning = self.text_encoder.encode(prompt, PROMPT_TEMPLATE)
+        conditioning = krea2_conditioning.encode(self.text_encoder, prompt)
         with self._sampler_cache_lock:
             self._cache("prompts").put(prompt, (tensor_version(conditioning), conditioning))
         return conditioning
@@ -361,7 +350,7 @@ class Krea2Pipeline(ComponentRuntime):
     def encode_negative(self, prompt: str) -> Tensor:
         """Encode CFG negative text with ``(concept:weight)`` syntax."""
         return self._cache("weighted_prompts").get_or_compute(
-            prompt, lambda: self.text_encoder.encode_weighted(prompt, PROMPT_TEMPLATE),
+            prompt, lambda: krea2_conditioning.encode(self.text_encoder, prompt, weighted=True),
         )
 
     def _remembered(self, cache: str, key: Hashable, stable: bool, compute: Callable[[], Any]) -> Any:
@@ -452,7 +441,7 @@ class Krea2Pipeline(ComponentRuntime):
         self,
         theme: str,
         seed: int,
-        system_prompt: str = EXPANSION_SYSTEM_PROMPT,
+        system_prompt: str,
     ) -> str:
         """Generate one image prompt with the same resident Qwen model used for encoding."""
         return self.text_encoder.generate_prompt(theme, seed, system_prompt=system_prompt)

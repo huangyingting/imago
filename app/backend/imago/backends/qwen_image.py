@@ -20,9 +20,9 @@ from ..models.qwen_image21 import (
     process_latent_in,
     process_latent_out,
 )
+from ..models.qwen_chat import IMAGE_SLOT, chat_template
 from ..models.text_encoder import (
     IM_START,
-    IMAGE_SLOT,
     Qwen3VLTextEncoder,
     load_qwen3vl_8b,
     qwen3vl_8b_component,
@@ -58,10 +58,7 @@ _OPAQUE_ALPHA_THRESHOLD = 253.0 / 255.0
 
 SYSTEM_PROMPT = "Comprehend and analyze the provided prompt."
 #: Qwen-Image-2.1's chat template; ``{}`` takes the prompt.
-PROMPT_TEMPLATE = (
-    f"<|im_start|>system\n{SYSTEM_PROMPT}<|im_end|>\n"
-    "<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n"
-)
+PROMPT_TEMPLATE = chat_template(system=SYSTEM_PROMPT)
 
 
 def prompt_template(image_count: int) -> str:
@@ -72,7 +69,7 @@ def prompt_template(image_count: int) -> str:
         f"<image{index}>{IMAGE_SLOT}"
         for index in range(1, image_count + 1)
     )
-    return PROMPT_TEMPLATE.replace("{}", refs + "{}", 1)
+    return chat_template(system=SYSTEM_PROMPT, user_prefix=refs)
 
 
 def encode_text(

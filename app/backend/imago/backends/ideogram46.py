@@ -40,6 +40,7 @@ from ..models.ideogram46_magic_prompt import (
     is_magic_prompt_caption,
 )
 from ..models.flux2_vae import decode_flux2, flux2_vae_component, load_flux2_vae
+from ..models.qwen_chat import chat_conversation
 from ..models.text_encoder import Qwen3VLTextEncoder, load_qwen3vl_8b, qwen3vl_8b_component
 from ..planning import (
     AdapterPlan,
@@ -65,10 +66,7 @@ def prompt_text(prompt: str, *, add_generation_prompt: bool = True) -> str:
     Text-to-image uses ``add_generation_prompt=True`` (trailing assistant turn
     opener); reference-image editing uses ``add_generation_prompt=False``.
     """
-    text = f"<|im_start|>user\n{prompt}<|im_end|>\n"
-    if add_generation_prompt:
-        text += "<|im_start|>assistant\n"
-    return text
+    return chat_conversation(prompt, generation_prompt=add_generation_prompt)
 
 
 def encode_text(

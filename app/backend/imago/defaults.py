@@ -78,9 +78,6 @@ PIPELINE_DEFAULTS: MappingProxyType[str, Any] = MappingProxyType({
     "edit_subject_boost": 1.0,
     "edit_scene_boost": 1.0,
     "edit_system_prompt": "",
-    "edit_prompt_prefix": (
-        "Use only the reference person's facial identity for the main female character"
-    ),
     # --- tiled redraw ---
     "run_tiled_redraw": False,
     "tiled_redraw_traversal": "checkerboard",

@@ -177,7 +177,7 @@ def test_capability_contracts_come_only_from_registered_descriptors(fake_backend
         ({"cfg": 3.5}, {"mode": "cfg", "scale": 3.5}),
         (
             {"negative_guidance_strength": 0.5, "negative_guidance_steps": 99},
-            {"mode": "krea2_negative", "scale": 1.0, "negative_strength": 0.5, "negative_steps": 28},
+            {"mode": "early_negative", "scale": 1.0, "negative_strength": 0.5, "negative_steps": 28},
         ),
         ({"workflow": "fast", "cfg": 3.5}, {"mode": "none", "scale": 1.0}),
         ({"visual_relay_mode": "fast"}, {"mode": "none", "scale": 1.0}),

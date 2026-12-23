@@ -13,7 +13,6 @@ import torch
 from PIL import Image
 
 from . import __version__, enhancers, restoration, visual_relay
-from .prompting import EXPANSION_SOURCE, EXPANSION_SYSTEM_PROMPT
 
 if TYPE_CHECKING:
     from .planning import ExecutionPlan
@@ -129,14 +128,17 @@ def _prompt_metadata(
     if rendered_prompt is not None and rendered_prompt != prompt:
         prompt_metadata["rendered_positive"] = rendered_prompt
     if cfg.prompt_theme is not None:
+        from .backends.registry import expansion_prompt
+
+        declared = expansion_prompt()
         prompt_metadata["expansion"] = {
             "theme": cfg.prompt_theme,
             "index": cfg.prompt_index,
             "seed": cfg.prompt_seed,
             "system_prompt": cfg.theme_system_prompt,
             "system_prompt_source": (
-                EXPANSION_SOURCE
-                if cfg.theme_system_prompt == EXPANSION_SYSTEM_PROMPT
+                declared.source or None
+                if declared is not None and cfg.theme_system_prompt == declared.text
                 else None
             ),
         }

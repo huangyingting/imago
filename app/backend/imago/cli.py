@@ -64,7 +64,6 @@ from .int8 import INT8_BACKENDS
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .mcp_server import McpHttpServer, loopback_http_url
 from .planning import ACCELERATION_MODES
-from .prompting import EXPANSION_SYSTEM_PROMPT
 from .profiles import (
     CONFIG_SCHEMA,
     DEFAULT_PROFILE,
@@ -555,8 +554,9 @@ def _add_input_mode_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> No
                         "seconds, while 0 processes the current queue and exits")
     g.add_argument("--theme", default=None,
                    help="THEME MODE: use the resident vision-language encoder to expand this theme into prompts")
-    g.add_argument("--theme-system-prompt", default=EXPANSION_SYSTEM_PROMPT,
-                   help="THEME MODE ONLY: system instructions used to expand themes")
+    g.add_argument("--theme-system-prompt", default=d.theme_system_prompt,
+                   help="THEME MODE ONLY: system instructions used to expand themes; "
+                        "defaults to the vision-language model's declared expansion prompt")
     g.add_argument("--prompt-count", default=None,
                    help="THEME MODE ONLY: prompt limit; omitted or 0 runs continuously")
     g.add_argument(
@@ -2437,6 +2437,12 @@ def _resolve_input_mode(args: argparse.Namespace) -> str:
             raise SystemExit("prompt-count must be an integer")
         if args.prompt_count < 0:
             raise SystemExit("prompt-count must be zero or greater")
+        from .backends.registry import require_expansion_prompt
+
+        try:
+            require_expansion_prompt()
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from None
         if (
             not isinstance(args.theme_system_prompt, str)
             or not args.theme_system_prompt.strip()

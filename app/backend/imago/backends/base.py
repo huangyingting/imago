@@ -144,6 +144,9 @@ def guidance_contracts(*modes: tuple[str, str]) -> tuple[CapabilityContract, ...
 
 GUIDANCE_NONE = ("none", "Positive prediction only")
 GUIDANCE_CFG = ("cfg", "Classifier-free guidance")
+#: The ``negative_guidance`` feature: guidance away from the negative
+#: conditioning over the first sampling steps.
+GUIDANCE_EARLY_NEGATIVE = ("early_negative", "Negative-conditioning guidance on early steps")
 REFINE_CAPABILITIES = (
     CapabilityContract("finish.tiled-redraw", 1, "finish", "Tiled latent redraw"),
     CapabilityContract("finish.color-match", 1, "finish", "Base-to-redraw color matching"),
@@ -274,8 +277,9 @@ class ReferenceMode:
     #: The first role is the image being edited: requests may render at its
     #: size or choose the resolution references are encoded at.
     source_canvas: bool = False
-    #: Prepend the configured edit prompt prefix to the prompt.
-    prompt_prefix: bool = False
+    #: Text prepended once to the prompt (the configuration's edit prompt
+    #: prefix replaces it); empty when the mode takes no prefix.
+    prompt_prefix: str = ""
     #: Prompt used when the request leaves the prompt empty.
     default_prompt: str = ""
     #: How the model expects numbered references to be cited inside prompts
@@ -495,6 +499,19 @@ class RefineDefaults:
 
 
 @dataclass(frozen=True)
+class ExpansionPrompt:
+    """The instructions a vision-language backend expands prompt themes with."""
+
+    text: str
+    #: Where the instructions come from, recorded with expanded prompts.
+    source: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.text.strip():
+            raise ValueError("an expansion prompt must not be empty")
+
+
+@dataclass(frozen=True)
 class BackendDescriptor:
     """Static facts a planner, validator, or client may rely on."""
 
@@ -577,6 +594,12 @@ class BackendDescriptor:
     #: Whether the backend's conditioning runtime is a vision-language model
     #: that can describe images and expand prompts for the service.
     vision_language: bool = False
+    #: Instructions the vision-language runtime expands prompt themes with;
+    #: theme expansion is unavailable without them.
+    expansion_prompt: ExpansionPrompt | None = field(default=None, compare=False)
+    #: Whether the model reads ``(concept:weight)`` negative-prompt syntax;
+    #: other models reject it rather than encode it as literal text.
+    weighted_negative_prompt: bool = False
     #: ``"module:function"`` compiling a ``WorkflowConfig`` into a ``CompiledRender``.
     #: Required: every backend owns how its requests compile.
     render_compiler: str = ""
@@ -649,6 +672,8 @@ class BackendDescriptor:
                 )
         if self.supports("refine") and self.refine_defaults is None:
             raise ValueError(f"backend {self.backend_id!r} refines without a refine preset")
+        if self.expansion_prompt is not None and not self.vision_language:
+            raise ValueError(f"backend {self.backend_id!r} declares an expansion prompt without a vision-language runtime")
         if not self.cfg_free_tasks <= self.tasks:
             raise ValueError(f"backend {self.backend_id!r} declares CFG-free tasks it does not perform")
         if self.training is not None:
@@ -765,6 +790,7 @@ class BackendDescriptor:
             "redraw_multiple": self.refine_tiling.multiple,
             "cfg_free_tasks": sorted(self.cfg_free_tasks),
             "default_negative_prompt": self.default_negative_prompt,
+            "weighted_negative_prompt": self.weighted_negative_prompt,
             "workflows": list(self.workflow_ids()),
             "translations": {locale: dict(text) for locale, text in self.translations.items()},
         }

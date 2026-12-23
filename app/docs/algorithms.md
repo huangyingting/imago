@@ -117,7 +117,9 @@ path. A batch-one context is expanded to the image batch without re-encoding.
 ### Weighted negative conditioning
 
 The separate negative prompt recognizes `(concept:weight)` expressions with
-positive magnitudes. A fast Qwen tokenizer maps weighted spans on the exact
+positive magnitudes for models whose descriptor declares
+`weighted_negative_prompt` (Krea 2); requests that use the syntax with any
+other model are rejected instead of encoding it as literal text. A fast Qwen tokenizer maps weighted spans on the exact
 full production chat string, and its token IDs must equal the IDs from the
 production tokenizer. Grounded prompts perform this check after image
 placeholders have expanded, so their text positions include the visual-token
@@ -987,9 +989,9 @@ but not to guarantee platform-independent identical pixels.
 | Algorithm area | Primary implementation |
 | --- | --- |
 | Base resolution | `resolution.py`, `WorkflowConfig.resolve_size()` |
-| Text and grounded conditioning | `models/text_encoder.py` |
+| Text and grounded conditioning | `models/text_encoder.py`, `backends/krea2_conditioning.py` |
 | DiT patching, RoPE, and forward pass | `models/dit.py` |
-| Conditioning enhancers | `enhancers.py` |
+| Conditioning enhancers | `enhancers.py` (seed variance), `models/dit.py` (prompt adherence) |
 | Flow schedules and solvers | `sampling.py` |
 | Krea 2 latent/VAE pipeline | `backends/krea2_pipeline.py` |
 | Krea 2 Identity Edit geometry and attention | `backends/krea2_edit.py` |

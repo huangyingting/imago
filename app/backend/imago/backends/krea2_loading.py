@@ -21,7 +21,6 @@ from ..loaders import (
 from ..lora import meta_weight_shapes, validate_lora_file, with_kohya_names
 from ..models.dit import Krea2Config, SingleStreamDiT
 from ..models.vae import WanVAE
-from .krea2_contract import TEXT_TAP_LAYERS
 
 logger = logging.getLogger(__name__)
 #: Diffusers module names whose native module is not a plain rename.
@@ -121,7 +120,6 @@ def load_text_encoder(
         path,
         device=device,
         dtype=dtype,
-        tap_layers=TEXT_TAP_LAYERS,
         fp8_backend=fp8_backend,
         int8_backend=int8_backend,
     )

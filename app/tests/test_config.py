@@ -292,9 +292,9 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert "tiled-redraw-seed" not in generated
     assert "seedvr2-seed" not in generated
     assert generated["prompt-mode"] == "source"
-    from imago.prompting import EXPANSION_SYSTEM_PROMPT
+    from imago.backends.registry import expansion_prompt
 
-    assert generated["theme-system-prompt"] == EXPANSION_SYSTEM_PROMPT
+    assert generated["theme-system-prompt"] == expansion_prompt().text
     assert "prompt-count" not in generated
     assert "reconcile-interval" not in generated
     assert "# prompt-count = 0" in file.read_text()
@@ -2136,7 +2136,9 @@ def test_reset_status_cli_clears_source_completion(tmp_path):
 
 def test_reset_status_cli_clears_theme_completion(tmp_path):
     from imago import batch
-    from imago.prompting import EXPANSION_SYSTEM_PROMPT
+    from imago.backends.registry import expansion_prompt
+
+    EXPANSION_SYSTEM_PROMPT = expansion_prompt().text
 
     output = tmp_path / "output"
     state = tmp_path / "state"

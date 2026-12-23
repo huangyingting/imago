@@ -13,9 +13,10 @@ from imago.backends import krea2_edit as edit
 from imago.models.dit import (
     Krea2Config, LastLayer, SingleStreamDiT, SwiGLU, reference_attention,
 )
-from imago.models.text_encoder import IMAGE_PAD, Qwen3VLTextEncoder, multimodal_position_ids
+from imago.models.text_encoder import IMAGE_PAD, LayerOutputs, Qwen3VLTextEncoder, multimodal_position_ids
 from imago.negative_prompt import TokenWeight
-from imago.backends import krea2_loading, registry as backend_registry
+from imago.backends import krea2_conditioning, krea2_loading, registry as backend_registry
+from imago.backends.krea2_contract import TEXT_DECODER_LAYERS
 from imago.backends.krea2 import Krea2Backend
 from imago.backends.krea2_pipeline import Krea2Models, Krea2Pipeline
 from imago.quantization import LowRankAdapter
@@ -48,11 +49,12 @@ def test_model_switch_shares_components_and_conditioning(monkeypatch):
     class Encoder:
         calls = 0
 
-        def encode(self, prompt, _template):
-            self.calls += 1
-            return torch.ones(1, 3, 8)
+    def encode(encoder, _prompt, *_args, **_kwargs):
+        encoder.calls += 1
+        return torch.ones(1, 3, 8)
 
     encoder = Encoder()
+    monkeypatch.setattr(krea2_conditioning, "encode", encode)
     vae = object()
     monkeypatch.setattr(
         krea2_loading, "load_text_encoder",
@@ -168,12 +170,14 @@ def test_changing_only_vae_keeps_prepared_text_but_not_source_projections(monkey
     assert not len(second._cache("projected_sources"))
 
 
-def test_positive_cache_is_bounded_and_invalidates_mutation():
+def test_positive_cache_is_bounded_and_invalidates_mutation(monkeypatch):
     pipe = Krea2Pipeline(Krea2Models(device="cpu", dtype=torch.float32))
     calls = []
-    pipe.install("text_encoder", SimpleNamespace(
-        encode=lambda prompt, _template: calls.append(prompt) or torch.zeros(1, 2, 8)
-    ))
+    monkeypatch.setattr(
+        krea2_conditioning, "encode",
+        lambda _encoder, prompt, *_args, **_kwargs: calls.append(prompt) or torch.zeros(1, 2, 8),
+    )
+    pipe.install("text_encoder", SimpleNamespace())
     first = pipe.encode_prompt("repeat")
     assert pipe.encode_prompt("repeat") is first
     first.add_(1)
@@ -444,10 +448,42 @@ def test_grounded_qwen_preserves_explicit_mask_for_repeated_mrope_positions():
         )
     for before, after in zip(expected.hidden_states, actual.hidden_states):
         assert torch.equal(before, after)
-    encoder.tap_layers = (1, 2)
+
+
+def test_layer_outputs_match_hidden_states_and_neutral_padding():
+    """Decoder-layer outputs are ``hidden_states[layer + 1]`` of the same
+    forward, and the neutral reference runs the padding token in their place."""
+    from transformers import Qwen3VLTextConfig, Qwen3VLTextModel
+
+    torch.manual_seed(0)
+    config = Qwen3VLTextConfig(
+        vocab_size=128, hidden_size=16, intermediate_size=32,
+        num_hidden_layers=3, num_attention_heads=2, num_key_value_heads=1,
+        head_dim=8,
+        rope_scaling={
+            "rope_type": "default", "mrope_section": [1, 1, 2],
+            "mrope_interleaved": True,
+        },
+    )
+    model = Qwen3VLTextModel(config).eval()
+    ids = [1, 2, 7, 9, 3]
+
+    class Tokenizer:
+        pad_token_id = 5
+
+        def __call__(self, *_args, **_kwargs):
+            return {"input_ids": list(ids)}
+
+    encoder = stub_encoder()
+    encoder.model = model
+    encoder.tokenizer = Tokenizer()
     with torch.no_grad():
         plain = model(
-            input_ids=ids, attention_mask=torch.ones_like(ids),
+            input_ids=torch.tensor([ids]), attention_mask=torch.ones(1, len(ids), dtype=torch.long),
+            output_hidden_states=True, use_cache=False,
+        )
+        padded = model(
+            input_ids=torch.full((1, len(ids)), 5), attention_mask=torch.ones(1, len(ids), dtype=torch.long),
             output_hidden_states=True, use_cache=False,
         )
         masks = []
@@ -456,49 +492,36 @@ def test_grounded_qwen_preserves_explicit_mask_for_repeated_mrope_positions():
             with_kwargs=True,
         )
         try:
-            cached_layout = encoder._encode_text_tokens(ids[0].tolist())
+            result = encoder.layer_outputs("conversation", (0, 1), neutral=True)
         finally:
             hook.remove()
-    assert torch.equal(masks[0], torch.ones_like(ids))
-    assert torch.equal(
-        cached_layout, torch.stack([plain.hidden_states[i] for i in (1, 2)], dim=2),
-    )
+    assert len(masks) == 2 and all(torch.equal(mask, torch.ones(1, len(ids), dtype=torch.long)) for mask in masks)
+    assert result.tokens == ids and result.conversation == "conversation"
+    for slot, layer in enumerate((0, 1)):
+        assert torch.equal(result.outputs[slot], plain.hidden_states[layer + 1])
+        assert torch.equal(result.neutral[slot], padded.hidden_states[layer + 1])
+    assert encoder.layer_outputs("conversation", (0,)).neutral is None
 
 
 @pytest.mark.parametrize("weight,expected_calls", [(1.0, 1), (1.5, 2)])
 @pytest.mark.parametrize("grounded", [False, True])
-def test_unit_weight_skips_neutral_forward(weight, expected_calls, grounded):
-    encoder = stub_encoder()
+def test_unit_weight_skips_neutral_forward(monkeypatch, weight, expected_calls, grounded):
+    forwards = []
 
-    class Tokenizer:
-        pad_token_id = 0
+    def layer_outputs(conversation, layers, *, neutral=False, **_kwargs):
+        forwards.extend([True] * (2 if neutral else 1))
+        outputs = tuple(torch.ones(1, 3, 4) for _ in layers)
+        return LayerOutputs(outputs, [1, 2, 3], conversation, outputs if neutral else None)
 
-        def __call__(self, *args, **kwargs):
-            return {"input_ids": [1, 2, 3]}
-
-    encoder.tokenizer = Tokenizer()
-    encoder._template_end = lambda tokens: 0
-    encoder._token_weights = lambda *args: (TokenWeight(1, weight),)
-    encoder.config = SimpleNamespace(text_config=SimpleNamespace(bos_token_id=0))
-    encoder.model = SimpleNamespace(
-        embed_tokens=lambda ids: torch.zeros(*ids.shape, 4)
+    encoder = SimpleNamespace(layer_outputs=layer_outputs, offset_tokenizer=None)
+    monkeypatch.setattr(krea2_conditioning, "template_end", lambda tokens: 0)
+    monkeypatch.setattr(krea2_conditioning, "map_token_weights", lambda *args: (TokenWeight(1, weight),))
+    result = krea2_conditioning.encode(
+        encoder, f"(artifact:{weight})", "{}",
+        images=[torch.zeros(1, 32, 32, 3)] if grounded else (), weighted=True,
     )
-    calls = []
-    encoder._encode_text_tokens = lambda *args: calls.append(True) or torch.ones(1, 3, 2, 4)
-    encoder._encode_multimodal_tokens = lambda *args: calls.append(True) or torch.ones(1, 3, 2, 4)
-    encoder._prepare_multimodal_prompt = lambda conversation, *args, **kwargs: SimpleNamespace(
-        conversation=conversation, tokens=[1, 2, 3],
-        input_ids=torch.ones(1, 3, dtype=torch.long),
-        inputs_embeds=torch.ones(1, 3, 4),
-        visual_positions=torch.tensor([[True, False, False]]),
-    )
-    prompt = f"(artifact:{weight})"
-    if grounded:
-        result = encoder.encode_grounded_weighted(prompt, [torch.zeros(1, 32, 32, 3)], "{}")
-    else:
-        result = encoder.encode_weighted(prompt, "{}")
-    assert result.shape == (1, 3, 8)
-    assert len(calls) == expected_calls
+    assert result.shape == (1, 3, len(TEXT_DECODER_LAYERS) * 4)
+    assert len(forwards) == expected_calls
 
 
 def test_decoded_input_cache_invalidates_replacement_and_mutation(tmp_path, monkeypatch):
