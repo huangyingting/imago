@@ -108,7 +108,8 @@ def decode_flux2(
     """Decode ``(B, 32, h, w)`` FLUX.2 VAE latents to BHWC ``[0, 1]`` CPU
     pixels, one item at a time, in one pass when it fits and otherwise tiled;
     ``degrid`` removes the VAE's 2px lattice where it is measurable."""
-    from .vae import decode_items, diffusers_tiling_suspended, suppress_vae_nyquist_grid
+    from ..degrid import suppress_vae_nyquist_grid
+    from .vae import decode_items, diffusers_tiling_suspended
 
     def decode(latent: torch.Tensor) -> torch.Tensor:
         if latent.is_cuda:

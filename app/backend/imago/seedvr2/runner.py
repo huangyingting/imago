@@ -21,7 +21,7 @@ from torch import Tensor
 from torchvision.transforms import Compose, Lambda, Normalize
 
 from ..components import COMPONENTS, Component, ComponentCache
-from ..models.vae import DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT, suppress_vae_nyquist_grid
+from ..degrid import DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT, suppress_vae_nyquist_grid
 from ..resolution import SEEDVR2_MULTIPLE
 from .color_fix import apply_color_correction
 from .config import load_config

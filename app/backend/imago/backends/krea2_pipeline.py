@@ -17,6 +17,7 @@ from .. import accel, image_ops, loaders, performance, sampling
 from . import krea2_edit as edit, krea2_loading, krea2_style_reference as style_reference
 from ..models import vae as vae_module
 from ..models.dit import SingleStreamDiT
+from ..degrid import suppress_vae_nyquist_grid
 from ..models.vae import WanVAE
 from ..prompting import EXPANSION_SYSTEM_PROMPT
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
@@ -498,7 +499,7 @@ class Krea2Pipeline(ComponentRuntime):
 
         def finish(pixels: Tensor) -> Tensor:
             pixels = pixels.squeeze(2)
-            return (vae_module.suppress_vae_nyquist_grid(pixels) if degrid else pixels).movedim(1, -1)
+            return (suppress_vae_nyquist_grid(pixels) if degrid else pixels).movedim(1, -1)
 
         return vae_module.decode_items(
             z, vae.decode, scale=8, bytes_per_pixel=DESCRIPTOR.memory.decode_per_pixel,

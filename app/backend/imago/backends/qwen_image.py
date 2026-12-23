@@ -27,7 +27,8 @@ from ..models.text_encoder import (
     load_qwen3vl_8b,
     qwen3vl_8b_component,
 )
-from ..models.vae import decode_items, suppress_vae_nyquist_grid
+from ..degrid import suppress_vae_nyquist_grid
+from ..models.vae import decode_items
 from ..components import COMPONENTS, Component, ComponentCache, ComponentRuntime
 from .component_backend import ComponentBackend
 from .base import RefineSettings, RenderRequest, StageTimer

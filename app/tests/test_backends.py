@@ -367,18 +367,24 @@ def test_oom_evicts_all_backends_and_finishing_caches(monkeypatch, fake_backend)
     assert released == ["dlss5"]
 
 
-# Orchestration reaches every model family through the backend seam, never
-# through a family's own modules or its model classes.
-_ORCHESTRATION = ("workflow.py", "jobs.py", "tiled_redraw.py", "planning.py")
+# Shared code reaches every model family through the backend seam, never
+# through a family's own modules or its model classes: adding a family only
+# adds its modules and a descriptor.
+_SHARED = sorted(
+    str(path.relative_to(SRC)) for path in SRC.rglob("*.py")
+    if path.relative_to(SRC).parts[0] not in {"backends", "models", "web"}
+)
 
 
 def _imported_modules(path: Path):
     """Modules ``path`` imports, as dotted names under ``imago``."""
+    package = list(path.relative_to(SRC).parent.parts)
     tree = ast.parse(path.read_text())
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             if node.level:
-                base = node.module or ""
+                parent = package[: len(package) - (node.level - 1)]
+                base = ".".join([*parent, *([node.module] if node.module else [])])
             elif (node.module or "").startswith("imago."):
                 base = node.module.removeprefix("imago.")
             else:
@@ -406,8 +412,13 @@ def _family_module(name: str) -> bool:
     return any(parts[1] == owner or parts[1].startswith(f"{owner}_") for owner in owners)
 
 
-@pytest.mark.parametrize("name", _ORCHESTRATION)
-def test_orchestration_does_not_import_model_family_internals(name):
+def test_every_shared_module_is_checked():
+    assert {"workflow.py", "jobs.py", "planning.py", "http_api.py"} <= set(_SHARED)
+    assert not [name for name in _SHARED if name.startswith(("backends/", "models/"))]
+
+
+@pytest.mark.parametrize("name", _SHARED)
+def test_shared_code_does_not_import_model_family_internals(name):
     leaked = sorted(module for module in _imported_modules(SRC / name) if _family_module(module))
     assert not leaked, f"{name} imports model family internals: {leaked}"
     source = (SRC / name).read_text()
