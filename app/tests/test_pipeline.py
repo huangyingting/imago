@@ -960,10 +960,12 @@ def test_suppress_vae_nyquist_grid_eliminates_2px_lattice_and_preserves_edges():
     grad = torch.linspace(0.1, 0.9, w).view(1, 1, 1, w).expand(1, 3, h, w).clone()
     assert (suppress_vae_nyquist_grid(grad)[:, :, 4:-4, 4:-4] - grad[:, :, 4:-4, 4:-4]).abs().max().item() < 1e-6
 
-    # High-contrast 2px pattern is clamped to +/-limit so real detail survives
+    # High-contrast 2px pattern is clamped to the per-image cap so real detail survives
+    from imago.degrid import _AUTO_LIMIT_RANGE
+
     strong = (base + torch.where((x % 2) == 0, 0.4, -0.4)).clamp(0.0, 1.0)
-    cleaned_strong = suppress_vae_nyquist_grid(strong, limit=0.02)
-    assert (cleaned_strong - strong).abs().max().item() <= 0.02 + 1e-6
+    cleaned_strong = suppress_vae_nyquist_grid(strong)
+    assert (cleaned_strong - strong).abs().max().item() <= _AUTO_LIMIT_RANGE[1] + 1e-6
 
     # Small tensors (< 5px) return safely without reflect-padding errors
     tiny = torch.rand(1, 3, 4, 4)

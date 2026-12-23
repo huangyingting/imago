@@ -648,8 +648,8 @@ describe("Image detail dialog", () => {
       ...GENERATION_DEFAULTS,
       options: composerOptions({
         workflows: [
-          { id: "image-edit", edit_mode: "instruction", models: ["edit/model-a.safetensors"], supports_finishing: true },
-          { id: "remove-background", edit_mode: "remove_background", models: ["cutout/model-b.safetensors"], supports_finishing: false },
+          { id: "image-edit", label: "Image edit", canvas: "multi-reference-prompt", edit_mode: "instruction", models: ["edit/model-a.safetensors"], supports_finishing: true },
+          { id: "remove-background", label: "Remove background", canvas: "single-source-cutout", edit_mode: "remove_background", models: ["cutout/model-b.safetensors"], supports_finishing: false },
         ] as unknown as StudioWorkflowDefinition[],
       }),
     });

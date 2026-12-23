@@ -59,6 +59,7 @@ import { isEditableTarget } from "../lib/keyboard";
 import type {
   GenerationData,
   ImageRecord,
+  StudioWorkflowDefinition,
 } from "../types/api";
 import { Modal } from "./Modal";
 import { Tooltip } from "./Tooltip";
@@ -263,7 +264,20 @@ export function ImageDetailDrawer({
   const { locale, t } = useI18n();
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
   const [promoting, setPromoting] = useState(false);
-  const [sendingEdit, setSendingEdit] = useState<"image-edit" | "remove-background" | null>(null);
+  const [sendingEdit, setSendingEdit] = useState<string | null>(null);
+  // The installed workflows that edit an existing image, as the service publishes them.
+  const [editWorkflows, setEditWorkflows] = useState<StudioWorkflowDefinition[]>([]);
+  useEffect(() => {
+    if (!onRemix) return undefined;
+    let live = true;
+    void (async () => {
+      const defaults = api.cachedDefaults() ?? (await api.defaults());
+      if (live) {
+        setEditWorkflows(defaults.options.workflows.filter((item) => item.edit_mode && item.models.length > 0));
+      }
+    })().catch(() => undefined);
+    return () => { live = false; };
+  }, [onRemix]);
   // "refine:<model>" refines the draft with that installed refinement model.
   const [promoteMode, setPromoteMode] = useState<string>("default");
   const [refineModels, setRefineModels] = useState<Array<{ id: string; label: string }>>([]);
@@ -290,7 +304,7 @@ export function ImageDetailDrawer({
     return () => { live = false; };
   }, [metadata?.draft]);
 
-  const sendToEditWorkflow = async (workflowId: "image-edit" | "remove-background") => {
+  const sendToEditWorkflow = async (workflowId: string) => {
     if (!onRemix) return;
     setSendingEdit(workflowId);
     try {
@@ -918,38 +932,29 @@ export function ImageDetailDrawer({
               )}
               {onRemix && (
                 <>
-                  <Tooltip label={t("Edit in Studio")} placement="bottom">
-                    <button
-                      type="button"
-                      className="icon-button icon-button--quiet"
-                      disabled={sendingEdit !== null}
-                      aria-busy={sendingEdit === "image-edit"}
-                      aria-label={t("Edit in Studio")}
-                      onClick={() => void sendToEditWorkflow("image-edit")}
-                    >
-                      {sendingEdit === "image-edit" ? (
-                        <LoaderCircle className="spin" size={16} aria-hidden="true" />
-                      ) : (
-                        <ImagePlus size={16} aria-hidden="true" />
-                      )}
-                    </button>
-                  </Tooltip>
-                  <Tooltip label={t("Remove background")} placement="bottom">
-                    <button
-                      type="button"
-                      className="icon-button icon-button--quiet"
-                      disabled={sendingEdit !== null}
-                      aria-busy={sendingEdit === "remove-background"}
-                      aria-label={t("Remove background")}
-                      onClick={() => void sendToEditWorkflow("remove-background")}
-                    >
-                      {sendingEdit === "remove-background" ? (
-                        <LoaderCircle className="spin" size={16} aria-hidden="true" />
-                      ) : (
-                        <Scissors size={16} aria-hidden="true" />
-                      )}
-                    </button>
-                  </Tooltip>
+                  {editWorkflows.map((workflow) => {
+                    const label = serviceLabel(workflow.label, locale, t);
+                    return (
+                      <Tooltip key={workflow.id} label={label} placement="bottom">
+                        <button
+                          type="button"
+                          className="icon-button icon-button--quiet"
+                          disabled={sendingEdit !== null}
+                          aria-busy={sendingEdit === workflow.id}
+                          aria-label={label}
+                          onClick={() => void sendToEditWorkflow(workflow.id)}
+                        >
+                          {sendingEdit === workflow.id ? (
+                            <LoaderCircle className="spin" size={16} aria-hidden="true" />
+                          ) : workflow.canvas === "single-source-cutout" ? (
+                            <Scissors size={16} aria-hidden="true" />
+                          ) : (
+                            <ImagePlus size={16} aria-hidden="true" />
+                          )}
+                        </button>
+                      </Tooltip>
+                    );
+                  })}
                 </>
               )}
               {onSendToWorkflow && (
