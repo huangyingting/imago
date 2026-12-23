@@ -1,0 +1,37 @@
+config-schema = 7
+pipeline-profile = "profile"
+profile-revision = 3
+default-recipe-id = "default"
+prompt-mode = "source"
+sources = ["{root}/prompts.txt"]
+reconcile-interval = 0
+idle-generation = false
+model-root = "{root}/models"
+state-dir = "{root}/state"
+media-dir = "{root}/media"
+filename = "%counter"
+subdir = ""
+extension = "jpg"
+quality = 100
+save-intermediates = false
+save = true
+service-mode = false
+device = "cuda"
+dtype = "bfloat16"
+log-level = "INFO"
+verbose = false
+seed = 424242
+final-cleanup = false
+tonal-balance = false
+
+[pipeline-overrides]
+text-encoder-model = "te.safetensors"
+vae = "vae.safetensors"
+dit-model = "model.safetensors"
+width = 1024
+height = 1024
+loras = [{ name = "_evaluation/alice-epoch31.safetensors", strength = 1.2 }]
+run-tiled-redraw = false
+run-color-match = false
+run-seedvr2 = false
+run-blend = false

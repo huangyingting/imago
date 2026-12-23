@@ -337,6 +337,7 @@ in [Loraholic controls](docs/loraholic-controls.md).
 | Operation | Implementation |
 | --- | --- |
 | Model family contract (tasks, presets, reference modes, render compiler) | `backends/<id>_contract.py` |
+| Adapter training profile (training models, trainer pins and recipes, adapter format, evaluation defaults), published in `model_bundles.json` for `app/training` | `backends/training.py` types, declared as `training` in `backends/<id>_contract.py` |
 | Model family runtime (loading, rendering, redraw) | `backends/<id>.py` or `backends/<id>/`, with weight code in `models/` |
 | Execution plans and capabilities | `planning.py`, `backends/render_planning.py` |
 | Shared component residency, host parking, and derived caches | `components.py`, `residency.py`, `backends/component_backend.py` |
@@ -2905,7 +2906,8 @@ backend/imago/
   planning.py      execution plans and capabilities read from backend descriptors
   components.py    shared model components, residency, and derived caches
   backends/        one backend per model family:
-    <id>_contract.py   the BackendDescriptor (tasks, presets, reference modes, render compiler)
+    <id>_contract.py   the BackendDescriptor (tasks, presets, reference modes, render compiler, training profile)
+    training.py        training profile types; app/training reads the published profiles
     <id>.py or <id>/   the runtime that loads weights, renders, and redraws (Krea 2 adds krea2_*.py helpers)
     descriptors.py     the list of declared model families
   models/          model weight code (Krea 2 DiT, VAEs, text encoder, other families)

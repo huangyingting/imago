@@ -1,0 +1,4 @@
+[plan] Comfy-Org/Krea-2@5ea0b6cb7e43749e5202aed076e8ecbe04d2deee:diffusion_models/krea2_raw_bf16.safetensors -> {root}/fizgig/models/krea2_raw_bf16.safetensors
+[plan] Comfy-Org/Krea-2@67751d8bd092b59c4398ad05634d605f1d8b6a2f:loras/krea2_turbo_lora_rank_64_bf16.safetensors -> {root}/fizgig/models/krea2_turbo_lora_rank_64_bf16.safetensors
+[plan] Comfy-Org/Krea-2@a0a28f7e5b645c950ad56fc2e45bfd3e0044c06e:vae/qwen_image_vae.safetensors -> {root}/fizgig/models/qwen_image_vae.safetensors
+[plan] Comfy-Org/Krea-2@4aa0eed112bd2780ceea37583edbdcd2df6c2c09:text_encoders/qwen3vl_4b_fp8_scaled.safetensors -> {root}/fizgig/models/qwen3vl_4b_fp8_scaled.safetensors

@@ -29,6 +29,9 @@ from .base import (
     guidance_contracts,
 )
 from .render_planning import CompiledRender, reference_roles
+from .training import (
+    Captioner, Checkout, PinnedFile, TrainedAdapter, Trainer, TrainingAsset, TrainingProfile,
+)
 
 if TYPE_CHECKING:
     from ..planning import AdapterPlan, DenoiseProgram, SupportsPlanning
@@ -239,6 +242,255 @@ KREA2_SAMPLING_PRESETS = (
 )
 
 
+# -- Character LoKR training ---------------------------------------------------
+# What ``app/training`` needs to train Krea 2 adapters (see
+# :mod:`imago.backends.training`). Fizgig prepares and captions every dataset
+# and is one trainer; a pinned OneTrainer fork running the public
+# GirlsLike-Krea2 recipe is the default trainer.
+
+_TRAINING_REPOSITORY = "Comfy-Org/Krea-2"
+_ONETRAINER_CONFIG = {
+    "__version": 11,
+    "training_method": "LORA",
+    "model_type": "KREA_2",
+    "workspace_dir": "$workspace",
+    "cache_dir": "$cache",
+    "base_model_name": "$base_model",
+    "output_dtype": "BFLOAT_16",
+    "output_model_format": "COMFY_LORA",
+    "output_model_destination": "$output",
+    "concept_file_name": "$concepts",
+    "concepts": None,
+    "continue_last_backup": False,
+    "prevent_overwrites": False,
+    "include_train_config": "COMPACT",
+    "validation": False,
+    "tensorboard": True,
+    "clear_cache_before_training": False,
+    "latent_caching": True,
+    "aspect_ratio_bucketing": True,
+    "resolution": "$resolution",
+    "epochs": "$epochs",
+    "batch_size": 1,
+    "gradient_accumulation_steps": 1,
+    "dataloader_threads": 1,
+    "train_dtype": "BFLOAT_16",
+    "fallback_train_dtype": "BFLOAT_16",
+    "learning_rate": 0.0003,
+    "learning_rate_scheduler": "CONSTANT",
+    "learning_rate_warmup_steps": 0.0,
+    "timestep_distribution": "NEG_SQUARE",
+    "peft_type": "LOKR",
+    "lokr_dim": 100000,
+    "lora_alpha": 100000.0,
+    "lokr_decompose_factor": 24,
+    "lokr_full_matrix": False,
+    "lokr_vec_trick": True,
+    "lora_weight_dtype": "BFLOAT_16",
+    "compile": True,
+    "transformer": {
+        "__version": 0,
+        "weight_dtype": "INT_W8A8",
+        "gradient_checkpointing": True,
+        "offload_fraction": 0.4,
+    },
+    "optimizer": {
+        "__version": 0,
+        "optimizer": "AUTOMAGIC3",
+        "fused_back_pass": True,
+        "stochastic_rounding": True,
+        "eps": 1e-30,
+        "weight_decay": 0.0,
+        "use_schedulefree": False,
+    },
+    "backup_after": "$backup_every",
+    "backup_after_unit": "EPOCH",
+    "backup_before_save": True,
+    "rolling_backup": "$rolling_backup",
+    "rolling_backup_count": "$rolling_backup_count",
+    "save_every": 0,
+    "save_every_unit": "NEVER",
+    "sample_after": 0,
+    "sample_after_unit": "NEVER",
+    "samples": [],
+    "save_filename_prefix": "$filename_prefix",
+}
+_ONETRAINER_CONCEPT = {
+    "__version": 2,
+    "name": "$name",
+    "path": "$images",
+    "seed": "$seed",
+    "enabled": True,
+    "type": "STANDARD",
+    "include_subdirectories": False,
+    "image_variations": 1,
+    "text_variations": 1,
+    "balancing": 1.0,
+    "balancing_strategy": "REPEATS",
+    "loss_weight": 1.0,
+    "image": {
+        "__version": 0,
+        "enable_crop_jitter": False,
+        "enable_random_flip": False,
+    },
+    "text": {
+        "__version": 0,
+        "prompt_source": "sample",
+        "prompt_path": "",
+        "enable_tag_shuffling": False,
+        "tag_dropout_enable": False,
+    },
+}
+
+TRAINING = TrainingProfile(
+    resolution=(1024, 1024),
+    assets=(
+        TrainingAsset("raw_dit", file=PinnedFile(
+            _TRAINING_REPOSITORY, "5ea0b6cb7e43749e5202aed076e8ecbe04d2deee",
+            "diffusion_models/krea2_raw_bf16.safetensors", 26_283_332_608,
+            "f99bb0ff8e362b77342bc4994e0c50906fe7ef7074864b181b7d48d2fa6d03d7",
+        )),
+        TrainingAsset("turbo_lora", file=PinnedFile(
+            _TRAINING_REPOSITORY, "67751d8bd092b59c4398ad05634d605f1d8b6a2f",
+            "loras/krea2_turbo_lora_rank_64_bf16.safetensors", 469_423_778,
+            "db8c5bae0a415d448da9d842111d6e51f7d32e47143a3118eb267e5c4773de87",
+        )),
+        TrainingAsset("vae", bundle_role="vae"),
+        # Fizgig captions with, and caches text from, the FP8 Qwen3-VL build.
+        TrainingAsset("text_encoder", file=PinnedFile(
+            _TRAINING_REPOSITORY, "4aa0eed112bd2780ceea37583edbdcd2df6c2c09",
+            "text_encoders/qwen3vl_4b_fp8_scaled.safetensors", 5_242_467_968,
+            "54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094",
+        )),
+    ),
+    toolkit=Checkout(
+        "https://github.com/shootthesound/Fizgig.git", "f320f2b301904114b4b7ebac8ff3ac068c079f01",
+    ),
+    captioner=Captioner("qwen", "text_encoder"),
+    adapter=TrainedAdapter("lokr", module_prefix="diffusion_model."),
+    trainers=(
+        Trainer(
+            "onetrainer",
+            # The GirlsLike compatibility fork; its output metadata names the
+            # local branch.
+            Checkout(
+                "https://github.com/ifmylove2011/OneTrainer.git",
+                "0bba10c8c7cc795fade3e0c7492b9937f36b7152",
+                branch="krea2_lora",
+            ),
+            {
+                "preset": "training_presets/krea2_lokr_xxx_am_full24.json",
+                # Editable dependencies the fork's installer expects.
+                "dependencies": [
+                    {
+                        "name": "diffusers",
+                        "repository": "https://github.com/huggingface/diffusers.git",
+                        "revision": "1ffa4236a48af8d1d2eaeed6c84027af19acfc39",
+                    },
+                    {
+                        "name": "mgds",
+                        "repository": "https://github.com/Nerogar/mgds.git",
+                        "revision": "3a6994ad18a490acc4f3876658167525b7d88da7",
+                    },
+                    {
+                        "name": "muon-optimizer",
+                        "repository": "https://github.com/KellerJordan/Muon.git",
+                        "revision": "f90a42b28e00b8d9d2d05865fe90d9f39abcbcbd",
+                    },
+                ],
+                # OneTrainer trains from the Diffusers snapshot of Krea-2-Raw.
+                "base_model": {
+                    "repository": "krea/Krea-2-Raw",
+                    "revision": "6b0ece7fffb640c5e3bcbe0a7f10f66b8e60a603",
+                    "directory": "Krea-2-Raw",
+                    "files": [
+                        "model_index.json",
+                        "transformer/config.json",
+                        "vae/config.json",
+                        "text_encoder/config.json",
+                    ],
+                },
+                "config": _ONETRAINER_CONFIG,
+                "concept": _ONETRAINER_CONCEPT,
+                # Saved values a backup must share with the recipe to resume.
+                "recipe_keys": [
+                    "training_method", "model_type", "base_model_name", "epochs",
+                    "batch_size", "gradient_accumulation_steps", "train_dtype",
+                    "resolution", "learning_rate", "learning_rate_scheduler",
+                    "timestep_distribution", "peft_type", "lokr_dim", "lora_alpha",
+                    "lokr_decompose_factor", "lokr_full_matrix", "lokr_vec_trick",
+                    "transformer.weight_dtype", "optimizer.optimizer",
+                    "optimizer.fused_back_pass",
+                ],
+                # The adapter's metadata: its architecture and the recipe
+                # values its embedded configuration must carry.
+                "metadata": {
+                    "architecture": "Krea-2/lora",
+                    "config_keys": [
+                        "training_method", "model_type", "output_model_format",
+                        "peft_type", "lokr_dim", "lora_alpha", "lokr_full_matrix",
+                        "lokr_vec_trick", "timestep_distribution", "optimizer.optimizer",
+                    ],
+                },
+                "modules": 256,
+                "defaults": {
+                    "epochs": 31,
+                    "backup_every_epochs": 1,
+                    "rolling_backup": True,
+                    "rolling_backup_count": 8,
+                },
+            },
+        ),
+        Trainer(
+            "fizgig",
+            settings={
+                "architecture": "krea2",
+                "scripts": {
+                    "train": "src/fizgig/scripts/krea2_train.py",
+                    "cache_latents": "src/fizgig/scripts/krea2_cache_latents.py",
+                    "cache_text": "src/fizgig/scripts/krea2_cache_text.py",
+                },
+                "assets": {
+                    "dit": "raw_dit",
+                    "vae": "vae",
+                    "text_encoder": "text_encoder",
+                    "preview_adapter": "turbo_lora",
+                },
+                "flow_shift": 2.5,
+                # Full-matrix LoKR over every Linear layer of the DiT.
+                "modules": 264,
+                # Previews sample through the Turbo LoRA.
+                "preview_steps": 8,
+                "defaults": {
+                    "lokr_factor": 8,
+                    "target_image_steps": 1200,
+                    "minimum_epochs": 20,
+                    "maximum_epochs": 60,
+                    "learning_rate": 0.00005,
+                    "adaptive_learning_rate": True,
+                    "adaptive_minimum": 0.00005,
+                    "adaptive_maximum": 0.0001,
+                    "ema_decay": 0.98,
+                    "optimizer": "adamw8bit",
+                    "precision": "fp8",
+                    "blocks_to_swap": 0,
+                    "gradient_accumulation_steps": 1,
+                    "maximum_gradient_norm": 1.0,
+                },
+            },
+        ),
+    ),
+    sample_prompts=(
+        "{trigger}, photorealistic neutral studio headshot, plain background, soft daylight",
+        "{trigger}, photorealistic half-body portrait, casual clothing, outdoor overcast light",
+        "{trigger}, photorealistic full-body photo, standing on a city street, natural daylight",
+        "{trigger}, photorealistic three-quarter portrait, formal clothing, warm window light",
+    ),
+    minimum_free_vram_gib=48,
+    evaluation_strength=1.2,
+)
+
+
 DESCRIPTOR = BackendDescriptor(
     backend_id=BACKEND_ID,
     family="krea2",
@@ -318,6 +570,7 @@ DESCRIPTOR = BackendDescriptor(
     ),
     local_finetune_assets="configured",
     vision_language=True,
+    training=TRAINING,
     runtime="imago.backends.krea2:Krea2Backend",
     capabilities=CAPABILITIES,
     render_compiler="imago.backends.krea2_contract:compile_render",

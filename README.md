@@ -9,7 +9,7 @@ testable and deployable:
 | `app/` | GPU application, Python environment, runtime configuration, guest systemd unit, and guest deployment |
 | `monitor/` | Azure Function monitor, durable incident state, Azure infrastructure, VM recovery lockout, and deallocation |
 | `infra/` | Worker VM infrastructure and repeatable guest setup: GPU stack, RAID volume, tooling, and the pinned models Imago workers use |
-| `app/training/` | Drop-folder dataset preparation, identity/quality selection, resumable Krea 2 LoKR training, and checkpoint evaluation |
+| `app/training/` | Drop-folder dataset preparation, identity/quality selection, resumable LoKR training for every model family whose descriptor declares a training profile, and checkpoint evaluation |
 
 The recovery contract has one owner at each layer:
 

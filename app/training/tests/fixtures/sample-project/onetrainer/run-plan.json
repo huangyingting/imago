@@ -1,0 +1,32 @@
+{
+  "project": "alice",
+  "backend": "onetrainer",
+  "trigger": "ohwx_alice",
+  "images": 12,
+  "resolution": [
+    1024,
+    1024
+  ],
+  "epochs": 31,
+  "network_type": "lokr",
+  "lokr_factor": 24,
+  "lokr_dim": 100000,
+  "optimizer": "AUTOMAGIC3",
+  "timestep_distribution": "NEG_SQUARE",
+  "resume_state": null,
+  "commands": [
+    {
+      "stage": "train",
+      "argv": [
+        "{root}/onetrainer/tools/OneTrainer/venv/bin/python",
+        "scripts/train.py",
+        "--preset-path",
+        "{root}/onetrainer/tools/OneTrainer/training_presets/krea2_lokr_xxx_am_full24.json",
+        "--config-path",
+        "{root}/onetrainer/alice/generated/onetrainer-config.json",
+        "--config-value",
+        "continue_last_backup=false"
+      ]
+    }
+  ]
+}

@@ -18,6 +18,10 @@ Checkpoints that are installed but not declared stay usable. Their family is
 read from the safetensors key layout each backend descriptor declares
 (``checkpoint_signature``) and they become implicit ``local:<file>`` bundles of
 that family's backend. Files no backend recognizes are not offered.
+
+The catalog also publishes, under ``training``, the training profile of every
+family whose descriptor declares one (:mod:`imago.backends.training`), for the
+training pipeline in ``app/training``.
 """
 
 from __future__ import annotations
@@ -617,11 +621,59 @@ def generate(manifest_text: str) -> dict[str, Any]:
             **({"loras": loras} if loras else {}),
             **({"default": True} if entry.get("default") else {}),
         })
-    return {"schema_version": BUNDLE_SCHEMA_VERSION, "bundles": bundles}
+    return {
+        "schema_version": BUNDLE_SCHEMA_VERSION,
+        "bundles": bundles,
+        "training": _training_profiles(bundles),
+    }
+
+
+def _training_profiles(bundles: list[dict[str, Any]]) -> dict[str, Any]:
+    """Training profiles by family, for the training pipeline, which runs
+    outside this environment. A family trains from its backend's first
+    declared bundle, so a family without one is not published."""
+    from .backends.registry import registered_descriptors
+
+    profiles: dict[str, Any] = {}
+    for descriptor in registered_descriptors():
+        profile = descriptor.training
+        if profile is None:
+            continue
+        if descriptor.family in profiles:
+            raise ValueError(f"family {descriptor.family!r} declares two training profiles")
+        bundle = next((item for item in bundles if item["backend"] == descriptor.backend_id), None)
+        if bundle is None:
+            continue
+        roles = {component["role"] for component in bundle["components"]}
+        for asset in profile.assets:
+            if asset.bundle_role and asset.bundle_role not in roles:
+                raise ValueError(
+                    f"{descriptor.backend_id} trains with the {asset.bundle_role} of bundle "
+                    f"{bundle['id']!r}, which declares none"
+                )
+        profiles[descriptor.family] = {
+            "backend": descriptor.backend_id,
+            "family_label": descriptor.family_label or descriptor.display_name,
+            "bundle": bundle["id"],
+            **profile.as_json(),
+        }
+    return profiles
+
+
+def _sorted_keys(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _sorted_keys(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        return [_sorted_keys(item) for item in value]
+    return value
 
 
 def render(manifest_text: str) -> str:
-    return json.dumps(generate(manifest_text), indent=2, sort_keys=True) + "\n"
+    catalog = generate(manifest_text)
+    # Training profiles keep their declared key order: trainers receive their
+    # configuration templates exactly as the family wrote them.
+    training = catalog.pop("training")
+    return json.dumps({**_sorted_keys(catalog), "training": training}, indent=2) + "\n"
 
 
 def main(argv: Iterable[str] | None = None) -> int:

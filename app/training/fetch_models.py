@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch only the pinned Krea 2 files consumed by character training."""
+"""Fetch the pinned model files a model family's training profile declares."""
 
 from __future__ import annotations
 
@@ -9,32 +9,33 @@ from pathlib import Path
 from typing import Any
 
 from pipeline import (
-    MODEL_SPECS,
     PipelineError,
     atomic_json,
     check_model_file,
     model_record,
     now,
+    training_profile,
 )
 
 
 def fetch(
     models_dir: Path,
     manifest: Path,
+    specs: dict[str, dict[str, Any]],
     *,
     keys: list[str] | None = None,
     dry_run: bool,
 ) -> None:
     verified: dict[str, Any] = {}
-    selected = keys or list(MODEL_SPECS)
-    unknown = sorted(set(selected) - set(MODEL_SPECS))
+    selected = keys or list(specs)
+    unknown = sorted(set(selected) - set(specs))
     if unknown:
         raise RuntimeError(f"unknown model key(s): {', '.join(unknown)}")
     if not dry_run:
         models_dir.mkdir(parents=True, exist_ok=True)
 
     for key in selected:
-        spec = MODEL_SPECS[key]
+        spec = specs[key]
         destination = models_dir / spec["filename"]
         if dry_run:
             print(
@@ -46,7 +47,7 @@ def fetch(
         if destination.is_file():
             print(f"[check] {destination}")
             try:
-                digest = check_model_file(destination, key)
+                digest = check_model_file(destination, spec)
             except PipelineError:
                 digest = None
             else:
@@ -64,9 +65,9 @@ def fetch(
                     local_dir=staging,
                 )
             )
-            digest = check_model_file(downloaded, key)
+            digest = check_model_file(downloaded, spec)
             os.replace(downloaded, destination)
-        verified[key] = model_record(destination, key, digest)
+        verified[key] = model_record(destination, spec, digest)
 
     if not dry_run:
         atomic_json(
@@ -83,12 +84,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--models-dir", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--family", required=True)
     parser.add_argument("--key", action="append", dest="keys")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     fetch(
         args.models_dir.expanduser().resolve(),
         args.manifest.expanduser().resolve(),
+        training_profile(args.family)["model_specs"],
         keys=args.keys,
         dry_run=args.dry_run,
     )

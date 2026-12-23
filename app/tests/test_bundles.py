@@ -95,3 +95,44 @@ def test_bundle_default_loras_name_declared_lora_assets():
     manifest["model_bundles"][0]["loras"][0]["name"] = "custom/missing.safetensors"
     with pytest.raises(ValueError, match="unknown LoRA"):
         generate(json.dumps(manifest))
+
+
+def test_catalog_publishes_the_training_profile_of_each_family_with_a_bundle():
+    from imago.backends.registry import registered_descriptors
+
+    catalog = json.loads(BUNDLES_PATH.read_text(encoding="utf-8"))
+    bundle_backends = {bundle["backend"] for bundle in catalog["bundles"]}
+    trained = {
+        descriptor.family: descriptor
+        for descriptor in registered_descriptors()
+        if descriptor.training is not None and descriptor.backend_id in bundle_backends
+    }
+    assert trained and set(catalog["training"]) == set(trained)
+    for family, descriptor in trained.items():
+        published = catalog["training"][family]
+        assert published["backend"] == descriptor.backend_id
+        assert published["bundle"] == next(
+            bundle["id"] for bundle in catalog["bundles"] if bundle["backend"] == descriptor.backend_id
+        )
+        # Configuration templates reach the trainers in their declared order.
+        for trainer, declared in zip(published["trainers"], descriptor.training.trainers, strict=True):
+            assert list(trainer["settings"]) == list(declared.settings)
+            for name, value in declared.settings.items():
+                if isinstance(value, dict):
+                    assert list(trainer["settings"][name]) == list(value)
+
+
+def test_a_family_trains_only_adapters_its_lora_validation_accepts():
+    from dataclasses import replace
+
+    from imago.backends.descriptors import BUILTIN_DESCRIPTORS
+    from imago.backends.training import TrainedAdapter
+
+    descriptor = next(item for item in BUILTIN_DESCRIPTORS.values() if item.training is not None)
+    profile = descriptor.training
+    with pytest.raises(ValueError, match="does not load"):
+        replace(descriptor, training=replace(profile, adapter=TrainedAdapter("unknown", "x.")))
+    with pytest.raises(ValueError, match="more than the DiT"):
+        replace(descriptor, training=replace(
+            profile, adapter=replace(profile.adapter, targets=("dit", "text_encoder")),
+        ))
