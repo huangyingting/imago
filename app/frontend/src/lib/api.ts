@@ -24,6 +24,15 @@ import type {
   JobResponse,
   JobsResponse,
   JobSubmission,
+  RegionCapabilitiesResponse,
+  RegionDetectRequest,
+  RegionDetectResponse,
+  RegionRedrawRequest,
+  RegionRedrawResponse,
+  RegionSaveRequest,
+  RegionSaveResponse,
+  RegionSegmentRequest,
+  RegionSegmentResponse,
   ServiceStatus,
   WorkflowReferencesFromImagesRequest,
   WorkflowReferencesFromImagesResponse,
@@ -831,5 +840,59 @@ export const api = {
       `/v1/workflow-runs/${encodeURIComponent(runId)}`,
       { method: "DELETE", signal },
     );
+  },
+
+  regionCapabilities(
+    signal?: AbortSignal,
+  ): Promise<RegionCapabilitiesResponse> {
+    return requestJson("/v1/regions/capabilities", { signal });
+  },
+
+  detectRegions(
+    payload: RegionDetectRequest,
+    signal?: AbortSignal,
+  ): Promise<RegionDetectResponse> {
+    return requestJson("/v1/regions/detect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  },
+
+  segmentRegion(
+    payload: RegionSegmentRequest,
+    signal?: AbortSignal,
+  ): Promise<RegionSegmentResponse> {
+    return requestJson("/v1/regions/segment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  },
+
+  redrawRegions(
+    payload: RegionRedrawRequest,
+    signal?: AbortSignal,
+  ): Promise<RegionRedrawResponse> {
+    return requestJson("/v1/regions/redraw", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  },
+
+  saveRedraw(
+    payload: RegionSaveRequest,
+    signal?: AbortSignal,
+  ): Promise<RegionSaveResponse> {
+    return requestJson("/v1/regions/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    });
   },
 };
