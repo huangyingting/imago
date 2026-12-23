@@ -16,6 +16,7 @@ from typing import Any, Callable, Collection, Iterator
 
 from PIL import Image, ImageOps
 
+from .limits import ID_PATTERN
 from .image_description import (
     MAX_IMAGE_PIXELS,
     MAX_UPLOAD_BYTES,
@@ -25,7 +26,7 @@ from .image_description import (
 
 REFERENCE_DIRECTORY = "identity-references"
 REFERENCE_THUMBNAIL_DIRECTORY = ".thumbnails"
-REFERENCE_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+REFERENCE_ID_PATTERN = re.compile(ID_PATTERN)
 MAX_REFERENCE_SIDE = 2_048
 MAX_RECENT_REFERENCES = 24
 MAX_STORED_REFERENCES = 64

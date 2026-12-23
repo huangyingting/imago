@@ -82,6 +82,7 @@
   "max_loras": 16,
   "max_model_id_length": 255,
   "max_model_id_parts": 2,
+  "max_multiline_prompt_bytes": 2097152,
   "max_output_subdir_length": 1024,
   "max_prompt_length": 32768,
   "max_prompt_prefix_length": 2048,
@@ -99,6 +100,7 @@
     "jpg",
     "webp"
   ],
+  "reference_id_pattern": "^[0-9a-f]{32}$",
   "reference_resolution": {
     "default": 1024,
     "max": 4096,

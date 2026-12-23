@@ -69,7 +69,9 @@ from .backends.base import BACKEND_TOGGLES
 from .defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS
 from .limits import (
     DEFAULT_REFERENCE_RESOLUTION,
+    ID_PATTERN,
     MAX_MODEL_ID_LENGTH,
+    MAX_MULTILINE_PROMPT_BYTES,
     MAX_SEED,
     MAX_PROMPT_LENGTH,
     MAX_SAMPLING_STEPS,
@@ -114,7 +116,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
-IMAGE_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+IMAGE_ID_PATTERN = re.compile(ID_PATTERN)
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
 # Smaller JSON bodies fit a TCP window; compressing them only adds latency.
@@ -451,6 +453,8 @@ def composer_limits() -> dict[str, Any]:
         "restoration_modes": list(restoration.MODES),
         # A string: JSON numbers lose precision past 2**53.
         "max_seed": str(MAX_SEED),
+        "max_multiline_prompt_bytes": MAX_MULTILINE_PROMPT_BYTES,
+        "reference_id_pattern": ID_PATTERN,
         "alpha_output_format": ALPHA_OUTPUT_FORMAT,
         "negative_guidance_cfg": NEGATIVE_GUIDANCE_CFG,
         "reference_resolution": {

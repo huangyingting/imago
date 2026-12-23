@@ -67,8 +67,8 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Dimensions must be greater than zero.": "图像尺寸必须大于零。",
   "Set the number of steps.": "请设置步数。",
   "Choose a random or fixed seed.": "请选择随机或固定种子。",
-  "Seed must be “random” or an unsigned 64-bit integer.":
-    "种子必须为“random”或无符号 64 位整数。",
+  "Seed must be “random” or an unsigned integer.":
+    "种子必须为“random”或无符号整数。",
   "Select a model.": "请选择模型。",
   "Use a checkpoint ID or filename, not a path.":
     "请使用检查点 ID 或文件名，而不是路径。",

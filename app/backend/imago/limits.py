@@ -20,3 +20,7 @@ MAX_SEEDVR2_SEED = (1 << 32) - 1
 DEFAULT_REFERENCE_RESOLUTION = 1024
 #: The CFG negative guidance runs at; it replaces classifier-free guidance.
 NEGATIVE_GUIDANCE_CFG = 1.0
+#: Prompt text the Studio queues from one multiline paste, one job per line.
+MAX_MULTILINE_PROMPT_BYTES = 2 * 1024 * 1024
+#: Job, image and reference IDs: 32 lowercase hex digits.
+ID_PATTERN = r"^[0-9a-f]{32}$"

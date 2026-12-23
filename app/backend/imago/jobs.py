@@ -39,6 +39,7 @@ from .profiles import (
     resolve_enhancement_preset,
 )
 from .limits import (
+    ID_PATTERN,
     MAX_DECODE_VAE_ID_PARTS,
     MAX_LORA_ID_PARTS,
     MAX_MODEL_ID_LENGTH,
@@ -68,7 +69,7 @@ SUBMITTED_JOB_QUEUE_DATABASE_NAME = (
 )
 IDLE_JOB_QUEUE_DATABASE_NAME = ".imago-idle-job-queue.sqlite3"
 JOB_DISPATCH_LOCK = threading.RLock()
-JOB_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+JOB_ID_PATTERN = re.compile(ID_PATTERN)
 MAX_ERROR_CHARS = 4_000
 FINISHED_JOB_STATES = frozenset({"succeeded", "failed", "cancelled"})
 FINISHED_JOB_JSON_CACHE_SIZE = 512
