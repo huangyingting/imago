@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ImageFileInput } from "./ImageFileInput";
 import { fileName, formatBytes } from "../lib/format";
 import {
   clipboardImage,
@@ -90,19 +91,10 @@ export function ImageDescriptionPanel({
     >
       <Upload size={16} aria-hidden="true" />
       <span>{session.file ? t("Choose another") : t("Choose image")}</span>
-      <input
+      <ImageFileInput
         ref={pickerRef}
-        className="sr-only"
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
         disabled={session.loading}
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-          if (file) {
-            onFile(file);
-          }
-        }}
+        onFiles={(files) => onFile(files[0])}
       />
     </label>
   );
