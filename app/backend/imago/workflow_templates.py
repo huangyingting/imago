@@ -12,7 +12,6 @@ import functools
 import json
 import os
 import re
-import tempfile
 import threading
 import uuid
 from dataclasses import dataclass
@@ -26,6 +25,7 @@ from .limits import MAX_PROMPT_LENGTH
 from . import restoration
 from .fields import bool_field, int_field, text_field, utc_now
 from .validation import conditioning_available
+from .state import atomic_write_text
 
 if TYPE_CHECKING:
     from .workflow_config import WorkflowConfig
@@ -1042,20 +1042,7 @@ class WorkflowTemplateStore:
             "templates": [tpl.as_json() for tpl in self._custom.values()],
         }
         encoded = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
-        fd, tmp = tempfile.mkstemp(
-            dir=str(self.path.parent),
-            prefix=".workflow-templates.",
-            suffix=".tmp",
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(encoded)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp, self.path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        atomic_write_text(self.path, encoded)
 
     def list_all(self) -> list[WorkflowTemplate]:
         with self._lock:

@@ -25,7 +25,7 @@ import math
 import os
 import re
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -385,6 +385,14 @@ def multimodal_position_ids(
 def _check_token_count(tokens: Sequence[int], max_tokens: int | None) -> None:
     if max_tokens is not None and len(tokens) > max_tokens:
         raise ValueError(f"prompt exceeds {max_tokens} tokens (got {len(tokens)})")
+
+
+def _without_thinking(text: str) -> str:
+    """``text`` without the model's ``<think>`` reasoning, stripped."""
+    text = re.sub(r"<think>.*?</think>", "", text.strip(), flags=re.DOTALL).strip()
+    if "</think>" in text:
+        text = text.rsplit("</think>", 1)[-1].strip()
+    return text
 
 
 class Qwen3VLTextEncoder(torch.nn.Module):
@@ -1188,6 +1196,68 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         )
         return indices.gather(-1, selected)
 
+    def _decode_from_tokens(
+        self,
+        input_ids: torch.Tensor,
+        generator: torch.Generator | None,
+        sampling: tuple[float, int, float, float],
+        stop_ids: Iterable[int],
+        max_new_tokens: int,
+    ) -> list[int]:
+        """Generate after a tokenized text prompt until a ``stop_ids`` token
+        or ``max_new_tokens``; ``sampling`` is ``_select_token``'s
+        temperature, top-k, top-p and repetition penalty."""
+        stop = set(stop_ids)
+        generated: list[int] = []
+        past_key_values = None
+        for _ in range(max_new_tokens):
+            current_ids = input_ids if past_key_values is None else input_ids[:, -1:]
+            output = self.model(input_ids=current_ids, past_key_values=past_key_values, use_cache=True)
+            past_key_values = output.past_key_values
+            token = self._select_token(output.last_hidden_state[:, -1], generated, generator, *sampling)
+            token_id = int(token.item())
+            if token_id in stop:
+                break
+            generated.append(token_id)
+            input_ids = token
+        return generated
+
+    def _decode_from_prepared(
+        self,
+        prepared: Any,
+        generator: torch.Generator | None,
+        sampling: tuple[float, int, float, float],
+        stop_ids: Iterable[int],
+        max_new_tokens: int,
+    ) -> list[int]:
+        """``_decode_from_tokens`` after a prepared multimodal prompt, whose
+        image tokens carry 3D positions."""
+        stop = set(stop_ids)
+        generated: list[int] = []
+        output = self.model(
+            input_ids=None,
+            inputs_embeds=prepared.inputs_embeds,
+            attention_mask=prepared.attention_mask,
+            position_ids=prepared.position_ids,
+            visual_pos_masks=prepared.visual_positions,
+            deepstack_visual_embeds=prepared.deepstack_visual_embeds,
+            use_cache=True,
+        )
+        for _ in range(max_new_tokens):
+            token = self._select_token(output.last_hidden_state[:, -1], generated, generator, *sampling)
+            token_id = int(token.item())
+            if token_id in stop:
+                break
+            generated.append(token_id)
+            position = prepared.next_position + len(generated) - 1
+            output = self.model(
+                input_ids=token,
+                past_key_values=output.past_key_values,
+                position_ids=torch.full((3, 1, 1), position, dtype=torch.long, device=self.device),
+                use_cache=True,
+            )
+        return generated
+
     @_reproducible_generation
     @torch.inference_mode()
     def generate_chat(
@@ -1236,7 +1306,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             )
             if token_id is not None
         }
-        generated: list[int] = []
+        sampling = (temperature, top_k, top_p, repetition_penalty)
         try:
             if images:
                 conversation = chat_conversation(user_prompt, system=system_prompt, images=len(images))
@@ -1246,42 +1316,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                     grounding_px,
                     reference_keys=None,
                 )
-                output = self.model(
-                    input_ids=None,
-                    inputs_embeds=prepared.inputs_embeds,
-                    attention_mask=prepared.attention_mask,
-                    position_ids=prepared.position_ids,
-                    visual_pos_masks=prepared.visual_positions,
-                    deepstack_visual_embeds=prepared.deepstack_visual_embeds,
-                    use_cache=True,
-                )
-                next_position = prepared.next_position
-                for _ in range(max_new_tokens):
-                    token = self._select_token(
-                        output.last_hidden_state[:, -1],
-                        generated,
-                        generator,
-                        temperature,
-                        top_k,
-                        top_p,
-                        repetition_penalty,
-                    )
-                    token_id = int(token.item())
-                    if token_id in eos_ids:
-                        break
-                    generated.append(token_id)
-                    position = next_position + len(generated) - 1
-                    output = self.model(
-                        input_ids=token,
-                        past_key_values=output.past_key_values,
-                        position_ids=torch.full(
-                            (3, 1, 1),
-                            position,
-                            dtype=torch.long,
-                            device=self.device,
-                        ),
-                        use_cache=True,
-                    )
+                generated = self._decode_from_prepared(prepared, generator, sampling, eos_ids, max_new_tokens)
             else:
                 conversation = chat_conversation(user_prompt, system=system_prompt)
                 input_ids = self.tokenizer(
@@ -1289,29 +1324,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
                     add_special_tokens=False,
                     return_tensors="pt",
                 )["input_ids"].to(self.device)
-                past_key_values = None
-                for _ in range(max_new_tokens):
-                    current_ids = input_ids if past_key_values is None else input_ids[:, -1:]
-                    output = self.model(
-                        input_ids=current_ids,
-                        past_key_values=past_key_values,
-                        use_cache=True,
-                    )
-                    past_key_values = output.past_key_values
-                    token = self._select_token(
-                        output.last_hidden_state[:, -1],
-                        generated,
-                        generator,
-                        temperature,
-                        top_k,
-                        top_p,
-                        repetition_penalty,
-                    )
-                    token_id = int(token.item())
-                    if token_id in eos_ids:
-                        break
-                    generated.append(token_id)
-                    input_ids = token
+                generated = self._decode_from_tokens(input_ids, generator, sampling, eos_ids, max_new_tokens)
         finally:
             self.offload()
 
@@ -1364,60 +1377,15 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             if temperature > 0
             else None
         )
-        generated: list[int] = []
-        output = self.model(
-            input_ids=None,
-            inputs_embeds=prepared.inputs_embeds,
-            attention_mask=prepared.attention_mask,
-            position_ids=prepared.position_ids,
-            visual_pos_masks=prepared.visual_positions,
-            deepstack_visual_embeds=prepared.deepstack_visual_embeds,
-            use_cache=True,
-        )
-        next_position = prepared.next_position
-
         try:
-            for _ in range(max_new_tokens):
-                token = self._select_token(
-                    output.last_hidden_state[:, -1],
-                    generated,
-                    generator,
-                    temperature,
-                    top_k,
-                    top_p,
-                    repetition_penalty,
-                )
-                token_id = int(token.item())
-                if token_id == self.tokenizer.eos_token_id:
-                    break
-                generated.append(token_id)
-                position = next_position + len(generated) - 1
-                output = self.model(
-                    input_ids=token,
-                    past_key_values=output.past_key_values,
-                    position_ids=torch.full(
-                        (3, 1, 1),
-                        position,
-                        dtype=torch.long,
-                        device=self.device,
-                    ),
-                    use_cache=True,
-                )
+            generated = self._decode_from_prepared(
+                prepared, generator, (temperature, top_k, top_p, repetition_penalty),
+                (self.tokenizer.eos_token_id,), max_new_tokens,
+            )
         finally:
             self.offload()
 
-        text = self.tokenizer.decode(
-            generated,
-            skip_special_tokens=True,
-        ).strip()
-        text = re.sub(
-            r"<think>.*?</think>",
-            "",
-            text,
-            flags=re.DOTALL,
-        ).strip()
-        if "</think>" in text:
-            text = text.rsplit("</think>", 1)[-1].strip()
+        text = _without_thinking(self.tokenizer.decode(generated, skip_special_tokens=True))
         text = "\n".join(
             line.rstrip()
             for line in text.splitlines()
@@ -1453,36 +1421,11 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             conversation, add_special_tokens=False, return_tensors="pt"
         )["input_ids"].to(self.device)
         generator = torch.Generator(device=self.device).manual_seed(seed)
-        generated: list[int] = []
-        past_key_values = None
-
-        for _ in range(max_new_tokens):
-            current_ids = input_ids if past_key_values is None else input_ids[:, -1:]
-            output = self.model(
-                input_ids=current_ids,
-                past_key_values=past_key_values,
-                use_cache=True,
-            )
-            past_key_values = output.past_key_values
-            token = self._select_token(
-                output.last_hidden_state[:, -1],
-                generated,
-                generator,
-                temperature,
-                top_k,
-                top_p,
-                repetition_penalty,
-            )
-            token_id = int(token.item())
-            if token_id == self.tokenizer.eos_token_id:
-                break
-            generated.append(token_id)
-            input_ids = token
-
-        text = self.tokenizer.decode(generated, skip_special_tokens=True).strip()
-        text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
-        if "</think>" in text:
-            text = text.rsplit("</think>", 1)[-1].strip()
+        generated = self._decode_from_tokens(
+            input_ids, generator, (temperature, top_k, top_p, repetition_penalty),
+            (self.tokenizer.eos_token_id,), max_new_tokens,
+        )
+        text = _without_thinking(self.tokenizer.decode(generated, skip_special_tokens=True))
         text = " ".join(text.split())
         if not text:
             raise RuntimeError("Qwen returned an empty expanded prompt")

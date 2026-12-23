@@ -6,7 +6,6 @@ import io
 import logging
 import os
 import re
-import tempfile
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -22,6 +21,7 @@ from .image_description import (
     MAX_UPLOAD_BYTES,
     SUPPORTED_CONTENT_TYPES,
 )
+from .state import atomic_file
 
 
 REFERENCE_DIRECTORY = "identity-references"
@@ -190,20 +190,8 @@ class IdentityReferenceStore:
         with self._write_lock:
             self.root.mkdir(parents=True, exist_ok=True)
             if not path.is_file():
-                handle, temporary = tempfile.mkstemp(
-                    dir=str(self.root),
-                    prefix=f".{reference_id}.",
-                    suffix=".tmp",
-                )
-                try:
-                    with os.fdopen(handle, "wb") as file:
-                        file.write(normalized)
-                        file.flush()
-                        os.fsync(file.fileno())
-                    os.replace(temporary, path)
-                except BaseException:
-                    Path(temporary).unlink(missing_ok=True)
-                    raise
+                with atomic_file(path) as temporary:
+                    temporary.write_bytes(normalized)
             else:
                 os.utime(path)
             protected = {reference_id}
@@ -328,34 +316,13 @@ class IdentityReferenceStore:
         with self._write_lock:
             if destination.is_file():
                 return destination
-            directory.mkdir(parents=True, exist_ok=True)
-            handle, temporary = tempfile.mkstemp(
-                dir=str(directory),
-                prefix=f".{reference_id}.",
-                suffix=".tmp",
-            )
-            try:
-                with Image.open(source) as opened:
-                    preview = opened.convert("RGB")
-                    preview.thumbnail(
-                        (REFERENCE_THUMBNAIL_SIDE, REFERENCE_THUMBNAIL_SIDE),
-                        Image.Resampling.LANCZOS,
-                    )
-                with os.fdopen(handle, "w+b") as file:
-                    preview.save(
-                        file,
-                        format="WEBP",
-                        quality=85,
-                        method=4,
-                    )
-                    file.flush()
-                    os.fsync(file.fileno())
-                os.replace(temporary, destination)
-            except BaseException:
-                try:
-                    os.close(handle)
-                except OSError:
-                    pass
-                Path(temporary).unlink(missing_ok=True)
-                raise
+            with Image.open(source) as opened:
+                preview = opened.convert("RGB")
+                preview.thumbnail(
+                    (REFERENCE_THUMBNAIL_SIDE, REFERENCE_THUMBNAIL_SIDE),
+                    Image.Resampling.LANCZOS,
+                )
+            # Previews rebuild from their reference, so the rename need not be durable.
+            with atomic_file(destination, sync_directory=False) as temporary:
+                preview.save(temporary, format="WEBP", quality=85, method=4)
         return destination
