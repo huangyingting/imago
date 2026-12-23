@@ -10446,3 +10446,505 @@ textarea:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* --------------------------------------------------- region redraw editor */
+
+.redraw-editor__backdrop {
+  z-index: 120;
+}
+
+.redraw-editor {
+  width: min(1360px, 96vw);
+  height: min(92vh, 920px);
+  max-width: 96vw;
+  max-height: 94vh;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.redraw-editor__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.redraw-editor__title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.redraw-editor__title {
+  margin: 0;
+  font-size: var(--step-2);
+  font-weight: 600;
+}
+
+.redraw-editor__meta {
+  font-size: var(--step-0);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.redraw-editor__head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.redraw-editor__stage-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.redraw-editor__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.redraw-editor__workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--mat);
+}
+
+.redraw-editor__toolbars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.redraw-editor__detect-bar,
+.redraw-editor__draw-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.redraw-editor__group-label {
+  font-size: var(--step-0);
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin-right: 2px;
+}
+
+.redraw-editor__tools,
+.redraw-editor__smart-opts,
+.redraw-editor__mask-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.redraw-editor__mask-actions {
+  margin-left: auto;
+}
+
+.redraw-editor__inline-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--step-0);
+  color: var(--ink-soft);
+}
+
+.redraw-editor__inline-slider input[type="range"] {
+  width: 92px;
+}
+
+.redraw-editor__chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.redraw-editor__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-raised, var(--surface));
+  color: var(--ink-soft);
+  font-size: var(--step-0);
+  cursor: pointer;
+}
+
+.redraw-editor__chip.is-selected {
+  border-color: var(--accent);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.redraw-editor__chip--action {
+  border-style: dashed;
+}
+
+.redraw-editor__chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.redraw-editor__chip-score {
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.redraw-editor__stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  overflow: auto;
+}
+
+.redraw-editor__canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  touch-action: none;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-soft);
+  cursor: crosshair;
+}
+
+.redraw-editor__canvas--smart {
+  cursor: cell;
+}
+
+.redraw-editor__compare {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.redraw-editor__compare-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  max-height: calc(100% - 36px);
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  box-shadow: var(--shadow-soft);
+  user-select: none;
+}
+
+.redraw-editor__compare-img {
+  display: block;
+  max-width: 100%;
+  max-height: 62vh;
+  width: auto;
+  height: auto;
+}
+
+.redraw-editor__compare-after {
+  position: absolute;
+  inset: 0;
+}
+
+.redraw-editor__compare-after .redraw-editor__compare-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.redraw-editor__compare-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--ink);
+  box-shadow: var(--shadow-soft);
+  pointer-events: none;
+}
+
+.redraw-editor__compare-badge {
+  position: absolute;
+  top: 10px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: var(--step-0);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  pointer-events: none;
+}
+
+.redraw-editor__compare-badge--left {
+  left: 10px;
+}
+
+.redraw-editor__compare-badge--right {
+  right: 10px;
+}
+
+.redraw-editor__compare-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--step-0);
+  color: var(--ink-soft);
+}
+
+.redraw-editor__compare-slider input[type="range"] {
+  width: min(320px, 60vw);
+}
+
+.redraw-editor__history {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.redraw-editor__history-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.redraw-editor__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: var(--step-0);
+  cursor: pointer;
+}
+
+.redraw-editor__step.is-active {
+  border-color: var(--accent);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.redraw-editor__step-meta {
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.redraw-editor__status-note {
+  font-size: var(--step-0);
+  color: var(--ink-muted);
+}
+
+.redraw-editor__inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.redraw-editor__alert {
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: var(--step-0);
+}
+
+.redraw-editor__section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.redraw-editor__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.redraw-editor__label {
+  font-size: var(--step-0);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.redraw-editor__value {
+  font-size: var(--step-0);
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.redraw-editor__presets,
+.redraw-editor__modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.redraw-editor__modes {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.redraw-editor__select,
+.redraw-editor__textarea,
+.redraw-editor__mini-field input,
+.redraw-editor__mini-field select {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--line);
+  background: var(--mat);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--step-1);
+}
+
+.redraw-editor__textarea {
+  resize: vertical;
+  min-height: 82px;
+}
+
+.redraw-editor__ref-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.redraw-editor__ref-thumb,
+.redraw-editor__ref-none {
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-xs);
+  border: 2px solid var(--line);
+  padding: 0;
+  overflow: hidden;
+  background: var(--mat);
+  color: var(--ink-soft);
+  font-size: var(--step-0);
+  cursor: pointer;
+}
+
+.redraw-editor__ref-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.redraw-editor__ref-thumb.is-selected,
+.redraw-editor__ref-none.is-selected {
+  border-color: var(--accent);
+}
+
+.redraw-editor__hint {
+  margin: 0;
+  font-size: var(--step-0);
+  color: var(--ink-muted);
+}
+
+.redraw-editor__accordion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: var(--step-0);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.redraw-editor__advanced {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.redraw-editor__field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.redraw-editor__mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--step-0);
+  color: var(--ink-muted);
+}
+
+.redraw-editor__checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--step-1);
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.redraw-editor__cta {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.redraw-editor__run-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+@media (max-width: 960px) {
+  .redraw-editor__body {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .redraw-editor__inspector {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    overflow-y: visible;
+  }
+}

@@ -1701,3 +1701,165 @@ export interface WorkflowRunRetryRequest {
   seed?: number | bigint;
 }
 
+/* ----------------------------------------------------- targeted region redraw */
+
+export type RegionLabel = "face" | "hand" | "person";
+export type RedrawMode = "refine" | "edit" | "identity";
+
+export interface DetectedRegion {
+  id: string;
+  label: RegionLabel;
+  score: number;
+  bbox: [number, number, number, number];
+  area_ratio: number;
+  mask_png?: string | null;
+}
+
+export interface RegionDetectRequest {
+  image_id?: string;
+  preview_id?: string;
+  reference_id?: string;
+  image_data_url?: string;
+  labels?: RegionLabel[];
+  threshold?: number;
+  max_regions?: number;
+  refine_masks?: boolean;
+}
+
+export interface RegionDetectResponse {
+  image: { width: number; height: number };
+  regions: DetectedRegion[];
+  elapsed_ms: number;
+}
+
+export interface RegionSegmentPoint {
+  x: number;
+  y: number;
+  label: 0 | 1;
+}
+
+export interface RegionSegmentRequest {
+  image_id?: string;
+  preview_id?: string;
+  reference_id?: string;
+  image_data_url?: string;
+  points?: RegionSegmentPoint[];
+  box?: [number, number, number, number];
+}
+
+export interface RegionSegmentResponse {
+  image: { width: number; height: number };
+  bbox: [number, number, number, number];
+  score: number;
+  area_ratio: number;
+  mask_png: string;
+  elapsed_ms: number;
+}
+
+export interface RegionRedrawModelInfo {
+  model: string;
+  backend: string;
+  family_label: string;
+  display_name: string;
+  modes: RedrawMode[];
+  default_steps: number;
+  refine_steps: number;
+  refine_denoise: number;
+  multiple: number;
+}
+
+export interface RegionCapabilitiesResponse {
+  detector_available: boolean;
+  segmenter_available: boolean;
+  detector_name: string;
+  segmenter_name: string;
+  supported_labels: RegionLabel[];
+  modes: RedrawMode[];
+  models: RegionRedrawModelInfo[];
+  recommended: Record<RedrawMode, string | null>;
+  defaults: {
+    guide_size: number;
+    context_scale: number;
+    dilate_px: number;
+    feather_px: number;
+    color_match: boolean;
+    color_match_strength: number;
+  };
+  max_regions: number;
+}
+
+export interface RegionRedrawItemRequest {
+  mask_png?: string;
+  bbox?: [number, number, number, number];
+  label?: RegionLabel | "custom";
+  mode?: RedrawMode;
+  model?: string;
+  prompt?: string;
+  negative_prompt?: string;
+  reference_id?: string;
+  reference_image_id?: string;
+  denoise?: number;
+  steps?: number;
+  cfg?: number;
+  seed?: number;
+  context_scale?: number;
+  guide_size?: number;
+  dilate_px?: number;
+  feather_px?: number;
+  color_match?: boolean;
+  color_match_strength?: number;
+}
+
+export interface RegionRedrawRequest {
+  image_id?: string;
+  preview_id?: string;
+  reference_id?: string;
+  image_data_url?: string;
+  regions: RegionRedrawItemRequest[];
+  save_to_gallery?: boolean;
+  format?: OutputFormat;
+  quality?: number;
+}
+
+export interface AppliedRegionSummary {
+  index: number;
+  label: string;
+  mode: RedrawMode;
+  model: string;
+  seed: number;
+  crop: {
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    target_w: number;
+    target_h: number;
+  };
+  mask_coverage: number;
+  elapsed_ms: number;
+}
+
+export interface RegionRedrawResponse {
+  preview_id: string;
+  preview_url: string;
+  width: number;
+  height: number;
+  total_ms: number;
+  regions_applied: AppliedRegionSummary[];
+  image?: ImageRecord;
+}
+
+export interface RegionSaveRequest {
+  preview_id?: string;
+  image_data_url?: string;
+  source_image_id?: string;
+  source_prompt?: string;
+  format?: OutputFormat;
+  quality?: number;
+}
+
+export interface RegionSaveResponse {
+  image: ImageRecord;
+}
+
+

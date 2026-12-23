@@ -10,6 +10,7 @@ import {
   LoaderCircle,
   Maximize2,
   MessageSquareText,
+  ScanFace,
   Scissors,
   Sparkles,
   Trash2,
@@ -61,6 +62,7 @@ import type {
   ImageRecord,
   StudioWorkflowDefinition,
 } from "../types/api";
+import { RedrawEditorModal } from "../features/redraw/RedrawEditorModal";
 import { Modal } from "./Modal";
 import { Tooltip } from "./Tooltip";
 
@@ -265,6 +267,9 @@ export function ImageDetailDrawer({
   const [metadata, setMetadata] = useState<GenerationData | null>(null);
   const [promoting, setPromoting] = useState(false);
   const [sendingEdit, setSendingEdit] = useState<string | null>(null);
+  const [redrawOpen, setRedrawOpen] = useState(false);
+  const redrawOpenRef = useRef(false);
+  redrawOpenRef.current = redrawOpen;
   // The installed workflows that edit an existing image, as the service publishes them.
   const [editWorkflows, setEditWorkflows] = useState<StudioWorkflowDefinition[]>([]);
   useEffect(() => {
@@ -568,9 +573,8 @@ export function ImageDetailDrawer({
       if (deletingRef.current) {
         return;
       }
-      // The nested confirmation modal owns Escape, arrows, and its own focus
-      // trap while it is open.
-      if (confirmingDeleteRef.current) {
+      // Nested modals own Escape, arrows, and their own focus handling while open.
+      if (confirmingDeleteRef.current || redrawOpenRef.current) {
         return;
       }
       if (event.key === "Escape") {
@@ -957,6 +961,16 @@ export function ImageDetailDrawer({
                   })}
                 </>
               )}
+              <Tooltip label={t("Region redraw")} placement="bottom">
+                <button
+                  type="button"
+                  className="icon-button icon-button--quiet"
+                  aria-label={t("Region redraw")}
+                  onClick={() => setRedrawOpen(true)}
+                >
+                  <ScanFace size={16} aria-hidden="true" />
+                </button>
+              </Tooltip>
               {onSendToWorkflow && (
                 <Tooltip label={t("Run in Workflows")} placement="bottom">
                   <button
@@ -1460,6 +1474,14 @@ export function ImageDetailDrawer({
           </footer>
         </aside>
       </section>
+      {redrawOpen && (
+        <RedrawEditorModal
+          image={image}
+          initialPrompt={summary.positivePrompt ?? ""}
+          onClose={() => setRedrawOpen(false)}
+          onNotify={onNotify}
+        />
+      )}
     </div>,
     document.body,
   );
