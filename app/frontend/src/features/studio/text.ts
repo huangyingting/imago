@@ -227,8 +227,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Queue each non-empty line separately": "将每个非空行分别加入队列",
   "Each line uses the same generation settings. Multiline mode accepts up to {size} total; each non-empty line remains limited to {count} characters.":
     "每一行都使用相同的生成设置。多行模式总大小最多为 {size}；每个非空行仍最多包含 {count} 个字符。",
-  "Each line uses the same generation settings. Multiline mode accepts up to {size} total.":
-    "每一行都使用相同的生成设置。多行模式总大小最多为 {size}。",
+  "Each line uses the same generation settings.": "每一行都使用相同的生成设置。",
   "Multiline prompt text must be at most {size}.": "多行提示词文本总大小最多为 {size}。",
   "{count} prompt ready": "已准备 {count} 条提示词",
   "{count} prompts ready": "已准备 {count} 条提示词",

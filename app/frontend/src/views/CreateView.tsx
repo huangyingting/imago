@@ -54,7 +54,6 @@ import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
 import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, remapFraming, restorationModeLabel, sizeKey } from "../features/studio/domain/presentation";
 import {
-  MAX_MULTILINE_PROMPT_BYTES,
   planPromptQueue,
 } from "../features/studio/domain/promptQueue";
 import {
@@ -408,7 +407,8 @@ function CreateViewComponent({
   );
   const promptQueueOverLimit =
     queueEachLine &&
-    promptQueue.totalBytes > MAX_MULTILINE_PROMPT_BYTES;
+    limits !== undefined &&
+    promptQueue.totalBytes > limits.max_multiline_prompt_bytes;
   const validation = promptQueue.validation;
   const settingsValidationValuesRef = useRef<GenerationFormValues>(values);
   const settingsOnlyKey = useMemo(() => {

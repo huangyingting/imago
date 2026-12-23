@@ -87,7 +87,7 @@ export function compatibleModel(value: unknown): string | null {
 }
 
 function managedReferenceFromId(value: unknown): IdentityReference | null {
-  if (typeof value !== "string" || !/^[0-9a-f]{32}$/.test(value)) {
+  if (typeof value !== "string" || !value) {
     return null;
   }
   return {

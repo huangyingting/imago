@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { canonicalRecipeFingerprint } from "../src/features/studio/domain/recipeFingerprint";
 import {
-  MAX_MULTILINE_PROMPT_BYTES,
   planPromptQueue,
 } from "../src/features/studio/domain/promptQueue";
 import { formatBytes } from "../src/lib/format";
@@ -122,9 +121,9 @@ describe("planPromptQueue", () => {
     );
     const prompt = lines.join("\n");
 
-    const plan = planPromptQueue({ ...queueForm, prompt }, true, "en-US");
+    const plan = planPromptQueue({ ...queueForm, prompt }, true, "en-US", { limits: COMPOSER_LIMITS });
 
-    expect(plan.totalBytes).toBe(MAX_MULTILINE_PROMPT_BYTES);
+    expect(plan.totalBytes).toBe(COMPOSER_LIMITS.max_multiline_prompt_bytes);
     expect(plan.payloads).toHaveLength(64);
     expect(plan.validation.errors.prompt).toBeUndefined();
   });
@@ -140,12 +139,13 @@ describe("planPromptQueue", () => {
       { ...queueForm, prompt: lines.join("\n") },
       true,
       "en-US",
+      { limits: COMPOSER_LIMITS },
     );
 
-    expect(plan.totalBytes).toBe(MAX_MULTILINE_PROMPT_BYTES + 1);
+    expect(plan.totalBytes).toBe(COMPOSER_LIMITS.max_multiline_prompt_bytes + 1);
     expect(plan.payloads).toEqual([]);
     expect(plan.validation.errors.prompt).toBe(
-      `Multiline prompt text must be at most ${formatBytes(MAX_MULTILINE_PROMPT_BYTES)}.`,
+      `Multiline prompt text must be at most ${formatBytes(COMPOSER_LIMITS.max_multiline_prompt_bytes)}.`,
     );
   });
 
@@ -154,14 +154,14 @@ describe("planPromptQueue", () => {
       { length: 700 },
       () => "你".repeat(1_000),
     ).join("\n");
-    expect(prompt.length).toBeLessThan(MAX_MULTILINE_PROMPT_BYTES);
+    expect(prompt.length).toBeLessThan(COMPOSER_LIMITS.max_multiline_prompt_bytes);
 
-    const plan = planPromptQueue({ ...queueForm, prompt }, true, "zh-CN");
+    const plan = planPromptQueue({ ...queueForm, prompt }, true, "zh-CN", { limits: COMPOSER_LIMITS });
 
-    expect(plan.totalBytes).toBeGreaterThan(MAX_MULTILINE_PROMPT_BYTES);
+    expect(plan.totalBytes).toBeGreaterThan(COMPOSER_LIMITS.max_multiline_prompt_bytes);
     expect(plan.payloads).toEqual([]);
     expect(plan.validation.errors.prompt).toBe(
-      `多行提示词文本总大小最多为 ${formatBytes(MAX_MULTILINE_PROMPT_BYTES)}。`,
+      `多行提示词文本总大小最多为 ${formatBytes(COMPOSER_LIMITS.max_multiline_prompt_bytes)}。`,
     );
   });
 

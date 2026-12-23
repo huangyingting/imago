@@ -11,7 +11,7 @@ import type {
 } from "../../../lib/generation";
 import type { ComposerOptions, LoraSelection, ReferenceMode, ServiceStatus } from "../../../types/api";
 import type { LocalizedLoraItem } from "../conditioning/catalog";
-import { MAX_MULTILINE_PROMPT_BYTES, type PromptQueuePlan } from "../domain/promptQueue";
+import type { PromptQueuePlan } from "../domain/promptQueue";
 import type { ComposerTextParams } from "../text";
 import {
   StudioField as Field,
@@ -71,6 +71,7 @@ export function PromptField({
   triggerBuckets,
   values,
 }: PromptFieldProps) {
+  const maxQueueBytes = options?.limits.max_multiline_prompt_bytes;
   // A mode that supplies its own prompt takes an optional instruction.
   const optionalPrompt = Boolean(editReferenceMode?.default_prompt);
   return (
@@ -279,7 +280,7 @@ export function PromptField({
               role="status"
             >
               {promptQueueOverLimit
-                ? c("Over the {size} limit", { size: formatBytes(MAX_MULTILINE_PROMPT_BYTES) })
+                ? c("Over the {size} limit", { size: formatBytes(maxQueueBytes ?? 0) })
                 : c(
                     promptQueue.prompts.length === 1
                       ? "{count} prompt ready"
@@ -289,8 +290,8 @@ export function PromptField({
                         promptQueue.prompts.length.toLocaleString(locale),
                     },
                   )}{" · "}
-              {formatBytes(promptQueue.totalBytes)} /{" "}
-              {formatBytes(MAX_MULTILINE_PROMPT_BYTES)}
+              {formatBytes(promptQueue.totalBytes)}
+              {maxQueueBytes !== undefined && ` / ${formatBytes(maxQueueBytes)}`}
             </span>
           )}
           <span className="sr-only" id="prompt-queue-each-line-hint">
@@ -298,14 +299,11 @@ export function PromptField({
               ? c(
                 "Each line uses the same generation settings. Multiline mode accepts up to {size} total; each non-empty line remains limited to {count} characters.",
                 {
-                  size: formatBytes(MAX_MULTILINE_PROMPT_BYTES),
+                  size: formatBytes(options.limits.max_multiline_prompt_bytes),
                   count: options.limits.max_prompt_length.toLocaleString(locale),
                 },
               )
-              : c(
-                "Each line uses the same generation settings. Multiline mode accepts up to {size} total.",
-                { size: formatBytes(MAX_MULTILINE_PROMPT_BYTES) },
-              )}
+              : c("Each line uses the same generation settings.")}
           </span>
         </div>
         )}

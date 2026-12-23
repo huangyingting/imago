@@ -528,6 +528,10 @@ export interface ComposerLimits {
   reference_resolution: Required<NumericRange> & { multiple: number; default: number };
   /** Largest generation seed, as an exact decimal string. */
   max_seed: string;
+  /** Prompt text one multiline paste may queue, in UTF-8 bytes. */
+  max_multiline_prompt_bytes: number;
+  /** Regular expression an uploaded reference's ID matches. */
+  reference_id_pattern: string;
   /** The CFG negative guidance runs at. */
   negative_guidance_cfg: number;
   /** The format images with an alpha channel are written in. */

@@ -663,7 +663,7 @@ export function validateGenerationForm(
     if (seedRaw.toLowerCase() === "random") {
       params.seed = "random";
     } else if (!/^\d+$/.test(seedRaw)) {
-      errors.seed = "Seed must be “random” or an unsigned 64-bit integer.";
+      errors.seed = "Seed must be “random” or an unsigned integer.";
     } else {
       try {
         const seed = BigInt(seedRaw);
@@ -674,7 +674,7 @@ export function validateGenerationForm(
           params.seed = seed;
         }
       } catch {
-        errors.seed = "Seed must be “random” or an unsigned 64-bit integer.";
+        errors.seed = "Seed must be “random” or an unsigned integer.";
       }
     }
   }
@@ -898,7 +898,7 @@ export function validateGenerationForm(
       errors.structureControl =
         "Structure control is unavailable on this worker.";
     }
-    if (!/^[0-9a-f]{32}$/.test(structureReference.id)) {
+    if (limits && !new RegExp(limits.reference_id_pattern).test(structureReference.id)) {
       errors.structureControl = "Upload the structure reference again.";
     }
     const structureMode = referenceModeForTask(context.backend, "structure_control");
@@ -962,7 +962,7 @@ export function validateGenerationForm(
       errors.styleReference = "Add one or two Style Reference images.";
     } else if (
       styleReferences.some(
-        (reference) => !/^[0-9a-f]{32}$/.test(reference.id),
+        (reference) => limits !== undefined && !new RegExp(limits.reference_id_pattern).test(reference.id),
       )
     ) {
       errors.styleReference = "Upload the Style Reference images again.";

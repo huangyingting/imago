@@ -3,10 +3,6 @@ import type {
   WorkflowOption,
 } from "../../types/api";
 
-/** The largest seed: seeds are unsigned 64-bit integers. Every other bound
- * (prompt length, steps, LoRAs, canvas) is published by the service in
- * ``options.limits`` and each model's ``resolution``. */
-
 /** UI capabilities read from the server's description of the selected
  * model. Without one, every control stays available and the service, which
  * owns all per-model presets, validates the submission. */
