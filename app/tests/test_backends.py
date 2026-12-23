@@ -319,7 +319,7 @@ def test_fake_backend_keeps_main_pixel_finish_order(monkeypatch, fake_backend, p
     expected.insert(0 if position == "before-upscale" else len(expected), "dlss5")
     assert calls == expected
     assert [stage.stage_id for stage in output.plan.finish] == expected
-    assert output.result.base_image.mean().item() == pytest.approx(0.25)
+    assert output.result.stages["base"].mean().item() == pytest.approx(0.25)
     assert output.result.image.mean().item() == pytest.approx(0.4)
     assert fake_backend.sessions[0].seeds == [cfg.seed]
 

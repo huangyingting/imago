@@ -20,9 +20,9 @@ interface ComparisonAdvancedSettingsProps {
   setSampler: Dispatch<SetStateAction<string>>;
   setSamplingProfile: Dispatch<SetStateAction<ComparisonSamplingProfile>>;
   setScheduler: Dispatch<SetStateAction<string>>;
-  setSize: Dispatch<SetStateAction<1024 | 2048>>;
+  setSize: Dispatch<SetStateAction<number | null>>;
   setSteps: Dispatch<SetStateAction<number>>;
-  size: 1024 | 2048;
+  size: number;
   steps: number;
   t: Translate;
 }
@@ -231,7 +231,7 @@ export function ComparisonAdvancedSettings({
             />
           </div>
           <div className="segmented">
-            {([1024, 2048] as const).map((value) => (
+            {(options?.limits.sizes ?? []).map((value) => (
               <button
                 type="button"
                 className={`segmented__option ${size === value ? "is-active" : ""}`}

@@ -33,7 +33,6 @@
     "revision": 1,
     "seedvr2": {
       "color_correction": "lab",
-      "degrid": true,
       "enabled": true,
       "max_resolution": 4096,
       "model": "seedvr2_ema_7b_fp16.safetensors",

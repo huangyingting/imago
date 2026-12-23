@@ -3760,6 +3760,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     assert limits["negative_guidance_cfg"] == NEGATIVE_GUIDANCE_CFG
     assert limits["reference_resolution"] == {
         "default": DEFAULT_REFERENCE_RESOLUTION,
+        "choices": [DEFAULT_REFERENCE_RESOLUTION, 2048],
         "min": 0,
         "max": validation.MAX_REFERENCE_RESOLUTION,
         "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,
@@ -4697,6 +4698,7 @@ def test_http_api_marks_filters_and_prunes_favorites(tmp_path):
         assert code == HTTPStatus.OK
         listing = json.loads(body)
         assert listing["favorites"] == 0
+        assert listing["max_bulk_ids"] == http_api.MAX_BULK_IMAGE_IDS
         assert all(image["favorite"] is False for image in listing["images"])
 
         code, _content_type, body = _request(

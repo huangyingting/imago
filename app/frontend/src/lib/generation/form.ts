@@ -84,7 +84,6 @@ export interface GenerationFormValues {
   seedvr2MaxResolution: string;
   seedvr2ColorCorrection: string;
   seedvr2Seed: string;
-  seedvr2Degrid: boolean;
   blendEnabled: boolean;
   blendUpscaleModel: string;
   blendRefinerModel: string;
@@ -289,6 +288,9 @@ export interface GenerationValidationContext {
   structureControlAvailable?: boolean;
   structureControlReference?: IdentityReference | null;
   styleReferenceAvailable?: boolean;
+  /** The most Style Reference images the service accepts; absent until its
+   * options load. */
+  styleReferenceMaxImages?: number;
   styleReferenceEnabled?: boolean;
   styleReferences?: IdentityReference[];
   unavailableStyleReferenceIds?: ReadonlySet<string>;
@@ -382,7 +384,6 @@ export const INITIAL_GENERATION_FORM: GenerationFormValues = {
   seedvr2MaxResolution: "",
   seedvr2ColorCorrection: "",
   seedvr2Seed: "",
-  seedvr2Degrid: false,
   blendEnabled: false,
   blendUpscaleModel: "",
   blendRefinerModel: "",
@@ -431,7 +432,6 @@ export function upscaleFormFromEnhancement(
   | "seedvr2MaxResolution"
   | "seedvr2ColorCorrection"
   | "seedvr2Seed"
-  | "seedvr2Degrid"
   | "blendEnabled"
   | "blendUpscaleModel"
   | "blendRefinerModel"
@@ -469,7 +469,6 @@ export function upscaleFormFromEnhancement(
     seedvr2MaxResolution: String(enhancement.seedvr2.max_resolution),
     seedvr2ColorCorrection: enhancement.seedvr2.color_correction,
     seedvr2Seed: String(enhancement.seedvr2.seed),
-    seedvr2Degrid: enhancement.seedvr2.degrid,
     blendEnabled: enhancement.blend.enabled,
     blendUpscaleModel: enhancement.blend.upscale_model,
     blendRefinerModel: enhancement.blend.refiner_model ?? "",

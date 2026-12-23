@@ -14,7 +14,8 @@ const TABLES = {
   messages: { file: "i18n.tsx", start: "const EN_US = {", end: "\n} as const;" },
   zhMessages: { file: "i18n.tsx", start: "const ZH_CN:", end: "\n};\n" },
 };
-const ENTRY_KEY = /^ {2}"((?:[^"\\]|\\.)*)":/gm;
+// A quoted key, or a bare identifier key.
+const ENTRY_KEY = /^ {2}(?:"((?:[^"\\]|\\.)*)"|([A-Za-z_$][\w$]*)):/gm;
 
 function files(directory: string, suffixes: string[]): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -33,7 +34,8 @@ function tableRange(source: string, start: string, end: string): [number, number
 }
 
 function tableKeys(source: string, [from, to]: [number, number]): string[] {
-  return [...source.slice(from, to).matchAll(ENTRY_KEY)].map((match) => JSON.parse(`"${match[1]}"`) as string);
+  return [...source.slice(from, to).matchAll(ENTRY_KEY)].map((match) =>
+    match[2] ?? (JSON.parse(`"${match[1]}"`) as string));
 }
 
 const PYTHON_ESCAPES: Record<string, string> = { n: "\n", t: "\t", "\\": "\\", "'": "'", '"': '"' };
@@ -156,5 +158,16 @@ describe("translation tables", () => {
 
   it("keeps the Chinese catalog in step with the English one", () => {
     expect(new Set(keysOf("zhMessages"))).toEqual(new Set(keysOf("messages")));
+  });
+
+  it("translates each string in one table only", () => {
+    // The composer falls back to the app's message table, so a string both
+    // translate would be translated twice, possibly differently.
+    const messages = new Set(keysOf("messages"));
+    expect(keysOf("composer").filter((key) => messages.has(key))).toEqual([]);
+    for (const table of ["composer", "messages", "zhMessages"] as const) {
+      const keys = keysOf(table);
+      expect(keys.filter((key, index) => keys.indexOf(key) !== index), table).toEqual([]);
+    }
   });
 });

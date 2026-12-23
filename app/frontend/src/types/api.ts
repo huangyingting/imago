@@ -151,7 +151,6 @@ export interface SeedVR2Settings {
   max_resolution: number;
   color_correction: string;
   seed: number;
-  degrid: boolean;
 }
 
 export interface BlendSettings {
@@ -526,7 +525,9 @@ export interface ComposerLimits {
   max_decode_vae_id_parts: number;
   output_formats: OutputFormat[];
   restoration_modes: RestorationMode[];
-  reference_resolution: Required<NumericRange> & { multiple: number; default: number };
+  /** Sizes reference images are prepared at; 0 keeps the source size, and
+   * ``choices`` are the sizes the Studio offers. */
+  reference_resolution: Required<NumericRange> & { multiple: number; default: number; choices: number[] };
   /** Largest generation seed, as an exact decimal string. */
   max_seed: string;
   /** Prompt text one multiline paste may queue, in UTF-8 bytes. */
@@ -820,6 +821,8 @@ export interface ImagesResponse {
   total: number;
   /** Marked images across the whole catalog. */
   favorites: number;
+  /** How many image IDs one bulk delete or archive request may name. */
+  max_bulk_ids: number;
 }
 
 export interface ImageFilters {
@@ -1123,7 +1126,7 @@ export interface ComparisonSamplingPreset {
   native_description: string;
   sampler: Sampler;
   scheduler: Scheduler;
-  size: 1024 | 2048;
+  size: number;
 }
 
 /** One model's sampling choices for comparisons based on it. */
@@ -1155,6 +1158,10 @@ export interface ComparisonOptions {
     max_suite_seed_batches: number;
     /** The most sampling steps a comparison may override. */
     max_steps: number;
+    /** Square render sizes offered; the first is the default. */
+    sizes: number[];
+    /** Configurations each trigger-isolation batch renders. */
+    trigger_isolation_variants: number;
   };
   protocols: Array<{
     id: ComparisonSuite;
@@ -1492,6 +1499,10 @@ export interface WorkflowTemplatesResponse {
   model_backends: Record<string, ModelBackend>;
   sizes: SizePresetOption[];
   enhancement_presets: ComposerOptions["enhancement"]["presets"];
+  /** The most images one template slot may take. */
+  max_slot_items: number;
+  /** Bounds of a requested output width or height. */
+  output_side: Required<NumericRange>;
 }
 
 export interface WorkflowTemplateResponse {

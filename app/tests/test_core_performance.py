@@ -513,7 +513,7 @@ def test_unit_weight_skips_neutral_forward(monkeypatch, weight, expected_calls, 
         outputs = tuple(torch.ones(1, 3, 4) for _ in layers)
         return LayerOutputs(outputs, [1, 2, 3], conversation, outputs if neutral else None)
 
-    encoder = SimpleNamespace(layer_outputs=layer_outputs, offset_tokenizer=None)
+    encoder = SimpleNamespace(layer_outputs=layer_outputs, tokenizer=None)
     monkeypatch.setattr(krea2_conditioning, "template_end", lambda tokens: 0)
     monkeypatch.setattr(krea2_conditioning, "map_token_weights", lambda *args: (TokenWeight(1, weight),))
     result = krea2_conditioning.encode(
@@ -566,7 +566,7 @@ def test_workflow_saves_outside_inference_and_deduplicates_aliased_stages(monkey
     cfg = cpu_config(save=True, save_intermediates=True)
     final, base = torch.ones(1, 32, 32, 3), torch.zeros(1, 32, 32, 3)
     result = workflow.WorkflowResult(
-        image=final, base_image=base, prompt="prompt", width=32, height=32,
+        image=final, prompt="prompt", width=32, height=32,
         stages={"base": base, "tiled_redraw": base.view_as(base), "color_match": base, "seedvr2": final},
     )
 
@@ -610,7 +610,7 @@ def test_workflow_decodes_references_before_acquiring_inference(monkeypatch):
         (("subject", "subject.png", ""), ("scene", "scene.png", ""), ("subject_mask", "mask.png", "")),
     )
     image = torch.zeros(1, 32, 32, 3)
-    result = workflow.WorkflowResult(image, image, "prompt", 32, 32)
+    result = workflow.WorkflowResult(image, "prompt", 32, 32)
     calls = []
 
     def load(path, **_options):

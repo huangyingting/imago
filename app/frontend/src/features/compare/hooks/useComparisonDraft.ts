@@ -30,7 +30,7 @@ export interface UseComparisonDraftInputs {
   scheduler: string;
   sensitiveOptIn: boolean;
   sensitiveRequired: boolean;
-  size: 1024 | 2048;
+  size: number;
   steps: number;
   strictAttribution: boolean;
   suiteSeedBatches: number;

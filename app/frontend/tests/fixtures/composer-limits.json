@@ -109,6 +109,10 @@
   ],
   "reference_id_pattern": "^[0-9a-f]{32}$",
   "reference_resolution": {
+    "choices": [
+      1024,
+      2048
+    ],
     "default": 1024,
     "max": 4096,
     "min": 0,

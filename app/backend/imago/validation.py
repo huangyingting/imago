@@ -28,6 +28,7 @@ from . import (
 )
 from .int8 import INT8_BACKENDS
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED, NEGATIVE_GUIDANCE_CFG
+from .model_layout import SEEDVR2_DIR
 from .marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .backends.registry import descriptor_for, require_expansion_prompt
@@ -326,7 +327,6 @@ def _validate_value_types(cfg: WorkflowConfig) -> None:
         ("service-mode", cfg.service_mode),
         ("mcp-enabled", cfg.mcp_enabled),
         ("vae-degrid", cfg.vae_degrid),
-        ("seedvr2-degrid", cfg.seedvr2.degrid),
     ):
         if not isinstance(value, bool):
             raise ValueError(f"{option} must be true or false")
@@ -348,9 +348,8 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
     _positive(cfg.multiple_of, "multiple-of")
     if cfg.multiple_of % 8:
         raise ValueError("multiple-of must be divisible by 8")
-    _positive(cfg.quality, "quality")
-    if cfg.quality > 100:
-        raise ValueError("quality must be between 1 and 100")
+    if not image_output.QUALITY_RANGE[0] <= cfg.quality <= image_output.QUALITY_RANGE[1]:
+        raise ValueError("quality must be between {} and {}".format(*image_output.QUALITY_RANGE))
     _positive(cfg.cfg, "cfg")
     _within(
         cfg.negative_guidance_strength,
@@ -599,10 +598,7 @@ def _validate_enhancements(cfg: WorkflowConfig) -> None:
         cfg.tonal_balance_black_percentile,
         cfg.tonal_balance_white_percentile,
     )
-    if not 0 <= cfg.tonal_balance_neutral_strength <= 1:
-        raise ValueError(
-            "tonal-balance-neutral-strength must be between 0 and 1"
-        )
+    tonal_balance.validate_neutral_strength(cfg.tonal_balance_neutral_strength)
 
 
 def expected_output_size(cfg: WorkflowConfig) -> tuple[int, int]:
@@ -667,7 +663,7 @@ def _required_model(cfg: WorkflowConfig, kind: str, name: str, label: str) -> Pa
 def _required_seedvr2_model(cfg: WorkflowConfig, name: str, label: str) -> Path:
     path = Path(name).expanduser()
     if not path.is_absolute():
-        model_dir = cfg.seedvr2.model_dir or os.path.join(cfg.model_root, "SEEDVR2")
+        model_dir = cfg.seedvr2.model_dir or os.path.join(cfg.model_root, SEEDVR2_DIR)
         model_dir_path = Path(model_dir).expanduser()
         if not model_dir_path.is_absolute():
             raise ValueError("SeedVR2 model_dir must be an absolute path")

@@ -30,16 +30,19 @@ from . import (
     color_match,
     dlss5,
     enhancers,
+    final_cleanup,
     jobs,
     loaders,
     performance,
     restoration,
+    tonal_balance,
     visual_relay,
 )
 from .backends.base import import_model_libraries
 from .backends.registry import known_samplers, known_schedulers
 from .bundles import default_loras
 from .config import (
+    DEFAULT_SOURCE_RECONCILE_INTERVAL,
     apply_pipeline_profile,
     config_options,
     load_config,
@@ -79,17 +82,21 @@ from .resolution import ASPECT_RATIOS
 from .residency import RESIDENCY
 from .state import atomic_write_text
 from .validation import (
+    BLEND_FACTOR_RANGE,
+    COLOR_MATCH_STRENGTH_RANGE,
     MODEL_UPSCALE_RESOLUTION_RANGE,
     PROMPT_ADHERENCE_STRENGTH_RANGE,
     PROMPT_ADHERENCE_TEXT_SCALE_RANGE,
+    TILED_REDRAW_DENOISE_RANGE,
     DeviceConfigurationError,
     preflight,
     prepare_writable_directory,
     validate_settings,
 )
 from .defaults import DLSS5_BRIGHT_NATURAL
-from .image_output import OUTPUT_EXTENSIONS
+from .image_output import OUTPUT_EXTENSIONS, QUALITY_RANGE
 from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_SEEDVR2_SEED
+from .model_layout import SEEDVR2_DIR
 from .tiled_redraw import TRAVERSALS
 from .workflow import (
     LoraTriggerBucket,
@@ -104,7 +111,6 @@ from .workflow import (
 )
 
 DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
-DEFAULT_SOURCE_RECONCILE_INTERVAL = 300.0
 DEFAULT_THEME_PROMPT_COUNT = 0
 SERVICE_READINESS_RETRY_SECONDS = 5.0
 IDLE_FAILURE_RETRY_SECONDS = 60.0
@@ -550,8 +556,9 @@ def _add_input_mode_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> No
     g.add_argument("--sources", default=None, metavar="PATHS",
                    help="SOURCE MODE: Git-style include and !exclude glob list")
     g.add_argument("--reconcile-interval", default=None, metavar="SECONDS",
-                   help="SOURCE MODE ONLY: full-scan safety interval; omitted uses 300 "
-                        "seconds, while 0 processes the current queue and exits")
+                   help="SOURCE MODE ONLY: full-scan safety interval; omitted uses {:g} "
+                        "seconds, while 0 processes the current queue and exits".format(
+                            DEFAULT_SOURCE_RECONCILE_INTERVAL))
     g.add_argument("--theme", default=None,
                    help="THEME MODE: use the resident vision-language encoder to expand this theme into prompts")
     g.add_argument("--theme-system-prompt", default=d.theme_system_prompt,
@@ -830,7 +837,8 @@ def _add_tiled_redraw_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
                    choices=sorted(known_schedulers()),
                    help="upscale scheduler; each model accepts the schedulers its preset lists")
     g.add_argument("--tiled-redraw-denoise", type=float, default=d.tiled_redraw_denoise,
-                   help="tile denoise strength from 0 to 1; higher values alter more detail")
+                   help="tile denoise strength from {:g} to {:g}; higher values alter more detail".format(
+                       *TILED_REDRAW_DENOISE_RANGE))
     g.add_argument(
         "--tiled-redraw-traversal",
         default=d.tiled_redraw_traversal,
@@ -847,7 +855,8 @@ def _add_colormatch_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> No
                    choices=color_match.METHODS,
                    help="color transfer: %(choices)s")
     g.add_argument("--color-match-strength", type=float, default=d.color_match_strength,
-                   help="transfer strength from 0 (off) to 1 (full)")
+                   help="transfer strength from {:g} (off) to {:g} (full)".format(
+                       *COLOR_MATCH_STRENGTH_RANGE))
 
 
 def _add_seedvr2_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
@@ -867,9 +876,6 @@ def _add_seedvr2_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--seedvr2-color-correction", default=d.seedvr2.color_correction,
                    choices=COLOR_CORRECTIONS,
                    help="SeedVR2-internal correction: %(choices)s")
-    g.add_argument("--seedvr2-degrid", action=argparse.BooleanOptionalAction,
-                   default=d.seedvr2.degrid,
-                   help="suppress residual 2px Nyquist micro-grid on SeedVR2 / spatial upscaler outputs")
 
 
 def _add_upscale_blend_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
@@ -884,7 +890,7 @@ def _add_upscale_blend_options(g: argparse._ArgumentGroup, d: WorkflowConfig) ->
                    help="optional 1x model applied to the resized blend reference; "
                         "use an empty string to disable")
     g.add_argument("--blend-factor", type=float, default=d.blend_factor,
-                   help="blend strength from 0 to 1")
+                   help="blend strength from {:g} to {:g}".format(*BLEND_FACTOR_RANGE))
     g.add_argument("--blend-mode", default=d.blend_mode, choices=blend.MODES,
                    help="blend mode: %(choices)s")
 
@@ -935,7 +941,7 @@ def _add_output_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
         "--final-cleanup-strength",
         type=float,
         default=d.final_cleanup_strength,
-        help="edge-aware cleanup strength from 0 to 1",
+        help="edge-aware cleanup strength from {:g} to {:g}".format(*final_cleanup.STRENGTH_RANGE),
     )
     g.add_argument(
         "--restoration-mode",
@@ -947,7 +953,7 @@ def _add_output_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
         "--restoration-strength",
         type=float,
         default=d.restoration_strength,
-        help="restoration blend strength from 0 to 1",
+        help="restoration blend strength from {:g} to {:g}".format(*restoration.STRENGTH_RANGE),
     )
     g.add_argument(
         "--tonal-balance",
@@ -960,19 +966,22 @@ def _add_output_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
         "--tonal-balance-black-percentile",
         type=float,
         default=d.tonal_balance_black_percentile,
-        help="per-image perceptual percentile mapped to black (0 to 5)",
+        help="per-image perceptual percentile mapped to black ({:g} to {:g})".format(
+            *tonal_balance.BLACK_PERCENTILE_RANGE),
     )
     g.add_argument(
         "--tonal-balance-white-percentile",
         type=float,
         default=d.tonal_balance_white_percentile,
-        help="per-image perceptual percentile mapped to white (95 to 100)",
+        help="per-image perceptual percentile mapped to white ({:g} to {:g})".format(
+            *tonal_balance.WHITE_PERCENTILE_RANGE),
     )
     g.add_argument(
         "--tonal-balance-neutral-strength",
         type=float,
         default=d.tonal_balance_neutral_strength,
-        help="neutral color-cast correction strength from 0 to 1",
+        help="neutral color-cast correction strength from {:g} to {:g}".format(
+            *tonal_balance.NEUTRAL_STRENGTH_RANGE),
     )
     g.add_argument("--state-dir", default=d.state_dir,
                    help="persistent queue, progress, and process-lock directory")
@@ -986,7 +995,7 @@ def _add_output_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
                    choices=OUTPUT_EXTENSIONS,
                    help="output image format: %(choices)s")
     g.add_argument("--quality", type=int, default=d.quality,
-                   help="JPEG/WebP quality from 1 to 100")
+                   help="JPEG/WebP quality from {} to {}".format(*QUALITY_RANGE))
     g.add_argument("--save-intermediates", action="store_true",
                    help="also write the base / tiled redraw / ColorMatch / SeedVR2 stages")
     g.add_argument("--no-save", dest="save", action="store_false",
@@ -1230,12 +1239,11 @@ def config_from_args(args: argparse.Namespace) -> WorkflowConfig:
     seedvr2 = SeedVR2Config(
         dit_model=args.seedvr2_model,
         fp8_backend=args.seedvr2_fp8_backend,
-        model_dir=os.path.join(model_root, "SEEDVR2"),
+        model_dir=os.path.join(model_root, SEEDVR2_DIR),
         seed=_resolve_seed(args.seedvr2_seed, "seedvr2-seed", MAX_SEEDVR2_SEED),
         resolution=args.seedvr2_resolution,
         max_resolution=args.seedvr2_max_resolution,
         color_correction=args.seedvr2_color_correction,
-        degrid=args.seedvr2_degrid,
         device=args.device,
         dtype=dtype_name,
     )

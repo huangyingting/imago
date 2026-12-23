@@ -82,6 +82,7 @@ from .limits import (
     MAX_SAMPLING_STEPS,
     MAX_THUMBNAIL_SIDE,
     NEGATIVE_GUIDANCE_CFG,
+    REFERENCE_RESOLUTION_CHOICES,
 )
 from .jobs import (
     MAX_JOB_LORA_STRENGTH,
@@ -93,6 +94,7 @@ from .jobs import (
     SubmittedJobSchemaError,
 )
 from .evaluations import EVALUATION_SIDECAR
+from .model_layout import SEEDVR2_DIR
 from .loaders import (
     LORA_COLLECTION_MANIFEST,
     LORA_COLLECTION_METADATA,
@@ -370,7 +372,7 @@ def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple
     root = Path(model_root)
     categories = (
         "loras", "diffusion_models", "vae", "upscale_models", "text_encoders",
-        "controlnet", "SEEDVR2", "depth", "depth_anything", "restoration_models",
+        "controlnet", SEEDVR2_DIR, "depth", "depth_anything", "restoration_models",
     )
     paths = [root / name for name in categories]
     if seedvr2_dir:
@@ -470,6 +472,7 @@ def composer_limits() -> dict[str, Any]:
         "negative_guidance_cfg": NEGATIVE_GUIDANCE_CFG,
         "reference_resolution": {
             "default": DEFAULT_REFERENCE_RESOLUTION,
+            "choices": list(REFERENCE_RESOLUTION_CHOICES),
             "min": 0,
             "max": validation.MAX_REFERENCE_RESOLUTION,
             "multiple": validation.REFERENCE_RESOLUTION_MULTIPLE,
@@ -647,7 +650,7 @@ def _composer_options(cfg: WorkflowConfig) -> dict[str, Any]:
         )
         presets.append({**public_option, "settings": settings.as_json()})
     seedvr2_dir = Path(
-        cfg.seedvr2.model_dir or Path(cfg.model_root) / "SEEDVR2"
+        cfg.seedvr2.model_dir or Path(cfg.model_root) / SEEDVR2_DIR
     ).expanduser()
     try:
         seedvr2_models = sorted(
@@ -1207,7 +1210,10 @@ class ImageCatalog:
         return len(pending)
 
     def wait_for_thumbnail_warm(self, timeout: float = 30.0) -> bool:
-        """Block until queued warming finishes. Returns False on timeout."""
+        """Block until queued warming finishes. Returns False on timeout.
+
+        The service never waits on warming; this is the synchronization point
+        tests use to observe the background warm deterministically."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             with self._warm_lock:

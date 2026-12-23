@@ -582,7 +582,7 @@ def test_default_loras_belong_to_their_bundle_model_only(tmp_path):
     for model in (default_bundle().model, other.model):
         file = tmp_path / "service.toml"
         file.write_text(
-            'config-schema = 5\n'
+            'config-schema = 6\n'
             'pipeline-profile = "balanced"\n'
             'profile-revision = 1\n'
             '[pipeline-overrides]\n'

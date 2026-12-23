@@ -26,6 +26,7 @@ import { api } from "../../../lib/api";
 import type {
   IdentityReference,
   ModelBackend,
+  NumericRange,
   SizePresetOption,
   WorkflowRun,
   WorkflowRunPreview,
@@ -45,6 +46,7 @@ import {
   modelDisplayName,
   parseImportedTemplateJson,
   parsePromptFileLines,
+  declaredReferenceMode,
   referenceModeForTemplate,
   referenceThumbnailUrl,
   SHOT_ASPECT_PRESETS,
@@ -80,6 +82,8 @@ interface WorkflowWizardProps {
   templates: WorkflowTemplate[];
   modelBackends: Record<string, ModelBackend>;
   sizes: SizePresetOption[];
+  /** Bounds of a requested output side; null until the service lists them. */
+  outputSide: Required<NumericRange> | null;
   recentReferences: IdentityReference[];
   stagedImageIds?: string[];
   onClearStagedImages?: () => void;
@@ -120,6 +124,7 @@ export function WorkflowWizard({
   templates,
   modelBackends,
   sizes,
+  outputSide,
   recentReferences,
   stagedImageIds = [],
   onClearStagedImages,
@@ -293,7 +298,7 @@ export function WorkflowWizard({
       if (primarySlot) {
         const uploadKind = uploadKindForSlot(
           primarySlot,
-          template.required_reference_mode,
+          declaredReferenceMode(modelBackends, template.required_reference_mode),
         );
         const idsToImport = primarySlot.multiple
           ? stagedImageIds.slice(0, primarySlot.max_items)
@@ -441,10 +446,10 @@ export function WorkflowWizard({
       use_source_size: useSourceSize && Boolean(activeRefMode?.source_canvas),
       ...(!useSourceSize || !activeRefMode?.source_canvas
         ? {
-            ...(Number.isFinite(parsedWidth) && parsedWidth >= 64
+            ...(Number.isFinite(parsedWidth) && parsedWidth >= (outputSide?.min ?? 1)
               ? { width: parsedWidth }
               : {}),
-            ...(Number.isFinite(parsedHeight) && parsedHeight >= 64
+            ...(Number.isFinite(parsedHeight) && parsedHeight >= (outputSide?.min ?? 1)
               ? { height: parsedHeight }
               : {}),
           }
@@ -560,10 +565,7 @@ export function WorkflowWizard({
         );
         return;
       }
-      const uploadKind = uploadKindForSlot(
-        slot,
-        selectedTemplate.required_reference_mode,
-      );
+      const uploadKind = uploadKindForSlot(slot, activeRefMode);
       const uploadedIds: string[] = [];
       for (const file of toUpload) {
         const blob = file.type
@@ -1328,8 +1330,7 @@ export function WorkflowWizard({
             <details
               className="workflow-prompt-panel workflow-prompt-details"
               open={
-                !selectedTemplate.default_prompt &&
-                selectedTemplate.required_reference_mode !== "remove_background"
+                !selectedTemplate.default_prompt && !activeRefMode?.default_prompt
               }
             >
               <summary className="workflow-prompt-details__summary">
@@ -1337,10 +1338,9 @@ export function WorkflowWizard({
               </summary>
               <div className="workflow-prompt-details__body">
                 <p className="workflow-muted">
-                  {selectedTemplate.required_reference_mode ===
-                  "remove_background"
+                  {activeRefMode?.default_prompt
                     ? t(
-                        "Optional note — background removal runs automatically on each uploaded photo.",
+                        "Optional note — this edit runs on each uploaded photo without one.",
                       )
                     : t(
                         "Applied to every uploaded photo. Use {{source}} to refer to each photo.",
@@ -1364,7 +1364,7 @@ export function WorkflowWizard({
               onClick={() => setStep(1)}
             >
               <ArrowLeft size={15} aria-hidden="true" />
-              <span>{t("Back")}</span>
+              <span>{t("Previous step")}</span>
             </button>
             <div className="workflow-stage__next">
               {validationIssues.length > 0 && (
@@ -1711,8 +1711,8 @@ export function WorkflowWizard({
                     <span>{t("Width")}</span>
                     <input
                       type="number"
-                      min={64}
-                      max={8192}
+                      min={outputSide?.min}
+                      max={outputSide?.max}
                       step={16}
                       value={width}
                       onChange={(event) => setWidth(event.target.value)}
@@ -1722,8 +1722,8 @@ export function WorkflowWizard({
                     <span>{t("Height")}</span>
                     <input
                       type="number"
-                      min={64}
-                      max={8192}
+                      min={outputSide?.min}
+                      max={outputSide?.max}
                       step={16}
                       value={height}
                       onChange={(event) => setHeight(event.target.value)}
@@ -1840,10 +1840,7 @@ export function WorkflowWizard({
       {selectedTemplate && galleryPickerSlot && (
         <GalleryPickerModal
           open={true}
-          kind={uploadKindForSlot(
-            galleryPickerSlot,
-            selectedTemplate.required_reference_mode,
-          )}
+          kind={uploadKindForSlot(galleryPickerSlot, activeRefMode)}
           multiple={galleryPickerSlot.multiple}
           maxSelect={
             galleryPickerSlot.multiple

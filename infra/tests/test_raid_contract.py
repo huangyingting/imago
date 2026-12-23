@@ -305,7 +305,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("name: data.mount", RAID_TASKS)
 
     def test_deployment_runs_raid_automation_after_azure(self):
-        self.assertIn("[Alias('SkipRaidConfiguration')]", DEPLOY)
+        self.assertNotIn("SkipRaidConfiguration", DEPLOY)
         self.assertIn("[switch]$SkipGuestConfiguration", DEPLOY)
         self.assertIn("[string]$AdminUsername,", DEPLOY)
         self.assertIn("param adminUsername string\n", BICEP)

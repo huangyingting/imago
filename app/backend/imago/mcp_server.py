@@ -27,7 +27,8 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
-from .limits import MAX_PROMPT_LENGTH, MAX_SEED, MAX_THUMBNAIL_SIDE
+from .limits import BASE_ONLY_PRESET, MAX_PROMPT_LENGTH, MAX_SEED, MAX_THUMBNAIL_SIDE
+from .resolution import ratio_dimensions
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,7 @@ DEFAULT_REQUEST_TIMEOUT = 15.0
 BASE_LONG_EDGE = 1024
 MAX_SCALE_FACTOR = 2
 MIN_BASE_SHORT_EDGE = 256
-MCP_ENHANCEMENT_PRESET = "base-only"
+MCP_ENHANCEMENT_PRESET = BASE_ONLY_PRESET
 #: Exactly the parameters ``imago_generate`` sends.
 MCP_BASE_PARAM_FIELDS = frozenset(
     {
@@ -382,18 +383,15 @@ def base_dimensions(
     if long_ratio > short_ratio * 4:
         raise ValueError("aspect_ratio must be between 1:4 and 4:1")
     if scale_factor not in {1, MAX_SCALE_FACTOR}:
-        raise ValueError("scale_factor must be 1 or 2")
-    long_edge = BASE_LONG_EDGE * scale_factor
-    short_edge = round(
-        long_edge * short_ratio / long_ratio / multiple
-    ) * multiple
-    if short_edge < MIN_BASE_SHORT_EDGE:
+        raise ValueError(f"scale_factor must be 1 or {MAX_SCALE_FACTOR}")
+    width, height = ratio_dimensions(
+        ratio_width, ratio_height, BASE_LONG_EDGE * scale_factor, multiple,
+    )
+    if min(width, height) < MIN_BASE_SHORT_EDGE:
         raise ValueError(
             f"aspect_ratio produces an edge below {MIN_BASE_SHORT_EDGE} pixels"
         )
-    if ratio_width >= ratio_height:
-        return long_edge, short_edge
-    return short_edge, long_edge
+    return width, height
 
 
 def _job_payload(response: dict[str, Any]) -> dict[str, Any]:

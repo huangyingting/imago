@@ -20,7 +20,7 @@ interface ComparisonHistoryProps {
   selectRun: (id: string | null) => void;
   selectedRunId: string | null;
   setHistoryQuery: Dispatch<SetStateAction<string>>;
-  size: 1024 | 2048;
+  size: number;
   t: Translate;
 }
 

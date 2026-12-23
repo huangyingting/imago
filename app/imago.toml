@@ -38,7 +38,7 @@
 # Use [pipeline-overrides] at the end of this file for intentional deviations.
 #
 # Configuration schema version; must be 5
-config-schema = 5
+config-schema = 6
 # Versioned packaged profile controlling pixel-affecting settings
 pipeline-profile = "balanced"
 # Pinned packaged profile revision

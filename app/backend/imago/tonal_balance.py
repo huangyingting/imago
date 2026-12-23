@@ -14,23 +14,37 @@ DEFAULT_WHITE_PERCENTILE = 99.5
 DEFAULT_NEUTRAL_STRENGTH = 1.0
 MAX_BLACK_PERCENTILE = 5.0
 MIN_WHITE_PERCENTILE = 95.0
+BLACK_PERCENTILE_RANGE = (0.0, MAX_BLACK_PERCENTILE)
+WHITE_PERCENTILE_RANGE = (MIN_WHITE_PERCENTILE, 100.0)
+NEUTRAL_STRENGTH_RANGE = (0.0, 1.0)
 _MAX_PERCENTILE_SAMPLES = 262_144
 _NEUTRAL_CHROMA_LIMIT = 12.0
 _MAX_CAST_CORRECTION = 8.0
 _MAX_WORKING_PIXELS = 1_048_576
 
 
+def validate_neutral_strength(strength: float) -> None:
+    if not NEUTRAL_STRENGTH_RANGE[0] <= strength <= NEUTRAL_STRENGTH_RANGE[1]:
+        raise ValueError(
+            "tonal-balance-neutral-strength must be between {:g} and {:g}".format(
+                *NEUTRAL_STRENGTH_RANGE
+            )
+        )
+
+
 def validate_percentiles(black: float, white: float) -> None:
     """Validate conservative percentile endpoints."""
-    if not 0 <= black <= MAX_BLACK_PERCENTILE:
+    if not BLACK_PERCENTILE_RANGE[0] <= black <= BLACK_PERCENTILE_RANGE[1]:
         raise ValueError(
-            f"tonal-balance-black-percentile must be between 0 and "
-            f"{MAX_BLACK_PERCENTILE:g}"
+            "tonal-balance-black-percentile must be between {:g} and {:g}".format(
+                *BLACK_PERCENTILE_RANGE
+            )
         )
-    if not MIN_WHITE_PERCENTILE <= white <= 100:
+    if not WHITE_PERCENTILE_RANGE[0] <= white <= WHITE_PERCENTILE_RANGE[1]:
         raise ValueError(
-            f"tonal-balance-white-percentile must be between "
-            f"{MIN_WHITE_PERCENTILE:g} and 100"
+            "tonal-balance-white-percentile must be between {:g} and {:g}".format(
+                *WHITE_PERCENTILE_RANGE
+            )
         )
     if black >= white:
         raise ValueError(
@@ -87,8 +101,7 @@ def finish(
     if image.ndim != 4 or image.shape[-1] != 3:
         raise ValueError("tonal-balance input must be a BHWC RGB tensor")
     validate_percentiles(black_percentile, white_percentile)
-    if not 0 <= neutral_strength <= 1:
-        raise ValueError("tonal-balance-neutral-strength must be between 0 and 1")
+    validate_neutral_strength(neutral_strength)
 
     samples = _sample_lab(image)
     cast = _neutral_cast(samples) * neutral_strength

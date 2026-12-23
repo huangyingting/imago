@@ -15,9 +15,9 @@ flowchart LR
     ARM --> Azure[VM, disks, VNet, NSGs, public IP]
     WSL -->|SSH custom port| Guest[Ubuntu GPU worker]
     Guest --> RAID[RAID 0 mounted at /data]
-    RAID --> Krea[Imago service 127.0.0.1:8787]
+    RAID --> Imago[Imago service 127.0.0.1:8787]
     Internet[Internet 80/443] --> Caddy[Caddy operator configuration]
-    Caddy --> Krea
+    Caddy --> Imago
     Monitor[imago-monitor] -->|Azure VM control + RunCommand| Guest
 ```
 

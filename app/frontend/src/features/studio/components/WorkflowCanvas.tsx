@@ -3,7 +3,7 @@ import { ImagePlus, Scissors, Sparkles, Upload, X } from "lucide-react";
 
 import { Select } from "../../../components/Select";
 import { maskRole } from "../../../lib/generation/references";
-import type { ModelBackend, ReferenceMode } from "../../../types/api";
+import type { ComposerLimits, ModelBackend, ReferenceMode } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { StudioField as Field } from "./StudioField";
 
@@ -15,6 +15,8 @@ interface WorkflowCanvasProps {
   maxReferences: number;
   uploadBusy: boolean;
   resolution: string;
+  /** The published reference sizes; the size control waits for them. */
+  referenceResolution?: ComposerLimits["reference_resolution"];
   useSourceSize: boolean;
   sourceError?: string;
   resolutionError?: string;
@@ -39,6 +41,7 @@ export function WorkflowCanvas({
   maxReferences,
   uploadBusy,
   resolution,
+  referenceResolution,
   useSourceSize,
   sourceError,
   resolutionError,
@@ -210,21 +213,24 @@ export function WorkflowCanvas({
       <div className="workflow-canvas__controls">
         {supportsSizing && (
           <>
+            {referenceResolution && (
             <div className="workflow-canvas__control">
               <label htmlFor="edit-resolution">{c("Reference size")}</label>
               <Select
                 id="edit-resolution"
                 compact
                 invalid={Boolean(resolutionError)}
-                value={resolution === "1024" || resolution === "2048" || resolution === "0" ? resolution : "1024"}
+                value={[...referenceResolution.choices, 0].map(String).includes(resolution)
+                  ? resolution
+                  : String(referenceResolution.default)}
                 onChange={onResolutionChange}
                 options={[
-                  { value: "1024", label: "1024 px" },
-                  { value: "2048", label: "2048 px" },
+                  ...referenceResolution.choices.map((size) => ({ value: String(size), label: `${size} px` })),
                   { value: "0", label: c("Original size") },
                 ]}
               />
             </div>
+            )}
             <div className="workflow-canvas__control">
               <label htmlFor="edit-canvas-size">{c("Output size")}</label>
               <Select

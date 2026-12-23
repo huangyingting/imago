@@ -101,7 +101,6 @@ const DENSITIES: Array<{ id: Density; label: MessageKey; sizes: string }> = [
 
 const DENSITY_KEY = "imago-studio-density";
 const SEARCH_DEBOUNCE_MS = 250;
-const MAX_BULK_IMAGE_IDS = 500;
 const ORIGINS: Array<{ id: GalleryOrigin; label: MessageKey }> = [
   { id: "all", label: "All" },
   { id: "job", label: "Studio" },
@@ -370,6 +369,9 @@ function GalleryViewComponent({
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [origin, setOrigin] = useState<GalleryOrigin>("all");
   const [total, setTotal] = useState<number | null>(null);
+  // How many images one bulk request may name; every listed page reports it,
+  // and nothing can be selected before the first one arrives.
+  const [maxBulkIds, setMaxBulkIds] = useState(Number.POSITIVE_INFINITY);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [favoriteCount, setFavoriteCount] = useState<number | null>(null);
   const [favoritePendingIds, setFavoritePendingIds] =
@@ -446,10 +448,10 @@ function GalleryViewComponent({
     onNotify({
       tone: "info",
       title: t("You can select up to {count} images at a time.", {
-        count: MAX_BULK_IMAGE_IDS.toLocaleString(locale),
+        count: maxBulkIds.toLocaleString(locale),
       }),
     });
-  }, [locale, onNotify, t]);
+  }, [locale, maxBulkIds, onNotify, t]);
 
   const selectImage = useCallback((id: string | null) => {
     selectedIdRef.current = id;
@@ -481,7 +483,7 @@ function GalleryViewComponent({
           for (const image of listed.slice(start, end + 1)) {
             if (
               !next.has(image.id)
-              && next.size >= MAX_BULK_IMAGE_IDS
+              && next.size >= maxBulkIds
             ) {
               notifySelectionLimit();
               break;
@@ -496,7 +498,7 @@ function GalleryViewComponent({
       if (next.has(id)) {
         next.delete(id);
       } else {
-        if (next.size >= MAX_BULK_IMAGE_IDS) {
+        if (next.size >= maxBulkIds) {
           notifySelectionLimit();
           return;
         }
@@ -506,7 +508,7 @@ function GalleryViewComponent({
       selectedIdsRef.current = next;
       setSelectedIds(next);
     },
-    [notifySelectionLimit, selectImage],
+    [maxBulkIds, notifySelectionLimit, selectImage],
   );
 
   /**
@@ -608,11 +610,11 @@ function GalleryViewComponent({
     const next = new Set<string>();
     for (const id of ids) {
       next.add(id);
-      if (next.size === MAX_BULK_IMAGE_IDS) break;
+      if (next.size === maxBulkIds) break;
     }
     selectedIdsRef.current = next;
     setSelectedIds(next);
-  }, []);
+  }, [maxBulkIds]);
 
   const exitSelection = useCallback((restoreFocus = false) => {
     if (restoreFocus) focusAfterSelectionExitRef.current = true;
@@ -818,6 +820,7 @@ function GalleryViewComponent({
           setNextCursor(response.next_cursor);
         }
         setTotal(response.total);
+        setMaxBulkIds(response.max_bulk_ids);
         setFavoriteCount(response.favorites);
         return true;
       } catch (nextError) {
@@ -1067,7 +1070,7 @@ function GalleryViewComponent({
   };
 
   const handleBulkDelete = async () => {
-    const ids = [...selectedIds].slice(0, MAX_BULK_IMAGE_IDS);
+    const ids = [...selectedIds].slice(0, maxBulkIds);
     if (ids.length === 0) {
       return;
     }
@@ -1111,7 +1114,7 @@ function GalleryViewComponent({
   };
 
   const handleBulkDownload = async () => {
-    const ids = [...selectedIds].slice(0, MAX_BULK_IMAGE_IDS);
+    const ids = [...selectedIds].slice(0, maxBulkIds);
     if (ids.length === 0) {
       return;
     }
@@ -1334,15 +1337,15 @@ function GalleryViewComponent({
             className="text-button"
             onClick={() => {
               replaceSelection(images.map((image) => image.id));
-              if (images.length > MAX_BULK_IMAGE_IDS) {
+              if (images.length > maxBulkIds) {
                 notifySelectionLimit();
               }
             }}
             disabled={images.length === 0}
           >
-            {images.length > MAX_BULK_IMAGE_IDS
+            {images.length > maxBulkIds
               ? t("Select first {count}", {
-                  count: MAX_BULK_IMAGE_IDS.toLocaleString(locale),
+                  count: maxBulkIds.toLocaleString(locale),
                 })
               : t("Select loaded")}
           </button>

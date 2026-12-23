@@ -1,5 +1,5 @@
-"""Suppression of the faint 2px Nyquist lattice some VAE decoders and upscalers
-leave in their output; shared by the decoders and the finishing stages."""
+"""Suppression of the faint 2px Nyquist lattice some VAE decoders leave in
+their output; shared by the decoders that declare VAE degridding."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import torch.nn.functional as F
 from torch import Tensor
 
 
-DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT = 0.015
 _NYQUIST_KERNEL_9 = (1.0, -8.0, 28.0, -56.0, 70.0, -56.0, 28.0, -8.0, 1.0)
 #: Phase-locked lattice amplitude below which an image is treated as clean.
 NYQUIST_GRID_FLOOR = 0.5 / 255.0

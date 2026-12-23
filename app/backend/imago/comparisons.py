@@ -30,7 +30,7 @@ from .evaluations import (
     select_scenarios,
     stable_seed,
 )
-from .limits import MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
+from .limits import BASE_ONLY_PRESET, MAX_PROMPT_LENGTH, MAX_SAMPLING_STEPS
 from .jobs import (
     SUBMITTED_JOB_QUEUE_DATABASE_NAME,
     InvalidJobRequest,
@@ -54,6 +54,11 @@ MAX_COMPARISON_PIXELS = 128 * 1024 * 1024
 MAX_SWEEP_STRENGTHS = 12
 MAX_SWEEP_BATCHES = 4
 MAX_SUITE_SEED_BATCHES = 4
+#: Square sizes the Studio offers a comparison; the first is the default.
+COMPARISON_SIZES = (1024, 2048)
+#: The configurations each trigger-isolation batch renders: without the
+#: LoRA, with it but without its trigger word, and with both.
+TRIGGER_ISOLATION_VARIANTS = ("lora-off", "lora-on-no-trigger", "lora-on-with-trigger")
 MAX_REVIEW_CASE_NOTE = 2_000
 MAX_REVIEW_NOTE = 4_000
 COMPARISON_DEFECT_TAGS = frozenset(
@@ -283,6 +288,8 @@ def comparison_options(cfg: WorkflowConfig) -> dict[str, Any]:
             "max_sweep_batches": MAX_SWEEP_BATCHES,
             "max_suite_seed_batches": MAX_SUITE_SEED_BATCHES,
             "max_steps": MAX_SAMPLING_STEPS,
+            "sizes": list(COMPARISON_SIZES),
+            "trigger_isolation_variants": len(TRIGGER_ISOLATION_VARIANTS),
         },
         "review": {
             "schema": COMPARISON_REVIEW_VERSION,
@@ -888,8 +895,8 @@ def _assign_review_pairs(
                 }
         return
     elif sweep_mode == "trigger-isolation":
-        pair = ("lora-on-no-trigger", "lora-on-with-trigger")
-        reference = "lora-off"
+        reference = TRIGGER_ISOLATION_VARIANTS[0]
+        pair = TRIGGER_ISOLATION_VARIANTS[1:]
     else:
         return
     for case in cases:
@@ -944,8 +951,8 @@ def _resolve_comparison_sampling(kind: Any, sweep_target: Any, value: Any) -> tu
         raise InvalidComparisonRequest(f"unsupported sampler {sampler!r}")
     if scheduler is not None and scheduler not in known_schedulers():
         raise InvalidComparisonRequest(f"unsupported scheduler {scheduler!r}")
-    width = value.get("width", 1024)
-    height = value.get("height", 1024)
+    width = value.get("width", COMPARISON_SIZES[0])
+    height = value.get("height", COMPARISON_SIZES[0])
     steps = value.get("steps", sampling_contract.get("steps"))
     common_params = {
         "width": width,
@@ -1695,23 +1702,24 @@ def _plan_comparison_cases(
                     prompt["prompt"],
                     [selection.trigger_word],
                 )
+                lora_off, without_trigger, with_trigger_id = TRIGGER_ISOLATION_VARIANTS
                 specs = [
                     {
-                        "id": "lora-off",
+                        "id": lora_off,
                         "label": "LoRA off",
                         "model": selection.base_model,
                         "stack": list(selection.base_stack),
                         "prompt": prompt["prompt"],
                     },
                     {
-                        "id": "lora-on-no-trigger",
+                        "id": without_trigger,
                         "label": "LoRA on · no trigger",
                         "model": selection.base_model,
                         "stack": [*selection.base_stack, sweep_member],
                         "prompt": prompt["prompt"],
                     },
                     {
-                        "id": "lora-on-with-trigger",
+                        "id": with_trigger_id,
                         "label": "LoRA on · with trigger",
                         "model": selection.base_model,
                         "stack": [*selection.base_stack, sweep_member],
@@ -1740,10 +1748,7 @@ def _plan_comparison_cases(
                     )
                     or (
                         selection.sweep_mode == "trigger-isolation"
-                        and spec["id"] in {
-                            "lora-on-no-trigger",
-                            "lora-on-with-trigger",
-                        }
+                        and spec["id"] in TRIGGER_ISOLATION_VARIANTS[1:]
                         and selection.sweep_target is not None
                         and target["id"] == selection.sweep_target["id"]
                     )
@@ -1765,7 +1770,7 @@ def _plan_comparison_cases(
                         "model": spec["model"],
                         "loras": request_loras,
                     },
-                    "enhancement": {"preset": "base-only"},
+                    "enhancement": {"preset": BASE_ONLY_PRESET},
                     "output": {"subdir": subdir, "format": "webp"},
                     **(
                         {

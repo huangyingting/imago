@@ -123,7 +123,7 @@ async function mount(
   vi.spyOn(api, "images").mockResolvedValue({
     images: Array.from({ length: count }, (_, index) => image(index)),
     next_cursor: null, total: count,
-    favorites: 0,
+    favorites: 0, max_bulk_ids: 500,
   });
   const harness = render(<GalleryView update={clean} onNotify={onNotify} />);
   harnesses.push(harness);
@@ -408,7 +408,7 @@ describe("gallery row window", () => {
     const harness = await mount();
     vi.mocked(api.images).mockResolvedValue({
       images: Array.from({ length: 1000 }, (_, index) => ({ ...image(index), favorite: true })),
-      next_cursor: null, total: 1000, favorites: 1000,
+      next_cursor: null, total: 1000, favorites: 1000, max_bulk_ids: 500,
     });
     await harness.act(async () =>
       harness.container.querySelector<HTMLButtonElement>('[aria-label="Show saved images only"]')!.click());
@@ -435,10 +435,10 @@ describe("gallery row window", () => {
   it("loads sentinel pages only near their real offsets, then retires previous rows", async () => {
     const first = Array.from({ length: 50 }, (_, index) => image(index));
     const load = vi.spyOn(api, "images")
-      .mockResolvedValueOnce({ images: first, next_cursor: "49", total: 0, favorites: 0 })
+      .mockResolvedValueOnce({ images: first, next_cursor: "49", total: 0, favorites: 0, max_bulk_ids: 500 })
       .mockResolvedValueOnce({
         images: Array.from({ length: 50 }, (_, index) => image(index + 50)), next_cursor: null,
-        total: 0, favorites: 0,
+        total: 0, favorites: 0, max_bulk_ids: 500,
       });
     let intersect!: IntersectionObserverCallback;
     const observe = vi.fn();
@@ -469,7 +469,7 @@ describe("gallery row window", () => {
   it("inserts new head images automatically without shifting visible cards", async () => {
     clampScroll = true;
     const listed = Array.from({ length: 1000 }, (_, index) => image(index));
-    const load = vi.spyOn(api, "images").mockResolvedValue({ images: listed, next_cursor: "999", total: 0, favorites: 0 });
+    const load = vi.spyOn(api, "images").mockResolvedValue({ images: listed, next_cursor: "999", total: 0, favorites: 0, max_bulk_ids: 500 });
     let update!: (value: GalleryUpdate) => void;
     function Probe() {
       const [value, setValue] = useState(clean);
@@ -490,7 +490,7 @@ describe("gallery row window", () => {
         ),
       ],
       next_cursor: "449",
-      total: 0, favorites: 0,
+      total: 0, favorites: 0, max_bulk_ids: 500,
     });
     await harness.act(async () => update({ ...clean, token: 1, pending: true }));
     expect(scroll).toBeCloseTo(anchoredScroll + geometry().stride);
@@ -500,7 +500,7 @@ describe("gallery row window", () => {
     expect(cards(harness)[0].getAttribute("aria-setsize")).toBe("1001");
     await scrollTo(harness, GRID_TOP);
     expect(harness.container.querySelector('[data-gallery-id="-1"]')).not.toBeNull();
-    load.mockResolvedValue({ images: listed.slice(0, 20), next_cursor: null, total: 0, favorites: 0 });
+    load.mockResolvedValue({ images: listed.slice(0, 20), next_cursor: null, total: 0, favorites: 0, max_bulk_ids: 500 });
     await harness.act(async () => update({ ...clean, token: 2, pending: true, preserveTail: false }));
     expect(scroll).toBe(GRID_TOP);
     expect(cards(harness)).toHaveLength(20);

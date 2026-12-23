@@ -300,8 +300,8 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
                     <input
                       type="number"
                       className="refine-loras__strength"
-                      min="-4"
-                      max="4"
+                      min={options ? -options.limits.max_lora_strength : undefined}
+                      max={options?.limits.max_lora_strength}
                       step="0.05"
                       aria-label={`${label} ${c("Strength")}`}
                       value={entry.strength}
@@ -341,7 +341,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
       >
         {select("tiled-redraw-model", "tiledRedrawUpscaleModel", "Upscale model", blendUpscalers(values.tiledRedrawUpscaleModel))}
         {number("tiled-redraw-scale", "tiledRedrawUpscaleBy", "Redraw scale", 1, 4, 0.5)}
-        {number("tiled-redraw-steps", "tiledRedrawSteps", "Redraw steps", 1, 100, 1)}
+        {number("tiled-redraw-steps", "tiledRedrawSteps", "Redraw steps", 1, options?.limits.max_steps, 1)}
         {select("tiled-redraw-sampler", "tiledRedrawSampler", "Sampler", choices(refineBackend?.samplers ?? enhancement?.samplers, values.tiledRedrawSampler))}
         {select("tiled-redraw-scheduler", "tiledRedrawScheduler", "Scheduler", choices(refineBackend?.schedulers ?? enhancement?.schedulers, values.tiledRedrawScheduler))}
         {select("tiled-redraw-traversal", "tiledRedrawTraversal", "Traversal", choices(bounds?.tiled_redraw.traversals, values.tiledRedrawTraversal))}
@@ -384,28 +384,12 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
     {available("seedvr2") && toggle("pipeline-seedvr2", "seedvr2Enabled", "SeedVR2", "AI diffusion super-resolution to 4K for rich, realistic textures.")}
     {values.seedvr2Enabled && <StudioDisclosure
       id="seedvr2-settings" title={c("SeedVR2 settings")}
-      forceOpen={hasError("seedvr2Model", "seedvr2Resolution", "seedvr2MaxResolution", "seedvr2ColorCorrection", "seedvr2Seed", "seedvr2Degrid")}
+      forceOpen={hasError("seedvr2Model", "seedvr2Resolution", "seedvr2MaxResolution", "seedvr2ColorCorrection", "seedvr2Seed")}
     >
       {select("seedvr2-model", "seedvr2Model", "SeedVR2 model", choices(enhancement?.seedvr2_models, values.seedvr2Model))}
       {number("seedvr2-resolution", "seedvr2Resolution", "Output longest side", 1, undefined, 1)}
       {number("seedvr2-max-resolution", "seedvr2MaxResolution", "Maximum resolution", 1, undefined, 1)}
       {select("seedvr2-color-correction", "seedvr2ColorCorrection", "Color correction", choices(enhancement?.color_corrections, values.seedvr2ColorCorrection))}
-      {field(
-        "seedvr2-degrid",
-        "seedvr2Degrid",
-        "SeedVR2 degrid",
-        <label className="field__switch" htmlFor="seedvr2-degrid">
-          <input
-            id="seedvr2-degrid"
-            type="checkbox"
-            checked={values.seedvr2Degrid}
-            onChange={(event) => onFields({ seedvr2Degrid: event.target.checked })}
-            aria-invalid={Boolean(errorFor("seedvr2Degrid"))}
-          />
-          <span>{c(values.seedvr2Degrid ? "On" : "Off")}</span>
-        </label>,
-        "Suppresses the subtle 2px micro-grid on 4K SeedVR2 and spatial upscaler outputs.",
-      )}
       {number("seedvr2-seed", "seedvr2Seed", "Seed", bounds?.seedvr2.seed.min, bounds?.seedvr2.seed.max, 1)}
     </StudioDisclosure>}
     {available("blend") && toggle("pipeline-blend", "blendEnabled", "Final blend", "Mix a conventional upscaler into SeedVR2 to keep faces and edges crisp.")}

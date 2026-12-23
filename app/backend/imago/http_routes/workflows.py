@@ -14,7 +14,9 @@ from ..jobs import InvalidJobRequest, JobNotFoundError, SubmittedJobSchemaError
 from ..workflow_templates import (
     InvalidWorkflowRunRequest,
     InvalidWorkflowTemplateRequest,
+    MAX_OUTPUT_SIDE,
     MAX_RUN_ITEMS,
+    MIN_OUTPUT_SIDE,
     ProtectedWorkflowTemplateError,
     TEMPLATE_STORE_VERSION,
     WorkflowRunNotFoundError,
@@ -117,6 +119,10 @@ class WorkflowRoutes:
                 "model_backends": model_backends,
                 "sizes": sizes,
                 "enhancement_presets": enhancement_presets,
+                # The most images one template slot may take.
+                "max_slot_items": MAX_RUN_ITEMS,
+                # Bounds of a requested output width or height.
+                "output_side": {"min": MIN_OUTPUT_SIDE, "max": MAX_OUTPUT_SIDE},
             },
         )
 

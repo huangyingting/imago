@@ -966,7 +966,7 @@ preset ID, so a saved render remains reproducible if the built-in template
 catalog changes later. Each prefix is limited to 4,096 characters.
 
 ```toml
-config-schema = 5
+config-schema = 6
 pipeline-profile = "visual-relay"
 profile-revision = 1
 ```
@@ -1001,7 +1001,7 @@ semantic grounding and also enters the DiT as clean VAE tokens. Source tokens
 use RoPE frame 1 (and optional frame 2), while the noisy target remains frame 0.
 
 ```toml
-config-schema = 5
+config-schema = 6
 pipeline-profile = "balanced"
 profile-revision = 1
 reference-mode = "identity"
@@ -2136,8 +2136,10 @@ The recipe store and `/v1/recipes` contract use Recipe terminology
 consistently.
 
 The codebase carries no compatibility readers, aliases, or migrations for older
-stored formats: each store accepts only its current schema (job requests 16,
-generation manifests 16, comparison runs 2, source index 8, recipes 1). When a
+stored formats: each store accepts only its current schema (job requests 22,
+generation manifests 20, comparison runs 3, source index 8, theme progress 3,
+recipes 4, workflow templates and runs 1; see the `*_SCHEMA_VERSION` and
+`*_STORE_VERSION` constants). When a
 stored format changes, operators reset the job queues instead — export queued
 and running jobs, retire the job databases (dropping completed jobs and
 comparison runs), install the new release, and resubmit the exported jobs
@@ -2562,8 +2564,9 @@ curl -X POST http://127.0.0.1:8787/v1/images/archive \
 
 JSON errors consistently use
 `{"error":{"code":"...","message":"..."}}`. The image-list response contains
-an `images` array, filtered `total`, and a nullable `next_cursor`; pass that
-cursor unchanged with the same filters to fetch the next page. The job-list
+an `images` array, filtered `total`, a nullable `next_cursor`, and
+`max_bulk_ids`, the most image IDs one bulk delete or archive may name; pass
+the cursor unchanged with the same filters to fetch the next page. The job-list
 response follows the same cursor convention
 and also returns `counts` for `queued`, `running`, `succeeded`, and `failed`.
 Status states are `starting`, `idle`, `running`, `degraded`, and `stopping`.
@@ -2578,8 +2581,8 @@ are still buffered. `hello.resumed` reports that a cursor was supplied, while
 `hello.replay_complete` reports whether its entire gap could be replayed; a
 false value requires fresh job and image snapshots.
 Consecutive `status` frames are coalesced so a slow reader receives the latest
-state rather than a backlog, and the server accepts at most 8 concurrent
-streams, answering further attempts with HTTP 503 `too_many_streams`.
+state rather than a backlog, and the server accepts at most 32 concurrent
+streams (`MAX_EVENT_STREAMS`), answering further attempts with HTTP 503 `too_many_streams`.
 Job states are `queued`, `running`, `succeeded`, and `failed`. Job requests
 must be UTF-8 JSON no larger than 64 KiB, contain only `prompt`, `params`,
 `enhancement`, `references`, `output`, `draft`, and `promote`, and use a
@@ -2612,7 +2615,7 @@ Set `prompt-mode` to select one configured block; the other block is ignored.
 A one-shot `--prompt` ignores both blocks but retains every generation setting
 from the file.
 
-Configuration schema 5 and all three profile header fields are mandatory;
+Configuration schema 6 and all three profile header fields are mandatory;
 files with any other schema are rejected.
 
 Imago composes versioned base profiles with five enhancement presets:
@@ -2644,7 +2647,7 @@ preset at 1 MP without enhancement. Identity Edit is a separate reference mode
 and cannot be combined with tiled redraw. The deployed default is:
 
 ```toml
-config-schema = 5
+config-schema = 6
 pipeline-profile = "balanced"
 profile-revision = 1
 ```
@@ -2845,7 +2848,7 @@ intermediate contains two forms of metadata:
   prompt, `prompt.positive` records the effective trigger-prefixed prompt, each
   LoRA records its owned trigger bucket, plus model identifiers, resolved seeds, base dimensions,
   sampler and scheduler, tiled redraw, ColorMatch, SeedVR2, blend, dtype, batch index,
-  image stage, output dimensions, and software versions. Schema 11 also embeds
+  image stage, output dimensions, and software versions. The manifest also embeds
   the complete immutable execution plan, capability revisions, adapter roles
   and lifecycles, denoise phases, and canonical plan fingerprint.
 

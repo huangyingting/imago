@@ -118,9 +118,8 @@ def encode(
     )
     end = template_end(result.tokens)
     token_weights = map_token_weights(
-        encoder.offset_tokenizer,
+        encoder.tokenizer,
         result.conversation,
-        result.tokens,
         parsed,
         len(result.conversation) - len(suffix) - len(parsed.text),
     )

@@ -1733,26 +1733,20 @@ class SourceWatcher:
 class ThemeProgress:
     """Atomic progress and resolved seeds for resumable theme generation."""
 
-    _SCHEMA_VERSION = 2
+    _SCHEMA_VERSION = 3
 
     def __init__(self, state_dir: str | os.PathLike, theme: str,
                  seeds: dict[str, int],
                  system_prompt: str | None = None,
                  *, generation_revision: str | None = None):
-        from .backends.registry import expansion_prompt, require_expansion_prompt
+        from .backends.registry import require_expansion_prompt
 
-        # None expands with the declared instructions, which key progress
-        # by the theme alone.
+        # None expands with the declared instructions.
         if system_prompt is None:
             system_prompt = require_expansion_prompt().text
-        declared = expansion_prompt()
         self.path = Path(state_dir).expanduser() / THEME_PROGRESS_NAME
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        identity = (
-            theme
-            if declared is not None and system_prompt == declared.text
-            else f"{theme}\0{system_prompt}"
-        )
+        identity = f"{theme}\0{system_prompt}"
         if generation_revision is not None:
             identity = f"{identity}\0{generation_revision}"
         self.key = blake2b(identity.encode(), digest_size=16).hexdigest()

@@ -15,18 +15,18 @@ import type {
   IdentityReference,
   Recipe,
   RecipeDraft,
+  StudioWorkflowDefinition,
   VisualRelayMode,
   VisualRelayPresetOption,
 } from "../../../types/api";
 import { canonicalRecipeFingerprint } from "../domain/recipeFingerprint";
 import { formFromDefaults, formFromRecipe } from "../domain/hydration";
-import type { StudioWorkflowId } from "../domain/sections";
 import type { RecipeConfirmation } from "../recipes/RecipeDialogs";
 import type { StudioFormEvent } from "../state/studioFormReducer";
 import type { ComposerTextParams } from "../text";
 
 export interface UseRecipeActionsInputs {
-  activeWorkflowId: StudioWorkflowId;
+  activeWorkflow: StudioWorkflowDefinition | null;
   c: (key: string, params?: ComposerTextParams) => string;
   defaultRecipeId: string;
   defaults: GenerationDefaults | null;
@@ -88,7 +88,7 @@ export interface UseRecipeActionsInputs {
 
 /** Recipe selection, editing, saving, switching, deletion, and default selection for the Studio. */
 export function useRecipeActions({
-  activeWorkflowId,
+  activeWorkflow,
   c,
   defaultRecipeId,
   defaults,
@@ -158,7 +158,7 @@ export function useRecipeActions({
     return {
       name,
       description,
-      workflow: activeWorkflowId,
+      workflow: activeWorkflow?.id,
       ...settingsValidation.settings,
     };
   };
@@ -216,17 +216,17 @@ export function useRecipeActions({
       setStyleReferenceEnabled(false);
       recipeValues.editMode = recipeWorkflow.edit_mode;
       if (recipeWorkflow.forces_png) recipeValues.outputFormat = "png";
-    } else if (recipe.workflow === "text-to-image") {
+    } else if (recipeWorkflow?.canvas === "prompt") {
       setStyleReferenceEnabled(false);
       setVisualGuidanceSource("off");
       setStructureReference(null);
       recipeValues.editMode = "";
-    } else if (recipe.workflow === "visual-guidance") {
+    } else if (recipeWorkflow?.canvas === "guidance-references") {
       recipeValues.editMode = "";
     }
     // A visual-guidance recipe with Visual Relay off would otherwise leave
     // every guidance source off and lose its workflow.
-    guidanceAfterRenderRef.current = recipe.workflow === "visual-guidance";
+    guidanceAfterRenderRef.current = recipeWorkflow?.canvas === "guidance-references";
     dispatchForm({ type: "apply-recipe", values: recipeValues });
     setTouched(new Set());
     setAttempted(false);

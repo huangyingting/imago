@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 import torch
-from transformers import Qwen2Tokenizer, Qwen2TokenizerFast
+from transformers import Qwen2Tokenizer
 
 from imago import metadata, workflow
 from imago.cli import build_config_parser, config_from_args
@@ -18,13 +18,6 @@ from imago.negative_prompt import (
 from imago.profiles import resolve_profile
 from imago.validation import validate_settings
 from imago.planning import resolve_execution_plan
-
-
-def tokenizers():
-    return (
-        Qwen2Tokenizer.from_pretrained(TOKENIZER_DIR),
-        Qwen2TokenizerFast.from_pretrained(TOKENIZER_DIR),
-    )
 
 
 def minimal_workflow_config(**changes):
@@ -101,7 +94,7 @@ def test_negative_prompt_validation_accepts_chinese_delimiters():
 
 
 def test_weighted_span_maps_exact_production_tokens():
-    slow, fast = tokenizers()
+    tokenizer = Qwen2Tokenizer.from_pretrained(TOKENIZER_DIR)
     parsed = parse_weighted_negative_prompt(
         "portrait, (extra limbs:1.5), watermark"
     )
@@ -109,21 +102,20 @@ def test_weighted_span_maps_exact_production_tokens():
         PROMPT_TEMPLATE,
         parsed.text,
     )
-    tokens = slow(
+    tokens = tokenizer(
         conversation,
         add_special_tokens=False,
     )["input_ids"]
 
     weights = map_token_weights(
-        fast,
+        tokenizer,
         conversation,
-        tokens,
         parsed,
         prompt_start,
     )
 
     mapped_tokens = [
-        slow.convert_ids_to_tokens(tokens[item.index])
+        tokenizer.convert_ids_to_tokens(tokens[item.index])
         for item in weights
     ]
     assert mapped_tokens == ["Ġextra", "Ġlimbs"]

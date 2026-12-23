@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any
 
 
 _NEGATIVE_WEIGHT = re.compile(
@@ -150,11 +150,11 @@ def _top_level_matches(
 def map_token_weights(
     tokenizer: Any,
     conversation: str,
-    tokens: Sequence[int],
     parsed: ParsedPrompt,
     prompt_start: int,
 ) -> tuple[TokenWeight, ...]:
-    """Map weighted spans using the exact production conversation."""
+    """Map weighted spans to the indices of the tokens ``tokenizer`` encodes
+    ``conversation`` to, using its offset mapping."""
     if not parsed.spans:
         return ()
     if prompt_start < 0 or conversation[prompt_start:].find(parsed.text) != 0:
@@ -165,11 +165,6 @@ def map_token_weights(
         add_special_tokens=False,
         return_offsets_mapping=True,
     )
-    fast_tokens = encoded["input_ids"]
-    if list(fast_tokens) != list(tokens):
-        raise RuntimeError(
-            "fast and production Qwen tokenizers disagree on the prompt"
-        )
     offsets = encoded["offset_mapping"]
     mapped: dict[int, tuple[float, int]] = {}
     for span in parsed.spans:

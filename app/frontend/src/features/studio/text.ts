@@ -1,4 +1,4 @@
-import { serviceText, type Locale } from "../../i18n";
+import { isMessageKey, serviceText, translate, type Locale } from "../../i18n";
 
 export type ComposerTextParams = Record<string, string | number>;
 export type ComposerTranslate = (
@@ -13,7 +13,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Stages run in order. Direct upscale cannot be combined with tiled redraw, SeedVR2, or blend.": "各阶段按顺序执行。纯模型直出放大不能与分块重绘、SeedVR2 或细节混合同时开启。",
   "Direct model upscale": "纯模型直出放大",
   "Enlarge directly with an upscale model only. Fastest, without AI redraw.": "只用放大模型直接拉大分辨率，不做 AI 重绘，速度最快。",
-  "ColorMatch": "色彩对齐",
   "Pull tiled-redraw colors back to match the original image.": "把分块重绘后的色调拉回原图，避免偏色。",
   "SeedVR2": "AI 超清放大（SeedVR2）",
   "AI diffusion super-resolution to 4K for rich, realistic textures.": "用扩散超分模型放大到 4K，生成自然逼真的皮肤与材质纹理。",
@@ -65,7 +64,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "A 1x model can refine conventional detail before blending.": "可选：在混合前再做一遍同尺寸 1× 清晰度微调（不改变分辨率）。",
   "Invalid: 1x required": "无效：必须使用 1× 模型",
   "Image editing": "图像编辑",
-  Workflow: "工作流",
   "Text to image": "文生图",
   "Image edit": "图像编辑",
   "Apply edit": "开始编辑",
@@ -74,7 +72,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Add references": "添加参考图",
   "Replace image": "替换源图",
   "Upload image": "上传源图",
-  "Uploading…": "上传中…",
   "Upload a source image to extract its subject onto a transparent PNG background. Prompt is optional.":
     "上传一张源图即可一键提取主体并输出透明 PNG 背景，提示词可留空。",
   "Upload up to 10 reference images and reference them in your instruction as <image1>, <image2>, etc.":
@@ -87,12 +84,9 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "留空将使用默认去背景指令，或输入自定义要求…",
   "Describe how to edit <image1>, <image2>, e.g. keep the subject in <image1> and change the lighting...":
     "用 <image1>、<image2> 描述修改指令，例如：保留 <image1> 的主体，将光线与场景替换为 <image2>…",
-  "Remove background": "一键去背景",
-  inpaint: "局部重绘",
   "Reference images": "参考图",
   "Reference size": "参考尺寸",
   "Original size": "原始尺寸",
-  "Output size": "输出尺寸",
   "Match source": "跟随源图",
   "Custom framing": "自定义画幅",
   "Add transparent PNG": "添加透明 PNG 提示",
@@ -105,11 +99,9 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "{mode}: {steps} steps, {sampler} / {scheduler}. Set by the workflow.":
     "{mode}：{steps} 步，{sampler} / {scheduler}，由工作流固定。",
   "Style Reference fixes steps and CFG; other sampling controls remain available.": "风格参考固定步数与 CFG，其余采样参数仍可调整。",
-  "Model upscale": "纯模型直出放大",
   "Upscale with a dedicated model, without diffusion redraw": "只用放大模型直接拉大分辨率，不重绘、速度最快",
   "Image enhancements": "画面增强（可选后期）",
   "Tonal correction": "明暗与白平衡",
-  Seed: "种子",
   "Saving": "保存设置",
   "Optional enhancements": "按需开启，不改变放大方式",
   "Optional enhancements for any recipe. Choose when DLSS runs.": "可附加到任意配方，按需开启。",
@@ -147,15 +139,11 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Generate ×{count}": "连抽 ×{count}",
   "Generate draft": "生成草稿",
   "Queued {count} renders": "已排队 {count} 张渲染",
-  Random: "随机",
   "Enter a fixed seed or click Random for fresh texture per render.":
     "填固定种子可复现，点「随机」则每次生成全新微纹理。",
   "Compute acceleration": "计算加速",
-  "INT8 Turbo": "INT8 加速",
   "Standard uses lossless compute precision. INT8 Turbo enables dynamic ConvRot INT8 and INT8 attention across DiT and SeedVR2 for ~2x faster inference on A100/Ampere+ GPUs.":
     "标准模式保持无损计算精度；INT8 加速（方案B）对 DiT 与 SeedVR2 启用动态 ConvRot INT8 与 INT8 注意力，在 A100 等 GPU 上推理提速约 2×，跨模型通用。",
-  Base: "底图",
-  Refine: "精修",
   "Refine model": "精修模型",
   "Refine strength": "精修强度",
   "Advanced redraw settings": "高级重绘参数",
@@ -197,7 +185,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Use {seed} for bright natural, any integer up to {max}, or generation to follow the image seed. Each batch image increments it.":
     "明亮自然预设使用 {seed}，可填入不大于 {max} 的整数，或输入 generation 跟随图像种子。批次中每张图像依次递增。",
   "About {label}": "关于{label}",
-  Optional: "可选",
   "Automatic prompt trigger": "自动提示词触发短语",
   "Choose one automatic prompt trigger": "请选择一个自动提示词触发短语",
   "Optional trigger": "可选触发短语",
@@ -211,7 +198,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Add trigger": "添加触发词",
   "Add trigger for {label}": "为{label}添加触发词",
   "Trigger added by default": "默认添加触发词",
-  Other: "其他",
   "Could not load {surface} configuration: {error}":
     "无法加载{surface}配置：{error}",
   "Could not load recipes": "无法加载配方",
@@ -257,20 +243,21 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "此工作节点暂不支持风格参考。",
   "Style Reference keeps the selected model, sampler, and scheduler while using {steps} steps and CFG {cfg}. One character and compatible Style, Human, or Image adapters can remain active; strong adapters may soften the transferred style.":
     "风格参考会保留当前模型、采样器与调度器，并使用 {steps} 步和 CFG {cfg}；可继续启用一个角色及清单标记兼容的风格、人物或图像适配器，较强适配器可能弱化风格迁移。",
-  "Style Reference accepts at most two images.":
-    "风格参考最多接受两张图片。",
+  "Style Reference accepts at most {count} images.":
+    "风格参考最多接受 {count} 张图片。",
   "Choose a different second reference image.":
     "请选择另一张不同的第二参考图。",
-  "Add one or two Style Reference images.":
-    "请添加一张或两张风格参考图。",
+  "Add a Style Reference image.":
+    "请添加风格参考图。",
+  "Add up to {count} Style Reference images.":
+    "最多可添加 {count} 张风格参考图。",
   "Style reference {number} preview":
     "风格参考图 {number} 预览",
   "Reference {number}": "参考图 {number}",
-  Ready: "已就绪",
   Replace: "替换",
   "Remove style reference {number}":
     "移除风格参考图 {number}",
-  "Add second reference": "添加第二张参考图",
+  "Add another reference": "再添加一张参考图",
   "Swap order": "交换顺序",
   "Visual guidance": "视觉引导",
   "Guidance source": "引导来源",
@@ -293,10 +280,7 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   unknown: "未知",
   "Structure reference is unavailable on this worker.":
     "此工作节点暂不支持结构参考图。",
-  "Choose an image in one of these formats: {types}.":
-    "请选择以下格式的图片：{types}。",
   "Image must be at most {size}.": "图片大小不能超过 {size}。",
-  Custom: "自定义",
   "{count} base model is available on this machine.":
     "本机可用 {count} 个基础模型。",
   "{count} base models are available on this machine.":
@@ -359,10 +343,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Textured linen canvas with visible oil brushstrokes, translucent glazes, and tactile painterly depth.": "古典画布油画，清晰可见的油画层次与画布织纹，纯绘画媒介。",
   "UE5 / Octane 3D animated film frame with stylized sculpt, subsurface skin shader, and PBR materials.": "电影级 UE5/Octane 3D CG 动画帧，次表面皮肤与发丝布料物理渲染。",
   "Theatrical 2D Japanese anime frame with crisp ink linework, cel-and-watercolor shading, and 2D artwork.": "电影级 2D 动漫帧，清晰手绘线条、水彩明暗上色与纯 2D 背景美术。",
-  "Base only": "仅基础生成",
-  Off: "关闭",
-  On: "开启",
-  Studio: "创作",
   "Generation recipes": "生成配方",
   Recipe: "配方",
   "Choose recipe": "选择配方",
@@ -392,8 +372,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "这会移除已保存的配方；当前设置和提示词会保留在画布中。",
   "Set default recipe": "设置默认配方",
   "Close recipe dialog": "关闭配方对话框",
-  Delete: "删除",
-  Cancel: "取消",
   "Use {name} for new renders?": "将 {name} 用于新的渲染任务？",
   "Set default": "设为默认",
   "Save as new recipe": "另存为新配方",
@@ -404,23 +382,13 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Set as default": "设为默认",
   "Save recipe": "保存配方",
   "Recipe name": "配方名称",
-  Description: "说明",
   "Description (optional)": "说明（可选）",
   "Remixing {name}": "正在再创作 {name}",
-  Prompt: "提示词",
   "Describe image": "描述图像",
   "A cinematic editorial portrait, soft window light, tactile fabrics, quiet confidence...":
     "电影感编辑人像，柔和窗光，富有质感的面料，从容自信…",
   "Review the highlighted fields before generating.": "生成前请检查高亮字段。",
   Generate: "生成",
-  "Generation settings": "生成设置",
-  "Render behavior": "渲染行为",
-  Performance: "生成速度",
-  Variation: "构图变化",
-  Standard: "标准",
-  Fast: "快速",
-  Stable: "稳定",
-  Explore: "探索",
   "{mode} uses a fixed sampling program.": "{mode}使用固定的采样参数。",
   "Switch to the Standard workflow to edit these advanced controls.":
     "切回“标准”工作流后即可修改这些高级参数。",
@@ -433,12 +401,8 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Negative guidance strength": "避开程度",
   "Steps using negative guidance": "前几步生效",
   "Artifact cleanup": "背景杂纹清理",
-  "VAE degrid": "VAE 去网格",
   "Removes the faint 2px Nyquist lattice some VAE decoders leave before upscaling, without softening real detail.":
     "在放大前消除部分 VAE 解码留下的 2px 细微网格，不软化真实细节。",
-  "SeedVR2 degrid": "SeedVR2 去网格",
-  "Suppresses the subtle 2px micro-grid on 4K SeedVR2 and spatial upscaler outputs.":
-    "消除 4K SeedVR2 与超分放大输出中的 2px 细微网格。",
   "Automatic tonal correction": "自动明暗与白平衡",
   "Collapse all": "全部收起",
   "Expand all": "全部展开",
@@ -447,29 +411,21 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Choose framing": "选择画幅",
   "No framing choices are available. The configured output size will be used.":
     "当前没有可选画幅，将使用服务配置的输出尺寸。",
-  Model: "模型",
   "Loading checkpoints…": "正在加载检查点…",
   Character: "角色",
   Style: "风格",
   "Style stack": "风格堆栈",
   "No visual style — the base checkpoint renders on its own.":
     "未选择视觉风格，将仅使用基础检查点渲染。",
-  "Remove {label}": "移除{label}",
   "Prompt concept for {label}": "{label} 的提示词概念",
   "{label} strength": "{label}强度",
   "Add a style": "添加风格",
   "Add a style…": "添加风格…",
-  Sampling: "采样",
-  "{count} steps": "{count} 步",
   loading: "加载中",
-  Sampler: "采样器",
-  Scheduler: "调度器",
   "Seed {seed} restored from the source.": "已从来源恢复种子 {seed}。",
   Randomize: "改为随机",
-  "Negative prompt": "负向提示词",
   "Artifacts, text, blur": "伪影、文字、模糊",
   "Must be {cfg} when negative guidance is enabled.": "启用负向引导时必须为 {cfg}。",
-  Required: "必填",
   Strength: "强度",
   "Negative guidance strength, 0–1. Values above zero require a negative prompt.":
     "负向引导强度范围为 0–1；大于零时需要负向提示词。",
@@ -477,7 +433,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "范围为 0–1；大于零时需要负向提示词。",
   "How many leading sampling steps evaluate negative guidance.":
     "使用负向引导的前导采样步数。",
-  Fidelity: "高保真转换",
   "Generate the requested image directly.":
     "直接生成所请求的图像。",
   "Source instructions": "源媒介指令",
@@ -509,19 +464,14 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Preserves image color while correcting a conservative global cast and mapping perceptual endpoints to deep black and true white.":
     "自动校正轻微偏色，让暗部更扎实、亮部更通透，不破坏原有色彩氛围。",
   "This combination of stages has no named processing type.": "当前阶段组合属于自定义方案。",
-  "Tiled redraw": "二阶段精修",
   Upscaler: "放大模型",
   Scale: "倍率",
-  Steps: "步数",
   Denoise: "重绘幅度",
   Traversal: "分块顺序",
   "SeedVR2 settings": "SeedVR2 参数设置",
-  Checkpoint: "模型",
   Target: "目标长边",
   "Color correction": "色彩校正",
-  Blend: "叠加细节",
   "Final blend": "叠加常规放大细节",
-  Refiner: "1× 精修模型",
   Mode: "模式",
   None: "无",
   "Return the base render without enhancement": "直接输出基础图，不做高清放大",
@@ -534,7 +484,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Maximum detail": "二阶段精修 + 4K",
   "Apply the complete high-detail enhancement flow":
     "执行二阶段精修、色彩对齐、SeedVR2 4K 与常规细节混合",
-  "Snapback": "像素回弹",
   "On preserves unedited pixels when editing; turn Off for major scene, pose, or outfit changes.":
     "开启时在局部编辑中保真未修改区域；做换装、换景或大幅构图重塑时请关闭。",
 };
@@ -544,8 +493,11 @@ export function composerText(
   key: string,
   params: ComposerTextParams = {},
 ): string {
+  // Words the whole app shares live in its message table, so each string is
+  // translated in exactly one place.
   const recipe = serviceText(locale, key)
-    ?? (locale === "zh-CN" ? (ZH_COMPOSER_TEXT[key] ?? key) : key);
+    ?? (locale === "zh-CN" ? ZH_COMPOSER_TEXT[key] : undefined)
+    ?? (isMessageKey(key) ? translate(locale, key) : key);
   return Object.entries(params).reduce(
     (message, [name, value]) => message.replaceAll(`{${name}}`, String(value)),
     recipe,

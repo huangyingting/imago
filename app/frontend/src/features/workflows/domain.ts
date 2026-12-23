@@ -22,7 +22,7 @@ export const WORKFLOW_CATEGORIES: ReadonlyArray<{
   { id: "all", label: "All templates" },
   { id: "portrait-set", label: "Portrait sets" },
   { id: "ecommerce", label: "E-commerce" },
-  { id: "restoration", label: "Restoration" },
+  { id: "restoration", label: "Photo restoration" },
   { id: "cutout", label: "Cutout" },
   { id: "style-structure", label: "Style & structure" },
   { id: "creative", label: "Creative & IP" },
@@ -168,17 +168,18 @@ export function shotLabel(
   return localizedField(shot.i18n, locale, "label", shot.label);
 }
 
-/** Route an uploaded file to the backend endpoint matching the slot's role. */
+/** Route an uploaded file to the backend endpoint matching the slot's role:
+ * a mode that keeps the source canvas edits its images, any other mode
+ * conditions on them as references. */
 export function uploadKindForSlot(
   slot: Pick<WorkflowTemplateSlot, "role" | "mask">,
-  requiredReferenceMode: string | null,
+  referenceMode: Pick<ReferenceMode, "source_canvas"> | undefined,
 ): "mask" | "source" | "identity" {
   if (slot.mask) {
     return "mask";
   }
   if (
-    requiredReferenceMode === "instruction" ||
-    requiredReferenceMode === "remove_background" ||
+    referenceMode?.source_canvas ||
     slot.role === "source" ||
     slot.role === "reference"
   ) {
@@ -197,6 +198,20 @@ export function referenceModeForTemplate(
   return backend.reference_modes.find(
     (mode) => mode.id === template.required_reference_mode,
   );
+}
+
+/** A reference mode as the installed models declare it; a mode id means the
+ * same thing on every model that declares it. */
+export function declaredReferenceMode(
+  modelBackends: Record<string, ModelBackend>,
+  modeId: string | null | undefined,
+): ReferenceMode | undefined {
+  if (!modeId) return undefined;
+  for (const backend of Object.values(modelBackends)) {
+    const mode = backend.reference_modes?.find((item) => item.id === modeId);
+    if (mode) return mode;
+  }
+  return undefined;
 }
 
 export interface DiscoveredReferenceMode {

@@ -171,9 +171,10 @@ export function useStyleReferences({
       );
       return;
     }
-    if (replaceIndex === undefined && latestStyleReferencesRef.current.length >= 2) {
+    const maxImages = styleReferenceCapability.max_images;
+    if (replaceIndex === undefined && latestStyleReferencesRef.current.length >= maxImages) {
       setStyleReferenceUploadError(
-        c("Style Reference accepts at most two images."),
+        c("Style Reference accepts at most {count} images.", { count: maxImages }),
       );
       return;
     }

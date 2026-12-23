@@ -6,8 +6,8 @@
 ## Purpose
 
 Imago is a standalone, GPU-resident image generation and enhancement
-application. It owns the complete path from prompt ingestion through Krea 2
-sampling, optional editing and upscaling, image saving, resumable queue state,
+application. It owns the complete path from prompt ingestion through sampling
+with any installed model family, optional editing and upscaling, image saving, resumable queue state,
 and local operational visibility.
 
 The design deliberately separates three concerns:
@@ -102,11 +102,11 @@ flowchart LR
 ```
 
 Operational keys are rejected inside `[pipeline-overrides]`. Conversely,
-profile-owned keys in a schema-3 file are rejected at the top level. This makes
+profile-owned keys in a schema-6 file are rejected at the top level. This makes
 ownership visible and prevents a profile application from accidentally
 rewriting paths, queue state, API settings, or logging.
 
-Schema-3 profile metadata is mandatory. Applying a profile replaces managed
+Schema-6 profile metadata is mandatory. Applying a profile replaces managed
 profile intent, creates a timestamped backup, writes through a temporary file,
 validates the new file, and atomically replaces the original.
 
@@ -134,7 +134,9 @@ The public profile set is:
 | `balanced@1` | 2048 base -> SeedVR2 4096 -> restored-reference blend |
 | `maximum-detail@3` | 1.5 MP base -> 2x tiled redraw -> ColorMatch -> SeedVR2 4096 -> Nomos blend 0.4 |
 
-Historical profile revisions remain addressable for reproducible replay.
+Only the current revision of each profile is packaged: a file pinned to
+another revision is rejected until the operator upgrades it, and the
+manifest's profile name and revision record what an image was made with.
 
 The default avoids tiled redraw. A service reference mode (for example Krea 2
 `identity`) layers on any profile; the model's compiler rejects combinations
@@ -147,7 +149,7 @@ validated or loaded merely to satisfy an abstract graph.
 
 ```mermaid
 flowchart LR
-    P[Prompt] --> B[Base Krea 2]
+    P[Prompt] --> B[Base render]
     B --> U{tiled redraw}
     U -- enabled --> C{Color match}
     U -- disabled --> C
@@ -274,7 +276,7 @@ duplicating job lifecycle, and completed paths resolve through the normal image
 catalog. Missing or deleted outputs are reported as missing rather than as
 successful results.
 
-Comparison plans use schema 2; the store rejects any other version. Mutable human review is isolated from immutable plans in a revisioned
+Comparison plans use schema 3 (`COMPARISON_STORE_VERSION`); the store rejects any other version. Mutable human review is isolated from immutable plans in a revisioned
 `comparison_reviews` table. Review updates validate retained case and variant
 IDs and use optimistic revisions. Paired cases accept only A/B/same decisions;
 unpaired sweep cases accept only a preferred variant, so the two review modes

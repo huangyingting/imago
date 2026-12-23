@@ -11,6 +11,7 @@ import {
   isActiveRunStatus,
   readStoredWorkflowRunId,
   templateTitle,
+  declaredReferenceMode,
   uploadKindForSlot,
   writeStoredWorkflowRunId,
 } from "../features/workflows/domain";
@@ -20,6 +21,7 @@ import { api } from "../lib/api";
 import type {
   IdentityReference,
   ModelBackend,
+  NumericRange,
   SizePresetOption,
   WorkflowRun,
   WorkflowTemplate,
@@ -62,6 +64,8 @@ export function WorkflowsView({
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [modelBackends, setModelBackends] = useState<Record<string, ModelBackend>>({});
   const [sizes, setSizes] = useState<SizePresetOption[]>([]);
+  const [maxSlotItems, setMaxSlotItems] = useState(1);
+  const [outputSide, setOutputSide] = useState<Required<NumericRange> | null>(null);
   const [recentReferences, setRecentReferences] = useState<IdentityReference[]>([]);
   const [stagedImageIds, setStagedImageIds] = useState<string[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -98,6 +102,8 @@ export function WorkflowsView({
       setTemplates(catalog.templates);
       setModelBackends(catalog.model_backends);
       setSizes(catalog.sizes);
+      setMaxSlotItems(catalog.max_slot_items);
+      setOutputSide(catalog.output_side);
       setRecentReferences(refs.references);
     } catch (error) {
       if (signal?.aborted) return;
@@ -353,7 +359,7 @@ export function WorkflowsView({
     if (!primarySlot) return;
     const uploadKind = uploadKindForSlot(
       primarySlot,
-      targetTemplate.required_reference_mode,
+      declaredReferenceMode(modelBackends, targetTemplate.required_reference_mode),
     );
     const kind = uploadKind === "identity" ? "identity" : "source";
     try {
@@ -477,6 +483,7 @@ export function WorkflowsView({
             templates={templates}
             modelBackends={modelBackends}
             sizes={sizes}
+            outputSide={outputSide}
             recentReferences={recentReferences}
             stagedImageIds={stagedImageIds}
             onClearStagedImages={() => setStagedImageIds([])}
@@ -561,6 +568,8 @@ export function WorkflowsView({
         initialTemplate={editorState.template}
         initialDraft={editorState.draft}
         modelBackends={modelBackends}
+        maxSlotItems={maxSlotItems}
+        outputSide={outputSide}
         saving={editorSaving}
         error={editorError}
         onClose={() =>

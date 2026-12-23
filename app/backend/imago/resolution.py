@@ -147,14 +147,20 @@ def preset_dimensions(
         raise ValueError(
             f"long side must be a positive multiple of {multiple}"
         )
-    width_ratio, height_ratio = dimensions
+    return ratio_dimensions(*dimensions, long_side, multiple)
+
+
+def ratio_dimensions(
+    width_ratio: int,
+    height_ratio: int,
+    long_side: int,
+    multiple: int,
+) -> tuple[int, int]:
+    """Dimensions of a ``width_ratio:height_ratio`` frame whose longest side is
+    ``long_side``, with the short side snapped to ``multiple``."""
     if width_ratio >= height_ratio:
-        width = long_side
-        height = _snap(long_side * height_ratio / width_ratio, multiple)
-    else:
-        height = long_side
-        width = _snap(long_side * width_ratio / height_ratio, multiple)
-    return width, height
+        return long_side, _snap(long_side * height_ratio / width_ratio, multiple)
+    return _snap(long_side * width_ratio / height_ratio, multiple), long_side
 
 
 def _snap(value: float, multiple: int) -> int:

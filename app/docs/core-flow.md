@@ -268,9 +268,9 @@ into the SeedVR2 result.
 
 Tiled redraw and standalone color matching are disabled in this profile.
 
-`balanced@1` with Krea 2's `identity` reference mode uses the same
-post-processing flow; the mode replaces the base stage's ER-SDE/style-LoRA
-policy with what it declares: Euler/simple, no LoRAs, the bundled identity
+A service reference mode keeps the same post-processing flow. For example,
+`balanced@1` with Krea 2's `identity` reference mode replaces the base
+stage's ER-SDE/style-LoRA policy with what it declares: Euler/simple, no LoRAs, the bundled identity
 adapter, 512 px grounding, and neutral reference boost. The service selects it
 with `reference-mode = "identity"` and `reference = ["subject=..."]`; a
 `scene=...` reference is conditioned before the subject, as the mode declares.

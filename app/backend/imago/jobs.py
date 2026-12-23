@@ -39,6 +39,7 @@ from .profiles import (
     resolve_enhancement_preset,
 )
 from .limits import (
+    BASE_ONLY_PRESET,
     ID_PATTERN,
     MAX_DECODE_VAE_ID_PARTS,
     MAX_LORA_ID_PARTS,
@@ -79,7 +80,7 @@ MAX_JOB_BATCH_SIZE = 8
 MAX_JOB_SUBDIR_CHARS = 1_024
 MAX_JOB_LORAS = 16
 MAX_JOB_LORA_STRENGTH = 10.0
-JOB_REQUEST_SCHEMA_VERSION = 21
+JOB_REQUEST_SCHEMA_VERSION = 22
 JOB_REQUEST_FIELDS = frozenset(
     {
         "prompt",
@@ -597,7 +598,6 @@ class JobSeedVR2:
     max_resolution: int
     color_correction: str
     seed: int
-    degrid: bool = True
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -691,7 +691,6 @@ _ENHANCEMENT_STAGE_PARSERS: dict[str, dict[str, Callable[[object, str], Any]]] =
         "max_resolution": _integer,
         "color_correction": _text,
         "seed": lambda value, name: _seed(value, name, MAX_SEEDVR2_SEED),
-        "degrid": _boolean,
     },
     "blend": {
         "enabled": _boolean,
@@ -803,7 +802,6 @@ class JobEnhancement:
                 max_resolution=cfg.seedvr2.max_resolution,
                 color_correction=cfg.seedvr2.color_correction,
                 seed=cfg.seedvr2.seed,
-                degrid=cfg.seedvr2.degrid,
             ),
             blend=JobBlend(
                 enabled=cfg.run_blend,
@@ -1060,7 +1058,6 @@ class JobEnhancement:
                 max_resolution=self.seedvr2.max_resolution,
                 color_correction=self.seedvr2.color_correction,
                 seed=self.seedvr2.seed,
-                degrid=self.seedvr2.degrid,
             ),
             run_blend=self.blend.enabled,
             blend_upscale_model_name=self.blend.upscale_model,
@@ -2340,7 +2337,7 @@ class SubmittedJobQueue:
                 base_config, dit_model_name=render_config.dit_model_name,
             )
             enhancement = JobEnhancement.from_json(
-                {"preset": "base-only", "revision": 1} if draft else raw_enhancement,
+                {"preset": BASE_ONLY_PRESET, "revision": 1} if draft else raw_enhancement,
                 enhancement_source,
                 source_model=base_config.dit_model_name,
                 canvas=render_config.resolve_size(),

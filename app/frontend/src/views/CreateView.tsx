@@ -61,7 +61,6 @@ import {
   formFromRecipe,
 } from "../features/studio/domain/hydration";
 import {
-  type StudioWorkflowId,
   STUDIO_SETTINGS_FIELDS,
   STUDIO_SETTINGS_GROUPS,
   type StudioSettingsGroup,
@@ -382,6 +381,7 @@ function CreateViewComponent({
         structureControlAvailable,
         structureControlReference: activeStructureReference,
         styleReferenceAvailable,
+        styleReferenceMaxImages: styleReferenceCapability?.max_images,
         styleReferenceEnabled,
         styleReferences,
         unavailableStyleReferenceIds,
@@ -393,6 +393,7 @@ function CreateViewComponent({
       structureControlAvailable,
       activeStructureReference,
       styleReferenceAvailable,
+      styleReferenceCapability?.max_images,
       styleReferenceEnabled,
       styleReferenceCharacterPaths,
       styleReferenceCompatiblePaths,
@@ -1216,13 +1217,15 @@ function CreateViewComponent({
 
   // The service publishes the workflows its installed models can run.
   const studioWorkflows = useMemo(() => options?.workflows ?? [], [options]);
-  const activeWorkflowId: StudioWorkflowId =
+  // The form selects the workflow that owns its edit mode, else the one whose
+  // canvas matches whether visual guidance is on.
+  const guidanceCanvas = visualGuidanceSource !== "off" || styleReferenceEnabled;
+  const activeWorkflow = studioWorkflows.find((wf) =>
     values.editMode
-      ? (studioWorkflows.find((item) => item.edit_mode === values.editMode)?.id ?? "image-edit") as StudioWorkflowId
-      : visualGuidanceSource !== "off" || styleReferenceEnabled
-          ? "visual-guidance"
-          : "text-to-image";
-  const activeWorkflow = studioWorkflows.find((wf) => wf.id === activeWorkflowId) ?? null;
+      ? wf.edit_mode === values.editMode
+      : !wf.edit_mode && wf.canvas === (guidanceCanvas ? "guidance-references" : "prompt"),
+  ) ?? null;
+  const activeWorkflowId = activeWorkflow?.id;
 
   const uploadStyleFile = async (file: File, replaceIndex?: number) => {
     const fakeEvent = {
@@ -1254,7 +1257,7 @@ function CreateViewComponent({
     setAsDefault,
     updateRecipe,
   } = useRecipeActions({
-    activeWorkflowId,
+    activeWorkflow,
     c,
     defaultRecipeId,
     guidanceAfterRenderRef,
@@ -1319,7 +1322,7 @@ function CreateViewComponent({
     guidanceCanvasMode,
     selectStudioWorkflow,
   } = useGuidanceWorkflows({
-    activeWorkflowId,
+    activeWorkflow,
     applyRecipe,
     defaultRecipeId,
     guidanceAfterRenderRef,
@@ -1401,6 +1404,7 @@ function CreateViewComponent({
     structureReference,
     structureUploadBusy,
     styleReferenceAvailable,
+    styleReferenceMaxImages: styleReferenceCapability?.max_images,
     styleReferenceCharacterPaths,
     styleReferenceCompatiblePaths,
     styleReferenceEnabled,
@@ -1497,14 +1501,20 @@ function CreateViewComponent({
           })
         : c("Negative guidance off");
   const outputFormatLabel = outputFormatName(values.outputFormat);
+  // An edit at CFG 1 ignores the negative prompt, so it stays hidden until
+  // CFG is raised or a negative prompt is already set.
+  const negativePromptInert = Boolean(activeWorkflow?.edit_mode)
+    && (Number(values.cfg) || 1) <= 1
+    && !values.negativePrompt.trim();
   const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
-    if (activeWorkflowId === "remove-background" && ["style", "character", "negative"].includes(group)) return false;
-    if (!cfgAvailable && group === "negative") return false;
-    if (group === "negative" && activeWorkflowId === "image-edit" && (Number(values.cfg) || 1) <= 1 && !values.negativePrompt.trim()) return false;
+    // The active workflow publishes the sections it owns.
+    if (activeWorkflow && !activeWorkflow.sections.includes(group)) return false;
+    if (group === "negative") return cfgAvailable && !negativePromptInert;
     if (!loraControlsAvailable && ["style", "character"].includes(group)) return false;
     if (group === "character") return characterItems.length > 0;
     return true;
   });
+  const settingsVisible = (group: StudioSettingsGroup) => visibleSettingsGroups.includes(group);
   const allVisibleSettingsOpen = visibleSettingsGroups.every((group) =>
     openSettings.has(group),
   );
@@ -1592,7 +1602,7 @@ function CreateViewComponent({
             </div>
           )}
 
-          {activeWorkflowId === "visual-guidance" && (
+          {activeWorkflow?.canvas === "guidance-references" && (
             <GuidanceCanvas
               mode={guidanceCanvasMode}
               styleAvailable={styleReferenceAvailable}
@@ -1601,6 +1611,7 @@ function CreateViewComponent({
               relayAvailable={visualRelayModes.some(isActiveVisualRelayMode)}
               onModeChange={applyGuidanceMode}
               styleReferences={styleReferences}
+              maxStyleReferences={styleReferenceCapability?.max_images ?? 0}
               unavailableStyleReferenceIds={unavailableStyleReferenceIds}
               styleUploadBusy={styleReferenceUploadBusy}
               styleError={styleReferenceError}
@@ -1653,7 +1664,8 @@ function CreateViewComponent({
               references={allEditRefs}
               maxReferences={maxEditRefs}
               uploadBusy={editUploadBusy.source}
-              resolution={values.editResolution ?? "1024"}
+              resolution={values.editResolution ?? ""}
+              referenceResolution={limits?.reference_resolution}
               useSourceSize={Boolean(values.editUseSourceSize)}
               sourceError={displayedError("editSource") ?? displayedError("editReferences")}
               resolutionError={displayedError("editResolution")}
@@ -1760,7 +1772,7 @@ function CreateViewComponent({
           ) : null}
 
           <ComposerFooter
-            activeWorkflowId={activeWorkflowId}
+            activeWorkflow={activeWorkflow}
             anyEditUploadBusy={anyEditUploadBusy}
             c={c}
             defaults={defaults}
@@ -1871,7 +1883,7 @@ function CreateViewComponent({
                 />
               </SettingsSection>
 
-              {activeWorkflow?.supports_finishing !== false && (
+              {settingsVisible("upscale") && (
                 <UpscaleSettings
                   id="settings-upscale"
                   activeWorkflow={activeWorkflow}
@@ -1893,7 +1905,7 @@ function CreateViewComponent({
                 />
               )}
 
-              {activeWorkflow?.supports_finishing !== false && (
+              {settingsVisible("finishing") && (
               <SettingsSection
                 id="settings-finishing"
                 title={c("Image enhancements")}
@@ -1925,7 +1937,7 @@ function CreateViewComponent({
               </SettingsSection>
               )}
 
-              {loraControlsAvailable && <>
+              {settingsVisible("style") && (
               <StyleLoraSettings
                 id="settings-style"
                 activeStyleItems={activeStyleItems}
@@ -1944,7 +1956,8 @@ function CreateViewComponent({
                 toggleSettings={toggleSettings}
                 unusedStyles={unusedStyles}
               />
-              {characterItems.length > 0 && (
+              )}
+              {settingsVisible("character") && (
                 <CharacterSettings
                   id="settings-character"
                   c={c}
@@ -1960,15 +1973,7 @@ function CreateViewComponent({
                   toggleSettings={toggleSettings}
                 />
               )}
-
-              </>}
-              {cfgAvailable &&
-                activeWorkflowId !== "remove-background" &&
-                !(
-                  activeWorkflowId === "image-edit" &&
-                  (Number(values.cfg) || 1) <= 1 &&
-                  !values.negativePrompt.trim()
-                ) && (
+              {settingsVisible("negative") && (
               <NegativePromptSettings
                 id="settings-negative"
                 c={c}

@@ -48,9 +48,11 @@ CAPABILITIES = (
 
 DEFAULT_STEPS = 25
 STEPS_HINT = f"Qwen Image 2.1: {DEFAULT_STEPS} steps, Euler, simple schedule, CFG 1 (raise CFG only when using negative prompt)."
+REMOVE_BACKGROUND_LABEL = "Remove background"
 TRANSLATIONS = {
     "zh-CN": {
         STEPS_HINT: f"Qwen Image 2.1：{DEFAULT_STEPS} 步，Euler，simple 调度，CFG 1（仅在使用负面提示词时调高 CFG）。",
+        REMOVE_BACKGROUND_LABEL: "一键去背景",
     },
 }
 
@@ -74,7 +76,7 @@ DESCRIPTOR = BackendDescriptor(
             prompt_reference_template="<image{index}>",
         ),
         ReferenceMode(
-            "remove_background", "edit", "Remove background",
+            "remove_background", "edit", REMOVE_BACKGROUND_LABEL,
             (ImageRole("source", min=1),),
             source_canvas=True, default_prompt=REMOVE_BACKGROUND_PROMPT, alpha_output=True,
         ),

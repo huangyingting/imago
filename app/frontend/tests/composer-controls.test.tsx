@@ -63,7 +63,6 @@ const ENHANCEMENT: EnhancementSettings = {
     max_resolution: 4096,
     color_correction: "lab",
     seed: 1234567892,
-    degrid: true,
   },
   blend: {
     enabled: true,

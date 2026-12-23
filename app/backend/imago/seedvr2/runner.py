@@ -21,7 +21,7 @@ from torch import Tensor
 from torchvision.transforms import Compose, Lambda, Normalize
 
 from ..components import COMPONENTS, Component, ComponentCache
-from ..degrid import DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT, suppress_vae_nyquist_grid
+from ..model_layout import SEEDVR2_DIR
 from ..resolution import SEEDVR2_MULTIPLE
 from .color_fix import apply_color_correction
 from .config import load_config
@@ -54,7 +54,6 @@ class SeedVR2Config:
     cfg_scale: float = 1.0
     cfg_rescale: float = 0.0
     color_correction: str = "lab"
-    degrid: bool = True
     cond_noise_scale: float = 0.0
 
     device: str = "cuda"
@@ -80,7 +79,7 @@ class SeedVR2Config:
 def default_model_dir() -> str:
     from ..loaders import DEFAULT_MODEL_ROOT
 
-    return os.path.join(DEFAULT_MODEL_ROOT, "SEEDVR2")
+    return os.path.join(DEFAULT_MODEL_ROOT, SEEDVR2_DIR)
 
 
 def _weight_path(name: str, model_dir: str) -> str:
@@ -395,10 +394,6 @@ class SeedVR2Upscaler:
                 fast=cfg.acceleration_mode == "turbo",
             )
             sample = sample.clamp(-1, 1).mul_(0.5).add_(0.5)
-            if cfg.degrid:
-                sample = suppress_vae_nyquist_grid(
-                    sample, limit=DEFAULT_UPSCALE_NYQUIST_DEGRID_LIMIT
-                )
             outputs.append(
                 sample.permute(0, 2, 3, 1).contiguous().cpu().float()
             )

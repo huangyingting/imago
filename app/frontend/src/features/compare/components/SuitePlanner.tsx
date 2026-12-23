@@ -34,7 +34,7 @@ interface SuitePlannerProps {
   setTargetLoras: Dispatch<SetStateAction<ComparisonLoraDraft[]>>;
   setTargetModel: Dispatch<SetStateAction<string>>;
   setTemplateId: Dispatch<SetStateAction<string>>;
-  size: 1024 | 2048;
+  size: number;
   strictAttribution: boolean;
   suiteConfigurationCount: number;
   suiteSeedBatches: number;

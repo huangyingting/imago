@@ -60,20 +60,25 @@ describe("MOSS generation settings", () => {
   const dmdBackend = backendFor(MOSS_DMD_MODEL);
   const form = {
     ...COMPLETE_FORM, model: MOSS_MODEL, decodeVae: "",
-    steps: "50", cfg: "3", sampler: "euler" as const, scheduler: "moss" as const,
+    steps: String(moss.default_steps), cfg: String(moss.default_cfg),
+    sampler: moss.default_sampler, scheduler: moss.default_scheduler,
     width: "1024", height: "1024", loras: [],
   };
 
   it("clamps steps to each model's published range", () => {
-    expect(clampSteps(50, backendFor(KREA2_MODEL))).toBe(12);
-    expect(clampSteps(50, moss)).toBe(50);
-    expect(clampSteps(50, dmdBackend)).toBe(8);
-    // Without the service's description only the global bound applies.
-    expect(clampSteps(50)).toBe(50);
+    const krea = backendFor(KREA2_MODEL);
+    const beyond = Math.max(krea.composer.steps_max, moss.composer.steps_max) + 1;
+    expect(clampSteps(beyond, krea)).toBe(krea.composer.steps_max);
+    expect(clampSteps(moss.composer.steps_max, moss)).toBe(moss.composer.steps_max);
+    expect(clampSteps(beyond, moss)).toBe(moss.composer.steps_max);
+    expect(clampSteps(beyond, dmdBackend)).toBe(dmdBackend.composer.fixed_steps);
+    // Without the service's description no model range applies.
+    expect(clampSteps(beyond)).toBe(beyond);
     const result = validateGenerationForm({ ...form, prompt: "A poster" }, "en-US", { backend: moss });
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
-      model: MOSS_MODEL, steps: 50, cfg: 3, sampler: "euler", scheduler: "moss",
+      model: MOSS_MODEL, steps: moss.default_steps, cfg: moss.default_cfg,
+      sampler: moss.default_sampler, scheduler: moss.default_scheduler,
     });
     expect(result.payload?.params).not.toHaveProperty("decode_vae");
   });
@@ -152,16 +157,21 @@ describe("MOSS generation settings", () => {
     expect(result.errors).toHaveProperty("workflow");
   });
 
-  it("validates the published distilled eight-step protocol", () => {
-    const dmd = { ...form, model: MOSS_DMD_MODEL, steps: "8", cfg: "1", prompt: "A poster" };
+  it("validates the published distilled protocol", () => {
+    const steps = dmdBackend.composer.fixed_steps!;
+    const cfg = dmdBackend.default_cfg;
+    const dmd = {
+      ...form, model: MOSS_DMD_MODEL, steps: String(steps), cfg: String(cfg), prompt: "A poster",
+      sampler: dmdBackend.default_sampler, scheduler: dmdBackend.default_scheduler,
+    };
     const context = { backend: dmdBackend };
     const result = validateGenerationForm(dmd, "en-US", context);
     expect(result.errors).toEqual({});
     expect(result.payload?.params).toMatchObject({
-      model: dmd.model, steps: 8, cfg: 1, negative_prompt: "",
+      model: dmd.model, steps, cfg, negative_prompt: "",
     });
     const invalid = validateGenerationForm(
-      { ...dmd, steps: "50", cfg: "3", negativePrompt: "blur" }, "en-US", context,
+      { ...dmd, steps: String(steps + 1), cfg: String(cfg + 2), negativePrompt: "blur" }, "en-US", context,
     );
     expect(invalid.payload).toBeNull();
     expect(invalid.errors).toHaveProperty("steps");
@@ -170,9 +180,9 @@ describe("MOSS generation settings", () => {
     const remix = generationRemixFromMetadata({
       prompt: { positive: "A poster", user: "A poster" },
       models: { diffusion: dmd.model },
-      base: { steps: 8, cfg: 1, sampler: "euler", scheduler: "moss" },
+      base: { steps, cfg, sampler: dmd.sampler, scheduler: dmd.scheduler },
     }, "dmd.png");
-    expect(remix?.values).toMatchObject({ steps: "8", cfg: "1", model: dmd.model });
+    expect(remix?.values).toMatchObject({ steps: dmd.steps, cfg: dmd.cfg, model: dmd.model });
   });
 });
 
@@ -1991,16 +2001,14 @@ describe("validateGenerationSettings", () => {
     });
   });
 
-  it("submits vae_degrid only for models whose VAE declares it, and seedvr2.degrid for every model", () => {
+  it("submits vae_degrid only for models whose VAE declares it", () => {
     const kreaResult = validateGenerationForm({
       ...COMPLETE_FORM,
       prompt: "A quiet studio portrait",
       vaeDegrid: false,
-      seedvr2Degrid: false,
     });
     expect(kreaResult.errors).toEqual({});
     expect(kreaResult.payload?.params?.vae_degrid).toBe(false);
-    expect(kreaResult.payload?.enhancement?.seedvr2.degrid).toBe(false);
 
     const mossResult = validateGenerationForm({
       ...COMPLETE_FORM,
@@ -2015,12 +2023,10 @@ describe("validateGenerationSettings", () => {
       height: "1024",
       loras: [],
       vaeDegrid: false,
-      seedvr2Degrid: false,
     }, "en-US", { backend: backendFor(MOSS_MODEL) });
     expect(mossResult.errors).toEqual({});
     // The FLUX.2 VAE leaves no lattice, so MOSS does not declare the toggle.
     expect(mossResult.payload?.params?.vae_degrid).toBeUndefined();
-    expect(mossResult.payload?.enhancement?.seedvr2.degrid).toBe(false);
   });
 
   it("ignores positive prompt length because recipes do not store prompts", () => {

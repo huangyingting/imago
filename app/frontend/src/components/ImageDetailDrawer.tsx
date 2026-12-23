@@ -1168,7 +1168,7 @@ export function ImageDetailDrawer({
                     <dd>{formatBytes(image.size)}</dd>
                   </div>
                   <div className="image-information__fact">
-                    <dt>{t("Modified")}</dt>
+                    <dt>{t("Modified time")}</dt>
                     <dd>{formatDate(image.modified_at, {}, locale)}</dd>
                   </div>
                   {summary.renderedSize && (

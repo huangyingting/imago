@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from .workflow import WorkflowConfig
 
 SCHEMA = "imago.generation"
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 PNG_KEY = "imago"
 
 
@@ -370,7 +370,6 @@ def _stage_metadata(cfg: WorkflowConfig) -> dict[str, Any]:
             "cfg_scale": seedvr2.cfg_scale,
             "cfg_rescale": seedvr2.cfg_rescale,
             "color_correction": seedvr2.color_correction,
-            "degrid": seedvr2.degrid,
             "cond_noise_scale": seedvr2.cond_noise_scale,
             "dtype": seedvr2.dtype,
             "fp8_backend": seedvr2.fp8_backend,
