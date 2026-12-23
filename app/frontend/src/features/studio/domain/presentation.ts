@@ -1,7 +1,7 @@
 import type { Locale } from "../../../i18n";
 import type { GenerationFormValues } from "../../../lib/generation";
 import type { ComposerChoiceOption, ComposerOptions, SizePresetOption, VisualRelayMode } from "../../../types/api";
-import { composerText } from "../text";
+import { type ComposerTextParams, composerText } from "../text";
 
 /** English source text of the suggested negative prompt; render it through the composer translator. */
 export const NEGATIVE_PROMPT_SUGGESTION = "Artifacts, text, blur";
@@ -81,4 +81,40 @@ export function remapFraming(values: GenerationFormValues, fromSizes: SizePreset
   const ratio = matchingSize(fromSizes, values.width, values.height)?.ratio;
   const target = toSizes.find((preset) => preset.ratio === ratio) ?? toSizes.find((preset) => preset.ratio === "1:1") ?? toSizes[0];
   return { ...values, width: String(target.width), height: String(target.height) };
+}
+
+type SummaryText = (key: string, params?: ComposerTextParams) => string;
+
+/** The base generation section's one-line summary: workflow, INT8 Turbo
+ * when the model is not already INT8, steps, sampler / scheduler and CFG. */
+export function generationSummary(
+  values: GenerationFormValues,
+  { workflowLabel, quantizedModel, steps }: { workflowLabel: string | null; quantizedModel: boolean; steps: string | number },
+  text: SummaryText,
+): string {
+  return [
+    workflowLabel ? text(workflowLabel) : null,
+    values.accelerationMode === "turbo" && !quantizedModel ? text("INT8 Turbo") : null,
+    text("{count} steps", { count: steps }),
+    `${values.sampler || text("loading")} / ${values.scheduler || text("loading")}`,
+    `CFG ${values.cfg || text("loading")}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** The image enhancements section's one-line summary. */
+export function finishingSummary(
+  values: GenerationFormValues,
+  restorationLabels: Record<string, string> | undefined,
+  text: SummaryText,
+): string {
+  return [
+    values.finalCleanup ? text("Artifact cleanup") : "",
+    values.restorationMode !== "off" ? text(publishedLabel(restorationLabels, values.restorationMode)) : "",
+    values.tonalBalance ? text("Tonal correction") : "",
+    values.dlss5Enabled
+      ? text(values.dlss5Position === "before-upscale" ? "DLSS 5 before upscaling" : "DLSS 5")
+      : "",
+  ].filter(Boolean).join(" · ") || text("Optional enhancements");
 }
