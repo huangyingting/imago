@@ -51,18 +51,41 @@ The coordination state is `/var/lib/imago-queue-stop/state.json`; scheduled
 assignment times are in its `assignments/last.json` sibling.
 
 The Function key is stored as a host-encrypted systemd credential. The watcher
-reads `/etc/imago-monitor/config.yaml` and uses
-`/home/azureuser/.ssh/imago-queue-stop` for SSH. Its public key is restricted
-on each guest to the fixed, root-owned queue-proof program; it cannot provide
-a shell or transfer files. Guest host keys are obtained through authenticated
-Azure RunCommand and pinned in `/home/azureuser/.ssh/imago-queue-stop-known-hosts`.
-The corresponding overrides are `IMAGO_MONITOR_CONFIG`,
-`IMAGO_QUEUE_STOP_SSH_KEY` and `IMAGO_QUEUE_STOP_KNOWN_HOSTS` in
-`/etc/imago-monitor/queue-stop.env`. The SSH files must be readable by
-`azureuser`. The probe checks `/data/imago/imago.toml`, the prompt files under
-`/data/imago/prompts`, and their source index in `/data/imago/state`; the index
-identity is derived from the configured prompt pattern. VM02 is excluded
-because its monitored service is vLLM, not Imago.
+reads `/etc/imago-monitor/config.yaml` and its access settings from
+`/etc/imago-monitor/queue-stop.env` (template:
+`systemd/queue-stop.env.example`):
+
+| Variable | Meaning |
+|---|---|
+| `IMAGO_QUEUE_STOP_ACCOUNT` | Local operator account that owns the Azure CLI sign-in and the probe SSH key (required) |
+| `IMAGO_QUEUE_STOP_SSH_DOMAIN` | DNS suffix; a guest is reached as `<vm-name>.<domain>` with the VM name in lower case (required) |
+| `IMAGO_QUEUE_STOP_SSH_PORT` | Guest SSH port (default 22) |
+| `IMAGO_QUEUE_STOP_SSH_USER` | Guest login (default: the operator account) |
+| `IMAGO_QUEUE_STOP_SSH_KEY`, `IMAGO_QUEUE_STOP_KNOWN_HOSTS` | Default to `~<operator>/.ssh/imago-queue-stop` and `~<operator>/.ssh/imago-queue-stop-known-hosts` |
+| `IMAGO_MONITOR_CONFIG` | Monitor configuration path |
+
+The watcher refuses to start without the required values. The probe key is
+restricted on each guest to the fixed, root-owned queue-proof program; it
+cannot provide a shell or transfer files. Guest host keys are obtained through
+authenticated Azure RunCommand and pinned in the known-hosts file. The SSH
+files must be readable by the operator account. The probe checks
+`/data/imago/imago.toml`, the prompt files under `/data/imago/prompts`, and
+their source index in `/data/imago/state`; the index identity is derived from
+the configured prompt pattern. VMs whose monitored service is not Imago are
+excluded.
+
+The restricted probe key is installed by the
+`.github/workflows/install-imago-queue-probes.yml` workflow. It reads two
+repository secrets: `IMAGO_QUEUE_PROBE_USER`, the guest account that receives
+the key, and `IMAGO_QUEUE_PROBE_TARGETS`, a JSON list such as
+`[{"vm": "<VM-NAME>", "subscription": "<subscription-id>", "resource_group":
+"<resource-group>"}]` (`resource_group` defaults to the VM name). The job log
+masks these values and reports each target by its position in that list.
+
+The scheduled distributor runs through the
+`systemd/t2i-distributor-queue-stop.conf` drop-in, which reads
+`PROMPT_DISTRIBUTOR_PYTHON` and `IMAGO_PROMPT_DISTRIBUTOR_SCRIPT` from
+`/etc/imago-monitor/distributor.env`.
 
 The prompt distributor needs a separate credential with permission to transfer
 files; the read-only queue proof key cannot be used for that purpose. A missing

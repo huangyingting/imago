@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
 import urllib.error
@@ -23,6 +24,7 @@ def rendered_unit() -> str:
         check=True,
         capture_output=True,
         text=True,
+        env={**os.environ, "IMAGO_SERVICE_USER": "admin"},
     )
     return result.stdout
 
@@ -31,6 +33,35 @@ def test_service_installer_has_valid_bash_syntax():
     assert INSTALLER.stat().st_mode & 0o111
     subprocess.run(["bash", "-n", str(INSTALLER)], check=True)
     assert "set -Eeuo pipefail" in INSTALLER.read_text()
+
+
+def test_service_user_comes_from_the_environment_or_sudo():
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"IMAGO_SERVICE_USER", "SUDO_USER"}
+    }
+    missing = subprocess.run(
+        [str(INSTALLER), "--print-unit"], capture_output=True, text=True, env=env
+    )
+    assert missing.returncode != 0
+    assert "IMAGO_SERVICE_USER" in missing.stderr
+    via_sudo = subprocess.run(
+        [str(INSTALLER), "--print-unit"],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**env, "SUDO_USER": "operator"},
+    ).stdout
+    assert "User=operator" in via_sudo
+    explicit = subprocess.run(
+        [str(INSTALLER), "--print-unit"],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**env, "SUDO_USER": "operator", "IMAGO_SERVICE_USER": "renderer"},
+    ).stdout
+    assert "User=renderer" in explicit
 
 
 def test_service_installer_preserves_existing_deploy_behaviors():
@@ -50,7 +81,8 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'RELEASE_B="${RELEASES_DIR}/release-b"' in script
     assert 'CURRENT_LINK="${RUNTIME_DIR}/current"' in script
     assert 'MODEL_ROOT="/data/ComfyUI/models"' in script
-    assert 'SERVICE_USER="azureuser"' in script
+    assert 'SERVICE_USER="${IMAGO_SERVICE_USER:-}"' in script
+    assert 'SERVICE_USER="${SUDO_USER}"' in script
     assert "dpkg-query -W -f='${Status}' python3-dev" in script
     assert "apt-get update" in script
     assert "DEBIAN_FRONTEND=noninteractive apt-get install" in script
@@ -622,8 +654,9 @@ def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
     unit = rendered_unit()
 
     assert unit == rendered_unit()
-    assert "User=azureuser" in unit
-    assert "Group=azureuser" in unit
+    assert "User=admin" in unit
+    assert "Group=admin" in unit
+    assert "Environment=IMAGO_SERVICE_USER=admin" in unit
     assert (
         "After=cloud-init.service data.mount local-fs.target "
         "nvidia-persistenced.service"
@@ -672,8 +705,8 @@ def test_rendered_unit_uses_effective_configured_sandbox_paths():
         'APP_HOME="/data/imago"\n'
         'RUNTIME_DIR="/data/imago/runtime"\n'
         'CACHE_DIR="/data/imago/runtime/cache"\n'
-        'SERVICE_USER="azureuser"\n'
-        'SERVICE_GROUP="azureuser"\n'
+        'SERVICE_USER="admin"\n'
+        'SERVICE_GROUP="admin"\n'
         'SERVICE_DRIVER="/usr/local/libexec/imago-service"\n'
         'DEPLOY_MARKER="/run/imago-deploying"\n'
         'TRANSACTION_JOURNAL="/var/lib/imago-deploy/transaction"\n'

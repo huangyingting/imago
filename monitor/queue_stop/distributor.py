@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 import time
 from pathlib import Path
@@ -15,10 +16,17 @@ from coordination import (
     shared_lock,
 )
 
-SCRIPT = Path("/home/azureuser/t2i-next/scripts/distribute-uncommitted-prompts.py")
+# The scheduled prompt distributor this wrapper serializes with queue-stop.
+SCRIPT = (
+    Path(os.environ["IMAGO_PROMPT_DISTRIBUTOR_SCRIPT"])
+    if os.environ.get("IMAGO_PROMPT_DISTRIBUTOR_SCRIPT")
+    else None
+)
 
 
 def main() -> int:
+    if SCRIPT is None:
+        raise RuntimeError("IMAGO_PROMPT_DISTRIBUTOR_SCRIPT is not set")
     with shared_lock():
         state = load_state()
         blocked = set(state["records"])

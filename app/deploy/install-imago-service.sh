@@ -14,7 +14,12 @@ CONFIG_PATH="${APP_HOME}/imago.toml"
 MODEL_ROOT="/data/ComfyUI/models"
 DATA_MOUNT="/data"
 SERVICE_NAME="imago"
-SERVICE_USER="azureuser"
+# The service account: IMAGO_SERVICE_USER, else the account that invoked sudo.
+# The rendered unit exports it so the installed service driver sees it too.
+SERVICE_USER="${IMAGO_SERVICE_USER:-}"
+if [[ -z "${SERVICE_USER}" && "${SUDO_USER:-root}" != "root" ]]; then
+    SERVICE_USER="${SUDO_USER}"
+fi
 SERVICE_GROUP="${SERVICE_USER}"
 UNIT_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
 SERVICE_DRIVER="/usr/local/libexec/imago-service"
@@ -82,6 +87,8 @@ configuration is preserved. Operational settings such as sources, state,
 output, API, and logging remain independent of profile updates.
 
 Environment:
+  IMAGO_SERVICE_USER
+              Account that runs the service (default: the user that invoked sudo).
   UV_BIN      Use a specific existing uv executable.
   UV_VERSION  Bootstrap this uv version when installation is needed (default: 0.12.3).
   UV_INSTALLER_SHA256
@@ -478,6 +485,7 @@ Environment=TORCHINDUCTOR_CACHE_DIR=/var/cache/imago/inductor
 Environment=TORCHINDUCTOR_FX_GRAPH_CACHE=1
 Environment=IMAGO_DEPLOY_MARKER=${DEPLOY_MARKER}
 Environment=IMAGO_DEPLOY_JOURNAL=${TRANSACTION_JOURNAL}
+Environment=IMAGO_SERVICE_USER=${SERVICE_USER}
 CacheDirectory=imago
 ExecStartPre=+${SERVICE_DRIVER} --service-preflight
 ExecStart=${SERVICE_DRIVER} --service-run
@@ -912,19 +920,27 @@ configure_runtime_directories() {
         "${SERVICE_USER} cannot access model root ${UNIT_MODEL_ROOT}."
 }
 
+require_service_user() {
+    [[ -n "${SERVICE_USER}" ]] || fail \
+        "Set IMAGO_SERVICE_USER or run the installer with sudo from the service account."
+}
+
 case "${1:-}" in
     --service-preflight)
         [[ "$#" -eq 1 ]] || fail "--service-preflight does not accept arguments."
+        require_service_user
         service_preflight
         exit
         ;;
     --service-run)
         [[ "$#" -eq 1 ]] || fail "--service-run does not accept arguments."
+        require_service_user
         service_run
         exit
         ;;
     --print-unit)
         [[ "$#" -eq 1 ]] || fail "--print-unit does not accept arguments."
+        require_service_user
         render_unit
         exit
         ;;
@@ -998,6 +1014,7 @@ if [[ -L "${CURRENT_LINK}" ]]; then
     esac
 fi
 
+require_service_user
 getent passwd "${SERVICE_USER}" >/dev/null || fail \
     "Required service user does not exist: ${SERVICE_USER}"
 SERVICE_GROUP="$(id -gn "${SERVICE_USER}")"

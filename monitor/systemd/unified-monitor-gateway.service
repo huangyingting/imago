@@ -6,7 +6,12 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=imagomonitor
-Group=azureuser
+# Run with the operator account's group, which owns the control socket's
+# 0750 runtime directory. Set it in a drop-in such as
+# /etc/systemd/system/unified-monitor-gateway.service.d/operator.conf:
+#   [Service]
+#   Group=<operator-group>
+Group=imagomonitor
 SupplementaryGroups=imagomonitor
 WorkingDirectory=/opt/imago-monitor
 EnvironmentFile=-/etc/imago-monitor/gateway.env

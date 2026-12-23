@@ -43,7 +43,12 @@ param applyBootstrapCustomData bool = true
 @description('Linux administrator account used by Ansible.')
 @minLength(1)
 @maxLength(32)
-param adminUsername string = 'azureuser'
+param adminUsername string
+
+@description('TCP port that SSH moves to on first boot; port 22 is closed.')
+@minValue(1024)
+@maxValue(65535)
+param sshPort int
 
 @description('Tags applied to the worker VM resource.')
 param vmTags object = {}
@@ -56,7 +61,6 @@ param sshPublicKey string
 param sshSourceAddressPrefix string
 
 var dataDiskCount = 4
-var sshPort = 2222
 var networkName = '${vmName}-vnet'
 var subnetName = 'worker'
 var networkSecurityRules = [

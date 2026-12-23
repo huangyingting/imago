@@ -593,8 +593,8 @@ The supplied installer targets a Debian/Ubuntu systemd host:
 ```
 
 The systemd preflight waits for `/data`, the model root, NVIDIA device nodes,
-UVM, and a successful PyTorch CUDA initialization. The service runs as
-`azureuser`, has read-only model access, writable application/cache paths, and a
+UVM, and a successful PyTorch CUDA initialization. The service runs as the
+installing account (`IMAGO_SERVICE_USER` or the `sudo` caller), has read-only model access, writable application/cache paths, and a
 single systemd restart policy.
 
 The installer preserves shared config, state, cache, prompts, and outputs. It

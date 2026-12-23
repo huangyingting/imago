@@ -130,16 +130,27 @@ suffix limits deployment to the `main` branch.
 
 The workflow grants only `contents: read` and `id-token: write`, refuses to run
 outside `refs/heads/main`, runs the complete monitor test suite, and then calls
-the normal Bash deployment script. The Azure client, tenant, and subscription
-IDs in the workflow are identifiers rather than credentials. No Azure secret
-is stored in GitHub.
+the normal Bash deployment script. No Azure credential secret is stored in
+GitHub; environment identifiers are kept out of the public repository as
+repository secrets:
+
+| Secret | Value |
+|---|---|
+| `AZURE_CLIENT_ID` | Client ID of the deployment managed identity |
+| `AZURE_TENANT_ID` | Tenant ID of that identity |
+| `AZURE_SUBSCRIPTION_ID` | Subscription that holds the monitor resource group |
+| `MONITOR_FUNCTION_CONFIG` | The complete production Function configuration JSON |
+
+The workflow writes `MONITOR_FUNCTION_CONFIG` to a private temporary file,
+masks its VM names, subscriptions and resource groups in the job log, and
+passes it to `infra/deploy.sh --config`.
 
 The deployment identity has `Contributor` and `Role Based Access Control
 Administrator` at these resource-group scopes only:
 
 - `IMAGO`, to update infrastructure, app settings, identity-backed deployment
   storage, Function code, and the Function identity's storage roles;
-- `VM08`, `VM09`, `VM07`, `VM04`, `VM10`, and `VM11`, to deploy the nested
+- each monitored VM's resource group, to deploy the nested
   VM-role module and maintain the Function identity's VM Contributor
   assignment.
 
@@ -150,9 +161,12 @@ Communication Services resource. Production containment alerts default to
 `ythuang@microsoft.com`; override the `notificationRecipients` Bicep parameter
 with a comma-separated list when deploying for another operations team.
 
-Production inventory is checked in as
-`function.config.production.json`. It contains no credential secret. Pushes to
-`main` that affect `monitor/**` or the workflow trigger deployment;
+The production inventory has the shape of `function.config.example.json` and
+is never committed: keep it as the git-ignored local file
+`monitor/function.config.production.json` and store the same JSON in the
+`MONITOR_FUNCTION_CONFIG` secret (`gh secret set MONITOR_FUNCTION_CONFIG <
+monitor/function.config.production.json`). Pushes to `main` that affect the
+monitor code or the workflow trigger deployment;
 `workflow_dispatch` also permits a deliberate rerun from `main`. GitHub
 serializes production deployments so a second run cannot overlap the first.
 
@@ -362,7 +376,7 @@ $body = @{
 } | ConvertTo-Json
 Invoke-RestMethod -Method Put -Headers $headers `
   -ContentType 'application/json' -Body $body `
-  -Uri "$base/vms/VM04/control"
+  -Uri "$base/vms/<vm-name>/control"
 ```
 
 A reason is required for `suspended` and optional for `observe` or `managed`.
@@ -377,7 +391,7 @@ $body = @{ mode = 'managed'; reason = 'Maintenance complete' } |
   ConvertTo-Json
 Invoke-RestMethod -Method Put -Headers $headers `
   -ContentType 'application/json' -Body $body `
-  -Uri "$base/vms/VM04/control"
+  -Uri "$base/vms/<vm-name>/control"
 ```
 
 Use API `observe` for strict read-only operation. It differs from configured

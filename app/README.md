@@ -192,9 +192,9 @@ second skeptical vision pass; any plausible overlap, occlusion, or ownership
 ambiguity downgrades it to a pass:
 
 ```bash
-imago-analyze /data/imago/media/source/VM01 \
+imago-analyze /data/imago/media/source/<hostname> \
   --limit 10 \
-  --output /data/imago/media/source/VM01-analysis.jsonl
+  --output /data/imago/media/source/<hostname>-analysis.jsonl
 ```
 
 Use explicit image paths instead of a directory to select a representative
@@ -1476,7 +1476,10 @@ sudo deploy/install-imago-service.sh
 journalctl -u imago -f
 ```
 
-The installer runs the service as `azureuser`, configures
+The installer runs the service as the account that invoked `sudo` (set
+`IMAGO_SERVICE_USER` to choose another, for example
+`sudo IMAGO_SERVICE_USER=<service-user> deploy/install-imago-service.sh`),
+records it in the unit, configures
 `/data/ComfyUI/models` as the model root, and enables the systemd service.
 Application code and its locked environment occupy alternating
 `/data/imago/runtime/releases/release-a` and `release-b` slots; the
@@ -1490,7 +1493,7 @@ written under `/data/imago/media/source/<hostname>`; submitted jobs use
 portable `%hostname` subdirectory token is resolved when each source/theme image
 is saved. Pass `--no-start` to
 install or update the service without starting it. The deployment script
-targets a Debian/Ubuntu systemd host; the `azureuser` account and
+targets a Debian/Ubuntu systemd host; the service account and
 `/data/ComfyUI/models` must already exist.
 
 Deployment does not change the selected pipeline unless requested. To switch
@@ -1543,7 +1546,7 @@ editing `fstab`; after a mount failure it re-probes the configured block device
 to restore missing udev filesystem links, reloads generated mount units, and
 retries `data.mount`. It initializes headless GPUs with `nvidia-smi`, loads
 NVIDIA Unified Virtual Memory, and verifies CUDA through the installed PyTorch.
-The renderer then starts as `azureuser` with `NoNewPrivileges=true`; systemd's
+The renderer then starts as the service account with `NoNewPrivileges=true`; systemd's
 single native restart policy handles later process failures.
 
 For a RAID-backed `/data`, define the array and filesystem persistently in
@@ -1561,7 +1564,7 @@ The installer does not require uv to be installed beforehand. It first reuses,
 in order, an explicit `UV_BIN`, `/data/imago/runtime/bin/uv`, uv from root's `PATH`, or
 the invoking sudo user's `~/.local/bin/uv`. If none exists, it downloads and
 SHA-256 verifies Astral's versioned standalone installer, then runs it as
-`azureuser` with `UV_UNMANAGED_INSTALL=/data/imago/runtime/bin` and
+the service account with `UV_UNMANAGED_INSTALL=/data/imago/runtime/bin` and
 `UV_NO_MODIFY_PATH=1`. This avoids root-owned uv state and does not alter shell
 profiles. Clean bootstrap requires `curl` or `wget`; later redeployments reuse
 the application-local binary and can run without downloading uv again. The
@@ -2733,7 +2736,7 @@ For private use without publishing another service, tunnel the loopback
 listener and configure the AI client with `http://127.0.0.1:8790/mcp`:
 
 ```bash
-ssh -N -L 8790:127.0.0.1:8790 -p <ssh-port> USER@WORKER
+ssh -N -L 8790:127.0.0.1:8790 -p <ssh-port> <admin-user>@<worker-host>
 ```
 
 For unattended shared access, use a revocable API key at the pinned

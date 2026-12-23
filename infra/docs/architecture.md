@@ -14,7 +14,7 @@ flowchart LR
     PS --> WSL[WSL Ansible]
     CLI --> ARM[Azure Resource Manager]
     ARM --> Azure[VM, disks, VNet, NSGs, public IP]
-    WSL -->|SSH <ssh-port>| Guest[Ubuntu GPU worker]
+    WSL -->|SSH custom port| Guest[Ubuntu GPU worker]
     Guest --> RAID[RAID 0 mounted at /data]
     RAID --> Comfy[ComfyUI 127.0.0.1:8080]
     RAID --> Krea[Imago service]
@@ -35,7 +35,7 @@ flowchart LR
 - a NIC with dynamic private IP and attached public IP;
 - four empty managed data disks;
 - an Ubuntu 24.04 x64 Gen2 VM with a 64 GiB Premium SSD OS disk by default
-  (configurable, e.g. 128 GiB for VM05); and
+  (configurable, e.g. 128 GiB); and
 - a system-assigned managed identity.
 
 The default VM priority is Spot with `Deallocate` eviction and `maxPrice: -1`.
@@ -50,11 +50,11 @@ overrides are Standard HDD, Standard SSD, and Premium SSD.
 
 Cloud-init writes and runs one SSH configuration script. It:
 
-1. writes `Port <ssh-port>` under `sshd_config.d`;
+1. writes `Port <sshPort>` under `sshd_config.d`;
 2. validates effective sshd configuration;
 3. disables Ubuntu's `ssh.socket` when present;
 4. enables and restarts `ssh.service`;
-5. verifies a listener on <ssh-port>; and
+5. verifies a listener on that port; and
 6. fails if port 22 still listens.
 
 No Azure VM extension executes guest configuration. Standard security type and
@@ -86,7 +86,7 @@ Formatting an already-created array requires the separate, default-false
 ### Guest configuration
 
 `ansible/worker.yml` is a flat ordered play. It waits for SSH and cloud-init,
-gathers facts, asserts Debian-family Linux with `azureuser`, records account
+gathers facts, asserts Debian-family Linux, records the administrator account
 paths, and imports focused task files.
 
 The flat structure is intentional: ordering is a core safety property and the
@@ -132,7 +132,7 @@ tasks.
 
 ### ComfyUI
 
-ComfyUI runs as `azureuser` from `/data/ComfyUI/.venv`. `run.sh` binds only to
+ComfyUI runs as the administrator account from `/data/ComfyUI/.venv`. `run.sh` binds only to
 `127.0.0.1:8080`. The hardened unit:
 
 - starts after cloud-init, `data.mount`, local filesystems, and NVIDIA
@@ -199,16 +199,15 @@ The shared NSG rule set is applied at subnet and NIC scopes:
 
 | Port | Source | Purpose |
 | ---: | --- | --- |
-| <ssh-port>/TCP | Operator-supplied IPv4 CIDR | SSH/Ansible |
+| `sshPort`/TCP | Operator-supplied IPv4 CIDR | SSH/Ansible |
 | 80/TCP | Internet | Optional Caddy HTTP handling |
 | 443/TCP | Internet | Optional Caddy HTTPS |
 | 8080/TCP | Not allowed | ComfyUI is loopback-only |
 | 22/TCP | Not allowed | First-boot bootstrap moves SSH |
 
 The public IP is intentional. Operators should restrict SSH to a trusted `/32`
-or narrow CIDR. The VM01 and VM03 profiles require an operator-supplied
-source CIDR and have no Internet-wide default. The VM02 profile's `0.0.0.0/0`
-value is a documented exception, not a recommended generic setting.
+or narrow CIDR. A deployment profile that pins `0.0.0.0/0` is a documented
+exception, not a recommended generic setting.
 
 ## Identity boundaries
 

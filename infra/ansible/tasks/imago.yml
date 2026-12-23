@@ -1,14 +1,4 @@
 ---
-- name: Require the imago installer service account
-  ansible.builtin.assert:
-    that:
-      - worker_admin_user == 'azureuser'
-    fail_msg: >-
-      install-imago-service.sh owns the imago service contract and
-      currently requires the azureuser account. Deploy with AdminUsername
-      azureuser or update the application-owned installer first.
-    quiet: true
-
 - name: Require the RAID-backed data mount for imago source
   ansible.builtin.command:
     argv:
@@ -91,6 +81,7 @@
       - >-
         {{ imago_source_path }}/app/deploy/install-imago-service.sh
   environment:
+    IMAGO_SERVICE_USER: "{{ worker_admin_user }}"
     UV_VERSION: "{{ imago_uv_version }}"
     UV_INSTALLER_SHA256: "{{ imago_uv_installer_sha256 }}"
   changed_when: true

@@ -168,7 +168,7 @@ $body = @{
 } | ConvertTo-Json
 Invoke-RestMethod -Method Put -Headers $headers `
   -ContentType 'application/json' -Body $body `
-  -Uri "$base/vms/VM04/control"
+  -Uri "$base/vms/<vm-name>/control"
 ```
 
 Suspend and request one deallocation:
@@ -181,7 +181,7 @@ $body = @{
 } | ConvertTo-Json
 Invoke-RestMethod -Method Put -Headers $headers `
   -ContentType 'application/json' -Body $body `
-  -Uri "$base/vms/VM04/control"
+  -Uri "$base/vms/<vm-name>/control"
 ```
 
 Resume normal policy:
@@ -191,7 +191,7 @@ $body = @{ mode = 'managed'; reason = 'Maintenance complete' } |
   ConvertTo-Json
 Invoke-RestMethod -Method Put -Headers $headers `
   -ContentType 'application/json' -Body $body `
-  -Uri "$base/vms/VM04/control"
+  -Uri "$base/vms/<vm-name>/control"
 ```
 
 Control changes are not VM actions inside the HTTP request. They take effect no
@@ -365,7 +365,7 @@ sudo -u imagomonitor -H \
   /opt/imago-monitor/venv/bin/python \
   /opt/imago-monitor/monitor.py \
   --config /etc/imago-monitor/config.yaml \
-  --authenticate vm01-account
+  --authenticate account-one
 ```
 
 ## Telemetry and audit limits

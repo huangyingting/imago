@@ -72,10 +72,8 @@ LORA_METADATA_PATHS = tuple(sorted(ROOT.glob("lora-catalog/*/*/.imago-metadata.j
 LORA_EVALUATION_PATHS = tuple(sorted(ROOT.glob("lora-catalog/*/*/.imago-evaluation.json")))
 BICEP = (ROOT / "azure" / "main.bicep").read_text()
 DEPLOY = (ROOT / "azure" / "deploy.ps1").read_text()
-VM01_DEPLOY = (ROOT / "azure" / "deploy-vm01.ps1").read_text()
-VM03_DEPLOY = (ROOT / "azure" / "deploy-vm03.ps1").read_text()
-VM02_DEPLOY = (ROOT / "azure" / "deploy-vm02.ps1").read_text()
-VM06_DEPLOY = (ROOT / "azure" / "deploy-vm06.ps1").read_text()
+HOST_EXAMPLE = (ROOT / "azure" / "host.example.psd1").read_text()
+IGNORE_RULES = (ROOT.parent / ".gitignore").read_text()
 GITATTRIBUTES = (ROOT.parent / ".gitattributes").read_text()
 
 
@@ -120,119 +118,34 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("[int]$OsDiskSizeGB = 64", DEPLOY)
         self.assertIn("osDiskSizeGB = @{ value = $OsDiskSizeGB }", DEPLOY)
 
-    def test_vm05_deployment_profile_pins_requested_disk_sizes(self):
-        profile = (ROOT / "azure" / "deploy-vm05.ps1").read_text()
+    def test_host_profiles_are_local_and_the_example_has_placeholders(self):
+        self.assertIn("infra/azure/hosts/", IGNORE_RULES)
+        self.assertEqual(
+            list((ROOT / "azure").glob("deploy-*.ps1")),
+            [],
+            "per-host wrappers belong in ignored hosts/<vm-name>.psd1 files",
+        )
+        self.assertIn("Import-PowerShellDataFile ./hosts/<vm-name>.psd1", HOST_EXAMPLE)
+        self.assertIn("./deploy.ps1 @p", HOST_EXAMPLE)
         for expected in (
-            "[string]$SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
-            "SubscriptionId = $SubscriptionId",
-            "ResourceGroup = 'VM05'",
-            "Location = 'indonesiacentral'",
-            "VmName = 'VM05'",
-            "VmSize = 'Standard_NC40ads_H100_v5'",
-            "VmPriority = 'Spot'",
-            "DataDiskSizeGB = 256",
-            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
-            "OsDiskSizeGB = 128",
+            "SubscriptionId = '00000000-0000-0000-0000-000000000000'",
             "AdminUsername = 'azureuser'",
-            "SshSourceAddressPrefix = $SshSourceAddressPrefix",
-            "SkipModelDownloads = $SkipModelDownloads",
+            "SshPort = 2222",
+            "SshPublicKeyFile = ",
+            "SshPrivateKeyFile = ",
+            "VmTags = @{",
         ):
-            self.assertIn(expected, profile)
+            self.assertIn(expected, HOST_EXAMPLE)
+        self.assertNotIn("SshSourceAddressPrefix =", HOST_EXAMPLE)
+        self.assertIn("-GuestConfigurationTags models", HOST_EXAMPLE)
 
-    def test_vm01_deployment_profile_pins_requested_infrastructure(self):
-        expected_values = (
-            "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
-            "ResourceGroup = 'VM01'",
-            "Location = 'indonesiacentral'",
-            "VmName = 'VM01'",
-            "VmSize = 'Standard_NC40ads_H100_v5'",
-            "VmPriority = 'Spot'",
-            "DataDiskSizeGB = 128",
-            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
-            "AdminUsername = 'azureuser'",
-            "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
-            "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "[string]$SshSourceAddressPrefix",
-            "SshSourceAddressPrefix = $SshSourceAddressPrefix",
+    def test_deployment_prompts_for_missing_model_tokens(self):
+        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", DEPLOY)
+        self.assertIn("Read-Host 'Hugging Face read token' -AsSecureString", DEPLOY)
+        self.assertLess(
+            DEPLOY.index("Read-Host 'Civitai API token'"),
+            DEPLOY.index("CivitaiToken is required for model downloads"),
         )
-        for expected_value in expected_values:
-            self.assertIn(expected_value, VM01_DEPLOY)
-        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", VM01_DEPLOY)
-        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM01_DEPLOY)
-        self.assertIn("CostControl = 'Ignore'", VM01_DEPLOY)
-        self.assertIn("SecurityControl = 'Ignore'", VM01_DEPLOY)
-
-    def test_vm03_deployment_profile_pins_requested_infrastructure(self):
-        expected_values = (
-            "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
-            "ResourceGroup = 'VM03'",
-            "Location = 'southeastasia'",
-            "VmName = 'VM03'",
-            "VmSize = 'Standard_NC24ads_A100_v4'",
-            "VmPriority = 'Spot'",
-            "DataDiskSizeGB = 128",
-            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
-            "AdminUsername = 'azureuser'",
-            "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
-            "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "[string]$SshSourceAddressPrefix",
-            "SshSourceAddressPrefix = $SshSourceAddressPrefix",
-        )
-        for expected_value in expected_values:
-            self.assertIn(expected_value, VM03_DEPLOY)
-        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", VM03_DEPLOY)
-        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM03_DEPLOY)
-        self.assertIn("Region = 'SoutheastAsia'", VM03_DEPLOY)
-        self.assertIn("Workload = 'Imago'", VM03_DEPLOY)
-        self.assertNotIn("AvailabilityZone", VM03_DEPLOY)
-        self.assertNotIn("0.0.0.0/0", VM03_DEPLOY)
-        self.assertNotIn("0.0.0.0/0", VM01_DEPLOY)
-
-    def test_vm02_deployment_profile_pins_requested_infrastructure(self):
-        expected_values = (
-            "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
-            "ResourceGroup = 'VM02'",
-            "Location = 'malaysiawest'",
-            "VmName = 'VM02'",
-            "VmSize = 'Standard_NC40ads_H100_v5'",
-            "VmPriority = 'Spot'",
-            "DataDiskSizeGB = 128",
-            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
-            "AdminUsername = 'azureuser'",
-            "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
-            "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "SshSourceAddressPrefix = '0.0.0.0/0'",
-        )
-        for expected_value in expected_values:
-            self.assertIn(expected_value, VM02_DEPLOY)
-        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", VM02_DEPLOY)
-        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM02_DEPLOY)
-        self.assertIn("Region = 'MalaysiaWest'", VM02_DEPLOY)
-        self.assertIn("Workload = 'Imago'", VM02_DEPLOY)
-        self.assertNotIn("AvailabilityZone", VM02_DEPLOY)
-
-    def test_vm06_deployment_profile_pins_requested_infrastructure(self):
-        expected_values = (
-            "SubscriptionId = '***REMOVED-SUBSCRIPTION***'",
-            "ResourceGroup = 'VM06'",
-            "Location = 'malaysiawest'",
-            "VmName = 'VM06'",
-            "VmSize = 'Standard_NC40ads_H100_v5'",
-            "VmPriority = 'Spot'",
-            "DataDiskSizeGB = 128",
-            "DataDiskStorageAccountType = 'StandardSSD_LRS'",
-            "AdminUsername = 'azureuser'",
-            "SshPublicKeyFile = 'C:\\path\\to\\worker-key.pub'",
-            "SshPrivateKeyFile = 'C:\\path\\to\\worker-key.pem'",
-            "SshSourceAddressPrefix = '0.0.0.0/0'",
-        )
-        for expected_value in expected_values:
-            self.assertIn(expected_value, VM06_DEPLOY)
-        self.assertIn("Read-Host 'Civitai API token' -AsSecureString", VM06_DEPLOY)
-        self.assertIn("Join-Path $PSScriptRoot 'deploy.ps1'", VM06_DEPLOY)
-        self.assertIn("Region = 'MalaysiaWest'", VM06_DEPLOY)
-        self.assertIn("Workload = 'Imago'", VM06_DEPLOY)
-        self.assertNotIn("AvailabilityZone", VM06_DEPLOY)
 
     def test_vm_tags_are_forwarded_to_the_bicep_vm_resource(self):
         self.assertIn("param vmTags object = {}", BICEP)
@@ -334,8 +247,12 @@ class RaidContractTests(unittest.TestCase):
         self.assertNotIn("& $script:Wsl.Source chmod ", DEPLOY)
         self.assertNotIn("& $script:Wsl.Source rm ", DEPLOY)
 
-    def test_ssh_uses_port_2222_at_guest_subnet_and_nic(self):
-        self.assertIn("var sshPort = 2222", BICEP)
+    def test_ssh_uses_the_configured_port_at_guest_subnet_and_nic(self):
+        self.assertIn("@minValue(1024)\n@maxValue(65535)\nparam sshPort int\n", BICEP)
+        self.assertNotIn("var sshPort", BICEP)
+        self.assertIn("[int]$SshPort,", DEPLOY)
+        self.assertIn("sshPort = @{ value = $SshPort }", DEPLOY)
+        self.assertIn("$deployedSshPort -ne $SshPort", DEPLOY)
         self.assertIn("resource subnetNetworkSecurityGroup", BICEP)
         self.assertIn("resource nicNetworkSecurityGroup", BICEP)
         self.assertEqual(BICEP.count("securityRules: networkSecurityRules"), 2)
@@ -352,7 +269,7 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("sport = :__SSH_PORT__", BICEP)
         self.assertIn("sport = :22", BICEP)
         self.assertIn("ansible_port: 2222", INVENTORY)
-        self.assertIn("ansible_port = $sshPort", DEPLOY)
+        self.assertIn("ansible_port = $deployedSshPort", DEPLOY)
 
     def test_http_and_https_are_open_at_subnet_and_nic_but_8080_is_not(self):
         self.assertIn("var networkSecurityRules = [", BICEP)
@@ -405,19 +322,15 @@ class RaidContractTests(unittest.TestCase):
     def test_deployment_runs_raid_automation_after_azure(self):
         self.assertIn("[Alias('SkipRaidConfiguration')]", DEPLOY)
         self.assertIn("[switch]$SkipGuestConfiguration", DEPLOY)
-        self.assertIn("[ValidateSet('azureuser')]", DEPLOY)
+        self.assertIn("[string]$AdminUsername,", DEPLOY)
+        self.assertIn("param adminUsername string\n", BICEP)
         self.assertIn("$outputs.publicIpAddress.value", DEPLOY)
         self.assertIn("raid_allow_create = $true", DEPLOY)
         self.assertIn(
             "raid_allow_format_existing = [bool]$AllowExistingRaidFormat",
             DEPLOY,
         )
-        for profile in (VM01_DEPLOY, VM03_DEPLOY, VM02_DEPLOY, VM06_DEPLOY):
-            self.assertIn("[switch]$AllowExistingRaidFormat", profile)
-            self.assertIn(
-                "AllowExistingRaidFormat = $AllowExistingRaidFormat",
-                profile,
-            )
+        self.assertIn("[switch]$AllowExistingRaidFormat", DEPLOY)
         self.assertIn("$script:Wsl.Source --exec chmod 0600", DEPLOY)
         self.assertIn("$script:Wsl.Source --exec rm -rf", DEPLOY)
         self.assertIn("command -v ansible-playbook", DEPLOY)
@@ -1341,13 +1254,7 @@ class RaidContractTests(unittest.TestCase):
             "requested_model_download_authentications",
             PLAYBOOK,
         )
-        self.assertIn("[switch]$SkipHuggingFaceModels", VM06_DEPLOY)
-        self.assertIn(
-            "SkipHuggingFaceModels = $SkipHuggingFaceModels",
-            VM06_DEPLOY,
-        )
-        self.assertIn("[switch]$ModelDownloadsOnly", VM06_DEPLOY)
-        self.assertIn("GuestConfigurationTags = if ($ModelDownloadsOnly)", VM06_DEPLOY)
+        self.assertIn("[switch]$SkipHuggingFaceModels", DEPLOY)
         self.assertIn("[string[]]$GuestConfigurationTags = @()", DEPLOY)
         self.assertIn("'--tags'", DEPLOY)
         self.assertIn("($GuestConfigurationTags -join ',')", DEPLOY)
@@ -1478,7 +1385,10 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("imago_model_root", COMFY_SERVICE)
 
     def test_imago_source_tracks_remote_default_and_installer_runs_last(self):
-        self.assertIn("worker_admin_user == 'azureuser'", IMAGO_TASKS)
+        self.assertIn(
+            'IMAGO_SERVICE_USER: "{{ worker_admin_user }}"', IMAGO_TASKS
+        )
+        self.assertIn("IMAGO_SERVICE_USER:-", IMAGO_INSTALLER)
         self.assertIn(
             "imago_repository: https://github.com/huangyingting/imago.git",
             PLAYBOOK,

@@ -32,8 +32,13 @@ param(
     [ValidateRange(30, 4095)]
     [int]$OsDiskSizeGB = 64,
 
-    [ValidateSet('azureuser')]
-    [string]$AdminUsername = 'azureuser',
+    [Parameter(Mandatory)]
+    [ValidatePattern('^[a-z_][a-z0-9_-]{0,31}$')]
+    [string]$AdminUsername,
+
+    [Parameter(Mandatory)]
+    [ValidateRange(1024, 65535)]
+    [int]$SshPort,
 
     [hashtable]$VmTags = @{},
 
@@ -307,7 +312,17 @@ if (-not $SkipGuestConfiguration) {
     if (-not $SkipModelDownloads -and (
         $null -eq $CivitaiToken -or $CivitaiToken.Length -eq 0
     )) {
+        $CivitaiToken = Read-Host 'Civitai API token' -AsSecureString
+    }
+    if (-not $SkipModelDownloads -and (
+        $null -eq $CivitaiToken -or $CivitaiToken.Length -eq 0
+    )) {
         throw 'CivitaiToken is required for model downloads. Pass a SecureString or use -SkipModelDownloads.'
+    }
+    if (-not $SkipModelDownloads -and -not $SkipHuggingFaceModels -and (
+        $null -eq $HuggingFaceToken -or $HuggingFaceToken.Length -eq 0
+    )) {
+        $HuggingFaceToken = Read-Host 'Hugging Face read token' -AsSecureString
     }
     if (-not $SkipModelDownloads -and -not $SkipHuggingFaceModels -and (
         $null -eq $HuggingFaceToken -or $HuggingFaceToken.Length -eq 0
@@ -408,6 +423,7 @@ $deploymentParameters = [ordered]@{
         applyStandardSecurityType = @{ value = $applyStandardSecurityType }
         applyBootstrapCustomData = @{ value = $applyBootstrapCustomData }
         adminUsername = @{ value = $AdminUsername }
+        sshPort = @{ value = $SshPort }
         vmTags = @{ value = $VmTags }
         sshPublicKey = @{ value = $sshPublicKey }
         sshSourceAddressPrefix = @{ value = $SshSourceAddressPrefix }
@@ -445,9 +461,11 @@ $publicIpAddress = $outputs.publicIpAddress.value
 if (-not $publicIpAddress) {
     throw 'Azure deployment did not return the worker public IP address.'
 }
-$sshPort = [int]$outputs.sshPort.value
-if ($sshPort -ne 2222) {
-    throw "Azure deployment returned unexpected SSH port: $sshPort"
+# PowerShell variable names are case-insensitive, so the deployed value gets
+# its own name rather than shadowing the SshPort parameter.
+$deployedSshPort = [int]$outputs.sshPort.value
+if ($deployedSshPort -ne $SshPort) {
+    throw "Azure deployment returned unexpected SSH port: $deployedSshPort"
 }
 
 Write-Host $deploymentOutput
@@ -536,7 +554,7 @@ if (-not $SkipGuestConfiguration) {
 
         $workerHost = @{
             ansible_host = $publicIpAddress
-            ansible_port = $sshPort
+            ansible_port = $deployedSshPort
             ansible_user = $AdminUsername
             ansible_ssh_private_key_file = $privateKeyWsl
             ansible_ssh_common_args = $sshCommonArgs -join ' '
@@ -575,7 +593,7 @@ if (-not $SkipGuestConfiguration) {
         )
         $inventoryWsl = ConvertTo-WslPath -Path $inventoryFile
 
-        Write-Host "Configuring worker guest on $VmName ($publicIpAddress`:$sshPort)..."
+        Write-Host "Configuring worker guest on $VmName ($publicIpAddress`:$deployedSshPort)..."
         $ansibleArguments = @(
             '--inventory'
             $inventoryWsl
