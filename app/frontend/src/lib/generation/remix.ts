@@ -10,7 +10,6 @@ import type {
   Scheduler,
 } from "../../types/api";
 import {
-  MAX_UINT64,
 } from "./capabilities";
 import {
   generationFormFromEnhancement,
@@ -65,7 +64,8 @@ function compatibleSeed(value: unknown): string | null {
     return null;
   }
   try {
-    return BigInt(value) <= MAX_UINT64 ? value : null;
+    BigInt(value);
+    return value;
   } catch {
     return null;
   }
@@ -499,10 +499,7 @@ export function jobResubmission(job: Job): JobSubmission | null {
     } else if (typeof seed === "number" && Number.isSafeInteger(seed)) {
       params.seed = seed;
     } else if (typeof seed === "string" && /^\d+$/.test(seed)) {
-      const exact = BigInt(seed);
-      if (exact <= MAX_UINT64) {
-        params.seed = exact;
-      }
+      params.seed = BigInt(seed);
     }
     if (Object.keys(params).length > 0) {
       submission.params = params;

@@ -9,7 +9,6 @@ import {
   generationRemixFromJob,
   generationRemixFromMetadata,
   INITIAL_GENERATION_FORM,
-  MAX_UINT64,
   compatibleDecodeVae,
   jobResubmission,
   lorasCarryOver,
@@ -907,7 +906,7 @@ describe("validateGenerationForm", () => {
         width: 1344,
         height: 768,
         steps: 12,
-        seed: MAX_UINT64,
+        seed: BigInt(COMPOSER_LIMITS.max_seed),
         model: "moodyKrea2Mix_v50BF16.safetensors",
         vae_degrid: true,
         negative_prompt: "text, watermark",
@@ -1418,7 +1417,7 @@ describe("serializeJobSubmission", () => {
   it("preserves the full uint64 seed as an unquoted JSON integer", () => {
     const serialized = serializeJobSubmission({
       prompt: "exact seed",
-      params: { seed: MAX_UINT64 },
+      params: { seed: BigInt(COMPOSER_LIMITS.max_seed) },
     });
 
     expect(serialized).toBe(
@@ -1625,7 +1624,7 @@ describe("generationRemixFromMetadata", () => {
           width: 1024.5,
           height: 0,
           steps: -1,
-          seed: "18446744073709551616",
+          seed: "not-a-seed",
           cfg: 0,
           sampler: "../escape",
           scheduler: 7,

@@ -69,8 +69,6 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
   "Choose a random or fixed seed.": "请选择随机或固定种子。",
   "Seed must be “random” or an unsigned 64-bit integer.":
     "种子必须为“random”或无符号 64 位整数。",
-  "Seed must not exceed 18,446,744,073,709,551,615.":
-    "种子不能超过 18,446,744,073,709,551,615。",
   "Select a model.": "请选择模型。",
   "Use a checkpoint ID or filename, not a path.":
     "请使用检查点 ID 或文件名，而不是路径。",
@@ -205,6 +203,8 @@ function localizeGenerationError(message: string, locale: Locale): string {
       `风格参考要求基础渲染严格使用 ${steps} 步。`],
     [/^Style Reference requires CFG (.+)\.$/, (cfg) =>
       `风格参考要求 CFG 为 ${cfg}。`],
+    [/^Seed must not exceed (.+)\.$/, (max) =>
+      `种子不能超过 ${max}。`],
     [/^CFG must be (.+) when negative guidance is enabled\.$/, (cfg) =>
       `启用负向引导时，CFG 必须为 ${cfg}。`],
   ];

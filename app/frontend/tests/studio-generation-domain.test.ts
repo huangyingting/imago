@@ -5,6 +5,7 @@ import {
   MAX_MULTILINE_PROMPT_BYTES,
   planPromptQueue,
 } from "../src/features/studio/domain/promptQueue";
+import { formatBytes } from "../src/lib/format";
 import {
   INITIAL_GENERATION_FORM,
   validateGenerationForm,
@@ -144,7 +145,7 @@ describe("planPromptQueue", () => {
     expect(plan.totalBytes).toBe(MAX_MULTILINE_PROMPT_BYTES + 1);
     expect(plan.payloads).toEqual([]);
     expect(plan.validation.errors.prompt).toBe(
-      "Multiline prompt text must be at most 2 MB.",
+      `Multiline prompt text must be at most ${formatBytes(MAX_MULTILINE_PROMPT_BYTES)}.`,
     );
   });
 
@@ -160,7 +161,7 @@ describe("planPromptQueue", () => {
     expect(plan.totalBytes).toBeGreaterThan(MAX_MULTILINE_PROMPT_BYTES);
     expect(plan.payloads).toEqual([]);
     expect(plan.validation.errors.prompt).toBe(
-      "多行提示词文本总大小最多为 2 MB。",
+      `多行提示词文本总大小最多为 ${formatBytes(MAX_MULTILINE_PROMPT_BYTES)}。`,
     );
   });
 

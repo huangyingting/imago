@@ -279,7 +279,7 @@ export function PromptField({
               role="status"
             >
               {promptQueueOverLimit
-                ? c("Over the 2 MB limit")
+                ? c("Over the {size} limit", { size: formatBytes(MAX_MULTILINE_PROMPT_BYTES) })
                 : c(
                     promptQueue.prompts.length === 1
                       ? "{count} prompt ready"
@@ -296,10 +296,16 @@ export function PromptField({
           <span className="sr-only" id="prompt-queue-each-line-hint">
             {options
               ? c(
-                "Each line uses the same generation settings. Multiline mode accepts up to 2 MB total; each non-empty line remains limited to {count} characters.",
-                { count: options.limits.max_prompt_length.toLocaleString(locale) },
+                "Each line uses the same generation settings. Multiline mode accepts up to {size} total; each non-empty line remains limited to {count} characters.",
+                {
+                  size: formatBytes(MAX_MULTILINE_PROMPT_BYTES),
+                  count: options.limits.max_prompt_length.toLocaleString(locale),
+                },
               )
-              : c("Each line uses the same generation settings. Multiline mode accepts up to 2 MB total.")}
+              : c(
+                "Each line uses the same generation settings. Multiline mode accepts up to {size} total.",
+                { size: formatBytes(MAX_MULTILINE_PROMPT_BYTES) },
+              )}
           </span>
         </div>
         )}

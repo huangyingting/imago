@@ -1,4 +1,6 @@
 import type { Locale } from "../../../i18n";
+import { formatBytes } from "../../../lib/format";
+import { composerText } from "../text";
 import {
   validateGenerationForm,
   type GenerationFormValues,
@@ -28,9 +30,9 @@ function utf8ByteLength(value: string): number {
 }
 
 function multilineSizeError(locale: Locale): string {
-  return locale === "zh-CN"
-    ? "多行提示词文本总大小最多为 2 MB。"
-    : "Multiline prompt text must be at most 2 MB.";
+  return composerText(locale, "Multiline prompt text must be at most {size}.", {
+    size: formatBytes(MAX_MULTILINE_PROMPT_BYTES),
+  });
 }
 
 function promptQueueEntries(value: string): PromptQueueEntry[] {

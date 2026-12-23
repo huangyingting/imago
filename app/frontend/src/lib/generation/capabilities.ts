@@ -6,7 +6,6 @@ import type {
 /** The largest seed: seeds are unsigned 64-bit integers. Every other bound
  * (prompt length, steps, LoRAs, canvas) is published by the service in
  * ``options.limits`` and each model's ``resolution``. */
-export const MAX_UINT64 = 18_446_744_073_709_551_615n;
 
 /** UI capabilities read from the server's description of the selected
  * model. Without one, every control stays available and the service, which
