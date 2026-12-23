@@ -86,6 +86,44 @@ def _is_compile_error(exc: BaseException) -> bool:
     return False
 
 
+def _forget_float_specializations() -> None:
+    """Start the next trace without floats an earlier compile specialized.
+
+    Dynamo records the symbolic floats it could not lift into graph inputs
+    (``zf5``, ``zf88``, ...) in one process-wide set and keeps it after a
+    successful compile, so a later, unrelated trace that numbers its floats
+    the same way bakes them in as constants. A transformer block compiled
+    after another model's VAE decoder thus built a different graph, and the
+    same seed rendered differently than in a fresh process. Clearing the set
+    before each compiled call keeps every trace independent of what
+    compiled before it.
+    """
+    from torch._dynamo.convert_frame import compile_lock
+    from torch._dynamo.symbolic_convert import TensorifyState
+
+    with compile_lock:
+        TensorifyState.clear()
+
+
+def _run_compiled(owner: Any, attribute: str, eager, args, kwargs):
+    """Run ``owner``'s compiled callable, falling back to ``eager`` for good
+    once compiling fails."""
+    compiled = owner.__dict__.get(attribute)
+    if compiled is not None:
+        _forget_float_specializations()
+        try:
+            return compiled(*args, **kwargs)
+        except Exception as exc:
+            if not _is_compile_error(exc):
+                raise
+            logger.warning(
+                "torch.compile failed during execution (%s); falling back to eager",
+                exc,
+            )
+            object.__setattr__(owner, attribute, None)
+    return eager(*args, **kwargs)
+
+
 class _FallbackCompiledModule(torch.nn.Module):
     """Module wrapper that falls back to eager execution if lazy torch.compile fails."""
 
@@ -102,19 +140,7 @@ class _FallbackCompiledModule(torch.nn.Module):
             return getattr(self._orig_mod, name)
 
     def forward(self, *args, **kwargs):
-        compiled = self.__dict__.get("_compiled")
-        if compiled is not None:
-            try:
-                return compiled(*args, **kwargs)
-            except Exception as exc:
-                if not _is_compile_error(exc):
-                    raise
-                logger.warning(
-                    "torch.compile failed during execution (%s); falling back to eager",
-                    exc,
-                )
-                object.__setattr__(self, "_compiled", None)
-        return self._orig_mod(*args, **kwargs)
+        return _run_compiled(self, "_compiled", self._orig_mod, args, kwargs)
 
 
 class _FallbackCompiledCallable:
@@ -125,18 +151,7 @@ class _FallbackCompiledCallable:
         self._compiled_fn = compiled_fn
 
     def __call__(self, *args, **kwargs):
-        if self._compiled_fn is not None:
-            try:
-                return self._compiled_fn(*args, **kwargs)
-            except Exception as exc:
-                if not _is_compile_error(exc):
-                    raise
-                logger.warning(
-                    "torch.compile failed during execution (%s); falling back to eager",
-                    exc,
-                )
-                self._compiled_fn = None
-        return self._orig_fn(*args, **kwargs)
+        return _run_compiled(self, "_compiled_fn", self._orig_fn, args, kwargs)
 
 
 def compile_module(module: M, **kwargs) -> M:

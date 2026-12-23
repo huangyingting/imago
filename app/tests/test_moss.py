@@ -1047,35 +1047,6 @@ def test_moss_overlapping_q_and_qkv_projections_preserve_both_updates():
     torch.testing.assert_close(q_out, torch.full_like(q_out, 6.0))
 
 
-def test_accel_compile_module_falls_back_to_eager_on_lazy_compiler_failure(monkeypatch):
-    from imago import accel
-
-    monkeypatch.setattr(accel.torch.cuda, "is_available", lambda: True)
-    monkeypatch.delenv("TORCHDYNAMO_DISABLE", raising=False)
-
-    def failing_backend(gm, example_inputs):
-        raise RuntimeError("boom compiler")
-
-    mod = torch.nn.Linear(4, 4, bias=False)
-    with torch.no_grad():
-        mod.weight.copy_(torch.eye(4))
-    compiled = accel.compile_module(mod, backend=failing_backend)
-    x = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
-    out = compiled(x)
-    torch.testing.assert_close(out, x)
-    # Subsequent calls run eagerly without retrying the failed backend
-    assert compiled.__dict__["_compiled"] is None
-    torch.testing.assert_close(compiled(x), x)
-
-    # Also verify non-Module callables (e.g. bound cached-step methods) fall back cleanly
-    compiled_fn = accel.compile_module(lambda t: t + 1.0, backend=failing_backend)
-    torch.testing.assert_close(compiled_fn(x), x + 1.0)
-    assert compiled_fn._compiled_fn is None
-
-
-
-
-
 def test_moss_schedule_matches_official_v2_grid():
     sigmas = moss_sigmas(50)
     assert sigmas[0] == 1 and sigmas[-1] == 0

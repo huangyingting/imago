@@ -51,15 +51,19 @@ baselines.
   after other sizes had been decoded (a first square input built a
   square-only graph that later calls bypassed; max `0.002`); the dynamic
   graph is history-independent and decodes as fast (`0.62 s` vs `0.64 s` at
-  2048 px). What remains between a fresh and a long mixed session is
-  kernel-level rounding: about `0.4%` of 8-bit values differ by one level on
-  MOSS and Ideogram. Traced: conditioning and the sampled latent are
-  bit-identical across processes and sessions, and inside one process the
-  decode repeats exactly; the difference comes from the compiled FLUX.2 VAE
-  decoder kernels each process builds (max `~0.001`). Inductor
-  `deterministic = True` plus a canonical warm-up decode made isolated
-  decoder runs bit-identical but not workflow renders (two fresh render
-  processes then differed more), so neither is used.
+  2048 px).
+- **Every compiled call starts its trace without the float specializations
+  of earlier compiles** (`accel.compile_module`). Dynamo keeps the symbolic
+  floats it had to specialize (`zf5`, `zf88`, ...) in one process-wide set
+  that a successful compile never clears, so a later trace numbering its
+  floats the same way bakes them in as constants. After a MOSS render had
+  compiled the shared FLUX.2 decoder, the Ideogram 4.6 block compiled with
+  three RMSNorm `eps` values as constants instead of inputs: a different
+  fusion, and the same seed sampled a different latent (max `6.2`, mean
+  `0.17`; mean `|d|` up to `15.8/255` after later stages). Clearing the set
+  before each compiled call made Ideogram after MOSS bit-identical to
+  Ideogram alone. Inductor `deterministic = True` did not help here (the
+  graphs themselves differed), and is not used.
 - **Keep persistent Inductor disk caches** (`/tmp/torchinductor_$USER` or
   `TORCHINDUCTOR_CACHE_DIR`) across service restarts.
 - **Compile cached-step paths too:** For models with a separate KV-cached step

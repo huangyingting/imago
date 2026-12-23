@@ -1,0 +1,73 @@
+import torch
+from torch._dynamo.symbolic_convert import TensorifyState
+
+from imago import accel
+
+
+def _compile(monkeypatch, fn, backend):
+    monkeypatch.setattr(accel.torch.cuda, "is_available", lambda: True)
+    monkeypatch.delenv("TORCHDYNAMO_DISABLE", raising=False)
+    return accel.compile_module(fn, backend=backend)
+
+
+def test_compile_module_falls_back_to_eager_on_lazy_compiler_failure(monkeypatch):
+    def failing_backend(gm, example_inputs):
+        raise RuntimeError("boom compiler")
+
+    mod = torch.nn.Linear(4, 4, bias=False)
+    with torch.no_grad():
+        mod.weight.copy_(torch.eye(4))
+    compiled = _compile(monkeypatch, mod, failing_backend)
+    x = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
+    out = compiled(x)
+    torch.testing.assert_close(out, x)
+    # Subsequent calls run eagerly without retrying the failed backend
+    assert compiled.__dict__["_compiled"] is None
+    torch.testing.assert_close(compiled(x), x)
+
+    # Also verify non-Module callables (e.g. bound cached-step methods) fall back cleanly
+    compiled_fn = _compile(monkeypatch, lambda t: t + 1.0, failing_backend)
+    torch.testing.assert_close(compiled_fn(x), x + 1.0)
+    assert compiled_fn._compiled_fn is None
+
+
+class _Norm(torch.nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.eps = 1e-5
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
+
+
+def test_compiled_trace_ignores_floats_an_earlier_compile_specialized(monkeypatch):
+    """Dynamo keeps the floats one trace had to specialize in a process-wide
+    set; a later module numbering its floats the same way must still trace
+    them as inputs, so its graph does not depend on what compiled before."""
+
+    def trace(stale: tuple[str, ...] = ()) -> torch.fx.GraphModule:
+        torch._dynamo.reset()
+        for name in stale:
+            TensorifyState.specialize(name)
+        graphs = []
+
+        def backend(gm, example_inputs):
+            graphs.append(gm)
+            return gm.forward
+
+        _compile(monkeypatch, _Norm(), backend)(torch.randn(2, 8))
+        return graphs[0]
+
+    def float_inputs(gm: torch.fx.GraphModule) -> list[str]:
+        return [
+            str(node.meta["example_value"])
+            for node in gm.graph.nodes
+            if node.op == "call_method" and node.target == "item"
+        ]
+
+    try:
+        fresh = float_inputs(trace())
+        assert fresh
+        assert float_inputs(trace(tuple(fresh))) == fresh
+    finally:
+        torch._dynamo.reset()
