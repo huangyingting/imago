@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ...loaders import DEFAULT_MODEL_ROOT, _require_family_lora
 from ...lora import meta_weight_shapes, validate_lora_file
+from ...quantization import strip_checkpoint_prefix
 
 #: The projections a MOSS LoRA patches; ``qkv`` spans the fused q, k and v.
 PROJECTIONS = frozenset({"q", "k", "v", "qkv", "o", "ffn_up_gate", "ffn_down"})
@@ -24,11 +25,7 @@ def lora_target(stem: str) -> str | None:
     kohya = _KOHYA_KEY.match(stem)
     if kohya is not None:
         return f"layers.{kohya.group(1)}.{kohya.group(2)}"
-    for prefix in ("diffusion_model.", "transformer.", "model.diffusion_model."):
-        if stem.startswith(prefix):
-            stem = stem[len(prefix):]
-            break
-    parts = stem.split(".")
+    parts = strip_checkpoint_prefix(stem).split(".")
     if len(parts) == 4 and parts[2] == "proj":
         parts = [parts[0], parts[1], parts[3]]
     if len(parts) != 3 or parts[0] != "layers" or not parts[1].isdigit():

@@ -16,13 +16,15 @@ from .upscale import _model_dtype
 
 logger = logging.getLogger(__name__)
 
-MODES = (
-    "off",
-    "smart-sharpen",
-    "scunet-real-psnr",
-    "scunet-real-gan",
-    "dncnn-color-blind",
-)
+#: Each restoration mode and the name the Studio shows for it.
+MODE_LABELS = {
+    "off": "Off",
+    "smart-sharpen": "Smart sharpen",
+    "scunet-real-psnr": "SCUNet quality",
+    "scunet-real-gan": "SCUNet texture",
+    "dncnn-color-blind": "DnCNN fast",
+}
+MODES = tuple(MODE_LABELS)
 NEURAL_MODES = frozenset(MODES[2:])
 DEFAULT_MODE = "off"
 DEFAULT_STRENGTH = 1.0

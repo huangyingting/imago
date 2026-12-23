@@ -84,6 +84,18 @@ class SupportsPlanning(Protocol):
     def reference_paths(self, role: str) -> tuple[str, ...]: ...
 
 
+#: The names the Studio shows for the finishing stages a plan lists.
+FINISH_STAGE_LABELS = {
+    "tiled-redraw": "Tiled redraw",
+    "model-upscale": "Model upscale",
+    "seedvr2": "SeedVR2",
+    "blend": "Blend",
+    "cleanup": "Cleanup",
+    "restoration": "Restore",
+    "tonal-balance": "Tonal balance",
+    "dlss5": "DLSS 5",
+}
+
 #: Model-independent finishing stages every backend's plan may use.
 SHARED_FINISH_CAPABILITIES = {
     item.capability_id: item for item in (

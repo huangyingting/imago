@@ -19,6 +19,7 @@ are supported, including embedded quantization scale metadata.
 
 from __future__ import annotations
 
+import functools
 import math
 import os
 import re
@@ -30,6 +31,7 @@ from pathlib import Path
 
 import torch
 import torch.nn.functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
 from safetensors import safe_open
 from safetensors.torch import load_file
 # Imported from its submodule: resolving names through the lazy top-level
@@ -44,6 +46,24 @@ TOKENIZER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 
 #: The ``<|im_start|>`` token id.
 IM_START = 151644
+
+#: Attention kernels for autoregressive generation. cuDNN's kernel now and
+#: then returned a different single-token decode result for identical
+#: inputs, and seeded sampling turned that into a different text (and
+#: image) for the same seed; the flash kernel repeats exactly.
+_GENERATION_ATTENTION = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH]
+
+
+def _reproducible_generation(method):
+    """Run a token-generating method with :data:`_GENERATION_ATTENTION`."""
+
+    @functools.wraps(method)
+    def generate(*args, **kwargs):
+        with sdpa_kernel(_GENERATION_ATTENTION):
+            return method(*args, **kwargs)
+
+    return generate
+
 
 # Qwen/Qwen3-VL-4B-Instruct config.json
 QWEN3VL_4B_CONFIG = {
@@ -1175,6 +1195,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
         )
         return indices.gather(-1, selected)
 
+    @_reproducible_generation
     @torch.inference_mode()
     def generate_chat(
         self,
@@ -1303,6 +1324,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
 
         return self.tokenizer.decode(generated, skip_special_tokens=True).strip()
 
+    @_reproducible_generation
     @torch.inference_mode()
     def analyze_images(
         self,
@@ -1412,6 +1434,7 @@ class Qwen3VLTextEncoder(torch.nn.Module):
             raise RuntimeError("Qwen returned an empty image analysis")
         return text
 
+    @_reproducible_generation
     @torch.inference_mode()
     def generate_prompt(
         self,
