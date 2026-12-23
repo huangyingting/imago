@@ -2,9 +2,12 @@ import type {
   ModelBackend,
   ReferenceMode,
   WorkflowRun,
+  WorkflowRunSettings,
   WorkflowRunStatus,
+  WorkflowSeedStrategy,
   WorkflowTemplate,
   WorkflowTemplateCategory,
+  WorkflowTemplateDefaults,
   WorkflowTemplateDraft,
   WorkflowTemplateI18n,
   WorkflowTemplateShot,
@@ -14,6 +17,41 @@ import type {
 } from "../../types/api";
 
 const STORAGE_RUN_KEY = "imago-studio:workflow-run";
+
+/** The run settings the wizard edits, as form values. */
+export interface RunSettingsDraft {
+  useSourceSize: boolean;
+  width: string;
+  height: string;
+  referenceVariant: string;
+  referenceStrength: string;
+  seedStrategy: WorkflowSeedStrategy;
+  baseSeed: string;
+  toggles: Record<string, boolean>;
+  seedvr2: boolean;
+  tonalBalance: boolean;
+}
+
+/** A run's settings: what the user chose (``settings``) over the
+ * template's defaults. */
+export function runSettingsDraft(
+  defaults: WorkflowTemplateDefaults = {},
+  settings: WorkflowRunSettings = {},
+): RunSettingsDraft {
+  const strength = settings.reference_strength ?? defaults.reference_strength;
+  return {
+    useSourceSize: Boolean(settings.use_source_size ?? defaults.use_source_size),
+    width: String(settings.width ?? defaults.width ?? 1024),
+    height: String(settings.height ?? defaults.height ?? 1536),
+    referenceVariant: String(settings.reference_variant ?? defaults.reference_variant ?? ""),
+    referenceStrength: strength != null ? String(strength) : "",
+    seedStrategy: settings.seed_strategy ?? defaults.seed_strategy ?? "incremental",
+    baseSeed: settings.seed != null ? String(settings.seed) : "",
+    toggles: { ...(defaults.toggles ?? {}), ...(settings.toggles ?? {}) },
+    seedvr2: Boolean(settings.seedvr2 ?? defaults.seedvr2),
+    tonalBalance: Boolean(settings.tonal_balance ?? defaults.tonal_balance),
+  };
+}
 
 export interface ShotAspectPreset {
   id: string;
