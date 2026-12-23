@@ -293,3 +293,28 @@ describe("Qwen Image 2.1 multi-image edit and remove background", () => {
     expect(result.payload?.references?.mode).toBe("remove_background");
   });
 });
+
+describe("settings section summaries", () => {
+  const text = (key: string, params?: Record<string, string | number>) =>
+    params ? key.replace(/\{(\w+)\}/g, (_match, name: string) => String(params[name])) : key;
+
+  it("summarizes base generation from the form and the model", async () => {
+    const { generationSummary } = await import("../src/features/studio/domain/presentation");
+    const values = { ...INITIAL_GENERATION_FORM, accelerationMode: "turbo", sampler: "euler", scheduler: "simple", cfg: "1" };
+    expect(generationSummary(values as typeof INITIAL_GENERATION_FORM, { workflowLabel: "Fast", quantizedModel: false, steps: 4 }, text))
+      .toBe("Fast · INT8 Turbo · 4 steps · euler / simple · CFG 1");
+    expect(generationSummary(values as typeof INITIAL_GENERATION_FORM, { workflowLabel: null, quantizedModel: true, steps: 4 }, text))
+      .toBe("4 steps · euler / simple · CFG 1");
+  });
+
+  it("lists the enabled enhancements, or says they are optional", async () => {
+    const { finishingSummary } = await import("../src/features/studio/domain/presentation");
+    expect(finishingSummary({ ...INITIAL_GENERATION_FORM, finalCleanup: false, restorationMode: "off", tonalBalance: false, dlss5Enabled: false }, undefined, text))
+      .toBe("Optional enhancements");
+    expect(finishingSummary(
+      { ...INITIAL_GENERATION_FORM, finalCleanup: true, restorationMode: "off", tonalBalance: true, dlss5Enabled: true, dlss5Position: "before-upscale" },
+      undefined,
+      text,
+    )).toBe("Artifact cleanup · Tonal correction · DLSS 5 before upscaling");
+  });
+});

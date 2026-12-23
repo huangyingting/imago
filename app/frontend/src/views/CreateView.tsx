@@ -52,7 +52,7 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useI18n } from "../i18n";
 import { composerText, type ComposerTextParams } from "../features/studio/text";
 import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
-import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, remapFraming, publishedLabel, sizeKey } from "../features/studio/domain/presentation";
+import { NEGATIVE_PROMPT_SUGGESTION, composeVisualRelayModes, enhancementTypeFields, finishingSummary, generationSummary, isActiveVisualRelayMode, matchingEnhancementType, matchingSize, outputFormatName, remapFraming, publishedLabel, sizeKey } from "../features/studio/domain/presentation";
 import {
   planPromptQueue,
 } from "../features/studio/domain/promptQueue";
@@ -1802,18 +1802,15 @@ function CreateViewComponent({
               <SettingsSection
                 id="settings-generation"
                 title={c("Base generation")}
-                summary={[
-                  activeWorkflowPreset ? c(activeWorkflowPreset.label) : null,
-                  values.accelerationMode === "turbo" &&
-                  !/int8/i.test(selectedBackend?.model_badge ?? values.model)
-                    ? c("INT8 Turbo")
-                    : null,
-                  c("{count} steps", { count: stepsValue }),
-                  `${values.sampler || c("loading")} / ${values.scheduler || c("loading")}`,
-                  `CFG ${values.cfg || c("loading")}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                summary={generationSummary(
+                  values,
+                  {
+                    workflowLabel: activeWorkflowPreset?.label ?? null,
+                    quantizedModel: /int8/i.test(selectedBackend?.model_badge ?? values.model),
+                    steps: stepsValue,
+                  },
+                  c,
+                )}
                 open={openSettings.has("generation")}
                 onToggle={() => toggleSettings("generation")}
               >
@@ -1891,16 +1888,7 @@ function CreateViewComponent({
               <SettingsSection
                 id="settings-finishing"
                 title={c("Image enhancements")}
-                summary={[
-                  values.finalCleanup ? c("Artifact cleanup") : "",
-                  values.restorationMode !== "off"
-                    ? c(publishedLabel(options?.limits.restoration_mode_labels, values.restorationMode))
-                    : "",
-                  values.tonalBalance ? c("Tonal correction") : "",
-                  values.dlss5Enabled
-                    ? c(values.dlss5Position === "before-upscale" ? "DLSS 5 before upscaling" : "DLSS 5")
-                    : "",
-                ].filter(Boolean).join(" · ") || c("Optional enhancements")}
+                summary={finishingSummary(values, options?.limits.restoration_mode_labels, c)}
                 open={openSettings.has("finishing")}
                 onToggle={() => toggleSettings("finishing")}
               >
