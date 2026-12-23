@@ -32,6 +32,7 @@ from imago.limits import (
     MAX_MODEL_ID_LENGTH,
     MAX_PROMPT_LENGTH,
     MAX_SAMPLING_STEPS,
+    MAX_SEED,
     NEGATIVE_GUIDANCE_CFG,
 )
 from imago import limits as limits_module
@@ -3736,6 +3737,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
         "max_lora_strength": jobs_module.MAX_JOB_LORA_STRENGTH,
         "max_visual_relay_prefix_length": visual_relay.MAX_PREFIX_LENGTH,
         "max_output_subdir_length": jobs_module.MAX_JOB_SUBDIR_CHARS,
+        "max_seed": str(MAX_SEED),
         "max_model_id_length": MAX_MODEL_ID_LENGTH,
         "max_model_id_parts": limits_module.MAX_MODEL_ID_PARTS,
         "max_lora_id_parts": limits_module.MAX_LORA_ID_PARTS,

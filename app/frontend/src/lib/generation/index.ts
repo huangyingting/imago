@@ -2,7 +2,6 @@
 // import from saved metadata and jobs, validation, and localized errors.
 // Cross-module helpers stay internal; this lists the public surface.
 export {
-  MAX_UINT64,
   resolveBackendCapabilities,
   composerWorkflow,
   clampSteps,

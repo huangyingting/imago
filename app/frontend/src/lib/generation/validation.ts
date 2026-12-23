@@ -13,7 +13,6 @@ import type {
 } from "../../types/api";
 import type { Locale } from "../../i18n";
 import {
-  MAX_UINT64,
   composerWorkflow,
   stepPolicy,
   supportsLoras,
@@ -328,7 +327,7 @@ function validateEnhancement(
   const tiledSeedRaw = values.tiledRedrawSeed.trim();
   const tiledSeed = tiledSeedRaw.toLowerCase() === "random"
     ? "random"
-    : seed("tiledRedrawSeed", "Tiled redraw seed", MAX_UINT64);
+    : seed("tiledRedrawSeed", "Tiled redraw seed", limits && BigInt(limits.max_seed));
   const colorMethod = requiredText(
     "colorMatchMethod",
     "ColorMatch method",
@@ -668,9 +667,9 @@ export function validateGenerationForm(
     } else {
       try {
         const seed = BigInt(seedRaw);
-        if (seed > MAX_UINT64) {
-          errors.seed =
-            "Seed must not exceed 18,446,744,073,709,551,615.";
+        const maxSeed = limits && BigInt(limits.max_seed);
+        if (maxSeed !== undefined && seed > maxSeed) {
+          errors.seed = `Seed must not exceed ${maxSeed.toLocaleString("en-US")}.`;
         } else {
           params.seed = seed;
         }

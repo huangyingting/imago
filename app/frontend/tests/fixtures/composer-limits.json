@@ -85,6 +85,7 @@
   "max_output_subdir_length": 1024,
   "max_prompt_length": 32768,
   "max_prompt_prefix_length": 2048,
+  "max_seed": "18446744073709551615",
   "max_steps": 100,
   "max_visual_relay_prefix_length": 4096,
   "min_dlss5_input_side": 33,

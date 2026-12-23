@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AppShell } from "../src/components/AppShell";
 import { registerServiceTranslations, type Locale } from "../src/i18n";
+import { MAX_MULTILINE_PROMPT_BYTES } from "../src/features/studio/domain/promptQueue";
+import { formatBytes } from "../src/lib/format";
 import { api } from "../src/lib/api";
 import type { GenerationDraft } from "../src/lib/generation";
 import type {
@@ -2071,7 +2073,7 @@ describe("Composer multiline prompt queue", () => {
     expect(
       harness.container.querySelector("#prompt-queue-each-line-hint")
         ?.textContent,
-    ).toContain("up to 2 MB total");
+    ).toContain(`up to ${formatBytes(MAX_MULTILINE_PROMPT_BYTES)} total`);
 
     await harness.act(async () => {
       harness.container

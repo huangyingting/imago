@@ -225,13 +225,14 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Queued for generation": "已加入生成队列",
   "Could not queue that prompt": "无法将该提示词加入队列",
   "Queue each non-empty line separately": "将每个非空行分别加入队列",
-  "Each line uses the same generation settings. Multiline mode accepts up to 2 MB total; each non-empty line remains limited to {count} characters.":
-    "每一行都使用相同的生成设置。多行模式总大小最多为 2 MB；每个非空行仍最多包含 {count} 个字符。",
-  "Each line uses the same generation settings. Multiline mode accepts up to 2 MB total.":
-    "每一行都使用相同的生成设置。多行模式总大小最多为 2 MB。",
+  "Each line uses the same generation settings. Multiline mode accepts up to {size} total; each non-empty line remains limited to {count} characters.":
+    "每一行都使用相同的生成设置。多行模式总大小最多为 {size}；每个非空行仍最多包含 {count} 个字符。",
+  "Each line uses the same generation settings. Multiline mode accepts up to {size} total.":
+    "每一行都使用相同的生成设置。多行模式总大小最多为 {size}。",
+  "Multiline prompt text must be at most {size}.": "多行提示词文本总大小最多为 {size}。",
   "{count} prompt ready": "已准备 {count} 条提示词",
   "{count} prompts ready": "已准备 {count} 条提示词",
-  "Over the 2 MB limit": "已超过 2 MB 上限",
+  "Over the {size} limit": "已超过 {size} 上限",
   "Review prompt size": "检查提示词大小",
   "Queue {count} prompt": "将 {count} 条提示词加入队列",
   "Queue {count} prompts": "将 {count} 条提示词加入队列",

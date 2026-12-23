@@ -70,6 +70,7 @@ from .defaults import DLSS5_BRIGHT_NATURAL, PIPELINE_DEFAULTS
 from .limits import (
     DEFAULT_REFERENCE_RESOLUTION,
     MAX_MODEL_ID_LENGTH,
+    MAX_SEED,
     MAX_PROMPT_LENGTH,
     MAX_SAMPLING_STEPS,
     NEGATIVE_GUIDANCE_CFG,
@@ -448,6 +449,8 @@ def composer_limits() -> dict[str, Any]:
         "max_decode_vae_id_parts": MAX_DECODE_VAE_ID_PARTS,
         "output_formats": list(OUTPUT_FORMATS),
         "restoration_modes": list(restoration.MODES),
+        # A string: JSON numbers lose precision past 2**53.
+        "max_seed": str(MAX_SEED),
         "alpha_output_format": ALPHA_OUTPUT_FORMAT,
         "negative_guidance_cfg": NEGATIVE_GUIDANCE_CFG,
         "reference_resolution": {
