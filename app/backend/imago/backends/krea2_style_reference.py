@@ -10,11 +10,10 @@ from dataclasses import dataclass
 from typing import Sequence
 
 import torch
-from einops import rearrange
 from torch import Tensor
 
-from .krea2_edit import PreparedSources, project_edit_sources
-from ..models.krea2_dit import SingleStreamDiT, image_position_ids, timestep_embedding
+from .krea2_edit import PreparedSources, prepared_target, project_edit_sources
+from ..models.krea2_dit import SingleStreamDiT, image_position_ids
 
 REFERENCE_MAX_PIXELS = 1024 * 1024
 REFERENCE_SNAP = 16
@@ -95,37 +94,10 @@ def style_reference_forward(
     prepared: PreparedStyleReference,
 ) -> Tensor:
     """Run ``[text | noisy target | clean references]`` with references at t=0."""
-    batch_size, _, original_height, original_width = x.shape
-    patch = model.config.patch
-    patches, grid_height, grid_width = model.process_img(
-        x,
-        padding_mode="replicate",
-    )
-    target = model.first(patches)
-    if (
-        target.shape[1] != prepared.target_tokens
-        or (grid_height, grid_width) != prepared.target_grid
-    ):
-        raise ValueError(
-            "sampled latent resolution changed after style-reference preparation"
-        )
-    if context.shape[0] != batch_size:
-        raise ValueError(
-            "style-reference conditioning must match the latent batch"
-        )
-
-    target_time = model.tmlp(
-        timestep_embedding(
-            timesteps,
-            model.config.tdim,
-        ).unsqueeze(1).to(target.dtype)
-    )
-    reference_time = model.tmlp(
-        timestep_embedding(
-            torch.zeros_like(timesteps),
-            model.config.tdim,
-        ).unsqueeze(1).to(target.dtype)
-    )
+    _, _, original_height, original_width = x.shape
+    target, grid_height, grid_width = prepared_target(model, x, context, prepared, "style-reference")
+    target_time = model.embed_time(timesteps, target.dtype)
+    reference_time = model.embed_time(torch.zeros_like(timesteps), target.dtype)
     target_vector = model.tproj(target_time)
     reference_vector = model.tproj(reference_time)
     target_end = context.shape[1] + prepared.target_tokens
@@ -152,13 +124,4 @@ def style_reference_forward(
         combined[:, context.shape[1] : target_end],
         target_time,
     )
-    output = rearrange(
-        output,
-        "b (h w) (c ph pw) -> b c (h ph) (w pw)",
-        h=grid_height,
-        w=grid_width,
-        ph=patch,
-        pw=patch,
-        c=model.config.channels,
-    )
-    return output[:, :, :original_height, :original_width]
+    return model.unpatchify(output, grid_height, grid_width, original_height, original_width)

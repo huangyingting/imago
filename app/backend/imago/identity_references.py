@@ -221,27 +221,25 @@ class IdentityReferenceStore:
             source_height=source_size[1],
         )
 
-    def _prune_locked(self, protected: set[str]) -> None:
-        """Bound reusable history while preserving active job inputs."""
-
+    def _stored_newest_first(self) -> list[tuple[int, Path]]:
+        """Every stored reference PNG with its modification time, newest first."""
         candidates: list[tuple[int, Path]] = []
         for path in self.root.iterdir():
-            if (
-                path.suffix != ".png"
-                or REFERENCE_ID_PATTERN.fullmatch(path.stem) is None
-            ):
+            if path.suffix != ".png" or REFERENCE_ID_PATTERN.fullmatch(path.stem) is None:
                 continue
             try:
                 if path.is_symlink() or not path.is_file():
                     continue
                 candidates.append((path.stat().st_mtime_ns, path))
             except OSError as exc:
-                logger.warning(
-                    "could not inspect identity reference %s: %s",
-                    path,
-                    exc,
-                )
+                logger.warning("could not inspect identity reference %s: %s", path, exc)
         candidates.sort(key=lambda item: (item[0], item[1].name), reverse=True)
+        return candidates
+
+    def _prune_locked(self, protected: set[str]) -> None:
+        """Bound reusable history while preserving active job inputs."""
+
+        candidates = self._stored_newest_first()
         retained = {
             path.stem for _modified, path in candidates[:MAX_STORED_REFERENCES]
         }
@@ -272,29 +270,9 @@ class IdentityReferenceStore:
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             raise ValueError("identity reference limit must be a positive integer")
         try:
-            paths = [
-                path
-                for path in self.root.iterdir()
-                if (
-                    path.suffix == ".png"
-                    and REFERENCE_ID_PATTERN.fullmatch(path.stem) is not None
-                )
-            ]
+            candidates = self._stored_newest_first()
         except FileNotFoundError:
             return []
-        candidates: list[tuple[int, Path]] = []
-        for path in paths:
-            try:
-                if path.is_symlink() or not path.is_file():
-                    continue
-                candidates.append((path.stat().st_mtime_ns, path))
-            except OSError as exc:
-                logger.warning(
-                    "could not inspect identity reference %s: %s",
-                    path,
-                    exc,
-                )
-        candidates.sort(key=lambda item: (item[0], item[1].name), reverse=True)
 
         references: list[IdentityReference] = []
         for _modified, path in candidates:

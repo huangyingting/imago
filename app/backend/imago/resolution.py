@@ -36,21 +36,22 @@ _SHORT_ASPECT_RATIOS = {
 }
 
 
+
+def _aspect_ratio(aspect_ratio: str) -> tuple[int, int]:
+    """The width and height ratio an aspect-ratio name stands for."""
+    dimensions = ASPECT_RATIOS.get(aspect_ratio) or _SHORT_ASPECT_RATIOS.get(aspect_ratio.strip())
+    if dimensions is None:
+        choices = ", ".join(_SHORT_ASPECT_RATIOS)
+        raise ValueError(f"unsupported aspect ratio {aspect_ratio!r}; choose one of: {choices}")
+    return dimensions
+
 def resolve_dimensions(
     aspect_ratio: str,
     megapixels: float,
     multiple: int,
 ) -> tuple[int, int]:
     """Resolve a pixel area and aspect ratio to model-safe dimensions."""
-    dimensions = ASPECT_RATIOS.get(aspect_ratio) or _SHORT_ASPECT_RATIOS.get(
-        aspect_ratio.strip()
-    )
-    if dimensions is None:
-        choices = ", ".join(_SHORT_ASPECT_RATIOS)
-        raise ValueError(
-            f"unsupported aspect ratio {aspect_ratio!r}; "
-            f"choose one of: {choices}"
-        )
+    dimensions = _aspect_ratio(aspect_ratio)
     width_ratio, height_ratio = dimensions
     total_pixels = megapixels * 1024 * 1024
     scale = math.sqrt(total_pixels / (width_ratio * height_ratio))
@@ -178,15 +179,7 @@ def preset_dimensions(
     The long side is exact so every preset shares one detail level; only the
     short side is snapped, which keeps the ratio error under one percent.
     """
-    dimensions = ASPECT_RATIOS.get(aspect_ratio) or _SHORT_ASPECT_RATIOS.get(
-        aspect_ratio.strip()
-    )
-    if dimensions is None:
-        choices = ", ".join(_SHORT_ASPECT_RATIOS)
-        raise ValueError(
-            f"unsupported aspect ratio {aspect_ratio!r}; "
-            f"choose one of: {choices}"
-        )
+    dimensions = _aspect_ratio(aspect_ratio)
     if long_side <= 0 or long_side % multiple:
         raise ValueError(
             f"long side must be a positive multiple of {multiple}"
