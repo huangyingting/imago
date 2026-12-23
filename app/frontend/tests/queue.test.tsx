@@ -1,12 +1,12 @@
 import { renderToString } from "react-dom/server";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { IdleLane, SourceLane } from "../src/components/SourceLane";
 import { QueuePanel } from "../src/components/QueuePanel";
 import { api } from "../src/lib/api";
 import type { Job, ServiceStatus } from "../src/types/api";
-import { KREA2_MODEL, backendFor } from "./backendFixtures";
+import { COMPOSER_LIMITS, KREA2_MODEL, backendFor } from "./backendFixtures";
 import { render } from "./harness";
 
 function status(overrides: Partial<ServiceStatus> = {}): ServiceStatus {
@@ -163,6 +163,14 @@ describe("SourceLane", () => {
 });
 
 describe("QueuePanel", () => {
+  // The stage names the Studio loaded with the service's defaults.
+  beforeEach(() => {
+    vi.spyOn(api, "cachedDefaults").mockReturnValue({ options: { limits: COMPOSER_LIMITS } } as never);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("restores toolbar focus when a confirmed queue drains naturally", async () => {
     function DrainingQueue() {
       const [queued, setQueued] = useState(1);
@@ -272,6 +280,33 @@ describe("QueuePanel", () => {
 
     expect(harness.container.textContent).toContain("Output size4096 × 4096");
     expect(harness.container.textContent).toContain("Base render2048 × 2048");
+    harness.unmount();
+    load.mockRestore();
+  });
+
+  it("summarizes the timed stages the service names", async () => {
+    const load = vi.spyOn(api, "jobs").mockResolvedValue({
+      jobs: [],
+      counts: { queued: 0, running: 0, succeeded: 1, failed: 0 },
+      next_cursor: null,
+    });
+    vi.spyOn(api, "cachedDefaults").mockReturnValue({
+      options: { limits: { timing_stages: { text_encode: "Prompt", base_sample: "Base", custom_pass: "Custom pass" } } },
+    } as never);
+    const item = job();
+    item.result = {
+      ...item.result!,
+      timings: { text_encode: 0.5, base_sample: 3, base_sample_cuda: 2.9, sampling: 2, custom_pass: 1 },
+    };
+    const harness = render(
+      <QueuePanel acceptedJobs={[item]} revision={0} live status={status()} onOpenGallery={() => {}} />,
+    );
+    await harness.act(() => {
+      harness.container.querySelector<HTMLButtonElement>(".job-row__summary")?.click();
+    });
+    const summary = harness.container.querySelector(".job-row__timings")?.textContent ?? "";
+    expect(summary).toMatch(/^Prompt .+ · Base .+ · Custom pass .+$/);
+    expect(summary).not.toContain("sampling");
     harness.unmount();
     load.mockRestore();
   });

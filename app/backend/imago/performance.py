@@ -12,6 +12,31 @@ from typing import Any
 import torch
 
 
+#: The stages a job's timing summary shows, with the names the Studio gives
+#: them; the sampling and decode inside a stage and the CUDA and exclusive
+#: counters stay out of it.
+STAGE_LABELS = {
+    "load_base": "Load",
+    "magic_prompt": "Magic Prompt",
+    "style_reference_source_encode": "Style reference",
+    "edit_source_encode": "Edit sources",
+    "text_encode": "Prompt",
+    "base_sample": "Base",
+    "visual_relay": "Visual relay",
+    "structure_control": "Structure control",
+    "tiled_redraw": "Refine",
+    "color_match": "ColorMatch",
+    "tonal_balance": "Tonal balance",
+    "model_upscale": "Upscale",
+    "seedvr2": "SeedVR2",
+    "blend": "Blend",
+    "restoration": "Restore",
+    "dlss5": "DLSS 5",
+    "final_cleanup": "Cleanup",
+    "save": "Save",
+}
+
+
 class StageTimings(dict[str, float]):
     """Keep inclusive stage timings and expose exclusive parent timings."""
 

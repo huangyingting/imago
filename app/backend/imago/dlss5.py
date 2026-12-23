@@ -21,7 +21,9 @@ logger = logging.getLogger(__name__)
 MODEL_DIRECTORY = "DLSS5NR"
 MODEL_NAME = "dlss5nr.safetensors"
 CONFIG_NAME = "config.json"
-POSITIONS = ("before-upscale", "final")
+#: Where DLSS 5 runs, and the name the Studio shows for it.
+POSITION_LABELS = {"before-upscale": "Before upscaling", "final": "Final step"}
+POSITIONS = tuple(POSITION_LABELS)
 INTENSITY_RANGE = (0.0, 2.0)
 STYLES = (0, 1, 2)
 CONTROL_RANGES = {"tone": (0.0, 2.0), "structure": (0.0, 2.0), "skin": (-1.0, 2.0)}

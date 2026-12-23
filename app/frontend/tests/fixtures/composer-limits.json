@@ -18,6 +18,10 @@
         "max": 2.0,
         "min": 0.0
       },
+      "position_labels": {
+        "before-upscale": "Before upscaling",
+        "final": "Final step"
+      },
       "positions": [
         "before-upscale",
         "final"
@@ -76,6 +80,16 @@
     "min": 0.0,
     "recommended": 0.4
   },
+  "finish_stages": {
+    "blend": "Blend",
+    "cleanup": "Cleanup",
+    "dlss5": "DLSS 5",
+    "model-upscale": "Model upscale",
+    "restoration": "Restore",
+    "seedvr2": "SeedVR2",
+    "tiled-redraw": "Tiled redraw",
+    "tonal-balance": "Tonal balance"
+  },
   "image_upload_types": [
     "image/jpeg",
     "image/png",
@@ -118,6 +132,13 @@
     "min": 0,
     "multiple": 32
   },
+  "restoration_mode_labels": {
+    "dncnn-color-blind": "DnCNN fast",
+    "off": "Off",
+    "scunet-real-gan": "SCUNet texture",
+    "scunet-real-psnr": "SCUNet quality",
+    "smart-sharpen": "Smart sharpen"
+  },
   "restoration_modes": [
     "off",
     "smart-sharpen",
@@ -128,5 +149,25 @@
   "restoration_strength": {
     "max": 1.0,
     "min": 0.0
+  },
+  "timing_stages": {
+    "base_sample": "Base",
+    "blend": "Blend",
+    "color_match": "ColorMatch",
+    "dlss5": "DLSS 5",
+    "edit_source_encode": "Edit sources",
+    "final_cleanup": "Cleanup",
+    "load_base": "Load",
+    "magic_prompt": "Magic Prompt",
+    "model_upscale": "Upscale",
+    "restoration": "Restore",
+    "save": "Save",
+    "seedvr2": "SeedVR2",
+    "structure_control": "Structure control",
+    "style_reference_source_encode": "Style reference",
+    "text_encode": "Prompt",
+    "tiled_redraw": "Refine",
+    "tonal_balance": "Tonal balance",
+    "visual_relay": "Visual relay"
   }
 }
