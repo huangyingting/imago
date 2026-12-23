@@ -2993,6 +2993,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         "/v1/comparisons": "_get_comparisons",
         "/v1/workflow-templates": "_get_workflow_templates",
         "/v1/workflow-runs": "_get_workflow_runs",
+        "/v1/regions/capabilities": "_get_regions_capabilities",
         "/v1/identity-references": "_get_identity_references",
         "/v1/events": "_get_events",
         "/v1/jobs": "_get_jobs",
@@ -3004,6 +3005,7 @@ class HandlerCore(BaseHTTPRequestHandler):
         (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "comparisons"] and (parts[3] == "export"), "_get_comparison_export"),
         (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "comparisons"], "_get_comparison"),
         (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "workflow-runs"], "_get_workflow_run"),
+        (lambda parts: len(parts) == 4 and parts[:3] == ["v1", "regions", "previews"], "_get_region_preview"),
         (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "identity-references"] and (parts[3] == "thumbnail"), "_get_identity_reference_thumbnail"),
         (lambda parts: len(parts) == 3 and parts[:2] == ["v1", "identity-references"], "_get_identity_reference"),
         (lambda parts: len(parts) == 4 and parts[:2] == ["v1", "jobs"] and (parts[3] == "program"), "_get_job_program"),
@@ -3316,6 +3318,28 @@ class HandlerCore(BaseHTTPRequestHandler):
             target.path == "/v1/workflow-references/from-images"
             and self.identity_references is not None
         )
+        is_region_detect = (
+            target.path == "/v1/regions/detect"
+            and self.job_config is not None
+        )
+        is_region_segment = (
+            target.path == "/v1/regions/segment"
+            and self.job_config is not None
+        )
+        is_region_redraw = (
+            target.path == "/v1/regions/redraw"
+            and self.job_config is not None
+        )
+        is_region_save = (
+            target.path == "/v1/regions/save"
+            and self.job_config is not None
+        )
+        is_region_post = (
+            is_region_detect
+            or is_region_segment
+            or is_region_redraw
+            or is_region_save
+        )
         is_description = (
             target.path == "/v1/images/describe"
             and self.image_describer is not None
@@ -3344,6 +3368,7 @@ class HandlerCore(BaseHTTPRequestHandler):
             or is_workflow_run_cancel
             or is_workflow_run_export_references
             or is_workflow_references_from_images
+            or is_region_post
         ):
             self._method_not_allowed()
             return
@@ -3404,9 +3429,13 @@ class HandlerCore(BaseHTTPRequestHandler):
             )
             return
         max_length = (
-            MAX_IMAGE_DESCRIPTION_BYTES
-            if is_description or is_identity_reference or is_edit_reference
-            else MAX_JOB_REQUEST_BYTES
+            MAX_REGION_REQUEST_BYTES
+            if is_region_post
+            else (
+                MAX_IMAGE_DESCRIPTION_BYTES
+                if is_description or is_identity_reference or is_edit_reference
+                else MAX_JOB_REQUEST_BYTES
+            )
         )
         if length > max_length:
             self._error(
@@ -3491,6 +3520,18 @@ class HandlerCore(BaseHTTPRequestHandler):
             return
         if is_workflow_references_from_images:
             self._post_workflow_references_from_images(payload=payload)
+            return
+        if is_region_detect:
+            self._post_regions_detect(payload=payload)
+            return
+        if is_region_segment:
+            self._post_regions_segment(payload=payload)
+            return
+        if is_region_redraw:
+            self._post_regions_redraw(payload=payload)
+            return
+        if is_region_save:
+            self._post_regions_save(payload=payload)
             return
         self._post_jobs(payload=payload)
 
@@ -3667,6 +3708,7 @@ class HttpApiServer:
         comparison_store: ComparisonStore | None = None,
         workflow_templates: WorkflowTemplateStore | None = None,
         workflow_run_store: WorkflowRunStore | None = None,
+        region_redrawer: Callable[..., Any] | None = None,
     ):
         self.backfill_thumbnails = backfill_thumbnails
         self.host = host
@@ -3787,6 +3829,10 @@ class HttpApiServer:
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._description_gate = threading.Lock()
+        self.region_redrawer = region_redrawer
+        self._region_analysis_lock = threading.Lock()
+        self._region_redraw_gate = threading.Lock()
+        self._region_previews = RedrawPreviewStore()
         # A process-specific microsecond epoch makes a cursor from an older
         # service instance fall outside this replay window after a restart.
         self.events = EventHub(
@@ -4286,12 +4332,17 @@ from .http_routes.images import ImageRoutes  # noqa: E402
 from .http_routes.jobs import JobRoutes  # noqa: E402
 from .http_routes.recipes import RecipeRoutes  # noqa: E402
 from .http_routes.references import ReferenceRoutes  # noqa: E402
+from .http_routes.regions import (  # noqa: E402
+    MAX_REGION_REQUEST_BYTES,
+    RedrawPreviewStore,
+    RegionRoutes,
+)
 from .http_routes.service import ServiceRoutes  # noqa: E402
 from .http_routes.workflows import WorkflowRoutes  # noqa: E402
 
 
 class ApiRequestHandler(
     ServiceRoutes, RecipeRoutes, JobRoutes, ImageRoutes,
-    ComparisonRoutes, ReferenceRoutes, WorkflowRoutes, HandlerCore,
+    ComparisonRoutes, ReferenceRoutes, WorkflowRoutes, RegionRoutes, HandlerCore,
 ):
     """HTTP handler for one :class:`HttpApiServer`; state lives on ``self.api``."""

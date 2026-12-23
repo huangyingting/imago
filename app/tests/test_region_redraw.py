@@ -1,0 +1,557 @@
+"""CPU-safe unit and HTTP API tests for region detection, segmentation, and redraw."""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import threading
+import time
+from pathlib import Path
+from unittest import mock
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import numpy as np
+import pytest
+import torch
+from PIL import Image
+
+from imago import image_ops
+from imago.http_api import (
+    HttpApiServer,
+    ImageCatalog,
+    RuntimeStatus,
+)
+from imago.region_detection import (
+    DetectedRegion,
+    InvalidRegionRequest,
+    SegmentedRegion,
+    decode_mask_data_url,
+    detect_regions,
+    mask_array_to_data_url,
+    region_models_status,
+    segment_region,
+)
+from imago.region_redraw import (
+    AppliedRegionSummary,
+    CropGeometry,
+    InvalidRedrawRequest,
+    RegionRedrawResult,
+    RegionRedrawSpec,
+    composite_redrawn_crop,
+    compute_crop_geometry,
+    parse_region_redraw_payload,
+    prepare_blend_mask,
+    redraw_capabilities,
+    redraw_regions,
+)
+from imago.workflow import WorkflowConfig
+
+
+def _make_circle_mask(width: int, height: int, cx: int, cy: int, radius: int) -> np.ndarray:
+    yy, xx = np.ogrid[:height, :width]
+    return ((xx - cx) ** 2 + (yy - cy) ** 2) <= radius ** 2
+
+
+def _make_png_data_url(img: Image.Image) -> str:
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _http_json(
+    url: str,
+    *,
+    method: str = "GET",
+    payload: dict | None = None,
+) -> tuple[int, dict]:
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    req = Request(url, data=data, headers=headers, method=method)
+    try:
+        with urlopen(req, timeout=10) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except HTTPError as err:
+        return err.code, json.loads(err.read().decode("utf-8"))
+
+
+# ---------------------------------------------------------------------------
+# Crop geometry & seam-free compositing
+# ---------------------------------------------------------------------------
+
+
+def test_compute_crop_geometry_centers_and_aligns_to_multiple():
+    mask = _make_circle_mask(1024, 1024, cx=512, cy=512, radius=64).astype(np.float32)
+    geom = compute_crop_geometry(
+        mask,
+        1024,
+        1024,
+        context_scale=2.2,
+        guide_size=768,
+        multiple=32,
+        min_dimension=256,
+        max_dimension=1536,
+    )
+    assert geom.crop_w >= 128
+    assert geom.crop_h >= 128
+    assert geom.target_w % 32 == 0
+    assert geom.target_h % 32 == 0
+    assert max(geom.target_w, geom.target_h) <= 768 + 32
+    assert geom.x0 < 512 - 64 and geom.x1 > 512 + 64
+    assert geom.y0 < 512 - 64 and geom.y1 > 512 + 64
+
+
+def test_compute_crop_geometry_clamps_near_image_corner():
+    mask = _make_circle_mask(512, 512, cx=30, cy=25, radius=20).astype(np.float32)
+    geom = compute_crop_geometry(
+        mask,
+        512,
+        512,
+        context_scale=3.0,
+        guide_size=512,
+        multiple=16,
+    )
+    assert geom.x0 == 0
+    assert geom.y0 == 0
+    assert geom.x1 <= 512
+    assert geom.y1 <= 512
+    assert geom.target_w % 16 == 0
+    assert geom.target_h % 16 == 0
+
+
+def test_compute_crop_geometry_rejects_empty_mask():
+    empty = np.zeros((128, 128), dtype=np.float32)
+    with pytest.raises(InvalidRedrawRequest, match="empty"):
+        compute_crop_geometry(empty, 128, 128)
+
+
+def test_prepare_blend_mask_preserves_interior_and_fades_crop_border():
+    full_mask = np.zeros((512, 512), dtype=np.float32)
+    # Place mask near center of a sub-crop that does NOT touch full image borders
+    full_mask[200:300, 200:300] = 1.0
+    geom = compute_crop_geometry(
+        full_mask, 512, 512, context_scale=1.6, guide_size=512,
+    )
+    crop_mask = full_mask[geom.y0:geom.y1, geom.x0:geom.x1]
+    touches = (geom.x0 == 0, geom.y0 == 0, geom.x1 >= 512, geom.y1 >= 512)
+    alpha = prepare_blend_mask(
+        crop_mask,
+        dilate_px=8,
+        feather_px=24,
+        crop_touches_edges=touches,
+    )
+    assert alpha.shape == crop_mask.shape
+    # Center of the original mask stays at full weight (~1.0)
+    cy, cx = crop_mask.shape[0] // 2, crop_mask.shape[1] // 2
+    assert alpha[cy, cx] > 0.98
+    # Interior crop boundaries must fade cleanly to ~0 to eliminate hard paste seams
+    assert float(alpha[0, :].max()) < 0.05
+    assert float(alpha[-1, :].max()) < 0.05
+    assert float(alpha[:, 0].max()) < 0.05
+    assert float(alpha[:, -1].max()) < 0.05
+
+
+def test_composite_redrawn_crop_leaves_unmasked_pixels_untouched():
+    h, w = 256, 256
+    src = torch.full((1, h, w, 3), 0.25, dtype=torch.float32)
+    mask = _make_circle_mask(w, h, cx=128, cy=128, radius=32).astype(np.float32)
+    geom = compute_crop_geometry(mask, w, h, context_scale=2.0, guide_size=256)
+    redrawn_crop = torch.full((1, geom.target_h, geom.target_w, 3), 0.85, dtype=torch.float32)
+
+    out = composite_redrawn_crop(
+        src,
+        redrawn_crop,
+        mask,
+        geom,
+        dilate_px=4,
+        feather_px=12,
+        apply_color_match=False,
+    )
+    # Center of masked circle replaced with ~0.85
+    assert float(out[0, 128, 128, 0]) > 0.80
+    # Corners far outside crop are completely unchanged
+    assert torch.allclose(out[:, :20, :20, :], src[:, :20, :20, :])
+    assert torch.allclose(out[:, -20:, -20:, :], src[:, -20:, -20:, :])
+
+
+def test_composite_redrawn_crop_with_color_match_aligns_exposure():
+    h, w = 256, 256
+    rng = np.random.default_rng(7)
+    base = np.clip(0.35 + 0.08 * rng.standard_normal((h, w, 3)), 0.05, 0.95).astype(np.float32)
+    src = torch.from_numpy(base).unsqueeze(0)
+    mask_bool = _make_circle_mask(w, h, cx=128, cy=128, radius=36)
+    mask = mask_bool.astype(np.float32)
+    geom = compute_crop_geometry(mask, w, h, context_scale=2.2, guide_size=256)
+    # Create a strongly warm-shifted redrawn crop
+    crop_src = base[geom.y0:geom.y1, geom.x0:geom.x1].copy()
+    shifted = np.clip(crop_src * np.array([1.35, 0.9, 0.7], dtype=np.float32) + 0.12, 0.0, 1.0)
+    redrawn_crop = image_ops.resize_bhwc(
+        torch.from_numpy(shifted).unsqueeze(0), "lanczos", geom.target_w, geom.target_h,
+    )
+
+    no_cm = composite_redrawn_crop(
+        src, redrawn_crop, mask, geom, dilate_px=4, feather_px=12, apply_color_match=False,
+    )
+    with_cm = composite_redrawn_crop(
+        src, redrawn_crop, mask, geom, dilate_px=4, feather_px=12,
+        apply_color_match=True, color_match_strength=1.0,
+    )
+    # Color-matched patch mean should be dramatically closer to source mean than unmatched
+    mask_t = torch.from_numpy(mask_bool)
+    err_no_cm = (no_cm[0][mask_t].mean(dim=0) - src[0][mask_t].mean(dim=0)).abs().mean()
+    err_cm = (with_cm[0][mask_t].mean(dim=0) - src[0][mask_t].mean(dim=0)).abs().mean()
+    assert float(err_cm) < float(err_no_cm) * 0.5
+
+
+# ---------------------------------------------------------------------------
+# Mask encode/decode & payload validation
+# ---------------------------------------------------------------------------
+
+
+def test_mask_data_url_roundtrip():
+    mask = _make_circle_mask(160, 120, cx=80, cy=60, radius=30)
+    url = mask_array_to_data_url(mask)
+    assert url.startswith("data:image/png;base64,")
+    decoded = decode_mask_data_url(url, expected_size=(160, 120))
+    assert decoded.shape == (120, 160)
+    assert np.array_equal(decoded > 0.5, mask)
+
+
+def test_parse_region_redraw_payload_supports_mask_and_bbox():
+    mask = _make_circle_mask(200, 150, cx=100, cy=75, radius=25)
+    spec = parse_region_redraw_payload(
+        {
+            "mask_png": mask_array_to_data_url(mask),
+            "label": "face",
+            "mode": "refine",
+            "prompt": "sharp natural eyes",
+            "denoise": 0.4,
+            "steps": 10,
+            "guide_size": 768,
+            "feather_px": 24,
+            "dilate_px": 6,
+            "color_match": True,
+        },
+        image_size=(200, 150),
+    )
+    assert spec.label == "face"
+    assert spec.mode == "refine"
+    assert spec.denoise == pytest.approx(0.4)
+    assert spec.steps == 10
+    assert spec.mask.shape == (150, 200)
+
+    bbox_spec = parse_region_redraw_payload(
+        {"bbox": [40, 30, 140, 120], "label": "hand", "mode": "edit"},
+        image_size=(200, 150),
+    )
+    assert bbox_spec.label == "hand"
+    assert bbox_spec.mode == "edit"
+    assert bool(bbox_spec.mask[75, 90])
+    assert not bool(bbox_spec.mask[5, 5])
+
+
+def test_parse_region_redraw_payload_rejects_invalid_inputs():
+    with pytest.raises(InvalidRedrawRequest, match="mode"):
+        parse_region_redraw_payload({"bbox": [10, 10, 50, 50], "mode": "bogus"}, image_size=(100, 100))
+
+    with pytest.raises(InvalidRedrawRequest, match="reference"):
+        parse_region_redraw_payload({"bbox": [10, 10, 50, 50], "mode": "identity"}, image_size=(100, 100))
+
+    with pytest.raises(InvalidRedrawRequest, match="mask_png or bbox"):
+        parse_region_redraw_payload({"mode": "refine"}, image_size=(100, 100))
+
+
+def test_region_detection_argument_validation(tmp_path):
+    img = Image.new("RGB", (64, 64), (120, 120, 120))
+    status = region_models_status(str(tmp_path))
+    assert status["detector_available"] is False
+    assert status["segmenter_available"] is False
+
+    with pytest.raises(InvalidRegionRequest, match="unsupported region labels"):
+        detect_regions(img, str(tmp_path), "cpu", labels=["unicorn"])
+
+    with pytest.raises(InvalidRegionRequest, match="at least one point or a box"):
+        segment_region(img, str(tmp_path), "cpu", points=[], box=None)
+
+
+# ---------------------------------------------------------------------------
+# Capabilities discovery & redraw_regions orchestration (CPU stub runner)
+# ---------------------------------------------------------------------------
+
+
+def test_redraw_capabilities_derives_modes_from_descriptors(tmp_path):
+    caps = redraw_capabilities(
+        str(tmp_path),
+        installed_models=[
+            "ideogram46/ideogram-4.6.safetensors",
+            "qwen_image/qwen_image_2.1.safetensors",
+            "krea2/krea2.safetensors",
+            "z_image/z_image.safetensors",
+        ],
+        default_model="krea2/krea2.safetensors",
+    )
+    by_name = {m["model"]: m for m in caps["models"]}
+    assert "refine" in by_name["z_image/z_image.safetensors"]["modes"]
+    assert "edit" not in by_name["z_image/z_image.safetensors"]["modes"]
+    assert "edit" in by_name["ideogram46/ideogram-4.6.safetensors"]["modes"]
+    assert "identity" in by_name["ideogram46/ideogram-4.6.safetensors"]["modes"]
+    assert "identity" in by_name["krea2/krea2.safetensors"]["modes"]
+    assert caps["recommended"]["refine"] is not None
+    assert caps["recommended"]["edit"] is not None
+    assert caps["recommended"]["identity"] is not None
+
+
+def test_redraw_regions_applies_multiple_regions_sequentially(tmp_path):
+    img = Image.new("RGB", (256, 256), (40, 40, 40))
+    m1 = _make_circle_mask(256, 256, cx=70, cy=128, radius=24)
+    m2 = _make_circle_mask(256, 256, cx=186, cy=128, radius=24)
+
+    calls: list[tuple[str, str]] = []
+
+    def stub_runner(cfg, desc, model_name, crop_bhwc, prompt, spec, seed):
+        calls.append((spec.label, spec.mode))
+        color = torch.tensor([0.9, 0.2, 0.2]) if spec.label == "face" else torch.tensor([0.2, 0.9, 0.2])
+        return color.view(1, 1, 1, 3).expand_as(crop_bhwc).clone()
+
+    cfg = WorkflowConfig(
+        model_root=str(tmp_path),
+        dit_model_name="krea2/krea2.safetensors",
+        output_dir=str(tmp_path / "out"),
+    )
+    res = redraw_regions(
+        cfg,
+        img,
+        [
+            RegionRedrawSpec(mask=m1, label="face", mode="refine", color_match=False, dilate_px=2, feather_px=6),
+            RegionRedrawSpec(mask=m2, label="hand", mode="refine", color_match=False, dilate_px=2, feather_px=6),
+        ],
+        installed_models=["krea2/krea2.safetensors"],
+        patch_runner=stub_runner,
+    )
+    assert calls == [("face", "refine"), ("hand", "refine")]
+    assert len(res.regions_applied) == 2
+    # Region 1 turned reddish, region 2 turned greenish, center stayed dark gray
+    assert float(res.image[0, 128, 70, 0]) > 0.8
+    assert float(res.image[0, 128, 186, 1]) > 0.8
+    assert abs(float(res.image[0, 10, 10, 0]) - (40.0 / 255.0)) < 0.02
+
+
+# ---------------------------------------------------------------------------
+# HTTP API routes: /v1/regions/*
+# ---------------------------------------------------------------------------
+
+
+def _start_region_api(tmp_path: Path, *, region_redrawer=None):
+    out_dir = tmp_path / "outputs"
+    state_dir = tmp_path / "state"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    src_img_path = out_dir / "portrait.png"
+    Image.new("RGB", (256, 256), (90, 110, 130)).save(src_img_path)
+
+    catalog = ImageCatalog(
+        output_dir=out_dir,
+        state_dir=state_dir,
+    )
+    catalog.reconcile()
+    cfg = WorkflowConfig(
+        model_root=str(tmp_path / "models"),
+        dit_model_name="krea2/krea2.safetensors",
+        output_dir=str(out_dir),
+        job_output_dir=str(out_dir),
+    )
+    server = HttpApiServer(
+        host="127.0.0.1",
+        port=0,
+        catalog=catalog,
+        status=RuntimeStatus(mode="serve"),
+        job_config=cfg,
+        region_redrawer=region_redrawer,
+        backfill_thumbnails=False,
+    )
+    return server, catalog
+
+
+def test_http_region_endpoints_full_lifecycle(tmp_path):
+    def fake_redrawer(snapshot, pil_img, specs, *, source_prompt="", installed_models=()):
+        arr = image_ops.pil_to_tensor(pil_img)
+        # Brighten the masked area so we can verify iterative previews differ
+        out = arr.clone()
+        for spec in specs:
+            out[0, torch.from_numpy(spec.mask > 0.5)] = torch.tensor([0.95, 0.85, 0.75])
+        return RegionRedrawResult(
+            image=out,
+            width=pil_img.width,
+            height=pil_img.height,
+            regions_applied=tuple(
+                AppliedRegionSummary(
+                    index=i,
+                    label=s.label,
+                    mode=s.mode,
+                    model="krea2/krea2.safetensors",
+                    seed=42 + i,
+                    crop=CropGeometry(
+                        x0=30, y0=30, x1=170, y1=170,
+                        target_w=512, target_h=512,
+                    ),
+                    mask_coverage=0.05,
+                    elapsed_ms=12.5,
+                )
+                for i, s in enumerate(specs)
+            ),
+            total_ms=12.5,
+        )
+
+    server, catalog = _start_region_api(tmp_path, region_redrawer=fake_redrawer)
+    with server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        code, listing = _http_json(f"{base}/v1/images")
+        assert code == 200
+        assert len(listing["images"]) == 1
+        img_id = listing["images"][0]["id"]
+
+        # 1. GET /v1/regions/capabilities
+        code, caps = _http_json(f"{base}/v1/regions/capabilities")
+        assert code == 200
+        assert "modes" in caps and "detector_available" in caps
+
+        # 2. POST /v1/regions/detect (mock CV detector on CPU)
+        fake_mask = _make_circle_mask(256, 256, cx=128, cy=100, radius=32)
+        fake_detected = [
+            DetectedRegion(
+                region_id="face-1",
+                label="face",
+                score=0.92,
+                bbox=(96, 68, 160, 132),
+                area_ratio=0.05,
+                mask_png=mask_array_to_data_url(fake_mask),
+            )
+        ]
+        with mock.patch("imago.http_routes.regions.detect_regions", return_value=fake_detected):
+            code, det = _http_json(
+                f"{base}/v1/regions/detect",
+                method="POST",
+                payload={"image_id": img_id, "labels": ["face", "hand"]},
+            )
+        assert code == 200
+        assert det["image"] == {"width": 256, "height": 256}
+        assert len(det["regions"]) == 1
+        assert det["regions"][0]["label"] == "face"
+
+        # 3. POST /v1/regions/segment (mock SAM 2.1 on CPU)
+        fake_seg = SegmentedRegion(
+            score=0.96,
+            bbox=(96, 68, 160, 132),
+            area_ratio=0.05,
+            mask_png=mask_array_to_data_url(fake_mask),
+        )
+        with mock.patch("imago.http_routes.regions.segment_region", return_value=fake_seg):
+            code, seg = _http_json(
+                f"{base}/v1/regions/segment",
+                method="POST",
+                payload={
+                    "image_id": img_id,
+                    "points": [{"x": 128, "y": 100, "label": 1}],
+                },
+            )
+        assert code == 200
+        assert seg["score"] == pytest.approx(0.96)
+        assert seg["mask_png"].startswith("data:image/png;base64,")
+
+        # 4. POST /v1/regions/redraw -> preview_id + preview PNG
+        code, redraw_resp = _http_json(
+            f"{base}/v1/regions/redraw",
+            method="POST",
+            payload={
+                "image_id": img_id,
+                "regions": [
+                    {
+                        "mask_png": seg["mask_png"],
+                        "label": "face",
+                        "mode": "refine",
+                        "prompt": "detailed portrait face",
+                    }
+                ],
+            },
+        )
+        assert code == 200
+        preview_id = redraw_resp["preview_id"]
+        assert redraw_resp["preview_url"] == f"/v1/regions/previews/{preview_id}"
+        assert len(redraw_resp["regions_applied"]) == 1
+
+        # 5. GET /v1/regions/previews/<preview_id> returns valid PNG
+        with urlopen(f"{base}{redraw_resp['preview_url']}", timeout=5) as resp:
+            assert resp.status == 200
+            assert resp.headers.get("Content-Type") == "image/png"
+            preview_img = Image.open(io.BytesIO(resp.read()))
+            assert preview_img.size == (256, 256)
+            assert preview_img.getpixel((128, 100))[0] > 230
+
+        # 6. Iterative second redraw chaining from preview_id
+        code, step2 = _http_json(
+            f"{base}/v1/regions/redraw",
+            method="POST",
+            payload={
+                "preview_id": preview_id,
+                "regions": [{"bbox": [10, 10, 50, 50], "label": "hand", "mode": "refine"}],
+            },
+        )
+        assert code == 200
+        assert step2["preview_id"] != preview_id
+
+        # 7. POST /v1/regions/save persists to gallery and registers in catalog
+        code, saved = _http_json(
+            f"{base}/v1/regions/save",
+            method="POST",
+            payload={"preview_id": step2["preview_id"], "format": "png"},
+        )
+        assert code == 201
+        saved_id = saved["image"]["id"]
+        assert saved_id != img_id
+        assert catalog.get(saved_id).path.exists()
+        code, listing2 = _http_json(f"{base}/v1/images")
+        assert code == 200
+        assert len(listing2["images"]) == 2
+
+
+def test_http_region_redraw_rejects_concurrent_request(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_redrawer(snapshot, pil_img, specs, *, source_prompt="", installed_models=()):
+        entered.set()
+        release.wait(timeout=5)
+        return RegionRedrawResult(
+            image=image_ops.pil_to_tensor(pil_img),
+            width=pil_img.width,
+            height=pil_img.height,
+            regions_applied=(),
+            total_ms=10.0,
+        )
+
+    server, catalog = _start_region_api(tmp_path, region_redrawer=slow_redrawer)
+    with server:
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        _, listing = _http_json(f"{base}/v1/images")
+        img_id = listing["images"][0]["id"]
+        body = {
+            "image_id": img_id,
+            "regions": [{"bbox": [20, 20, 100, 100], "label": "face", "mode": "refine"}],
+        }
+        first_result: list[tuple[int, dict]] = []
+        t = threading.Thread(
+            target=lambda: first_result.append(_http_json(f"{base}/v1/regions/redraw", method="POST", payload=body))
+        )
+        t.start()
+        assert entered.wait(timeout=5)
+        try:
+            code2, err2 = _http_json(f"{base}/v1/regions/redraw", method="POST", payload=body)
+            assert code2 == 409
+            assert err2["error"]["code"] == "redraw_busy"
+        finally:
+            release.set()
+            t.join(timeout=5)
+        assert first_result[0][0] == 200
