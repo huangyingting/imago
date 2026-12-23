@@ -1135,6 +1135,28 @@ class RaidContractTests(unittest.TestCase):
         self.assertIn("imago_model_root: /data/ComfyUI/models", PLAYBOOK)
         self.assertIn('path: "{{ imago_model_root }}"', MODEL_TASKS)
 
+    def test_hub_urls_keep_upstream_paths_not_local_names(self):
+        # Local destinations use the "<slug>__<variant>" layout, which upstream
+        # repositories do not. A Hub URL ending in such a destination means a
+        # rename rewrote the download path as well, and the pinned URL 404s.
+        entries = re.findall(
+            r"url:(?:[ \t]*>-)?\s+(\S+)\s+destination:[ \t]*([^\n]+)",
+            MODEL_MANIFEST,
+        )
+        catalog_files = MODEL_MANIFEST.count("\n    source: lora-catalog/")
+        self.assertEqual(
+            len(entries),
+            MODEL_MANIFEST.count("\n    destination: ") - catalog_files,
+        )
+        renamed = [
+            url
+            for url, destination in entries
+            if "huggingface.co/" in url
+            and "__" in destination.strip().rsplit("/", 1)[-1]
+            and url.endswith("/" + destination.strip())
+        ]
+        self.assertEqual(renamed, [])
+
     def test_imago_source_tracks_remote_default_and_installer_runs_last(self):
         self.assertIn(
             'IMAGO_SERVICE_USER: "{{ worker_admin_user }}"', IMAGO_TASKS
